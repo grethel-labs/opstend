@@ -30,6 +30,13 @@ def server_templates() -> set[str]:
                 and isinstance(node.args[0], ast.Constant)
             ):
                 found.add(node.args[0].value)
+    # Texts of the curated application catalog are translated through the same catalogs.
+    import yaml
+
+    from opstend.workloads.catalog import texts
+
+    for path in (ROOT / "src/opstend/catalog").glob("*.yaml"):
+        found.update(texts(yaml.safe_load(path.read_text())))
     return found
 
 

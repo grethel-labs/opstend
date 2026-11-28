@@ -11,9 +11,9 @@ from pydantic import BaseModel, Field
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Host
 from opstend.deploy import analyzer
-from opstend.i18n import tr
+from opstend.i18n import tr, translate
 from opstend.workloads import manager
-from opstend.workloads.catalog import AdapterStatus, adapter_from_spec
+from opstend.workloads.catalog import AdapterStatus, adapter_from_spec, localized
 from opstend.workloads.models import (
     Connection,
     Environment,
@@ -88,7 +88,7 @@ def routes(
     async def catalog(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
         installed = {w.adapter for w in workloads() if w.state != WorkloadState.REMOVED}
         return [
-            {**a.model_dump(mode="json"), "installed": a.id in installed}
+            {**localized(a.model_dump(mode="json")), "installed": a.id in installed}
             for a in sorted(rt.adapters().values(), key=lambda a: (a.status != "curated", a.name))
         ]
 
@@ -97,7 +97,7 @@ def routes(
         found = rt.adapters().get(adapter_id)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
-        data: dict[str, Any] = found.model_dump(mode="json")
+        data: dict[str, Any] = localized(found.model_dump(mode="json"))
         return data
 
     @app.post("/api/catalog/draft")
@@ -142,12 +142,18 @@ def routes(
     async def show(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
         w = get(workload_id)
         guests = [g for g in rt.fleet().guests() if f"opstend.workload={w.id}" in g.tags]
+        shown = dump(w)
+        shown["tests"] = [
+            {**t, "name": translate(t["name"])} if t.get("name") else t
+            for t in shown.get("tests", [])
+        ]
+        found = rt.adapters().get(w.adapter or "")
         return {
-            "workload": dump(w),
+            "workload": shown,
             "isolation": isolation_summary(w),
             "guests": dump(guests),
             "jobs": dump([j for j in rt.engine.list() if j.target == f"workload/{w.id}"][:10]),
-            "adapter": dump(rt.adapters().get(w.adapter or "")),
+            "adapter": localized(found.model_dump(mode="json")) if found else None,
             "host": dump(next((h for h in hosts() if h.id == w.host_id), None)),
         }
 

@@ -209,3 +209,34 @@ __all__ = [
     "adapter_from_spec",
     "load_builtin",
 ]
+
+
+def texts(adapter: dict[str, Any]) -> list[str]:
+    """Human-facing English texts of an adapter, for the language catalogs."""
+    out = [adapter.get("description") or ""]
+    for s in adapter.get("settings") or []:
+        out += [s.get("label") or "", s.get("help") or ""]
+    out += [d.get("reason") or "" for d in adapter.get("devices") or []]
+    out += [t.get("name") or "" for t in adapter.get("tests") or []]
+    return [t for t in out if t]
+
+
+def localized(adapter: dict[str, Any]) -> dict[str, Any]:
+    """The adapter with its texts in the request's language (catalog adapters only)."""
+    from opstend.i18n import translate as lookup
+
+    data = dict(adapter)
+    if data.get("description"):
+        data["description"] = lookup(data["description"])
+    data["settings"] = [
+        {**s, **{k: lookup(s[k]) for k in ("label", "help") if s.get(k)}}
+        for s in data.get("settings") or []
+    ]
+    data["devices"] = [
+        {**d, "reason": lookup(d["reason"])} if d.get("reason") else d
+        for d in data.get("devices") or []
+    ]
+    data["tests"] = [
+        {**t, "name": lookup(t["name"])} if t.get("name") else t for t in data.get("tests") or []
+    ]
+    return data
