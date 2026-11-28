@@ -36,6 +36,7 @@ function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
 
 export function HostDetail({ id }: { id: string }) {
   const t = useT();
+  const isAdmin = useCan("admin");
   const lang = useLang();
   const { data } = useData<{ host: Host; guests: Guest[]; updates: { id: string; notes: string; current: string; available: string; security: boolean }[]; findings: Finding[]; insights: Insight[]; bridges: { name: string; vlan_aware: boolean; ports: string[]; address: string | null }[] }>(`/api/hosts/${encodeURIComponent(id)}`);
   if (!data) return <Loading />;
@@ -50,6 +51,7 @@ export function HostDetail({ id }: { id: string }) {
         </div>
         <div className="row">
           <HealthPill health={h.health} />
+          {isAdmin && h.platform === "linux" && <a className="btn" data-zorec="host-console" href={href(`/console?target=${encodeURIComponent(`host:${h.id}`)}&label=${encodeURIComponent(h.name)}`)}><Icon name="terminal" />{t("Console")}</a>}
           <a className="btn" href={href(`/network/topology?focus=${encodeURIComponent(h.id)}`)}><Icon name="map" />{t("On the map")}</a>
         </div>
       </div>
@@ -107,6 +109,7 @@ export function GuestDetail({ id }: { id: string }) {
   const t = useT();
   const lang = useLang();
   const canAct = useCan("operator");
+  const isAdmin = useCan("admin");
   const flow = useJobFlow();
   const { data } = useData<{ guest: Guest; host: Host; capabilities: string[]; service: Service | null; jobs: Job[]; insights: Insight[] }>(`/api/guests/${encodeURIComponent(id)}`);
   const { data: hosts } = useData<Host[]>("/api/hosts", []);
@@ -138,7 +141,12 @@ export function GuestDetail({ id }: { id: string }) {
           {caps.includes("backup") && <button className="btn" onClick={() => job("backup", { destination: "local" })}><Icon name="download" />{t("Back up")}</button>}
           {caps.includes("clone") && <button className="btn" onClick={() => { setValue(`${g.name}-kopie`); setDlg("clone"); }}><Icon name="copy" />{g.template ? t("New from template") : t("Clone")}</button>}
           {caps.includes("migrate") && <button className="btn" onClick={() => setDlg("migrate")}><Icon name="move" />{t("Move")}</button>}
-          {caps.includes("console") && <span className="muted small">{t("Console in the Proxmox UI")}</span>}
+          {isAdmin && g.kind === "container" && g.state === "running" && h.platform === "linux" && (
+            <a className="btn" data-zorec="guest-console" href={href(`/console?target=${encodeURIComponent(`container:${h.id}:${g.native_id}`)}&label=${encodeURIComponent(g.name)}`)}><Icon name="terminal" />{t("Console")}</a>
+          )}
+          {isAdmin && caps.includes("console") && g.kind !== "container" && g.state === "running" && (
+            <a className="btn" data-zorec="guest-screen" href={href(`/screen?guest=${encodeURIComponent(g.id)}&label=${encodeURIComponent(g.name)}`)}><Icon name="screen" />{t("Screen")}</a>
+          )}
         </div>
       )}
 

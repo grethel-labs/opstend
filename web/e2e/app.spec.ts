@@ -130,3 +130,16 @@ test("full automation is one click and can be taken back", async ({ page }) => {
   await page.getByRole("button", { name: /Ausgewogen/ }).click();
   await expect(page.getByRole("button", { name: /Ausgewogen/ })).toHaveAttribute("aria-pressed", "true");
 });
+
+test("a host console runs commands and hands @zorec questions to Zorec", async ({ page }) => {
+  await page.goto("/#/hosts/linux%3Anuc-c");
+  await page.getByRole("link", { name: "Konsole" }).click();
+  await expect(page.getByText("Verbunden")).toBeVisible();
+  const term = page.locator(".console-term");
+  await term.click();
+  await page.keyboard.type("uptime\r");
+  await expect(term).toContainText("load average");
+  await page.keyboard.type("@zorec warum ist sensorik ausgefallen?");
+  await page.keyboard.press("Enter");
+  await expect(term).toContainText("Zorec");
+});

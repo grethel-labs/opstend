@@ -257,7 +257,8 @@ class RaftNode:
         if self.role == Role.LEADER:
             if now >= self._next_heartbeat:
                 await self._replicate()
-        elif now >= self._deadline and self.id in self.voters:
+        elif self.id in self.voters and (now >= self._deadline or self.voters == [self.id]):
+            # A single voter has nobody to wait for; everyone else waits for the timeout.
             await self._elect()
 
     async def run(self, interval: float = 0.05) -> None:

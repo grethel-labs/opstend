@@ -47,8 +47,26 @@ class Identity:
     def path(self, name: str) -> Path:
         return self.dir / name
 
+    def membership(self) -> dict[str, Any]:
+        """Voters and peers this node started with (from bootstrap or join).
+
+        Raft rebuilds membership from its log, but a node that has just joined has an
+        empty log. Without this record it would believe it is the only voter after a
+        restart, elect itself and overwrite the real cluster.
+        """
+        try:
+            data: dict[str, Any] = json.loads(self.path("membership.json").read_text())
+        except (OSError, ValueError):
+            return {}
+        return data
+
+    def _save_membership(self, voters: list[str], peers: dict[str, str], founder: bool) -> None:
+        body = {"voters": voters, "peers": peers, "founder": founder}
+        self._write("membership.json", json.dumps(body).encode(), secret=True)
+
     def bootstrap(self, cluster_name: str, node_id: str, addresses: list[str]) -> ClusterCA:
         self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._save_membership([node_id], {}, founder=True)
         ca = ClusterCA.create(cluster_name)
         key = new_key()
         cert = ca.sign(make_csr(key, node_id, addresses))
@@ -114,13 +132,15 @@ class Identity:
         data: dict[str, Any] = resp.json()
         _check_issued(ca_pem, data["cert"].encode(), key, node_id)
         self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._save_membership(list(data["voters"]), dict(data["peers"]), founder=False)
         self._write("ca.crt", ca_pem)
         self._write("node.key", key_pem(key), secret=True)
-        self._write("node.crt", data["cert"].encode())
         if data.get("data_key"):
             from opstend.secrets import DataKey, open_sealed
 
             DataKey(open_sealed(key, data["data_key"])).save(self.path("data.key"))
+        # node.crt marks a complete identity, so it is written last.
+        self._write("node.crt", data["cert"].encode())
         return data
 
 
@@ -264,7 +284,7 @@ def cluster_app(rt: Runtime) -> FastAPI:
             result = await rt.raft.propose(body)
         except NotLeader as exc:
             raise HTTPException(421, f"leader is {exc.leader}") from exc
-        return {"result": result}
+        return {"result": result, "index": rt.raft.commit_index}
 
     @app.post("/cluster/self-update")
     async def self_update(body: dict[str, Any]) -> dict[str, Any]:
@@ -277,6 +297,39 @@ def cluster_app(rt: Runtime) -> FastAPI:
         )
         return {"code": result.code, "output": (result.stdout + result.stderr)[-2000:]}
 
+    @app.post("/cluster/exec")
+    async def execute(body: dict[str, Any]) -> dict[str, Any]:
+        """Run a command for the leader on this node's machine, through the local agent.
+
+        The agent applies its allowlist and deny rules; nothing here widens them.
+        """
+        import base64
+
+        from opstend.agent import AgentRunner
+
+        if not rt.own_hosts():
+            raise HTTPException(403, "this node does not manage its machine")
+        argv = body.get("argv")
+        if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
+            raise HTTPException(422, "argv must be a list of strings")
+        stdin = body.get("stdin")
+        timeout = min(float(body.get("timeout") or 120), 1800.0)
+        try:
+            result = await AgentRunner(timeout=timeout).run(
+                argv,
+                check=False,
+                input_data=base64.b64decode(stdin) if isinstance(stdin, str) else None,
+                env={str(k): str(v) for k, v in dict(body.get("env") or {}).items()},
+            )
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        return {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
+
+    from opstend.api import console_api
+
+    console_api.cluster_routes(app, rt)
+    console_api.cluster_screen_routes(app, rt)
+
     @app.post("/cluster/heartbeat")
     async def heartbeat(body: dict[str, Any]) -> dict[str, Any]:
         node = rt.store.get("node", str(body.get("id")))
@@ -287,6 +340,8 @@ def cluster_app(rt: Runtime) -> FastAPI:
             usage=body.get("usage", {}),
             version=str(body.get("version", node.get("version", ""))),
         )
+        if isinstance(body.get("host_id"), str) and body["host_id"].startswith("linux:"):
+            node["host_id"] = body["host_id"][:128]
         if node.get("state") == "joining":
             node["state"] = "healthy"
         await rt.write({"op": "put", "kind": "node", "id": node["id"], "data": node})

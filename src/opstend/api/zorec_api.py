@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from opstend.core.policy import PRESETS as POLICY_PRESETS
 from opstend.core.policy import preset as policy_preset
 from opstend.i18n import tr
+from opstend.zorec.assistant import console_help
 from opstend.zorec.providers import PRESETS, ProviderConfig, ProviderError, build
 from opstend.zorec.settings import AISettings, Capability, catalog, status
 
@@ -33,6 +34,13 @@ class ProviderTest(BaseModel):
 
 class PresetChoice(BaseModel):
     preset: str
+
+
+class ConsoleQuestion(BaseModel):
+    target: str = Field(max_length=200)
+    question: str = Field(max_length=2000)
+    output: str = Field(default="", max_length=400_000)
+    history: list[dict[str, str]] = Field(default_factory=list, max_length=12)
 
 
 def public(ai: AISettings) -> dict[str, Any]:
@@ -174,6 +182,26 @@ def routes(
     async def get_selection(_: Any = Depends(admin)) -> dict[str, Any]:
         history = json.loads(rt.store.meta("zorec.selection") or "[]")
         return {"running": rt._selection_running, "history": history[-5:]}
+
+    @app.post("/api/zorec/console")
+    async def console_question(body: ConsoleQuestion, s: Any = Depends(admin)) -> Any:
+        if not rt.ai.allowed(Capability.CONSOLE):
+            raise HTTPException(
+                403, tr("Zorec may not work in consoles. Allow it in Settings → Zorec & AI.")
+            )
+        answer = await console_help(
+            rt.provider, body.question, body.target, body.output, s.lang, body.history
+        )
+        rt.audit.record(
+            s.user,
+            "zorec.console",
+            body.target,
+            detail={
+                "question": body.question[:200],
+                "proposed": [c["command"] for c in answer.commands],
+            },
+        )
+        return dump(answer)
 
     @app.post("/api/policy/preset")
     async def apply_preset(body: PresetChoice, s: Any = Depends(admin)) -> Any:

@@ -225,5 +225,6 @@ def status(settings: AISettings) -> dict[str, Any]:
         }
     return {
         "mode": "model",
+        "model": active.model,
         "reason": tr("{label} with {model}", label=active.label, model=active.model or "–"),
     }

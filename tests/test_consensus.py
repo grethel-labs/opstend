@@ -155,3 +155,14 @@ async def test_voter_change_one_at_a_time():
     await leader.change_voters(remaining)
     await run(clock, net, 1)
     assert sorted(leader.voters) == sorted(remaining)
+
+
+async def test_a_single_voter_leads_at_once_and_grown_clusters_keep_normal_timeouts():
+    from opstend.cluster.consensus import RaftConfig
+
+    clock, net = Clock(), Net()
+    node = RaftNode("a", ["a"], net.for_node("a"), Store(), clock=clock)
+    net.nodes["a"] = node
+    await node.tick()
+    assert node.role == Role.LEADER, "no election timeout for a single voter"
+    assert node.config.election_min >= RaftConfig().heartbeat * 3

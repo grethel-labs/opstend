@@ -27,6 +27,7 @@ class Integrations:
     linux: dict[str, Linux] = field(default_factory=dict)  # host id -> adapter
     unifi: dict[str, Unifi] = field(default_factory=dict)  # site -> adapter
     proxmox: list[Proxmox] = field(default_factory=list)
+    local: set[str] = field(default_factory=set)  # host ids of this node's own machine
 
     @classmethod
     def from_config(cls, config: Config) -> Integrations:
@@ -45,6 +46,15 @@ class Integrations:
                 continue
             out.proxmox.append(pve)
             out.compute[f"pve:{p.cluster}:"] = pve
+        if config.node.manage_self and not any(lx.local for lx in config.integrations.linux):
+            from opstend.agent import AgentRunner
+
+            host_id = f"linux:{config.node.name}"
+            out.linux[host_id] = Linux(
+                host_id, config.node.address, AgentRunner(), site=config.node.site
+            )
+            out.compute[f"{host_id}:"] = out.linux[host_id]
+            out.local.add(host_id)
         for lx in config.integrations.linux:
             host_id = f"linux:{lx.name}"
             if lx.local:
@@ -56,6 +66,8 @@ class Integrations:
                     ssh=ssh_prefix(lx.address, lx.ssh_user, lx.ssh_key_file, lx.known_hosts)
                 )
             adapter = Linux(host_id, lx.address, runner, site=lx.site)
+            if lx.local:
+                out.local.add(host_id)
             out.linux[host_id] = adapter
             out.compute[f"{host_id}:"] = adapter
         for u in config.integrations.unifi:
@@ -72,7 +84,15 @@ class Integrations:
                 log.error("unifi %s disabled: %s", u.name, exc)
         return out
 
+    async def collect_own(self) -> dict[str, dict[str, dict[str, Any]]]:
+        """This node's own machine; every node reports it itself."""
+        merged = Inventory()
+        for host_id in sorted(self.local):
+            _merge(merged, await self.linux[host_id].inventory())
+        return _kinds(merged)
+
     async def collect(self) -> dict[str, dict[str, dict[str, Any]]]:
+        """Everything else: Proxmox, UniFi and Linux hosts reached over SSH (leader only)."""
         merged = Inventory()
         for pve in self.proxmox:
             try:
@@ -81,14 +101,10 @@ class Integrations:
                 log.warning("proxmox inventory failed: %s", exc)
                 continue
             _merge(merged, inv)
-        for lx in self.linux.values():
-            _merge(merged, await lx.inventory())
-        out: dict[str, dict[str, dict[str, Any]]] = {
-            "host": {h.id: h.model_dump(mode="json") for h in merged.hosts},
-            "guest": {g.id: g.model_dump(mode="json") for g in merged.guests},
-            "bridge": {f"{b.host_id}/{b.name}": b.__dict__ for b in merged.bridges},
-            "update": {u.id: u.model_dump(mode="json") for u in merged.updates},
-        }
+        for host_id, lx in self.linux.items():
+            if host_id not in self.local:
+                _merge(merged, await lx.inventory())
+        out = _kinds(merged)
         devices: dict[str, Any] = {}
         clients: dict[str, Any] = {}
         networks: dict[str, Any] = {}
@@ -110,6 +126,15 @@ class Integrations:
                 {"device": devices, "client": clients, "network": networks, "firewall": rules}
             )
         return out
+
+
+def _kinds(merged: Inventory) -> dict[str, dict[str, dict[str, Any]]]:
+    return {
+        "host": {h.id: h.model_dump(mode="json") for h in merged.hosts},
+        "guest": {g.id: g.model_dump(mode="json") for g in merged.guests},
+        "bridge": {f"{b.host_id}/{b.name}": b.__dict__ for b in merged.bridges},
+        "update": {u.id: u.model_dump(mode="json") for u in merged.updates},
+    }
 
 
 def _merge(into: Inventory, inv: Inventory) -> None:

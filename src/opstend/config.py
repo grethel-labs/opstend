@@ -25,6 +25,7 @@ class NodeConfig(Strict):
     address: str = "127.0.0.1"
     site: str = "default"
     labels: dict[str, str] = Field(default_factory=dict)
+    manage_self: bool = True  # inventory, patches and workloads for this machine via the agent
 
 
 class Listen(Strict):
@@ -89,6 +90,10 @@ class ZorecConfig(Strict):
     local: bool | None = None  # data stays in your network; default: true for ollama
 
 
+class AgentConfig(Strict):
+    consoles: bool = True  # administrators may open root consoles on this host
+
+
 class Config(Strict):
     node: NodeConfig = Field(default_factory=NodeConfig)
     data_dir: str = "/var/lib/opstend"
@@ -96,6 +101,7 @@ class Config(Strict):
     cluster: ClusterConfig = Field(default_factory=ClusterConfig)
     integrations: Integrations = Field(default_factory=Integrations)
     zorec: ZorecConfig = Field(default_factory=ZorecConfig)
+    agent: AgentConfig = Field(default_factory=AgentConfig)
     discovery_subnets: list[str] = Field(default_factory=list)
 
     @classmethod
@@ -115,6 +121,10 @@ def read_secret(path: str | None) -> str | None:
         Path(creds) / Path(path).name if creds and not Path(path).is_absolute() else Path(path)
     )
     st = candidate.stat()
-    if st.st_mode & 0o077:
-        raise PermissionError(f"{candidate} must not be readable by group or others (chmod 600)")
+    # Readable for the service only: 0600, or 0640 with the service's own group
+    # (root:opstend, so the unprivileged service can read but not change it).
+    if st.st_mode & 0o007 or (st.st_mode & 0o070 and st.st_gid != os.getgid()):
+        raise PermissionError(
+            f"{candidate} must be readable only by OpsTend (chmod 600, or 640 with group opstend)"
+        )
     return candidate.read_text().strip()

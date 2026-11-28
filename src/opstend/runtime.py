@@ -23,6 +23,7 @@ from opstend.cluster import discovery, placement
 from opstend.cluster.consensus import NotLeader, RaftConfig, RaftNode, RaftStorage, Role
 from opstend.cluster.enrollment import ClusterCA
 from opstend.cluster.node import Identity, cluster_app
+from opstend.cluster.remote import Machines
 from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
 from opstend.core.audit import AuditLog
@@ -87,16 +88,17 @@ class Runtime:
         self.vault = Vault(self.store, self.data_key)
         self.catalog = load_builtin()
         self.audit = AuditLog(":memory:" if demo else data / "audit.db")
-        voters = config.cluster.voters or [config.node.id]
+        joined = self.identity.membership() if self.identity is not None else {}
+        voters = config.cluster.voters or list(joined.get("voters") or [config.node.id])
+        if joined.get("peers") and not self.store.meta("peers"):
+            self.store.set_meta("peers", json.dumps(joined["peers"]))
         self.raft = RaftNode(
             config.node.id,
             voters,
             LocalTransport(),
             self.store,
             storage=RaftStorage(":memory:" if demo else data / "raft.db"),
-            config=RaftConfig(election_min=0.2, election_max=0.4)
-            if len(voters) == 1
-            else RaftConfig(),
+            config=RaftConfig(),
         )
         self.registry = ActionRegistry()
         self.engine = Engine(
@@ -111,14 +113,22 @@ class Runtime:
             from opstend.demo import fixtures
 
             fixtures.load(self.store)
+            self.integrations = Integrations()
+            self.machines = Machines({}, list, dict, None)
             self.backend: actions.Backend = actions.DemoBackend(self.store, demo_delay)
         else:
             self.integrations = Integrations.from_config(config)
+            self.machines = Machines(
+                self.integrations.linux,
+                lambda: self.store.list("node"),
+                lambda: json.loads(self.store.meta("peers") or "{}"),
+                self.identity.client_context if self.identity is not None else None,
+            )
             self.backend = actions.LiveBackend(
                 self.store,
                 self.integrations.compute,
                 self.integrations.unifi,
-                self.integrations.linux,
+                self.machines,  # type: ignore[arg-type]
             )
         actions.register(self.registry, self.store, self.backend)
         if isinstance(self.backend, actions.LiveBackend):
@@ -134,6 +144,9 @@ class Runtime:
         self._ai = AISettings()
         self._providers: dict[str, Provider] = {}
         self._selection_running = False
+        from opstend.api.console_api import Screens
+
+        self.screens = Screens()
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
         self._tasks: list[asyncio.Task[Any]] = []
         self.started_at = datetime.now(UTC)
@@ -239,6 +252,7 @@ class Runtime:
             self.registry.names() + UI_ACTIONS,
             capabilities=caps,
             fallback=self._usable(ai.fallback) if ai.fallback != ai.active else None,
+            events=self.audit.entries(limit=40),
         )
 
     async def run_selection(self, user: str = "opstend") -> dict[str, Any]:
@@ -253,6 +267,10 @@ class Runtime:
                 with contextlib.suppress(ProviderError):
                     providers[cfg.id] = self.provider_for(cfg)
             decision = await selection.search(ai, providers)
+            decision["applied"] = False
+            if decision["action"] == "switch" and ai.selection.auto_switch:
+                await self.save_ai(selection.apply(self.ai, decision))
+                decision["applied"] = True
             history = json.loads(self.store.meta("zorec.selection") or "[]")[-9:]
             await self.write(
                 {
@@ -261,9 +279,6 @@ class Runtime:
                     "value": json.dumps([*history, decision]),
                 }
             )
-            if decision["action"] == "switch" and ai.selection.auto_switch:
-                await self.save_ai(selection.apply(self.ai, decision))
-                decision["applied"] = True
             self.audit.record(
                 user,
                 "zorec.model_search",
@@ -309,7 +324,13 @@ class Runtime:
                 if self.raft.role == Role.LEADER:
                     return await self.raft.propose(command)
                 if self.raft.leader_id:
-                    return await self._forward("/cluster/propose", command)
+                    result, index = await self._forward_indexed("/cluster/propose", command)
+                    # Read your own writes: wait until this node has applied the entry too.
+                    for _ in range(60):
+                        if index is None or self.raft.last_applied >= index:
+                            break
+                        await asyncio.sleep(0.05)
+                    return result
             except (NotLeader, TimeoutError, httpx.HTTPError):
                 pass
             if loop.time() >= deadline:
@@ -317,6 +338,9 @@ class Runtime:
             await asyncio.sleep(0.2)
 
     async def _forward(self, path: str, body: dict[str, Any]) -> Any:
+        return (await self._forward_indexed(path, body))[0]
+
+    async def _forward_indexed(self, path: str, body: dict[str, Any]) -> tuple[Any, int | None]:
         """Send a write or heartbeat to the current leader over mutual TLS."""
         leader = self.raft.leader_id
         peers = json.loads(self.store.meta("peers") or "{}")
@@ -326,7 +350,8 @@ class Runtime:
             resp = await c.post(f"{peers[leader]}{path}", json=body)
         if resp.status_code != 200:
             raise NotLeader(leader)
-        return resp.json().get("result")
+        data = resp.json()
+        return data.get("result"), data.get("index")
 
     # -- events ----------------------------------------------------------
 
@@ -354,6 +379,9 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self._membership, 10.0)))
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
+            self._tasks.append(
+                asyncio.create_task(self._loop(self._collect_own, 60.0, leader_only=False))
+            )
             self._tasks.append(asyncio.create_task(self._loop(self._scan, 6 * 3600.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._model_search, 1800.0)))
             if self.config.discovery_subnets:
@@ -392,7 +420,8 @@ class Runtime:
                 self.data_key = DataKey(self.identity.path("data.key").read_bytes())
                 self.vault.key = self.data_key
                 self.store.set_meta("peers", json.dumps(data["peers"]))
-                token_file.unlink()
+                with contextlib.suppress(OSError):  # /etc is read-only for the service
+                    token_file.unlink()
                 log.info("joined cluster; leader set has %s voters", len(data["voters"]))
             else:
                 self.identity.bootstrap(cfg.cluster.name, cfg.node.id, [cfg.node.address])
@@ -435,6 +464,7 @@ class Runtime:
                             "id": self.config.node.id,
                             "version": __version__,
                             "usage": local_resources()[1].model_dump(),
+                            "host_id": next(iter(self.own_hosts()), None),
                         },
                     )
             except Exception as exc:
@@ -483,12 +513,16 @@ class Runtime:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(asyncio.gather(*self._tasks, return_exceptions=True), 5)
 
-    async def _loop(self, fn: Callable[[], Awaitable[None]], every: float) -> None:
+    async def _loop(
+        self, fn: Callable[[], Awaitable[None]], every: float, leader_only: bool = True
+    ) -> None:
         # Background work renders texts in English; stored templates translate on read.
         i18n.current.set(i18n.DEFAULT)
         while True:
             try:
-                if self.raft.role == Role.LEADER:
+                if self.raft.role == Role.LEADER or (
+                    not leader_only and (self.raft.leader_id or self.identity is None)
+                ):
                     await fn()
             except Exception:
                 log.exception("background task %s failed", fn.__name__)
@@ -538,6 +572,8 @@ class Runtime:
                     else NodeState.HEALTHY
                 )
             if new != state or node.id == self.config.node.id:
+                if node.id == self.config.node.id and not self.demo:
+                    node.host_id = next(iter(self.own_hosts()), None)
                 node.state = new
                 changed = changed or new != state
                 await self.write(
@@ -561,6 +597,7 @@ class Runtime:
                 last_seen=now,
                 capacity=local_resources()[0],
                 usage=local_resources()[1],
+                host_id=next(iter(self.own_hosts()), None),
             )
             await self.write(
                 {"op": "put", "kind": "node", "id": me.id, "data": me.model_dump(mode="json")}
@@ -616,7 +653,7 @@ class Runtime:
                 await feeds.refresh_kev()
             except httpx.HTTPError as exc:
                 log.warning("CISA KEV not reachable: %s", exc)
-            for host in self.integrations.linux.values():
+            for host in self.machines.values():
                 try:
                     findings += (await scan_host(host, client)).findings
                 except Exception as exc:
@@ -649,12 +686,32 @@ class Runtime:
             )
             self._tasks.append(task)
 
+    def own_hosts(self) -> list[str]:
+        """This node's machine, once its agent is running."""
+        from opstend.agent import SOCKET
+
+        try:
+            running = SOCKET.exists()
+        except OSError:
+            running = False
+        return sorted(self.integrations.local) if running else []
+
     async def _collect(self) -> None:
-        """Read every integration and replace the inventory kinds in one replicated write each."""
+        """Leader: read the shared integrations; machines reported by their nodes stay."""
         snapshot = await self.integrations.collect()
+        keep = sorted({n["host_id"] for n in self.store.list("node") if n.get("host_id")})
         for kind, docs in snapshot.items():
-            await self.write({"op": "replace", "kind": kind, "docs": docs})
+            await self.write({"op": "replace", "kind": kind, "docs": docs, "keep": keep})
         self.publish({"type": "tick"})
+
+    async def _collect_own(self) -> None:
+        """Every node: report its own machine, replacing only that machine's documents."""
+        scope = self.own_hosts()
+        if not scope:
+            return
+        snapshot = await self.integrations.collect_own()
+        for kind, docs in snapshot.items():
+            await self.write({"op": "replace", "kind": kind, "docs": docs, "scope": scope})
 
     async def _demo_tick(self) -> None:
         """Keep the demo alive: nodes report, usage moves, the sensor keeps failing."""
@@ -680,8 +737,9 @@ class Runtime:
     async def _seed_demo_jobs(self) -> None:
         from opstend.core.jobs import Step
 
-        if self.engine.list():
+        if self.store.meta("demo.seeded"):
             return
+        self.store.set_meta("demo.seeded", "1")
         fleet = self.fleet()
         for insight in fleet.insights:
             if insight.fix and insight.fix["action"] in self.registry.names():

@@ -13,6 +13,8 @@ import { Operations } from "./pages/Operations";
 import { Security } from "./pages/Security";
 import { Apps, FromRepository, InstallWizard, WorkloadDetail } from "./pages/Apps";
 import { Settings } from "./pages/Settings";
+import { Console } from "./pages/Console";
+import { Screen } from "./pages/Screen";
 import { Updates } from "./pages/Updates";
 
 export function App() {
@@ -94,6 +96,8 @@ function Shell() {
     if (p.startsWith("/jobs/")) return <JobDetail id={p.slice(6)} />;
     if (p === "/jobs") return <Jobs />;
     if (p === "/cluster") return <Cluster />;
+    if (p === "/console") return <Console />;
+    if (p === "/screen") return <Screen />;
     if (p === "/settings") return <Settings theme={theme} setTheme={(x) => { applyTheme(x); setTheme(x); }} />;
     return <Operations />;
   }, [route.path, route.params.toString(), theme]);

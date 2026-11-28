@@ -402,6 +402,7 @@ export function WorkloadDetail({ id }: { id: string }) {
   const t = useT();
   const lang = useLang();
   const canAct = useCan("operator");
+  const isAdmin = useCan("admin");
   const flow = useJobFlow();
   const { data } = useData<Detail>(`/api/workloads/${id}`);
   const [editNet, setEditNet] = useState(false);
@@ -437,7 +438,7 @@ export function WorkloadDetail({ id }: { id: string }) {
           <button className="btn" onClick={() => act("restart")}><Icon name="refresh" />{t("Restart")}</button>
           <button className="btn" onClick={() => act("test")}><Icon name="check" />{t("Run checks")}</button>
           {!sandbox && <button className="btn" onClick={() => act("sandbox")}><Icon name="copy" />{t("Test a change in a sandbox")}</button>}
-          {w.host_id && <a className="btn" href={href(`/console?target=${encodeURIComponent(`container:${w.host_id}:${w.id}-${w.services[0]?.name}`)}`)}><Icon name="ops" />{t("Console")}</a>}
+          {w.host_id && isAdmin && w.state === "running" && <a className="btn" data-zorec="app-console" href={href(`/console?target=${encodeURIComponent(`container:${w.host_id}:${w.id}-${w.services[0]?.name}`)}&label=${encodeURIComponent(`${w.name} · ${w.services[0]?.name}`)}`)}><Icon name="terminal" />{t("Console")}</a>}
           <button className="btn danger" onClick={() => act("remove", { purge: sandbox })}>{t("Remove")}</button>
         </div>
       )}

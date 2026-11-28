@@ -212,3 +212,22 @@ async def test_non_leader_cannot_run():
     )
     with pytest.raises(JobError):
         await engine.run(job.id)
+
+
+def test_secret_files_must_stay_private(tmp_path):
+    import os
+
+    import pytest
+
+    from opstend.config import read_secret
+
+    f = tmp_path / "s"
+    f.write_text("token\n")
+    f.chmod(0o600)
+    assert read_secret(str(f)) == "token"
+    f.chmod(0o640)  # group is our own group here
+    assert read_secret(str(f)) == "token"
+    f.chmod(0o644)
+    with pytest.raises(PermissionError):
+        read_secret(str(f))
+    assert os.getgid() == f.stat().st_gid

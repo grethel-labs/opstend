@@ -12,9 +12,9 @@ RuntimeDirectory=opstend
 RuntimeDirectoryMode=0750
 # The agent runs package managers and container tools, so it needs root. It accepts
 # requests only from the opstend user over /run/opstend/agent.sock and only for the
-# commands on its allowlist; it opens no network ports.
-IPAddressDeny=any
-RestrictAddressFamilies=AF_UNIX AF_NETLINK
+# commands on its allowlist; it opens no network ports. The tools it starts (apt,
+# podman pull) need the network, so no address restrictions are set here: they would
+# apply to those tools as well.
 ProtectHome=read-only
 PrivateTmp=yes
 ProtectKernelModules=yes

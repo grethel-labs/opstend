@@ -266,6 +266,15 @@ body.zorec-open .main { margin-right: min(440px, 100vw); transition: margin 0.2s
 @keyframes spot { 50% { box-shadow: 0 0 0 9999px rgb(0 0 0 / 18%), 0 0 6px var(--accent); } }
 .zorec-filled { outline: 2px solid #7c3aed !important; outline-offset: 2px; background-image: linear-gradient(90deg, color-mix(in srgb, #7c3aed 10%, transparent), transparent) !important; }
 
+/* --- console -------------------------------------------------------------------- */
+.console-page { display: flex; flex-direction: column; gap: 12px; height: calc(100vh - 120px); min-height: 420px; }
+.console-hint { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, #7c3aed 8%, var(--surface)); color: var(--fg); font-size: 0.88rem; }
+.console-term { flex: 1; min-height: 0; border-radius: 12px; border: 1px solid var(--line); padding: 8px; background: #fbfcfc; overflow: hidden; }
+[data-theme="dark"] .console-term { background: #0e1716; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .console-term { background: #0e1716; } }
+.console-term .xterm { height: 100%; }
+.screen { flex: 1; min-height: 0; border-radius: 12px; border: 1px solid var(--line); background: #111; overflow: hidden; }
+
 /* --- settings ------------------------------------------------------------------------- */
 .tabs button { padding: 10px 14px; border: 0; background: none; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
 .tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }

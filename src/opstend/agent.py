@@ -28,6 +28,7 @@ log = logging.getLogger("opstend.agent")
 
 SOCKET = Path("/run/opstend/agent.sock")
 MAX_REQUEST = 1024 * 1024
+MAX_ANSWER = 64 * 1024 * 1024
 
 # Arguments that would turn an allowed program into a general shell or editor.
 DENIED_ARGS = {
@@ -81,6 +82,9 @@ class Agent:
     user: str = "opstend"
     path: Path = SOCKET
     runner: Runner | None = None
+    # Interactive root consoles for administrators. Set `agent: {consoles: false}` in
+    # /etc/opstend/opstend.yaml (owned by root) to forbid them on this host.
+    consoles: bool = True
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         sock = writer.get_extra_info("socket")
@@ -93,6 +97,16 @@ class Agent:
             if len(line) > MAX_REQUEST:
                 raise ValueError("request too large")
             req = json.loads(line)
+            if req.get("op") == "pty":
+                if not self.consoles:
+                    raise PermissionError("consoles are turned off on this host (agent.consoles)")
+                from opstend.console import serve_pty
+
+                log.info("agent console %s opened", req.get("target"))
+                await serve_pty(req, reader, writer)
+                log.info("agent console %s closed", req.get("target"))
+                writer.close()
+                return
             argv = req["argv"]
             check(argv)
             env = {
@@ -115,9 +129,17 @@ class Agent:
                 "stdout": result.stdout,
                 "stderr": result.stderr,
             }
-        except (PermissionError, ValueError, KeyError, CommandError) as exc:
+        except FileNotFoundError as exc:
+            # Like a shell: a program that is not installed exits with 127.
+            out = {"code": 127, "stdout": "", "stderr": f"{exc.filename}: not installed"}
+        except (TimeoutError, CommandError):
+            out = {"code": 124, "stdout": "", "stderr": "timed out"}
+        except (PermissionError, ValueError, KeyError) as exc:
             log.warning("agent refused request: %s", exc)
             out = {"error": str(exc)}
+        except Exception as exc:  # never leave the client without an answer
+            log.exception("agent failed")
+            out = {"code": 1, "stdout": "", "stderr": f"agent error: {type(exc).__name__}"}
         writer.write(json.dumps(out).encode() + b"\n")
         await writer.drain()
         writer.close()
@@ -126,9 +148,16 @@ class Agent:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if self.path.exists():
             self.path.unlink()
-        server = await asyncio.start_unix_server(self.handle, path=str(self.path))
+        server = await asyncio.start_unix_server(
+            self.handle, path=str(self.path), limit=MAX_REQUEST + 1024
+        )
         group = pwd.getpwnam(self.user).pw_gid
-        os.chown(self.path, 0, group)
+        # The service user must be able to enter the directory and open the socket;
+        # nobody else can (the directory is created by systemd/OpenRC as root).
+        if os.geteuid() == 0:
+            os.chown(self.path.parent, 0, group)
+            os.chown(self.path, 0, group)
+        os.chmod(self.path.parent, 0o750)  # noqa: S103 - group is the service user only
         os.chmod(self.path, 0o660)
         log.info("agent listening on %s", self.path)
         async with server:
@@ -151,7 +180,8 @@ class AgentRunner(Runner):
         timeout: float | None = None,
         env: dict[str, str] | None = None,
     ) -> Result:
-        reader, writer = await asyncio.open_unix_connection(str(self.path))
+        # Answers carry whole command outputs (up to the runner's limit, JSON-escaped).
+        reader, writer = await asyncio.open_unix_connection(str(self.path), limit=MAX_ANSWER)
         writer.write(
             json.dumps(
                 {
@@ -164,7 +194,10 @@ class AgentRunner(Runner):
             + b"\n"
         )
         await writer.drain()
-        data = json.loads(await reader.readline())
+        line = await reader.readline()
+        if not line:
+            raise ConnectionError("the agent closed the connection without an answer")
+        data = json.loads(line)
         writer.close()
         if "error" in data:
             raise PermissionError(data["error"])
@@ -179,5 +212,12 @@ def main() -> int:
     if os.geteuid() != 0:
         log.error("the agent must run as root")
         return 1
-    asyncio.run(Agent().serve())
+    consoles = True
+    try:
+        from opstend.config import Config
+
+        consoles = Config.load("/etc/opstend/opstend.yaml").agent.consoles
+    except Exception:
+        log.warning("could not read /etc/opstend/opstend.yaml; consoles stay on")
+    asyncio.run(Agent(consoles=consoles).serve())
     return 0

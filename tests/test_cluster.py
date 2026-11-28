@@ -179,3 +179,71 @@ async def test_runner_completes():
         targets,
     )
     assert result.state == RolloutState.DONE and len(up.done) == 7
+
+
+def test_inventory_replacement_is_scoped_to_hosts():
+    from opstend.core.store import Store
+
+    store = Store()
+    for doc_id in ("linux:a", "linux:a:podman:x", "linux:ab", "pve:c:n1", "linux:b"):
+        store.put("host", doc_id, {"id": doc_id})
+    # A node reports only its own machine: other hosts stay, its stale guest goes.
+    store.apply(
+        {
+            "op": "replace",
+            "kind": "host",
+            "docs": {"linux:a": {"id": "linux:a"}},
+            "scope": ["linux:a"],
+        }
+    )
+    assert {d["id"] for d in store.list("host")} == {"linux:a", "linux:ab", "pve:c:n1", "linux:b"}
+    # The leader replaces the rest but keeps machines that nodes report themselves.
+    store.apply(
+        {
+            "op": "replace",
+            "kind": "host",
+            "docs": {"pve:c:n2": {"id": "pve:c:n2"}},
+            "keep": ["linux:a", "linux:b"],
+        }
+    )
+    assert {d["id"] for d in store.list("host")} == {"linux:a", "linux:b", "pve:c:n2"}
+
+
+async def test_machines_reach_node_hosts_through_the_cluster():
+    import ssl
+
+    from opstend.adapters.linux import Linux
+    from opstend.cluster.remote import ClusterRunner, Machines
+
+    local = {"linux:me": Linux("linux:me", "10.0.0.1")}
+    nodes = [
+        {"id": "n1", "host_id": "linux:me", "address": "10.0.0.1"},
+        {"id": "n2", "host_id": "linux:other", "address": "10.0.0.2"},
+        {"id": "n3", "address": "10.0.0.3"},
+    ]
+    m = Machines(
+        local, lambda: nodes, lambda: {"n2": "https://10.0.0.2:47471"}, ssl.create_default_context
+    )
+    assert set(m) == {"linux:me", "linux:other"}
+    assert m["linux:me"] is local["linux:me"]
+    runner = m["linux:other"].runner
+    assert isinstance(runner, ClusterRunner) and runner._url() == "https://10.0.0.2:47471"
+    assert Machines(local, lambda: nodes, dict, None).keys() == {"linux:me"}
+
+
+def test_a_joined_node_never_restarts_as_its_own_single_voter(tmp_path):
+    """Regression: a node crashed right after joining and came back as a one-node cluster."""
+    import json as _json
+
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+
+    cluster = tmp_path / "cluster"
+    cluster.mkdir()
+    (cluster / "membership.json").write_text(
+        _json.dumps({"voters": ["node-a"], "peers": {"node-a": "https://10.0.0.1:47471"}})
+    )
+    cfg = Config.model_validate({"data_dir": str(tmp_path), "node": {"id": "node-b", "name": "b"}})
+    rt = Runtime(cfg)
+    assert rt.raft.voters == ["node-a"]
+    assert "node-a" in _json.loads(rt.store.meta("peers"))
