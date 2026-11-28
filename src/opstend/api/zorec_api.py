@@ -43,6 +43,33 @@ class ConsoleQuestion(BaseModel):
     history: list[dict[str, str]] = Field(default_factory=list, max_length=12)
 
 
+def describe_target(rt: Runtime, target: str) -> str:
+    """Where the console runs, so Zorec proposes commands that exist there."""
+    kind, _, rest = target.partition(":")
+    if kind == "host":
+        host = rt.store.get("host", rest) or {}
+        apps = [w["name"] for w in rt.store.list("workload") if w.get("host_id") == rest]
+        return (
+            f"a root shell on the host {host.get('name', rest)} ({host.get('os', 'Linux')}; "
+            f"tools: {', '.join(host.get('tags', [])) or 'unknown'}). Applications run there as "
+            f"Podman containers ({', '.join(apps) or 'none'}); use podman, not docker."
+        )
+    host_id, _, name = rest.rpartition(":")
+    for w in rt.store.list("workload"):
+        for svc in w.get("services", []):
+            if f"{w['id']}-{svc['name']}" == name:
+                ports = ", ".join(
+                    f"{p['container']}/{p.get('protocol', 'tcp')}" for p in svc.get("ports", [])
+                )
+                return (
+                    f"a shell INSIDE the container {name} (service {svc['name']} of the application "
+                    f"{w['name']}, image {svc.get('image')}, listens on {ports or 'no ports'}) on host "
+                    f"{host_id}. There is no podman or docker in here and possibly no curl or wget; "
+                    "use what the image has (ps, ls, cat, the app's own tools) and 127.0.0.1 for its ports."
+                )
+    return f"a shell inside the container {name} on host {host_id}; no podman or docker in here."
+
+
 def public(ai: AISettings) -> dict[str, Any]:
     data = ai.model_dump(mode="json")
     for p in data["providers"]:
@@ -190,7 +217,12 @@ def routes(
                 403, tr("Zorec may not work in consoles. Allow it in Settings → Zorec & AI.")
             )
         answer = await console_help(
-            rt.provider, body.question, body.target, body.output, s.lang, body.history
+            rt.provider,
+            body.question,
+            describe_target(rt, body.target),
+            body.output,
+            s.lang,
+            body.history,
         )
         rt.audit.record(
             s.user,

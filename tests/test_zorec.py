@@ -270,3 +270,26 @@ def test_provider_addresses_are_plain_http_urls():
     with pytest.raises(ValueError):
         cfg(url="https://user:secret@example.com/v1")
     assert cfg(url="https://10.0.0.5:11434/v1/").url == "https://10.0.0.5:11434/v1"
+
+
+async def test_console_answers_turn_every_code_block_into_proposed_commands():
+    from opstend.zorec.assistant import console_help
+
+    class Shell(Fake):
+        async def complete(self, system, messages, max_tokens=None):
+            assert "INSIDE the container" in system
+            return Reply(
+                "Prüfe den Prozess.\n```bash\nps aux | grep node  # läuft node?\n```\n"
+                "Dann den Port:\n```sh\nnode -e \"require('http').get('http://127.0.0.1:3001')\"\n```\nFertig.",
+                "m",
+            )
+
+    a = await console_help(
+        Shell(cfg(model="m"), ["m"]), "läuft es?", "a shell INSIDE the container x", "", "de"
+    )
+    assert [c["command"] for c in a.commands] == [
+        "ps aux | grep node",
+        "node -e \"require('http').get('http://127.0.0.1:3001')\"",
+    ]
+    assert a.commands[0]["why"] == "läuft node?"
+    assert "```" not in a.text and "Fertig." in a.text

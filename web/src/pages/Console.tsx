@@ -17,8 +17,14 @@ const C = {
   reset: "\x1b[0m",
 };
 
+/** Markdown from the model as terminal text: **bold**, `code`, bullets, line endings. */
 function wrap(text: string) {
-  return text.replace(/\r?\n/g, "\r\n");
+  return text
+    .replace(/\*\*([^*\n]+)\*\*/g, "\x1b[1m$1\x1b[22m")
+    .replace(/`([^`\n]+)`/g, "\x1b[38;5;37m$1\x1b[39m")
+    .replace(/^\s*[*-]\s+/gm, "  • ")
+    .replace(/^#+\s*/gm, "")
+    .replace(/\r?\n/g, "\r\n");
 }
 
 /** Plain text of the last lines on screen, for Zorec's context. */

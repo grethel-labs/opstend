@@ -776,16 +776,16 @@ async def console_help(
         )
     text = reply.text
     commands: list[dict[str, str]] = []
-    m = re.search(r"```(?:commands|bash|sh|shell)?\s*\n(.*?)```", text, re.S)
-    if m:
-        text = (text[: m.start()] + text[m.end() :]).strip()
-        for line in m.group(1).splitlines():
-            line = line.strip()
+    fence = re.compile(r"```(?:commands|bash|sh|shell|console)?[ \t]*\n(.*?)```", re.S)
+    for block in fence.finditer(text):
+        for line in block.group(1).splitlines():
+            line = line.strip().removeprefix("$ ").removeprefix("# ")
             if not line or line.startswith("#"):
                 continue
-            cmd, _, why = line.partition("  #")
-            if "#" in line and not why:
-                cmd, _, why = line.partition(" #")
+            cmd, sep, why = line.partition("  #")
+            if not sep:
+                cmd, sep, why = line.partition(" # ")
             commands.append({"command": cmd.strip()[:500], "why": why.strip()[:200]})
+    text = fence.sub("", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     return ConsoleAnswer(text, commands[:8], reply.model, round(reply.seconds, 1))
