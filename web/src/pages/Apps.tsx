@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type Guest, type Job, type Service } from "../api";
 import { Diagram } from "../components/Diagram";
+import { ConsolePanel } from "../components/ConsolePanel";
 import { Icon } from "../components/Icon";
 import { Card, Dialog, Empty, HealthPill, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
 import { go, href, useCan, useData, useRoute, useT, when, useLang } from "../lib";
@@ -410,6 +411,8 @@ export function WorkloadDetail({ id }: { id: string }) {
   const [conns, setConns] = useState<Connection[]>([]);
   if (!data) return <Loading />;
   const w = data.workload;
+  const consoleTarget = isAdmin && w.host_id && w.state === "running" && w.services[0]
+    ? `container:${w.host_id}:${w.id}-${w.services[0].name}` : null;
   const act = (action: string, extra: Record<string, unknown> = {}) => flow.start(() => api.post<Job>(`/api/workloads/${w.id}/actions`, { action, ...extra }));
   const sandbox = w.environment === "sandbox";
   const allOk = w.tests.length > 0 && w.tests.every((x) => x.ok);
@@ -438,10 +441,28 @@ export function WorkloadDetail({ id }: { id: string }) {
           <button className="btn" onClick={() => act("restart")}><Icon name="refresh" />{t("Restart")}</button>
           <button className="btn" onClick={() => act("test")}><Icon name="check" />{t("Run checks")}</button>
           {!sandbox && <button className="btn" onClick={() => act("sandbox")}><Icon name="copy" />{t("Test a change in a sandbox")}</button>}
-          {w.host_id && isAdmin && w.state === "running" && <a className="btn" data-zorec="app-console" href={href(`/console?target=${encodeURIComponent(`container:${w.host_id}:${w.id}-${w.services[0]?.name}`)}&label=${encodeURIComponent(`${w.name} · ${w.services[0]?.name}`)}`)}><Icon name="terminal" />{t("Console")}</a>}
           <button className="btn danger" onClick={() => act("remove", { purge: sandbox })}>{t("Remove")}</button>
         </div>
       )}
+      <div className={consoleTarget ? "halves" : "grid"}>
+        <div className="grid">
+            <Card title={t("Checks")} flush>
+              {w.tests.length === 0 ? <Empty>{t("This application has no checks.")}</Empty> : w.tests.map((x) => (
+                <div key={x.name} className="item small"><div className="row between"><span>{x.name}</span>{x.ok === undefined ? <span className="pill plain">–</span> : <Pill state={x.ok ? "ok" : "failed"}>{x.ok ? t("passed") : t("failed")}</Pill>}</div>{x.detail && <span className="muted">{x.detail}</span>}</div>
+              ))}
+            </Card>
+            <Card title={t("Resources")}>
+              <div className="stack small">
+                <div className="row between"><span>CPU</span><b>{w.resources.cpus}</b></div>
+                <div className="row between"><span>{t("Memory")}</span><b>{w.resources.memory_mb} MB</b></div>
+                <div className="row between"><span>{t("Storage")}</span><b>{w.resources.storage_gb} GB</b></div>
+                {w.devices.map((d, i) => <div key={i} className="row between"><span>{d.kind.toUpperCase()}</span><b>{d.selector || t("any")}</b></div>)}
+                {Object.keys(w.secrets).length > 0 && <div className="row between"><span>{t("Secrets")}</span><b>{Object.keys(w.secrets).join(", ")}</b></div>}
+              </div>
+            </Card>
+        </div>
+        {consoleTarget && <ConsolePanel target={consoleTarget} label={`${w.name} · ${w.services[0]?.name}`} kind="terminal" />}
+      </div>
       <div className="grid split">
         <div className="grid">
           <Card title={t("Isolation and paths")} action={canAct && <button className="btn small" onClick={() => { setNet(w.network); setConns(w.connections); setEditNet(true); }}>{t("Change")}</button>}>
@@ -458,20 +479,6 @@ export function WorkloadDetail({ id }: { id: string }) {
           </Card>
         </div>
         <div className="grid">
-          <Card title={t("Checks")} flush>
-            {w.tests.length === 0 ? <Empty>{t("This application has no checks.")}</Empty> : w.tests.map((x) => (
-              <div key={x.name} className="item small"><div className="row between"><span>{x.name}</span>{x.ok === undefined ? <span className="pill plain">–</span> : <Pill state={x.ok ? "ok" : "failed"}>{x.ok ? t("passed") : t("failed")}</Pill>}</div>{x.detail && <span className="muted">{x.detail}</span>}</div>
-            ))}
-          </Card>
-          <Card title={t("Resources")}>
-            <div className="stack small">
-              <div className="row between"><span>CPU</span><b>{w.resources.cpus}</b></div>
-              <div className="row between"><span>{t("Memory")}</span><b>{w.resources.memory_mb} MB</b></div>
-              <div className="row between"><span>{t("Storage")}</span><b>{w.resources.storage_gb} GB</b></div>
-              {w.devices.map((d, i) => <div key={i} className="row between"><span>{d.kind.toUpperCase()}</span><b>{d.selector || t("any")}</b></div>)}
-              {Object.keys(w.secrets).length > 0 && <div className="row between"><span>{t("Secrets")}</span><b>{Object.keys(w.secrets).join(", ")}</b></div>}
-            </div>
-          </Card>
           <Card title={t("Jobs")} flush>
             {data.jobs.length === 0 ? <Empty>–</Empty> : data.jobs.map((j) => (
               <a key={j.id} className="item small" href={href(`/jobs/${j.id}`)} style={{ color: "inherit" }}><div className="row between"><span>{j.title}</span><Pill state={j.state} /></div><span className="muted">{when(j.updated_at, lang)}</span></a>

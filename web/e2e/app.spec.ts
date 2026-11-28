@@ -131,15 +131,28 @@ test("full automation is one click and can be taken back", async ({ page }) => {
   await expect(page.getByRole("button", { name: /Ausgewogen/ })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("a host console runs commands and hands @zorec questions to Zorec", async ({ page }) => {
+test("a host console opens beside the host details, grows and keeps its session", async ({ page }) => {
   await page.goto("/#/hosts/linux%3Anuc-c");
-  await page.getByRole("link", { name: "Konsole" }).click();
-  await expect(page.getByText("Verbunden")).toBeVisible();
+  const panel = page.locator(".console-panel");
+  await expect(panel).toHaveClass(/closed/);
+  await page.getByRole("button", { name: "Konsole öffnen" }).click();
+  await expect(panel).toHaveClass(/compact/);
+  await expect(panel.getByText("Verbunden")).toBeVisible();
+  const compact = await panel.boundingBox();
   const term = page.locator(".console-term");
   await term.click();
   await page.keyboard.type("uptime\r");
   await expect(term).toContainText("load average");
+  await page.getByRole("button", { name: "Vergrößern" }).click();
+  await expect(panel).toHaveClass(/expanded/);
+  const big = await panel.boundingBox();
+  expect(big!.width * big!.height).toBeGreaterThan(compact!.width * compact!.height * 2.5);
+  await expect(term).toContainText("load average"); // same session after resizing
+  await expect(page.locator(".console-panel .xterm-helper-textarea")).toBeFocused();
   await page.keyboard.type("@zorec warum ist sensorik ausgefallen?");
   await page.keyboard.press("Enter");
   await expect(term).toContainText("Zorec");
+  await page.getByRole("button", { name: "Verkleinern" }).click();
+  await expect(panel).toHaveClass(/compact/);
+  await expect(term).toContainText("load average");
 });

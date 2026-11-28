@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { api } from "../api";
-import { Icon } from "../components/Icon";
-import { Mascot } from "../components/Zorec";
-import { href, isDark, useCan, useLang, useRoute, useT } from "../lib";
+import { isDark, useLang, useRoute, useT } from "../lib";
+import { ConsolePanel } from "../components/ConsolePanel";
 
 type ConsoleAnswer = { text: string; commands: { command: string; why: string }[]; model: string | null; seconds: number | null };
 
@@ -32,20 +31,21 @@ function screen(term: Terminal, lines = 400) {
   return out.join("\n").replace(/\n+$/, "");
 }
 
-export function Console() {
+export type ConsoleState = "connecting" | "open" | "closed";
+export type Mood = "idle" | "thinking" | "acting";
+
+/** One live terminal. The element only resizes when its container changes; the session stays. */
+export function TerminalView({ target, reload = 0, onState, onMood }: {
+  target: string; reload?: number; onState?: (s: ConsoleState) => void; onMood?: (m: Mood) => void;
+}) {
   const t = useT();
   const lang = useLang();
-  const route = useRoute();
-  const isAdmin = useCan("admin");
-  const target = route.params.get("target") ?? "";
-  const label = route.params.get("label") ?? target.split(":").slice(-1)[0];
   const host = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<"connecting" | "open" | "closed">("connecting");
-  const [mood, setMood] = useState<"idle" | "thinking" | "acting">("idle");
-  const [reload, setReload] = useState(0);
+  const setState = (s: ConsoleState) => onState?.(s);
+  const setMood = (m: Mood) => onMood?.(m);
 
   useEffect(() => {
-    if (!host.current || !target || !isAdmin) return;
+    if (!host.current || !target) return;
     const dark = isDark();
     const term = new Terminal({
       cursorBlink: true,
@@ -188,30 +188,17 @@ export function Console() {
       ws.close();
       term.dispose();
     };
-  }, [target, isAdmin, reload, lang]);
+  }, [target, reload, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!isAdmin) return <div className="banner warn">{t("Only administrators can open consoles.")}</div>;
-
-  return (
-    <div className="console-page">
-      <div className="page-head">
-        <div>
-          <div className="eyebrow">{target.startsWith("container:") ? t("Container console") : t("Host console")}</div>
-          <h1>{label}</h1>
-        </div>
-        <div className="row">
-          <span className={`pill ${state === "open" ? "ok" : state === "connecting" ? "info" : "plain"}`}>
-            {{ connecting: t("Connecting …"), open: t("Connected"), closed: t("Closed") }[state]}
-          </span>
-          {state === "closed" && <button className="btn" onClick={() => setReload((r) => r + 1)}><Icon name="refresh" size={14} />{t("Reconnect")}</button>}
-          <a className="btn ghost" href={href("/infra")}>{t("Close")}</a>
-        </div>
-      </div>
-      <div className="console-hint" data-zorec="console-hint">
-        <Mascot mood={mood} size={28} />
-        <span>{t("Type @zorec and a question to ask Zorec about this machine. It proposes commands; each runs only when you press Enter.")}</span>
-      </div>
-      <div ref={host} className="console-term" data-zorec="terminal" />
-    </div>
-  );
+  return <div ref={host} className="console-term" data-zorec="terminal" />;
 }
+
+/** Full page console (direct links); detail pages embed a ConsolePanel instead. */
+export function Console() {
+  const route = useRoute();
+  const target = route.params.get("target") ?? "";
+  const label = route.params.get("label") ?? target.split(":").slice(-1)[0];
+  return <ConsolePanel target={target} label={label} kind="terminal" start="expanded" />;
+}
+
+
