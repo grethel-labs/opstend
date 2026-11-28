@@ -38,3 +38,26 @@ async def test_agent_roundtrip_over_unix_socket(tmp_path):
         assert out.stdout == "ok\n"
         with pytest.raises(PermissionError):
             await runner.run(["bash", "-c", "id"])
+
+
+async def test_agent_answers_when_a_program_is_missing(tmp_path):
+    import asyncio
+    import getpass
+
+    from opstend.agent import Agent, AgentRunner
+
+    class Missing:
+        async def run(self, argv, **kw):
+            raise FileNotFoundError(2, "No such file", argv[0])
+
+    agent = Agent(path=tmp_path / "a.sock", user=getpass.getuser(), runner=Missing())
+    server = asyncio.create_task(agent.serve())
+    for _ in range(50):
+        if (tmp_path / "a.sock").exists():
+            break
+        await asyncio.sleep(0.02)
+    try:
+        res = await AgentRunner(path=tmp_path / "a.sock").run(["virsh", "list"], check=False)
+        assert res.code == 127 and "not installed" in res.stderr
+    finally:
+        server.cancel()

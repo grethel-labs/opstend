@@ -53,6 +53,10 @@ case "$(uname -m)" in
   i686|i386) ARCH=386; UVARCH=i686 ;;
   *) die "architecture $(uname -m) is not supported" ;;
 esac
+# A 32-bit userland on a 64-bit kernel (containers, emulation) reports the kernel's machine.
+if [ "$(getconf LONG_BIT 2>/dev/null)" = "32" ]; then
+  case "$ARCH" in amd64) ARCH=386; UVARCH=i686 ;; arm64) ARCH=armv7; UVARCH=armv7 ;; esac
+fi
 
 LIBC=gnu
 ldd --version 2>&1 | grep -qi musl && LIBC=musl
@@ -125,20 +129,21 @@ export UV_PYTHON_INSTALL_DIR="$PREFIX/python" UV_CACHE_DIR="$PREFIX/cache"
 case "$ARCH" in amd64|arm64) ;; *)
   # Some dependencies ship no prebuilt wheels for these architectures; build them locally.
   say "installing build tools for $ARCH"
-  if need apt-get; then pkg_install build-essential libssl-dev libffi-dev cargo
-  elif need dnf; then pkg_install gcc openssl-devel libffi-devel cargo
-  elif need apk; then pkg_install build-base openssl-dev libffi-dev cargo
-  elif need zypper; then pkg_install gcc libopenssl-devel libffi-devel cargo
-  elif need pacman; then pkg_install base-devel openssl libffi rust; fi ;;
+  if need apt-get; then pkg_install build-essential pkg-config libssl-dev libffi-dev cargo
+  elif need dnf; then pkg_install gcc pkgconf-pkg-config openssl-devel libffi-devel cargo
+  elif need apk; then pkg_install build-base pkgconf openssl-dev libffi-dev cargo
+  elif need zypper; then pkg_install gcc pkg-config libopenssl-devel libffi-devel cargo
+  elif need pacman; then pkg_install base-devel pkgconf openssl libffi rust; fi ;;
 esac
 
 REL="$PREFIX/releases/$VERSION"
-if [ ! -x "$REL/bin/opstend" ]; then
-  "$PREFIX/bin/uv" venv -q --python 3.13 "$REL"
+# A local wheel may be a rebuild of the same version, so it always replaces the files.
+if [ ! -x "$REL/bin/opstend" ] || [ -n "$WHEEL_FILE" ]; then
+  [ -x "$REL/bin/python" ] || "$PREFIX/bin/uv" venv -q --python 3.13 "$REL"
   EXTRA_INDEX=""
   [ "$ARCH" = "armv7" ] && EXTRA_INDEX="--extra-index-url https://www.piwheels.org/simple"
   # shellcheck disable=SC2086
-  VIRTUAL_ENV="$REL" "$PREFIX/bin/uv" pip install -q $EXTRA_INDEX "$TMP/${WHEEL}[signing]"
+  VIRTUAL_ENV="$REL" "$PREFIX/bin/uv" pip install -q --reinstall-package opstend $EXTRA_INDEX "$TMP/${WHEEL}[signing]"
 fi
 PREV="$(readlink "$PREFIX/current" 2>/dev/null || true)"
 ln -sfn "$REL" "$PREFIX/current.new" && mv -T "$PREFIX/current.new" "$PREFIX/current"
@@ -155,10 +160,14 @@ if ! id opstend >/dev/null 2>&1; then
 fi
 install -d -m 0750 -o opstend -g opstend "$DATA"
 install -d -m 0750 -o root -g opstend "$CONF" "$CONF/secrets"
+# The address other nodes use: the source address of the default route.
+ADDR="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)"
+[ -n "$ADDR" ] || ADDR="$(hostname -I 2>/dev/null | awk '{print $1}')"
 if [ ! -f "$CONF/opstend.yaml" ]; then
   cat > "$CONF/opstend.yaml" <<YAML
 node:
   name: $(cat /proc/sys/kernel/hostname)
+  address: ${ADDR:-127.0.0.1}
   site: default
 listen:
   web: 0.0.0.0:8443
@@ -188,10 +197,16 @@ PY
   chown root:opstend "$CONF/tls.key" "$CONF/tls.crt"; chmod 0640 "$CONF/tls.key"
 fi
 
-SRC="https://raw.githubusercontent.com/$REPO/v$VERSION/packaging"
+if [ -n "$JOIN" ]; then
+  printf '%s\n' "$JOIN" > "$CONF/secrets/join-token"; chmod 0600 "$CONF/secrets/join-token"
+  chown opstend "$CONF/secrets/join-token"
+fi
+
+# Service definitions ship inside the package, so offline installs need no download.
+SRC="$("$REL/bin/python" -c 'import opstend, pathlib; print(pathlib.Path(opstend.__file__).parent / "service")')"
 if [ "$INIT" = "systemd" ]; then
   for unit in opstend.service opstend-agent.service; do
-    curl -fsSL -o "/etc/systemd/system/$unit" "$SRC/systemd/$unit"
+    install -m 0644 "$SRC/systemd/$unit" "/etc/systemd/system/$unit"
   done
   [ "$DEMO" = "yes" ] && sed -i 's|serve --config|serve --demo --config|' /etc/systemd/system/opstend.service
   systemctl daemon-reload
@@ -199,7 +214,7 @@ if [ "$INIT" = "systemd" ]; then
   systemctl restart opstend-agent.service opstend.service
 else
   for svc in opstend opstend-agent; do
-    curl -fsSL -o "/etc/init.d/$svc" "$SRC/openrc/$svc"; chmod 0755 "/etc/init.d/$svc"
+    install -m 0755 "$SRC/openrc/$svc" "/etc/init.d/$svc"
     rc-update add "$svc" default >/dev/null
     rc-service "$svc" restart >/dev/null
   done
@@ -219,10 +234,5 @@ if [ "$ok" != "yes" ]; then
   die "OpsTend did not answer on port 8443; see the service log"
 fi
 
-if [ -n "$JOIN" ]; then
-  printf '%s\n' "$JOIN" > "$CONF/secrets/join-token"; chmod 0600 "$CONF/secrets/join-token"
-  chown opstend "$CONF/secrets/join-token"
-  say "join token stored; the node joins on its next start"
-fi
-ADDR="$(hostname -I 2>/dev/null | awk '{print $1}')"
+[ -n "$JOIN" ] && say "joining the cluster; the node appears under Cluster within a minute"
 say "ready: https://${ADDR:-$(hostname)}:8443  (first visit creates the admin account)"

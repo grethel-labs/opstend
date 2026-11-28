@@ -251,3 +251,22 @@ def test_full_automation_preset(client):
 def test_zorec_works_without_ai(client):
     r = client.post("/api/zorec", json={"question": "Zeige mir die Sicherheit"}).json()
     assert r["source"] == "rules" and r["ui"][0]["target"] == "#/security"
+
+
+async def test_the_same_model_on_a_larger_context_wins():
+    big = cfg(id="big", model="m-35b", context_tokens=131072)
+    small = cfg(id="small", model="m-35b", context_tokens=32768)
+    ai = AISettings(enabled=True, providers=[big, small], active="big")
+    fast = Fake(small, ["m-35b"], seconds={"m-35b": 0.5})
+    slow = Fake(big, ["m-35b"], seconds={"m-35b": 4.0})
+    decision = await selection.search(ai, {"big": slow, "small": fast})
+    assert decision["best"] == {"provider": "big", "model": "m-35b"}
+    assert decision["action"] == "kept"
+
+
+def test_provider_addresses_are_plain_http_urls():
+    with pytest.raises(ValueError):
+        cfg(url="file:///etc/passwd")
+    with pytest.raises(ValueError):
+        cfg(url="https://user:secret@example.com/v1")
+    assert cfg(url="https://10.0.0.5:11434/v1/").url == "https://10.0.0.5:11434/v1"

@@ -141,8 +141,8 @@ jobs:
         with:
           persist-credentials: false
       - run: shellcheck -S warning packaging/install.sh
-      - run: shellcheck -S warning -s sh -e SC1008,SC2034 packaging/openrc/*
-      - run: systemd-analyze verify --man=no packaging/systemd/*.service || true
+      - run: shellcheck -S warning -s sh -e SC1008,SC2034 src/opstend/service/openrc/*
+      - run: systemd-analyze verify --man=no src/opstend/service/systemd/*.service || true
 
   dependencies:
     name: Dependency review

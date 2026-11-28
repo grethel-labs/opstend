@@ -154,6 +154,7 @@ class Result:
     provider: str
     model: str
     local: bool
+    context_tokens: int = 0
     passed: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
     seconds: float = 0.0
@@ -187,11 +188,12 @@ def size_hint(model: str) -> float:
 
 
 def rank_key(r: Result, prefer: Prefer) -> tuple[float, ...]:
+    """Lower is better. A model proven on a larger context beats the same model on a smaller one."""
     if prefer == Prefer.SPEED:
-        return (r.seconds,)
+        return (r.seconds / max(1, r.context_tokens) * 1000, -r.context_tokens)
     if prefer == Prefer.LOCAL:
-        return (0 if r.local else 1, -size_hint(r.model), r.seconds)
-    return (-size_hint(r.model), r.seconds)
+        return (0 if r.local else 1, -size_hint(r.model), -r.context_tokens, r.seconds)
+    return (-size_hint(r.model), -r.context_tokens, r.seconds)
 
 
 def matches(model: str, include: list[str], exclude: list[str]) -> bool:
@@ -203,7 +205,7 @@ def matches(model: str, include: list[str], exclude: list[str]) -> bool:
 async def evaluate(provider: Provider, cfg: ProviderConfig, model: str) -> Result:
     original = (cfg.model, cfg.temperature)
     cfg.model, cfg.temperature = model, 0.0  # reproducible answers
-    result = Result(cfg.id, model, cfg.local)
+    result = Result(cfg.id, model, cfg.local, cfg.context_tokens)
     try:
         for case in suite(cfg.context_tokens):
             try:

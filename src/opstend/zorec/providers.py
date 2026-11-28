@@ -27,9 +27,10 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 import httpx
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from opstend.core.models import Model
 
@@ -58,6 +59,19 @@ class ProviderConfig(Model):
     command: str | None = None  # cli: codex | gemini
     timeout_s: int = Field(default=180, ge=10, le=900)
     temperature: float | None = Field(default=None, ge=0, le=2)
+
+    @field_validator("url")
+    @classmethod
+    def _plain_http_url(cls, value: str | None) -> str | None:
+        """Only http(s) endpoints without credentials, query or fragment (keys go in the vault)."""
+        if value is None or value == "":
+            return None
+        parts = urlsplit(value)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("the address must start with http:// or https://")
+        if parts.username or parts.password or parts.query or parts.fragment:
+            raise ValueError("put keys in the API key field, not in the address")
+        return value.rstrip("/")
 
 
 @dataclass
@@ -191,6 +205,18 @@ PRESETS: dict[str, Preset] = {
 # --- HTTP providers -------------------------------------------------------------------
 
 
+def _why(url: str, exc: Exception) -> ProviderError:
+    """A readable reason instead of a generic network error."""
+    text = str(exc)
+    if "CERTIFICATE_VERIFY_FAILED" in text or "certificate" in text.lower():
+        return ProviderError(f"{url}: the TLS certificate is not trusted (add its CA)")
+    if isinstance(exc, httpx.ConnectTimeout):
+        return ProviderError(f"{url} did not answer (firewall or wrong address?)")
+    if isinstance(exc, httpx.ConnectError):
+        return ProviderError(f"{url} refused the connection or is not reachable")
+    return ProviderError(f"{url}: {type(exc).__name__}")
+
+
 def _client(cfg: ProviderConfig, transport: httpx.AsyncBaseTransport | None) -> httpx.AsyncClient:
     verify: ssl.SSLContext | bool = True
     if cfg.ca_pem:
@@ -220,7 +246,7 @@ class OpenAICompatible:
         try:
             resp = await self.client.get(f"{self.url}/models", headers=self.headers)
         except httpx.HTTPError as exc:
-            raise ProviderError(f"{self.url} is not reachable") from exc
+            raise _why(self.url, exc) from exc
         if resp.status_code != 200:
             raise ProviderError(f"listing models returned {resp.status_code}")
         return sorted(str(m["id"]).removeprefix("models/") for m in resp.json().get("data", []))
@@ -246,7 +272,7 @@ class OpenAICompatible:
         except httpx.TimeoutException as exc:
             raise ProviderError("the model did not answer in time") from exc
         except httpx.HTTPError as exc:
-            raise ProviderError(f"{self.url} is not reachable") from exc
+            raise _why(self.url, exc) from exc
         if resp.status_code == 401:
             raise ProviderError("the API key is not valid")
         if resp.status_code == 429:
@@ -287,7 +313,7 @@ class Ollama:
             resp = await self.client.get(f"{self.url}/api/tags", headers=self.headers)
             resp.raise_for_status()
         except httpx.HTTPError as exc:
-            raise ProviderError(f"{self.url} is not reachable") from exc
+            raise _why(self.url, exc) from exc
         return sorted(m["name"] for m in resp.json().get("models", []))
 
     async def complete(
@@ -311,7 +337,7 @@ class Ollama:
         try:
             resp = await self.client.post(f"{self.url}/api/chat", json=body, headers=self.headers)
         except httpx.HTTPError as exc:
-            raise ProviderError(f"{self.url} is not reachable") from exc
+            raise _why(self.url, exc) from exc
         if resp.status_code != 200:
             raise ProviderError(f"the model returned {resp.status_code}")
         data = resp.json()

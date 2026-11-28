@@ -154,3 +154,30 @@ def test_device_requests_limit_candidates(client):
     assert preview["host"] == "linux:host-b"
     rejected = [c for c in preview["candidates"] if not c["fits"]]
     assert any("usb" in " ".join(c["reasons"]) for c in rejected)
+
+
+def test_consoles_need_same_origin_and_screens_need_proxmox(client):
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    with (
+        pytest.raises(WebSocketDisconnect) as exc,
+        client.websocket_connect(
+            "/api/console?target=host:linux:nuc-c", headers={"origin": "https://evil.example"}
+        ) as ws,
+    ):
+        ws.receive_text()
+    assert exc.value.code == 4403
+    with client.websocket_connect(
+        "/api/console?target=host:linux:nuc-c", headers={"origin": "http://testserver"}
+    ) as ws:
+        assert b"Demo console" in ws.receive_bytes()
+        ws.send_bytes(b"uptime\r")
+        out = b""
+        for _ in range(40):
+            out += ws.receive_bytes()
+            if b"load average" in out:
+                break
+        assert b"load average" in out
+    r = client.post("/api/guests/pve:home:101/screen")
+    assert r.status_code == 409, r.text

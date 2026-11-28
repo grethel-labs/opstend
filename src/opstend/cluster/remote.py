@@ -1,0 +1,119 @@
+"""Run commands on another cluster node's own machine.
+
+Every node manages the machine it runs on through its local agent. When the
+leader needs that machine (deploy a workload, patch, scan), it sends the command
+to the node over the cluster's mutual TLS connection; the node hands it to its
+agent, which applies the same allowlist and deny rules as for local commands.
+No SSH keys are distributed between nodes.
+"""
+
+from __future__ import annotations
+
+import base64
+import ssl
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from typing import Any
+
+import httpx
+
+from opstend.adapters.linux import Linux
+from opstend.adapters.runner import CommandError, Result, Runner
+
+
+class ClusterRunner(Runner):
+    def __init__(
+        self, url: Callable[[], str | None], context: Callable[[], ssl.SSLContext]
+    ) -> None:
+        super().__init__()
+        self._url = url
+        self._context = context
+
+    def available(self, program: str) -> bool:
+        return True
+
+    async def run(
+        self,
+        argv: list[str],
+        *,
+        check: bool = True,
+        input_data: bytes | None = None,
+        timeout: float | None = None,
+        env: dict[str, str] | None = None,
+    ) -> Result:
+        url = self._url()
+        if not url:
+            raise ConnectionError("the node is not reachable")
+        limit = timeout or self.timeout
+        body = {
+            "argv": argv,
+            "env": env or {},
+            "timeout": limit,
+            "stdin": base64.b64encode(input_data).decode() if input_data is not None else None,
+        }
+        async with httpx.AsyncClient(verify=self._context(), timeout=limit + 15) as client:
+            resp = await client.post(f"{url}/cluster/exec", json=body)
+        if resp.status_code == 403:
+            raise PermissionError(resp.json().get("detail", "refused"))
+        resp.raise_for_status()
+        data = resp.json()
+        result = Result(argv, int(data["code"]), data["stdout"], data["stderr"])
+        if check and result.code != 0:
+            raise CommandError(argv, result.code, result.stderr)
+        return result
+
+
+class Machines(Mapping[str, Linux]):
+    """Linux adapters by host id: configured ones plus each node's own machine."""
+
+    def __init__(
+        self,
+        configured: dict[str, Linux],
+        nodes: Callable[[], list[dict[str, Any]]],
+        peers: Callable[[], dict[str, str]],
+        context: Callable[[], ssl.SSLContext] | None,
+    ) -> None:
+        self.configured = configured
+        self._nodes = nodes
+        self._peers = peers
+        self._context = context
+        self._cache: dict[str, Linux] = {}
+
+    def _url_of(self, node_id: str) -> Callable[[], str | None]:
+        return lambda: self._peers().get(node_id)
+
+    def _remote(self) -> dict[str, Linux]:
+        if self._context is None:
+            return {}
+        out: dict[str, Linux] = {}
+        for node in self._nodes():
+            host_id = node.get("host_id")
+            if not host_id or host_id in self.configured:
+                continue
+            adapter = self._cache.get(host_id)
+            if adapter is None:
+                adapter = Linux(
+                    host_id,
+                    node.get("address", ""),
+                    ClusterRunner(self._url_of(str(node["id"])), self._context),
+                    site=node.get("site", "default"),
+                )
+                self._cache[host_id] = adapter
+            out[host_id] = adapter
+        return out
+
+    def _all(self) -> dict[str, Linux]:
+        return {**self._remote(), **self.configured}
+
+    def __getitem__(self, key: str) -> Linux:
+        return self._all()[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._all())
+
+    def __len__(self) -> int:
+        return len(self._all())
+
+
+def scoped(doc_id: str, scopes: Sequence[str]) -> bool:
+    """Whether an inventory id belongs to one of the host scopes (`linux:a`, `linux:a:…`, `linux:a/…`)."""
+    return any(doc_id == s or doc_id.startswith((f"{s}:", f"{s}/")) for s in scopes)

@@ -16,7 +16,7 @@ type Msg = { id: string; role: "user" | "assistant"; text: string; answer?: Answ
 
 let seq = 0;
 const newId = () => `${Date.now().toString(36)}-${(seq++).toString(36)}`;
-type Status = { mode: "rules" | "model"; reason: string; enabled: boolean; capabilities: string[] };
+type Status = { mode: "rules" | "model"; reason: string; model?: string | null; enabled: boolean; capabilities: string[] };
 type Mood = "idle" | "thinking" | "acting" | "happy";
 type Sketch = { label: string; source: string };
 
@@ -270,7 +270,8 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
     for (const u of ui) {
       if (u.kind === "navigate") {
         go(u.target.replace(/^#/, ""));
-        note(index, t("Opened {page}", { page: u.label || u.target }));
+        const link = document.querySelector(`nav a[href="${CSS.escape(u.target.split("?")[0])}"]`);
+        note(index, t("Opened {page}", { page: u.label || link?.textContent?.trim() || u.target }));
         await wait(500);
       } else if (u.kind === "highlight") {
         const el = await until(() => find(u.target));
@@ -301,7 +302,7 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
     const q = question.trim();
     if (!q) return;
     setText("");
-    const history = log.slice(-8).map((m) => ({ role: m.role, content: m.text }));
+    const history = log.slice(-20).map((m) => ({ role: m.role, content: m.text }));
     setLog((l) => [...l, { id: newId(), role: "user", text: q }]);
     setMood("thinking");
     try {
@@ -341,7 +342,7 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
   };
   const section = "/" + (route.path.split("/")[1] ?? "");
   const chips = suggestions[section] ?? suggestions["/"];
-  const modelLabel = ai?.mode === "model" ? ai.reason : t("rule based");
+  const modelLabel = ai?.mode === "model" ? (ai.model ?? ai.reason) : t("rule based");
 
   if (!open) {
     return (

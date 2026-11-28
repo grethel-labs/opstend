@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import re
+import ssl
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode, urlparse
 
 import httpx
 
@@ -82,10 +83,12 @@ class Proxmox:
         self.cluster = cluster
         self.task_poll = task_poll
         self.task_timeout = task_timeout
+        self._auth = f"PVEAPIToken={token_id}={token_secret}"
+        self._tls = pinned_context(cert_pem)
         self._client = httpx.AsyncClient(
             base_url=f"{self.url}/api2/json",
-            headers={"Authorization": f"PVEAPIToken={token_id}={token_secret}"},
-            verify=pinned_context(cert_pem),
+            headers={"Authorization": self._auth},
+            verify=self._tls,
             transport=transport,
             timeout=20.0,
         )
@@ -154,7 +157,7 @@ class Proxmox:
                     id=f"pve:{self.cluster}:node:{node}",
                     name=node,
                     platform=Platform.PROXMOX,
-                    address=self.url,
+                    address=urlparse(self.url).hostname or self.url,
                     cluster=self.cluster,
                     health=Health.OK if online else Health.CRITICAL,
                     capacity=Resources(
@@ -290,6 +293,20 @@ class Proxmox:
         node, path = self._path(guest)
         upid = await self.post(f"{path}/status/{action}")
         await self.wait_task(node, upid)
+
+    async def vnc(self, guest: Guest) -> dict[str, Any]:
+        """Open a VNC proxy for the guest's screen; the ticket is also the VNC password."""
+        _, path = self._path(guest)
+        data = await self.post(f"{path}/vncproxy", websocket=1)
+        query = urlencode({"port": data["port"], "vncticket": data["ticket"]})
+        url = f"{self.url}/api2/json{path}/vncwebsocket?{query}".replace("https://", "wss://", 1)
+        ctx = self._tls if isinstance(self._tls, ssl.SSLContext) else ssl.create_default_context()
+        return {
+            "url": url,
+            "ticket": data["ticket"],
+            "headers": {"Authorization": self._auth},
+            "ssl": ctx,
+        }
 
     async def state(self, guest: Guest) -> GuestState:
         _, path = self._path(guest)

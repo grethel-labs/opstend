@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -101,14 +101,31 @@ class Store:
             cur = db.execute("DELETE FROM docs WHERE kind=? AND id=?", (kind, doc_id))
         return cur.rowcount > 0
 
-    def replace_kind(self, kind: str, docs: dict[str, dict[str, Any]]) -> None:
-        """Replace all documents of one kind, e.g. a fresh inventory snapshot."""
+    def replace_kind(
+        self,
+        kind: str,
+        docs: dict[str, dict[str, Any]],
+        scope: Sequence[str] | None = None,
+        keep: Sequence[str] | None = None,
+    ) -> None:
+        """Replace the documents of one kind, e.g. a fresh inventory snapshot.
+
+        `scope`: only documents of these hosts are replaced (a node reporting its own
+        machine). `keep`: documents of these hosts stay (the leader's snapshot of the
+        remaining integrations leaves node-reported machines alone).
+        """
+        from opstend.cluster.remote import scoped
+
         with self.transaction() as db:
             existing = {
                 r[0]: int(r[1])
                 for r in db.execute("SELECT id, version FROM docs WHERE kind=?", (kind,))
             }
             for doc_id in set(existing) - set(docs):
+                if scope is not None and not scoped(doc_id, scope):
+                    continue
+                if keep and scoped(doc_id, keep):
+                    continue
                 db.execute("DELETE FROM docs WHERE kind=? AND id=?", (kind, doc_id))
             for doc_id, data in docs.items():
                 payload = json.dumps(data, sort_keys=True, separators=(",", ":"))
@@ -144,7 +161,9 @@ class Store:
         if op == "delete":
             return self.delete(command["kind"], command["id"])
         if op == "replace":
-            self.replace_kind(command["kind"], command["docs"])
+            self.replace_kind(
+                command["kind"], command["docs"], command.get("scope"), command.get("keep")
+            )
             return None
         if op == "meta":
             self.set_meta(command["key"], command["value"])
