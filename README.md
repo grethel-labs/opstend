@@ -1,63 +1,106 @@
-<p align="center">
+<h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="web/public/brand/opstend-dark.svg" />
-    <img src="web/public/brand/opstend.svg" alt="" width="80" height="80" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg" />
+    <img src="docs/brand/logo-light.svg" alt="OpsTend" width="340" />
   </picture>
-</p>
-
-<h1 align="center">OpsTend</h1>
+</h1>
 
 <p align="center">
-  <strong>Self-managing operations for Proxmox, Linux and UniFi</strong><br />
-  One app for your servers, guests, containers and network – it watches, explains,
-  scans, updates and repairs, and asks you before anything risky.<br />
-  by <a href="https://github.com/grethel-labs">Grethel Labs</a> · assistant: <b>Zorec</b>
+  <b>Your homelab and small-office infrastructure, run by itself.</b><br />
+  Proxmox, Linux servers, containers and UniFi networks in one app that watches, explains,
+  scans, updates and repairs – and asks you before anything risky. With <b>Zorec</b>, an assistant
+  that works in the app, in your consoles and without any cloud if you want.
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/operations.png" alt="OpsTend operations view: incidents and decisions first" width="860" />
+  <a href="#try-it"><b>▶ Try the demo in one command</b></a> ·
+  <a href="#install">Install on any Linux</a> ·
+  <a href="docs/architecture.md">How it works</a>
 </p>
 
-## What it does
-
-| | |
-| --- | --- |
-| **Operations first** | Opens with incidents and pending decisions. Every change is a job with a plain-language preview, your approval (or policy), execution, readback and rollback. |
-| **Proxmox and beyond** | Start, stop, snapshot, back up, clone from templates and migrate VMs, LXC and containers – the same buttons on Proxmox VE, libvirt and Podman, on any Linux distribution and architecture. |
-| **Network insight across systems** | Joins UniFi ports, VLANs, PoE and clients with Proxmox bridges, guest NICs, firewall rules, WireGuard and published services. Finds what no single system sees, e.g. *a guest tagged with VLAN 40 on a switch port that does not carry it*, and explains paths: *why can't my phone reach the media server?* |
-| **Interactive topology** | Drawn with [excaliplant](https://github.com/grethel-labs/excaliplant): fixed aspect ratio, clickable elements, layers for cabling, networks and access. |
-| **Independent security scans** | Packages and images via Trivy or OSV, prioritised with CISA KEV and EPSS and by whether a service is actually reachable from outside; host hardening checks. |
-| **Self-management** | Restarts failing services, patches in the maintenance window, withdraws exposure of known-exploited services, moves roles off failed nodes – within budgets, cooldowns and a kill switch you control. |
-| **Coordinated updates** | One rollout for OS packages, Proxmox, UniFi firmware, apps and OpsTend itself: canary first, access points before switches before the gateway, never losing quorum, health gate after every wave. |
-| **AI-assisted deployment** | Paste a repository URL: Zorec reads the Compose file or Containerfile, proposes a hardened rootless deployment and asks only for what it cannot know. |
-| **Highly available** | Several nodes share the work instead of all running everything. A Raft-replicated control state survives the loss of the leader; roles move automatically. New nodes join with a one-line command. |
-| **Installable app** | The web app is a PWA: install it on phones, tablets and desktops. |
+<p align="center">
+  <a href="https://github.com/grethel-labs/opstend/actions/workflows/release.yml"><img src="https://github.com/grethel-labs/opstend/actions/workflows/release.yml/badge.svg" alt="Release" /></a>
+  <a href="https://github.com/grethel-labs/opstend/releases/latest"><img src="https://img.shields.io/github/v/release/grethel-labs/opstend?color=0b7168&label=release" alt="latest release" /></a>
+  <img src="https://img.shields.io/badge/architectures-amd64%20·%20arm64%20·%20armv7%20·%20ppc64le%20·%20s390x%20·%20riscv64%20·%20386-0b7168" alt="architectures" />
+  <img src="https://img.shields.io/badge/app-PWA-0b7168" alt="installable web app" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0b7168" alt="Apache-2.0" /></a>
+</p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/topology-dark.png" />
-    <img src="docs/screenshots/topology.png" alt="Network topology rendered with excaliplant" width="860" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/operations-dark.png" />
+    <img src="docs/screenshots/operations.png" alt="OpsTend opens with incidents and decisions" width="100%" />
   </picture>
 </p>
+
+<p align="center">
+  <kbd>Proxmox VE</kbd> <kbd>Debian · Ubuntu · Fedora · openSUSE · Alpine · Arch</kbd> <kbd>Podman</kbd>
+  <kbd>libvirt</kbd> <kbd>UniFi</kbd> <kbd>WireGuard</kbd> <kbd>Trivy · OSV · KEV · EPSS</kbd>
+  <kbd>Ollama · llama.cpp · vLLM</kbd> <kbd>Claude · OpenAI · Gemini</kbd>
+</p>
+
+## Why OpsTend?
+
+- **Decisions first, not dashboards.** The start page shows what needs you: incidents, pending approvals and what OpsTend is fixing right now. Every change is a job with a plain-language preview, approval (or your policy), execution, readback and rollback.
+- **Proxmox and beyond.** Start, stop, snapshot, back up, clone and migrate VMs, LXC and containers with the same buttons on Proxmox VE, libvirt and Podman – on any Linux distribution and architecture.
+- **A network view that connects the dots.** UniFi ports, VLANs, PoE and Wi-Fi joined with Proxmox bridges, guest NICs, firewall rules and WireGuard. OpsTend finds what no single system sees – *a guest tagged VLAN 40 on a port that does not carry it* – and explains paths: *why can't my phone reach the media server?*
+- **Applications in sealed boxes.** Each app gets its own network without internet. Outbound traffic goes through an allowlist, inbound only through ports you publish, and two apps talk only over a link you create. Containers run in their own user namespace: root inside is an unprivileged user on the host.
+- **Sandboxes before production.** Try an app or a new version in a time-limited copy with smoke tests, then take it into operation with one click. Zorec drafts adapters for any repository; they run only in a sandbox until their checks pass.
+- **Security on its own.** Packages and images scanned with Trivy or OSV, ranked by CISA KEV, EPSS and whether a service is reachable from outside; hardening checks for every host.
+- **Self-managing and highly available.** Restarts, patches in the maintenance window, coordinated rollouts (canary first, access points before switches before the gateway, never losing quorum) and roles that move off failed nodes – within budgets, cooldowns and a kill switch. Several nodes share the work; a Raft-replicated state survives the loss of the leader.
+- **Works without AI.** Inventory, scans, updates and self-healing need no model. AI adds answers, guidance and help in consoles – with permissions that show exactly what each one adds.
+
+## Meet Zorec
+
+<img src="web/public/brand/zorec.svg" alt="" width="72" align="right" />
+
+Zorec knows the live state of your systems and works *in* the app: it opens the right page,
+points at the element it talks about, fills in forms for you to check, draws diagrams in a side
+panel and prepares jobs that run after your approval – with their progress right in the chat.
+In a host or container console, type `@zorec` and a question: it reads the screen, explains,
+and proposes commands that run in your shell only when you press Enter.
+
+Bring your own model: a server in your network (Ollama, llama.cpp, vLLM, LM Studio), an API key
+for Claude, OpenAI, Gemini, Mistral or OpenRouter, or a subscription through the official Codex
+or Gemini command line tools. An automatic model search tests the models your providers offer
+with fixed checks and switches only to a better one; the previous model stays as a fallback.
+
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zorec-dark.png" /><img src="docs/screenshots/zorec.png" alt="Zorec explains a network path and draws it" /></picture><br /><sub><b>Zorec</b> explains how two devices reach each other and draws the path.</sub></td>
+    <td width="50%"><img src="docs/screenshots/console.png" alt="Host console" /><br /><sub><b>Consoles</b> for hosts and containers, with <code>@zorec</code> built in. Proxmox VMs open their screen through noVNC.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/install.png" alt="Install wizard with isolation preview" /><br /><sub><b>Applications</b> install in five steps: settings, resources and devices (GPU, USB, HDMI), network, host, and a review that draws the isolation.</sub></td>
+    <td><img src="docs/screenshots/ai.png" alt="AI settings" /><br /><sub><b>AI settings:</b> models, permissions with what they add, and the automatic model search.</sub></td>
+  </tr>
+  <tr>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/topology-dark.png" /><img src="docs/screenshots/topology.png" alt="Network topology" /></picture><br /><sub><b>Topology</b> drawn with <a href="https://github.com/grethel-labs/excaliplant">excaliplant</a>: clickable, fixed aspect ratio, layers for cabling, networks and access.</sub></td>
+    <td><img src="docs/screenshots/cluster.png" alt="Cluster and roles" /><br /><sub><b>Cluster:</b> roles spread over nodes by capacity and labels, with Raft voters chosen for the failure you want to survive.</sub></td>
+  </tr>
+</table>
 
 ## Try it
 
 ```sh
+git clone https://github.com/grethel-labs/opstend && cd opstend
 uv sync && (cd web && npm ci && npm run build) && uv run opstend demo
-# open http://127.0.0.1:8080 – example site with Proxmox, Linux, UniFi and a few real-looking problems
+# open http://127.0.0.1:8080 – an example site with Proxmox, Linux, UniFi and a few real-looking problems
 ```
 
 ## Install
 
-On any Linux machine (amd64, arm64, armv7, ppc64le, s390x, riscv64, 386; Debian, Ubuntu,
-Fedora/RHEL, openSUSE, Alpine, Arch; systemd or OpenRC):
+On any Linux machine – amd64, arm64, armv7, ppc64le, s390x, riscv64 or 386; Debian, Ubuntu,
+Fedora/RHEL, openSUSE, Alpine or Arch; systemd or OpenRC:
 
 ```sh
 curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh
 ```
 
-Open `https://<host>:8443` and create the admin account. To add another node, create
-a join command under **Cluster und Rollen** and run it on the new machine. Details:
+Open `https://<host>:8443` and create the admin account. To add a node, create a join command
+under **Cluster** and run it on the new machine; the node reports its own machine and takes
+over roles by itself. Releases are signed with Sigstore; OpsTend updates itself in the
+maintenance window and rolls back if the new version is unhealthy. Details:
 [docs/operations.md](docs/operations.md).
 
 ## How it is built
@@ -66,6 +109,10 @@ a join command under **Cluster und Rollen** and run it on the new machine. Detai
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg" />
   <img src="docs/diagrams/architecture-light.svg" alt="OpsTend architecture: web app and automation run unprivileged; a small root agent runs allowlisted commands; state is replicated with Raft over mutual TLS" width="760" />
 </picture>
+
+- **Unprivileged service, tiny root agent.** The web app, API and automation run as `opstend`; a root agent on a local socket runs only allowlisted commands.
+- **One replicated state.** Raft over mutual TLS; secrets encrypted with a cluster key that joining nodes receive sealed to their own key.
+- **Every change is a job.** Preview with a fingerprint, approval or policy, leader-fenced execution, readback, rollback and a hash-chained audit trail.
 
 Read [docs/architecture.md](docs/architecture.md) and [docs/security.md](docs/security.md).
 What is verified and what comes next: [ROADMAP.md](ROADMAP.md).
@@ -77,17 +124,20 @@ uv sync && (cd web && npm ci && npm run build)
 uv run pytest && (cd web && npm run test:e2e)
 ```
 
-Conventions, security rules and maintenance steps are written as skills for people and
-coding agents: [`.claude/skills`](.claude/skills). Pull request titles follow
-Conventional Commits; merging to `main` releases, signs and publishes automatically.
+Conventions, security rules and maintenance steps are written as skills for people and coding
+agents: [`.claude/skills`](.claude/skills). Pull request titles follow Conventional Commits;
+merging to `main` releases, signs and publishes automatically.
 
 ## Auf Deutsch
 
-OpsTend betreibt Proxmox, Linux-Server und UniFi-Netze selbstständig: Es beobachtet,
-erklärt, scannt, aktualisiert und repariert – und fragt vor allem Riskanten nach. Die
-Oberfläche ist deutsch (Englisch umschaltbar), läuft als App auf Handy und Desktop und
-zeigt zuerst, was deine Aufmerksamkeit braucht.
+OpsTend betreibt Proxmox, Linux-Server, Container und UniFi-Netze selbstständig: Es beobachtet,
+erklärt, scannt, aktualisiert und repariert – und fragt vor allem Riskanten nach. Die Oberfläche
+ist deutsch (Englisch umschaltbar), läuft als App auf Handy und Desktop und zeigt zuerst, was deine
+Aufmerksamkeit braucht. Zorec hilft in der App und in Konsolen – mit einem Modell in deinem Netz
+oder gar keinem.
 
 ## License
 
-Apache-2.0
+[Apache-2.0](LICENSE).
+
+> **AI-generated project notice:** this repository was created almost entirely with AI assistance. Review the code before relying on it; the Apache-2.0 warranty disclaimer applies.

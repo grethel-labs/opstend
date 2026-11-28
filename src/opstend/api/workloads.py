@@ -13,7 +13,7 @@ from opstend.core.models import Host
 from opstend.deploy import analyzer
 from opstend.i18n import tr
 from opstend.workloads import manager
-from opstend.workloads.catalog import AdapterStatus, adapter_from_spec
+from opstend.workloads.catalog import AdapterStatus, adapter_from_spec, localized
 from opstend.workloads.models import (
     Connection,
     Environment,
@@ -88,7 +88,7 @@ def routes(
     async def catalog(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
         installed = {w.adapter for w in workloads() if w.state != WorkloadState.REMOVED}
         return [
-            {**a.model_dump(mode="json"), "installed": a.id in installed}
+            {**localized(a.model_dump(mode="json")), "installed": a.id in installed}
             for a in sorted(rt.adapters().values(), key=lambda a: (a.status != "curated", a.name))
         ]
 
@@ -97,7 +97,7 @@ def routes(
         found = rt.adapters().get(adapter_id)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
-        data: dict[str, Any] = found.model_dump(mode="json")
+        data: dict[str, Any] = localized(found.model_dump(mode="json"))
         return data
 
     @app.post("/api/catalog/draft")

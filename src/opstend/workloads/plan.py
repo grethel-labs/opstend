@@ -660,7 +660,7 @@ def isolation_summary(w: Workload) -> list[dict[str, Any]]:
         {
             "ok": True,
             "text": tr(
-                "Containers run without capabilities, with their own user namespace and resource limits."
+                "Containers run in their own user namespace (root inside is an unprivileged user on the host), without network or system privileges and with resource limits."
             ),
         },
     ]
