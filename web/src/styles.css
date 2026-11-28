@@ -294,6 +294,18 @@ body.zorec-open .console-panel.expanded:not(.standalone) { right: calc(min(440px
 body.console-expanded .zorec-fab { display: none; }
 @media (max-width: 1100px) { .halves { grid-template-columns: minmax(0, 1fr); } }
 
+.cmdcard { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); display: grid; gap: 6px; min-width: 0; }
+.cmdcard .row { gap: 6px; align-items: center; min-width: 0; }
+.cmdcard .spacer { flex: 1; }
+.cmdcard .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cmdcard.running { border-color: var(--info); }
+.cmdcard.blocked { border-style: dashed; opacity: .85; }
+.cmdcard code.cmd { display: block; font: 0.82rem/1.4 ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; background: var(--surface-2); padding: 6px 8px; border-radius: 6px; }
+.cmdout { margin: 0; max-height: 220px; overflow: auto; font: 0.76rem/1.4 ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; background: #0e1716; color: #d9e6e4; padding: 8px; border-radius: 6px; }
+.msg.note { background: transparent; border: 1px dashed var(--line); padding: 6px 10px; font-size: 0.8rem; color: var(--muted); }
+.msg.note summary { cursor: pointer; display: flex; gap: 6px; align-items: center; }
+.msg.note .cmdout { margin-top: 6px; }
+
 /* --- settings ------------------------------------------------------------------------- */
 .tabs button { padding: 10px 14px; border: 0; background: none; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
 .tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
@@ -324,6 +336,8 @@ body.console-expanded .zorec-fab { display: none; }
 .diff { margin-top: 12px; padding: 12px; border-radius: 10px; background: var(--surface-2); display: grid; gap: 4px; font-size: 0.9rem; }
 .diff .plus { color: var(--ok); } .diff .minus { color: var(--bad); }
 .warn-text { color: var(--warn); } .ok-text { color: var(--ok); }
+.exec-row { display: grid; grid-template-columns: minmax(140px, 200px) auto minmax(0, 1fr); gap: 8px 14px; align-items: center; }
+@media (max-width: 860px) { .exec-row { grid-template-columns: minmax(0, 1fr); } }
 .provider { padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
 .provider.active { border-color: var(--accent); }
 .savebar { position: sticky; bottom: 12px; z-index: 30; display: flex; gap: 10px; align-items: center; justify-content: flex-end; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 15%); }

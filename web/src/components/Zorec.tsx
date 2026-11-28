@@ -11,12 +11,29 @@ type Answer = {
   links: { label: string; href: string }[];
   actions: { title: string; action: string; params: Record<string, unknown> }[];
   ui: Ui[];
+  commands?: Cmd[];
 };
-type Msg = { id: string; role: "user" | "assistant"; text: string; answer?: Answer; done?: string[]; jobs?: string[] };
+type Cmd = {
+  target: string; command: string; why: string; kind: "read_only" | "change" | "blocked"; decision: "run" | "confirm" | "blocked";
+  state?: "waiting" | "running" | "done" | "skipped"; code?: number; output?: string;
+};
+type Msg = {
+  id: string; role: "user" | "assistant"; text: string; answer?: Answer; done?: string[]; jobs?: string[];
+  cmds?: Cmd[]; round?: number; note?: boolean; followed?: boolean;
+};
+
+function targetLabel(target: string) {
+  const [kind, ...rest] = target.split(":");
+  if (kind === "container") return `${rest[rest.length - 1]} @ ${rest.slice(0, -1).join(":").replace(/^linux:/, "")}`;
+  return rest.join(":").replace(/^linux:/, "");
+}
 
 let seq = 0;
 const newId = () => `${Date.now().toString(36)}-${(seq++).toString(36)}`;
-type Status = { mode: "rules" | "model"; reason: string; model?: string | null; enabled: boolean; capabilities: string[] };
+type Status = {
+  mode: "rules" | "model"; reason: string; model?: string | null; enabled: boolean; capabilities: string[];
+  execution?: { console: string; chat: string; rounds: number }; kill_switch?: boolean;
+};
 type Mood = "idle" | "thinking" | "acting" | "happy";
 type Sketch = { label: string; source: string };
 
@@ -162,6 +179,34 @@ export function Mascot({ mood, size = 36 }: { mood: Mood; size?: number }) {
 
 // --- executions started from the chat --------------------------------------------------
 
+function CommandCard({ c, onRun, onSkip }: { c: Cmd; onRun: () => void; onSkip: () => void }) {
+  const t = useT();
+  const kindLabel = { read_only: t("read-only"), change: t("changes something"), blocked: t("blocked") }[c.kind];
+  return (
+    <div className={`cmdcard ${c.kind} ${c.state ?? "waiting"}`} data-testid="zorec-command">
+      <div className="row">
+        <Icon name="terminal" size={14} />
+        <span className="small muted ellipsis">{targetLabel(c.target)}</span>
+        <span className={`pill ${c.kind === "read_only" ? "ok" : c.kind === "change" ? "warn" : "bad"}`}>{kindLabel}</span>
+        <span className="spacer" />
+        {c.state === "running" && <span className="spinner" />}
+        {c.state === "done" && <span className={`pill ${c.code === 0 ? "ok" : "bad"}`}>{t("exit {code}", { code: c.code })}</span>}
+        {c.state === "skipped" && c.kind !== "blocked" && <span className="pill plain">{t("skipped")}</span>}
+      </div>
+      <code className="cmd">$ {c.command}</code>
+      {c.why && <div className="small muted">{c.why}</div>}
+      {c.kind === "blocked" && <div className="small warn-text">{t("Blocked: this could destroy data or weaken security. It does not run.")}</div>}
+      {c.state === "waiting" && c.decision === "confirm" && (
+        <div className="row">
+          <button className="btn small primary" onClick={onRun}><Icon name="play" size={14} />{t("Run")}</button>
+          <button className="btn small ghost" onClick={onSkip}>{t("Skip")}</button>
+        </div>
+      )}
+      {c.output !== undefined && c.output !== "" && <pre className="cmdout">{c.output}</pre>}
+    </div>
+  );
+}
+
 function JobCard({ id, onDone }: { id: string; onDone: (job: Job) => void }) {
   const t = useT();
   const [job, setJob] = useState<Job | null>(null);
@@ -235,6 +280,8 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const caps = new Set(ai?.capabilities ?? []);
+  const logRef = useRef<Msg[]>(log);
+  logRef.current = log;
 
   useEffect(() => {
     try {
@@ -298,22 +345,63 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
     window.setTimeout(() => setMood("idle"), 1500);
   }
 
-  async function ask(question: string) {
+  const patchCmd = (id: string, i: number, patch: Partial<Cmd>) =>
+    setLog((l) => l.map((m) => (m.id === id && m.cmds ? { ...m, cmds: m.cmds.map((c, j) => (j === i ? { ...c, ...patch } : c)) } : m)));
+
+  async function runCmd(id: string, i: number, confirmed: boolean, given?: Cmd) {
+    const c = given ?? logRef.current.find((m) => m.id === id)?.cmds?.[i];
+    if (!c || c.kind === "blocked") return;
+    patchCmd(id, i, { state: "running" });
+    setMood("acting");
+    try {
+      const r = await api.post<{ code: number; stdout: string; stderr: string }>("/api/zorec/run", { target: c.target, command: c.command, confirmed });
+      patchCmd(id, i, { state: "done", code: r.code, output: (r.stdout + (r.stderr ? `\n${r.stderr}` : "")).trim().slice(-6000) });
+    } catch (e) {
+      patchCmd(id, i, { state: "done", code: -1, output: String((e as Error).message) });
+    }
+    setMood("idle");
+  }
+
+  /** When every command of an answer is done or skipped, Zorec reads the results (up to the round limit). */
+  async function followUp(id: string) {
+    await wait(50); // let the last state change render first
+    const m = logRef.current.find((x) => x.id === id);
+    if (!m?.cmds || m.followed) return;
+    if (m.cmds.some((c) => c.state === "running" || c.state === "waiting")) return;
+    const ran = m.cmds.filter((c) => c.state === "done");
+    if (!ran.length || ai?.mode !== "model") return;
+    const round = (m.round ?? 0) + 1;
+    if (round > (ai.execution?.rounds ?? 3)) return;
+    setLog((l) => l.map((x) => (x.id === id ? { ...x, followed: true } : x)));
+    const report = ran.map((c) => `$ ${c.command}   (${targetLabel(c.target)}, exit ${c.code})\n${(c.output ?? "").slice(-2500)}`).join("\n\n");
+    await ask(`${t("Results of the commands:")}\n\n${report}`, { note: true, round });
+  }
+
+  async function runAll(id: string, cmds: Cmd[]) {
+    for (const [i, c] of cmds.entries()) {
+      if (c.decision === "run" && c.state === "waiting") await runCmd(id, i, false, c);
+    }
+    await followUp(id);
+  }
+
+  async function ask(question: string, opts: { note?: boolean; round?: number } = {}) {
     const q = question.trim();
     if (!q) return;
-    setText("");
-    const history = log.slice(-20).map((m) => ({ role: m.role, content: m.text }));
-    setLog((l) => [...l, { id: newId(), role: "user", text: q }]);
+    if (!opts.note) setText("");
+    const history = logRef.current.slice(-20).map((m) => ({ role: m.role, content: m.text }));
+    setLog((l) => [...l, { id: newId(), role: "user", text: q, note: opts.note }]);
     setMood("thinking");
     try {
       const answer = await api.post<Answer>("/api/zorec", {
         question: q, mode, history, page: pageContext(route.path, route.params),
       });
       const id = newId();
-      setLog((l) => [...l, { id, role: "assistant", text: answer.text, answer }]);
+      const cmds = (answer.commands ?? []).map((c) => ({ ...c, state: c.decision === "blocked" ? "skipped" as const : "waiting" as const }));
+      setLog((l) => [...l, { id, role: "assistant", text: answer.text, answer, cmds, round: opts.round ?? 0 }]);
       await wait(0);
       if (answer.ui?.length) await perform(id, answer.ui);
       else setMood("idle");
+      if (cmds.length) await runAll(id, cmds);
     } catch (e) {
       setLog((l) => [...l, { id: newId(), role: "assistant", text: String((e as Error).message) }]);
       setMood("idle");
@@ -375,7 +463,7 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
             <b>Zorec</b>
             <div className="small muted sub" title={ai?.reason}>{mood === "thinking" ? t("thinking …") : mood === "acting" ? t("working in the app …") : modelLabel}</div>
           </div>
-          {canEdit && caps.has("propose") && (
+          {canEdit && (caps.has("propose") || caps.has("execute")) && (
             <div className="seg" role="group" aria-label={t("Mode")}>
               <button aria-pressed={mode === "read"} onClick={() => setMode("read")}>{t("Read")}</button>
               <button aria-pressed={mode === "edit"} onClick={() => setMode("edit")}>{t("Change")}</button>
@@ -392,7 +480,12 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
               {ai && !ai.enabled && <p className="small muted">{t("AI is off: I answer with rules. You can turn it on in Settings → Zorec & AI.")}</p>}
             </div>
           )}
-          {log.map((m) => (
+          {log.map((m) => m.note ? (
+            <details key={m.id} className="msg note">
+              <summary><Icon name="terminal" size={12} />{t("Results handed to Zorec")}</summary>
+              <pre className="cmdout">{m.text}</pre>
+            </details>
+          ) : (
             <div key={m.id} className={`msg${m.role === "user" ? " me" : ""}`}>
               {m.role === "assistant" && m.answer && (
                 <div className="meta">
@@ -418,6 +511,11 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
                   ))}
                 </div>
               )}
+              {m.cmds?.map((c, i) => (
+                <CommandCard key={i} c={c}
+                  onRun={() => runCmd(m.id, i, true).then(() => followUp(m.id))}
+                  onSkip={() => { patchCmd(m.id, i, { state: "skipped" }); followUp(m.id); }} />
+              ))}
               {m.jobs?.map((id) => (
                 <JobCard key={id} id={id} onDone={(job) => {
                   setMood(job.state === "succeeded" ? "happy" : "idle");

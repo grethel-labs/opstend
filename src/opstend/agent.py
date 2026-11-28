@@ -99,6 +99,21 @@ class Agent:
             if len(line) > MAX_REQUEST:
                 raise ValueError("request too large")
             req = json.loads(line)
+            if req.get("op") == "shell":
+                if not self.consoles:
+                    raise PermissionError("consoles are turned off on this host (agent.consoles)")
+                from opstend.console import run_shell
+
+                log.info("agent shell on %s: %s", req.get("target"), str(req.get("command"))[:200])
+                shell_out = await run_shell(
+                    str(req.get("target", "")),
+                    str(req.get("command", "")),
+                    float(req.get("timeout") or 60),
+                )
+                writer.write(json.dumps(shell_out).encode() + b"\n")
+                await writer.drain()
+                writer.close()
+                return
             if req.get("op") == "pty":
                 if not self.consoles:
                     raise PermissionError("consoles are turned off on this host (agent.consoles)")

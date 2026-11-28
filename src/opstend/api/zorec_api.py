@@ -11,10 +11,12 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from opstend.api.console_api import shell_on
 from opstend.core.policy import PRESETS as POLICY_PRESETS
 from opstend.core.policy import preset as policy_preset
 from opstend.i18n import tr
 from opstend.zorec.assistant import console_help
+from opstend.zorec.commands import Decision, classify, decide
 from opstend.zorec.providers import PRESETS, ProviderConfig, ProviderError, build
 from opstend.zorec.settings import AISettings, Capability, catalog, status
 
@@ -34,6 +36,12 @@ class ProviderTest(BaseModel):
 
 class PresetChoice(BaseModel):
     preset: str
+
+
+class RunCommand(BaseModel):
+    target: str = Field(max_length=200)
+    command: str = Field(max_length=4000)
+    confirmed: bool = False  # the person clicked "Run"
 
 
 class ConsoleQuestion(BaseModel):
@@ -91,6 +99,8 @@ def routes(
             **dump(status(ai)),
             "enabled": ai.enabled,
             "capabilities": sorted(c.value for c in Capability if ai.allowed(c)),
+            "execution": ai.execution.model_dump(mode="json"),
+            "kill_switch": rt.policy.kill_switch,
         }
 
     @app.get("/api/zorec/settings")
@@ -223,6 +233,8 @@ def routes(
             body.output,
             s.lang,
             body.history,
+            mode=rt.ai.execution.console,
+            kill_switch=rt.policy.kill_switch,
         )
         rt.audit.record(
             s.user,
@@ -234,6 +246,40 @@ def routes(
             },
         )
         return dump(answer)
+
+    @app.post("/api/zorec/run")
+    async def run_command(body: RunCommand, s: Any = Depends(admin)) -> dict[str, Any]:
+        """Run a command Zorec proposed in the chat, if the settings allow it."""
+        ai = rt.ai
+        if not ai.allowed(Capability.EXECUTE) or ai.execution.chat == "off":
+            raise HTTPException(
+                403,
+                tr("Zorec may not run commands from the chat. Allow it in Settings → Zorec & AI."),
+            )
+        kind = classify(body.command)
+        decision = decide(ai.execution.chat, kind, rt.policy.kill_switch)
+        if decision == Decision.BLOCKED:
+            raise HTTPException(
+                403, tr("This command is blocked: it could destroy data or weaken security.")
+            )
+        if decision == Decision.CONFIRM and not body.confirmed:
+            raise HTTPException(409, tr("This command needs your confirmation."))
+        try:
+            out = await shell_on(rt, body.target, body.command)
+        except (ValueError, LookupError, PermissionError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        rt.audit.record(
+            s.user,
+            "zorec.run",
+            body.target,
+            detail={
+                "command": body.command[:500],
+                "kind": kind,
+                "code": out.get("code"),
+                "confirmed": body.confirmed,
+            },
+        )
+        return {**out, "kind": kind}
 
     @app.post("/api/policy/preset")
     async def apply_preset(body: PresetChoice, s: Any = Depends(admin)) -> Any:

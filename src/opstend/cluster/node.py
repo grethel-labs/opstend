@@ -329,6 +329,7 @@ def cluster_app(rt: Runtime) -> FastAPI:
 
     console_api.cluster_routes(app, rt)
     console_api.cluster_screen_routes(app, rt)
+    console_api.cluster_shell_routes(app, rt)
 
     @app.post("/cluster/heartbeat")
     async def heartbeat(body: dict[str, Any]) -> dict[str, Any]:

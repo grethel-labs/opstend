@@ -29,6 +29,7 @@ class Capability(StrEnum):
     CONSOLE = "console"  # run commands in a console when asked with @zorec
     ADAPTERS = "adapters"  # draft adapters from repositories and test them in sandboxes
     TRIAGE = "triage"  # explain new incidents and findings in the background
+    EXECUTE = "execute"  # run shell commands on hosts and containers from the chat
 
 
 DEFAULT_CAPABILITIES: dict[str, bool] = {
@@ -40,6 +41,7 @@ DEFAULT_CAPABILITIES: dict[str, bool] = {
     Capability.CONSOLE: False,
     Capability.ADAPTERS: True,
     Capability.TRIAGE: False,
+    Capability.EXECUTE: False,
 }
 
 REQUIRES: dict[str, list[str]] = {
@@ -48,6 +50,7 @@ REQUIRES: dict[str, list[str]] = {
     Capability.ADAPTERS: [Capability.PROPOSE],
     Capability.TRIAGE: [Capability.ANSWER],
     Capability.GUIDE: [Capability.ANSWER],
+    Capability.EXECUTE: [Capability.ANSWER],
 }
 
 
@@ -148,6 +151,19 @@ def catalog() -> dict[str, Any]:
                 "risk": "medium",
             },
             {
+                "id": Capability.EXECUTE,
+                "label": tr("Run commands from the chat"),
+                "description": tr(
+                    "Zorec runs shell commands on hosts and in containers and reads the output. Under Commands you choose what runs without asking."
+                ),
+                "features": [
+                    tr("Looks up logs, processes and status itself"),
+                    tr("Shows every command with its output in the chat"),
+                    tr("Fixes problems with commands after your confirmation"),
+                ],
+                "risk": "high",
+            },
+            {
                 "id": Capability.TRIAGE,
                 "label": tr("Explain in the background"),
                 "description": tr(
@@ -182,6 +198,19 @@ class Selection(Model):
     interval_days: int = Field(default=7, ge=1, le=90)
 
 
+class ExecMode(StrEnum):
+    OFF = "off"  # chat only: Zorec proposes no commands
+    CONFIRM = "confirm"  # every command after a click or Enter
+    READ_ONLY = "read_only"  # read-only commands run on their own
+    AUTO = "auto"  # everything that is not blocked runs on its own
+
+
+class Execution(Model):
+    console: ExecMode = ExecMode.CONFIRM
+    chat: ExecMode = ExecMode.CONFIRM
+    rounds: int = Field(default=3, ge=1, le=8)  # automatic follow-ups after commands ran
+
+
 class AISettings(Model):
     enabled: bool = False
     providers: list[ProviderConfig] = Field(default_factory=list)
@@ -189,6 +218,7 @@ class AISettings(Model):
     fallback: str | None = None
     capabilities: dict[str, bool] = Field(default_factory=lambda: dict(DEFAULT_CAPABILITIES))
     selection: Selection = Field(default_factory=Selection)
+    execution: Execution = Field(default_factory=Execution)
 
     def allowed(self, cap: Capability) -> bool:
         if not self.capabilities.get(cap, False):

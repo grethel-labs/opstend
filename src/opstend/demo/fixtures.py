@@ -1005,7 +1005,15 @@ def _ai(store: Store) -> None:
         local=True,
         context_tokens=8192,
     )
-    store.set_meta("zorec", AISettings(providers=[local], active="keller").model_dump_json())
+    from opstend.zorec.settings import ExecMode, Execution
+
+    demo = AISettings(
+        providers=[local],
+        active="keller",
+        execution=Execution(console=ExecMode.CONFIRM, chat=ExecMode.READ_ONLY),
+    )
+    demo.capabilities["execute"] = True
+    store.set_meta("zorec", demo.model_dump_json())
     ran = (datetime.now(UTC) - timedelta(days=5)).replace(hour=3, minute=12).isoformat()
     store.set_meta(
         "zorec.selection",

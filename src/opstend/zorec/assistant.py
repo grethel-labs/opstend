@@ -26,6 +26,7 @@ from opstend.core.models import Severity
 from opstend.i18n import tr
 from opstend.network.graph import explain
 from opstend.state import Fleet
+from opstend.zorec.commands import Kind, classify, decide
 from opstend.zorec.providers import Provider, ProviderError
 from opstend.zorec.settings import Capability
 
@@ -70,6 +71,9 @@ class Answer:
     model: str | None = None
     diagram: str | None = None
     ui: list[UiAction] = field(default_factory=list)
+    commands: list[dict[str, str]] = field(
+        default_factory=list
+    )  # target, command, why, kind, decision
     provider: str | None = None
     seconds: float | None = None
 
@@ -88,7 +92,17 @@ Rules:
   (Proxmox nodes have platform proxmox, everything else is a Linux host); "guests" are VMs and
   containers on them.
 {edit_rules}
-{ui_rules}"""
+{ui_rules}
+{run_rules}"""
+
+RUN_RULES = """- You can run shell commands to find out things or fix them. After your answer add:
+```run
+[{{"target": "host:<host id>" or "container:<host id>:<container name>", "command": "...", "why": "..."}}]
+```
+Hosts with platform linux and the containers of applications (named <application>-<service>) are
+valid targets. Prefer read-only commands; {change_rule} Never delete data or weaken security.
+When you propose commands, do not give a verdict yet: say in one sentence what you check.
+The outputs come back to you; then answer with what they show. Stop proposing commands once you know."""
 
 UI_RULES = """- You can act in the app. After your answer you may add a fenced block:
 ```ui
@@ -159,7 +173,11 @@ class Zorec:
         capabilities: set[str] | None = None,
         fallback: Provider | None = None,
         events: list[dict[str, Any]] | None = None,
+        run_mode: str = "off",
+        kill_switch: bool = False,
     ) -> None:
+        self.run_mode = run_mode
+        self.kill_switch = kill_switch
         self.events = [
             {k: e.get(k) for k in ("at", "actor", "action", "target", "outcome")}
             for e in events or []
@@ -423,6 +441,9 @@ class Zorec:
                         "rules",
                         ui=[UiAction("navigate", route, label=tr(label))],
                     )
+        diag = self._diagnose(q, ql, mode)
+        if diag:
+            return diag
         if re.search(r"(erreich|reach|verbindung|path|pfad|komm\w* .* an)", ql):
             words = re.findall(r"[\w.:-]{3,}", q)
             hits: list[tuple[str, str, str]] = []
@@ -642,6 +663,81 @@ class Zorec:
             )
         return body, out[:6]
 
+    def _diagnose(self, q: str, ql: str, mode: Mode) -> Answer | None:
+        """Without a model: 'why did X fail?' -> the commands that show status and log."""
+        if not re.search(
+            r"(warum|wieso|why|was ist mit|what.s wrong).*(ausgefallen|fail|down|kaputt|läuft nicht|laeuft nicht|broken|crash)",
+            ql,
+        ):
+            return None
+        if not self.can(Capability.EXECUTE) or self.run_mode == "off":
+            return None
+        f = self.fleet
+        svc = next((x for x in f.services() if x.name.lower() in ql or x.id in ql), None)
+        guest = next((g for g in f.guests() if svc and g.id == svc.guest_id), None)
+        if svc is None or guest is None:
+            return None
+        if guest.kind == "container":
+            target = f"host:{guest.host_id}"
+            cmds = [
+                (f"podman ps -a --filter name={guest.native_id}", tr("Is the container running?")),
+                (f"podman logs --tail 30 {guest.native_id}", tr("The last log lines")),
+            ]
+        else:
+            target = f"host:{guest.host_id}"
+            cmds = [(f"systemctl status {svc.id}", tr("Status of the service"))]
+        commands = []
+        for command, why in cmds:
+            kind = classify(command)
+            commands.append(
+                {
+                    "target": target,
+                    "command": command,
+                    "why": why,
+                    "kind": kind.value,
+                    "decision": decide(self.run_mode, kind, self.kill_switch).value,
+                }
+            )
+        return Answer(
+            tr("I look at {name} on its host: status and the last log lines.", name=svc.name),
+            "rules",
+            [Link(svc.name, f"#/object/{guest.id}")],
+            commands=commands,
+        )
+
+    def _parse_run(self, text: str, mode: Mode) -> tuple[str, list[dict[str, str]]]:
+        m = re.search(r"```run\s*(\[.*?\])\s*```", text, re.S)
+        if not m:
+            return text, []
+        body = (text[: m.start()] + text[m.end() :]).strip()
+        try:
+            raw = json.loads(m.group(1))
+        except ValueError:
+            return body, []
+        out = []
+        for item in raw if isinstance(raw, list) else []:
+            if not isinstance(item, dict):
+                continue
+            target, command = str(item.get("target", "")), str(item.get("command", "")).strip()
+            if not command or not re.fullmatch(
+                r"(host:[\w.:-]+|container:linux:[\w.-]+:[\w.-]+)", target
+            ):
+                continue
+            kind = classify(command)
+            if mode != Mode.EDIT and kind == Kind.CHANGE:
+                continue  # read mode only looks
+            decision = decide(self.run_mode, kind, self.kill_switch)
+            out.append(
+                {
+                    "target": target,
+                    "command": command[:1000],
+                    "why": str(item.get("why", ""))[:200],
+                    "kind": kind.value,
+                    "decision": decision.value,
+                }
+            )
+        return body, out[:6]
+
     @staticmethod
     def budget(provider: Provider, system: str, history: list[dict[str, str]]) -> int:
         """Characters of fleet data that fit the model's window next to the rest."""
@@ -681,6 +777,13 @@ class Zorec:
             if mode == Mode.EDIT
             else "- Read-only mode: do not suggest changes.",
             ui_rules=UI_RULES.format(pages=PAGES) if guide else "",
+            run_rules=RUN_RULES.format(
+                change_rule="changes only when the person asked for them."
+                if mode == Mode.EDIT
+                else "this is read-only mode: only commands that look, never change."
+            )
+            if self.can(Capability.EXECUTE) and self.run_mode != "off"
+            else "",
         )
         reply = None
         error: ProviderError | None = None
@@ -709,6 +812,7 @@ class Zorec:
         if reply.refused:
             return Answer(tr("I can't help with that question."), "model", model=reply.model)
         text, ui = self._parse_ui(reply.text)
+        text, commands = self._parse_run(text, mode)
         text, actions = self._parse_actions(text)
         if mode != Mode.EDIT:
             actions = []
@@ -721,6 +825,7 @@ class Zorec:
             actions,
             reply.model,
             ui=ui,
+            commands=commands if self.can(Capability.EXECUTE) and self.run_mode != "off" else [],
             provider=used.config.label,
             seconds=round(reply.seconds, 1),
         )
@@ -740,7 +845,7 @@ CONSOLE_SYSTEM = """You are Zorec, working with an administrator in a terminal o
 @dataclass
 class ConsoleAnswer:
     text: str
-    commands: list[dict[str, str]]
+    commands: list[dict[str, str]]  # command, why, kind, decision
     model: str | None = None
     seconds: float | None = None
 
@@ -752,6 +857,8 @@ async def console_help(
     output: str,
     lang: str,
     history: list[dict[str, str]] | None = None,
+    mode: str = "confirm",
+    kill_switch: bool = False,
 ) -> ConsoleAnswer:
     """@zorec in a console: explain output and propose commands the user confirms one by one."""
     if provider is None:
@@ -785,7 +892,15 @@ async def console_help(
             cmd, sep, why = line.partition("  #")
             if not sep:
                 cmd, sep, why = line.partition(" # ")
-            commands.append({"command": cmd.strip()[:500], "why": why.strip()[:200]})
+            kind = classify(cmd)
+            commands.append(
+                {
+                    "command": cmd.strip()[:500],
+                    "why": why.strip()[:200],
+                    "kind": kind.value,
+                    "decision": decide(mode, kind, kill_switch).value,
+                }
+            )
     text = fence.sub("", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     return ConsoleAnswer(text, commands[:8], reply.model, round(reply.seconds, 1))

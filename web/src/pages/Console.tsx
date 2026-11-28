@@ -6,7 +6,8 @@ import { api } from "../api";
 import { isDark, useLang, useRoute, useT } from "../lib";
 import { ConsolePanel } from "../components/ConsolePanel";
 
-type ConsoleAnswer = { text: string; commands: { command: string; why: string }[]; model: string | null; seconds: number | null };
+type Proposed = { command: string; why: string; kind?: "read_only" | "change" | "blocked"; decision?: "run" | "confirm" | "blocked" };
+type ConsoleAnswer = { text: string; commands: Proposed[]; model: string | null; seconds: number | null };
 
 const C = {
   zorec: "\x1b[38;5;141m",
@@ -75,7 +76,7 @@ export function TerminalView({ target, reload = 0, onState, onMood }: {
     // @zorec mode: a line that starts with "@" goes to Zorec instead of the shell.
     let atLineStart = true;
     let zorec: string | null = null;
-    let pending: { command: string; why: string }[] = [];
+    let pending: Proposed[] = [];
     const history: { role: string; content: string }[] = [];
     const send = (s: string) => ws.readyState === WebSocket.OPEN && ws.send(enc.encode(s));
 
@@ -84,6 +85,15 @@ export function TerminalView({ target, reload = 0, onState, onMood }: {
       if (!next) {
         term.write(`${C.dim}${t("Back to the shell.")}${C.reset}\r\n`);
         send("\r");
+        setMood("idle");
+        return;
+      }
+      if (next.decision === "run") {
+        // Allowed by the settings: Zorec types it into the shell on its own.
+        pending.shift();
+        term.write(`\r\n${C.zorec}❯${C.reset} ${C.bold}${next.command}${C.reset}  ${C.dim}${t("runs automatically")}${C.reset}\r\n`);
+        send(next.command + "\r");
+        window.setTimeout(offerNext, 900);
         return;
       }
       term.write(`\r\n${C.zorec}❯${C.reset} ${C.bold}${next.command}${C.reset}${next.why ? `  ${C.dim}# ${next.why}${C.reset}` : ""}\r\n`);
@@ -98,7 +108,10 @@ export function TerminalView({ target, reload = 0, onState, onMood }: {
         history.push({ role: "user", content: question }, { role: "assistant", content: a.text });
         term.write(`\r\x1b[2K${C.zorec}● Zorec${C.reset}${a.model ? `${C.dim} · ${a.model}${a.seconds != null ? ` · ${a.seconds} s` : ""}${C.reset}` : ""}\r\n`);
         term.write(wrap(a.text) + "\r\n");
-        pending = a.commands;
+        for (const c of a.commands.filter((c) => c.decision === "blocked")) {
+          term.write(`${C.yellow}✗ ${c.command}  ${t("blocked: could destroy data or weaken security")}${C.reset}\r\n`);
+        }
+        pending = a.commands.filter((c) => c.decision !== "blocked");
         if (pending.length) {
           setMood("acting");
           offerNext();

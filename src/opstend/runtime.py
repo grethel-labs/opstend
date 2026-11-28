@@ -244,7 +244,10 @@ class Runtime:
         ai = self.ai
         caps = {c.value for c in Capability if ai.allowed(c)}
         if not ai.enabled:
-            caps = {Capability.GUIDE.value, Capability.PROPOSE.value}
+            # Without a model: rules, guidance, jobs, and fixed diagnostic commands if allowed.
+            caps = {Capability.GUIDE.value, Capability.PROPOSE.value} | (
+                {Capability.EXECUTE.value} if ai.allowed(Capability.EXECUTE) else set()
+            )
         return Zorec(
             self.fleet(),
             self.engine,
@@ -253,6 +256,8 @@ class Runtime:
             capabilities=caps,
             fallback=self._usable(ai.fallback) if ai.fallback != ai.active else None,
             events=self.audit.entries(limit=40),
+            run_mode=ai.execution.chat,
+            kill_switch=self.policy.kill_switch,
         )
 
     async def run_selection(self, user: str = "opstend") -> dict[str, Any]:

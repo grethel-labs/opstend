@@ -156,3 +156,24 @@ test("a host console opens beside the host details, grows and keeps its session"
   await expect(panel).toHaveClass(/compact/);
   await expect(term).toContainText("load average");
 });
+
+test("Zorec runs read-only diagnostics on its own and shows the output", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Zorec fragen" }).click();
+  await page.locator("#zorec-q").fill("Warum ist Sensorik ausgefallen?");
+  await page.keyboard.press("Enter");
+  const cards = page.getByTestId("zorec-command");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText("podman ps -a --filter name=sensorik");
+  await expect(cards.first()).toContainText("nur lesen");
+  await expect(cards.last()).toContainText("ttyUSB0"); // ran automatically, output in the chat
+});
+
+test("command execution is set per mode in the AI settings", async ({ page }) => {
+  await page.goto("/#/settings?tab=ai");
+  const row = page.locator(".exec-row", { hasText: "Im Chat" });
+  await expect(row.getByRole("button", { name: "Nur Lesen selbstständig" })).toHaveAttribute("aria-pressed", "true");
+  await row.getByRole("button", { name: "Alles selbstständig" }).click();
+  await expect(row).toContainText("Alles, was nicht gesperrt ist, läuft sofort");
+  await expect(page.getByText("Ungespeicherte Änderungen")).toBeVisible();
+});

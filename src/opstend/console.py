@@ -155,3 +155,71 @@ async def open_agent_pty(
     )
     await writer.drain()
     return reader, writer
+
+
+# --- one command without a terminal (Zorec in the chat) -------------------------------
+
+MAX_OUTPUT = 64 * 1024
+
+
+def shell_argv(target: str, command: str) -> list[str]:
+    """`sh -c` on the host or inside a container; the same targets as consoles."""
+    if target == "host":
+        return ["/bin/sh", "-lc", command]
+    if target.startswith("container:"):
+        name = target.removeprefix("container:")
+        if not CONTAINER.fullmatch(name):
+            raise ValueError("invalid container name")
+        return ["podman", "exec", name, "sh", "-c", command]
+    raise ValueError("unknown command target")
+
+
+async def run_shell(target: str, command: str, timeout: float = 60) -> dict[str, Any]:
+    """Agent side: run one command and return its exit code and (bounded) output."""
+    argv = shell_argv(target, command)
+    proc = await asyncio.create_subprocess_exec(
+        *argv,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        env={
+            "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "LANG": "C.UTF-8",
+            "TERM": "dumb",
+        },
+    )
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), min(timeout, 600))
+    except TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return {"code": 124, "stdout": "", "stderr": "timed out"}
+    return {
+        "code": proc.returncode or 0,
+        "stdout": out[-MAX_OUTPUT:].decode(errors="replace"),
+        "stderr": err[-MAX_OUTPUT:].decode(errors="replace"),
+    }
+
+
+async def agent_shell(
+    target: str, command: str, timeout: float = 60, path: Any = None
+) -> dict[str, Any]:
+    """Service side: ask the local agent to run one command."""
+    from opstend.agent import MAX_ANSWER, SOCKET
+
+    reader, writer = await asyncio.open_unix_connection(str(path or SOCKET), limit=MAX_ANSWER)
+    writer.write(
+        json.dumps(
+            {"op": "shell", "target": target, "command": command, "timeout": timeout}
+        ).encode()
+        + b"\n"
+    )
+    await writer.drain()
+    line = await reader.readline()
+    writer.close()
+    if not line:
+        raise ConnectionError("the agent closed the connection without an answer")
+    data: dict[str, Any] = json.loads(line)
+    if "error" in data:
+        raise PermissionError(data["error"])
+    return data
