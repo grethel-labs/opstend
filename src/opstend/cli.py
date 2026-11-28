@@ -96,6 +96,10 @@ def main(argv: list[str] | None = None) -> int:
     upd.add_argument("--channel", default="stable", choices=["stable", "preview"])
     upd.add_argument("--health-url", default="https://127.0.0.1:8443/api/session")
 
+    sub.add_parser(
+        "prepare-containers", help="install Podman and user namespaces for workloads (root)"
+    )
+
     check = sub.add_parser("check-config", help="validate the configuration file")
     check.add_argument("--config", default="/etc/opstend/opstend.yaml")
 
@@ -116,6 +120,11 @@ def main(argv: list[str] | None = None) -> int:
         return _check(args)
     if args.command == "self-update":
         return _self_update(args)
+    if args.command == "prepare-containers":
+        from opstend.workloads.hostprep import prepare
+
+        print("; ".join(prepare()))
+        return 0
     parser.print_help()
     return 2
 

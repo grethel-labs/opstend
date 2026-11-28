@@ -15,11 +15,10 @@ RuntimeDirectoryMode=0750
 # commands on its allowlist; it opens no network ports. The tools it starts (apt,
 # podman pull) need the network, so no address restrictions are set here: they would
 # apply to those tools as well.
-ProtectHome=read-only
-PrivateTmp=yes
-ProtectKernelModules=yes
-ProtectKernelLogs=yes
-ProtectClock=yes
+# No mount-namespace sandboxing (PrivateTmp, Protect*): it overmounts parts of /proc,
+# and the kernel then refuses the fresh /proc that every container in its own user
+# namespace needs ("mount proc: Operation not permitted"). Containers get their
+# isolation from Podman: user namespaces, no capabilities, read-only root.
 LockPersonality=yes
 UMask=0077
 

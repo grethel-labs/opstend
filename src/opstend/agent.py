@@ -56,6 +56,8 @@ def check(argv: list[str]) -> None:
         ):
             raise PermissionError("self-update accepts only --version <version>")
         return
+    if prog == "opstend" and argv[1:] == ["prepare-containers"]:
+        return
     if prog not in ALLOWED or prog in ("env", "opstend"):
         raise PermissionError(f"{prog} is not allowed through the agent")
     for denied in DENIED_ARGS:
