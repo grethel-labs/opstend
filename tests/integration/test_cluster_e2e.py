@@ -169,6 +169,7 @@ def test_three_nodes_join_and_survive_leader_loss(tmp_path):
         policy["kill_switch"] = True
         assert a.client.put("/api/policy", json=policy).status_code == 200
         b.login()
+        c.login()
         until(lambda: b.client.get("/api/policy").json()["kill_switch"] is True, 20)
         # The leader fails; the other two elect a new one and keep accepting writes.
         a.stop()
