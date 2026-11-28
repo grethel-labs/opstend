@@ -86,7 +86,9 @@ def test_allowlist_egress_uses_proxy_and_internet_egress_publishes_directly():
     kuma = CATALOG["uptime-kuma"].instantiate("kuma", "Kuma", {}, {})
     run = next(c.argv for c in podman_plan(kuma, "10.0.0.5", []) if "kuma-app" in c.argv)
     assert "10.0.0.5:3001:3001/tcp" in run
-    create = podman_plan(kuma, "10.0.0.5", [])[0].argv
+    create = next(
+        c.argv for c in podman_plan(kuma, "10.0.0.5", []) if c.argv[1:3] == ["network", "create"]
+    )
     assert "isolate=true" in create and "--internal" not in create
 
 

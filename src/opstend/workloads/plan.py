@@ -29,6 +29,9 @@ from opstend.workloads.models import (
 )
 
 EGRESS_PROXY_IMAGE = "docker.io/ubuntu/squid:6.6-24.04_edge"
+OPSTEND = "/opt/opstend/current/bin/opstend"  # the agent runs host preparation through it
+# Low ports inside a container without NET_BIND_SERVICE (namespaced sysctl, no capability).
+UNPRIVILEGED_PORTS = "--sysctl=net.ipv4.ip_unprivileged_port_start=0"
 INGRESS_IMAGE = "docker.io/alpine/socat:1.8.1.3"
 
 
@@ -260,12 +263,16 @@ def service_args(
         "--network",
         f"{w.network_name}:alias={s.name}",
         "--cap-drop=ALL",
+        # Enough for images that start as root and drop to their own user. Inside the
+        # user namespace these never touch the host: root there is an unprivileged ID here.
+        "--cap-add=CHOWN,SETUID,SETGID,FOWNER,DAC_OVERRIDE",
+        UNPRIVILEGED_PORTS,
         "--security-opt=no-new-privileges",
         "--userns=auto",
         f"--cpus={s.cpus}",
         f"--memory={s.memory_mb}m",
         "--pids-limit=1024",
-        "--restart=on-failure:5",
+        "--restart=always",  # podman-restart.service brings it back after a reboot
         "--log-opt",
         "max-size=10m",
     ]
@@ -302,14 +309,8 @@ def service_args(
             if p.exposure in (Exposure.LAN, Exposure.PUBLIC):
                 args += ["--publish", f"{bind}:{p.container}:{p.container}/{p.protocol}"]
     args += _device_args(devices)
-    if s.health and s.health.kind == "http":
-        port = s.health.port or (s.ports[0].container if s.ports else 80)
-        args += [
-            "--health-cmd",
-            f"wget -q -O /dev/null http://127.0.0.1:{port}{s.health.path}",
-            "--health-interval",
-            "30s",
-        ]
+    # Health is checked from outside (a probe container in the workload network), so it
+    # does not depend on tools inside the image.
     args.append(s.image or f"localhost/opstend-{w.id}-{s.name}:latest")
     if s.command:
         args += s.command
@@ -333,7 +334,13 @@ def podman_plan(
 ) -> list[Command]:
     """Commands that create the workload. Each command lists how to undo it."""
     peers = peers or {}
-    plan: list[Command] = []
+    plan: list[Command] = [
+        Command(
+            [OPSTEND, "prepare-containers"],
+            tr("Prepare the host for isolated containers"),
+            check=True,
+        )
+    ]
     internal = Egress(w.network.egress) != Egress.INTERNET
     net = ["podman", "network", "create", "--label", f"opstend.workload={w.id}"]
     # Internal networks have no route out; bridge networks are isolated from each other.
@@ -372,9 +379,11 @@ def podman_plan(
                     "--network",
                     f"{w.network_name}:alias=egress",
                     "--cap-drop=ALL",
+                    UNPRIVILEGED_PORTS,
                     "--cap-add=SETUID,SETGID",
                     "--security-opt=no-new-privileges",
                     "--memory=128m",
+                    "--restart=always",
                     "--secret",
                     f"{cfg},type=mount,target=/etc/squid/squid.conf,mode=0444",
                     EGRESS_PROXY_IMAGE,
@@ -489,9 +498,11 @@ def podman_plan(
                         "--network",
                         f"{w.network_name}-in",
                         "--cap-drop=ALL",
+                        UNPRIVILEGED_PORTS,
                         "--security-opt=no-new-privileges",
                         "--read-only",
                         "--memory=32m",
+                        "--restart=always",
                         "--publish",
                         f"{bind}:{p.container}:{p.container}/tcp",
                         INGRESS_IMAGE,
@@ -560,7 +571,7 @@ def podman_plan(
 def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
     plan = [
         Command(
-            ["podman", "rm", "-f", "--depend", w.container(s.name)],
+            ["podman", "rm", "-f", "--time", "10", "--depend", w.container(s.name)],
             tr("Remove {service}", service=s.name),
             check=False,
         )
