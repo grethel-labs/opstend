@@ -63,7 +63,10 @@ ldd --version 2>&1 | grep -qi musl && LIBC=musl
 for f in /lib/ld-musl-*; do [ -e "$f" ] && LIBC=musl; done
 [ "$ARCH" = "armv7" ] && UVTRIPLE="armv7-unknown-linux-${LIBC}eabihf" || UVTRIPLE="${UVARCH}-unknown-linux-${LIBC}"
 
-. /etc/os-release 2>/dev/null || die "cannot read /etc/os-release"
+[ -r /etc/os-release ] || die "cannot read /etc/os-release"
+# Read in a subshell: os-release defines VERSION and NAME, which would otherwise
+# overwrite the installer's own settings ("latest" became "13 (trixie)").
+PRETTY_NAME="$(. /etc/os-release && printf '%s' "${PRETTY_NAME:-Linux}")"
 if [ -d /run/systemd/system ]; then INIT=systemd; elif command -v rc-service >/dev/null 2>&1; then INIT=openrc; elif [ "$SERVICE" = "no" ]; then INIT=none; else die "neither systemd nor OpenRC found"; fi
 say "${PRETTY_NAME:-Linux} · $ARCH ($LIBC) · $INIT"
 
