@@ -341,3 +341,105 @@ def test_fresh_nodes_connect_from_their_own_web_app_and_from_the_cluster(tmp_pat
     finally:
         for n in nodes:
             n.stop()
+
+
+def certificate(node: Node) -> x509.Certificate:
+    return x509.load_pem_x509_certificate((node.dir / "data" / "cluster" / "node.crt").read_bytes())
+
+
+def as_node(identity_dir: Path, url: str, path: str, body: dict) -> httpx.Response:
+    """Talk to a cluster port with a node's certificate, as that machine could."""
+    context = ssl.create_default_context(cafile=str(identity_dir / "ca.crt"))
+    context.load_cert_chain(str(identity_dir / "node.crt"), str(identity_dir / "node.key"))
+    context.check_hostname = False
+    with httpx.Client(verify=context, timeout=10) as client:
+        return client.post(f"{url}{path}", json=body)
+
+
+def test_certificates_renew_the_ca_spreads_and_a_removed_node_is_locked_out(tmp_path):
+    a = Node(tmp_path, "a")
+    nodes = [a]
+    try:
+        a.wait()
+        a.login()
+        until(lambda: a.cluster()["raft"]["role"] == "leader", 20)
+        others = []
+        for name in ("b", "c"):
+            token = a.client.post("/api/cluster/tokens").json()["token"]
+            node = Node(tmp_path, name, token)
+            nodes.append(node)
+            node.wait()
+            others.append(node)
+        b, c = others
+        until(lambda: len(a.cluster()["raft"]["voters"]) == 3, 90)
+
+        # The CA key reaches the other voters, so that the founder is not irreplaceable.
+        for node in (b, c):
+            until(lambda n=node: (n.dir / "data" / "cluster" / "ca.key").exists(), 150, 3)
+        founder_key = (a.dir / "data" / "cluster" / "ca.key").read_bytes()
+        assert (b.dir / "data" / "cluster" / "ca.key").read_bytes() == founder_key
+        assert (b.dir / "data" / "cluster" / "ca.key").stat().st_mode & 0o777 == 0o600
+
+        # A node renews its certificate while running, and keeps taking part.
+        old = certificate(b)
+        b.stop()
+        config = json.loads((b.dir / "opstend.yaml").read_text())
+        config["cluster"]["renew_within_days"] = 90
+        (b.dir / "opstend.yaml").write_text(json.dumps(config))
+        b.start()
+        until(lambda: certificate(b).serial_number != old.serial_number, 90)
+        assert certificate(b).public_key().public_numbers() == old.public_key().public_numbers()
+        b.wait()
+        b.client.cookies.clear()
+        b.client.headers.pop("x-csrf-token", None)
+        b.login()
+        policy = a.client.get("/api/policy").json()
+        policy["kill_switch"] = True
+        assert b.client.put("/api/policy", json=policy).status_code == 200, "writes forward"
+        until(
+            lambda: any(
+                n["id"] == "node-b" and n["state"] == "healthy" for n in a.cluster()["nodes"]
+            )
+        )
+
+        # c is removed. It keeps a certificate that is still valid, and is refused.
+        stolen = tmp_path / "stolen"
+        stolen.mkdir()
+        for name in ("ca.crt", "node.crt", "node.key"):
+            (stolen / name).write_bytes((c.dir / "data" / "cluster" / name).read_bytes())
+        leader_url = f"https://127.0.0.1:{a.cluster_port}"
+        heartbeat = {"id": "node-c", "version": "x"}
+        assert as_node(stolen, leader_url, "/cluster/heartbeat", heartbeat).status_code == 200
+        other = {"id": "node-b", "version": "x"}
+        assert as_node(stolen, leader_url, "/cluster/heartbeat", other).status_code == 403
+        found = a.client.get("/api/cluster/nodes/node-c/removal").json()
+        assert not found["blockers"], found
+        leading = a.client.get("/api/cluster/nodes/node-a/removal").json()
+        assert any("führt gerade den Cluster an" in x for x in leading["blockers"]), leading
+        job = a.client.post("/api/cluster/nodes/node-c/remove").json()
+        assert (
+            a.client.post(
+                f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]}
+            ).status_code
+            == 200
+        )
+        until(lambda: sorted(a.cluster()["raft"]["voters"]) == ["node-a", "node-b"], 60)
+        until(lambda: [n["id"] for n in a.cluster()["nodes"]].count("node-c") == 0, 60)
+        for url in (leader_url, f"https://127.0.0.1:{b.cluster_port}"):
+            for path, body in (
+                ("/cluster/heartbeat", heartbeat),
+                ("/cluster/propose", {"op": "noop"}),
+                ("/cluster/exec", {"argv": ["uname"]}),
+                ("/cluster/certificate/ca-key", {}),
+                ("/cluster/raft/vote", {}),
+            ):
+                response = as_node(stolen, url, path, body)
+                assert response.status_code == 403, (url, path, response.text)
+                assert "removed" in response.json()["detail"]
+        # The removed machine learns it, and the rest carries on without it.
+        until(lambda: c.client.get("/api/session").json().get("removed") is True, 60)
+        policy["kill_switch"] = False
+        assert a.client.put("/api/policy", json=policy).status_code == 200
+    finally:
+        for n in nodes:
+            n.stop()

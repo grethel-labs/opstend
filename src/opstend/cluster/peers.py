@@ -1,0 +1,123 @@
+"""Who is on the other end of a cluster connection, and what it may ask for.
+
+TLS already requires a certificate from the cluster CA. That alone is not enough:
+a machine that was removed still holds one, and a machine at another site that was
+broken into must not be able to command the others. So every request is checked
+against the certificate presented on its connection:
+
+* **revoked:** certificates issued before a node was removed are refused, always.
+* **commands** (run something, copy data in, update, consoles) are not accepted from
+  a node at another site that has no vote in the cluster.
+* A node may only report about itself.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from collections.abc import Awaitable, Callable, MutableMapping
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
+from cryptography.x509.oid import NameOID
+from uvicorn.protocols.http.h11_impl import H11Protocol
+
+from opstend.core.store import Store
+
+REVOKED = "revoked_nodes"  # store meta: node id -> when it was removed
+REMOVED = "this node was removed from the cluster"  # what a removed node is told
+# Certificates are dated this much before they are issued, to tolerate clocks.
+BACKDATE = timedelta(minutes=5)
+
+
+@dataclass(frozen=True)
+class Peer:
+    node_id: str
+    issued: datetime
+    public_key_pem: bytes
+    fingerprint: str
+
+
+def peer_from_der(der: bytes) -> Peer:
+    cert = x509.load_der_x509_certificate(der)
+    name = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
+    return Peer(
+        node_id=str(name),
+        issued=cert.not_valid_before_utc + BACKDATE,
+        public_key_pem=cert.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        ),
+        fingerprint=hashlib.sha256(der).hexdigest(),
+    )
+
+
+def revocations(store: Store) -> dict[str, str]:
+    return dict(json.loads(store.meta(REVOKED) or "{}"))
+
+
+def is_revoked(store: Store, peer: Peer) -> bool:
+    removed = revocations(store).get(peer.node_id)
+    # A node that joins again later holds a newer certificate and is welcome.
+    return removed is not None and peer.issued <= datetime.fromisoformat(removed)
+
+
+def may_command(store: Store, voters: list[str], peer: Peer) -> bool:
+    """Whether `peer` may ask this node to act. Voters always may; so may other members
+    in your own network. A non-voter at another site may not: it is the machine most
+    exposed to the outside.
+    """
+    if peer.node_id in voters:
+        return True
+    node = store.get("node", peer.node_id)
+    return node is not None and node.get("labels", {}).get("external") != "yes"
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+# --- the server side of the connection --------------------------------------------------
+
+Scope = MutableMapping[str, Any]
+App = Callable[[Scope, Any, Any], Awaitable[None]]
+
+
+class Connections:
+    """The certificate of every open connection, by the address it came from."""
+
+    def __init__(self) -> None:
+        self.peers: dict[tuple[str, int], Peer] = {}
+
+    def protocol(self) -> type[H11Protocol]:
+        """An HTTP protocol that notes the certificate of each connection. uvicorn does
+        not hand it to the application.
+        """
+        seen = self.peers
+
+        class WithPeer(H11Protocol):
+            def connection_made(self, transport: asyncio.Transport) -> None:  # type: ignore[override]
+                super().connection_made(transport)
+                if self.client is None:
+                    return
+                key = (self.client[0], self.client[1])
+                tls = transport.get_extra_info("ssl_object")
+                der = tls.getpeercert(binary_form=True) if tls else None
+                if der:
+                    seen[key] = peer_from_der(der)
+                else:
+                    seen.pop(key, None)
+
+            def connection_lost(self, exc: Exception | None) -> None:
+                if self.client is not None:
+                    seen.pop((self.client[0], self.client[1]), None)
+                super().connection_lost(exc)
+
+        return WithPeer
+
+    def of(self, scope: Scope) -> Peer | None:
+        client = scope.get("client")
+        return self.peers.get((client[0], client[1])) if client else None

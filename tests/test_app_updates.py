@@ -138,6 +138,8 @@ def test_fixes_follow_the_patch_rule_and_newer_versions_the_upgrade_rule():
 
 def test_what_did_not_work_is_not_tried_again_but_needs_a_person():
     assert planned(news("patch", failed=True)) == [(Category.UPGRADE, False, False)]
+    # A person chose the major version and saw it fail; it is not a standing problem.
+    assert planned(news("major", failed=True)) == []
 
 
 # --- carrying out -----------------------------------------------------------------------

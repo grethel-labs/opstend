@@ -21,13 +21,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from starlette.responses import JSONResponse
 
 from opstend import i18n
+from opstend.cluster import certificates
 from opstend.cluster.consensus import NotLeader, SnapshotRequest, VoteRequest
 from opstend.cluster.enrollment import ClusterCA, EnrollmentError, key_pem, make_csr, new_key
+from opstend.cluster.peers import REMOVED, Connections, Peer, is_revoked, may_command
 from opstend.cluster.transport import decode_append
 from opstend.i18n import tr
 
@@ -135,7 +138,7 @@ class Identity:
         if resp.status_code != 200:
             raise EnrollmentError(resp.json().get("detail", "join refused"))
         data: dict[str, Any] = resp.json()
-        _check_issued(ca_pem, data["cert"].encode(), key, node_id)
+        check_issued(ca_pem, data["cert"].encode(), key, node_id)
         self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._save_membership(list(data["voters"]), dict(data["peers"]), founder=False)
         self._write("ca.crt", ca_pem)
@@ -149,7 +152,7 @@ class Identity:
         return data
 
 
-def _check_issued(ca_pem: bytes, cert_pem: bytes, key: Any, node_id: str) -> None:
+def check_issued(ca_pem: bytes, cert_pem: bytes, key: Any, node_id: str) -> None:
     from cryptography import x509
 
     from opstend.cluster.enrollment import public_fingerprint
@@ -171,6 +174,24 @@ def _fingerprint(pem: bytes) -> str:
     from opstend.cluster.enrollment import fingerprint
 
     return fingerprint(pem)
+
+
+class PeerGate:
+    """Refuses requests, including WebSockets, from certificates that may not ask."""
+
+    def __init__(self, app: Any, refusal: Any) -> None:
+        self.app, self.refusal = app, refusal
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] in ("http", "websocket"):
+            if reason := self.refusal(scope):
+                log.warning("refused a cluster request to %s: %s", scope.get("path"), reason)
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    await JSONResponse({"detail": reason}, status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 class JoinRequest(BaseModel):
@@ -281,9 +302,68 @@ def _proof_ok(body: JoinRequest, token: dict[str, Any]) -> bool:
     return hmac.compare_digest(ClusterCA.proof(secret, body.csr.encode()), body.proof)
 
 
-def cluster_app(rt: Runtime) -> FastAPI:
-    """Endpoints on the cluster port. The TLS layer already required a CA certificate."""
+# What asks a node to act. A node at another site without a vote may not (see peers).
+COMMANDS = (
+    "/cluster/raft/",
+    "/cluster/exec",
+    "/cluster/self-update",
+    "/cluster/volume/pull",
+    "/cluster/shell",
+    "/cluster/screen",
+    "/cluster/pty",
+)
+
+
+def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
+    """Endpoints on the cluster port. The TLS layer already required a CA certificate;
+    here the certificate also has to belong to a node that may ask (see peers).
+    """
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    def refusal(scope: Any) -> str:
+        peer = connections.of(scope)
+        if peer is None:
+            return "no client certificate"
+        if is_revoked(rt.store, peer):
+            return REMOVED
+        path = scope.get("path", "")
+        if path.startswith(COMMANDS) and not may_command(rt.store, rt.raft.voters, peer):
+            return "a node at another site without a vote cannot command this one"
+        return ""
+
+    app.add_middleware(PeerGate, refusal=refusal)
+
+    def caller(request: Request) -> Peer:
+        peer = connections.of(request.scope)
+        if peer is None:  # the gate refused already
+            raise HTTPException(403, "no client certificate")
+        return peer
+
+    @app.post("/cluster/certificate/renew")
+    async def renew_certificate(body: dict[str, Any], request: Request) -> dict[str, str]:
+        """A member renews its certificate; only its own, for the key it already uses."""
+        ca = rt.identity.ca() if rt.identity else None
+        if ca is None:
+            raise HTTPException(409, "this node cannot sign")
+        peer = caller(request)
+        try:
+            cert = certificates.sign_renewal(ca, str(body.get("csr", "")).encode(), peer)
+        except (EnrollmentError, ValueError) as exc:
+            raise HTTPException(403, str(exc)) from exc
+        rt.audit.record("cluster", "node.certificate", f"node/{peer.node_id}")
+        return {"cert": cert.decode()}
+
+    @app.post("/cluster/certificate/ca-key")
+    async def ca_key(request: Request) -> dict[str, Any]:
+        """A voter asks for the CA key; it is encrypted so that only that node can read it."""
+        peer = caller(request)
+        if peer.node_id not in rt.raft.voters or rt.identity is None:
+            raise HTTPException(403, "only voters hold the CA key")
+        sealed = certificates.share_ca_key(rt.identity, peer)
+        if sealed is None:
+            raise HTTPException(409, "this node does not hold it")
+        rt.audit.record("cluster", "node.ca_key", f"node/{peer.node_id}")
+        return {"sealed": sealed}
 
     @app.post("/cluster/raft/vote")
     async def vote(body: dict[str, Any]) -> dict[str, Any]:
@@ -386,7 +466,9 @@ def cluster_app(rt: Runtime) -> FastAPI:
             raise HTTPException(409, str(exc)) from exc
 
     @app.post("/cluster/heartbeat")
-    async def heartbeat(body: dict[str, Any]) -> dict[str, Any]:
+    async def heartbeat(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        if str(body.get("id")) != caller(request).node_id:
+            raise HTTPException(403, "a node can only report about itself")
         node = rt.store.get("node", str(body.get("id")))
         if node is None:
             raise HTTPException(404, "unknown node")
@@ -397,6 +479,8 @@ def cluster_app(rt: Runtime) -> FastAPI:
         )
         if isinstance(body.get("host_id"), str) and body["host_id"].startswith("linux:"):
             node["host_id"] = body["host_id"][:128]
+        if isinstance(body.get("cert_expires"), str):
+            node["cert_expires"] = body["cert_expires"][:40]
         if node.get("state") == "joining":
             node["state"] = "healthy"
         await rt.write({"op": "put", "kind": "node", "id": node["id"], "data": node})

@@ -86,6 +86,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/events` | viewer | The audit log, newest first (at most 500), optionally for one `target` |
 | `GET /api/stream` | viewer | Live events as server-sent events (`job`, `onboarding`, `event`, `tick`) |
 | `GET /api/cluster` | viewer | Cluster state: Raft, nodes, which node runs which role and why, and discovered systems |
+| `GET /api/cluster/nodes/{node_id}/removal` | admin | What stands in the way of removing a node, and what removing it would do |
+| `POST /api/cluster/nodes/{node_id}/remove` | admin | Previews removing a node from the cluster |
 | `POST /api/cluster/tokens` | admin | A one-time connection code for a new node, valid for 30 minutes |
 | `GET /api/policy` | viewer | The automation policy: autonomy per category, budgets, maintenance window and kill switch |
 | `PUT /api/policy` | admin | Replace the automation policy |
@@ -423,6 +425,27 @@ Role: **admin**.
 Cluster state: Raft, nodes, which node runs which role and why, and discovered systems.
 
 Role: **viewer**.
+
+### `GET /api/cluster/nodes/{node_id}/removal`
+
+What stands in the way of removing a node, and what removing it would do.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `node_id` | path | string | yes |
+
+### `POST /api/cluster/nodes/{node_id}/remove`
+
+Previews removing a node from the cluster. From then on its certificate is refused.
+Returns a job to approve.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `node_id` | path | string | yes |
 
 ### `POST /api/cluster/tokens`
 

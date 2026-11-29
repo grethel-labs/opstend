@@ -1,5 +1,14 @@
 # Operations
 
+## Certificates
+
+Nodes renew their certificates themselves (see [security](security.md#cluster-certificates-and-removing-machines)).
+**Versions up to 0.11 never did:** a cluster set up with them stops working 90 days later.
+Upgrade every node before then. `sudo openssl x509 -enddate -noout -in
+/var/lib/opstend/cluster/node.crt` shows the date. To renew early, set
+`cluster.renew_within_days: 90` on a node, wait two minutes, then remove the line and
+restart.
+
 ## Install
 
 ```sh

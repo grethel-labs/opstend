@@ -38,6 +38,8 @@ class ClusterConfig(Strict):
     peers: dict[str, str] = Field(default_factory=dict)  # node id -> https://addr:47471
     voters: list[str] = Field(default_factory=list)
     join_token_file: str = "/etc/opstend/secrets/join-token"  # noqa: S105 - a path
+    # Renew this node's certificate this many days before it ends (default: 30 to 39).
+    renew_within_days: int | None = Field(default=None, ge=1, le=90)
 
 
 class ProxmoxIntegration(Strict):

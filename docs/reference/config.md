@@ -83,6 +83,7 @@ zorec:
 | `peers` | map to string |  | Static peer addresses by node id (normally learned automatically) |
 | `voters` | list of string |  | Static voter list (normally managed automatically) |
 | `join_token_file` | string | `"/etc/opstend/secrets/join-token"` | A connection code here makes a fresh node join at start |
+| `renew_within_days` | integer |  | Renew this node's certificate this many days before it ends (default 30–39); 90 renews at once |
 
 ## Integrations
 
