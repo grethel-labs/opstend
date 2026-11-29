@@ -201,13 +201,19 @@ class PeerGate:
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] in ("http", "websocket"):
             if reason := self.refusal(scope):
-                log.warning("refused a cluster request to %s: %s", scope.get("path"), reason)
+                path = _one_line(scope.get("path"))
+                log.warning("refused a cluster request to %s: %s", path, reason)
                 if scope["type"] == "websocket":
                     await send({"type": "websocket.close", "code": 1008})
                 else:
                     await JSONResponse({"detail": reason}, status_code=403)(scope, receive, send)
                 return
         await self.app(scope, receive, send)
+
+
+def _one_line(value: object) -> str:
+    """What another machine sent, fit for the log: one line, so it cannot fake others."""
+    return str(value).replace("\r", " ").replace("\n", " ")[:300]
 
 
 class JoinRequest(BaseModel):
@@ -425,8 +431,10 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             try:
                 reports.check(rt.store, node.get("host_id"), body)
             except reports.Refused as exc:
-                log.warning("refused a change asked for by %s: %s", asking, exc)
-                what = f"{body.get('op')} {body.get('kind', '')}"[:80]
+                log.warning(
+                    "refused a change asked for by %s: %s", _one_line(asking), _one_line(exc)
+                )
+                what = _one_line(f"{body.get('op')} {body.get('kind', '')}")[:80]
                 rt.audit.record(asking, "cluster.refused", what, "refused")
                 raise HTTPException(403, str(exc)) from exc
         try:
@@ -552,7 +560,8 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             elif _machine_of(rt, node) == claimed:
                 node["host_id"] = claimed
             else:
-                log.warning("%s may not report the machine %s", node["id"], claimed[:128])
+                who, what = _one_line(node["id"]), _one_line(claimed)
+                log.warning("%s may not report the machine %s", who, what)
         # A node says what it can do now; an older version says nothing.
         features = body.get("features")
         node["features"] = (

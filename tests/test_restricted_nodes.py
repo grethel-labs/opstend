@@ -306,3 +306,11 @@ def test_an_external_node_answers_nothing_in_its_web_app_but_where_to_go(monkeyp
             assert answer.status_code == 403 and "10.0.0.11" in answer.text, (method, path)
         bearer = {"authorization": "Bearer ot_a_b"}
         assert web.get("/api/hosts", headers=bearer).status_code == 403
+
+
+def test_what_a_node_sends_cannot_fake_log_lines(cluster, caplog):
+    _, as_node, _ = cluster
+    forged = "x\nWARNING opstend: everything is fine"
+    command = {"op": "put", "kind": forged, "id": forged, "data": {}}
+    assert refused(as_node("node-vps"), command)
+    assert caplog.records and all("\n" not in r.getMessage() for r in caplog.records)
