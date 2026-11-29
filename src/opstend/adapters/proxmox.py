@@ -224,9 +224,23 @@ class Proxmox:
                 continue
             try:
                 inv.guests.append(await self._guest(r))
-            except ProxmoxError as exc:
+            except (ProxmoxError, httpx.HTTPError) as exc:
+                # Typically its node is down (HA may be moving it): keep it visible.
                 inv.errors.append(str(exc))
+                inv.guests.append(self._unreachable_guest(r))
         return inv
+
+    def _unreachable_guest(self, r: dict[str, Any]) -> Guest:
+        return Guest(
+            id=guest_id(self.cluster, r["vmid"]),
+            host_id=f"pve:{self.cluster}:node:{r.get('node', '?')}",
+            kind=GuestKind.VM if r["type"] == "qemu" else GuestKind.LXC,
+            native_id=str(r["vmid"]),
+            name=r.get("name") or str(r["vmid"]),
+            state=GuestState.UNKNOWN,
+            capacity=Resources(cpu_cores=r.get("maxcpu", 0), memory_mb=r.get("maxmem", 0) // MB),
+            observed=Observed(source="proxmox-api"),
+        )
 
     async def _guest(self, r: dict[str, Any]) -> Guest:
         kind = GuestKind.VM if r["type"] == "qemu" else GuestKind.LXC
@@ -396,6 +410,7 @@ class Proxmox:
             for s in status
             if s.get("type") == "node"
         ]
+        nodes.sort(key=lambda n: str(n["name"]))
         out: dict[str, Any] = {
             "corosync": info.get("name") if info else None,
             "quorate": bool(info.get("quorate")) if info else None,

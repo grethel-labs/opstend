@@ -399,3 +399,34 @@ async def test_unifi_snapshot_maps_everything():
     assert snap["clients"][0].vlan is None and not snap["clients"][0].wired
     assert snap["firewall"][0].src == "net:IoT" and snap["firewall"][0].action == "drop"
     await u.power_cycle_port("AA:00:00:00:00:01", 2)
+
+
+async def test_guests_of_an_unreachable_node_stay_visible():
+    """Regression (found in the lab): during HA failover the guest vanished for 2 minutes."""
+    import httpx
+
+    from opstend.adapters.proxmox import Proxmox
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/cluster/resources"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"type": "node", "node": "a", "status": "offline"},
+                        {
+                            "type": "lxc",
+                            "node": "a",
+                            "vmid": 100,
+                            "name": "ha-demo",
+                            "status": "unknown",
+                        },
+                    ]
+                },
+            )
+        return httpx.Response(595, json={"data": None, "errors": "no route to node a"})
+
+    pve = Proxmox("https://x:8006", "u@pve!t", "s", transport=httpx.MockTransport(handler))
+    inv = await pve.inventory()
+    assert [(g.name, g.state) for g in inv.guests] == [("ha-demo", "unknown")]
