@@ -320,6 +320,7 @@ CONFIG_DOCS = {
     "ClusterConfig.peers": "Static peer addresses by node id (normally learned automatically)",
     "ClusterConfig.voters": "Static voter list (normally managed automatically)",
     "ClusterConfig.join_token_file": "A connection code here makes a fresh node join at start",
+    "ClusterConfig.renew_within_days": "Renew this node's certificate this many days before it ends (default 30–39); 90 renews at once",
     "ProxmoxIntegration.name": "Name in the app",
     "ProxmoxIntegration.url": "https://host:8006",
     "ProxmoxIntegration.token_id": "user@realm!token",

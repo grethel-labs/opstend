@@ -147,6 +147,13 @@ class ClusterCA:
     def key_pem(self) -> bytes:
         return key_pem(self.key)
 
+    def check_pair(self) -> None:
+        """The private key must belong to the CA certificate."""
+        if public_fingerprint(self.key.public_key()) != public_fingerprint(
+            self.cert.public_key()  # type: ignore[arg-type]
+        ):
+            raise EnrollmentError("this key does not belong to the cluster CA")
+
     # -- tokens ----------------------------------------------------------
 
     def issue_token(self, ttl_minutes: int = 30, address: str | None = None) -> IssuedToken:

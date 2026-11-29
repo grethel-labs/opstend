@@ -23,10 +23,11 @@ import uvicorn
 from opstend import __version__, actions, i18n, setup
 from opstend.adapters.runner import Runner
 from opstend.builder.service import MIN_CONTEXT, Builder
-from opstend.cluster import discovery, placement
+from opstend.cluster import certificates, discovery, placement, retire
 from opstend.cluster.consensus import NotLeader, RaftConfig, RaftNode, RaftStorage, Role
 from opstend.cluster.enrollment import ClusterCA
 from opstend.cluster.node import Identity, cluster_app
+from opstend.cluster.peers import REMOVED, Connections
 from opstend.cluster.remote import Machines
 from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
@@ -142,6 +143,7 @@ class Runtime:
         # Set by the server: stops it so the service manager starts it again.
         self.restart_hook: Callable[[], None] | None = None
         self.restart_requested = False
+        self.removed = False  # the cluster told this node that it was removed
         if demo:
             from opstend.demo import fixtures
             from opstend.demo.onboarding import DemoRunner, no_ping
@@ -170,6 +172,7 @@ class Runtime:
         actions.register(self.registry, self.store, self.backend)
         self.builds = self._builder()
         self.backend.builds = self.builds
+        self.backend.remove_node = self.remove_node
         if isinstance(self.backend, actions.DemoBackend):
             self.backend.vpn = self.vpn
         if isinstance(self.backend, actions.LiveBackend):
@@ -491,6 +494,8 @@ class Runtime:
             raise NotLeader(leader)
         async with httpx.AsyncClient(verify=self.identity.client_context(), timeout=10) as c:
             resp = await c.post(f"{peers[leader]}{path}", json=body)
+        if resp.status_code == 403:
+            self._refused(str(resp.json().get("detail", "")))
         if resp.status_code != 200:
             raise NotLeader(leader)
         data = resp.json()
@@ -519,6 +524,9 @@ class Runtime:
             log.info("not set up yet; `sudo opstend setup-code` shows the setup code")
         if self.identity is not None:
             await self._cluster_setup()
+            self._tasks.append(
+                asyncio.create_task(self._loop(self._certificates, 60.0, leader_only=False))
+            )
         self._tasks.append(asyncio.create_task(self.raft.run()))
         self._tasks.append(asyncio.create_task(self._loop(self.dispatch, 1.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._reconcile, 20.0)))
@@ -571,11 +579,14 @@ class Runtime:
                 self.identity.bootstrap(cfg.cluster.name, cfg.node.id, [cfg.node.address])
                 log.info("created a new cluster %s", cfg.cluster.name)
         peers = {**json.loads(self.store.meta("peers") or "{}"), **cfg.cluster.peers}
-        self.raft.transport = HttpTransport(peers, self.identity.client_context())
+        self._client_tls = self.identity.client_context()
+        self.raft.transport = HttpTransport(peers, self._client_tls, refused=self._refused)
         host, _, port = cfg.listen.cluster.rpartition(":")
+        connections = Connections()
         server = _QuietServer(
-            uvicorn.Config(
-                cluster_app(self),
+            config := uvicorn.Config(
+                cluster_app(self, connections),
+                http=connections.protocol(),
                 host=host or "0.0.0.0",  # noqa: S104 - mTLS only
                 port=int(port),
                 log_level="warning",
@@ -587,6 +598,7 @@ class Runtime:
             )
         )
         self._cluster_server = server
+        self._cluster_config = config
         self._tasks.append(asyncio.create_task(server.serve()))
         self._tasks.append(asyncio.create_task(self._heartbeat()))
 
@@ -609,6 +621,9 @@ class Runtime:
                             "version": __version__,
                             "usage": local_resources()[1].model_dump(),
                             "host_id": next(iter(self.own_hosts()), None),
+                            "cert_expires": certificates.expires(self.identity).isoformat()
+                            if self.identity is not None
+                            else None,
                         },
                     )
             except Exception as exc:
@@ -1033,6 +1048,48 @@ class Runtime:
             await self.check_app_updates(doc["id"])
             return
 
+    def removal_plan(self, node_id: str) -> dict[str, list[str]]:
+        return retire.plan(self.store, node_id, self.raft.voters, self.raft.leader_id)
+
+    async def remove_node(self, node_id: str) -> dict[str, Any]:
+        """Revoke first, so that nothing the node says counts from now on."""
+        found = self.removal_plan(node_id)
+        if found["blockers"]:
+            raise RuntimeError(" ".join(found["blockers"]))
+        await retire.revoke(self.store, self.write, node_id)
+        if node_id in self.raft.voters and not self.demo:
+            await self.raft.change_voters([v for v in self.raft.voters if v != node_id])
+        vpn = self.load_vpn()
+        if vpn is not None and not self.demo:
+            for peer in [p for p in vpn.peers if p.node_id == node_id]:
+                await self.vpn().remove_peer(peer.name)
+        result = await retire.forget(self.store, self.write, node_id)
+        if isinstance(self.raft.transport, HttpTransport):
+            self.raft.transport.peers.pop(node_id, None)
+            self.raft.learners = [p for p in self.raft.learners if p != node_id]
+        return result
+
+    def _refused(self, reason: str) -> None:
+        if reason == REMOVED and not self.removed:
+            self.removed = True
+            log.warning("this node was removed from its cluster; it no longer takes part")
+
+    def reload_tls(self) -> None:
+        """Use a renewed certificate for new connections, without a restart."""
+        if self.identity is None:
+            return
+        chain = (str(self.identity.path("node.crt")), str(self.identity.path("node.key")))
+        for context in (
+            getattr(self, "_client_tls", None),
+            getattr(getattr(self, "_cluster_config", None), "ssl", None),
+        ):
+            if context is not None:
+                context.load_cert_chain(*chain)
+
+    async def _certificates(self) -> None:
+        await certificates.fetch_ca_key(self)
+        await certificates.renew_if_due(self, self.config.cluster.renew_within_days)
+
     async def _recover_backups(self) -> None:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
         if isinstance(self.backend, actions.LiveBackend):
@@ -1103,6 +1160,8 @@ class Runtime:
             if node.id == self.config.node.id:
                 node.last_seen, node.version = now, __version__
                 node.capacity, node.usage = local_resources()
+                if self.identity is not None:
+                    node.cert_expires = certificates.expires(self.identity)
             age = now - node.last_seen
             state = NodeState(node.state)
             new = state

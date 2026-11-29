@@ -103,6 +103,7 @@ class Node(Model):
     site: str = "default"
     last_seen: datetime = Field(default_factory=utcnow)
     host_id: str | None = None
+    cert_expires: datetime | None = None
 
 
 # --- Compute ---------------------------------------------------------------

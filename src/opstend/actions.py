@@ -265,6 +265,13 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 name_store_node_p_node=_name(store, "node", p["node"]),
             ),
         ),
+        "cluster.remove_node": (
+            Category.POWER,
+            lambda p: tr(
+                "Remove {name} from the cluster and refuse its certificate",
+                name=_name(store, "node", p["node"]),
+            ),
+        ),
         "workload.deploy": (
             Category.DEPLOY,
             lambda p: (
@@ -393,7 +400,19 @@ def _backup_facts(p: dict[str, Any], s: Store) -> Any:
     return [record.get("state"), doc.get("host_id"), doc.get("services"), doc.get("environment")]
 
 
+def _removal_facts(p: dict[str, Any], s: Store) -> Any:
+    """What the preview showed: the node, what runs on it and what it keeps."""
+    node = s.get("node", p["node"]) or {}
+    host = node.get("host_id")
+    return [
+        node.get("state"),
+        sorted(w["id"] for w in s.list("workload") if host and w.get("host_id") == host),
+        sorted(b["id"] for b in s.list("backup") if b.get("node_id") == p["node"]),
+    ]
+
+
 FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
+    "cluster.remove_node": _removal_facts,
     "adapter.build": _build_facts,
     "workload.restore": _backup_facts,
     # What is approved is the command itself: a changed adapter needs a new preview.
@@ -499,6 +518,7 @@ class DemoBackend:
         self.delay = delay
         self.vpn: Any = None  # set by the runtime: () -> SiteVpn
         self.builds: Any = None  # set by the runtime: the adapter builder
+        self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
 
     async def _wait(self, factor: float = 1.0) -> None:
         await asyncio.sleep(self.delay * factor)
@@ -512,6 +532,8 @@ class DemoBackend:
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         await self._wait()
         s = self.store
+        if action == "cluster.remove_node":
+            return await self.remove_node(p["node"])
         if action == "adapter.build":
             await self.builds.start(p["build"])
             return {}
@@ -803,6 +825,7 @@ class LiveBackend:
         self.vpn: Any = None  # set by the runtime: () -> SiteVpn
         self.pull: Any = None  # set by the runtime: copy a volume between nodes
         self.builds: Any = None  # set by the runtime: the adapter builder
+        self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
 
     def _guest(self, gid: str) -> tuple[Guest, Compute]:
         doc = self.store.get("guest", gid)
@@ -830,6 +853,8 @@ class LiveBackend:
         raise RuntimeError(tr("OpsTend roles are still assigned to {node}.", node=node_id))
 
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
+        if action == "cluster.remove_node":
+            return dict(await self.remove_node(p["node"]))
         if action == "adapter.build":
             await self.builds.start(p["build"])
             return {}

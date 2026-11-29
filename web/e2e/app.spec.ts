@@ -87,6 +87,14 @@ test("a model builds an adapter, a person approves it", async ({ page }, info) =
   await expect(page.getByRole("link", { name: "Installieren" })).toBeVisible();
 });
 
+test("removing a node shows what it means before anything happens", async ({ page }) => {
+  await page.goto("/#/cluster");
+  await page.getByRole("row", { name: /nuc-c|edge-01|pve-01/ }).first().getByRole("button", { name: "Entfernen" }).click();
+  await expect(page.getByRole("dialog")).toContainText("nicht mehr mit dem Cluster verbinden");
+  await expect(page.getByRole("dialog")).toContainText("gestohlen");
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+});
+
 test("a setting of an installed application is changed as a job", async ({ page }) => {
   await page.goto("/#/apps/mqtt-broker");
   const button = page.getByRole("button", { name: "Änderungen übernehmen" });

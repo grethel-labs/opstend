@@ -311,6 +311,8 @@ def build_app(rt: Runtime) -> FastAPI:
             "demo": rt.demo,
             "version": __version__,
             "site": rt.store.meta("site.name") or "OpsTend",
+            # This node was taken out of its cluster; what it shows no longer changes.
+            "removed": rt.removed,
         }
 
     def set_cookie(resp: Response, s: Session, request: Request) -> None:
@@ -345,6 +347,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 "node": {"name": rt.config.node.name, "address": rt.config.node.address},
                 "demo": rt.demo,
                 "version": __version__,
+                "removed": rt.removed,
             }
         return session_json(s)
 
@@ -1041,6 +1044,41 @@ def build_app(rt: Runtime) -> FastAPI:
             "roles": [{"name": r.name, "description": r.description} for r in ROLES],
             "candidates": rt.store.list("candidate"),
         }
+
+    @app.get("/api/cluster/nodes/{node_id}/removal")
+    async def removal(node_id: str, _: Session = Depends(admin)) -> dict[str, Any]:
+        """What stands in the way of removing a node, and what removing it would do."""
+        try:
+            return dict(dump(rt.removal_plan(node_id)))
+        except RuntimeError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/api/cluster/nodes/{node_id}/remove")
+    async def remove_node(node_id: str, s: Session = Depends(admin)) -> Any:
+        """Previews removing a node from the cluster. From then on its certificate is refused.
+        Returns a job to approve.
+        """
+        try:
+            found = rt.removal_plan(node_id)
+        except RuntimeError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        if found["blockers"]:
+            raise HTTPException(409, " ".join(found["blockers"]))
+        created = await rt.engine.preview(
+            Job(
+                title="",
+                category="power",
+                target=f"node/{node_id}",
+                requested_by=s.user,
+                reason=tr(
+                    "{first} {second}", first=found["effects"][0], second=found["effects"][-1]
+                ),
+                steps=[Step(action="cluster.remove_node", params={"node": node_id})],
+            )
+        )
+        created.title = created.steps[0].effect
+        await rt.engine._save(created)
+        return dump(created)
 
     @app.post("/api/cluster/tokens")
     async def join_token(s: Session = Depends(admin)) -> dict[str, Any]:

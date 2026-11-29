@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from opstend.core.jobs import Engine, Job, JobError, Step
@@ -29,6 +29,9 @@ from opstend.i18n import tr
 from opstend.selfmanage import app_updates, backups
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
+
+# Renewal starts at least 30 days before the end; this late something is wrong.
+CERT_WARNING = timedelta(days=14)
 
 
 @dataclass
@@ -191,6 +194,23 @@ class Reconciler:
                             )
                         ],
                         key=f"sandbox:{wl['id']}",
+                    )
+                )
+        for node in obs.nodes:
+            end = node.cert_expires
+            if end is not None and end - now < CERT_WARNING:
+                out.append(
+                    Proposal(
+                        Category.UPGRADE,
+                        f"node/{node.id}",
+                        tr("The certificate of {name} runs out soon", name=node.name),
+                        tr(
+                            "It ends on {end:%Y-%m-%d}; after that the node drops out of the cluster. Check that it can reach a node that can renew it",
+                            end=end,
+                        ),
+                        [],
+                        urgent=True,
+                        key=f"certificate:{node.id}",
                     )
                 )
         out += app_updates.propose(obs.workloads, obs.app_updates, obs.name)

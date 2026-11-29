@@ -17,7 +17,7 @@ from opstend.core.policy import Category
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads.models import Environment, UpdatePolicy, Workload, WorkloadState
-from opstend.workloads.updates import FIXES, AppUpdates
+from opstend.workloads.updates import FIXES, AppUpdates, UpdateKind
 
 
 def _list(images: dict[str, str]) -> str:
@@ -64,8 +64,14 @@ def propose(
                     ask=w.updates == UpdatePolicy.ASK,
                 )
             )
-        failed = [i for i in news.items if f"{i.service} {i.candidate}" in news.failed]
-        failed = [i for i in failed if i not in stale]
+        # A major version is only ever tried by a person, who saw that it did not work.
+        failed = [
+            i
+            for i in news.items
+            if f"{i.service} {i.candidate}" in news.failed
+            and i.kind != UpdateKind.MAJOR
+            and i not in stale
+        ]
         if failed:
             first = failed[0]
             out.append(

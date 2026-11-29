@@ -9,6 +9,7 @@ export type Session = {
   demo: boolean;
   version: string;
   site?: string;
+  removed?: boolean;
   setup?: boolean;
   joining?: boolean;
   needs_code?: boolean;

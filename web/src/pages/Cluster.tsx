@@ -1,4 +1,6 @@
-import { Card, Empty, Loading, Pill } from "../components/ui";
+import { useState } from "react";
+import { api, type Job } from "../api";
+import { Card, Dialog, Empty, Loading, Pill, useJobFlow } from "../components/ui";
 import { ConnectNode } from "../components/ConnectNode";
 import { gb, useCan, useData, useLang, useT, when } from "../lib";
 
@@ -16,6 +18,7 @@ export function Cluster() {
   const lang = useLang();
   const isAdmin = useCan("admin");
   const { data } = useData<Data>("/api/cluster");
+  const [removing, setRemoving] = useState<Node | null>(null);
   if (!data) return <Loading />;
   const names = Object.fromEntries(data.nodes.map((n) => [n.id, n.name]));
   const a = data.placement.assignments ?? {};
@@ -36,7 +39,7 @@ export function Cluster() {
       </div>
       <Card title={t("Nodes")} flush>
         <div className="table-wrap"><table>
-          <thead><tr><th>{t("Node")}</th><th>{t("Roles")}</th><th className="hide-sm">{t("Architecture")}</th><th className="hide-sm">{t("Resources")}</th><th>Version</th><th>{t("State")}</th></tr></thead>
+          <thead><tr><th>{t("Node")}</th><th>{t("Roles")}</th><th className="hide-sm">{t("Architecture")}</th><th className="hide-sm">{t("Resources")}</th><th>Version</th><th>{t("State")}</th>{isAdmin && <th><span className="sr-only">{t("Remove")}</span></th>}</tr></thead>
           <tbody>{data.nodes.map((n) => (
             <tr key={n.id}>
               <td><b>{n.name}</b>{n.voter && <span className="pill info plain" style={{ marginLeft: 6 }}>Voter</span>}<span className="sub">{n.address} · {n.site}</span></td>
@@ -45,10 +48,12 @@ export function Cluster() {
               <td className="hide-sm num small">{n.capacity.cpu_cores} CPU · {gb(n.capacity.memory_mb)}</td>
               <td className="num">{n.version}</td>
               <td><Pill state={n.state} /><span className="sub">{when(n.last_seen, lang)}</span></td>
+              {isAdmin && <td><button className="btn small ghost" onClick={() => setRemoving(n)}>{t("Remove")}</button></td>}
             </tr>
           ))}</tbody>
         </table></div>
       </Card>
+      {removing && <RemoveNode node={removing} onClose={() => setRemoving(null)} />}
       <Card title={t("Role placement")} flush>
         {data.roles.map((r) => (
           <div key={r.name} className="item">
@@ -67,6 +72,26 @@ export function Cluster() {
           <div key={c.address + c.kind} className="item"><b>{c.name ?? c.address}</b><span className="muted small">{c.kind} · {c.address}</span></div>
         ))}
       </Card>
+    </>
+  );
+}
+
+/** What removing a machine means, before the job is even prepared. */
+function RemoveNode({ node, onClose }: { node: Node; onClose: () => void }) {
+  const t = useT();
+  const flow = useJobFlow();
+  const { data, error } = useData<{ blockers: string[]; effects: string[] }>(`/api/cluster/nodes/${encodeURIComponent(node.id)}/removal`);
+  return (
+    <>
+      <Dialog open onClose={onClose} title={t("Remove {name} from the cluster", { name: node.name })}
+        footer={<><button className="btn" onClick={onClose}>{t("Cancel")}</button>
+          <button className="btn danger" disabled={!data || data.blockers.length > 0} onClick={() => { onClose(); flow.start(() => api.post<Job>(`/api/cluster/nodes/${encodeURIComponent(node.id)}/remove`, {})); }}>{t("Create preview")}</button></>}>
+        {error && <div className="banner warn">{error}</div>}
+        {!data && !error && <Loading />}
+        {data?.blockers.map((b) => <div key={b} className="banner warn small">{b}</div>)}
+        {data && <ul className="small">{data.effects.map((e) => <li key={e}>{e}</li>)}</ul>}
+      </Dialog>
+      {flow.dialog}
     </>
   );
 }

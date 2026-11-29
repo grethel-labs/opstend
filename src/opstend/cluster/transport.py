@@ -8,6 +8,7 @@ match the sender id in the message, so a node cannot speak for another.
 from __future__ import annotations
 
 import ssl
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -44,9 +45,14 @@ def decode_append(data: dict[str, Any]) -> AppendRequest:
 
 class HttpTransport:
     def __init__(
-        self, peers: dict[str, str], ctx: ssl.SSLContext | None, timeout: float = 1.0
+        self,
+        peers: dict[str, str],
+        ctx: ssl.SSLContext | None,
+        timeout: float = 1.0,
+        refused: Callable[[str], None] | None = None,
     ) -> None:
         self.peers = peers
+        self.refused = refused
         self.client = httpx.AsyncClient(verify=ctx if ctx else True, timeout=timeout, cert=None)
 
     async def _post(self, peer: str, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
@@ -54,6 +60,8 @@ class HttpTransport:
         if not base:
             return None
         resp = await self.client.post(f"{base}{path}", json=body)
+        if resp.status_code == 403 and self.refused is not None:
+            self.refused(str(resp.json().get("detail", "")))
         if resp.status_code != 200:
             return None
         data: dict[str, Any] = resp.json()

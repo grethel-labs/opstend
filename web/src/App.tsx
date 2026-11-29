@@ -3,7 +3,7 @@ import { api, offline, onLive, setCsrf, type Device, type Guest, type Host, type
 import { Icon } from "./components/Icon";
 import { Zorec } from "./components/Zorec";
 import type { FleetState } from "./components/mascot/status";
-import { applyTheme, go, href, LangContext, loadCatalog, type Catalog, SessionContext, storedTheme, useData, useRoute, useT, type Lang, type Theme } from "./lib";
+import { useSession, applyTheme, go, href, LangContext, loadCatalog, type Catalog, SessionContext, storedTheme, useData, useRoute, useT, type Lang, type Theme } from "./lib";
 import { Cluster } from "./pages/Cluster";
 import { DeviceDetail, GuestDetail, HostDetail, ObjectRedirect } from "./pages/Details";
 import { Infrastructure } from "./pages/Infrastructure";
@@ -43,7 +43,7 @@ export function App() {
   return (
     <LangContext.Provider value={{ lang, catalog }}>
       <SessionContext.Provider value={{ session, refresh }}>
-        {session.user ? <Shell /> : session.setup || session.joining ? <Setup session={session} onDone={refresh} /> : <Login onDone={refresh} />}
+        {session.user ? <Shell /> : session.setup || session.joining ? <Setup session={session} onDone={refresh} /> : <Login onDone={refresh} removed={session.removed} />}
       </SessionContext.Provider>
     </LangContext.Provider>
   );
@@ -53,6 +53,7 @@ type Overview = FleetState;
 
 function Shell() {
   const t = useT();
+  const { session } = useSession();
   const route = useRoute();
   const [menu, setMenu] = useState(false);
   const [theme, setTheme] = useState<Theme>(storedTheme());
@@ -148,6 +149,7 @@ function Shell() {
           </button>
         </header>
         <main className="content" id="main">
+          {session.removed && <div className="banner warn">{t("This machine was removed from its cluster. What you see here no longer changes. Reinstall it to use it again.")}</div>}
           {offline && <div className="banner warn">{t("Offline: you are seeing the last loaded state.")}</div>}
           {page}
         </main>

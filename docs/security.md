@@ -38,6 +38,39 @@ used up OpsTend stops and asks. The kill switch pauses all automatic changes.
 Please report vulnerabilities privately through GitHub security advisories of
 `grethel-labs/opstend`.
 
+## Cluster certificates and removing machines
+
+Nodes talk to each other only over TLS 1.3 with certificates from the cluster's own CA.
+Every request is also checked against the certificate presented on that connection:
+
+- A node reports only about itself.
+- A node at another site **without a vote** (usually the most exposed machine) cannot
+  command others: no commands, consoles, updates, data pushed in or consensus traffic.
+- Certificates of removed nodes are refused, even while still valid.
+
+Node certificates are valid for 90 days. Each node renews its own, with the same key,
+30 to 40 days before the end, without a restart. The CA key is held by the voting
+nodes, so losing or removing the first node does not stop new certificates. If a node
+could not renew in time, **Operations** asks for you 14 days before the end.
+
+**Removing a machine** (Cluster and roles → Remove) is a job. The preview names what
+stands in the way (applications still running on a healthy machine, the VPN service,
+too few voters left) and what will be lost. Approving it refuses the machine's
+certificate from then on and forgets its applications, backups and inventory.
+
+What it already had, it keeps: **every node, voting or not, holds a copy of the cluster's
+data and the key to the stored secrets.** If a machine was stolen or broken into,
+change the passwords, tokens and keys you stored in OpsTend. OpsTend cannot yet
+replace its data key.
+
+### Known limit: any member may write cluster data
+
+Any current member, including a node without a vote, may forward writes to the leader,
+because its web app lets people work from it. A machine that is broken into could use
+this to change cluster data, which includes jobs. Treat every node as trusted
+infrastructure, and remove one at once if you suspect it. Limiting what non-voting
+nodes may write is planned.
+
 ## What isolation does not cover
 
 - **VMs and containers you create yourself** in Proxmox or libvirt use your networks as
