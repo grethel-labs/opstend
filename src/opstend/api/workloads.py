@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from opstend.builder import draft as draft_rules
 from opstend.core.jobs import Job, Step
-from opstend.core.models import Host, NodeState, Platform, utcnow
+from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
 from opstend.deploy import analyzer
 from opstend.i18n import tr, translate
 from opstend.selfmanage import recovery
@@ -296,9 +296,10 @@ def routes(
         shown = translated_checks(dump(w))
         found = rt.adapters().get(w.adapter or "")
         shown["host_down"] = w.host_id in silent_hosts()
+        address = next((h.address for h in hosts() if h.id == w.host_id), None)
         return {
             "workload": shown,
-            "isolation": isolation_summary(w),
+            "isolation": isolation_summary(w, address),
             "guests": dump(guests),
             "jobs": dump([j for j in rt.engine.list() if j.target == f"workload/{w.id}"][:10]),
             "adapter": localized(found.model_dump(mode="json")) if found else None,
@@ -422,8 +423,8 @@ def routes(
                 reasons.append(tr("OpsTend does not run on this host"))
             elif node.state != NodeState.HEALTHY:
                 reasons.append(tr("the host is not healthy"))
-            elif node.labels.get("external") == "yes":
-                reasons.append(tr("external hosts are not part of the local network"))
+            elif trust_of(node.labels) == Trust.MANAGED:
+                reasons.append(tr("a managed host does not take over applications"))
             out.append({**c.__dict__, "fits": not reasons, "reasons": reasons})
         return out
 

@@ -299,6 +299,81 @@ def apply_pages() -> tuple[str, str]:
     return "\n".join(parts), json.dumps(schema, indent=2)
 
 
+# --- setups ----------------------------------------------------------------------
+
+
+def scenarios_page() -> str:
+    from scenarios import SCENARIOS, evaluate
+
+    yes = {True: "✅", False: "❌", None: "–"}
+    rows = []
+    for s in SCENARIOS:
+        f = evaluate(s)
+        sites = len({m.site for m in s.machines})
+        rows.append(
+            [
+                f"**{s.title_de}**<br>{s.title_en}",
+                f"{len(s.machines)} / {sites}",
+                f"{len(f.voters)}" + (f" (+{len(f.managed)} managed)" if f.managed else ""),
+                yes[f.lose_any_machine],
+                yes[f.lose_any_site],
+                yes[f.apps_fail_over],
+                yes[f.backups_on_another_machine],
+                yes[f.backups_elsewhere],
+                s.lab or "not yet on real machines",
+            ]
+        )
+    head = [
+        "Setup",
+        "Machines / places",
+        "Votes",
+        "Survives losing any machine",
+        "Survives losing any place",
+        "Apps start elsewhere",
+        "Backups on another machine",
+        "Backups at another place",
+        "Run on real machines",
+    ]
+    return "\n".join(
+        [
+            GENERATED,
+            "# Setups: what works where",
+            "",
+            "Which setups OpsTend has to work in, and what holds in each. The answers come from",
+            "the code that decides on a real cluster (who gets a vote, where backups and failed",
+            "applications go); `tests/test_scenarios.py` checks them in every pull request. They",
+            "say nothing about real networks, latency or hardware: the last column says what ran on",
+            "real machines. Other mixes follow the same rules.",
+            "",
+            "*Die Spalten: Maschinen/Orte · Stimmen · übersteht den Ausfall einer beliebigen",
+            "Maschine / eines ganzen Orts · Apps starten woanders · Backups auf einer anderen",
+            "Maschine / an einem anderen Ort · auf echten Maschinen gelaufen.*",
+            "",
+            table(head, rows),
+            "",
+            "## What the table means for you",
+            "",
+            "- **One or two machines** cannot survive a loss by themselves: a cluster decides by",
+            "  majority. With two, backups at least go to the other machine. Three trusted machines",
+            "  are the smallest setup that carries on.",
+            "- **Surviving a whole place** needs votes in at least three places, none holding a",
+            "  majority. With all votes at home, losing home stops all decisions; the external",
+            "  nodes keep running what they run.",
+            "- **Backups at another place are the biggest gap.** OpsTend keeps backups on another",
+            "  machine but prefers the same place, so a fire or theft can take an application and",
+            "  its backups together. A second copy elsewhere comes with the storage service (see",
+            "  the roadmap).",
+            "- **A rented server by itself** has no local network in front of it: ports offered to",
+            "  “the local network” and the web app (8443) are reachable from the internet. Put your",
+            "  provider's firewall in front, or use a VPN. OpsTend warns about applications.",
+            "- **Machines elsewhere are managed unless you say otherwise.** Choose *fully trusted*",
+            "  for clusters of rented servers; without it such a cluster keeps one vote.",
+            "- **Between places**, nodes must reach each other on port 47471. With OpsTend's own",
+            "  VPN, traffic between two external places goes through the hub.",
+        ]
+    )
+
+
 # --- the adapter format ---------------------------------------------------------
 
 NOT_APPLIED = "**No effect today.** Accepted and kept, but OpsTend does not act on it."
@@ -661,6 +736,7 @@ def main() -> int:
     apply_md, apply_schema = apply_pages()
     pages = {
         "adapter.md": adapter_page(),
+        "scenarios.md": scenarios_page(),
         "api.md": api_page(),
         "apply.md": apply_md,
         "apply.schema.json": apply_schema,

@@ -99,6 +99,21 @@ class NodeState(StrEnum):
     LEFT = "left"
 
 
+class Trust(StrEnum):
+    """How far a node is trusted, independent of where it is."""
+
+    MEMBER = "member"  # part of the fleet in full: may vote, may take over applications
+    MANAGED = "managed"  # only carries out and reports about itself
+
+
+def trust_of(labels: dict[str, str]) -> Trust:
+    """The trust a person chose; without a choice, a node at another site is only managed."""
+    chosen = labels.get("trust")
+    if chosen in (Trust.MEMBER, Trust.MANAGED):
+        return Trust(chosen)
+    return Trust.MANAGED if labels.get("external") == "yes" else Trust.MEMBER
+
+
 class Node(Stored):
     """A machine running the OpsTend agent."""
 

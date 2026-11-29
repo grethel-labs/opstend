@@ -14,6 +14,7 @@ lists the host agent executes:
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from dataclasses import dataclass, field
@@ -824,7 +825,15 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
     return plan
 
 
-def isolation_summary(w: Workload) -> list[dict[str, Any]]:
+def public_address(address: str) -> bool:
+    """Whether anybody on the internet can send packets to this address."""
+    try:
+        return ipaddress.ip_address(address.split("/")[0]).is_global
+    except ValueError:
+        return False  # a name: where it points is not known here
+
+
+def isolation_summary(w: Workload, host_address: str | None = None) -> list[dict[str, Any]]:
     """Plain statements the UI shows before deployment."""
     egress = Egress(w.network.egress)
     lan = w.network.lan and egress == Egress.INTERNET
@@ -863,6 +872,17 @@ def isolation_summary(w: Workload) -> list[dict[str, Any]]:
             ),
         },
     ]
+    if w.exposure() == Exposure.LAN and host_address and public_address(w.bind(host_address)):
+        # On a rented server there is no "local network" in front of the port.
+        lines.append(
+            {
+                "ok": False,
+                "text": tr(
+                    "{address} is a public address: ports offered to the local network are reachable from the internet here. Use a firewall of your provider, or a VPN address.",
+                    address=w.bind(host_address),
+                ),
+            }
+        )
     for c in w.connections:
         lines.append(
             {

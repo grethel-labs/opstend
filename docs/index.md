@@ -16,6 +16,7 @@ wirklich. *The whole app with example data; nothing to install, no AI, nothing r
 | … | Hier entlang |
 | --- | --- |
 | verstehen, was OpsTend ist und wie weit es ist | [Was OpsTend ist](de/konzept.md) · [Zielbild](de/zielbild.md) |
+| wissen, was in **meinem Aufbau** geht (Heimserver, vServer, Cluster, Standorte) | [Aufbau-Szenarien](reference/scenarios.md) |
 | OpsTend installieren und Rechner verbinden | [Einrichten und verbinden](guide/de/start.md) |
 | **eine eigene Software als Dienst betreiben** – mit KI oder selbst geschrieben, Schritt für Schritt bebildert | [**Eigenen Dienst erstellen**](guide/de/services.md) |
 | die App im Alltag bedienen | [Täglicher Betrieb](guide/de/daily.md) · [Netzwerk und Cluster](guide/de/network.md) |
@@ -27,6 +28,7 @@ wirklich. *The whole app with example data; nothing to install, no AI, nothing r
 | … | Go to |
 | --- | --- |
 | understand what OpsTend is and how far it is | [What OpsTend is](concept.md) · [Target architecture](target-architecture.md) |
+| know what works in **my setup** (home server, rented servers, clusters, sites) | [Setups](reference/scenarios.md) |
 | install OpsTend and connect machines | [Set up and connect](guide/en/start.md) |
 | **run my own software as a service** – built with AI or written by me, illustrated step by step | [**Add your own service**](guide/en/services.md) |
 | use the app day to day | [Daily operation](guide/en/daily.md) · [Network and clusters](guide/en/network.md) |

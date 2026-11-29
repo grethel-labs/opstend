@@ -237,7 +237,7 @@ def test_whoever_makes_the_code_decides_that_a_node_is_external(cluster):
     cluster_node.web_routes(app, rt)
     web = TestClient(app)
 
-    def join(node_id, name, external):
+    def join(node_id, name, external, trust=""):
         secret = f"secret for {node_id}".encode()
         digest = __import__("hashlib").sha256(secret).hexdigest()
         rt.store.put(
@@ -247,6 +247,7 @@ def test_whoever_makes_the_code_decides_that_a_node_is_external(cluster):
                 "secret": secret.hex(),
                 "expires": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
                 "external": external,
+                "trust": trust,
             },
         )
         csr = make_csr(new_key(), node_id, ["10.213.0.9"])
@@ -262,7 +263,11 @@ def test_whoever_makes_the_code_decides_that_a_node_is_external(cluster):
         )
 
     assert join("node-new", "new", external=True).status_code == 200
-    assert rt.store.get("node", "node-new")["labels"] == {"external": "yes", "voter": "no"}
+    managed = {"external": "yes", "trust": "managed", "voter": "no"}
+    assert rt.store.get("node", "node-new")["labels"] == managed
+    # Only whoever made the code can say that a node elsewhere is fully trusted.
+    assert join("node-vps2", "vps2", external=True, trust="member").status_code == 200
+    assert rt.store.get("node", "node-vps2")["labels"] == {"external": "yes", "trust": "member"}
     assert join("node-other", "NAS", external=True).status_code == 409
     assert rt.store.get("node", "node-other") is None
 
@@ -314,3 +319,21 @@ def test_what_a_node_sends_cannot_fake_log_lines(cluster, caplog):
     command = {"op": "put", "kind": forged, "id": forged, "data": {}}
     assert refused(as_node("node-vps"), command)
     assert caplog.records and all("\n" not in r.getMessage() for r in caplog.records)
+
+
+def test_a_node_elsewhere_is_managed_unless_a_person_trusts_it():
+    from opstend.cluster import placement
+    from opstend.cluster.peers import restricted
+    from opstend.core.models import Trust, trust_of
+    from opstend.core.store import Store
+
+    assert trust_of({}) == Trust.MEMBER
+    assert trust_of({"external": "yes"}) == Trust.MANAGED, "nodes added before stay managed"
+    assert trust_of({"external": "yes", "trust": "nonsense"}) == Trust.MANAGED
+    assert trust_of({"external": "yes", "trust": "member"}) == Trust.MEMBER
+    store = Store(":memory:")
+    for name, labels in (("a", {"external": "yes"}), ("b", {"external": "yes", "trust": "member"})):
+        node = Node(id=f"node-{name}", name=name, address="x", labels=labels)
+        store.put("node", node.id, node)
+    assert restricted(store, [], "node-a") and not restricted(store, [], "node-b")
+    assert [placement.may_vote(Node.model_validate(d)) for d in store.list("node")] == [False, True]

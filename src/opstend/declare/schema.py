@@ -138,6 +138,11 @@ class Host(Strict):
     external: bool = Field(
         default=False, description="Outside your network: connected through the site VPN"
     )
+    trust: Literal["managed", "member"] = Field(
+        default="managed",
+        description="External hosts: `managed` only carries out; `member` may get a vote and take "
+        "over applications",
+    )
     vpn: Vpn = Field(default_factory=Vpn)
 
 
