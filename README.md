@@ -126,9 +126,13 @@ Fedora/RHEL, openSUSE, Alpine or Arch; systemd or OpenRC:
 curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh
 ```
 
-Open `https://<host>:8443` and create the admin account. To add a node, create a join command
-under **Cluster** and run it on the new machine; the node reports its own machine and takes
-over roles by itself. Releases are signed with Sigstore; OpsTend updates itself in the
+The installer prints a setup link. Open it and choose **a new OpsTend** or **connect to my
+existing OpsTend** (paste one connection code). Your cluster can also find freshly installed
+machines (**Hosts → +**), install them over SSH, or set everything up from a file:
+
+```sh
+opstend apply -f cluster.yaml   # like a Compose file: shows the plan, then applies it
+``` Releases are signed with Sigstore; OpsTend updates itself in the
 maintenance window and rolls back if the new version is unhealthy. Details:
 [docs/operations.md](docs/operations.md).
 

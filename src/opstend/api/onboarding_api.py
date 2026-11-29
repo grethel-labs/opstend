@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from opstend.core.jobs import Job, Step
 from opstend.i18n import tr
-from opstend.onboarding import linux, scan
+from opstend.onboarding import connect, linux, scan
 from opstend.onboarding import ssh as ssh_module
 from opstend.onboarding.proxmox import Admin, ProxmoxAdminError, integration_name, member_urls
 from opstend.onboarding.ssh import SSHError
@@ -32,8 +32,18 @@ class ScanRequest(BaseModel):
     networks: list[str] = Field(default_factory=list, max_length=16)
 
 
+class ConnectNode(BaseModel):
+    address: str = Field(max_length=253, pattern=r"^[A-Za-z0-9.:-]+$")
+    fingerprint: str = Field(
+        min_length=60, max_length=100, description="SHA-256 of the new node's web certificate"
+    )
+    setup_code: SecretStr = Field(description="Shown when the new node was installed")
+    port: int = Field(default=8443, ge=1, le=65535, description="Web port of the new node")
+    name: str = Field(default="", max_length=39, pattern=r"^([A-Za-z0-9][A-Za-z0-9-]*)?$")
+
+
 class Probe(BaseModel):
-    kind: str = Field(pattern="^(ssh|proxmox)$")
+    kind: str = Field(pattern="^(ssh|proxmox|opstend)$")
     address: str = Field(max_length=253, pattern=r"^[A-Za-z0-9.:\[\]-]+$")
     port: int | None = Field(default=None, ge=1, le=65535)
 
@@ -97,6 +107,7 @@ def routes(
 
     @app.get("/api/onboarding")
     async def overview(_: Any = Depends(admin)) -> dict[str, Any]:
+        """What the add-host assistant needs: the networks to search and the site VPN."""
         vpn = rt.load_vpn()
         return {
             "networks": networks(),
@@ -115,6 +126,9 @@ def routes(
 
     @app.post("/api/onboarding/scan", status_code=202)
     async def start_scan(body: ScanRequest, _: Any = Depends(admin)) -> Any:
+        """Search private networks for hosts. Returns a task; its result lists the candidates.
+        Reads only public greetings.
+        """
         wanted = body.networks or networks()
         if not wanted:
             raise HTTPException(
@@ -150,6 +164,9 @@ def routes(
 
     @app.get("/api/onboarding/tasks/{task_id}")
     async def task(task_id: str, _: Any = Depends(admin)) -> Any:
+        """Progress and result of an onboarding task (scan, add, connect). Tasks live on the node
+        that started them.
+        """
         found = rt.tasks.get(task_id)
         if found is None:
             raise HTTPException(404, tr("This task is not known on this node."))
@@ -162,7 +179,7 @@ def routes(
             if rt.demo:
                 from opstend.demo.onboarding import FINGERPRINT
 
-                if body.kind == "proxmox":
+                if body.kind in ("proxmox", "opstend"):
                     return {"fingerprint": "7C:1E:" + ":".join(["A4"] * 30)}
                 return {
                     "fingerprint": FINGERPRINT,
@@ -171,13 +188,42 @@ def routes(
                 }
             if body.kind == "ssh":
                 return await ssh_module.host_key(body.address, body.port or 22)
-            fp, _pem = await scan.certificate_fingerprint(body.address, body.port or 8006)
+            default = 8443 if body.kind == "opstend" else 8006
+            fp, _pem = await scan.certificate_fingerprint(body.address, body.port or default)
             return {"fingerprint": fp}
         except (SSHError, OSError, TimeoutError) as exc:
             raise HTTPException(409, str(exc) or tr("The host does not answer.")) from exc
 
+    @app.post("/api/onboarding/connect", status_code=202, tags=["Adding hosts"])
+    async def connect_node(body: ConnectNode, s: Any = Depends(admin)) -> Any:
+        """Connect a freshly installed OpsTend to this cluster.
+
+        The new node shows its setup code at the end of the installation
+        (`sudo opstend setup-code`); the fingerprint is the one of its web certificate.
+        """
+
+        async def work(progress: Progress) -> dict[str, Any]:
+            if rt.demo:
+                from opstend.demo.onboarding import connect_node as demo_connect
+
+                result = await demo_connect(rt, body.address, body.name, progress)
+            else:
+                result = await connect.connect_fresh_node(rt, body, progress)
+            rt.audit.record(s.user, "node.connect", f"node/{result.get('node_id')}")
+            return result
+
+        return dump(
+            rt.tasks.start(
+                "connect", tr("Connect the OpsTend at {address}", address=body.address), work
+            )
+        )
+
     @app.post("/api/onboarding/linux", status_code=202)
     async def add_linux(body: LinuxHost, s: Any = Depends(admin)) -> Any:
+        """Add a Linux host: install OpsTend over SSH with a one-time login and join it. `external`
+        connects it through the site VPN first. `host_key` is the key from
+        `/api/onboarding/fingerprint` that you confirmed.
+        """
         if not body.password and not body.private_key:
             raise HTTPException(422, tr("Enter a password or a private key."))
         request = linux.LinuxRequest(
@@ -223,6 +269,9 @@ def routes(
 
     @app.post("/api/onboarding/proxmox", status_code=202)
     async def add_proxmox(body: ProxmoxHost, s: Any = Depends(admin)) -> Any:
+        """Add a Proxmox VE node or cluster with one root login; only a least-privilege API token
+        is stored. `fingerprint` is the certificate you confirmed.
+        """
         password = body.password.get_secret_value()
 
         async def work(progress: Progress) -> dict[str, Any]:
@@ -250,6 +299,9 @@ def routes(
 
     @app.post("/api/onboarding/command")
     async def join_command(s: Any = Depends(admin)) -> dict[str, Any]:
+        """A one-line install command with a one-time connection code, to run on a new Linux
+        machine.
+        """
         try:
             token = await rt.join_token()
         except RuntimeError as exc:
@@ -264,6 +316,7 @@ def routes(
 
     @app.get("/api/integrations")
     async def list_integrations(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
+        """Connected Proxmox and UniFi systems (without tokens)."""
         stored = [
             {k: v for k, v in d.items() if k not in ("secret_id", "cert_pem", "token_id")}
             | {"source": "ui"}
@@ -284,6 +337,7 @@ def routes(
 
     @app.delete("/api/integrations/{integration_id}")
     async def remove_integration(integration_id: str, s: Any = Depends(admin)) -> dict[str, bool]:
+        """Disconnect a system added in the web app; its inventory disappears."""
         doc = rt.store.get("integration", integration_id)
         if doc is None:
             raise HTTPException(
@@ -307,6 +361,7 @@ def routes(
 
     @app.get("/api/vpn")
     async def vpn_state(_: Any = Depends(viewer)) -> dict[str, Any]:
+        """The site VPN: hub, virtual address, peers and their live handshakes."""
         vpn = rt.load_vpn()
         if vpn is None:
             return {"vpn": None}
@@ -336,6 +391,7 @@ def routes(
 
     @app.post("/api/vpn/move")
     async def move_vpn(body: VpnMove, s: Any = Depends(admin)) -> Any:
+        """Preview moving the VPN service to another node."""
         vpn = rt.load_vpn()
         if vpn is None:
             raise HTTPException(404, tr("There is no VPN yet."))

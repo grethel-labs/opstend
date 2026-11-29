@@ -5,6 +5,8 @@
 | Boundary | Protection |
 | --- | --- |
 | Browser → API | HTTPS, scrypt passwords, HttpOnly SameSite=Strict session, CSRF header, role checks (viewer, operator, admin), login rate limit, strict CSP |
+| First start | A fresh node can only be set up or connected with its setup code (rate limited, deleted afterwards) |
+| Scripts → API | API tokens: shown once, stored as a hash, never more rights than their creator has now, cannot manage tokens or open consoles; revoked on every node at once |
 | API → host | Unprivileged service; root work only through the agent's allowlist; no shell strings |
 | Node ↔ node | Mutual TLS 1.3 with the cluster CA; join tokens are single-use, expire after 30 min and are bound to the certificate request |
 | OpsTend → Proxmox/UniFi | Least-privilege accounts; certificate pinned at adoption |

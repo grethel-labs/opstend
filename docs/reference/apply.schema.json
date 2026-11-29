@@ -1,0 +1,470 @@
+{
+  "$defs": {
+    "Admin": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "default": "admin",
+          "description": "User name of the first administrator",
+          "title": "Name",
+          "type": "string"
+        },
+        "password": {
+          "$ref": "#/$defs/Secret",
+          "description": "At least 12 characters"
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "title": "Admin",
+      "type": "object"
+    },
+    "App": {
+      "additionalProperties": false,
+      "description": "An application from the catalog.",
+      "properties": {
+        "id": {
+          "description": "Unique and permanent",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,40}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "app": {
+          "description": "Catalog id, for example `uptime-kuma`",
+          "title": "App",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Host name; empty: OpsTend chooses. A change moves the running application",
+          "title": "Host"
+        },
+        "environment": {
+          "default": "production",
+          "enum": [
+            "production",
+            "sandbox"
+          ],
+          "title": "Environment",
+          "type": "string"
+        },
+        "settings": {
+          "additionalProperties": true,
+          "title": "Settings",
+          "type": "object"
+        },
+        "secrets": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Secret"
+          },
+          "description": "By setting name",
+          "title": "Secrets",
+          "type": "object"
+        },
+        "address": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Fixed LAN address that moves along, for example 192.168.1.60/24",
+          "title": "Address"
+        }
+      },
+      "required": [
+        "id",
+        "app"
+      ],
+      "title": "App",
+      "type": "object"
+    },
+    "Host": {
+      "additionalProperties": false,
+      "description": "A Linux server that becomes an OpsTend node.",
+      "properties": {
+        "name": {
+          "description": "Name of the node",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "address": {
+          "pattern": "^[A-Za-z0-9.:-]{1,253}$",
+          "title": "Address",
+          "type": "string"
+        },
+        "fingerprint": {
+          "description": "SSH host key fingerprint, `SHA256:\u2026`: `opstend fingerprint ssh <address>`",
+          "title": "Fingerprint",
+          "type": "string"
+        },
+        "login": {
+          "$ref": "#/$defs/Login",
+          "description": "Used once for the installation, never stored"
+        },
+        "port": {
+          "default": 22,
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        },
+        "external": {
+          "default": false,
+          "description": "Outside your network: connected through the site VPN",
+          "title": "External",
+          "type": "boolean"
+        },
+        "vpn": {
+          "$ref": "#/$defs/Vpn"
+        }
+      },
+      "required": [
+        "name",
+        "address",
+        "fingerprint",
+        "login"
+      ],
+      "title": "Host",
+      "type": "object"
+    },
+    "Login": {
+      "additionalProperties": false,
+      "properties": {
+        "user": {
+          "default": "root",
+          "description": "SSH user; it must be root or may use sudo",
+          "title": "User",
+          "type": "string"
+        },
+        "password": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Secret"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "key": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Secret"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Private SSH key (without passphrase)"
+        }
+      },
+      "title": "Login",
+      "type": "object"
+    },
+    "NewNode": {
+      "additionalProperties": false,
+      "description": "A freshly installed OpsTend that this one should take in.",
+      "properties": {
+        "address": {
+          "pattern": "^[A-Za-z0-9.:-]{1,253}$",
+          "title": "Address",
+          "type": "string"
+        },
+        "fingerprint": {
+          "description": "`opstend fingerprint https <address>`",
+          "title": "Fingerprint",
+          "type": "string"
+        },
+        "setup_code": {
+          "$ref": "#/$defs/Secret",
+          "description": "`sudo opstend setup-code` on the new node"
+        },
+        "port": {
+          "default": 8443,
+          "description": "Web port of the new node",
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        },
+        "name": {
+          "default": "",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$|^$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "fingerprint",
+        "setup_code"
+      ],
+      "title": "NewNode",
+      "type": "object"
+    },
+    "Proxmox": {
+      "additionalProperties": false,
+      "description": "A Proxmox VE node or cluster, connected with a least-privilege token.",
+      "properties": {
+        "name": {
+          "description": "The node's host name, as Proxmox calls it",
+          "title": "Name",
+          "type": "string"
+        },
+        "address": {
+          "pattern": "^[A-Za-z0-9.-]{1,253}$",
+          "title": "Address",
+          "type": "string"
+        },
+        "fingerprint": {
+          "description": "`opstend fingerprint https <address> --port 8006`",
+          "title": "Fingerprint",
+          "type": "string"
+        },
+        "password": {
+          "$ref": "#/$defs/Secret",
+          "description": "root@pam password, used once to create the token"
+        },
+        "port": {
+          "default": 8006,
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        },
+        "site": {
+          "default": "default",
+          "title": "Site",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "address",
+        "fingerprint",
+        "password"
+      ],
+      "title": "Proxmox",
+      "type": "object"
+    },
+    "ProxmoxCluster": {
+      "additionalProperties": false,
+      "description": "Join standalone Proxmox nodes (listed under `proxmox`) into one HA cluster.",
+      "properties": {
+        "name": {
+          "pattern": "^[A-Za-z][A-Za-z0-9-]{0,14}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "nodes": {
+          "description": "Names from `proxmox`; the first creates it",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "minItems": 2,
+          "title": "Nodes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "nodes"
+      ],
+      "title": "ProxmoxCluster",
+      "type": "object"
+    },
+    "Secret": {
+      "additionalProperties": false,
+      "description": "Where a secret comes from: exactly one of `env` or `file`.",
+      "properties": {
+        "env": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of an environment variable",
+          "title": "Env"
+        },
+        "file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Path of a file; relative paths start at the YAML file",
+          "title": "File"
+        }
+      },
+      "title": "Secret",
+      "type": "object"
+    },
+    "Setup": {
+      "additionalProperties": false,
+      "description": "What to do with a freshly installed OpsTend. Ignored once it is set up.",
+      "properties": {
+        "admin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Admin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Start a new OpsTend with this account"
+        },
+        "join": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Secret"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Join an existing OpsTend with a connection code created there"
+        },
+        "name": {
+          "default": "",
+          "description": "With `join`: another name for this node",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$|^$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "title": "Setup",
+      "type": "object"
+    },
+    "Vpn": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "default": "auto",
+          "description": "Who opens the tunnel: the new host (needs a port forward) or your side",
+          "enum": [
+            "auto",
+            "peer_dials",
+            "hub_dials"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "endpoint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Public host:port of your network, with a port forward",
+          "title": "Endpoint"
+        }
+      },
+      "title": "Vpn",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "opstend": {
+      "const": "opstend/v1",
+      "description": "Format version",
+      "title": "Opstend",
+      "type": "string"
+    },
+    "setup": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Setup"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/NewNode"
+      },
+      "title": "Nodes",
+      "type": "array"
+    },
+    "hosts": {
+      "items": {
+        "$ref": "#/$defs/Host"
+      },
+      "title": "Hosts",
+      "type": "array"
+    },
+    "proxmox": {
+      "items": {
+        "$ref": "#/$defs/Proxmox"
+      },
+      "title": "Proxmox",
+      "type": "array"
+    },
+    "proxmox_clusters": {
+      "items": {
+        "$ref": "#/$defs/ProxmoxCluster"
+      },
+      "title": "Proxmox Clusters",
+      "type": "array"
+    },
+    "apps": {
+      "items": {
+        "$ref": "#/$defs/App"
+      },
+      "title": "Apps",
+      "type": "array"
+    }
+  },
+  "required": [
+    "opstend"
+  ],
+  "title": "File",
+  "type": "object"
+}

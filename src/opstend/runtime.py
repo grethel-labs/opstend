@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 import uvicorn
 
-from opstend import __version__, actions, i18n
+from opstend import __version__, actions, i18n, setup
 from opstend.adapters.runner import Runner
 from opstend.cluster import discovery, placement
 from opstend.cluster.consensus import NotLeader, RaftConfig, RaftNode, RaftStorage, Role
@@ -91,8 +91,11 @@ class Runtime:
         self.config = config
         self.demo = demo
         data = Path(config.data_dir)
+        self.data_dir = data
         if not demo:
             data.mkdir(parents=True, exist_ok=True)
+            setup.apply_pending_join(data)
+            setup.apply_node_name(data, config)
         self.store = Store(":memory:" if demo else data / "state.db")
         self.identity: Identity | None = None if demo else Identity(data)
         self.data_key = (
@@ -124,6 +127,9 @@ class Runtime:
         )
         self.version = __version__
         self.demo_delay = demo_delay
+        # Set by the server: stops it so the service manager starts it again.
+        self.restart_hook: Callable[[], None] | None = None
+        self.restart_requested = False
         if demo:
             from opstend.demo import fixtures
             from opstend.demo.onboarding import DemoRunner, no_ping
@@ -187,6 +193,52 @@ class Runtime:
                 self._config_provider = self._from_config(config)
             except (OSError, ValueError) as exc:
                 log.warning("zorec provider from the configuration is unusable: %s", exc)
+
+    # -- first start -------------------------------------------------------
+
+    def joining(self) -> bool:
+        """A member that has not received the cluster's state yet."""
+        if self.identity is None or self.store.list("user"):
+            return False
+        return self.identity.membership().get("founder") is False
+
+    def fresh(self) -> bool:
+        """Nobody has set this node up and it is not part of another cluster."""
+        return not self.store.list("user") and not self.joining()
+
+    def node_info(self, name: str) -> dict[str, Any]:
+        """What this node tells a cluster about itself when it joins."""
+        cfg = self.config
+        return {
+            "name": name,
+            "address": cfg.node.address,
+            "site": cfg.node.site,
+            "labels": cfg.node.labels,
+            "capacity": local_resources()[0].model_dump(),
+            "version": __version__,
+            "cluster_port": int(cfg.listen.cluster.rpartition(":")[2]),
+            "addresses": [cfg.node.address],
+        }
+
+    async def join_existing(self, token: str, name: str = "") -> None:
+        """Enroll into another cluster; the next start switches over to it."""
+        if name and not setup.NODE_NAME.fullmatch(name):
+            raise ValueError("names use letters, digits and '-'")
+        ClusterCA.parse_token(token)  # refuse typos before touching the network
+        node_id = f"node-{name}" if name else self.config.node.id
+        await setup.stage_join(
+            self.data_dir, token, node_id, self.node_info(name or self.config.node.name)
+        )
+        if name:
+            setup.choose_node_name(self.data_dir, name)
+        # choose_node_name must be stored before the staging directory counts as ready.
+        setup.mark_ready(self.data_dir)
+        self.audit.record("setup", "cluster.join", f"node/{node_id}")
+
+    def request_restart(self) -> None:
+        self.restart_requested = True
+        if self.restart_hook is not None:
+            self.restart_hook()
 
     @staticmethod
     def _from_config(config: Config) -> tuple[ProviderConfig, str | None]:
@@ -403,6 +455,9 @@ class Runtime:
     # -- loops -----------------------------------------------------------
 
     async def start(self) -> None:
+        if not self.demo and self.fresh():
+            setup.ensure_code(self.data_dir)
+            log.info("not set up yet; `sudo opstend setup-code` shows the setup code")
         if self.identity is not None:
             await self._cluster_setup()
         self._tasks.append(asyncio.create_task(self.raft.run()))
@@ -437,16 +492,7 @@ class Runtime:
         cfg = self.config
         token_file = Path(cfg.cluster.join_token_file)
         if not self.identity.exists:
-            info = {
-                "name": cfg.node.name,
-                "address": cfg.node.address,
-                "site": cfg.node.site,
-                "labels": cfg.node.labels,
-                "capacity": local_resources()[0].model_dump(),
-                "version": __version__,
-                "cluster_port": int(cfg.listen.cluster.rpartition(":")[2]),
-                "addresses": [cfg.node.address],
-            }
+            info = self.node_info(cfg.node.name)
             if token_file.exists():
                 data = await self.identity.join(token_file.read_text().strip(), cfg.node.id, info)
                 self.raft.voters = list(data["voters"])

@@ -16,6 +16,14 @@ from opstend.vpn import system
 
 SCAN: list[dict[str, Any]] = [
     {
+        "address": "10.20.10.66",
+        "kind": "opstend-node",
+        "name": "kammer",
+        "os": None,
+        "detail": {"state": "fresh", "version": "0.6.0"},
+        "managed": None,
+    },
+    {
         "address": "10.20.10.31",
         "kind": "proxmox",
         "name": "pve-neu",
@@ -182,3 +190,44 @@ class DemoSession:
 
 async def no_ping(_address: str) -> bool:
     return False
+
+
+async def connect_node(rt: Any, address: str, name: str, progress: Any) -> dict[str, Any]:
+    """The demo's version of connecting a freshly installed OpsTend."""
+    from opstend.i18n import tr
+
+    name = name or "kammer"
+    steps = (
+        (tr("Check the new OpsTend"), tr("{name}, version {version}", name=name, version="0.6.0")),
+        (tr("Hand over a one-time connection code"), tr("The node accepted it and restarts")),
+        (tr("Wait until the node is part of the cluster"), tr("{name} is healthy", name=name)),
+    )
+    progress.plan(*(title for title, _ in steps))
+    for i, (_, detail) in enumerate(steps):
+
+        async def done(text: str = detail) -> str:
+            await asyncio.sleep(rt.demo_delay)
+            return text
+
+        await progress.step(i, done)
+    node = Node(
+        id=f"node-{name}",
+        name=name,
+        address=address,
+        state=NodeState.HEALTHY,
+        capacity=Resources(cpu_cores=4, memory_mb=8192, disk_gb=128),
+        usage=Usage(cpu_pct=2, memory_mb=700),
+        last_seen=datetime.now(UTC),
+        host_id=f"linux:{name}",
+    )
+    host = Host(
+        id=f"linux:{name}",
+        name=name,
+        platform=Platform.LINUX,
+        address=address,
+        capacity=node.capacity,
+        usage=node.usage,
+    )
+    rt.store.put("node", node.id, node.model_dump(mode="json"))
+    rt.store.put("host", host.id, host.model_dump(mode="json"))
+    return {"node_id": node.id, "name": name, "host_id": host.id}

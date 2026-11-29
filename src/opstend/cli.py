@@ -10,6 +10,8 @@ import sys
 
 from opstend import __version__
 
+RESTART_EXIT = 75
+
 
 def _serve(args: argparse.Namespace, demo: bool) -> int:
     import uvicorn
@@ -24,17 +26,22 @@ def _serve(args: argparse.Namespace, demo: bool) -> int:
     ssl = {}
     if args.tls_cert and args.tls_key:
         ssl = {"ssl_certfile": args.tls_cert, "ssl_keyfile": args.tls_key}
-    uvicorn.run(
-        build_app(rt),
-        host=host or "127.0.0.1",
-        port=int(port),
-        log_level="info",
-        proxy_headers=False,
-        server_header=False,
-        timeout_graceful_shutdown=5,
-        **ssl,
+    server = uvicorn.Server(
+        uvicorn.Config(
+            build_app(rt),
+            host=host or "127.0.0.1",
+            port=int(port),
+            log_level="info",
+            proxy_headers=False,
+            server_header=False,
+            timeout_graceful_shutdown=5,
+            **ssl,
+        )
     )
-    return 0
+    rt.restart_hook = lambda: setattr(server, "should_exit", True)
+    server.run()
+    # A non-zero exit makes systemd (Restart=on-failure) and OpenRC start us again.
+    return RESTART_EXIT if rt.restart_requested else 0
 
 
 def _self_update(args: argparse.Namespace) -> int:
@@ -68,7 +75,7 @@ def _check(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="opstend", description="OpsTend node")
     parser.add_argument("--version", action="version", version=f"opstend {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -112,9 +119,20 @@ def main(argv: list[str] | None = None) -> int:
         volume = sub.add_parser(name, help=f"{text} a workload volume as a stream (root)")
         volume.add_argument("volume")
 
+    code = sub.add_parser("setup-code", help="show the code that sets up a new installation (root)")
+    code.add_argument("--config", default="/etc/opstend/opstend.yaml")
+
+    from opstend.declare.cli import add_commands
+
+    add_commands(sub)
+
     check = sub.add_parser("check-config", help="validate the configuration file")
     check.add_argument("--config", default="/etc/opstend/opstend.yaml")
+    return parser
 
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if os.environ.get("OPSTEND_DEBUG") else logging.INFO,
@@ -130,6 +148,16 @@ def main(argv: list[str] | None = None) -> int:
         return agent_main()
     if args.command == "check-config":
         return _check(args)
+    if args.command == "setup-code":
+        return _setup_code(args)
+    if args.command in ("plan", "apply"):
+        from opstend.declare.cli import run_plan_or_apply
+
+        return run_plan_or_apply(args)
+    if args.command == "fingerprint":
+        from opstend.declare.cli import run_fingerprint
+
+        return run_fingerprint(args)
     if args.command == "self-update":
         return _self_update(args)
     if args.command.startswith("vpn-"):
@@ -151,6 +179,27 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     parser.print_help()
     return 2
+
+
+def _setup_code(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from opstend.config import Config
+    from opstend.setup import CODE_FILE
+
+    config = Config.load(args.config)
+    try:
+        code = (Path(config.data_dir) / CODE_FILE).read_text().strip()
+    except FileNotFoundError:
+        print("This node is already set up.", file=sys.stderr)
+        return 1
+    except PermissionError:
+        print("Run this with sudo.", file=sys.stderr)
+        return 1
+    port = config.listen.web.rpartition(":")[2]
+    print(code)
+    print(f"https://{config.node.address}:{port}/#/setup?code={code}", file=sys.stderr)
+    return 0
 
 
 def _vpn(command: str) -> int:

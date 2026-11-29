@@ -1,5 +1,6 @@
 import { Card, Empty, Loading, Pill } from "../components/ui";
-import { gb, useData, useLang, useT, when } from "../lib";
+import { ConnectNode } from "../components/ConnectNode";
+import { gb, useCan, useData, useLang, useT, when } from "../lib";
 
 type Node = { id: string; name: string; address: string; version: string; state: string; voter: boolean; site: string; labels: Record<string, string>; last_seen: string; capacity: { cpu_cores: number; memory_mb: number }; usage: { cpu_pct: number | null; memory_mb: number | null } };
 type Data = {
@@ -13,6 +14,7 @@ type Data = {
 export function Cluster() {
   const t = useT();
   const lang = useLang();
+  const isAdmin = useCan("admin");
   const { data } = useData<Data>("/api/cluster");
   if (!data) return <Loading />;
   const names = Object.fromEntries(data.nodes.map((n) => [n.id, n.name]));
@@ -24,6 +26,7 @@ export function Cluster() {
           <h1>{t("Cluster and roles")}</h1>
           <p className="muted">{t("Not every node runs everything. OpsTend spreads roles by capacity, site and labels. If a node fails, the remaining voters elect a new leader within seconds and move its roles.")}</p>
         </div>
+        {isAdmin && <ConnectNode />}
       </div>
       <div className="grid cols-4">
         <Card title={t("Leader")}><b>{names[data.raft.leader ?? ""] ?? data.raft.leader ?? "–"}</b><div className="muted small">Term {data.raft.term}</div></Card>

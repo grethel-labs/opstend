@@ -89,6 +89,7 @@ def routes(
 
     @app.get("/api/catalog")
     async def catalog(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
+        """The application catalog: curated and drafted adapters."""
         installed = {w.adapter for w in workloads() if w.state != WorkloadState.REMOVED}
         return [
             {**localized(a.model_dump(mode="json")), "installed": a.id in installed}
@@ -97,6 +98,7 @@ def routes(
 
     @app.get("/api/catalog/{adapter_id}")
     async def adapter(adapter_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
+        """One catalog entry with its services, settings, devices and network needs."""
         found = rt.adapters().get(adapter_id)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
@@ -120,6 +122,7 @@ def routes(
 
     @app.post("/api/catalog/{adapter_id}/approve")
     async def approve_adapter(adapter_id: str, s: Any = Depends(admin)) -> dict[str, Any]:
+        """Approve a drafted adapter that passed its sandbox, so it can run in production."""
         doc = rt.store.get("adapter", adapter_id)
         if doc is None:
             raise HTTPException(404, tr("Only drafted adapters need approval"))
@@ -134,6 +137,7 @@ def routes(
 
     @app.get("/api/workloads")
     async def list_workloads(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
+        """Installed applications with their host and what isolates them."""
         names = {h.id: h.name for h in hosts()}
         return [
             {**dump(w), "host_name": names.get(w.host_id or ""), "isolation": isolation_summary(w)}
@@ -143,6 +147,7 @@ def routes(
 
     @app.get("/api/workloads/{workload_id}")
     async def show(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
+        """One application with its containers, checks, jobs and isolation."""
         w = get(workload_id)
         guests = [g for g in rt.fleet().guests() if f"opstend.workload={w.id}" in g.tags]
         shown = dump(w)
@@ -179,6 +184,9 @@ def routes(
 
     @app.post("/api/workloads/preview")
     async def preview(req: manager.InstallRequest, _: Any = Depends(operator)) -> dict[str, Any]:
+        """What installing would do: chosen host, other candidates with reasons, isolation and
+        every step. Nothing changes.
+        """
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
@@ -188,6 +196,9 @@ def routes(
 
     @app.post("/api/workloads")
     async def install(req: manager.InstallRequest, s: Any = Depends(operator)) -> Any:
+        """Install an application. Secrets are encrypted at once. Returns the previewed job, which
+        must be approved.
+        """
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
@@ -271,6 +282,7 @@ def routes(
 
     @app.get("/api/workloads/{workload_id}/move-targets")
     async def move_targets(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
+        """Hosts the application can move to, with free resources or the reason why not."""
         w = get(workload_id)
         host = next((h for h in hosts() if h.id == w.host_id), None)
         suggestion = w.address
@@ -286,6 +298,9 @@ def routes(
 
     @app.post("/api/workloads/{workload_id}/actions")
     async def act(workload_id: str, body: WorkloadAction, s: Any = Depends(operator)) -> Any:
+        """Preview `start`, `stop`, `restart`, `test`, `remove`, `promote` (sandbox to production),
+        `sandbox` or `move` (with `host` and optional fixed `address`).
+        """
         w = get(workload_id)
         target = f"workload/{w.id}"
         if body.action in ("start", "stop", "restart"):
@@ -385,6 +400,7 @@ def routes(
     async def change_network(
         workload_id: str, body: NetworkChange, s: Any = Depends(operator)
     ) -> Any:
+        """Change an application's network rules and paths; returns the job that applies them."""
         w = get(workload_id)
         peers = {x.id for x in workloads()}
         for c in body.connections:

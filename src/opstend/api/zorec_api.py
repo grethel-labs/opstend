@@ -94,6 +94,7 @@ def routes(
 ) -> None:
     @app.get("/api/zorec/status")
     async def zorec_status(_: Any = Depends(viewer)) -> dict[str, Any]:
+        """Whether AI is on, which model answers and what Zorec may do."""
         ai = rt.ai
         return {
             **dump(status(ai)),
@@ -105,6 +106,9 @@ def routes(
 
     @app.get("/api/zorec/settings")
     async def get_settings(_: Any = Depends(admin)) -> dict[str, Any]:
+        """The AI settings (API keys are never returned), provider presets and the permission
+        catalog.
+        """
         history = json.loads(rt.store.meta("zorec.selection") or "[]")
         return {
             "settings": public(rt.ai),
@@ -120,6 +124,7 @@ def routes(
 
     @app.put("/api/zorec/settings")
     async def put_settings(body: SettingsChange, s: Any = Depends(admin)) -> dict[str, Any]:
+        """Save the AI settings. New API keys are encrypted."""
         raw = dict(body.settings)
         raw["providers"] = [
             {k: v for k, v in p.items() if k not in ("has_key", "secret_id")}
@@ -169,6 +174,7 @@ def routes(
 
     @app.post("/api/zorec/providers/test")
     async def test_provider(body: ProviderTest, _: Any = Depends(admin)) -> dict[str, Any]:
+        """Try a model provider before saving it."""
         cfg = body.provider
         key = body.api_key
         if not key:
@@ -200,6 +206,7 @@ def routes(
 
     @app.post("/api/zorec/selection", status_code=202)
     async def start_selection(s: Any = Depends(admin)) -> dict[str, Any]:
+        """Start the automatic model search now."""
         if rt._selection_running:
             raise HTTPException(409, tr("A model search is already running."))
         if not rt.ai.enabled:
@@ -217,11 +224,15 @@ def routes(
 
     @app.get("/api/zorec/selection")
     async def get_selection(_: Any = Depends(admin)) -> dict[str, Any]:
+        """The state and recent results of the automatic model search."""
         history = json.loads(rt.store.meta("zorec.selection") or "[]")
         return {"running": rt._selection_running, "history": history[-5:]}
 
     @app.post("/api/zorec/console")
     async def console_question(body: ConsoleQuestion, s: Any = Depends(admin)) -> Any:
+        """`@zorec` in a console: explain the output and propose commands, which run only when you
+        press Enter.
+        """
         if not rt.ai.allowed(Capability.CONSOLE):
             raise HTTPException(
                 403, tr("Zorec may not work in consoles. Allow it in Settings → Zorec & AI.")
@@ -283,6 +294,7 @@ def routes(
 
     @app.post("/api/policy/preset")
     async def apply_preset(body: PresetChoice, s: Any = Depends(admin)) -> Any:
+        """Apply an automation preset: `careful`, `balanced` or `full`."""
         if body.preset not in POLICY_PRESETS:
             raise HTTPException(422, tr("Unknown preset"))
         policy = policy_preset(body.preset, rt.policy)

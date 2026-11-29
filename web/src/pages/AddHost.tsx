@@ -13,7 +13,7 @@ type Plan = {
   existing: { hub_node: string; vip: string; endpoint: string; peers: unknown[] } | null;
 };
 type Where = "lan" | "external" | "command";
-type Target = { address: string; kind: "linux" | "proxmox"; name: string | null };
+type Target = { address: string; kind: "linux" | "proxmox" | "opstend"; name: string | null };
 
 export function useTask(id: string | null) {
   const [task, setTask] = useState<Task | null>(null);
@@ -119,7 +119,9 @@ export function AddHost() {
         <Identity target={target} identity={identity} onIdentity={setIdentity} onConfirm={() => setConfirmed(true)} onBack={reset} />
       )}
       {target && confirmed && !taskId && identity && (
-        target.kind === "proxmox"
+        target.kind === "opstend"
+          ? <ConnectOpsTend target={target} identity={identity} onStart={setTaskId} onBack={reset} />
+          : target.kind === "proxmox"
           ? <ProxmoxLogin target={target} identity={identity} onStart={setTaskId} onBack={reset} />
           : <LinuxLogin target={target} identity={identity} external={where === "external"} onStart={setTaskId} onBack={reset} />
       )}
@@ -182,13 +184,14 @@ function Search({ onPick, onBack }: { onPick: (t: Target) => void; onBack: () =>
       {(!task || task.state === "running") && !error && <p className="muted"><span className="spinner" /> {t("Searching …")}</p>}
       <div className="candidates" data-testid="candidates">
         {found.map((c) => {
-          const addable = !c.managed && (c.kind === "linux" || c.kind === "proxmox");
+          const waiting = c.kind === "opstend-node" && c.detail.state === "fresh";
+          const addable = !c.managed && (waiting || c.kind === "linux" || c.kind === "proxmox");
           return (
             <button key={c.address} className="candidate" disabled={!addable} data-zorec={`candidate-${c.address}`}
-              onClick={() => onPick({ address: c.address, kind: c.kind === "proxmox" ? "proxmox" : "linux", name: c.name })}>
+              onClick={() => onPick({ address: c.address, kind: waiting ? "opstend" : c.kind === "proxmox" ? "proxmox" : "linux", name: c.name })}>
               <Icon name={KIND_ICON[c.kind] ?? "box"} size={22} />
-              <span className="grow"><b>{c.name ?? c.address}</b><span className="small muted">{c.address} · {label(c)}</span></span>
-              {c.managed ? <span className="pill ok">{t("already added")}</span> : c.kind === "unifi" ? <span className="pill plain">{t("add under UniFi settings")}</span> : addable ? <span className="btn small primary" aria-hidden="true"><Icon name="plus" size={14} />{t("Add")}</span> : null}
+              <span className="grow"><b>{c.name ?? c.address}</b><span className="small muted">{c.address} · {waiting ? t("OpsTend, waiting to be connected") : label(c)}</span></span>
+              {c.managed ? <span className="pill ok">{t("already added")}</span> : c.kind === "unifi" ? <span className="pill plain">{t("add under UniFi settings")}</span> : c.kind === "opstend-node" && !waiting ? <span className="pill plain">{t("has its own account")}</span> : addable ? <span className="btn small primary" aria-hidden="true"><Icon name="plus" size={14} />{waiting ? t("Connect") : t("Add")}</span> : null}
             </button>
           );
         })}
@@ -227,7 +230,7 @@ function Identity({ target, identity, onIdentity, onConfirm, onBack }: {
   const t = useT();
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    api.post<{ fingerprint: string; key?: string }>("/api/onboarding/fingerprint", { kind: target.kind === "proxmox" ? "proxmox" : "ssh", address: target.address })
+    api.post<{ fingerprint: string; key?: string }>("/api/onboarding/fingerprint", { kind: target.kind === "linux" ? "ssh" : target.kind, address: target.address })
       .then(onIdentity, (e) => setError(String((e as Error).message)));
   }, [target.address]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -240,7 +243,9 @@ function Identity({ target, identity, onIdentity, onConfirm, onBack }: {
         <div className="stack">
           <code className="fingerprint" data-testid="fingerprint">{identity.fingerprint}</code>
           <p className="small muted">
-            {target.kind === "proxmox"
+            {target.kind === "opstend"
+              ? t("Compare it on the new machine: sudo openssl x509 -in /etc/opstend/tls.crt -noout -fingerprint -sha256")
+              : target.kind === "proxmox"
               ? t("Compare it with the host: Proxmox web interface → node → System → Certificates (pveproxy-ssl.pem or pve-ssl.pem).")
               : t("Compare it on the host if you can: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub")}
           </p>
@@ -386,6 +391,39 @@ function CommandCard({ onBack }: { onBack: () => void }) {
           <div className="row"><button className="btn primary" onClick={() => navigator.clipboard?.writeText(command).then(() => setCopied(true), () => undefined)}><Icon name="copy" size={14} />{copied ? t("Copied") : t("Copy")}</button></div>
         </div>
       )}
+    </Card>
+  );
+}
+
+function ConnectOpsTend({ target, identity, onStart, onBack }: {
+  target: Target; identity: { fingerprint: string }; onStart: (id: string) => void; onBack: () => void;
+}) {
+  const t = useT();
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  async function submit() {
+    setError(null);
+    try {
+      const task = await api.post<Task>("/api/onboarding/connect", { address: target.address, fingerprint: identity.fingerprint, setup_code: code.trim(), name: name.trim() });
+      setCode("");
+      onStart(task.id);
+    } catch (e) {
+      setError(String((e as Error).message));
+    }
+  }
+  return (
+    <Card title={t("Connect this OpsTend")} sub={t("It becomes a node of yours. Its setup code proves that you may do that.")} action={<button className="btn small ghost" onClick={onBack}>{t("Back")}</button>}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <label className="lbl">{t("Setup code")}<input className="field mono" name="setup-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="XXXX-XXXX-XXXX" autoComplete="off" spellCheck={false} />
+          <span className="help">{t("Shown at the end of the installation. On this machine, `sudo opstend setup-code` shows it again.")}</span></label>
+        <details>
+          <summary className="small">{t("Use another name for this machine")}</summary>
+          <label className="lbl" style={{ marginTop: 8 }}>{t("Name")}<input className="field" name="node-name" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        </details>
+        {error && <div className="banner warn">{error}</div>}
+        <div className="row"><button className="btn primary" disabled={code.trim().length < 8}><Icon name="link" size={14} />{t("Connect")}</button></div>
+      </form>
     </Card>
   );
 }

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,12 +19,24 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from opstend import __version__, i18n
+from opstend import setup as first_start
 from opstend.adapters.base import Capability
 from opstend.api import console_api, onboarding_api, proxmox_api, zorec_api
 from opstend.api import workloads as workloads_api
-from opstend.api.auth import RANK, Role, Session, Sessions, check_password, hash_password
+from opstend.api.auth import (
+    RANK,
+    Role,
+    Session,
+    Sessions,
+    api_token_session,
+    check_password,
+    hash_password,
+    new_api_token,
+    parse_api_token,
+)
 from opstend.cluster import rollout
 from opstend.cluster.consensus import NotLeader
+from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
 from opstend.cluster.placement import ROLES
 from opstend.core.jobs import Job, JobError, JobState, Step
@@ -36,6 +50,8 @@ from opstend.network import plantuml
 from opstend.runtime import Runtime
 from opstend.zorec.assistant import Mode
 
+log = logging.getLogger("opstend.api")
+
 STATIC = Path(__file__).parent / "static"
 COOKIE = "opstend_session"
 
@@ -46,6 +62,24 @@ COOKIE = "opstend_session"
 class Login(BaseModel):
     username: str = Field(max_length=64)
     password: str = Field(max_length=256)
+
+
+class FirstAdmin(Login):
+    code: str = Field(default="", max_length=40, description="The setup code of this installation")
+
+
+class NewToken(BaseModel):
+    name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$")
+    role: Role = Role.OPERATOR
+    days: int = Field(default=90, ge=0, le=730, description="0: does not expire")
+
+
+class JoinExisting(BaseModel):
+    code: str = Field(default="", max_length=40, description="The setup code of this installation")
+    connection_code: str = Field(
+        max_length=2000, description="A connection code created on the existing OpsTend"
+    )
+    name: str = Field(default="", max_length=39, description="Optional other name for this node")
 
 
 class Lang(BaseModel):
@@ -209,15 +243,20 @@ def build_app(rt: Runtime) -> FastAPI:
     async def security(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        session = sessions.get(request.cookies.get(COOKIE))
+        bearer = bearer_value(request)
+        # With a token the cookie is ignored completely, so there is nothing to forge:
+        # browsers never add an Authorization header to another site's request.
+        session = None if bearer is not None else sessions.get(request.cookies.get(COOKIE))
         token = i18n.current.set(
             i18n.pick(request.headers.get("accept-language"), session.lang if session else None)
         )
         try:
             if (
-                request.url.path.startswith("/api/")
+                bearer is None
+                and request.url.path.startswith("/api/")
                 and request.method not in ("GET", "HEAD")
-                and request.url.path not in ("/api/session", "/api/setup", "/api/cluster/join")
+                and request.url.path
+                not in ("/api/session", "/api/setup", "/api/setup/join", "/api/cluster/join")
             ):
                 if session is None or request.headers.get("x-csrf-token") != session.csrf:
                     return JSONResponse({"detail": "CSRF token missing or wrong"}, 403)
@@ -234,7 +273,31 @@ def build_app(rt: Runtime) -> FastAPI:
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         return response
 
+    def bearer_value(request: Request) -> str | None:
+        header = request.headers.get("authorization", "")
+        return header[7:].strip() if header[:7].lower() == "bearer " else None
+
+    def token_session(request: Request, value: str) -> Session:
+        parsed = parse_api_token(value)
+        record = rt.store.get("api_token", parsed[0]) if parsed else None
+        found = None
+        if parsed and record:
+            owner = rt.store.get("user", record["created_by"])
+            if owner is None and rt.demo:
+                owner = {"role": Role.ADMIN}  # the demo account is not stored
+            found = api_token_session(parsed[1], record, owner, time.time())
+        if found is None:
+            address = request.client.host if request.client else "?"
+            if not sessions.allow_login(f"token:{address}", limit=30):
+                raise HTTPException(429, tr("Too many attempts. Wait five minutes."))
+            raise HTTPException(401, tr("This API token is not valid or has expired."))
+        found.lang = i18n.current.get()
+        return found
+
     def current(request: Request) -> Session:
+        bearer = bearer_value(request)
+        if bearer is not None:
+            return token_session(request, bearer)
         s = sessions.get(request.cookies.get(COOKIE))
         if s is None:
             raise HTTPException(401, tr("Please sign in"))
@@ -247,6 +310,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 raise HTTPException(403, tr("Your role does not allow this"))
             return s
 
+        check.required_role = str(minimum)  # type: ignore[attr-defined]  # for the API docs
         return check
 
     viewer, operator, admin = role(Role.VIEWER), role(Role.OPERATOR), role(Role.ADMIN)
@@ -277,6 +341,9 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/session")
     async def get_session(request: Request, response: Response) -> dict[str, Any]:
+        """Who is signed in. Without a session it tells whether this node is fresh (`setup`) or
+        still receiving a cluster's data (`joining`).
+        """
         s = sessions.get(request.cookies.get(COOKIE))
         if s is None and rt.demo:
             s = sessions.create(
@@ -286,7 +353,10 @@ def build_app(rt: Runtime) -> FastAPI:
         if s is None:
             return {
                 "user": None,
-                "setup": not rt.store.list("user"),
+                "setup": rt.fresh(),
+                "joining": rt.joining(),
+                "needs_code": not rt.demo,
+                "node": {"name": rt.config.node.name, "address": rt.config.node.address},
                 "demo": rt.demo,
                 "version": __version__,
             }
@@ -294,6 +364,9 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.post("/api/session")
     async def login(body: Login, request: Request, response: Response) -> dict[str, Any]:
+        """Sign in with user name and password. Sets the session cookie and returns the CSRF token.
+        Rate limited. Scripts should use an API token instead.
+        """
         addr = request.client.host if request.client else "?"
         if not sessions.allow_login(addr):
             raise HTTPException(
@@ -309,10 +382,52 @@ def build_app(rt: Runtime) -> FastAPI:
         rt.audit.record(s.user, "session.login", "user")
         return session_json(s)
 
-    @app.post("/api/setup")
-    async def setup(body: Login, request: Request, response: Response) -> dict[str, Any]:
-        if rt.store.list("user"):
+    def claim(request: Request, code: str) -> None:
+        """Only someone with the setup code may set up a fresh installation."""
+        if not rt.fresh():
             raise HTTPException(409, tr("Setup is already done"))
+        if rt.demo:
+            return
+        address = request.client.host if request.client else "?"
+        if not sessions.allow_login(f"setup:{address}"):
+            raise HTTPException(429, tr("Too many attempts. Wait five minutes."))
+        if not first_start.matches(rt.data_dir, code):
+            rt.audit.record(address, "setup.refused", "node", "refused")
+            raise HTTPException(
+                403,
+                tr("Wrong setup code. On this machine, `sudo opstend setup-code` shows it."),
+            )
+
+    @app.post("/api/setup/join")
+    async def setup_join(body: JoinExisting, request: Request) -> dict[str, Any]:
+        """Make this fresh node a member of an existing OpsTend, then restart it."""
+        claim(request, body.code)
+        if rt.demo:
+            raise HTTPException(409, tr("The demo cannot join another OpsTend."))
+        try:
+            await rt.join_existing(body.connection_code.strip(), body.name.strip())
+        except ValueError as exc:
+            raise HTTPException(422, tr("That is not a valid connection code or name.")) from exc
+        except EnrollmentError as exc:
+            raise HTTPException(
+                409, tr("The other OpsTend refused: {reason}", reason=exc.reason)
+            ) from exc
+        except (httpx.HTTPError, OSError) as exc:
+            log.warning("joining failed: %s", exc)
+            raise HTTPException(
+                502,
+                tr(
+                    "The other OpsTend cannot be reached ({kind}). Check that this machine can reach it on the network.",
+                    kind=type(exc).__name__,
+                ),
+            ) from exc
+        asyncio.get_running_loop().call_later(1.0, rt.request_restart)
+        return {"restarting": True}
+
+    @app.post("/api/setup")
+    async def setup(body: FirstAdmin, request: Request, response: Response) -> dict[str, Any]:
+        """Create the first administrator on a fresh node. Needs the node's setup code."""
+        claim(request, body.code)
         try:
             hashed = hash_password(body.password)
         except ValueError as exc:
@@ -332,6 +447,8 @@ def build_app(rt: Runtime) -> FastAPI:
                 },
             }
         )
+        if not rt.demo:
+            first_start.consume(rt.data_dir)
         s = sessions.create(uid, body.username, Role.ADMIN)
         set_cookie(response, s, request)
         rt.audit.record(uid, "setup.admin", "user")
@@ -339,31 +456,97 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.delete("/api/session")
     async def logout(request: Request, response: Response) -> dict[str, bool]:
+        """End the session."""
         sessions.drop(request.cookies.get(COOKIE))
         response.delete_cookie(COOKIE, path="/")
         return {"ok": True}
 
     @app.put("/api/session/lang")
     async def set_lang(body: Lang, s: Session = Depends(viewer)) -> dict[str, Any]:
+        """Change the language of this session (`de` or `en`)."""
         if body.lang not in i18n.languages():
             raise HTTPException(422, "unsupported language")
         s.lang = body.lang
         return session_json(s)
 
+    # -- API tokens ------------------------------------------------------
+
+    def interactive(request: Request) -> Session:
+        """Tokens are managed by a signed-in person, never by another token."""
+        if bearer_value(request) is not None:
+            raise HTTPException(403, tr("API tokens can only be managed in the web app."))
+        return admin(request)
+
+    interactive.required_role = "admin (web app only)"  # type: ignore[attr-defined]
+
+    @app.get("/api/tokens", tags=["API tokens"])
+    async def list_tokens(_: Session = Depends(admin)) -> list[dict[str, Any]]:
+        """The API tokens, without their secrets."""
+        now = time.time()
+        return sorted(
+            (
+                {
+                    **{k: v for k, v in t.items() if k != "hash"},
+                    "expired": t.get("expires") is not None and now >= t["expires"],
+                }
+                for t in rt.store.list("api_token")
+            ),
+            key=lambda t: t["created_at"],
+        )
+
+    @app.post("/api/tokens", tags=["API tokens"], status_code=201)
+    async def create_token(body: NewToken, s: Session = Depends(interactive)) -> dict[str, Any]:
+        """Create an API token. The token is in this answer only; it cannot be shown again."""
+        if RANK[body.role] > RANK[s.role]:
+            raise HTTPException(403, tr("Your role does not allow this"))
+        if any(t["name"] == body.name for t in rt.store.list("api_token")):
+            raise HTTPException(409, tr("There is already a token with this name."))
+        value, token_id, digest = new_api_token()
+        now = time.time()
+        record = {
+            "id": token_id,
+            "name": body.name,
+            "role": body.role,
+            "hash": digest,
+            "created_by": s.user,
+            "created_at": now,
+            "expires": now + body.days * 86400 if body.days else None,
+        }
+        await rt.write({"op": "put", "kind": "api_token", "id": token_id, "data": record})
+        rt.audit.record(
+            s.user, "api_token.create", f"api_token/{body.name}", detail={"role": body.role}
+        )
+        return {"id": token_id, "name": body.name, "token": value, "expires": record["expires"]}
+
+    @app.delete("/api/tokens/{token_id}", tags=["API tokens"])
+    async def revoke_token(token_id: str, s: Session = Depends(interactive)) -> dict[str, bool]:
+        """Revoke an API token at once, on every node."""
+        record = rt.store.get("api_token", token_id)
+        if record is None:
+            raise HTTPException(404, tr("Token not found"))
+        await rt.write({"op": "delete", "kind": "api_token", "id": token_id})
+        rt.audit.record(s.user, "api_token.revoke", f"api_token/{record['name']}")
+        return {"revoked": True}
+
     # -- overview --------------------------------------------------------
 
     @app.get("/api/i18n")
     async def i18n_languages() -> dict[str, Any]:
+        """The available languages."""
         return {"default": i18n.DEFAULT, "languages": i18n.languages()}
 
     @app.get("/api/i18n/{lang}")
     async def i18n_catalog(lang: str) -> Response:
+        """The translation catalog of one language, keyed by the English text."""
         if lang not in i18n.languages():
             raise HTTPException(404, "unknown language")
         return JSONResponse(i18n.catalog(lang), headers={"Cache-Control": "public, max-age=300"})
 
     @app.get("/api/overview")
     async def overview(_: Session = Depends(viewer)) -> dict[str, Any]:
+        """What needs attention: incidents, unhealthy services, offline hosts, jobs waiting or
+        running, and totals.
+        """
         f = rt.fleet()
         hosts, guests, services = f.hosts(), f.guests(), f.services()
         jobs = rt.engine.list()
@@ -430,6 +613,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/hosts")
     async def hosts(_: Session = Depends(viewer)) -> list[dict[str, Any]]:
+        """All hosts with their number of guests and pending updates."""
         f = rt.fleet()
         guests = f.guests()
         ups = f.updates()
@@ -445,6 +629,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/hosts/{host_id:path}")
     async def host(host_id: str, _: Session = Depends(viewer)) -> dict[str, Any]:
+        """One host with its guests, bridges, updates, findings, OpsTend node and insights."""
         f = rt.fleet()
         h = next((x for x in f.hosts() if x.id == host_id), None)
         if h is None:
@@ -461,6 +646,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/guests")
     async def guests(_: Session = Depends(viewer)) -> list[dict[str, Any]]:
+        """All VMs and containers with the actions each one supports."""
         f = rt.fleet()
         platforms = {h.id: h.platform for h in f.hosts()}
         names = {h.id: h.name for h in f.hosts()}
@@ -475,6 +661,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/guests/{guest_id:path}")
     async def guest(guest_id: str, _: Session = Depends(viewer)) -> dict[str, Any]:
+        """One VM or container with its host, actions, service, recent jobs and insights."""
         f = rt.fleet()
         g = next((x for x in f.guests() if x.id == guest_id), None)
         if g is None:
@@ -491,6 +678,9 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.post("/api/guests/{guest_id:path}/jobs")
     async def guest_job(guest_id: str, body: GuestJob, s: Session = Depends(operator)) -> Any:
+        """Preview a job for a guest: `power`, `snapshot`, `snapshot_rollback`, `snapshot_delete`,
+        `backup`, `clone` or `migrate`. Nothing runs until it is approved.
+        """
         allowed = {
             "power",
             "snapshot",
@@ -523,6 +713,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/services")
     async def services(_: Session = Depends(viewer)) -> list[dict[str, Any]]:
+        """All services with the guest and host they run on."""
         f = rt.fleet()
         guests = {g.id: g for g in f.guests()}
         names = {h.id: h.name for h in f.hosts()}
@@ -539,6 +730,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/network")
     async def network(_: Session = Depends(viewer)) -> dict[str, Any]:
+        """Devices, networks, clients, firewall rules, tunnels, publications and network insights."""
         f = rt.fleet()
         return {
             "devices": dump(f.devices()),
@@ -558,6 +750,9 @@ def build_app(rt: Runtime) -> FastAPI:
         dark: bool = False,
         _: Session = Depends(viewer),
     ) -> dict[str, Any]:
+        """The network as PlantUML for excaliplant. `layers`: comma separated `physical`,
+        `network`, `access`; `focus` centres one object.
+        """
         f = rt.fleet()
         wanted = {x for x in layers.split(",") if x in plantuml.LAYERS} or {"physical"}
         source = plantuml.render(
@@ -571,11 +766,15 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.post("/api/network/explain")
     async def explain(body: Explain, _: Session = Depends(viewer)) -> dict[str, Any]:
+        """How `src` reaches `dst` (optionally on `port`): the path through VLANs and the firewall,
+        and what blocks it.
+        """
         result = netgraph.explain(rt.fleet().graph, body.src, body.dst, body.port)
         return dump(result)
 
     @app.post("/api/network/insights/{insight_id}/fix")
     async def fix(insight_id: str, s: Session = Depends(operator)) -> Any:
+        """Preview the job that fixes a network insight, if it has an automatic fix."""
         insight = next((i for i in rt.fleet().insights if i.finding().id == insight_id), None)
         if insight is None or not insight.fix or insight.fix["action"] not in rt.registry.names():
             raise HTTPException(
@@ -599,6 +798,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/security")
     async def security_view(_: Session = Depends(viewer)) -> dict[str, Any]:
+        """Findings (vulnerabilities and hardening), most severe and most likely exploited first."""
         f = rt.fleet()
         order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
         findings = sorted(f.findings(), key=lambda x: (order[x.severity], -(x.epss or 0)))
@@ -690,6 +890,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/updates")
     async def updates(_: Session = Depends(viewer)) -> dict[str, Any]:
+        """Available updates and the coordinated rollout plan in waves."""
         f = rt.fleet()
         targets, _actions = rollout_targets(None)
         try:
@@ -715,6 +916,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.post("/api/rollouts")
     async def start_rollout(body: RolloutRequest, s: Session = Depends(operator)) -> Any:
+        """Preview a rollout job for all or the given update targets."""
         targets, actions_for = rollout_targets(body.targets)
         try:
             waves = rollout.plan(targets, rollout.Constraints(voters_total=3))
@@ -757,10 +959,14 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/jobs")
     async def jobs(open: bool = False, _: Session = Depends(viewer)) -> Any:
+        """Jobs, newest first. `open=true`: only unfinished ones."""
         return dump(rt.engine.list(open_only=open))
 
     @app.post("/api/jobs")
     async def create_job(body: JobIn, s: Session = Depends(operator)) -> Any:
+        """Preview a job from registered actions. The answer contains the effect of every step and
+        a `fingerprint` for approval.
+        """
         unknown = [st.action for st in body.steps if st.action not in rt.registry.names()]
         if unknown:
             raise HTTPException(422, f"unknown action {unknown[0]}")
@@ -778,6 +984,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/jobs/{job_id}")
     async def job(job_id: str, _: Session = Depends(viewer)) -> dict[str, Any]:
+        """One job with its steps and audit events."""
         try:
             j = rt.engine.get(job_id)
         except JobError as exc:
@@ -786,6 +993,9 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.post("/api/jobs/{job_id}/approve")
     async def approve(job_id: str, body: Approve, s: Session = Depends(operator)) -> Any:
+        """Approve a previewed job; it runs on the cluster leader. Send the `fingerprint` of the
+        preview you saw: if the facts changed since, approval is refused.
+        """
         try:
             j = await rt.engine.approve(job_id, s.user, body.fingerprint)
         except JobError as exc:
@@ -797,6 +1007,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.post("/api/jobs/{job_id}/reject")
     async def reject(job_id: str, body: Reject, s: Session = Depends(operator)) -> Any:
+        """Reject a job that waits for approval."""
         try:
             return dump(await rt.engine.reject(job_id, s.user, body.reason))
         except JobError as exc:
@@ -806,10 +1017,12 @@ def build_app(rt: Runtime) -> FastAPI:
     async def events(
         target: str | None = None, limit: int = 100, _: Session = Depends(viewer)
     ) -> Any:
+        """The audit log, newest first (at most 500), optionally for one `target`."""
         return rt.audit.entries(limit=min(limit, 500), target=target)
 
     @app.get("/api/stream")
     async def stream(request: Request, _: Session = Depends(viewer)) -> StreamingResponse:
+        """Live events as server-sent events (`job`, `onboarding`, `event`, `tick`)."""
         q = rt.subscribe()
 
         async def gen() -> AsyncIterator[str]:
@@ -834,6 +1047,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/cluster")
     async def cluster(_: Session = Depends(viewer)) -> dict[str, Any]:
+        """Cluster state: Raft, nodes, which node runs which role and why, and discovered systems."""
         f = rt.fleet()
         placement = json.loads(rt.store.meta("placement") or "{}")
         return {
@@ -846,10 +1060,17 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.post("/api/cluster/tokens")
     async def join_token(s: Session = Depends(admin)) -> dict[str, Any]:
+        """A one-time connection code for a new node, valid for 30 minutes."""
         try:
-            token = await rt.issue_join_token()
+            token = await rt.join_token()
         except RuntimeError as exc:
-            raise HTTPException(409, str(exc)) from exc
+            log.warning("no join token: %s", exc)
+            raise HTTPException(
+                409,
+                tr(
+                    "The node that created the cluster is not reachable, so no code can be made now."
+                ),
+            ) from exc
         rt.audit.record(s.user, "cluster.token", "cluster")
         url = "https://github.com/grethel-labs/opstend/releases/latest/download/install.sh"
         return {
@@ -860,10 +1081,14 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/policy")
     async def get_policy(_: Session = Depends(viewer)) -> Any:
+        """The automation policy: autonomy per category, budgets, maintenance window and kill
+        switch.
+        """
         return dump(rt.policy)
 
     @app.put("/api/policy")
     async def put_policy(body: Policy, s: Session = Depends(admin)) -> Any:
+        """Replace the automation policy."""
         await rt.save_policy(body)
         rt.audit.record(s.user, "policy.update", "policy", detail={"kill_switch": body.kill_switch})
         return dump(body)
@@ -872,6 +1097,9 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.post("/api/zorec")
     async def zorec(body: Ask, s: Session = Depends(viewer)) -> Any:
+        """Ask Zorec. `mode` `edit` lets it prepare jobs (operators). The answer can contain text,
+        links, proposed jobs, actions in the app and commands.
+        """
         mode = body.mode if RANK[s.role] >= RANK[Role.OPERATOR] else Mode.READ
         answer = await rt.zorec().ask(
             body.question, page=body.page, mode=mode, lang=s.lang, history=body.history
@@ -880,6 +1108,9 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.post("/api/deploy/analyze")
     async def analyze(body: Analyze, _: Session = Depends(operator)) -> dict[str, Any]:
+        """Read a repository (or the given files) and draft how to run it as an isolated
+        application.
+        """
         revision = None
         if body.files is not None:
             files = body.files
@@ -906,6 +1137,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.post("/api/deploy")
     async def deploy(body: Deploy, s: Session = Depends(operator)) -> Any:
+        """Preview the deployment of an analyzed application."""
         problems = [v for v in validate(body.spec, allow_public=body.public_ok) if v.blocking]
         if problems:
             raise HTTPException(422, "; ".join(f"{v.service}: {v.message}" for v in problems))

@@ -281,3 +281,59 @@ test("every face of Zorec is shown side by side with its meaning", async ({ page
   await expect(gallery.locator("[data-mood-name]")).toHaveCount(10);
   await expect(gallery).toContainText("döst er ein");
 });
+
+test.describe("first start", () => {
+  // The installed app's service worker would answer instead of the simulated node.
+  test.use({ serviceWorkers: "block" });
+
+  test("a fresh node offers a new OpsTend or connecting to an existing one", async ({ page }) => {
+    let joined = false;
+    const sent: Record<string, unknown>[] = [];
+    await page.route("**/api/session", (route) => route.fulfill({
+      json: joined
+        ? { user: null, setup: false, joining: false, demo: false, version: "1.0.0" }
+        : { user: null, setup: true, joining: false, needs_code: true, node: { name: "pi-2", address: "10.0.0.9" }, demo: false, version: "1.0.0" },
+    }));
+    await page.route("**/api/setup/join", (route) => {
+      sent.push(route.request().postDataJSON());
+      joined = true;
+      return route.fulfill({ json: { restarting: true } });
+    });
+    // The installer's link carries the setup code, which leaves the address bar at once.
+    await page.goto("/#/setup?code=ABCD-EFGH-JKMN");
+    await expect(page.getByText("pi-2 (10.0.0.9) ist bereit")).toBeVisible();
+    await expect(page).not.toHaveURL(/code=/);
+    await page.getByRole("button", { name: /Mit meinem bestehenden OpsTend verbinden/ }).click();
+    await expect(page.locator('input[name="setup-code"]')).toHaveCount(0);
+    await page.locator('textarea[name="connection-code"]').fill("opstend1.abc.def.ghi");
+    await page.getByRole("button", { name: "Verbinden", exact: true }).click();
+    await expect(page.getByText("Anmelden", { exact: false }).first()).toBeVisible({ timeout: 15_000 });
+    expect(sent).toEqual([{ code: "ABCD-EFGH-JKMN", connection_code: "opstend1.abc.def.ghi", name: "" }]);
+  });
+});
+
+test("the cluster page hands out a connection code and the search finds a waiting OpsTend", async ({ page }) => {
+  await page.goto("/#/cluster");
+  await page.getByRole("button", { name: "Knoten verbinden" }).click();
+  await expect(page.getByTestId("connect-node")).toContainText("Mit meinem bestehenden OpsTend verbinden");
+  await expect(page.getByTestId("connect-node").getByTestId("copy-value").first()).toContainText("opstend1.");
+  await page.goto("/#/infra/add");
+  await page.getByRole("button", { name: /In meinem Netz/ }).click();
+  await page.getByTestId("candidates").locator(".candidate", { hasText: "kammer" }).click();
+  await page.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+  await page.locator('input[name="setup-code"]').fill("ABCD-EFGH-JKMN");
+  await page.getByRole("button", { name: "Verbinden", exact: true }).click();
+  await expect(page.getByTestId("task-steps")).toContainText("kammer ist gesund", { timeout: 20_000 });
+});
+
+test("API tokens are shown once and can be revoked", async ({ page }) => {
+  await page.goto("/#/settings?tab=api");
+  await page.locator('input[name="token-name"]').fill("backup-script");
+  await page.getByRole("button", { name: "Token erstellen" }).click();
+  await expect(page.getByTestId("new-token").getByTestId("copy-value")).toContainText("ot_");
+  await page.getByRole("button", { name: "Ich habe es gespeichert" }).click();
+  const row = page.locator(".item", { hasText: "backup-script" });
+  await expect(row).toContainText("Bedienen");
+  await row.getByRole("button", { name: "Widerrufen" }).click();
+  await expect(row).toHaveCount(0);
+});
