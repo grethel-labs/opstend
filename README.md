@@ -29,8 +29,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/operations-dark.png" />
-    <img src="docs/screenshots/operations.png" alt="OpsTend opens with incidents and decisions" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://grethel-labs.github.io/opstend/screenshots/operations-dark.png" />
+    <img src="https://grethel-labs.github.io/opstend/screenshots/operations.png" alt="OpsTend opens with incidents and decisions" width="100%" />
   </picture>
 </p>
 
@@ -42,6 +42,7 @@
 
 ## Add hosts, move services, survive failures
 
+- **Bring your own VPN** if you have one: your WireGuard server (wg-easy, OPNsense …), NetBird, Tailscale or any other.
 - **Hosts → +** searches your network. Confirm a fingerprint, log in once, done – for Linux
   and Proxmox VE. **External hosts** get a WireGuard tunnel; OpsTend creates the VPN service
   on the best-placed node when there is none yet.
@@ -52,12 +53,12 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/add-host.png" alt="Network search for new hosts" /><br /><sub><b>Network search:</b> pick a host, confirm its fingerprint, log in once.</sub></td>
-    <td width="50%"><img src="docs/screenshots/vpn.png" alt="Site VPN with connected external host" /><br /><sub><b>Site VPN:</b> external hosts, handshakes, and moving the VPN service.</sub></td>
+    <td width="50%"><img src="https://grethel-labs.github.io/opstend/screenshots/add-host.png" alt="Network search for new hosts" /><br /><sub><b>Network search:</b> pick a host, confirm its fingerprint, log in once.</sub></td>
+    <td width="50%"><img src="https://grethel-labs.github.io/opstend/screenshots/vpn.png" alt="Site VPN with connected external host" /><br /><sub><b>Site VPN:</b> external hosts, handshakes, and moving the VPN service.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/move.png" alt="Moving an application to another host" /><br /><sub><b>Move</b> an application, optionally with a fixed address that moves along.</sub></td>
-    <td><img src="docs/screenshots/proxmox-clusters.png" alt="Proxmox cluster overview" /><br /><sub><b>Proxmox clusters:</b> quorum, nodes and highly available guests.</sub></td>
+    <td><img src="https://grethel-labs.github.io/opstend/screenshots/move.png" alt="Moving an application to another host" /><br /><sub><b>Move</b> an application, optionally with a fixed address that moves along.</sub></td>
+    <td><img src="https://grethel-labs.github.io/opstend/screenshots/proxmox-clusters.png" alt="Proxmox cluster overview" /><br /><sub><b>Proxmox clusters:</b> quorum, nodes and highly available guests.</sub></td>
   </tr>
 </table>
 
@@ -116,16 +117,16 @@ with fixed checks and switches only to a better one; the previous model stays as
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zorec-dark.png" /><img src="docs/screenshots/zorec.png" alt="Zorec explains a network path and draws it" /></picture><br /><sub><b>Zorec</b> explains how two devices reach each other and draws the path.</sub></td>
-    <td width="50%"><img src="docs/screenshots/console.png" alt="Host console" /><br /><sub><b>Consoles</b> for hosts and containers, with <code>@zorec</code> built in. Proxmox VMs open their screen through noVNC.</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="https://grethel-labs.github.io/opstend/screenshots/zorec-dark.png" /><img src="https://grethel-labs.github.io/opstend/screenshots/zorec.png" alt="Zorec explains a network path and draws it" /></picture><br /><sub><b>Zorec</b> explains how two devices reach each other and draws the path.</sub></td>
+    <td width="50%"><img src="https://grethel-labs.github.io/opstend/screenshots/console.png" alt="Host console" /><br /><sub><b>Consoles</b> for hosts and containers, with <code>@zorec</code> built in. Proxmox VMs open their screen through noVNC.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/install.png" alt="Install wizard with isolation preview" /><br /><sub><b>Applications</b> install in five steps: settings, resources and devices (GPU, USB, HDMI), network, host, and a review that draws the isolation.</sub></td>
-    <td><img src="docs/screenshots/ai.png" alt="AI settings" /><br /><sub><b>AI settings:</b> models, permissions with what they add, and the automatic model search.</sub></td>
+    <td><img src="https://grethel-labs.github.io/opstend/screenshots/install.png" alt="Install wizard with isolation preview" /><br /><sub><b>Applications</b> install in five steps: settings, resources and devices (GPU, USB, HDMI), network, host, and a review that draws the isolation.</sub></td>
+    <td><img src="https://grethel-labs.github.io/opstend/screenshots/ai.png" alt="AI settings" /><br /><sub><b>AI settings:</b> models, permissions with what they add, and the automatic model search.</sub></td>
   </tr>
   <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/topology-dark.png" /><img src="docs/screenshots/topology.png" alt="Network topology" /></picture><br /><sub><b>Topology</b> drawn with <a href="https://github.com/grethel-labs/excaliplant">excaliplant</a>: clickable, fixed aspect ratio, layers for cabling, networks and access.</sub></td>
-    <td><img src="docs/screenshots/cluster.png" alt="Cluster and roles" /><br /><sub><b>Cluster:</b> roles spread over nodes by capacity and labels, with Raft voters chosen for the failure you want to survive.</sub></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="https://grethel-labs.github.io/opstend/screenshots/topology-dark.png" /><img src="https://grethel-labs.github.io/opstend/screenshots/topology.png" alt="Network topology" /></picture><br /><sub><b>Topology</b> drawn with <a href="https://github.com/grethel-labs/excaliplant">excaliplant</a>: clickable, fixed aspect ratio, layers for cabling, networks and access.</sub></td>
+    <td><img src="https://grethel-labs.github.io/opstend/screenshots/cluster.png" alt="Cluster and roles" /><br /><sub><b>Cluster:</b> roles spread over nodes by capacity and labels, with Raft voters chosen for the failure you want to survive.</sub></td>
   </tr>
 </table>
 

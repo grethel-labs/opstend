@@ -359,6 +359,9 @@ Body (`LinuxHost`):
 | `hub_node` | string |  |  |
 | `vip` | string |  |  |
 | `access` | string | `"cluster"` | External hosts: only OpsTend, or your whole network through the VPN |
+| `vpn` | string | `"opstend"` | External hosts: OpsTend's VPN, your own WireGuard server, or already connected |
+| `wireguard_config` | string |  | `wireguard`: the client configuration your server made for this host |
+| `vpn_address` | string |  | `connected`: the host's address in your VPN, if not `address` |
 
 ### `POST /api/onboarding/proxmox`
 

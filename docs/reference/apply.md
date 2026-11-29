@@ -196,6 +196,9 @@ What to do with a freshly installed OpsTend. Ignored once it is set up.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `type` | `opstend` \\| `wireguard` \\| `connected` | `"opstend"` | OpsTend's VPN, your own WireGuard server (`config`), or already connected |
+| `config` | Secret |  | `wireguard`: the client configuration your server made |
+| `address` | string |  | `connected`: the host's address in your VPN, if not `address` |
 | `direction` | `auto` \\| `peer_dials` \\| `hub_dials` | `"auto"` | Who opens the tunnel: the new host (needs a port forward) or your side |
 | `endpoint` | string |  | Public host:port of your network, with a port forward |
 | `access` | `cluster` \\| `network` | `"cluster"` | What the host may reach: only OpsTend (cluster) or your local networks |

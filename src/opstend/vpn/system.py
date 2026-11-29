@@ -17,6 +17,7 @@ Roles:
 from __future__ import annotations
 
 import base64
+import contextlib
 import ipaddress
 import json
 import os
@@ -69,11 +70,17 @@ class WgPeer(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     public_key: str
+    preshared_key: str | None = None
     allowed_ips: list[str] = Field(min_length=1, max_length=64)
     endpoint: str | None = None
     keepalive: int = Field(default=25, ge=0, le=300)
 
     _pk = field_validator("public_key")(staticmethod(_key))
+
+    @field_validator("preshared_key")
+    @classmethod
+    def _psk(cls, v: str | None) -> str | None:
+        return None if v is None else _key(v)
 
     @field_validator("allowed_ips")
     @classmethod
@@ -171,6 +178,8 @@ def wg_setconf(cfg: SystemConfig, private_key: str) -> str:
             f"PublicKey = {p.public_key}",
             f"AllowedIPs = {', '.join(p.allowed_ips)}",
         ]
+        if p.preshared_key:
+            lines.append(f"PresharedKey = {p.preshared_key}")
         if p.endpoint:
             lines.append(f"Endpoint = {p.endpoint}")
         if p.keepalive:
@@ -277,6 +286,26 @@ def _keep_outside_tunnel(endpoint: str) -> None:
         _run(argv, check=False)
 
 
+def _endpoint_ips(cfg: SystemConfig | None) -> set[str]:
+    """Addresses of the servers a peer dials; routes to them are pinned outside the tunnel."""
+    if cfg is None or cfg.role != Role.PEER:
+        return set()
+    out = set()
+    for p in cfg.peers:
+        if p.endpoint:
+            with contextlib.suppress(OSError, ValueError):
+                host = p.endpoint.rsplit(":", 1)[0].strip("[]")
+                out.add(str(ipaddress.IPv4Address(socket.gethostbyname(host))))
+    return out
+
+
+def _unpin(previous: SystemConfig | None, new: SystemConfig | None) -> None:
+    """Remove pinned routes to servers that are no longer used; otherwise a former
+    server's address stays unreachable through the tunnel."""
+    for ip in _endpoint_ips(previous) - _endpoint_ips(new):
+        _run(["ip", "route", "del", f"{ip}/32"], check=False)
+
+
 def _held_elsewhere(iface: str, ip: str) -> bool:
     """Duplicate address detection (RFC 5227) with arping; False when arping is missing."""
     links = json.loads(_run(["ip", "-j", "-4", "addr", "show", "dev", iface]).stdout)
@@ -309,6 +338,7 @@ def down(previous: SystemConfig | None) -> None:
         for r in previous.routes:
             _run(["ip", "route", "del", r.to, "via", r.via], check=False)
     _run(["ip", "link", "del", IFACE], check=False)
+    _unpin(previous, None)
     if shutil.which("nft"):
         _run(["nft", "delete", "table", "ip", TABLE], check=False)
 
@@ -443,6 +473,7 @@ def apply(cfg: SystemConfig) -> list[str]:
         for r in previous.routes:
             if r not in cfg.routes:
                 _run(["ip", "route", "del", r.to, "via", r.via], check=False)
+        _unpin(previous, cfg)
         if cfg.role == Role.ROUTE or previous.role == Role.ROUTE:
             _run(["ip", "link", "del", IFACE], check=False)
         if cfg.role != Role.HUB and shutil.which("nft"):

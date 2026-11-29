@@ -96,6 +96,16 @@ class Login(Strict):
 
 
 class Vpn(Strict):
+    type: Literal["opstend", "wireguard", "connected"] = Field(
+        default="opstend",
+        description="OpsTend's VPN, your own WireGuard server (`config`), or already connected",
+    )
+    config: Secret | None = Field(
+        default=None, description="`wireguard`: the client configuration your server made"
+    )
+    address: str | None = Field(
+        default=None, description="`connected`: the host's address in your VPN, if not `address`"
+    )
     direction: Literal["auto", "peer_dials", "hub_dials"] = Field(
         default="auto",
         description="Who opens the tunnel: the new host (needs a port forward) or your side",
@@ -107,6 +117,12 @@ class Vpn(Strict):
         default="cluster",
         description="What the host may reach: only OpsTend (cluster) or your local networks",
     )
+
+    @model_validator(mode="after")
+    def _needs(self) -> Vpn:
+        if self.type == "wireguard" and self.config is None:
+            raise ValueError("vpn type 'wireguard' needs 'config'")
+        return self
 
 
 class Host(Strict):
