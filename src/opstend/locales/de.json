@@ -1711,5 +1711,9 @@
  "Address of this app, for the link in messages": "Adresse dieser App, für den Link in den Nachrichten",
  "Topic": "Thema",
  "In the ntfy app: add a subscription with this topic and, if it is not ntfy.sh, the server address.": "In der ntfy-App: ein Abonnement mit diesem Thema anlegen, und falls es nicht ntfy.sh ist, mit der Serveradresse.",
- "No longer needed.": "Nicht mehr nötig."
+ "No longer needed.": "Nicht mehr nötig.",
+ "This backup belongs to another application.": "Dieses Backup gehört zu einer anderen Anwendung.",
+ "{action} is prepared on its own page, which checks what it may be given.": "{action} wird auf einer eigenen Seite vorbereitet, die prüft, was übergeben werden darf.",
+ "This secret does not belong to the application.": "Dieses Geheimnis gehört nicht zur Anwendung.",
+ "Only administrators can approve this.": "Das können nur Administratoren freigeben."
 }

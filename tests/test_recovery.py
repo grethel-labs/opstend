@@ -122,6 +122,7 @@ async def test_recovery_restores_there_and_marks_the_old_host(monkeypatch):
 async def test_a_failed_recovery_leaves_nothing_behind(monkeypatch):
     log = []
     store, record = lab()
+    store.put("node", "node-a", store.get("node", "node-a") | {"state": "down"})
     old, new = sides(log)
     ops = operations(log, store, old, new, puller(log, fail_on=1))
     with pytest.raises(RuntimeError, match="did not work"):
@@ -258,6 +259,7 @@ def test_where_it_did_not_work_the_next_host_is_tried():
 async def test_after_a_failed_recovery_it_is_shown_as_failed(monkeypatch):
     log = []
     store, record = lab()
+    store.put("node", "node-a", store.get("node", "node-a") | {"state": "down"})
     old, new = sides(log)
     ops = operations(log, store, old, new, puller(log, fail_on=1))
     with pytest.raises(RuntimeError, match="did not work"):
@@ -321,3 +323,13 @@ def test_a_node_that_is_behind_reads_what_a_newer_one_stored():
                 "services": [{"name": "a", "image": "b:1", "prots": []}],
             }
         )
+
+
+async def test_a_running_application_is_never_started_a_second_time():
+    log = []
+    store, record = lab()
+    old, new = sides(log)
+    ops = operations(log, store, old, new, puller(log))
+    with pytest.raises(RuntimeError, match="Its host answers"):
+        await ops.recover_elsewhere("notes", record.id, "linux:b")
+    assert not log

@@ -42,6 +42,16 @@ set up with a QR code.
 Today there is one account, the administrator created at setup. Passkeys are not
 supported yet.
 
+## Jobs and what they may be given
+
+Every change is a job. `POST /api/jobs` creates free-form jobs only for actions whose
+parameters need no further checking; actions that change applications, the cluster or
+the VPN are prepared by their own endpoints. Whatever prepared a job, running it checks
+again what matters: an application receives only secrets stored for it, a backup must
+belong to the application named in the preview, and nothing is started a second time
+while its host answers. Removing nodes and changing the VPN need an administrator's
+approval.
+
 ## Secrets
 
 Secrets live in files under `/etc/opstend/secrets` (0600, owner `opstend`) or systemd
