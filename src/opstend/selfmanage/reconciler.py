@@ -69,6 +69,11 @@ class Observations:
         return self.names.get(oid, oid.split(":")[-1].split("/")[-1])
 
 
+def both(what: str, then: str) -> str:
+    """Why something is proposed and what happens now, still translatable as a whole."""
+    return tr("{what}. {then}", what=what, then=then)
+
+
 class Reconciler:
     def __init__(self, governor: Governor, engine: Engine, failures_before_action: int = 3) -> None:
         self.governor = governor
@@ -232,7 +237,7 @@ class Reconciler:
                         id=p.key or p.target,
                         target=p.target,
                         title=p.title,
-                        detail=f"{p.reason}. {decision.reason}",
+                        detail=both(p.reason, decision.reason),
                         severity=Severity.HIGH,
                         state="needs_operator",
                     )
@@ -244,7 +249,7 @@ class Reconciler:
                         id=p.key or p.target,
                         target=p.target,
                         title=p.title,
-                        detail=f"{p.reason}. {decision.reason}",
+                        detail=both(p.reason, decision.reason),
                         severity=Severity.MEDIUM,
                         state="waiting",
                     )
@@ -255,7 +260,7 @@ class Reconciler:
                     id=p.key or job.id,
                     target=p.target,
                     title=p.title,
-                    detail=f"{p.reason}. {decision.reason}",
+                    detail=both(p.reason, decision.reason),
                     severity=Severity.HIGH if p.urgent else Severity.MEDIUM,
                     state=state,
                     job_id=job.id,

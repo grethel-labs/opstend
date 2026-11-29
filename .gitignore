@@ -18,3 +18,7 @@ src/opstend/api/static/
 .env
 *.local.yaml
 /opstend.yaml
+
+# built documentation
+docs/guide/
+site/

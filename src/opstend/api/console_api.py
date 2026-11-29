@@ -164,7 +164,8 @@ def routes(app: FastAPI, rt: Runtime, session_of: Callable[[WebSocket], Any]) ->
                         receive,
                     )
         except Exception as exc:
-            log.warning("console %s failed: %s", target, exc)
+            # The target comes from the request: no line breaks into the log.
+            log.warning("console %s failed: %s", target.replace("\r", " ").replace("\n", " "), exc)
             with contextlib.suppress(Exception):
                 await send(json.dumps({"type": "error", "message": str(exc)[:200]}))
         finally:

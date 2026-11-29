@@ -1,0 +1,48 @@
+# How these docs stay current
+
+Documentation that is written once goes stale. OpsTend's docs are tied to the code in
+four ways; a pull request that would make them wrong fails CI.
+
+## 1. Generated from the code
+
+Committed, so they read well on GitHub too. CI regenerates them and compares.
+
+| Page | Source | Regenerate |
+| --- | --- | --- |
+| [HTTP API](reference/api.md) | endpoint docstrings, request models, required roles (from the running app's OpenAPI) | `uv run python scripts/docs_reference.py` |
+| [`opstend apply`](reference/apply.md) and its [JSON schema](reference/apply.schema.json) | `declare/schema.py`; the example must validate | same |
+| [Node configuration](reference/config.md) | `config.py`; `packaging/opstend.example.yaml` must validate | same |
+| [Command line](reference/cli.md) | the argument parser | same |
+| README: application catalog | `src/opstend/catalog/*.yaml` | same |
+| [Zorec's gestures](zorec.md) and the animated pictures | `web/src/components/mascot/art.ts`, the translation catalog | `(cd web && npm run docs)` |
+
+**Undocumented does not ship:** the generator fails when an API endpoint has no
+description or a configuration field is not explained.
+
+## 2. Rendered from the running app at every release
+
+The user guide (this site's *Anleitung* and *User guide*) and the README screenshots are
+made by the `Docs` workflow from the exact code on `main`, with demo data: nothing to
+re-take by hand, never out of date. `web/scripts/docs/guide-pages.mjs` says which views
+are shown and what each number explains, in German and English.
+
+## 3. Checked in every pull request
+
+- The browser test `web/e2e/guide.spec.ts` opens every view of the guide in both
+  languages. A renamed or removed element fails the build, so the explanation is
+  updated together with the app.
+- `tests/test_i18n.py`: every text exists in German, and the German app receives no
+  untranslated text from the API.
+- `mkdocs build --strict`: no broken links in the site.
+
+## 4. Written by hand
+
+Operations, security and architecture describe decisions and are written by people (and
+agents); the guidelines skill requires updating them with behaviour changes.
+
+## Local preview
+
+```sh
+(cd web && npm ci && npm run build && node scripts/docs/ui-guide.mjs)
+uv run --with mkdocs-material==9.8.2 mkdocs serve
+```

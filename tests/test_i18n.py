@@ -86,3 +86,87 @@ def test_language_choice():
     assert i18n.pick("fr-FR") == "en"
     assert i18n.pick(None, preferred="de") == "de"
     assert "en" in i18n.languages() and "de" in i18n.languages()
+
+
+async def test_incident_reasons_are_translated_as_a_whole():
+    """Regression (seen in the user guide): English sentences in the German web app."""
+    from opstend.selfmanage.reconciler import both
+
+    detail = both(tr("{failures} health checks in a row failed", failures=3), tr("Within policy."))
+    german = i18n.localize({"detail": detail}, "de")["detail"]
+    assert "health" not in german and "policy" not in german, german
+
+
+def test_the_german_web_app_gets_no_english_texts():
+    """Every API text of the demo that has a German translation must arrive translated."""
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from opstend.api.app import build_app
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+
+    german = json.loads((LOCALES / "de.json").read_text())
+    # Whole sentences without parameters, long enough not to be a name or a single word.
+    english = {k for k, v in german.items() if k != v and "{" not in k and " " in k and len(k) > 12}
+
+    def strings(value):
+        if isinstance(value, dict):
+            for item in value.values():
+                yield from strings(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from strings(item)
+        elif isinstance(value, str):
+            yield value
+
+    paths = [
+        "/api/overview",
+        "/api/jobs",
+        "/api/events",
+        "/api/network",
+        "/api/security",
+        "/api/updates",
+        "/api/cluster",
+        "/api/hosts",
+        "/api/guests",
+        "/api/services",
+        "/api/catalog",
+        "/api/workloads",
+        "/api/zorec/status",
+        "/api/zorec/settings",
+        "/api/proxmox",
+        "/api/vpn",
+        "/api/onboarding/vpn-plan",
+        "/api/policy",
+    ]
+    rt = Runtime(Config(), demo=True, demo_delay=0.05)
+    with TestClient(build_app(rt)) as client:
+        client.get("/api/session", headers={"accept-language": "de"})
+        time.sleep(6)  # the demo's self-management proposes and runs its first jobs
+        found = []
+        for path in paths:
+            response = client.get(path)
+            assert response.status_code == 200, path
+            data = response.json()
+            # The web app translates these two itself with t(variable).
+            if path == "/api/cluster":
+                data.pop("roles")
+            if path == "/api/zorec/settings":
+                data.pop("selection")
+            for text in strings(data):
+                hits = [e for e in english if text == e or (e.endswith(".") and e in text)]
+                found += [f"{path}: {text[:90]}" for _ in hits]
+    assert not found, "\n".join(sorted(set(found))[:25])
+
+
+def test_formatted_times_survive_storing():
+    """Regression: a stored "{start:%a %H:%M}" crashed when it was rendered again."""
+    from datetime import UTC, datetime
+
+    text = tr(
+        "Waits for the window on {start:%a %H:%M}.", start=datetime(2026, 11, 29, 2, 0, tzinfo=UTC)
+    )
+    stored = json.loads(json.dumps(i18n.capture({"reason": text})))
+    assert "02:00" in i18n.render(stored["reason"], "de")

@@ -418,6 +418,28 @@ def cli_page() -> str:
     return "\n".join(parts)
 
 
+# --- README ----------------------------------------------------------------------
+
+CATALOG_START = "<!-- generated:catalog (scripts/docs_reference.py) -->"
+CATALOG_END = "<!-- /generated:catalog -->"
+
+
+def readme_with_catalog(readme: str) -> str:
+    """The README with its application table built from the curated catalog."""
+    from opstend.workloads.catalog import load_builtin
+
+    if CATALOG_START not in readme or CATALOG_END not in readme:
+        problems.append("README.md lacks the generated catalog markers")
+        return readme
+    rows = [
+        [f"[{a.name}]({a.homepage})" if a.homepage else a.name, a.description]
+        for a in sorted(load_builtin().values(), key=lambda a: a.name.lower())
+    ]
+    before = readme.split(CATALOG_START)[0]
+    after = readme.split(CATALOG_END)[1]
+    return f"{before}{CATALOG_START}\n\n{table(['Application', 'What it does'], rows)}\n\n{CATALOG_END}{after}"
+
+
 def main() -> int:
     check = "--check" in sys.argv
     apply_md, apply_schema = apply_pages()
@@ -428,10 +450,17 @@ def main() -> int:
         "config.md": config_page(),
         "cli.md": cli_page(),
     }
+    readme_path = ROOT / "README.md"
+    readme = readme_with_catalog(readme_path.read_text())
     if problems:
         print("The reference cannot be generated:", *sorted(set(problems)), sep="\n  ")
         return 1
     stale = []
+    if readme != readme_path.read_text():
+        if check:
+            stale.append("README.md")
+        else:
+            readme_path.write_text(readme)
     for name, content in pages.items():
         path = OUT / name
         content = content.rstrip() + "\n"

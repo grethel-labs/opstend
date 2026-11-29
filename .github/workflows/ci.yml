@@ -70,6 +70,10 @@ jobs:
       - name: Generated documentation matches the code
         working-directory: web
         run: npm run docs:check
+      - name: Documentation site builds without broken links
+        run: |
+          node web/scripts/docs/ui-guide.mjs --text-only
+          uv run --no-project --with mkdocs-material==9.8.2 --with mkdocs==1.6.1 mkdocs build --strict
       - run: npx playwright install --with-deps chromium
         working-directory: web
       - run: uv sync --locked

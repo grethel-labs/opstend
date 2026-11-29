@@ -60,6 +60,14 @@ def routes(
     def workloads() -> list[Workload]:
         return [Workload.model_validate(d) for d in rt.store.list("workload")]
 
+    def translated_checks(data: dict[str, Any]) -> dict[str, Any]:
+        """Check names come from the application catalog, which is translated as a whole."""
+        data["tests"] = [
+            {**c, "name": translate(c["name"])} if c.get("name") else c
+            for c in data.get("tests", [])
+        ]
+        return data
+
     def hosts() -> list[Host]:
         return rt.fleet().hosts()
 
@@ -140,7 +148,11 @@ def routes(
         """Installed applications with their host and what isolates them."""
         names = {h.id: h.name for h in hosts()}
         return [
-            {**dump(w), "host_name": names.get(w.host_id or ""), "isolation": isolation_summary(w)}
+            {
+                **translated_checks(dump(w)),
+                "host_name": names.get(w.host_id or ""),
+                "isolation": isolation_summary(w),
+            }
             for w in workloads()
             if w.state != WorkloadState.REMOVED
         ]
@@ -150,11 +162,7 @@ def routes(
         """One application with its containers, checks, jobs and isolation."""
         w = get(workload_id)
         guests = [g for g in rt.fleet().guests() if f"opstend.workload={w.id}" in g.tags]
-        shown = dump(w)
-        shown["tests"] = [
-            {**t, "name": translate(t["name"])} if t.get("name") else t
-            for t in shown.get("tests", [])
-        ]
+        shown = translated_checks(dump(w))
         found = rt.adapters().get(w.adapter or "")
         return {
             "workload": shown,
