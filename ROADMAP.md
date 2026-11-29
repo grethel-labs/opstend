@@ -20,8 +20,21 @@ verified, and what comes next. "Verified" means tested against the real thing;
 | Self-management (restart, reschedule, quarantine, patch, backup triggers) | done | unit + API tests |
 | AI-assisted deployment (analyzer, validator, hardened Podman) | done | unit + browser tests |
 | Zorec (rules, Claude, local models) | done | unit + browser tests (rules); model providers contract-only |
-| Web app (PWA, de/en, light/dark, phone) | done | 11 browser tests (desktop and phone) |
-| Release pipeline (versioning, Sigstore, provenance, multi-arch install tests) | done | runs on the first merge to `main` |
+| Web app (PWA, de/en, light/dark, phone) | done | 16 browser tests (desktop and phone) |
+| Release pipeline (versioning, Sigstore, provenance, multi-arch install tests) | done | v0.2.0 released; QEMU installs fixed for 386 (32-bit userland) and riscv64/s390x (source builds) |
+| Applications: catalog, sandboxes, drafted adapters, isolated networks, devices | done | unit + browser tests; **live**: whoami, Uptime Kuma, Mosquitto on the lab cluster – reachable on the LAN, no internet from their network, unprivileged host UIDs, back after reboot |
+| Consoles (host, container) with `@zorec`, VM screens (noVNC) | done | browser tests (demo); **live** across nodes and with Proxmox VNC |
+| Zorec AI settings, permissions, model search, large context, UI actions | done | unit + browser tests; **live** with Qwen3.6-35B-A3B and Gemma 4 26B |
+| Lab cluster (3 Debian 13 VMs on Proxmox, installed with `install.sh`) | running | found and fixed: split cluster after a crash during join, election storms, agent socket permissions, container user namespaces, read-your-writes |
+
+### Lab reference (verified on 2026-11-28)
+
+| Item | Result |
+| --- | --- |
+| Model server | Strix Halo (Radeon 8060S, 128 GB unified memory), llama.cpp b12835 on Vulkan/RADV |
+| Qwen3.6-35B-A3B (UD-Q4_K_XL, MTP) | 70–95 tokens/s generation, ~1,300 tokens/s prompt processing at 20K tokens, 256K context; passes all model-search checks |
+| Gemma 4 26B-A4B (Ollama, ROCm) | passes the checks at 32K context; slower and not reliable beyond its window |
+| Zorec answer (fleet question, 131K window) | 6–8 s including page navigation and a diagram |
 
 ## Next
 
@@ -35,7 +48,7 @@ verified, and what comes next. "Verified" means tested against the real thing;
 4. **Backups:** Proxmox Backup Server and restic targets with scheduled restore tests.
 5. **Adoption by pairing code:** approve discovered agents in the UI instead of
    copying a join command.
-6. **Secret store** for workload secrets entered in the deployment wizard.
+6. **Integrations in the web app:** add Proxmox, UniFi and Linux hosts with tokens stored in the vault instead of the configuration file.
 7. **Passkeys/TOTP** and OIDC for the web app.
 8. **Push notifications** to the installed app for incidents and decisions.
 
