@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from opstend.core.jobs import Job, Step
-from opstend.core.models import Host, NodeState
+from opstend.core.models import Host, NodeState, Platform
 from opstend.deploy import analyzer
 from opstend.i18n import tr, translate
 from opstend.workloads import manager
@@ -254,8 +254,9 @@ def routes(
             found.architectures if found else None,
         )
         out = []
+        linux = {h.id for h in hosts() if h.platform == Platform.LINUX}
         for c in ranked:
-            if c.host_id == w.host_id:
+            if c.host_id == w.host_id or c.host_id not in linux:
                 continue
             reasons = list(c.reasons)
             node = managed.get(c.host_id)
