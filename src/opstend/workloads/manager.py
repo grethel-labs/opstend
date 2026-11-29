@@ -47,6 +47,7 @@ class InstallRequest(Model):
     environment: Environment = Environment.SANDBOX
     sandbox_hours: int = 4
     host: str | None = None
+    address: str | None = None
 
 
 def build(req: InstallRequest, adapter: Adapter, secret_ids: dict[str, str]) -> Workload:
@@ -58,6 +59,8 @@ def build(req: InstallRequest, adapter: Adapter, secret_ids: dict[str, str]) -> 
     if req.network:
         w.network = req.network
     w.connections = req.connections
+    if req.address:
+        w.address = Workload.model_validate({**w.model_dump(), "address": req.address}).address
     if req.environment == Environment.SANDBOX:
         w = sandbox_from(w, req.sandbox_hours)
     w.host_id = req.host
@@ -82,7 +85,7 @@ def preview(
     host_doc = next((h for h in hosts if host and h.id == host.host_id), None)
     if host_doc:
         devices, _missing = match_devices(w.devices, host_doc.devices, w.id)
-    plan = podman_plan(w, host_doc.address if host_doc else "0.0.0.0", devices)  # noqa: S104
+    plan = podman_plan(w, w.bind(host_doc.address if host_doc else "0.0.0.0"), devices)  # noqa: S104
     return {
         "workload": w.model_dump(mode="json"),
         "candidates": [c.__dict__ for c in ranked],
@@ -121,7 +124,8 @@ async def execute(
         if res.code != 0 and cmd.check:
             for prev in reversed(done):
                 if prev.undo:
-                    await runner.run(prev.undo, check=False)
+                    data = prev.undo_stdin.encode() if prev.undo_stdin else None
+                    await runner.run(prev.undo, check=False, input_data=data)
             raise RuntimeError(f"{cmd.describe}: {res.stderr.strip()[:300] or res.code}")
         done.append(cmd)
     return [c.argv for c in done]
@@ -129,11 +133,15 @@ async def execute(
 
 async def remove(w: Workload, runner: Runner, purge: bool) -> None:
     for cmd in removal_plan(w, purge):
-        await runner.run(cmd.argv, check=False)
+        data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
+        await runner.run(cmd.argv, check=False, input_data=data)
+
+
+PROBE_IMAGE = "docker.io/curlimages/curl:8.16.0"
 
 
 async def smoke_tests(
-    w: Workload, runner: Runner, image: str = "docker.io/curlimages/curl:8.16.0"
+    w: Workload, runner: Runner, image: str = PROBE_IMAGE
 ) -> list[dict[str, Any]]:
     """Run the adapter's checks from inside the workload's own network."""
     results = []
@@ -188,5 +196,14 @@ async def smoke_tests(
             if ok:
                 break
             await asyncio.sleep(5)
-        results.append({"name": test["name"], "ok": ok, "detail": detail})
+        # Keep the definition next to the result: the checks run again later.
+        results.append({**test, "ok": ok, "detail": detail})
     return results
+
+
+def restore_checks(w: Workload, adapters: dict[str, Adapter]) -> None:
+    """Workloads saved by earlier versions kept only results; take the checks from the adapter."""
+    if all("service" in t for t in w.tests):
+        return
+    found = adapters.get(w.adapter or "")
+    w.tests = [t.model_dump() for t in found.tests] if found else []

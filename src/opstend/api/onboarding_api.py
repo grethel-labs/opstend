@@ -1,0 +1,535 @@
+"""API for adding hosts, managing integrations and the site VPN."""
+
+from __future__ import annotations
+
+import ipaddress
+import logging
+import secrets
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel, Field, SecretStr
+
+from opstend.core.jobs import Job, Step
+from opstend.i18n import tr
+from opstend.onboarding import linux, scan
+from opstend.onboarding import ssh as ssh_module
+from opstend.onboarding.proxmox import Admin, ProxmoxAdminError, integration_name, member_urls
+from opstend.onboarding.ssh import SSHError
+from opstend.onboarding.tasks import Progress
+
+log = logging.getLogger("opstend.onboarding")
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+
+INSTALL_URL = "https://github.com/grethel-labs/opstend/releases/latest/download/install.sh"
+
+
+class ScanRequest(BaseModel):
+    networks: list[str] = Field(default_factory=list, max_length=16)
+
+
+class Probe(BaseModel):
+    kind: str = Field(pattern="^(ssh|proxmox)$")
+    address: str = Field(max_length=253, pattern=r"^[A-Za-z0-9.:\[\]-]+$")
+    port: int | None = Field(default=None, ge=1, le=65535)
+
+
+class LinuxHost(BaseModel):
+    address: str = Field(max_length=253, pattern=r"^[A-Za-z0-9.:-]+$")
+    host_key: str = Field(min_length=20, max_length=2000)
+    user: str = Field(default="root", pattern=r"^[a-z_][a-z0-9_-]{0,31}$")
+    password: SecretStr | None = None
+    private_key: SecretStr | None = None
+    port: int = Field(default=22, ge=1, le=65535)
+    external: bool = False
+    direction: str = Field(default="auto", pattern="^(auto|peer_dials|hub_dials)$")
+    endpoint: str | None = Field(default=None, pattern=r"^[A-Za-z0-9.-]{1,253}:\d{1,5}$")
+    hub_node: str | None = None
+    vip: str | None = None
+
+
+class ProxmoxHost(BaseModel):
+    address: str = Field(max_length=253, pattern=r"^[A-Za-z0-9.-]+$")
+    port: int = Field(default=8006, ge=1, le=65535)
+    password: SecretStr
+    fingerprint: str = Field(min_length=64, max_length=100)
+    site: str = Field(default="default", max_length=64)
+
+
+class VpnMove(BaseModel):
+    target: str
+
+
+def routes(
+    app: FastAPI,
+    rt: Runtime,
+    viewer: Callable[..., Any],
+    admin: Callable[..., Any],
+    dump: Callable[[Any], Any],
+) -> None:
+    def managed() -> dict[str, str]:
+        out: dict[str, str] = {}
+        for h in rt.fleet().hosts():
+            out[h.address] = h.name
+        for n in rt.fleet().nodes():
+            out[n.address] = n.name
+        for d in rt.fleet().devices():
+            if d.address:
+                out[d.address] = d.name
+        # Addresses OpsTend itself placed on a host are not new hosts either.
+        for w in rt.store.list("workload"):
+            if w.get("address") and w.get("state") != "removed":
+                out[w["address"].split("/")[0]] = w["name"]
+        vpn = rt.load_vpn()
+        if vpn and vpn.vip:
+            out[vpn.vip.split("/")[0]] = "VPN"
+        return out
+
+    def networks() -> list[str]:
+        local = [n.address for n in rt.fleet().nodes() if n.labels.get("external") != "yes"]
+        extra = list(rt.config.discovery_subnets)
+        extra += [n.subnet for n in rt.fleet().networks() if n.subnet and rt.demo]
+        return scan.suggested_networks(local, extra)
+
+    @app.get("/api/onboarding")
+    async def overview(_: Any = Depends(admin)) -> dict[str, Any]:
+        vpn = rt.load_vpn()
+        return {
+            "networks": networks(),
+            "vpn": dump(vpn) if vpn else None,
+        }
+
+    @app.get("/api/onboarding/vpn-plan")
+    async def vpn_plan(_: Any = Depends(admin)) -> Any:
+        """Which node would run a new VPN, why, and with which virtual address."""
+        vpn = rt.load_vpn()
+        try:
+            defaults = await rt.vpn_defaults(ping_used=vpn is None)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return dump({k: v for k, v in defaults.items() if k != "in_use"} | {"existing": vpn})
+
+    @app.post("/api/onboarding/scan", status_code=202)
+    async def start_scan(body: ScanRequest, _: Any = Depends(admin)) -> Any:
+        wanted = body.networks or networks()
+        if not wanted:
+            raise HTTPException(
+                422, tr("No local network known yet; enter one like 192.168.1.0/24.")
+            )
+        try:
+            if not rt.demo:
+                scan.scan_targets(wanted)  # refuses public or oversized ranges
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+        async def work(progress: Progress) -> dict[str, Any]:
+            progress.plan(tr("Search {networks}", networks=", ".join(wanted)))
+            found: list[dict[str, Any]] = []
+
+            async def run() -> str:
+                nonlocal found
+                if rt.demo:
+                    import asyncio
+
+                    from opstend.demo.onboarding import SCAN
+
+                    await asyncio.sleep(rt.demo_delay * 2)
+                    found = SCAN
+                else:
+                    found = await scan.scan(wanted, managed())
+                return tr("{n} systems found", n=len(found))
+
+            await progress.step(0, run)
+            return {"candidates": found, "networks": wanted}
+
+        return dump(rt.tasks.start("scan", tr("Search the network"), work))
+
+    @app.get("/api/onboarding/tasks/{task_id}")
+    async def task(task_id: str, _: Any = Depends(admin)) -> Any:
+        found = rt.tasks.get(task_id)
+        if found is None:
+            raise HTTPException(404, tr("This task is not known on this node."))
+        return dump(found)
+
+    @app.post("/api/onboarding/fingerprint")
+    async def fingerprint(body: Probe, _: Any = Depends(admin)) -> dict[str, str]:
+        """The identity of the host, for the person to compare before a password is sent."""
+        try:
+            if rt.demo:
+                from opstend.demo.onboarding import FINGERPRINT
+
+                if body.kind == "proxmox":
+                    return {"fingerprint": "7C:1E:" + ":".join(["A4"] * 30)}
+                return {
+                    "fingerprint": FINGERPRINT,
+                    "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDemoDemoDemoDemoDemoDemoDemoDemoDemo",
+                    "algorithm": "ssh-ed25519",
+                }
+            if body.kind == "ssh":
+                return await ssh_module.host_key(body.address, body.port or 22)
+            fp, _pem = await scan.certificate_fingerprint(body.address, body.port or 8006)
+            return {"fingerprint": fp}
+        except (SSHError, OSError, TimeoutError) as exc:
+            raise HTTPException(409, str(exc) or tr("The host does not answer.")) from exc
+
+    @app.post("/api/onboarding/linux", status_code=202)
+    async def add_linux(body: LinuxHost, s: Any = Depends(admin)) -> Any:
+        if not body.password and not body.private_key:
+            raise HTTPException(422, tr("Enter a password or a private key."))
+        request = linux.LinuxRequest(
+            address=body.address,
+            host_key=body.host_key,
+            user=body.user,
+            password=body.password.get_secret_value() if body.password else None,
+            private_key=body.private_key.get_secret_value() if body.private_key else None,
+            port=body.port,
+            external=body.external,
+            direction=body.direction,
+            endpoint=body.endpoint,
+            hub_node=body.hub_node,
+            vip=body.vip,
+        )
+
+        async def work(progress: Progress) -> dict[str, Any]:
+            if rt.demo:
+                from opstend.demo.onboarding import DemoSession
+
+                async def connect(*_a: Any) -> Any:
+                    return DemoSession(rt, request.address, rt.demo_delay)
+
+                result = await linux.add_linux_host(
+                    request, rt, progress, connect=connect, package=linux.demo_package
+                )
+            else:
+                result = await linux.add_linux_host(request, rt, progress)
+            rt.audit.record(
+                s.user,
+                "host.add",
+                str(result.get("host_id")),
+                detail={"address": request.address, "external": request.external},
+            )
+            return result
+
+        title = (
+            tr("Add the external host {address}", address=body.address)
+            if body.external
+            else tr("Add {address}", address=body.address)
+        )
+        return dump(rt.tasks.start("linux", title, work))
+
+    @app.post("/api/onboarding/proxmox", status_code=202)
+    async def add_proxmox(body: ProxmoxHost, s: Any = Depends(admin)) -> Any:
+        password = body.password.get_secret_value()
+
+        async def work(progress: Progress) -> dict[str, Any]:
+            progress.plan(
+                tr("Check the certificate"),
+                tr("Sign in once as root"),
+                tr("Create the OpsTend role and API token"),
+                tr("Read the inventory with the new token"),
+            )
+            if rt.demo:
+                result = await _demo_proxmox(rt, body, progress)
+            else:
+                result = await _adopt(rt, body, password, progress)
+            rt.audit.record(
+                s.user,
+                "integration.add",
+                f"integration/{result['integration']}",
+                detail={"address": body.address},
+            )
+            return result
+
+        return dump(
+            rt.tasks.start("proxmox", tr("Add Proxmox {address}", address=body.address), work)
+        )
+
+    @app.post("/api/onboarding/command")
+    async def join_command(s: Any = Depends(admin)) -> dict[str, Any]:
+        try:
+            token = await rt.join_token()
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        rt.audit.record(s.user, "cluster.token", "cluster")
+        return {
+            "command": f"curl -fsSL {INSTALL_URL} | sudo OPSTEND_JOIN={token} sh",
+            "valid_minutes": 30,
+        }
+
+    # -- integrations --------------------------------------------------------
+
+    @app.get("/api/integrations")
+    async def list_integrations(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
+        stored = [
+            {k: v for k, v in d.items() if k not in ("secret_id", "cert_pem", "token_id")}
+            | {"source": "ui"}
+            for d in rt.store.list("integration")
+        ]
+        configured = [
+            {
+                "id": f"config-{p.name}",
+                "type": "proxmox",
+                "name": p.name,
+                "cluster": p.cluster,
+                "urls": [p.url],
+                "source": "config",
+            }
+            for p in rt.config.integrations.proxmox
+        ]
+        return stored + configured
+
+    @app.delete("/api/integrations/{integration_id}")
+    async def remove_integration(integration_id: str, s: Any = Depends(admin)) -> dict[str, bool]:
+        doc = rt.store.get("integration", integration_id)
+        if doc is None:
+            raise HTTPException(
+                404,
+                tr(
+                    "Integration not found (entries from the configuration file are removed there)."
+                ),
+            )
+        await rt.write({"op": "delete", "kind": "integration", "id": integration_id})
+        if doc.get("secret_id"):
+            await rt.write({"op": "delete", "kind": "secret", "id": doc["secret_id"]})
+        for kind in ("host", "guest", "bridge", "update"):
+            await rt.write(
+                {"op": "replace", "kind": kind, "docs": {}, "scope": [f"pve:{doc['cluster']}"]}
+            )
+        rt.refresh_integrations()
+        rt.audit.record(s.user, "integration.remove", f"integration/{integration_id}")
+        return {"removed": True}
+
+    # -- site VPN ----------------------------------------------------------------
+
+    @app.get("/api/vpn")
+    async def vpn_state(_: Any = Depends(viewer)) -> dict[str, Any]:
+        vpn = rt.load_vpn()
+        if vpn is None:
+            return {"vpn": None}
+        peers: list[dict[str, Any]] = []
+        error = None
+        try:
+            status = await rt.vpn_status()
+            peers = status.get("peers", [])
+        except Exception as exc:
+            log.warning("VPN status failed: %s", exc)
+            error = tr(
+                "The VPN service did not report its state ({kind}). Details are in the server log.",
+                kind=type(exc).__name__,
+            )
+        data = dump(vpn)
+        data.pop("secret_id", None)
+        live = {p["public_key"]: p for p in peers}
+        for p in data["peers"]:
+            p["live"] = live.get(p["public_key"])
+        names = {n.id: n.name for n in rt.fleet().nodes()}
+        return {
+            "vpn": data,
+            "hub_name": names.get(vpn.hub_node, vpn.hub_node),
+            "error": error,
+            "now": int(datetime.now(UTC).timestamp()),
+        }
+
+    @app.post("/api/vpn/move")
+    async def move_vpn(body: VpnMove, s: Any = Depends(admin)) -> Any:
+        vpn = rt.load_vpn()
+        if vpn is None:
+            raise HTTPException(404, tr("There is no VPN yet."))
+        if body.target == vpn.hub_node:
+            raise HTTPException(409, tr("The VPN already runs there."))
+        created = await rt.engine.preview(
+            Job(
+                title="",
+                category="network",
+                target="vpn/site",
+                requested_by=s.user,
+                steps=[Step(action="vpn.move", params={"target": body.target})],
+            )
+        )
+        created.title = created.steps[0].effect
+        await rt.engine._save(created)
+        return dump(created)
+
+
+def _check_fingerprint(seen: str, confirmed: str) -> None:
+    if not secrets.compare_digest(
+        seen.replace(":", "").upper(), confirmed.replace(":", "").upper()
+    ):
+        raise ProxmoxAdminError("the certificate changed since you confirmed it; nothing was sent")
+
+
+async def _adopt(
+    rt: Runtime, body: ProxmoxHost, password: str, progress: Progress
+) -> dict[str, Any]:
+    url = f"https://{body.address}:{body.port}"
+    admin_client: Admin | None = None
+    pem = ""
+    facts = None
+    token: tuple[str, str] = ("", "")
+
+    async def check() -> str:
+        nonlocal pem
+        seen, pem = await scan.certificate_fingerprint(body.address, body.port)
+        _check_fingerprint(seen, body.fingerprint)
+        return seen[:47] + "…"
+
+    async def login() -> str:
+        nonlocal admin_client, facts
+        admin_client = Admin(url, pem)
+        await admin_client.login(password)
+        facts = await admin_client.facts()
+        where = (
+            tr("cluster {name} with {n} nodes", name=facts.cluster, n=len(facts.members))
+            if facts.cluster
+            else tr("single node {name}", name=facts.node)
+        )
+        return f"Proxmox VE {facts.version}, {where}"
+
+    async def create() -> str:
+        nonlocal token, pem
+        if admin_client is None or facts is None:
+            raise RuntimeError("not signed in")
+        if facts.cluster:
+            pem = await admin_client.cluster_ca(facts.node)  # trust every member of this cluster
+        token = await admin_client.ensure_token()
+        return token[0]
+
+    try:
+        await progress.step(0, check)
+        await progress.step(1, login)
+        await progress.step(2, create)
+        if facts is None:
+            raise RuntimeError("no facts read")
+        result: dict[str, Any] = {}
+
+        async def verify() -> str:
+            nonlocal result
+            result, summary = await save_proxmox(rt, facts, url, pem, token, body.site)
+            return summary
+
+        await progress.step(3, verify)
+        return result
+    finally:
+        if admin_client is not None:
+            await admin_client.close()
+
+
+async def save_proxmox(
+    rt: Runtime, facts: Any, url: str, pem: str, token: tuple[str, str], site: str
+) -> tuple[dict[str, Any], str]:
+    """Check the new token, then store the integration and its first inventory."""
+    from opstend.adapters.proxmox import Proxmox
+
+    name = integration_name(facts)
+    taken = {d["cluster"] for d in rt.store.list("integration") if d["id"] != f"proxmox-{name}"}
+    cluster = name
+    n = 2
+    while cluster in taken:
+        cluster, n = f"{name}-{n}", n + 1
+    integration_id = f"proxmox-{cluster}"
+    secret_id = f"pve-token-{cluster}"
+
+    client = Proxmox(url, token[0], token[1], cluster=cluster, cert_pem=pem)
+    try:
+        inventory = await client.inventory()
+    finally:
+        await client.close()
+    summary = tr(
+        "{hosts} hosts and {guests} guests",
+        hosts=len(inventory.hosts),
+        guests=len(inventory.guests),
+    )
+    sealed = rt.vault.seal(
+        secret_id, token[1], label=f"Proxmox {cluster}", owner=f"integration/{integration_id}"
+    )
+    await rt.write({"op": "put", "kind": "secret", "id": secret_id, "data": sealed})
+    await rt.write(
+        {
+            "op": "put",
+            "kind": "integration",
+            "id": integration_id,
+            "data": {
+                "id": integration_id,
+                "type": "proxmox",
+                "name": facts.cluster or facts.node,
+                "cluster": cluster,
+                "corosync": facts.cluster,
+                "urls": member_urls(facts, url),
+                "token_id": token[0],
+                "secret_id": secret_id,
+                "cert_pem": pem,
+                "site": site,
+                "added_at": datetime.now(UTC).isoformat(),
+            },
+        }
+    )
+    rt.refresh_integrations()
+    for kind, docs in {
+        "host": {h.id: h.model_dump(mode="json") for h in inventory.hosts},
+        "guest": {g.id: g.model_dump(mode="json") for g in inventory.guests},
+    }.items():
+        await rt.write({"op": "replace", "kind": kind, "docs": docs, "scope": [f"pve:{cluster}"]})
+    rt.publish({"type": "tick"})
+    host_id = inventory.hosts[0].id if inventory.hosts else None
+    return {"integration": integration_id, "cluster": cluster, "host_id": host_id}, summary
+
+
+async def _demo_proxmox(rt: Runtime, body: ProxmoxHost, progress: Progress) -> dict[str, Any]:
+    import asyncio
+
+    from opstend.core.models import Health, Host, Platform, Resources, Usage
+    from opstend.demo.onboarding import SCAN
+
+    name = next(
+        (c["name"] for c in SCAN if c["address"] == body.address),
+        f"pve-{body.address.rsplit('.', 1)[-1]}",
+    )
+
+    async def wait(text: str) -> str:
+        await asyncio.sleep(rt.demo_delay * 2)
+        return text
+
+    await progress.step(0, lambda: wait(body.fingerprint[:47] + "…"))
+    await progress.step(1, lambda: wait(f"Proxmox VE 9.3.1, {tr('single node {name}', name=name)}"))
+    await progress.step(2, lambda: wait("opstend@pve!opstend"))
+    await progress.step(3, lambda: wait(tr("{hosts} hosts and {guests} guests", hosts=1, guests=0)))
+    host = Host(
+        id=f"pve:{name}:node:{name}",
+        name=name,
+        platform=Platform.PROXMOX,
+        address=body.address,
+        cluster=name,
+        site="Werkstatt",
+        os="Proxmox VE 9.3.1",
+        health=Health.OK,
+        capacity=Resources(cpu_cores=8, memory_mb=32768, disk_gb=900),
+        usage=Usage(cpu_pct=2, memory_mb=1900),
+    )
+    await rt.write(
+        {"op": "put", "kind": "host", "id": host.id, "data": host.model_dump(mode="json")}
+    )
+    await rt.write(
+        {
+            "op": "put",
+            "kind": "integration",
+            "id": f"proxmox-{name}",
+            "data": {
+                "id": f"proxmox-{name}",
+                "type": "proxmox",
+                "name": name,
+                "cluster": name,
+                "corosync": None,
+                "urls": [f"https://{body.address}:{body.port}"],
+                "token_id": "opstend@pve!opstend",
+                "secret_id": "",
+                "site": "Werkstatt",
+                "added_at": datetime.now(UTC).isoformat(),
+            },
+        }
+    )
+    ipaddress.ip_address(body.address)
+    return {"integration": f"proxmox-{name}", "cluster": name, "host_id": host.id}

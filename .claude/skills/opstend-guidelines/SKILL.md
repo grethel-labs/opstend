@@ -36,6 +36,13 @@ change has to keep three promises: **safe**, **understandable**, **self-managing
 10. **Private by default.** Discovery scans private ranges only. The web app binds to
     the configured address; public exposure of services needs explicit approval.
 
+11. **Onboarding credentials are single-use.** Passwords and keys entered while adding a
+    host live in memory for that task only. Never put them in tasks, jobs, logs or the
+    store. Show the host key or certificate fingerprint and get confirmation first.
+12. **Root-side input is a schema.** New root commands (`vpn-apply`, `service-address`,
+    `volume-*`) take validated data, never shell text or config files with hooks.
+    Anything root writes from another host's data must not follow symlinks.
+
 ## User experience
 
 - **Lead with what needs attention:** incidents and decisions first, numbers second.

@@ -1,0 +1,309 @@
+"""API for Proxmox clusters: overview, joining nodes into a cluster, and HA per guest."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel, Field, SecretStr
+
+from opstend.core.jobs import Job, Step
+from opstend.core.models import Guest
+from opstend.demo import proxmox as demo
+from opstend.i18n import tr
+from opstend.onboarding.proxmox import Admin, Facts, ProxmoxAdminError
+from opstend.onboarding.tasks import Progress
+from opstend.proxmox import cluster
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+
+log = logging.getLogger("opstend.proxmox")
+
+
+class ClusterRequest(BaseModel):
+    name: str = Field(max_length=15)
+    founder: str  # integration id
+    members: list[str] = Field(min_length=1, max_length=31)  # integration ids that join
+    passwords: dict[str, SecretStr]  # integration id -> root password, used once
+
+
+class HaChange(BaseModel):
+    enable: bool
+
+
+def routes(
+    app: FastAPI,
+    rt: Runtime,
+    viewer: Callable[..., Any],
+    operator: Callable[..., Any],
+    admin: Callable[..., Any],
+    dump: Callable[[Any], Any],
+) -> None:
+    @app.get("/api/proxmox")
+    async def overview(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
+        if rt.demo:
+            return demo.overview(rt)
+        out = []
+        for doc in rt.store.list("integration"):
+            if doc.get("type") != "proxmox":
+                continue
+            entry: dict[str, Any] = {
+                "id": doc["id"],
+                "name": doc["name"],
+                "cluster": doc["cluster"],
+                "urls": doc["urls"],
+            }
+            adapter = rt.proxmox_adapter(doc["cluster"])
+            if adapter is None:
+                entry["error"] = "not loaded yet"
+            else:
+                try:
+                    entry.update(await asyncio.wait_for(adapter.cluster_overview(), 20))
+                    entry["guests"] = sum(
+                        1
+                        for g in rt.fleet().guests()
+                        if g.host_id.startswith(f"pve:{doc['cluster']}:")
+                    )
+                except TimeoutError:
+                    entry["error"] = tr("The cluster did not answer in time.")
+                except Exception as exc:
+                    # Details stay in the log; error texts can carry internal addresses.
+                    log.warning("cluster overview of %s failed: %s", doc["cluster"], exc)
+                    entry["error"] = tr(
+                        "The cluster could not be read ({kind}). Details are in the server log.",
+                        kind=type(exc).__name__,
+                    )
+            out.append(entry)
+        return out
+
+    def members(req: ClusterRequest) -> list[dict[str, Any]]:
+        ids = [req.founder, *req.members]
+        if len(set(ids)) != len(ids):
+            raise HTTPException(422, tr("Every node may appear only once."))
+        docs = []
+        for i in ids:
+            doc = rt.store.get("integration", i)
+            if doc is None and not rt.demo:
+                raise HTTPException(404, tr("Only nodes added in the web app can be joined."))
+            if i not in req.passwords:
+                raise HTTPException(422, tr("Enter the root password of every node."))
+            docs.append(doc or {"id": i})
+        return docs
+
+    async def open_members(req: ClusterRequest, docs: list[dict[str, Any]]) -> list[cluster.Member]:
+        out = []
+        for doc in docs:
+            url = doc["urls"][0]
+            address = url.split("//", 1)[1].rsplit(":", 1)[0]
+            out.append(
+                cluster.Member(
+                    id=doc["id"],
+                    name=doc["name"],
+                    address=address,
+                    admin=Admin(url, doc.get("cert_pem"), poll=2),
+                    password=req.passwords[doc["id"]].get_secret_value(),
+                )
+            )
+        return out
+
+    async def close(found: list[cluster.Member]) -> None:
+        for m in found:
+            await m.admin.close()
+
+    @app.post("/api/proxmox/preflight")
+    async def preflight(req: ClusterRequest, _: Any = Depends(admin)) -> Any:
+        docs = members(req)
+        if rt.demo:
+            return dump(demo.preflight(req.name, [d["id"] for d in docs]))
+        found = await open_members(req, docs)
+        try:
+            for m in found:
+                try:
+                    await cluster.inspect(m)
+                except ProxmoxAdminError as exc:
+                    raise HTTPException(409, f"{m.name}: {exc}") from exc
+            result = cluster.preflight(found[0], found[1:], req.name)
+        finally:
+            await close(found)
+        return dump({"ok": result.ok, "checks": [c.__dict__ for c in result.checks]})
+
+    @app.post("/api/proxmox/cluster", status_code=202)
+    async def form_cluster(req: ClusterRequest, s: Any = Depends(admin)) -> Any:
+        docs = members(req)
+
+        async def work(progress: Progress) -> dict[str, Any]:
+            progress.plan(
+                tr("Check all nodes again"),
+                tr(
+                    "Create the cluster {name} on {node}",
+                    name=req.name,
+                    node=docs[0].get("name", docs[0]["id"]),
+                ),
+                *[tr("Join {node}", node=d.get("name", d["id"])) for d in docs[1:]],
+                tr("Connect OpsTend to the new cluster"),
+            )
+            if rt.demo:
+                result = await demo.form_cluster(rt, req.name, [d["id"] for d in docs], progress)
+            else:
+                result = await _form(rt, req, await open_members(req, docs), docs, progress)
+            rt.audit.record(
+                s.user,
+                "proxmox.cluster.create",
+                f"integration/{result['integration']}",
+                detail={"nodes": len(docs), "name": req.name},
+            )
+            return result
+
+        return dump(
+            rt.tasks.start(
+                "proxmox-cluster",
+                tr("Join {n} nodes into the cluster {name}", n=len(docs), name=req.name),
+                work,
+            )
+        )
+
+    def guest_of(guest_id: str) -> Guest:
+        doc = rt.store.get("guest", guest_id)
+        if doc is None:
+            raise HTTPException(404, tr("Guest not found"))
+        return Guest.model_validate(doc)
+
+    @app.get("/api/proxmox/guests/{guest_id:path}/ha")
+    async def ha_status(guest_id: str, _: Any = Depends(viewer)) -> Any:
+        guest = guest_of(guest_id)
+        if rt.demo:
+            return dump(demo.guest_ha(rt, guest))
+        adapter = rt.proxmox_adapter_for(guest.host_id)
+        if adapter is None:
+            return {
+                "available": False,
+                "reason": tr("Only Proxmox guests can be made highly available."),
+            }
+        overview = await adapter.cluster_overview()
+        if not overview["corosync"]:
+            return dump(
+                {
+                    "available": False,
+                    "reason": tr(
+                        "This Proxmox node is not part of a cluster. Join nodes under Hosts → Proxmox clusters."
+                    ),
+                }
+            )
+        facts = await adapter.guest_failover_facts(guest)
+        check = cluster.failover_check(
+            cluster.disk_storages(facts["config"]), facts["storages"], facts["replicated_to"]
+        )
+        check.add(
+            overview["votes"] >= 3,
+            tr("The cluster has {n} votes (3 are needed).", n=overview["votes"]),
+        )
+        return dump(
+            {
+                "available": True,
+                "protected": facts["protected"],
+                "state": await adapter.ha_state(guest) if facts["protected"] else None,
+                "ready": check.ok,
+                "checks": [c.__dict__ for c in check.checks],
+            }
+        )
+
+    @app.post("/api/proxmox/guests/{guest_id:path}/ha")
+    async def change_ha(guest_id: str, body: HaChange, s: Any = Depends(operator)) -> Any:
+        guest = guest_of(guest_id)
+        if body.enable:
+            status = await ha_status(guest_id, s)
+            if not status.get("available") or not status.get("ready"):
+                failed = [c["text"] for c in status.get("checks", []) if not c["ok"]]
+                raise HTTPException(409, "; ".join(failed) or str(status.get("reason")))
+        action = "pve.ha_enable" if body.enable else "pve.ha_disable"
+        created = await rt.engine.preview(
+            Job(
+                title="",
+                category="deploy",
+                target=f"guest/{guest.id}",
+                requested_by=s.user,
+                steps=[Step(action=action, params={"guest": guest.id})],
+            )
+        )
+        created.title = created.steps[0].effect
+        await rt.engine._save(created)
+        return dump(created)
+
+
+async def _form(
+    rt: Runtime,
+    req: ClusterRequest,
+    found: list[cluster.Member],
+    docs: list[dict[str, Any]],
+    progress: Progress,
+) -> dict[str, Any]:
+    founder, joiners = found[0], found[1:]
+    result: dict[str, Any] = {}
+    try:
+
+        async def check() -> str:
+            for m in found:
+                await cluster.inspect(m)
+            result = cluster.preflight(founder, joiners, req.name)
+            if not result.ok:
+                raise RuntimeError(
+                    "; ".join(c.text for c in result.checks if not c.ok and c.blocking)
+                )
+            return tr("{n} checks passed", n=len(result.checks))
+
+        await progress.step(0, check)
+
+        async def create() -> str:
+            await cluster.create(founder, req.name)
+            return tr("{node} is quorate", node=founder.name)
+
+        await progress.step(1, create)
+        fingerprint = await cluster.join_info(founder)
+        for i, m in enumerate(joiners):
+
+            async def join(member: cluster.Member = m) -> str:
+                await cluster.join(founder, member, fingerprint)
+                return tr("{node} is online in the cluster", node=member.name)
+
+            await progress.step(2 + i, join)
+
+        async def connect() -> str:
+            await founder.admin.login(founder.password)
+            facts: Facts = await founder.admin.facts()
+            pem = await founder.admin.cluster_ca(facts.node)
+            token = await founder.admin.ensure_token()
+            from opstend.api.onboarding_api import save_proxmox
+
+            # The new integration replaces the single-node ones; their inventory goes too.
+            for d in docs:
+                await rt.write({"op": "delete", "kind": "integration", "id": d["id"]})
+                if d.get("secret_id"):
+                    await rt.write({"op": "delete", "kind": "secret", "id": d["secret_id"]})
+                for kind in ("host", "guest", "bridge", "update"):
+                    await rt.write(
+                        {
+                            "op": "replace",
+                            "kind": kind,
+                            "docs": {},
+                            "scope": [f"pve:{d['cluster']}"],
+                        }
+                    )
+            rt.refresh_integrations()
+            url = f"https://{founder.address}:8006"
+            nonlocal result
+            result, summary = await save_proxmox(
+                rt, facts, url, pem, token, docs[0].get("site", "default")
+            )
+            return tr(
+                "{n} nodes behind one connection: {summary}", n=len(facts.members), summary=summary
+            )
+
+        await progress.step(2 + len(joiners), connect)
+        return result
+    finally:
+        for m in found:
+            await m.admin.close()

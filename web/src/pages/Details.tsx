@@ -5,6 +5,7 @@ import { Card, Dialog, Empty, HealthPill, Loading, Meter, Pill, useJobFlow } fro
 import { gb, go, href, pct, speed, useCan, useData, useLang, useT, when } from "../lib";
 import { GuestTable } from "./Infrastructure";
 import { ConsolePanel } from "../components/ConsolePanel";
+import { HaCard } from "../components/HaCard";
 
 function InsightList({ items }: { items: Insight[] }) {
   const t = useT();
@@ -170,6 +171,7 @@ export function GuestDetail({ id }: { id: string }) {
               ))}</tbody>
             </table></div>
           </Card>
+          {h.platform === "proxmox" && !g.template && <HaCard guestId={g.id} />}
           <Card title="Snapshots" flush>
             {g.snapshots.length === 0 && <Empty>{t("No snapshots.")}</Empty>}
             {g.snapshots.map((s) => (

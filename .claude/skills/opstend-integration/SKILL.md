@@ -28,5 +28,9 @@ description: How to add or change a platform integration (Proxmox, Linux, UniFi 
 7. **Demo data.** Extend `demo/fixtures.py` so the feature is visible without hardware.
 8. **Tests.** Unit tests for parsers and adapter calls; API flow test; e2e if visible.
 
+9. **Onboarding.** If people add this system in the web app, add it to the
+   **Hosts → +** flow (`onboarding/`, `api/onboarding_api.py`) with a one-time login
+   that creates a least-privilege account.
+
 Never claim an integration is verified on real hardware unless you ran it there; say
 so in the PR and in `ROADMAP.md`.

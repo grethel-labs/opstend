@@ -14,6 +14,8 @@ src/opstend/            Python package (one name everywhere)
   adapters/             proxmox, linux (all distros/archs), unifi, safe runner
   network/              unified graph, insights, excaliplant PlantUML
   security/ updates/ selfmanage/ deploy/ zorec/
+  onboarding/ vpn/ proxmox/   add hosts, site WireGuard, Proxmox clusters and HA
+  workloads/            catalog, isolated Podman plans, moving between hosts
   api/                  FastAPI app, auth; api/static is the built web app (not in git)
   actions.py            every job action + demo and live backends
   runtime.py            wires a node together and runs its loops

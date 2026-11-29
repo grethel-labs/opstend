@@ -9,6 +9,10 @@
 | Node ↔ node | Mutual TLS 1.3 with the cluster CA; join tokens are single-use, expire after 30 min and are bound to the certificate request |
 | OpsTend → Proxmox/UniFi | Least-privilege accounts; certificate pinned at adoption |
 | OpsTend → Linux | SSH keys, `StrictHostKeyChecking=yes` with a pinned known_hosts |
+| Adding a host | The person confirms the SSH host key or certificate fingerprint first; the password or key is used once, kept in memory only and never replicated |
+| VPN configuration (root) | A validated schema without hooks or free text; applied with `ip`, `wg` and `nft` argument lists |
+| Moving data | Node to node over cluster mutual TLS; root-side import never follows symlinks and deletes nothing from an incomplete stream |
+| Fixed addresses | Only private addresses; an address in use elsewhere is not claimed, and only addresses OpsTend added are removed |
 | Releases → nodes | Sigstore signature of SHA256SUMS bound to the release workflow identity; checksum of the wheel; fail closed; automatic rollback when the new version is unhealthy |
 | Model → actions | Model output is data; actions are checked against the registry and need the same approval as any job |
 

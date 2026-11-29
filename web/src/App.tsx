@@ -14,6 +14,8 @@ import { Security } from "./pages/Security";
 import { Apps, FromRepository, InstallWizard, WorkloadDetail } from "./pages/Apps";
 import { Settings } from "./pages/Settings";
 import { Console } from "./pages/Console";
+import { AddHost } from "./pages/AddHost";
+import { ProxmoxClusters } from "./pages/ProxmoxClusters";
 import { Screen } from "./pages/Screen";
 import { Updates } from "./pages/Updates";
 
@@ -55,6 +57,15 @@ function Shell() {
   const [live, setLive] = useState(true);
 
   useEffect(() => setMenu(false), [route.path]);
+  const [visit, setVisit] = useState(0);
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement).closest?.('a[href="#/infra/add"]');
+      if (a) setVisit((v) => v + 1);
+    };
+    window.addEventListener("click", onClick);
+    return () => window.removeEventListener("click", onClick);
+  }, []);
   useEffect(() => onLive(() => setLive(true)), []);
 
   const section = "/" + (route.path.split("/")[1] ?? "");
@@ -82,6 +93,8 @@ function Shell() {
     const p = route.path;
     if (p === "/") return <Operations />;
     if (p === "/infra") return <Infrastructure />;
+    if (p === "/infra/add") return <AddHost key={visit} />;
+    if (p === "/infra/clusters") return <ProxmoxClusters />;
     if (p.startsWith("/hosts/")) return <HostDetail id={decodeURIComponent(p.slice(7))} />;
     if (p.startsWith("/guests/")) return <GuestDetail id={decodeURIComponent(p.slice(8))} />;
     if (p.startsWith("/devices/")) return <DeviceDetail id={decodeURIComponent(p.slice(9))} />;
@@ -100,7 +113,7 @@ function Shell() {
     if (p === "/screen") return <Screen />;
     if (p === "/settings") return <Settings theme={theme} setTheme={(x) => { applyTheme(x); setTheme(x); }} />;
     return <Operations />;
-  }, [route.path, route.params.toString(), theme]);
+  }, [route.path, route.params.toString(), theme, visit]);
 
   const status = working > 0
     ? { busy: true, label: working === 1 ? t("Working on {count} job", { count: working }) : t("Working on {count} jobs", { count: working }) }

@@ -177,3 +177,82 @@ test("command execution is set per mode in the AI settings", async ({ page }) =>
   await expect(row).toContainText("Alles, was nicht gesperrt ist, läuft sofort");
   await expect(page.getByText("Ungespeicherte Änderungen")).toBeVisible();
 });
+
+test("adding a host from a network search takes a few clicks", async ({ page }) => {
+  await page.goto("/#/infra");
+  await page.getByRole("link", { name: "Host hinzufügen" }).click();
+  await page.getByRole("button", { name: /In meinem Netz/ }).click();
+  const found = page.getByTestId("candidates");
+  await expect(found).toContainText("raspi-keller");
+  await expect(found.locator(".candidate", { hasText: "nuc-c" })).toBeDisabled();
+  await found.locator(".candidate", { hasText: "minipc" }).click();
+  await expect(page.getByTestId("fingerprint")).toContainText("SHA256:");
+  await page.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+  await page.locator('input[name="ssh-password"]').fill("one-time-password");
+  await page.getByRole("button", { name: "Host hinzufügen" }).click();
+  await expect(page.getByTestId("task-steps")).toContainText("Per SSH verbinden");
+  await page.getByRole("button", { name: "Host öffnen" }).click({ timeout: 20_000 });
+  await expect(page.getByRole("heading", { name: "minipc" })).toBeVisible();
+});
+
+test("an external host brings up a VPN, which can then be moved", async ({ page }) => {
+  await page.goto("/#/infra/add");
+  await page.getByRole("button", { name: /Externer Host/ }).click();
+  await page.locator('input[name="external-address"]').fill("10.20.10.57");
+  await page.getByRole("button", { name: "Weiter" }).click();
+  await page.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+  await expect(page.getByTestId("vpn-plan")).toContainText("WireGuard");
+  await page.locator('input[name="ssh-password"]').fill("one-time-password");
+  await page.getByRole("button", { name: "Host hinzufügen" }).click();
+  await expect(page.getByTestId("task-steps")).toContainText("Tunnel funktioniert", { timeout: 20_000 }); // translated on read;
+  await page.getByRole("link", { name: "VPN anzeigen" }).click({ timeout: 20_000 });
+  await expect(page.getByRole("row", { name: /raspi-keller/ })).toContainText("verbunden");
+  await page.getByRole("button", { name: "Umziehen", exact: true }).click();
+  await page.getByTestId("vpn-targets").getByRole("button", { name: "Hierhin umziehen" }).first().click();
+  await expect(page.getByRole("dialog")).toContainText("VPN-Dienst nach");
+});
+
+test("two new Proxmox nodes are joined into an HA cluster", async ({ page }) => {
+  for (const address of ["10.20.10.31", "10.20.10.32"]) {
+    await page.goto("/#/infra");
+    await page.getByRole("link", { name: "Host hinzufügen" }).click();
+    await page.getByRole("button", { name: /In meinem Netz/ }).click();
+    await page.getByText("Der Host steht nicht in der Liste").click();
+    await page.locator('input[name="manual-address"]').fill(address);
+    await page.locator("select").last().selectOption("proxmox");
+    await page.getByRole("button", { name: "Weiter" }).click();
+    await page.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+    await page.locator('input[name="pve-password"]').fill("root-password-1");
+    await page.getByRole("button", { name: "Host hinzufügen" }).click();
+    await expect(page.getByRole("button", { name: "Host öffnen" })).toBeVisible({ timeout: 20_000 });
+  }
+  await page.goto("/#/infra/clusters");
+  await expect(page.getByText("Cluster home")).toBeVisible();
+  await page.getByRole("button", { name: "Zu einem HA-Cluster zusammenschließen" }).click();
+  for (const field of await page.locator('input[type="password"]').all()) await field.fill("root-password-1");
+  await page.getByRole("button", { name: "Prüfen", exact: true }).click();
+  await expect(page.getByTestId("preflight")).toContainText("Hochverfügbarkeit braucht 3 Stimmen");
+  await page.getByRole("button", { name: "Cluster anlegen" }).click();
+  await expect(page.getByTestId("task-steps")).toContainText("hinter einer Verbindung", { timeout: 20_000 });
+});
+
+test("a guest shows whether it can fail over and turns HA on as a job", async ({ page }) => {
+  await page.goto("/#/guests/pve%3Ahome%3A101");
+  await expect(page.getByTestId("ha-card")).toContainText("gemeinsamem Speicher");
+  await page.getByRole("button", { name: "Aktivieren" }).click();
+  await expect(page.getByRole("dialog")).toContainText("hochverfügbar machen");
+});
+
+test("a running application moves to another host with a fixed address", async ({ page }) => {
+  await page.goto("/#/apps/mqtt-broker");
+  await page.getByRole("button", { name: "Auf anderen Host umziehen" }).click();
+  const dialog = page.getByTestId("move-dialog");
+  await expect(dialog).toContainText("Feste Adresse");
+  await dialog.locator('input[name="move-host"]:not([disabled])').first().check();
+  await dialog.locator('input[name="fixed-address"]').fill("10.20.10.60/24");
+  await page.getByRole("button", { name: "Vorschau erstellen" }).click();
+  await expect(page.getByRole("dialog")).toContainText("auf");
+  await expect(page.getByRole("dialog")).toContainText("kurze Unterbrechung");
+  await page.getByRole("button", { name: "Freigeben und ausführen" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+});

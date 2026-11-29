@@ -1,0 +1,336 @@
+"""Copy a Podman volume to another host while keeping its ownership meaningful.
+
+Every container runs in its own user namespace, so files on disk are owned by IDs
+that differ from host to host. The export therefore stores *container* IDs and the
+import translates them into the target container's range.
+
+A copy runs in two passes: the first one while the service is running, the second
+one after it stopped, which only sends what changed since. The stream is a tar
+archive whose last member is the manifest of the source; a stream without it is
+incomplete and is rejected before anything gets deleted.
+
+Export and import run as root (``opstend volume-export`` / ``volume-import``
+through the host agent). The import never follows symbolic links, so content
+inside a volume cannot redirect writes outside of it.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import time
+from collections.abc import Iterator
+from typing import IO, Any
+
+VOLUME = re.compile(r"^opstend-[a-z0-9][a-z0-9_.-]{0,120}$")
+MANIFEST = ".opstend-manifest.json"
+# Files changed this close to the previous pass are always sent again: file system
+# timestamps are coarse, so a write in the same instant could look unchanged.
+RECENT_NS = 2_000_000_000
+
+IdMap = list[tuple[int, int, int]]  # (id in container, id on host, how many)
+
+
+def parse_idmap(entries: list[str]) -> IdMap:
+    """Podman's `IDMappings` entries, for example "0:2147483647:1884"."""
+    out: IdMap = []
+    for entry in entries:
+        inside, host, size = (int(x) for x in str(entry).split(":"))
+        if inside < 0 or host < 0 or size <= 0:
+            raise ValueError(f"invalid ID mapping {entry!r}")
+        out.append((inside, host, size))
+    return out
+
+
+def to_container(ident: int, mapping: IdMap) -> int:
+    for inside, host, size in mapping:
+        if host <= ident < host + size:
+            return inside + ident - host
+    return 0 if mapping else ident  # created by the host (root of the volume)
+
+
+def to_host(ident: int, mapping: IdMap) -> int:
+    if not mapping:
+        return ident
+    for inside, host, size in mapping:
+        if inside <= ident < inside + size:
+            return host + ident - inside
+    raise ValueError(f"user {ident} does not exist in the target container")
+
+
+def volume_path(name: str) -> str:
+    """The directory of an OpsTend volume on this host."""
+    if not VOLUME.fullmatch(name):
+        raise ValueError("not an OpsTend volume")
+    out = subprocess.run(
+        ["podman", "volume", "inspect", "--format", "{{.Mountpoint}}", name],  # noqa: S607
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    if not out.startswith("/") or not os.path.isdir(out):
+        raise ValueError(f"volume {name} has no data directory")
+    return out
+
+
+def _walk(root: str, rel: str = "") -> Iterator[tuple[str, os.stat_result]]:
+    with os.scandir(os.path.join(root, rel) if rel else root) as entries:
+        for entry in sorted(entries, key=lambda e: e.name):
+            path = f"{rel}/{entry.name}" if rel else entry.name
+            try:
+                info = entry.stat(follow_symlinks=False)
+            except FileNotFoundError:
+                continue  # removed while the service is running
+            yield path, info
+            if stat.S_ISDIR(info.st_mode):
+                try:
+                    yield from _walk(root, path)
+                except FileNotFoundError:
+                    continue
+
+
+def _signature(info: os.stat_result) -> list[int]:
+    return [
+        info.st_mode,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns,
+        info.st_uid,
+        info.st_gid,
+    ]
+
+
+class _Exact(io.RawIOBase):
+    """Exactly `size` bytes of a file that may change while it is read."""
+
+    def __init__(self, handle: IO[bytes], size: int) -> None:
+        self.handle, self.left = handle, size
+
+    def readable(self) -> bool:
+        return True
+
+    def read(self, count: int = -1) -> bytes:
+        count = self.left if count < 0 else min(count, self.left)
+        data = self.handle.read(count)
+        if len(data) < count:  # shrunk: pad; the second pass sends the final content
+            data += b"\0" * (count - len(data))
+        self.left -= len(data)
+        return data
+
+
+def export(root: str, out: IO[bytes], idmap: IdMap, previous: dict[str, Any] | None = None) -> None:
+    started = time.time_ns()
+    known: dict[str, list[int]] = (previous or {}).get("files", {})
+    recent = int((previous or {}).get("started", 0)) - RECENT_NS
+    manifest: dict[str, list[int]] = {}
+    with tarfile.open(fileobj=out, mode="w|", format=tarfile.PAX_FORMAT) as tar:
+        top = os.stat(root)
+        entries = [(".", top), *_walk(root)]
+        for path, info in entries:
+            kind = info.st_mode
+            if stat.S_ISSOCK(kind) or stat.S_ISCHR(kind) or stat.S_ISBLK(kind):
+                continue  # recreated by the service itself
+            signature = _signature(info)
+            manifest[path] = signature
+            unchanged = known.get(path) == signature and info.st_mtime_ns < recent
+            if unchanged and not stat.S_ISDIR(kind):
+                continue
+            member = tarfile.TarInfo(path)
+            member.mode = stat.S_IMODE(kind)
+            member.uid = to_container(info.st_uid, idmap)
+            member.gid = to_container(info.st_gid, idmap)
+            member.pax_headers = {"OPSTEND.mtime_ns": str(info.st_mtime_ns)}
+            full = os.path.join(root, path)
+            try:
+                if stat.S_ISDIR(kind):
+                    member.type = tarfile.DIRTYPE
+                    tar.addfile(member)
+                elif stat.S_ISLNK(kind):
+                    member.type = tarfile.SYMTYPE
+                    member.linkname = os.readlink(full)
+                    tar.addfile(member)
+                elif stat.S_ISFIFO(kind):
+                    member.type = tarfile.FIFOTYPE
+                    tar.addfile(member)
+                else:
+                    with open(os.open(full, os.O_RDONLY | os.O_NOFOLLOW), "rb") as handle:
+                        member.size = os.fstat(handle.fileno()).st_size
+                        tar.addfile(member, _Exact(handle, member.size))
+            except FileNotFoundError:
+                del manifest[path]
+        body = json.dumps({"started": started, "files": manifest}).encode()
+        end = tarfile.TarInfo(MANIFEST)
+        end.size = len(body)
+        tar.addfile(end, io.BytesIO(body))
+
+
+def _parts(name: str) -> list[str]:
+    parts = name.split("/")
+    if name.startswith("/") or any(p in ("", ".", "..") for p in parts):
+        raise ValueError(f"unsafe path in the copy: {name!r}")
+    return parts
+
+
+def _remove(parent: int, name: str) -> None:
+    try:
+        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if stat.S_ISDIR(info.st_mode):
+        shutil.rmtree(name, dir_fd=parent)
+    else:
+        os.unlink(name, dir_fd=parent)
+
+
+def _open_dir(parent: int, name: str) -> int:
+    """Enter a directory without following links; anything else in the way is replaced."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        return os.open(name, flags, dir_fd=parent)
+    except FileNotFoundError:
+        os.mkdir(name, 0o700, dir_fd=parent)
+    except (NotADirectoryError, OSError):
+        _remove(parent, name)
+        os.mkdir(name, 0o700, dir_fd=parent)
+    return os.open(name, flags, dir_fd=parent)
+
+
+def _parent_of(root: int, parts: list[str]) -> int:
+    current = os.dup(root)
+    for part in parts[:-1]:
+        following = _open_dir(current, part)
+        os.close(current)
+        current = following
+    return current
+
+
+def receive(root: str, source: IO[bytes], idmap: IdMap, chown: bool = True) -> dict[str, Any]:
+    """Apply an export stream to a directory; returns the source manifest and counters."""
+    top = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    manifest: dict[str, Any] | None = None
+    directories: list[tuple[str, int]] = []
+    files = size = 0
+    try:
+        with tarfile.open(fileobj=source, mode="r|") as tar:
+            for member in tar:
+                if member.name == MANIFEST:
+                    handle = tar.extractfile(member)
+                    manifest = json.load(handle) if handle else None
+                    continue
+                if manifest is not None:
+                    raise ValueError("data after the manifest")
+                mtime = int(member.pax_headers.get("OPSTEND.mtime_ns", 0))
+                owner = (to_host(member.uid, idmap), to_host(member.gid, idmap))
+                if member.name == ".":
+                    if chown:
+                        os.fchown(top, *owner)
+                    os.fchmod(top, member.mode)
+                    directories.append((".", mtime))
+                    continue
+                parts = _parts(member.name)
+                parent, name = _parent_of(top, parts), parts[-1]
+                try:
+                    if member.isdir():
+                        fd = _open_dir(parent, name)
+                        if chown:
+                            os.fchown(fd, *owner)
+                        os.fchmod(fd, member.mode)
+                        os.close(fd)
+                        directories.append((member.name, mtime))
+                        continue
+                    _remove(parent, name)
+                    if member.issym():
+                        os.symlink(member.linkname, name, dir_fd=parent)
+                    elif member.isfifo():
+                        os.mkfifo(name, member.mode, dir_fd=parent)
+                    elif member.isreg():
+                        fd = os.open(
+                            name,
+                            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                            0o600,
+                            dir_fd=parent,
+                        )
+                        data = tar.extractfile(member)
+                        with open(fd, "wb") as target:
+                            if data:
+                                shutil.copyfileobj(data, target, 1024 * 1024)
+                            if chown:
+                                os.fchown(target.fileno(), *owner)
+                            os.fchmod(target.fileno(), member.mode)
+                        files += 1
+                        size += member.size
+                    else:
+                        raise ValueError(f"unsupported entry {member.name!r}")
+                    if chown and not member.isreg():
+                        os.chown(name, *owner, dir_fd=parent, follow_symlinks=False)
+                    os.utime(name, ns=(mtime, mtime), dir_fd=parent, follow_symlinks=False)
+                finally:
+                    os.close(parent)
+        if manifest is None:
+            raise ValueError("the copy is incomplete (no manifest); nothing was deleted")
+        _prune(top, "", set(manifest["files"]))
+        for path, mtime in reversed(directories):
+            if path == ".":
+                os.utime(top, ns=(mtime, mtime))
+                continue
+            parts = _parts(path)
+            parent = _parent_of(top, parts)
+            os.utime(parts[-1], ns=(mtime, mtime), dir_fd=parent, follow_symlinks=False)
+            os.close(parent)
+    finally:
+        os.close(top)
+    return {"manifest": manifest, "files": files, "bytes": size}
+
+
+def _prune(directory: int, prefix: str, keep: set[str]) -> None:
+    """Delete what the source no longer has."""
+    for name in os.listdir(directory):
+        path = f"{prefix}{name}"
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        if path not in keep:
+            _remove(directory, name)
+        elif stat.S_ISDIR(info.st_mode):
+            fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+            try:
+                _prune(fd, f"{path}/", keep)
+            finally:
+                os.close(fd)
+
+
+# --- command line (run as root by the agent) --------------------------------------------
+
+
+def _options(stream: IO[bytes]) -> dict[str, Any]:
+    """One line of JSON in front of the data."""
+    line = stream.readline()
+    data: dict[str, Any] = json.loads(line or b"{}")
+    return data
+
+
+def cli_export(volume: str) -> int:
+    options = _options(sys.stdin.buffer)
+    export(
+        volume_path(volume),
+        sys.stdout.buffer,
+        parse_idmap(options.get("idmap", [])),
+        options.get("previous"),
+    )
+    sys.stdout.buffer.flush()
+    return 0
+
+
+def cli_import(volume: str) -> int:
+    options = _options(sys.stdin.buffer)
+    result = receive(volume_path(volume), sys.stdin.buffer, parse_idmap(options.get("idmap", [])))
+    # Swallow the tar padding so the sender does not see a closed pipe.
+    while sys.stdin.buffer.read(1024 * 1024):
+        pass
+    print(json.dumps(result))
+    return 0

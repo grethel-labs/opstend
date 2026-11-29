@@ -1,0 +1,63 @@
+"""The unprivileged side of a volume copy: stream between host agents.
+
+``export_stream`` reads the tar stream from the local agent, ``import_stream``
+writes one into it. Between hosts the stream travels over the cluster's mutual TLS
+connection, directly from the source node to the target node.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+CHUNK = 256 * 1024
+
+
+async def _open(
+    direction: str, volume: str, options: dict[str, Any], path: Path | None
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    from opstend.agent import MAX_ANSWER, SOCKET
+
+    reader, writer = await asyncio.open_unix_connection(str(path or SOCKET), limit=MAX_ANSWER)
+    blob = json.dumps(options).encode() + b"\n"
+    request = {"op": "volume", "direction": direction, "volume": volume, "options": len(blob)}
+    writer.write(json.dumps(request).encode() + b"\n" + blob)
+    await writer.drain()
+    return reader, writer
+
+
+async def export_stream(
+    volume: str, options: dict[str, Any], path: Path | None = None
+) -> AsyncIterator[bytes]:
+    reader, writer = await _open("export", volume, options, path)
+    try:
+        while chunk := await reader.read(CHUNK):
+            yield chunk
+    finally:
+        writer.close()
+
+
+async def import_stream(
+    volume: str,
+    options: dict[str, Any],
+    chunks: AsyncIterator[bytes],
+    path: Path | None = None,
+) -> dict[str, Any]:
+    reader, writer = await _open("import", volume, options, path)
+    try:
+        async for chunk in chunks:
+            writer.write(chunk)
+            await writer.drain()
+        writer.write_eof()
+        line = await reader.readline()
+    finally:
+        writer.close()
+    if not line:
+        raise ConnectionError("the agent closed the connection without an answer")
+    data: dict[str, Any] = json.loads(line)
+    if "error" in data:
+        raise RuntimeError(data["error"])
+    return data

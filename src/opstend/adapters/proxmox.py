@@ -76,10 +76,13 @@ class Proxmox:
         transport: httpx.AsyncBaseTransport | None = None,
         task_poll: float = 1.0,
         task_timeout: float = 900.0,
+        fallback_urls: list[str] | None = None,
     ) -> None:
         if not re.fullmatch(r"[\w.\-]+@[\w.\-]+![\w.\-]+", token_id):
             raise ValueError("token id must look like user@realm!name")
         self.url = url.rstrip("/")
+        # Other members of the same cluster, used when the current node stops answering.
+        self.urls = [self.url, *(u.rstrip("/") for u in fallback_urls or [])]
         self.cluster = cluster
         self.task_poll = task_poll
         self.task_timeout = task_timeout
@@ -96,8 +99,25 @@ class Proxmox:
     async def close(self) -> None:
         await self._client.aclose()
 
+    async def _send(self, method: str, path: str, **kw: Any) -> httpx.Response:
+        # Requests that never reached a node are safe to repeat on another member. Reads
+        # are also safe when a node accepts the connection but does not answer.
+        retry: tuple[type[Exception], ...] = (httpx.ConnectError, httpx.ConnectTimeout)
+        if method == "GET" and len(self.urls) > 1:
+            retry = (*retry, httpx.ReadTimeout, httpx.RemoteProtocolError)
+            kw.setdefault("timeout", httpx.Timeout(8.0, connect=4.0))
+        for attempt in range(len(self.urls)):
+            try:
+                return await self._client.request(method, path, **kw)
+            except retry:
+                if attempt == len(self.urls) - 1:
+                    raise
+                self.url = self.urls[(self.urls.index(self.url) + 1) % len(self.urls)]
+                self._client.base_url = httpx.URL(f"{self.url}/api2/json")
+        raise AssertionError("unreachable")  # pragma: no cover
+
     async def _req(self, method: str, path: str, **kw: Any) -> Any:
-        resp = await self._client.request(method, path, **kw)
+        resp = await self._send(method, path, **kw)
         if resp.status_code >= 400:
             reason = (
                 resp.json().get("errors")
@@ -134,11 +154,20 @@ class Proxmox:
 
     # -- inventory -------------------------------------------------------
 
+    async def _node_addresses(self) -> dict[str, str]:
+        """Each node's own address; the one OpsTend talks to answers for all of them."""
+        try:
+            status = await self.get("/cluster/status")
+        except (ProxmoxError, httpx.HTTPError):
+            return {}
+        return {s["name"]: s["ip"] for s in status if s.get("type") == "node" and s.get("ip")}
+
     async def inventory(self) -> Inventory:
         inv = Inventory()
         resources = await self.get("/cluster/resources")
         nodes = [r for r in resources if r.get("type") == "node"]
         storages = [r for r in resources if r.get("type") == "storage"]
+        addresses = await self._node_addresses()
         for n in nodes:
             node = n["node"]
             disk_total = sum(
@@ -157,7 +186,7 @@ class Proxmox:
                     id=f"pve:{self.cluster}:node:{node}",
                     name=node,
                     platform=Platform.PROXMOX,
-                    address=urlparse(self.url).hostname or self.url,
+                    address=addresses.get(node) or urlparse(self.url).hostname or self.url,
                     cluster=self.cluster,
                     health=Health.OK if online else Health.CRITICAL,
                     capacity=Resources(
@@ -209,9 +238,23 @@ class Proxmox:
                 continue
             try:
                 inv.guests.append(await self._guest(r))
-            except ProxmoxError as exc:
+            except (ProxmoxError, httpx.HTTPError) as exc:
+                # Typically its node is down (HA may be moving it): keep it visible.
                 inv.errors.append(str(exc))
+                inv.guests.append(self._unreachable_guest(r))
         return inv
+
+    def _unreachable_guest(self, r: dict[str, Any]) -> Guest:
+        return Guest(
+            id=guest_id(self.cluster, r["vmid"]),
+            host_id=f"pve:{self.cluster}:node:{r.get('node', '?')}",
+            kind=GuestKind.VM if r["type"] == "qemu" else GuestKind.LXC,
+            native_id=str(r["vmid"]),
+            name=r.get("name") or str(r["vmid"]),
+            state=GuestState.UNKNOWN,
+            capacity=Resources(cpu_cores=r.get("maxcpu", 0), memory_mb=r.get("maxmem", 0) // MB),
+            observed=Observed(source="proxmox-api"),
+        )
 
     async def _guest(self, r: dict[str, Any]) -> Guest:
         kind = GuestKind.VM if r["type"] == "qemu" else GuestKind.LXC
@@ -357,6 +400,7 @@ class Proxmox:
         params: dict[str, Any] = {"target": target_host}
         if guest.kind == GuestKind.VM:
             params["online"] = int(online)
+            params["with-local-disks"] = 1  # also moves disks on local storage while running
         else:
             params["restart"] = 1
         await self.wait_task(node, await self.post(f"{path}/migrate", **params))
@@ -368,3 +412,86 @@ class Proxmox:
 
     async def refresh_updates(self, node: str) -> None:
         await self.wait_task(node, await self.post(f"/nodes/{node}/apt/update"))
+
+    # -- high availability -------------------------------------------------
+
+    async def cluster_overview(self) -> dict[str, Any]:
+        """Quorum, nodes, votes and HA resources of this node's cluster (if any)."""
+        status = await self.get("/cluster/status")
+        info = next((s for s in status if s.get("type") == "cluster"), None)
+        nodes = [
+            {"name": s["name"], "ip": s.get("ip"), "online": bool(s.get("online"))}
+            for s in status
+            if s.get("type") == "node"
+        ]
+        nodes.sort(key=lambda n: str(n["name"]))
+        out: dict[str, Any] = {
+            "corosync": info.get("name") if info else None,
+            "quorate": bool(info.get("quorate")) if info else None,
+            "nodes": nodes,
+            "votes": 0,
+            "resources": [],
+            "manager": None,
+        }
+        if not info:
+            return out
+        from opstend.proxmox.cluster import votes
+
+        out["votes"] = await votes(self)
+        resources = await self.get("/cluster/ha/resources")
+        current = await self.get("/cluster/ha/status/current")
+        live = {c.get("sid"): c for c in current if c.get("type") == "service"}
+        out["resources"] = [
+            {
+                "sid": r["sid"],
+                "requested": r.get("state", "started"),
+                "state": live.get(r["sid"], {}).get("crm_state")
+                or live.get(r["sid"], {}).get("state"),
+                "node": live.get(r["sid"], {}).get("node"),
+            }
+            for r in resources
+        ]
+        master = next((c for c in current if c.get("type") == "master"), None)
+        out["manager"] = master.get("status") if master else None
+        return out
+
+    @staticmethod
+    def ha_sid(guest: Guest) -> str:
+        return f"{'vm' if guest.kind == GuestKind.VM else 'ct'}:{guest.native_id}"
+
+    async def guest_failover_facts(self, guest: Guest) -> dict[str, Any]:
+        """What decides whether another node could start the guest."""
+        node, path = self._path(guest)
+        config = await self.get(f"{path}/config")
+        storages = {s["storage"]: s for s in await self.get("/storage")}
+        jobs = await self.get("/cluster/replication")
+        replicated = sorted(
+            j["target"]
+            for j in jobs
+            if str(j.get("guest")) == str(guest.native_id) and not j.get("disable")
+        )
+        resources = {r["sid"] for r in await self.get("/cluster/ha/resources")}
+        return {
+            "config": config,
+            "storages": storages,
+            "replicated_to": replicated,
+            "protected": self.ha_sid(guest) in resources,
+            "node": node,
+        }
+
+    async def ha_add(self, guest: Guest) -> None:
+        await self.post(
+            "/cluster/ha/resources",
+            sid=self.ha_sid(guest),
+            state="started",
+            max_restart=2,
+            max_relocate=1,
+        )
+
+    async def ha_remove(self, guest: Guest) -> None:
+        await self.delete(f"/cluster/ha/resources/{quote(self.ha_sid(guest), safe='')}")
+
+    async def ha_state(self, guest: Guest) -> str | None:
+        current = await self.get("/cluster/ha/status/current")
+        found = next((c for c in current if c.get("sid") == self.ha_sid(guest)), None)
+        return None if found is None else str(found.get("crm_state") or found.get("state"))

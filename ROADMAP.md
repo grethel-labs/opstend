@@ -20,12 +20,16 @@ verified, and what comes next. "Verified" means tested against the real thing;
 | Self-management (restart, reschedule, quarantine, patch, backup triggers) | done | unit + API tests |
 | AI-assisted deployment (analyzer, validator, hardened Podman) | done | unit + browser tests |
 | Zorec (rules, Claude, local models) | done | unit + browser tests (rules); model providers contract-only |
-| Web app (PWA, de/en, light/dark, phone) | done | 16 browser tests (desktop and phone) |
+| Web app (PWA, de/en, light/dark, phone) | done | 23 browser tests (desktop and phone) |
 | Release pipeline (versioning, Sigstore, provenance, multi-arch install tests) | done | v0.2.0 released; QEMU installs fixed for 386 (32-bit userland) and riscv64/s390x (source builds) |
 | Applications: catalog, sandboxes, drafted adapters, isolated networks, devices | done | unit + browser tests; **live**: whoami, Uptime Kuma, Mosquitto on the lab cluster – reachable on the LAN, no internet from their network, unprivileged host UIDs, back after reboot |
 | Consoles (host, container) with `@zorec`, VM screens (noVNC) | done | browser tests (demo); **live** across nodes and with Proxmox VNC |
 | Zorec AI settings, permissions, model search, large context, UI actions | done | unit + browser tests; **live** with Qwen3.6-35B-A3B and Gemma 4 26B |
 | Lab cluster (3 Debian 13 VMs on Proxmox, installed with `install.sh`) | running | found and fixed: split cluster after a crash during join, election storms, agent socket permissions, container user namespaces, read-your-writes |
+| Adding hosts in the web app (network search, one-time login, join command) | done | unit + browser tests; **live**: Linux hosts and three Proxmox VE 9.3 nodes (one root login each) |
+| Site VPN for external hosts (WireGuard hub with virtual address, move, failover) | done | unit tests; **live** behind a NAT lab router: planned move 0.6–0.8 s without tunnel traffic (4 of 4), failover after a hard stop of the hub's VM 86 s |
+| Proxmox HA clusters (join nodes, per-guest HA with checks) | done | contract + browser tests; **live** on nested PVE 9.3: cluster formed from the app, HA guest restarted on another node about 2 minutes after its node was killed |
+| Moving applications between hosts (pre-copy, short stop, rollback, fixed address) | done | unit tests incl. two agents over sockets; **live**: Uptime Kuma with 150 MB data, checksum identical, 5 s unreachable on its fixed address, address restored after reboot; rollback seen on a real failure |
 
 ### Lab reference (verified on 2026-11-28)
 
@@ -48,9 +52,14 @@ verified, and what comes next. "Verified" means tested against the real thing;
 4. **Backups:** Proxmox Backup Server and restic targets with scheduled restore tests.
 5. **Adoption by pairing code:** approve discovered agents in the UI instead of
    copying a join command.
-6. **Integrations in the web app:** add Proxmox, UniFi and Linux hosts with tokens stored in the vault instead of the configuration file.
-7. **Passkeys/TOTP** and OIDC for the web app.
-8. **Push notifications** to the installed app for incidents and decisions.
+6. **UniFi in the web app:** add controllers with the same one-time login as hosts.
+7. **Proxmox:** set up a QDevice for two-node clusters, ZFS replication jobs from the app.
+8. **Moving:** applications with direct paths (move them together), automatic restart
+   elsewhere from backups when a host dies, memory live-migration for VMs without Proxmox.
+9. **Catalog:** Mosquitto needs a username and password setting; today it refuses all
+   clients unless anonymous access is allowed.
+10. **Passkeys/TOTP** and OIDC for the web app.
+11. **Push notifications** to the installed app for incidents and decisions.
 
 ## Archived
 

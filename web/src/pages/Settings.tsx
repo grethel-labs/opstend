@@ -4,6 +4,7 @@ import { Icon } from "../components/Icon";
 import { Card, Loading } from "../components/ui";
 import { go, useCan, useData, useLang, useRoute, useSession, useT, type Theme } from "../lib";
 import { AiSettings } from "./AiSettings";
+import { Integrations } from "./Integrations";
 
 type Policy = {
   autonomy: Record<string, "observe" | "propose" | "auto">;
@@ -79,11 +80,12 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
         {saved && <span className="pill ok">{saved}</span>}
       </div>
       <div className="tabs" role="tablist">
-        {([["automation", t("Automation")], ["ai", t("Zorec & AI")], ["general", t("Appearance and language")]] as const).map(([id, label]) => (
+        {([["automation", t("Automation")], ["ai", t("Zorec & AI")], ["connections", t("Connections")], ["general", t("Appearance and language")]] as const).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => go(`/settings?tab=${id}`)}>{label}</button>
         ))}
       </div>
       {tab === "ai" && <AiSettings />}
+      {tab === "connections" && <Integrations />}
       {tab === "automation" && <>
       <div className="preset-grid three" data-zorec="automation-presets">
         {presets.map((p) => (

@@ -244,6 +244,9 @@ class SelfUpdater:
             check=True,
             env={**env, "VIRTUAL_ENV": str(dest)},
         )
+        # Keep the package: hosts added through this node get exactly this version.
+        (dest / "wheel").mkdir(exist_ok=True)
+        shutil.copy2(path, dest / "wheel" / rel.wheel_name)
         return dest
 
     def apply(self, rel: Release, health_url: str) -> str:

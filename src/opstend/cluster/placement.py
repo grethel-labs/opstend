@@ -141,10 +141,24 @@ class Planner:
         )
         for role in ordered:
             if role.replicas == "voters":
-                want = voter_count(len(eligible))
+                # The count follows all members, not only the healthy ones: shrinking
+                # the voter set during a failure would lower fault tolerance exactly
+                # when it is needed. A failed voter is replaced only by a healthy node.
+                members = [
+                    n
+                    for n in nodes
+                    if NodeState(n.state) != NodeState.LEFT and n.labels.get("voter", "yes") != "no"
+                ]
+                want = voter_count(len(members))
                 pool = [n for n in eligible if n.labels.get("voter", "yes") != "no"]
                 chosen = pick(role, want, pool)
-                why = f"{want} voters for {len(eligible)} nodes, spread across sites"
+                member_ids = {n.id for n in members}
+                for kept in current.get(role.name, []):
+                    if len(chosen) >= want:
+                        break
+                    if kept in member_ids and kept not in chosen:
+                        chosen.append(kept)
+                why = f"{want} voters for {len(members)} nodes, spread across sites"
             elif role.replicas == "per-site":
                 chosen = []
                 for site in sorted({n.site for n in eligible}):

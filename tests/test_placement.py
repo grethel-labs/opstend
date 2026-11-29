@@ -60,3 +60,46 @@ def test_per_site_roles_and_site_spread():
 def test_unplaced_role_is_reported():
     p = Planner().plan([node(1, cpu=0.2, mem=200)])
     assert "zorec" in p.unplaced
+
+
+def test_a_failure_never_shrinks_the_voter_set():
+    """Regression (found in the lab): one dead node made 3 voters collapse to 1."""
+    from opstend.cluster.placement import Planner
+    from opstend.core.models import Node, NodeState, Resources, Usage
+
+    def node(i, state=NodeState.HEALTHY):
+        return Node(
+            id=i,
+            name=i,
+            address=i,
+            state=state,
+            capacity=Resources(cpu_cores=4, memory_mb=8000),
+            usage=Usage(),
+        )
+
+    current = {"controller": ["a", "b", "c"]}
+    plan = Planner().plan([node("a", NodeState.DOWN), node("b"), node("c")], current)
+    assert sorted(plan.assignments["controller"]) == ["a", "b", "c"]
+    plan = Planner().plan([node("a", NodeState.DOWN), node("b"), node("c"), node("d")], current)
+    assert sorted(plan.assignments["controller"]) == ["b", "c", "d"], (
+        "a healthy node replaces the dead voter"
+    )
+
+
+def test_vpn_watchdog_resets_only_quiet_peers():
+    from opstend.vpn.system import Watchdog
+
+    dog = Watchdog(quiet=45)
+    peers = [{"public_key": "a", "received": 10}, {"public_key": "b", "received": 10}]
+    assert dog.stale(peers, 0) == []
+    assert (
+        dog.stale([{"public_key": "a", "received": 99}, {"public_key": "b", "received": 10}], 30)
+        == []
+    )
+    assert dog.stale(
+        [{"public_key": "a", "received": 120}, {"public_key": "b", "received": 10}], 50
+    ) == ["b"]
+    assert (
+        dog.stale([{"public_key": "a", "received": 140}, {"public_key": "b", "received": 10}], 60)
+        == []
+    )

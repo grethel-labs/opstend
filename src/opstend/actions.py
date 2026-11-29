@@ -201,9 +201,34 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 else tr("Remove {workload}; keep its data", workload=w(p))
             ),
         ),
+        "workload.move": (
+            Category.RESCHEDULE,
+            lambda p: tr(
+                "Move {workload} to {host} (short interruption)",
+                workload=w(p),
+                host=_name(store, "host", p["host"]),
+            ),
+        ),
         "workload.promote": (
             Category.DEPLOY,
             lambda p: tr("Take {workload} from the sandbox into operation", workload=w(p)),
+        ),
+        "pve.ha_enable": (
+            Category.DEPLOY,
+            lambda p: tr("Make {guest} highly available", guest=_name(store, "guest", p["guest"])),
+        ),
+        "pve.ha_disable": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Stop making {guest} highly available", guest=_name(store, "guest", p["guest"])
+            ),
+        ),
+        "vpn.move": (
+            Category.RESCHEDULE,
+            lambda p: tr(
+                "Move the VPN service to {node}",
+                node=_name(store, "node", p["target"]),
+            ),
         ),
         "opstend.self_update": (
             Category.UPGRADE,
@@ -284,6 +309,7 @@ class DemoBackend:
     def __init__(self, store: Store, delay: float = 0.6) -> None:
         self.store = store
         self.delay = delay
+        self.vpn: Any = None  # set by the runtime: () -> SiteVpn
 
     async def _wait(self, factor: float = 1.0) -> None:
         await asyncio.sleep(self.delay * factor)
@@ -297,6 +323,15 @@ class DemoBackend:
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         await self._wait()
         s = self.store
+        if action in ("pve.ha_enable", "pve.ha_disable"):
+            doc = self._guest(p["guest"])
+            tags = [t for t in doc.get("tags", []) if t != "opstend.ha"]
+            doc["tags"] = [*tags, "opstend.ha"] if action == "pve.ha_enable" else tags
+            s.put("guest", doc["id"], doc)
+            return {}
+        if action == "vpn.move":
+            moved: dict[str, Any] = await self.vpn().move(p["target"])
+            return moved
         if action == "guest.power":
             g = self._guest(p["guest"])
             before = g["state"]
@@ -470,6 +505,29 @@ class DemoBackend:
                     g["state"] = "stopped" if p["action"] == "stop" else "running"
                     s.put("guest", g["id"], g)
             return {}
+        if action == "workload.move":
+            doc["state"] = "moving"
+            s.put("workload", doc["id"], doc)
+            await self._wait(4)
+            for g in s.list("guest"):
+                if f"opstend.workload={doc['id']}" in g.get("tags", []):
+                    s.delete("guest", g["id"])
+                    g["host_id"] = p["host"]
+                    g["id"] = f"{p['host']}:podman:{g['native_id']}"
+                    s.put("guest", g["id"], g)
+            from opstend.workloads.models import Workload
+
+            moved = Workload.model_validate(
+                {**doc, "host_id": p["host"], "address": p.get("address") or None}
+            )
+            moved.message = tr(
+                "Moved. Stopping took {stop} s; {restart} s later it passed its checks on the new host.",
+                stop=1.1,
+                restart=2.4,
+            )
+            moved.remember_texts("message")
+            s.put("workload", doc["id"], {**moved.model_dump(mode="json"), "state": "running"})
+            return {"stop_s": 1.1, "restart_s": 2.4}
         if action == "workload.test":
             await self._wait(2)
             doc["tests"] = [{**t, "ok": True, "detail": "200"} for t in doc.get("tests", [])]
@@ -533,6 +591,8 @@ class LiveBackend:
         self.node_update: Any = None  # set by the runtime: (node id, version) -> result
         self.write: Any = None  # set by the runtime: replicated write
         self.vault: Any = None  # set by the runtime: secret store
+        self.vpn: Any = None  # set by the runtime: () -> SiteVpn
+        self.pull: Any = None  # set by the runtime: copy a volume between nodes
 
     def _guest(self, gid: str) -> tuple[Guest, Compute]:
         doc = self.store.get("guest", gid)
@@ -545,6 +605,18 @@ class LiveBackend:
         raise RuntimeError(f"no adapter manages {guest.host_id}")
 
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
+        if action in ("pve.ha_enable", "pve.ha_disable"):
+            guest, adapter = self._guest(p["guest"])
+            if not hasattr(adapter, "ha_add"):
+                raise RuntimeError(tr("Only Proxmox guests can be made highly available."))
+            change = getattr(adapter, "ha_add" if action == "pve.ha_enable" else "ha_remove")
+            await change(guest)
+            return {}
+        if action == "vpn.move":
+            moved: dict[str, Any] = await self.vpn().move(
+                p["target"], old_reachable=not p.get("dead")
+            )
+            return moved
         if action == "guest.power":
             guest, adapter = self._guest(p["guest"])
             await adapter.power(guest, GuestAction(p["action"]))
@@ -620,6 +692,12 @@ class LiveBackend:
             return {}
         raise RuntimeError(tr("{action} is not available on live systems yet", action=action))
 
+    def _adapters(self) -> dict[str, Any]:
+        from opstend.workloads.catalog import Adapter, load_builtin
+
+        drafted = {d["id"]: Adapter.model_validate(d) for d in self.store.list("adapter")}
+        return {**load_builtin(), **drafted}
+
     async def _save_workload(self, doc: dict[str, Any]) -> None:
         await self.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
 
@@ -633,6 +711,11 @@ class LiveBackend:
         if doc is None:
             raise RuntimeError(f"workload {p['workload']} not found")
         wl = Workload.model_validate(doc)
+        manager.restore_checks(wl, self._adapters())
+        doc["tests"] = wl.tests
+        # A new action replaces the last message, including its translation template.
+        doc["message"] = ""
+        doc["i18n"] = {k: v for k, v in (doc.get("i18n") or {}).items() if k != "message"}
         host_id = p.get("host") or wl.host_id
         if not host_id or host_id not in self.linux:
             raise RuntimeError(tr("No managed Linux host for this workload"))
@@ -646,7 +729,7 @@ class LiveBackend:
             doc.update(state="deploying", host_id=host_id)
             await self._save_workload(doc)
             try:
-                plan = podman_plan(wl, host.address, devices, peers)
+                plan = podman_plan(wl, wl.bind(host.address), devices, peers)
                 await manager.execute(plan, runner, self.vault)
                 doc["tests"] = await manager.smoke_tests(wl, runner)
             except Exception as exc:
@@ -662,6 +745,8 @@ class LiveBackend:
             if failed:
                 raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
             return {}
+        if action == "workload.move":
+            return await self._move(wl, doc, p)
         names = [wl.container(s.name) for s in wl.services]
         if action == "workload.power":
             await runner.run(["podman", p["action"], *names], timeout=300)
@@ -673,6 +758,61 @@ class LiveBackend:
             doc["state"] = "removed"
         await self._save_workload(doc)
         return {}
+
+    async def _move(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
+        from opstend.core.models import Host
+        from opstend.workloads import move as moving
+        from opstend.workloads.models import Workload
+        from opstend.workloads.plan import match_devices
+
+        sides = []
+        for host_id in (wl.host_id, p["host"]):
+            node = next((n for n in self.store.list("node") if n.get("host_id") == host_id), None)
+            if node is None or host_id not in self.linux:
+                raise RuntimeError(
+                    tr("Moving needs hosts that run OpsTend themselves (add them as hosts).")
+                )
+            host = Host.model_validate(self.store.get("host", host_id))
+            sides.append(
+                (moving.Side(host_id, node["id"], host.address, self.linux[host_id].runner), host)
+            )
+        (source, _), (target, target_host) = sides
+        moved = Workload.model_validate(
+            {
+                **doc,
+                "tests": wl.tests,
+                "host_id": target.host_id,
+                "address": p.get("address") or None,
+            }
+        )
+        devices, missing = match_devices(moved.devices, target_host.devices, moved.id)
+        if missing:
+            raise RuntimeError("; ".join(missing))
+        peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        before = doc["state"]
+        await self._save_workload({**doc, "state": "moving"})
+        try:
+            stats = await moving.move(
+                wl, moved, source, target, devices, peers, self.vault, self.pull
+            )
+        except Exception as exc:
+            failed = Workload.model_validate({**doc, "state": before})
+            failed.message = exc.args[0] if exc.args and isinstance(exc.args[0], str) else str(exc)
+            failed.remember_texts("message")
+            await self._save_workload(failed.model_dump(mode="json"))
+            raise
+        moved.message = (
+            tr(
+                "Moved. Stopping took {stop} s; {restart} s later it passed its checks on the new host.",
+                stop=stats["stop_s"],
+                restart=stats["restart_s"],
+            )
+            if "restart_s" in stats
+            else tr("Moved while stopped.")
+        )
+        moved.remember_texts("message")
+        await self._save_workload({**moved.model_dump(mode="json"), "state": before})
+        return stats
 
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
         if action == "guest.power":
