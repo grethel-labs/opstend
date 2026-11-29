@@ -193,5 +193,14 @@ async def smoke_tests(
             if ok:
                 break
             await asyncio.sleep(5)
-        results.append({"name": test["name"], "ok": ok, "detail": detail})
+        # Keep the definition next to the result: the checks run again later.
+        results.append({**test, "ok": ok, "detail": detail})
     return results
+
+
+def restore_checks(w: Workload, adapters: dict[str, Adapter]) -> None:
+    """Workloads saved by earlier versions kept only results; take the checks from the adapter."""
+    if all("service" in t for t in w.tests):
+        return
+    found = adapters.get(w.adapter or "")
+    w.tests = [t.model_dump() for t in found.tests] if found else []

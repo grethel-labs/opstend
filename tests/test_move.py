@@ -287,3 +287,21 @@ async def test_the_agent_streams_a_volume_between_two_sockets(tmp_path, monkeypa
     finally:
         for server in servers:
             server.close()
+
+
+async def test_checks_survive_a_deployment():
+    """Regression (found in the lab): after the first deploy only results were kept."""
+    from opstend.workloads import manager
+    from opstend.workloads.catalog import load_builtin
+
+    class Curl(Runner):
+        async def run(self, argv, **kw):
+            return Result(argv, 0, "\n200", "")
+
+    kuma = load_builtin()["uptime-kuma"].instantiate("kuma", "Kuma", {}, {})
+    kuma.tests = await manager.smoke_tests(kuma, Curl())
+    again = await manager.smoke_tests(kuma, Curl())
+    assert all(t["ok"] and "service" in t for t in again)
+    kuma.tests = [{"name": "old", "ok": True, "detail": "200"}]
+    manager.restore_checks(kuma, load_builtin())
+    assert kuma.tests and "service" in kuma.tests[0]

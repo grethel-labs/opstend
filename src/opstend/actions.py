@@ -687,6 +687,12 @@ class LiveBackend:
             return {}
         raise RuntimeError(tr("{action} is not available on live systems yet", action=action))
 
+    def _adapters(self) -> dict[str, Any]:
+        from opstend.workloads.catalog import Adapter, load_builtin
+
+        drafted = {d["id"]: Adapter.model_validate(d) for d in self.store.list("adapter")}
+        return {**load_builtin(), **drafted}
+
     async def _save_workload(self, doc: dict[str, Any]) -> None:
         await self.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
 
@@ -700,6 +706,8 @@ class LiveBackend:
         if doc is None:
             raise RuntimeError(f"workload {p['workload']} not found")
         wl = Workload.model_validate(doc)
+        manager.restore_checks(wl, self._adapters())
+        doc["tests"] = wl.tests
         host_id = p.get("host") or wl.host_id
         if not host_id or host_id not in self.linux:
             raise RuntimeError(tr("No managed Linux host for this workload"))
@@ -762,7 +770,12 @@ class LiveBackend:
             )
         (source, _), (target, target_host) = sides
         moved = Workload.model_validate(
-            {**doc, "host_id": target.host_id, "address": p.get("address") or None}
+            {
+                **doc,
+                "tests": wl.tests,
+                "host_id": target.host_id,
+                "address": p.get("address") or None,
+            }
         )
         devices, missing = match_devices(moved.devices, target_host.devices, moved.id)
         if missing:
