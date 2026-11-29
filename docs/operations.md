@@ -71,6 +71,11 @@ host has a public address, your side dials out, so nothing changes on the router
 WireGuard alone has no NAT hole punching: one side needs a reachable address or a port
 forward. If both sides are behind NAT, use a VPS as the hub or one of the options above.
 
+**What an external host may reach:** by default **only OpsTend** (the web app, port 8443,
+and the cluster port 47471 of your nodes). Nothing else in your network, not even other
+services on the VPN node. Allow **My whole network** per host only for hosts you trust like
+your own, such as a second site. Change it under **Network → VPN** (a previewed job).
+
 The hub can be **moved** under **Network → VPN** (tunnels stay up). If its node fails,
 the cluster moves it by itself. External nodes never vote in the cluster.
 

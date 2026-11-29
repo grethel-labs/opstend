@@ -401,6 +401,16 @@
           "default": null,
           "description": "Public host:port of your network, with a port forward",
           "title": "Endpoint"
+        },
+        "access": {
+          "default": "cluster",
+          "description": "What the host may reach: only OpsTend (cluster) or your local networks",
+          "enum": [
+            "cluster",
+            "network"
+          ],
+          "title": "Access",
+          "type": "string"
         }
       },
       "title": "Vpn",

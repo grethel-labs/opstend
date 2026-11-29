@@ -126,6 +126,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/integrations` | viewer | Connected Proxmox and UniFi systems (without tokens) |
 | `DELETE /api/integrations/{integration_id}` | admin | Disconnect a system added in the web app; its inventory disappears |
 | `GET /api/vpn` | viewer | The site VPN: hub, virtual address, peers and their live handshakes |
+| `POST /api/vpn/access` | admin | Preview changing what an external host may reach through the VPN: only OpsTend (`cluster`, the default) or your local networks (`network`) |
 | `POST /api/vpn/move` | admin | Preview moving the VPN service to another node |
 | `GET /api/proxmox` | viewer | Connected Proxmox clusters: nodes, quorum, votes and highly available guests |
 | `POST /api/proxmox/preflight` | admin | Check whether standalone Proxmox nodes can form a cluster |
@@ -357,6 +358,7 @@ Body (`LinuxHost`):
 | `endpoint` | string |  |  |
 | `hub_node` | string |  |  |
 | `vip` | string |  |  |
+| `access` | string | `"cluster"` | External hosts: only OpsTend, or your whole network through the VPN |
 
 ### `POST /api/onboarding/proxmox`
 
@@ -797,6 +799,20 @@ Role: **operator**.
 The site VPN: hub, virtual address, peers and their live handshakes.
 
 Role: **viewer**.
+
+### `POST /api/vpn/access`
+
+Preview changing what an external host may reach through the VPN: only OpsTend
+(`cluster`, the default) or your local networks (`network`).
+
+Role: **admin**.
+
+Body (`VpnAccess`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `peer` | string | **required** |  |
+| `access` | string | **required** |  |
 
 ### `POST /api/vpn/move`
 

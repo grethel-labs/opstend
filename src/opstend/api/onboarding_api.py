@@ -60,6 +60,16 @@ class LinuxHost(BaseModel):
     endpoint: str | None = Field(default=None, pattern=r"^[A-Za-z0-9.-]{1,253}:\d{1,5}$")
     hub_node: str | None = None
     vip: str | None = None
+    access: str = Field(
+        default="cluster",
+        pattern="^(cluster|network)$",
+        description="External hosts: only OpsTend, or your whole network through the VPN",
+    )
+
+
+class VpnAccess(BaseModel):
+    peer: str = Field(max_length=64)
+    access: str = Field(pattern="^(cluster|network)$")
 
 
 class ProxmoxHost(BaseModel):
@@ -235,6 +245,7 @@ def routes(
             port=body.port,
             external=body.external,
             direction=body.direction,
+            access=body.access,
             endpoint=body.endpoint,
             hub_node=body.hub_node,
             vip=body.vip,
@@ -388,6 +399,28 @@ def routes(
             "error": error,
             "now": int(datetime.now(UTC).timestamp()),
         }
+
+    @app.post("/api/vpn/access")
+    async def vpn_access(body: VpnAccess, s: Any = Depends(admin)) -> Any:
+        """Preview changing what an external host may reach through the VPN: only OpsTend
+        (`cluster`, the default) or your local networks (`network`)."""
+        vpn = rt.load_vpn()
+        if vpn is None or not any(p.name == body.peer for p in vpn.peers):
+            raise HTTPException(404, tr("There is no VPN host with this name."))
+        created = await rt.engine.preview(
+            Job(
+                title="",
+                category="network",
+                target="vpn/site",
+                requested_by=s.user,
+                steps=[
+                    Step(action="vpn.access", params={"peer": body.peer, "access": body.access})
+                ],
+            )
+        )
+        created.title = created.steps[0].effect
+        await rt.engine._save(created)
+        return dump(created)
 
     @app.post("/api/vpn/move")
     async def move_vpn(body: VpnMove, s: Any = Depends(admin)) -> Any:

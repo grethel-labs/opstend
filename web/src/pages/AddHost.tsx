@@ -267,6 +267,7 @@ function LinuxLogin({ target, identity, external, onStart, onBack }: {
   const [endpoint, setEndpoint] = useState("");
   const [hub, setHub] = useState("");
   const [vip, setVip] = useState("");
+  const [access, setAccess] = useState<"cluster" | "network">("cluster");
   const [error, setError] = useState<string | null>(null);
   const { data: plan, error: planError } = useData<Plan>(external ? "/api/onboarding/vpn-plan" : null, []);
 
@@ -276,7 +277,7 @@ function LinuxLogin({ target, identity, external, onStart, onBack }: {
       const body: Record<string, unknown> = { address: target.address, host_key: identity.key, user, external };
       body[auth === "password" ? "password" : "private_key"] = secret;
       if (external) {
-        Object.assign(body, { direction, endpoint: endpoint || null, hub_node: hub || null, vip: vip || null });
+        Object.assign(body, { direction, endpoint: endpoint || null, hub_node: hub || null, vip: vip || null, access });
       }
       const task = await api.post<Task>("/api/onboarding/linux", body);
       setSecret("");
@@ -326,6 +327,15 @@ function LinuxLogin({ target, identity, external, onStart, onBack }: {
               <label className="lbl">{t("Fixed address for the VPN in your network")}<input className="field" name="vip" value={vip || plan.vip || ""} onChange={(e) => setVip(e.target.value)} /></label>
               <p className="small muted">{t("This address moves with the service, so nothing else changes when it moves.")}</p>
             </div>
+          )}
+          {plan && (
+            <fieldset className="choices" style={{ marginTop: 12 }}>
+              <legend className="small"><b>{t("What may the new host reach?")}</b></legend>
+              <label className="choice"><input type="radio" name="vpn-access" checked={access === "cluster"} onChange={() => setAccess("cluster")} />
+                <span><b>{t("Only OpsTend")}</b><span className="small muted">{t("Recommended: it can be managed, but cannot reach anything else in your network.")}</span></span></label>
+              <label className="choice"><input type="radio" name="vpn-access" checked={access === "network"} onChange={() => setAccess("network")} />
+                <span><b>{t("My whole network")}</b><span className="small muted">{t("For trusted hosts, e.g. another site of yours. If it is taken over, so is access to your devices.")}</span></span></label>
+            </fieldset>
           )}
           {plan && (
             <details style={{ marginTop: 10 }}>

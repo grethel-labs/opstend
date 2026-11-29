@@ -207,6 +207,10 @@ test("an external host brings up a VPN, which can then be moved", async ({ page 
   await expect(page.getByTestId("task-steps")).toContainText("Tunnel funktioniert", { timeout: 20_000 }); // translated on read;
   await page.getByRole("link", { name: "VPN anzeigen" }).click({ timeout: 20_000 });
   await expect(page.getByRole("row", { name: /raspi-keller/ })).toContainText("verbunden");
+  await expect(page.getByRole("combobox", { name: "Was raspi-keller erreichen darf" })).toHaveValue("cluster");
+  await page.getByRole("combobox", { name: "Was raspi-keller erreichen darf" }).selectOption("network");
+  await expect(page.getByRole("dialog")).toContainText("dein ganzes Netz erreichen lassen");
+  await page.getByRole("button", { name: "Abbrechen" }).click();
   await page.getByRole("button", { name: "Umziehen", exact: true }).click();
   await page.getByTestId("vpn-targets").getByRole("button", { name: "Hierhin umziehen" }).first().click();
   await expect(page.getByRole("dialog")).toContainText("VPN-Dienst nach");

@@ -33,6 +33,7 @@ class LinuxRequest:
     port: int = 22
     external: bool = False
     direction: str = "auto"  # auto | peer_dials | hub_dials
+    access: str = "cluster"  # external hosts: only OpsTend, or the whole network
     endpoint: str | None = None  # public host:port of the site, for peer_dials through a router
     hub_node: str | None = None  # only used when a VPN has to be created
     vip: str | None = None
@@ -343,7 +344,9 @@ async def _external(
         public = (await ssh.run(f"{manager.BIN} vpn-keygen", root=True, timeout=600)).stdout.strip()
         system.WgPeer(public_key=public, allowed_ips=["10.0.0.0/32"])  # validates the key
         endpoint = f"{req.address}:51820" if direction == manager.Direction.HUB_DIALS else None
-        vpn, peer = await site.add_peer(name, public, direction, endpoint)
+        vpn, peer = await site.add_peer(
+            name, public, direction, endpoint, manager.Access(req.access)
+        )
         cfg = manager.peer_config(vpn, peer)
         await ssh.run(
             f"{manager.BIN} vpn-apply", root=True, stdin=cfg.model_dump_json(), timeout=600

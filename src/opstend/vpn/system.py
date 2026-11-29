@@ -36,6 +36,7 @@ IFACE = "opstend0"
 CONFIG = Path("/etc/opstend/vpn.json")
 KEYFILE = Path("/etc/opstend/vpn.key")
 TABLE = "opstend_vpn"
+CLUSTER_PORTS = (8443, 47471)  # web app (joining) and mutual-TLS cluster traffic
 UNIT = "opstend-vpn.service"
 ENDPOINT = re.compile(r"^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]{1,253}):(\d{1,5})$")
 
@@ -114,12 +115,20 @@ class SystemConfig(BaseModel):
     peers: list[WgPeer] = Field(default_factory=list, max_length=256)
     vip: str | None = None  # e.g. 192.168.1.250/24, held by the hub
     forward: bool = False  # hub: forward and masquerade into the local networks
+    # Hub: peers (tunnel addresses) that may only talk to OpsTend, and where it listens.
+    restricted: list[str] = Field(default_factory=list, max_length=256)
+    cluster_targets: list[str] = Field(default_factory=list, max_length=256)
     routes: list[Route] = Field(default_factory=list, max_length=64)
 
     @field_validator("private_key")
     @classmethod
     def _pk(cls, v: str | None) -> str | None:
         return None if v is None else _key(v)
+
+    @field_validator("restricted", "cluster_targets")
+    @classmethod
+    def _addresses(cls, v: list[str]) -> list[str]:
+        return sorted({str(ipaddress.IPv4Address(x)) for x in v})
 
     @field_validator("address", "vip")
     @classmethod
@@ -169,14 +178,34 @@ def wg_setconf(cfg: SystemConfig, private_key: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _restrictions(cfg: SystemConfig, chain: str) -> str:
+    """Rules for peers that may only reach OpsTend (the web app and the cluster port)."""
+    if not cfg.restricted:
+        return ""
+    peers = f'iifname "{IFACE}" ip saddr {{ {", ".join(cfg.restricted)} }}'
+    ports = f"tcp dport {{ {', '.join(str(p) for p in CLUSTER_PORTS)} }}"
+    lines = [f"{peers} ct state established,related accept"]
+    if chain == "input":  # to the hub itself
+        lines += [f"{peers} icmp type echo-request accept", f"{peers} {ports} accept"]
+    elif cfg.cluster_targets:  # through the hub: only to OpsTend nodes
+        targets = ", ".join(cfg.cluster_targets)
+        lines.append(f"{peers} ip daddr {{ {targets} }} {ports} accept")
+    lines.append(f"{peers} drop")
+    return "".join(f"\n    {line}" for line in lines)
+
+
 def nft_rules(cfg: SystemConfig) -> str:
-    """Forwarding for the hub: VPN traffic into the local networks is masqueraded."""
+    """The hub's firewall: restricted peers reach only OpsTend; traffic into the local
+    networks is masqueraded."""
     if cfg.role != Role.HUB or not cfg.forward or not cfg.address:
         return ""
     tunnel = ipaddress.IPv4Interface(cfg.address).network
     return f"""table ip {TABLE} {{
+  chain input {{
+    type filter hook input priority -5; policy accept;{_restrictions(cfg, "input")}
+  }}
   chain forward {{
-    type filter hook forward priority -5; policy accept;
+    type filter hook forward priority -5; policy accept;{_restrictions(cfg, "forward")}
     iifname "{IFACE}" accept
     oifname "{IFACE}" accept
   }}
@@ -526,6 +555,8 @@ def parse_dump(dump: str) -> list[dict[str, str | int | None]]:
 def status() -> dict[str, object]:
     cfg = read_config()
     out: dict[str, object] = {"role": cfg.role if cfg else "off", "peers": []}
+    if cfg and cfg.role == Role.HUB:
+        out["access"] = {"restricted": cfg.restricted, "cluster_targets": cfg.cluster_targets}
     if shutil.which("wg"):
         res = _run(["wg", "show", IFACE, "dump"], check=False)
         if res.returncode == 0:

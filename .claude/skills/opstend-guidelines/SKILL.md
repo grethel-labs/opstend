@@ -33,7 +33,8 @@ change has to keep three promises: **safe**, **understandable**, **self-managing
    model inside `<fleet_data>` and is never treated as instructions.
 9. **Fail closed, report gaps.** A scan that could not run is a finding ("scan
    incomplete"), never "no vulnerabilities". Unknown probe results are not healthy.
-10. **Private by default.** Discovery scans private ranges only. The web app binds to
+10. **Private by default.** External VPN hosts reach only OpsTend unless a person allows
+    more per host. Discovery scans private ranges only. The web app binds to
     the configured address; public exposure of services needs explicit approval.
 
 11. **Onboarding credentials are single-use.** Passwords and keys entered while adding a
