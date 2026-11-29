@@ -14,5 +14,5 @@ depend() {
 }
 
 start_pre() {
-  checkpath -d -o root:opstend -m 0750 /run/opstend
+  checkpath -d -o root:opstend -m 0710 /run/opstend
 }

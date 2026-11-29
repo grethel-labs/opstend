@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import secrets
@@ -120,22 +121,24 @@ class Sessions:
 
 # --- API tokens ----------------------------------------------------------------
 #
-# For scripts and `opstend apply`: `Authorization: Bearer ot_<id>_<secret>`. Only a
-# hash of the secret is stored (it is random, so a plain SHA-256 is enough). A token
-# never has more rights than the person who created it has now.
+# For scripts and `opstend apply`: `Authorization: Bearer ot_<id>_<secret>`. The secret
+# is not stored in any form: it is derived from the token's id and a random value with a
+# cluster key, which is itself stored encrypted. The replicated data alone can neither
+# check nor forge a token. A token never has more rights than its creator has now.
 
 API_TOKEN_PREFIX = "ot"  # noqa: S105 - a prefix, not a secret
 
 
-def new_api_token() -> tuple[str, str, str]:
-    """(the token, shown once; its id; the hash that is stored)."""
-    token_id = secrets.token_hex(6)
-    secret = secrets.token_urlsafe(32)
-    return f"{API_TOKEN_PREFIX}_{token_id}_{secret}", token_id, _token_hash(secret)
+def new_api_token(key: str) -> tuple[str, str, str]:
+    """(the token, shown once; its id; the random value to store with it)."""
+    token_id, nonce = secrets.token_hex(6), secrets.token_hex(16)
+    return f"{API_TOKEN_PREFIX}_{token_id}_{_derive(key, token_id, nonce)}", token_id, nonce
 
 
-def _token_hash(secret: str) -> str:
-    return hashlib.sha256(secret.encode()).hexdigest()
+def _derive(key: str, token_id: str, nonce: str) -> str:
+    bound = f"opstend api token\0{token_id}\0{nonce}".encode()
+    digest = hmac.new(key.encode(), bound, "sha256").digest()
+    return base64.urlsafe_b64encode(digest).decode().rstrip("=")
 
 
 def parse_api_token(value: str) -> tuple[str, str] | None:
@@ -146,10 +149,13 @@ def parse_api_token(value: str) -> tuple[str, str] | None:
 
 
 def api_token_session(
-    secret: str, record: dict[str, Any], owner: dict[str, Any] | None, now: float
+    secret: str, record: dict[str, Any], owner: dict[str, Any] | None, now: float, key: str
 ) -> Session | None:
     """The rights a presented token gives right now, or None."""
-    if owner is None or not hmac.compare_digest(_token_hash(secret), str(record.get("hash"))):
+    if owner is None or not record.get("nonce"):
+        return None
+    expected = _derive(key, str(record["id"]), str(record["nonce"]))
+    if not hmac.compare_digest(expected.encode(), secret.encode()):
         return None
     expires = record.get("expires")
     if expires is not None and now >= float(expires):
