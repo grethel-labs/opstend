@@ -1159,7 +1159,7 @@
  "Move {name}": "{name} umziehen",
  "Move {workload} to {host} (short interruption)": "{workload} auf {host} umziehen (kurze Unterbrechung)",
  "Moved while stopped.": "Im gestoppten Zustand umgezogen.",
- "Moved with an interruption of {s} s.": "Umgezogen mit {s} s Unterbrechung.",
+ "Moved. Stopping took {stop} s; {restart} s later it passed its checks on the new host.": "Umgezogen. Das Stoppen dauerte {stop} s; {restart} s später hatte die Anwendung auf dem neuen Host alle Prüfungen bestanden.",
  "Moving needs hosts that run OpsTend themselves (add them as hosts).": "Für einen Umzug müssen beide Hosts selbst OpsTend ausführen (füge sie als Hosts hinzu).",
  "New host": "Neuer Host",
  "Only running or stopped workloads can be moved.": "Nur laufende oder gestoppte Anwendungen können umziehen.",

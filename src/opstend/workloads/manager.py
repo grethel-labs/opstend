@@ -137,8 +137,11 @@ async def remove(w: Workload, runner: Runner, purge: bool) -> None:
         await runner.run(cmd.argv, check=False, input_data=data)
 
 
+PROBE_IMAGE = "docker.io/curlimages/curl:8.16.0"
+
+
 async def smoke_tests(
-    w: Workload, runner: Runner, image: str = "docker.io/curlimages/curl:8.16.0"
+    w: Workload, runner: Runner, image: str = PROBE_IMAGE
 ) -> list[dict[str, Any]]:
     """Run the adapter's checks from inside the workload's own network."""
     results = []

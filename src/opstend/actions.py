@@ -519,10 +519,14 @@ class DemoBackend:
                 state="running",
                 host_id=p["host"],
                 address=p.get("address") or None,
-                message=tr("Moved with an interruption of {s} s.", s=2.4),
+                message=tr(
+                    "Moved. Stopping took {stop} s; {restart} s later it passed its checks on the new host.",
+                    stop=1.1,
+                    restart=2.4,
+                ),
             )
             s.put("workload", doc["id"], doc)
-            return {"downtime_s": 2.4}
+            return {"stop_s": 1.1, "restart_s": 2.4}
         if action == "workload.test":
             await self._wait(2)
             doc["tests"] = [{**t, "ok": True, "detail": "200"} for t in doc.get("tests", [])]
@@ -793,8 +797,12 @@ class LiveBackend:
         done = moved.model_dump(mode="json")
         done["state"] = before
         done["message"] = (
-            tr("Moved with an interruption of {s} s.", s=stats["downtime_s"])
-            if "downtime_s" in stats
+            tr(
+                "Moved. Stopping took {stop} s; {restart} s later it passed its checks on the new host.",
+                stop=stats["stop_s"],
+                restart=stats["restart_s"],
+            )
+            if "restart_s" in stats
             else tr("Moved while stopped.")
         )
         await self._save_workload(done)

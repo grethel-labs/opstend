@@ -213,7 +213,7 @@ async def test_the_service_runs_until_the_data_is_copied():
         < position(log, "b: podman start mqtt-broker")
         < position(log, "a: podman rm")
     )
-    assert "downtime_s" in stats
+    assert "restart_s" in stats and "stop_s" in stats
     assert not any("a: podman volume rm" in line for line in log), "the source data is kept"
 
 

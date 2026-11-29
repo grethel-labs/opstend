@@ -104,6 +104,10 @@ async def move(
     try:
         plan = podman_plan(moved, moved.bind(target.address), devices, peers, start=False)
         await manager.execute(plan, target.runner, vault)
+        # Load the check image now, not while the service is stopped.
+        await target.runner.run(
+            ["podman", "pull", "--quiet", manager.PROBE_IMAGE], check=False, timeout=600
+        )
         source_maps = {v: await _idmap(source.runner, c) for v, c in volumes.items()}
         target_maps = {v: await _idmap(target.runner, c) for v, c in volumes.items()}
         passes: dict[str, dict[str, Any]] = {}
@@ -127,6 +131,9 @@ async def move(
             # Entry points first, so nothing new arrives while the services stop.
             for name in reversed(names):
                 await source.runner.run(["podman", "stop", "--time", "30", name], timeout=90)
+        # A service that is slow to stop usually keeps answering until it does.
+        halted_at = time.monotonic()
+        stats["stop_s"] = round(halted_at - stopped_at, 1)
         for volume in volumes:
             result = await pull(
                 target.node_id,
@@ -153,7 +160,7 @@ async def move(
             failed = [t for t in moved.tests if not t["ok"]]
             if failed:
                 raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
-            stats["downtime_s"] = round(time.monotonic() - stopped_at, 1)
+            stats["restart_s"] = round(time.monotonic() - halted_at, 1)
     except BaseException as exc:
         log.warning("move of %s failed, going back: %s", current.id, exc)
         await clean_target()
