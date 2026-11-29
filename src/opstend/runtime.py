@@ -35,6 +35,7 @@ from opstend.core.policy import Category, Governor, Policy, Verdict
 from opstend.core.store import Store
 from opstend.integrations import Integrations
 from opstend.secrets import DataKey, Vault
+from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
 from opstend.state import Fleet
@@ -51,6 +52,7 @@ from opstend.vpn.manager import (
     status_on,
 )
 from opstend.workloads.catalog import Adapter, load_builtin
+from opstend.workloads.models import Workload
 from opstend.zorec import selection
 from opstend.zorec.assistant import Zorec
 from opstend.zorec.providers import Kind, Provider, ProviderConfig, ProviderError
@@ -179,6 +181,7 @@ class Runtime:
 
         self.screens = Screens()
         self.tasks = Tasks(self.publish)
+        self._restarts: dict[str, dict[str, int]] = {}  # workload -> container restart counts
         self._vpn_down_since: float | None = None
         self._vpn_enforced = 0.0
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
@@ -471,6 +474,9 @@ class Runtime:
                 asyncio.create_task(self._loop(self._collect_own, 60.0, leader_only=False))
             )
             self._tasks.append(asyncio.create_task(self._loop(self._vpn_watch, 10.0)))
+            self._tasks.append(
+                asyncio.create_task(self._loop(self._watch_workloads, 30.0, leader_only=False))
+            )
             self._tasks.append(asyncio.create_task(self._loop(self._scan, 6 * 3600.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._model_search, 1800.0)))
             if self.config.discovery_subnets:
@@ -767,6 +773,33 @@ class Runtime:
         if not self.demo:
             self.integrations.refresh(self.store.list("integration"), self.vault.reveal)
 
+    async def _watch_workloads(self) -> None:
+        """Check the applications on this node's own machine (see selfmanage.workloads)."""
+        mine = set(self.own_hosts())
+        wanted = set()
+        for doc in self.store.list("workload"):
+            if doc.get("host_id") not in mine or doc.get("state") not in app_health.WATCHED:
+                continue
+            w = Workload.model_validate(doc)
+            sid = app_health.service_id(w.id)
+            wanted.add(sid)
+            try:
+                found, counts = await app_health.check(
+                    w, self.machines[w.host_id or ""].runner, self._restarts.get(w.id, {})
+                )
+            except Exception as exc:  # the next round tries again
+                log.warning("checking %s failed: %s", w.id, exc)
+                continue
+            self._restarts[w.id] = counts
+            previous = self.store.get("service", sid)
+            data = app_health.record(w, found, previous).model_dump(mode="json")
+            if data != previous:
+                await self.write({"op": "put", "kind": "service", "id": sid, "data": data})
+        for old in self.store.list("service"):
+            # Stopped, removed or moved away: no stale alarms from this node.
+            if old.get("workload_id") and old.get("host_id") in mine and old["id"] not in wanted:
+                await self.write({"op": "delete", "kind": "service", "id": old["id"]})
+
     async def _vpn_watch(self) -> None:
         """Move the VPN when its node fails; re-apply roles that drifted."""
         vpn = self.load_vpn()
@@ -861,7 +894,10 @@ class Runtime:
         fleet = self.fleet()
         obs = Observations(
             services=fleet.services(),
-            probes=self.probes,
+            probes={
+                **{s.id: [ProbeResult(c) for c in s.checks] for s in fleet.services() if s.checks},
+                **self.probes,
+            },
             nodes=fleet.nodes(),
             findings=fleet.findings(),
             updates=fleet.updates(),

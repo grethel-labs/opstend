@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import re
 from contextvars import ContextVar
 from datetime import datetime
 from functools import cache
@@ -22,6 +23,8 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT = "en"
+_PLACEHOLDER = re.compile(r"\{(?P<name>\w+)(![rsa])?(:[^{}]*)?\}")
+_ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}")
 LOCALES = Path(__file__).parent / "locales"
 current: ContextVar[str] = ContextVar("opstend_lang", default=DEFAULT)
 
@@ -87,12 +90,30 @@ def translate(template: str, lang: str | None = None) -> str:
 
 
 def render(meta: dict[str, Any], lang: str | None = None) -> str:
+    """A stored text in `lang`. It never raises: one odd entry must not break a page."""
     lang = lang or current.get()
     params = {k: _param(v, lang) for k, v in meta.get("p", {}).items()}
-    try:
-        return translate(meta["t"], lang).format(**params)
-    except (KeyError, IndexError, ValueError):
-        return str(meta["t"]).format(**params)
+    template = str(meta.get("t", ""))
+    for candidate in (translate(template, lang), template):
+        for values in (params, {k: _revive(v) for k, v in params.items()}):
+            try:
+                return candidate.format(**values)
+            except (KeyError, IndexError, ValueError, TypeError, AttributeError):
+                continue
+    # Still not possible: show the sentence with the plain values.
+    return _PLACEHOLDER.sub(
+        lambda m: str(params[m["name"]]) if m["name"] in params else m[0], translate(template, lang)
+    )
+
+
+def _revive(value: Any) -> Any:
+    """Times stored by earlier versions as plain text, for formats such as {start:%H:%M}."""
+    if isinstance(value, str) and _ISO_TIME.match(value):
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            return value
+    return value
 
 
 def tr(template: str, **params: Any) -> str:

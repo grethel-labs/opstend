@@ -321,7 +321,7 @@ class Publication(Model):
 # --- Services and deployment ----------------------------------------------
 
 
-class Service(Model):
+class Service(Localized):
     id: str
     name: str
     description: str = ""
@@ -333,6 +333,10 @@ class Service(Model):
     core: bool = False
     version: str | None = None
     exposed: bool = False
+    # Applications: which one, its latest check results (newest last) and what failed.
+    workload_id: str | None = None
+    checks: list[str] = Field(default_factory=list)
+    detail: str = ""
 
 
 # --- Security ---------------------------------------------------------------
