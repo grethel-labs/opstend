@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 from contextvars import ContextVar
+from datetime import datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -63,6 +64,9 @@ class I18nStr(str):
 def _plain(value: Any) -> Any:
     if isinstance(value, I18nStr):
         return {"__i18n__": value.meta()}
+    if isinstance(value, datetime):
+        # Kept as a time, so a format such as {start:%H:%M} works in every language.
+        return {"__time__": value.isoformat()}
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
     return str(value)
@@ -73,6 +77,8 @@ def _param(value: Any, lang: str) -> Any:
         return render(value["__i18n__"], lang)
     if isinstance(value, I18nStr):
         return render(value.meta(), lang)
+    if isinstance(value, dict) and "__time__" in value:
+        return datetime.fromisoformat(value["__time__"])
     return value
 
 

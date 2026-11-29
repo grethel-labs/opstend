@@ -15,6 +15,7 @@
 <p align="center">
   <a href="#try-it"><b>▶ Try the demo in one command</b></a> ·
   <a href="#install">Install on any Linux</a> ·
+  <a href="https://grethel-labs.github.io/opstend/">📖 Documentation</a> ·
   <a href="docs/architecture.md">How it works</a>
 </p>
 
@@ -59,6 +60,25 @@
     <td><img src="docs/screenshots/proxmox-clusters.png" alt="Proxmox cluster overview" /><br /><sub><b>Proxmox clusters:</b> quorum, nodes and highly available guests.</sub></td>
   </tr>
 </table>
+
+## Applications in the catalog
+
+Each runs isolated, with the devices and network access you allow – try it in a sandbox first.
+
+<!-- generated:catalog (scripts/docs_reference.py) -->
+
+| Application | What it does |
+| --- | --- |
+| [Gitea](https://gitea.com) | Git hosting with issues, pull requests and packages. |
+| [Home Assistant](https://www.home-assistant.io) | Home automation for lights, sensors and devices. |
+| [Jellyfin](https://jellyfin.org) | Media server for films, series, music and photos. |
+| [Mosquitto MQTT](https://mosquitto.org) | MQTT broker for sensors and home automation. |
+| [Paperless-ngx](https://docs.paperless-ngx.com) | Scans, recognizes and archives documents. |
+| [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Monitors websites and services and notifies you when they fail. |
+| [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager compatible with Bitwarden apps. |
+| [Whoami test service](https://github.com/traefik/whoami) | Tiny web service that shows request details. Useful to test networks and publishing. |
+
+<!-- /generated:catalog -->
 
 ## Why OpsTend?
 

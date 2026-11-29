@@ -9,8 +9,9 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, SkipValidation
 
 from opstend.core.models import Model
 from opstend.core.windows import Window
@@ -76,7 +77,8 @@ class Verdict(StrEnum):
 
 class Decision(Model):
     verdict: Verdict
-    reason: str
+    # Kept as given: validating would turn a translatable text into a plain string.
+    reason: Annotated[str, SkipValidation]
 
 
 class Governor:

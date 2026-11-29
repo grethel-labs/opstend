@@ -1,4 +1,5 @@
 {
+ "{what}. {then}": "{what}. {then}",
  "A node named {name} is already in the cluster. Join under another name.": "Einen Knoten namens {name} gibt es im Cluster schon. Tritt unter einem anderen Namen bei.",
  "The connection code is unknown, already used or expired.": "Der Verbindungscode ist unbekannt, schon benutzt oder abgelaufen.",
  "The node that created the cluster is not reachable, so no code can be made now.": "Der Knoten, der den Cluster angelegt hat, ist nicht erreichbar. Deshalb kann gerade kein Code erstellt werden.",
@@ -621,7 +622,7 @@
  "Reachable from the local network.": "Aus dem lokalen Netz erreichbar.",
  "Reachable only by OpsTend.": "Nur für OpsTend erreichbar.",
  "Reachable through the VPN": "Über das VPN erreichbar",
- "Read": "Gelesen",
+ "Read": "Lesen",
  "Read the inventory with the new token": "Bestand mit dem neuen Token lesen",
  "Read-only on its own": "Nur Lesen selbstständig",
  "Reading the identity …": "Identität wird gelesen …",

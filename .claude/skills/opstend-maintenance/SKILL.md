@@ -91,6 +91,14 @@ Parts of the docs are generated from code; CI fails when they are stale
 
 A new gesture or mood needs a title and a "when" text in `art.ts` and its German text.
 
+## Documentation site
+
+`mkdocs.yml` + `docs/`; published by `.github/workflows/docs.yml` on every push to
+`main`. The annotated user guide is generated from `web/scripts/docs/guide-pages.mjs`
+(German and English). When you add a page or change what people see, add or update its
+view there; `e2e/guide.spec.ts` fails when a marked element disappears. See
+`docs/documentation.md`.
+
 ## Screenshots for README and reviews
 
 `node web/scripts/screenshots.mjs` (with the demo running on :8080) writes

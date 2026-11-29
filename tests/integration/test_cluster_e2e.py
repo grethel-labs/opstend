@@ -5,10 +5,12 @@ between the nodes. Takes about a minute; run with `pytest -m cluster`.
 """
 
 import datetime
+import ipaddress
 import json
 import os
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -42,6 +44,15 @@ def tls(dir: Path) -> tuple[str, str]:
         .serial_number(1)
         .not_valid_before(now)
         .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), False
+        )
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), True)
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), False)
+        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(key.public_key()), False)
+        .add_extension(
+            x509.KeyUsage(True, False, True, False, False, True, False, False, False), True
+        )
         .sign(key, hashes.SHA256())
     )
     (dir / "k.pem").write_bytes(
@@ -80,7 +91,9 @@ class Node:
         )
         self.start()
         self.client = httpx.Client(
-            base_url=f"https://127.0.0.1:{self.web}", verify=False, timeout=10
+            base_url=f"https://127.0.0.1:{self.web}",
+            verify=ssl.create_default_context(cafile=cert),  # exactly this node's certificate
+            timeout=10,
         )
 
     def start(self):
