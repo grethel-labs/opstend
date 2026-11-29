@@ -8,7 +8,8 @@ curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/inst
 
 The installer detects architecture, distribution and init system, verifies the release
 (checksum; Sigstore signature when `cosign` is installed), installs into
-`/opt/opstend/releases/<version>` with its own Python, creates the `opstend` user and
+`/opt/opstend/releases/<version>` with its own Python (on 32-bit x86, where none is
+published, with the distribution's Python 3.12 or newer), creates the `opstend` user and
 starts `opstend` and `opstend-agent`. Re-running it upgrades and keeps the previous
 version for rollback. Options: `--version X`, `--join <code>`, `--apply <file>`,
 `--name`, `--address`, `--demo`, `--wheel <file>` (air-gapped), `--no-service`.

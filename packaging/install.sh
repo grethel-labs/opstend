@@ -152,7 +152,17 @@ if [ ! -x "$PREFIX/bin/uv" ]; then
   install -m 0755 "$TMP/uv-$UVTRIPLE/uv" "$PREFIX/bin/uv"
 fi
 export UV_PYTHON_INSTALL_DIR="$PREFIX/python" UV_CACHE_DIR="$PREFIX/cache"
-"$PREFIX/bin/uv" python install -q 3.13
+PYTHON=3.13
+SYSTEM_PYTHON=no
+if ! retry "$PREFIX/bin/uv" python install -q 3.13; then
+  # Not every platform has a standalone Python (32-bit x86 has none): use the distribution's.
+  say "no standalone Python for this platform; using the distribution's"
+  need python3 || pkg_install python3
+  PYTHON="$(command -v python3)"
+  "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 12))' \
+    || die "OpsTend needs Python 3.12 or newer; this distribution has $("$PYTHON" -V 2>&1)"
+  SYSTEM_PYTHON=yes
+fi
 
 case "$ARCH" in amd64|arm64) ;; *)
   # Some dependencies ship no prebuilt wheels for these architectures; build them locally.
@@ -161,13 +171,20 @@ case "$ARCH" in amd64|arm64) ;; *)
   elif need dnf; then pkg_install gcc pkgconf-pkg-config openssl-devel libffi-devel cargo
   elif need apk; then pkg_install build-base pkgconf openssl-dev libffi-dev cargo
   elif need zypper; then pkg_install gcc pkg-config libopenssl-devel libffi-devel cargo
-  elif need pacman; then pkg_install base-devel pkgconf openssl libffi rust; fi ;;
+  elif need pacman; then pkg_install base-devel pkgconf openssl libffi rust; fi
+  # Building against the distribution's Python needs its headers.
+  if [ "$SYSTEM_PYTHON" = "yes" ]; then
+    if need apt-get; then pkg_install python3-dev
+    elif need dnf; then pkg_install python3-devel
+    elif need apk; then pkg_install python3-dev
+    elif need zypper; then pkg_install python3-devel; fi
+  fi ;;
 esac
 
 REL="$PREFIX/releases/$VERSION"
 # A local wheel may be a rebuild of the same version, so it always replaces the files.
 if [ ! -x "$REL/bin/opstend" ] || [ -n "$WHEEL_FILE" ]; then
-  [ -x "$REL/bin/python" ] || "$PREFIX/bin/uv" venv -q --python 3.13 "$REL"
+  [ -x "$REL/bin/python" ] || "$PREFIX/bin/uv" venv -q --python "$PYTHON" "$REL"
   EXTRA_INDEX=""
   [ "$ARCH" = "armv7" ] && EXTRA_INDEX="--extra-index-url https://www.piwheels.org/simple"
   # shellcheck disable=SC2086
