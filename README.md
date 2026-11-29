@@ -44,8 +44,8 @@
 **OpsTend is a self-managing system for your computers.** Servers, mini PCs, VMs and
 containers – at home, in the office, on a rented server – run as one system with one simple
 app. It watches what runs on them, repairs, updates and secures it, and asks you only when
-a person should decide. Any software is meant to arrive through an **adapter** that AI
-builds between that software and OpsTend, bringing monitoring, updates, backups, control
+a person should decide. Any software arrives through an **adapter** that AI builds between
+that software and OpsTend, which is meant to bring monitoring, updates, backups, control
 and adaptation with it. Everything runs **sealed in**, so that a taken-over application
 does not take over your system.
 
@@ -65,7 +65,7 @@ still missing: [What OpsTend is](docs/concept.md) · [Was OpsTend ist (deutsch)]
 | --- | --- |
 | **[One fleet, across sites](docs/concept.md#fleet)**<br>Servers, mini PCs, VMs and containers at home, in the office and on a VPS are operated as one system from one simple app. | ✅ works |
 | **[Servers and applications maintain themselves](docs/concept.md#self-maintenance)**<br>OpsTend notices problems and fixes them on its own, within rules, budgets and a kill switch you control. | 🟡 partly |
-| **[Any software, through adapters built with AI](docs/concept.md#adapters)**<br>An adapter connects a piece of software to OpsTend, so that it can be installed, watched, updated, backed up, controlled and adapted like everything else. AI is meant to write it. | 🟠 early stage |
+| **[Any software, through adapters built with AI](docs/concept.md#adapters)**<br>An adapter connects a piece of software to OpsTend, so that it can be installed, watched, updated, backed up, controlled and adapted like everything else. AI writes it. | 🟡 partly |
 | **[Sealed environments – a break-in stays inside](docs/concept.md#isolation)**<br>Software runs encapsulated, so that a taken-over application cannot reach the system around it. | ✅ works |
 | **[You stay in control, with or without AI](docs/concept.md#control)**<br>Every change is a job you can read before it happens. The assistant Zorec helps, but nothing depends on a language model. | ✅ works |
 
@@ -118,7 +118,8 @@ Each runs sealed in, with the devices and network access you allow – try it in
 - **Proxmox and beyond.** Start, stop, snapshot, back up, clone and migrate VMs, LXC and containers with the same buttons on Proxmox VE, libvirt and Podman – on any Linux distribution and architecture.
 - **A network view that connects the dots.** UniFi ports, VLANs, PoE and Wi-Fi joined with Proxmox bridges, guest NICs, firewall rules and WireGuard. OpsTend finds what no single system sees – *a guest tagged VLAN 40 on a port that does not carry it* – and explains paths: *why can't my phone reach the media server?*
 - **Applications in sealed boxes.** Each app gets its own network. A host firewall keeps it away from its host and your local network unless you allow it. Internet is off, limited to named hosts, or on – your choice; two apps talk only over a link you create. Containers run in their own user namespace: root inside is an unprivileged user on the host.
-- **Sandboxes before production.** Try an app or a new version in a time-limited copy with smoke tests, then take it into operation with one click. OpsTend drafts a first adapter from a repository's container files (fixed rules today; building adapters with AI is the next big step). Drafts run only in a sandbox until their checks pass.
+- **Any software.** Give a GitHub repository or installation instructions: your model writes the adapter, OpsTend tries it in a sealed sandbox, and the model improves it from the results until the checks pass. You approve it before it runs ([how it works and its safety rules](docs/adapters.md)). Without AI, fixed rules make a first draft.
+- **Sandboxes before production.** Try an app in a time-limited copy with checks, then take it into operation with one click.
 - **Security on its own.** Packages and images scanned with Trivy or OSV, ranked by CISA KEV, EPSS and whether a service is reachable from outside; hardening checks for every host.
 - **Self-managing and highly available.** Applications are checked every 30 seconds and repaired, security updates run in the maintenance window, OpsTend updates itself in coordinated waves without losing quorum, and roles move off failed nodes – within budgets, cooldowns and a kill switch. Several nodes share the work; a Raft-replicated state survives the loss of the leader. (Rollouts to UniFi devices are tested against recorded data only.)
 - **Works without AI.** Inventory, scans, updates and self-healing need no model. AI adds answers, guidance and help in consoles – with permissions that show exactly what each one adds.
@@ -218,8 +219,8 @@ merging to `main` releases, signs and publishes automatically.
 **OpsTend ist ein sich selbst verwaltendes System für deine Rechnerflotte.** Server, Mini-PCs,
 VMs und Container – auch an mehreren Standorten – laufen als ein System mit einer einfachen
 App. Es überwacht, repariert, aktualisiert und schützt, was darauf läuft, und fragt nur, wenn
-ein Mensch entscheiden sollte. Software soll über Adapter kommen, die eine KI zwischen ihr und
-OpsTend baut – mit Überwachung, Updates, Backups, Steuerung und Anpassung. Alles läuft
+ein Mensch entscheiden sollte. Software kommt über Adapter, die eine KI zwischen ihr und
+OpsTend baut – mit Überwachung, später auch Updates, Backups, Steuerung und Anpassung. Alles läuft
 abgekapselt, damit eine gekaperte Anwendung nicht dein System übernimmt.
 Was davon heute geht und was noch fehlt: **[Was OpsTend ist](docs/de/konzept.md)**.
 Die Oberfläche gibt es auf Deutsch und Englisch; Zorec hilft in der App und in Konsolen – mit

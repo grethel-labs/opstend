@@ -19,6 +19,14 @@ code path does not back.
 
 ## Security invariants (never relax these)
 
+- **A model's output is untrusted input.** Adapters from a model pass `builder/draft.py`;
+  trials stay sealed (`builder/trial.py`: nothing published, no internet, no devices,
+  throwaway secrets); only curated and **approved** adapters run in production. Loosening
+  any of these needs the owner.
+- **Test hardening with real multi-container applications.** Isolation and container
+  options once broke every application with a database while all single-container tests
+  passed.
+
 1. **Every change is a job.** Nothing outside `core/jobs.py` changes a system. A job
    has a preview, approval (by a person or by policy), execution, readback and
    rollback. Do not add API routes or loops that call adapters directly.

@@ -145,7 +145,7 @@ def catalog() -> dict[str, Any]:
                 "id": Capability.ADAPTERS,
                 "label": tr("Build adapters"),
                 "description": tr(
-                    "Zorec reads a repository and drafts an adapter. It runs only in a sandbox until its checks pass."
+                    "The model reads a project, writes an adapter and improves it in sealed sandboxes. You approve it before it runs."
                 ),
                 "features": [tr("New applications from any repository")],
                 "risk": "medium",

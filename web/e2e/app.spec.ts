@@ -60,12 +60,31 @@ test("Zorec answers from live state without a language model", async ({ page }) 
   await expect(page.locator(".msg").last()).toContainText("Updates verfügbar");
 });
 
-test("an application is drafted from a repository", async ({ page }) => {
+test("an application is drafted from a repository without AI", async ({ page }) => {
   await page.goto("/#/apps/new");
   await page.getByRole("button", { name: "Beispiel laden" }).click();
+  await page.getByRole("button", { name: "Ohne KI: mit festen Regeln entwerfen" }).click();
   await expect(page.getByText("Entwurf: Wetterstation")).toBeVisible();
   await expect(page.getByText(/Gib das Geheimnis API_TOKEN/)).toBeVisible();
   await expect(page.getByRole("link", { name: "In einer Sandbox testen" })).toBeVisible();
+});
+
+test("a model builds an adapter, a person approves it", async ({ page }, info) => {
+  // Both projects share one demo server, so each builds under its own name.
+  const name = `Messstation ${info.project.name}`;
+  await page.goto("/#/apps/new");
+  await page.getByText("Füge die Installationsanleitung ein").click();
+  await page.getByLabel("Installationsanleitung").fill("docker run -p 80:80 nginx:1.27-alpine");
+  await page.getByLabel("Name der Software").fill(name);
+  await page.getByRole("button", { name: "Adapter mit KI bauen" }).click();
+  await page.getByRole("button", { name: "Freigeben und ausführen" }).click();
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+  await expect(page.getByText("Vor der Freigabe prüfen")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Versuch 2")).toBeVisible();
+  await expect(page.getByText("docker.io/library/nginx:1.27-alpine").first()).toBeVisible();
+  await page.getByRole("button", { name: "Adapter freigeben" }).click();
+  await expect(page.getByText("Freigegebener Adapter")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Installieren" })).toBeVisible();
 });
 
 test("an application is installed into a sandbox with isolation preview", async ({ page }) => {

@@ -1,0 +1,140 @@
+"""What the model may read about a project.
+
+A public GitHub repository at one exact commit, and/or text a person pastes (for
+example the installation page of software that has no repository). OpsTend fetches
+nothing else: no arbitrary addresses, and nothing the model asks for.
+
+All of it is untrusted. It is data for the model, never instructions to OpsTend.
+"""
+
+from __future__ import annotations
+
+import re
+from urllib.parse import quote
+
+import httpx
+
+from opstend.deploy import analyzer
+from opstend.i18n import tr
+
+MAX_FILES = 14
+MAX_FILE = 64 * 1024
+MAX_TOTAL = 160 * 1024
+MAX_NOTES = 32 * 1024
+
+REPOSITORY = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?")
+
+# Lower number = read first. Anything not listed is not read.
+WANTED: tuple[tuple[int, str], ...] = (
+    (0, r"(docker-)?compose(\.ya?ml)"),
+    (1, r"README\.md"),
+    (2, r"(Container|Docker)file"),
+    (3, r"\.env(\.example|\.sample)|example\.env"),
+    (4, r"(docker|deploy|deployment|contrib|examples?)/([\w-]+/)?[\w.-]*compose[\w.-]*\.ya?ml"),
+    (4, r"[\w.-]*compose[\w.-]*\.ya?ml"),
+    (4, r"(([\w-]+)/){0,2}[\w-]*compose[\w-]*/[\w.-]+\.ya?ml"),
+    (5, r"(docker|deploy|deployment)/(README\.md|\.env[\w.]*|(Container|Docker)file)"),
+    (
+        6,
+        r"docs?/([\w-]+/)?[\w.-]*(docker|install|self-?host|deploy|config|environment)[\w.-]*\.mdx?",
+    ),
+    (7, r"package\.json|pyproject\.toml|requirements\.txt|go\.mod|Cargo\.toml"),
+)
+
+
+class SourceError(ValueError):
+    pass
+
+
+def _name(part: str) -> str:
+    """An owner or repository name: letters and digits, separated by `.`, `_` or `-`.
+
+    These become parts of the addresses OpsTend fetches, so nothing else gets through.
+    """
+    out = []
+    for piece in re.split(r"([._-])", part):
+        if piece.isascii() and piece.isalnum():  # noqa: SIM114 - one check per branch
+            out.append(piece)
+        elif piece in ("", ".", "_", "-"):
+            out.append(piece)
+        else:
+            raise SourceError(tr("Invalid repository URL"))
+    name = "".join(out)
+    if not name or name.startswith("."):
+        raise SourceError(tr("Invalid repository URL"))
+    return name
+
+
+def select(paths: list[str]) -> list[str]:
+    ranked = []
+    for path in paths:
+        for rank, pattern in WANTED:
+            if re.fullmatch(pattern, path, re.I):
+                ranked.append((rank, path.count("/"), len(path), path))
+                break
+    return [item[-1] for item in sorted(ranked)[:MAX_FILES]]
+
+
+async def fetch_github(
+    url: str, transport: httpx.AsyncBaseTransport | None = None
+) -> tuple[dict[str, str], str]:
+    """The relevant files of a public repository, all from the same commit."""
+    match = REPOSITORY.fullmatch(url.strip())
+    if not match:
+        raise SourceError(tr("Only https://github.com/<owner>/<repo> URLs are supported yet"))
+    owner, repo = (_name(part) for part in match.groups())
+    api = f"https://api.github.com/repos/{owner}/{repo}"
+    async with httpx.AsyncClient(timeout=20, transport=transport) as client:
+        head = await client.get(f"{api}/commits/HEAD")
+        if head.status_code != 200:
+            raise SourceError(tr("Repository not found or not public"))
+        sha = str(head.json().get("sha", ""))
+        if not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise SourceError(tr("Repository not found or not public"))
+        tree = await client.get(f"{api}/git/trees/{sha}", params={"recursive": "1"})
+        if tree.status_code == 200:
+            paths = select(
+                [
+                    str(e["path"])
+                    for e in tree.json().get("tree", [])
+                    if e.get("type") == "blob" and int(e.get("size") or 0) < 4 * MAX_FILE
+                ]
+            )
+        else:
+            paths = list(analyzer.INTERESTING)
+        files: dict[str, str] = {}
+        total = 0
+        for path in paths:
+            response = await client.get(
+                f"https://raw.githubusercontent.com/{owner}/{repo}/{sha}/{quote(path)}"
+            )
+            if response.status_code != 200:
+                continue
+            text = response.text[: min(MAX_FILE, MAX_TOTAL - total)]
+            if not text:
+                break
+            files[path] = text
+            total += len(text)
+    return files, sha
+
+
+def fit(files: dict[str, str], budget: int) -> dict[str, str]:
+    """Shorten files so that together they fit in `budget` characters.
+
+    Files come in order of importance. Each gets an equal share of what is left, so
+    a long README cannot push the compose file out, and what short files do not use
+    goes to the others.
+    """
+    out: dict[str, str] = {}
+    left = budget
+    items = list(files.items())
+    for index, (path, text) in enumerate(items):
+        share = max(left // (len(items) - index), 0)
+        if index < 2:  # the compose file and the README matter most
+            share = max(share, min(left, budget * 2 // 5))
+        if share < 200:
+            continue
+        cut = text if len(text) <= share else text[:share] + "\n[… shortened]"
+        out[path] = cut
+        left -= min(len(text), share)
+    return out

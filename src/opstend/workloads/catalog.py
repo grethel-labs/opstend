@@ -10,6 +10,8 @@ anyone can use them in production.
 
 from __future__ import annotations
 
+import re
+import secrets as pysecrets
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -32,6 +34,13 @@ class SettingType(StrEnum):
     SELECT = "select"
 
 
+class Target(Model):
+    """A further variable that receives the same value, e.g. the database's own name for it."""
+
+    env: str
+    service: str | None = None
+
+
 class Setting(Model):
     name: str
     label: str
@@ -42,6 +51,42 @@ class Setting(Model):
     options: list[str] = Field(default_factory=list)
     env: str | None = None  # which environment variable receives it
     service: str | None = None  # which service; all services when None
+    also: list[Target] = Field(default_factory=list)
+    # Secrets only: made up by OpsTend when left empty.
+    generate: bool = False
+    # Secrets only: composed from other settings, e.g. "postgres://app:{db_password}@db/app".
+    template: str | None = None
+
+    def targets(self) -> list[Target]:
+        first = [Target(env=self.env, service=self.service)] if self.env else []
+        return [*first, *self.also]
+
+
+PLACEHOLDER = re.compile(r"\{([a-z0-9_]+)\}")
+
+
+def fill(text: str, values: dict[str, Any]) -> str:
+    """Replace `{setting}` placeholders. Other braces stay: configuration files use them."""
+    return PLACEHOLDER.sub(lambda m: str(values.get(m.group(1), m.group(0))), text)
+
+
+def secret_values(
+    adapter: Adapter, values: dict[str, Any], provided: dict[str, str]
+) -> dict[str, str]:
+    """Every secret a new workload needs: given, generated, then composed ones."""
+    wanted = [s for s in adapter.settings if s.type == SettingType.SECRET]
+    out = {s.name: provided[s.name] for s in wanted if provided.get(s.name)}
+    for s in wanted:
+        if s.name not in out and s.generate and not s.template:
+            out[s.name] = pysecrets.token_hex(24)
+    plain = {s.name: values.get(s.name, s.default) for s in adapter.settings}
+    known = {k: v for k, v in {**plain, **out}.items() if v is not None}
+    for s in wanted:
+        if s.name not in out and s.template:
+            if any(name not in known for name in PLACEHOLDER.findall(s.template)):
+                raise ValueError(f"secret {s.name} needs the values it is composed from")
+            out[s.name] = fill(s.template, known)
+    return out
 
 
 class ConfigFile(Model):
@@ -96,14 +141,17 @@ class Adapter(Model):
         secrets: dict[str, str] = {}
         settings: dict[str, Any] = {}
         for setting in self.settings:
-            targets = [by_name[setting.service]] if setting.service else services
             if setting.type == SettingType.SECRET:
                 if setting.name in secret_ids:
-                    secrets[setting.env or setting.name] = secret_ids[setting.name]
-                    for svc in targets:
-                        if setting.env and not any(e.name == setting.env for e in svc.env):
-                            svc.env.append(EnvVar(name=setting.env, secret=True, required=True))
-                elif setting.required:
+                    if not setting.targets():
+                        secrets[setting.name] = secret_ids[setting.name]
+                    for target in setting.targets():
+                        secrets[target.env] = secret_ids[setting.name]
+                        for svc in [by_name[target.service]] if target.service else services:
+                            if not any(e.name == target.env and e.secret for e in svc.env):
+                                svc.env = [e for e in svc.env if e.name != target.env]
+                                svc.env.append(EnvVar(name=target.env, secret=True, required=True))
+                elif setting.required and not (setting.generate or setting.template):
                     raise ValueError(f"secret {setting.name} is required")
                 continue
             value = values.get(setting.name, setting.default)
@@ -114,18 +162,13 @@ class Adapter(Model):
             if isinstance(value, bool):
                 value = "true" if value else "false"
             settings[setting.name] = value
-            if setting.env:
-                for svc in targets:
-                    svc.env = [e for e in svc.env if e.name != setting.env]
-                    svc.env.append(EnvVar(name=setting.env, value=str(value)))
+            for target in setting.targets():
+                for svc in [by_name[target.service]] if target.service else services:
+                    svc.env = [e for e in svc.env if e.name != target.env]
+                    svc.env.append(EnvVar(name=target.env, value=str(value)))
+        known = {s.name: settings.get(s.name, "") for s in self.settings}
         files = [
-            {
-                "service": f.service,
-                "path": f.path,
-                "content": f.content.format(
-                    **{s.name: settings.get(s.name, "") for s in self.settings}
-                ),
-            }
+            {"service": f.service, "path": f.path, "content": fill(f.content, known)}
             for f in self.files
         ]
         return Workload(
@@ -205,9 +248,12 @@ __all__ = [
     "Setting",
     "SettingType",
     "SmokeTest",
+    "Target",
     "VolumeSpec",
     "adapter_from_spec",
+    "fill",
     "load_builtin",
+    "secret_values",
 ]
 
 

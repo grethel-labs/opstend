@@ -14,7 +14,12 @@ from opstend.deploy import analyzer
 from opstend.i18n import tr, translate
 from opstend.workloads import manager
 from opstend.workloads.address import lan_address
-from opstend.workloads.catalog import AdapterStatus, adapter_from_spec, localized
+from opstend.workloads.catalog import (
+    AdapterStatus,
+    adapter_from_spec,
+    localized,
+    secret_values,
+)
 from opstend.workloads.models import (
     Connection,
     Environment,
@@ -28,6 +33,10 @@ from opstend.workloads.plan import candidates, isolation_summary, reservations
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
+
+
+# What may run in production: the curated catalog, and what a person approved.
+PRODUCTION_READY = (AdapterStatus.CURATED, AdapterStatus.APPROVED)
 
 
 class WorkloadAction(BaseModel):
@@ -115,7 +124,9 @@ def routes(
 
     @app.post("/api/catalog/draft")
     async def draft_adapter(body: DraftAdapter, s: Any = Depends(operator)) -> dict[str, Any]:
-        """Zorec reads a repository and drafts an adapter; it must pass a sandbox before use."""
+        """Draft an adapter from a repository with fixed rules, without a model. It runs only in a
+        sandbox until its checks pass. For adapters a model writes, see `/api/adapter-builds`.
+        """
         files, revision = await fetch_repo(body.repo)
         name = body.name or body.repo.rstrip("/").rsplit("/", 1)[-1]
         spec = analyzer.analyze(files, name, body.repo, revision)
@@ -177,9 +188,10 @@ def routes(
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
-        if found.status == AdapterStatus.DRAFT and req.environment != Environment.SANDBOX:
+        if req.environment != Environment.SANDBOX and found.status not in PRODUCTION_READY:
             raise HTTPException(
-                409, tr("A drafted adapter runs only in a sandbox until it passes.")
+                409,
+                tr("A drafted adapter runs only in a sandbox until it passes and is approved."),
             )
         try:
             built = manager.build(req, found, secret_ids)
@@ -210,14 +222,18 @@ def routes(
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
-        secret_ids = {name: manager.new_secret_id(req.id, name) for name in req.secrets}
+        try:
+            values = secret_values(found, req.settings, req.secrets)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        secret_ids = {name: manager.new_secret_id(req.id, name) for name in values}
         w, adapter_def = resolve(req, secret_ids)
         info = manager.preview(w, adapter_def, hosts(), workloads())
         if info["host"] is None:
             raise HTTPException(409, info["problems"][0])
         w.host_id = info["host"]
         w.created_by = s.user
-        for name, value in req.secrets.items():
+        for name, value in values.items():
             doc = rt.vault.seal(
                 secret_ids[name], value, label=f"{w.name}: {name}", owner=f"workload/{w.id}"
             )
@@ -361,6 +377,9 @@ def routes(
                 raise HTTPException(409, tr("Only sandboxes can be taken into operation."))
             if any(not t.get("ok") for t in w.tests):
                 raise HTTPException(409, tr("All checks must pass first."))
+            used = rt.adapters().get(w.adapter or "")
+            if used is not None and used.status not in PRODUCTION_READY:
+                raise HTTPException(409, tr("An administrator has to approve the adapter first."))
             prod = promote(w)
             original = rt.store.get("workload", prod.id)
             if original and original.get("state") not in ("removed", "draft"):
@@ -377,9 +396,6 @@ def routes(
                     "data": prod.model_dump(mode="json"),
                 }
             )
-            if w.adapter and (a := rt.store.get("adapter", w.adapter)) and a["status"] == "draft":
-                a["status"] = AdapterStatus.TESTED
-                await rt.write({"op": "put", "kind": "adapter", "id": a["id"], "data": a})
             return await job(
                 tr("Take {name} into operation", name=prod.name),
                 f"workload/{prod.id}",

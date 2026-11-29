@@ -5,13 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -21,6 +19,7 @@ from pydantic import BaseModel, Field
 from opstend import __version__, i18n
 from opstend import setup as first_start
 from opstend.adapters.base import Capability
+from opstend.api import builds as builds_api
 from opstend.api import console_api, onboarding_api, proxmox_api, zorec_api
 from opstend.api import workloads as workloads_api
 from opstend.api.auth import (
@@ -34,6 +33,7 @@ from opstend.api.auth import (
     new_api_token,
     parse_api_token,
 )
+from opstend.builder import sources
 from opstend.cluster import rollout
 from opstend.cluster.consensus import NotLeader
 from opstend.cluster.enrollment import EnrollmentError
@@ -186,30 +186,11 @@ volumes:
 
 
 async def fetch_repo(url: str) -> tuple[dict[str, str], str | None]:
-    """Read the few declarative files we analyze from an exact GitHub revision."""
-    m = re.fullmatch(r"https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?", url.strip())
-    if not m:
-        raise HTTPException(
-            422,
-            tr("Only https://github.com/<owner>/<repo> URLs are supported yet"),
-        )
-    owner, repo = (quote(part, safe="") for part in m.groups())
-    if owner.startswith(".") or repo.startswith("."):
-        raise HTTPException(422, tr("Invalid repository URL"))
-    async with httpx.AsyncClient(timeout=15) as client:
-        head = await client.get(f"https://api.github.com/repos/{owner}/{repo}/commits/HEAD")
-        if head.status_code != 200:
-            raise HTTPException(
-                404,
-                tr("Repository not found or not public"),
-            )
-        sha = head.json()["sha"]
-        files: dict[str, str] = {}
-        for path in analyzer.INTERESTING:
-            r = await client.get(f"https://raw.githubusercontent.com/{owner}/{repo}/{sha}/{path}")
-            if r.status_code == 200 and len(r.content) < 256 * 1024:
-                files[path] = r.text
-    return files, sha
+    """Read the declarative files and documentation of an exact GitHub revision."""
+    try:
+        return await sources.fetch_github(url)
+    except sources.SourceError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 def build_app(rt: Runtime) -> FastAPI:
@@ -1174,6 +1155,7 @@ def build_app(rt: Runtime) -> FastAPI:
         return await fetch_repo(url)
 
     workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files)
+    builds_api.routes(app, rt, viewer, operator, dump, repo_files)
     zorec_api.routes(app, rt, viewer, admin, dump)
     onboarding_api.routes(app, rt, viewer, admin, dump)
     proxmox_api.routes(app, rt, viewer, operator, admin, dump)
