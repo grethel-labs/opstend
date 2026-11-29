@@ -670,6 +670,8 @@ class LiveBackend:
             return result
         if action == "service.restart":
             svc = self.store.get("service", p["service"]) or {}
+            if svc.get("workload_id"):
+                return await self._repair_workload(svc)
             if not svc.get("guest_id"):
                 raise RuntimeError(tr("The service has no guest to restart"))
             guest, adapter = self._guest(svc["guest_id"])
@@ -774,6 +776,41 @@ class LiveBackend:
             doc["state"] = "removed"
         await self._save_workload(doc)
         return {}
+
+    async def _repair_workload(self, svc: dict[str, Any]) -> dict[str, Any]:
+        """Restart an application; deploy it again if containers are gone. Then check it."""
+        from opstend.core.models import Host
+        from opstend.workloads import manager
+        from opstend.workloads.models import Workload
+        from opstend.workloads.plan import container_names, match_devices, podman_plan
+
+        doc = self.store.get("workload", svc["workload_id"])
+        if doc is None:
+            raise RuntimeError(tr("The application no longer exists."))
+        wl = Workload.model_validate(doc)
+        manager.restore_checks(wl, self._adapters())
+        if not wl.host_id or wl.host_id not in self.linux:
+            raise RuntimeError(tr("No managed Linux host for this workload"))
+        runner = self.linux[wl.host_id].runner
+        names = container_names(wl)
+        result = await runner.run(["podman", "restart", *names], check=False, timeout=300)
+        redeployed = result.code != 0
+        if redeployed:
+            host = Host.model_validate(self.store.get("host", wl.host_id))
+            devices, missing = match_devices(wl.devices, host.devices, wl.id)
+            if missing:
+                raise RuntimeError("; ".join(missing))
+            peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+            plan = podman_plan(wl, wl.bind(host.address), devices, peers)
+            await manager.execute(plan, runner, self.vault)
+        failed = [t for t in await manager.smoke_tests(wl, runner) if not t["ok"]]
+        if failed:
+            raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
+        # Judge the repaired application by new checks, not by the old failures.
+        await self.write(
+            {"op": "put", "kind": "service", "id": svc["id"], "data": {**svc, "checks": []}}
+        )
+        return {"redeployed": redeployed}
 
     async def _move(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         from opstend.core.models import Host

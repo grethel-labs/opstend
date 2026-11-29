@@ -1,0 +1,165 @@
+"""Self-healing needs real observations: applications are checked on every node."""
+
+import json
+
+from opstend.adapters.runner import Result, Runner
+from opstend.config import Config
+from opstend.core.models import Host, Platform, Resources
+from opstend.runtime import Runtime
+from opstend.selfmanage import workloads as health
+from opstend.selfmanage.health import ProbeResult
+from opstend.workloads.catalog import load_builtin
+from opstend.workloads.models import WorkloadState
+
+
+def whoami():
+    w = load_builtin()["whoami"].instantiate("who", "Who", {}, {})
+    w.host_id, w.state = "linux:a", WorkloadState.RUNNING
+    return w
+
+
+class Podman(Runner):
+    def __init__(self, w, running=True, restarts=0, missing=()):
+        super().__init__()
+        self.w, self.running, self.restarts, self.missing = w, running, restarts, set(missing)
+        self.calls = []
+
+    async def run(self, argv, **kw):
+        from opstend.workloads.plan import container_names
+
+        self.calls.append(argv)
+        if argv[:2] == ["podman", "inspect"]:
+            lines = [
+                f"{n}\t{str(self.running).lower()}\t{self.restarts}\t"
+                + json.dumps({self.w.network_name: {"IPAddress": "10.89.0.2"}})
+                for n in container_names(self.w)
+                if n not in self.missing
+            ]
+            return Result(argv, 0, "\n".join(lines), "")
+        if argv[:2] == ["podman", "restart"] and self.missing:
+            return Result(argv, 125, "", "no such container")
+        return Result(argv, 0, "\n200", "")
+
+
+async def ok(_address, _port, _test):
+    return ""
+
+
+async def silent(_address, _port, _test):
+    return "TimeoutError"
+
+
+async def test_each_way_an_application_can_fail():
+    w = whoami()
+    for runner, probe, expected, text in (
+        (Podman(w), ok, "healthy", ""),
+        (Podman(w, running=False), ok, "unhealthy", "Not running"),
+        (Podman(w, missing=["who-web"]), ok, "unhealthy", "Missing"),
+        (Podman(w), silent, "unhealthy", "does not answer"),
+    ):
+        found, _ = await health.check(w, runner, {}, probe)
+        assert found.result == expected and text in found.detail, (expected, found)
+    _, counts = await health.check(w, Podman(w, restarts=2), {}, ok)
+    found, _ = await health.check(w, Podman(w, restarts=5), counts, ok)
+    assert found.result == "unhealthy" and "restarting" in found.detail.lower()
+
+
+def test_one_miss_warns_three_are_critical_and_the_window_is_bounded():
+    w = whoami()
+    bad = health.Check(ProbeResult.UNHEALTHY, "x")
+    doc = None
+    healths = []
+    for found in [bad, bad, bad] + [health.Check(ProbeResult.HEALTHY)] * 7:
+        doc = health.record(w, found, doc).model_dump(mode="json")
+        healths.append(doc["health"])
+    assert healths[:4] == ["warning", "warning", "critical", "ok"]
+    assert doc["checks"] == ["healthy"] * 5, "a stable application stops changing"
+
+
+async def test_real_checks_lead_to_a_restart_job(monkeypatch):
+    """Regression (found in the lab): outside the demo nothing was ever checked."""
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    for kind in ("service", "workload", "finding", "update", "node", "publication"):
+        rt.store.replace_kind(kind, {})
+    w = whoami()
+    rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    host = Host(
+        id="linux:a", name="a", platform=Platform.LINUX, address="10.0.0.2", capacity=Resources()
+    )
+    rt.store.put("host", host.id, host.model_dump(mode="json"))
+    podman = Podman(w, running=False)
+
+    class Machine:
+        runner = podman
+
+    rt.machines = {"linux:a": Machine()}
+    monkeypatch.setattr(rt, "own_hosts", lambda: ["linux:a"])
+
+    async def write(entry):
+        if entry["op"] == "put":
+            rt.store.put(entry["kind"], entry["id"], entry["data"])
+        else:
+            rt.store.delete(entry["kind"], entry["id"])
+
+    monkeypatch.setattr(rt, "write", write)
+    for _ in range(3):
+        await rt._watch_workloads()
+    service = rt.store.get("service", "wl-who")
+    assert service["health"] == "critical" and service["checks"] == ["unhealthy"] * 3
+    fleet = rt.fleet()
+    from opstend.selfmanage.reconciler import Observations
+
+    obs = Observations(
+        services=fleet.services(),
+        probes={s.id: [ProbeResult(c) for c in s.checks] for s in fleet.services()},
+    )
+    proposals = rt.reconciler.propose(obs)
+    assert [(p.target, p.steps[0].action) for p in proposals] == [
+        ("service/wl-who", "service.restart")
+    ]
+    # Stopping the application on purpose ends the watching: no alarm.
+    w.state = WorkloadState.STOPPED
+    rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    await rt._watch_workloads()
+    assert rt.store.get("service", "wl-who") is None
+
+
+async def test_repair_restarts_or_deploys_again_when_containers_are_gone(monkeypatch):
+    from opstend import actions
+    from opstend.core.store import Store
+    from opstend.workloads import manager
+
+    async def checks(wl, runner, *a):
+        return [{"ok": True}]
+
+    monkeypatch.setattr(manager, "smoke_tests", checks)
+    w = whoami()
+    for missing, redeployed in (((), False), (("who-web",), True)):
+        store = Store()
+        store.put("workload", w.id, w.model_dump(mode="json"))
+        host = Host(
+            id="linux:a",
+            name="a",
+            platform=Platform.LINUX,
+            address="10.0.0.2",
+            capacity=Resources(),
+        )
+        store.put("host", host.id, host.model_dump(mode="json"))
+        service = health.record(w, health.Check(ProbeResult.UNHEALTHY, "x"), None).model_dump(
+            mode="json"
+        )
+        store.put("service", service["id"], service)
+        podman = Podman(w, missing=missing)
+        machine = type("M", (), {"runner": podman})()
+        backend = actions.LiveBackend(store, {}, {}, {"linux:a": machine})
+
+        async def write(entry, store=store):
+            store.put(entry["kind"], entry["id"], entry["data"])
+
+        backend.write = write
+        result = await backend.call("service.restart", {"service": service["id"]})
+        assert result == {"redeployed": redeployed}
+        ran = [" ".join(argv) for argv in podman.calls]
+        assert any(c.startswith("podman restart who-web") for c in ran)
+        assert any(c.startswith("podman run") for c in ran) is redeployed
+        assert store.get("service", "wl-who")["checks"] == []

@@ -1,0 +1,158 @@
+"""Watch the applications this node runs, so that self-healing can act.
+
+Every node checks its own applications: all containers run and do not keep
+restarting, and every service answers its check (HTTP or an open port) on the
+container's address. The results are stored as one service entry per application,
+written only when something changes. After a few failed checks in a row the
+reconciler restarts it, within the automation policy's budget and cooldown.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+from opstend.adapters.runner import Runner
+from opstend.core.models import Health, Service
+from opstend.i18n import tr
+from opstend.selfmanage.health import ProbeResult
+from opstend.workloads.models import Workload, WorkloadState
+from opstend.workloads.plan import container_names
+
+WINDOW = 5  # results kept; the reconciler looks at the last three
+WATCHED = (WorkloadState.RUNNING, WorkloadState.TESTING)
+INSPECT = "{{.Name}}\t{{.State.Running}}\t{{.RestartCount}}\t{{json .NetworkSettings.Networks}}"
+
+
+@dataclass
+class Container:
+    running: bool
+    restarts: int
+    addresses: dict[str, str]  # network -> address
+
+
+@dataclass
+class Check:
+    result: ProbeResult
+    detail: str = ""
+
+
+def parse_inspect(text: str) -> dict[str, Container]:
+    out = {}
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 4:
+            continue
+        try:
+            networks = json.loads(parts[3]) or {}
+        except ValueError:
+            networks = {}
+        out[parts[0]] = Container(
+            parts[1] == "true",
+            int(parts[2] or 0),
+            {name: str(n.get("IPAddress") or "") for name, n in networks.items()},
+        )
+    return out
+
+
+async def containers(w: Workload, runner: Runner) -> dict[str, Container]:
+    result = await runner.run(
+        ["podman", "inspect", "--format", INSPECT, *container_names(w)], check=False, timeout=30
+    )
+    return parse_inspect(result.stdout)
+
+
+Answers = Callable[[str, int, dict[str, Any]], Awaitable[str]]
+
+
+async def answers(address: str, port: int, test: dict[str, Any]) -> str:
+    """Empty when the service passes its check, otherwise what went wrong."""
+    try:
+        if test.get("path") == "tcp":
+            _reader, writer = await asyncio.wait_for(asyncio.open_connection(address, port), 5)
+            writer.close()
+            return ""
+        async with httpx.AsyncClient(timeout=8) as client:
+            response = await client.get(f"http://{address}:{port}{test.get('path', '/')}")
+    except (OSError, TimeoutError, httpx.HTTPError) as exc:
+        return type(exc).__name__
+    if response.status_code not in test.get("expect_status", [200]):
+        return f"HTTP {response.status_code}"
+    if test.get("expect_text") and test["expect_text"] not in response.text:
+        return tr("the expected text is missing")
+    return ""
+
+
+async def check(
+    w: Workload,
+    runner: Runner,
+    restarts_before: dict[str, int],
+    probe: Answers = answers,
+) -> tuple[Check, dict[str, int]]:
+    """One round of checks, and the restart counters to compare the next round with."""
+    found = await containers(w, runner)
+    restarts = {name: c.restarts for name, c in found.items()}
+    missing = [n for n in container_names(w) if n not in found]
+    if missing:
+        text = tr("Missing containers: {names}", names=", ".join(missing))
+        return Check(ProbeResult.UNHEALTHY, text), restarts
+    stopped = [n for n, c in found.items() if not c.running]
+    if stopped:
+        text = tr("Not running: {names}", names=", ".join(stopped))
+        return Check(ProbeResult.UNHEALTHY, text), restarts
+    looping = [n for n, c in found.items() if c.restarts > restarts_before.get(n, c.restarts)]
+    if looping:
+        text = tr("Keeps restarting: {names}", names=", ".join(looping))
+        return Check(ProbeResult.UNHEALTHY, text), restarts
+    for test in w.tests:
+        if test.get("service") in (None, "egress"):
+            continue
+        container = found.get(w.container(str(test["service"])))
+        address = container.addresses.get(w.network_name, "") if container else ""
+        if not address:
+            return Check(ProbeResult.UNKNOWN, tr("The container has no address.")), restarts
+        problem = await probe(address, int(test["port"]), test)
+        if problem:
+            text = tr(
+                "{service} does not answer on port {port} ({problem})",
+                service=test["service"],
+                port=test["port"],
+                problem=problem,
+            )
+            return Check(ProbeResult.UNHEALTHY, text), restarts
+    return Check(ProbeResult.HEALTHY), restarts
+
+
+def service_id(workload_id: str) -> str:
+    return f"wl-{workload_id}"
+
+
+def record(w: Workload, found: Check, previous: dict[str, Any] | None) -> Service:
+    """The application's service entry after this round."""
+    history = [*(previous or {}).get("checks", []), str(found.result)][-WINDOW:]
+    health = {
+        ProbeResult.HEALTHY: Health.OK,
+        ProbeResult.DEGRADED: Health.WARNING,
+        ProbeResult.UNKNOWN: Health.UNKNOWN,
+    }.get(found.result)
+    if health is None:  # failed: a single miss is a warning, three in a row critical
+        recent = history[-3:]
+        bad = len(recent) == 3 and all(r == ProbeResult.UNHEALTHY for r in recent)
+        health = Health.CRITICAL if bad else Health.WARNING
+    service = Service(
+        id=service_id(w.id),
+        name=w.name,
+        host_id=w.host_id,
+        guest_id=f"{w.host_id}:podman:{w.container(w.services[0].name)}" if w.services else None,
+        health=health,
+        workload_id=w.id,
+        checks=history,
+        detail=found.detail,
+    )
+    service.remember_texts("detail")
+    return service

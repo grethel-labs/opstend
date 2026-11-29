@@ -1,4 +1,11 @@
 {
+ "the expected text is missing": "der erwartete Text fehlt",
+ "Missing containers: {names}": "Fehlende Container: {names}",
+ "Not running: {names}": "Läuft nicht: {names}",
+ "Keeps restarting: {names}": "Startet immer wieder neu: {names}",
+ "The container has no address.": "Der Container hat keine Adresse.",
+ "{service} does not answer on port {port} ({problem})": "{service} antwortet nicht auf Port {port} ({problem})",
+ "The application no longer exists.": "Die Anwendung gibt es nicht mehr.",
  "Create the proxy's way out": "Ausgang für den Proxy anlegen",
  "Remove the proxy's way out": "Ausgang des Proxys entfernen",
  "Close the new networks off from this host and your network": "Die neuen Netze gegen diesen Host und dein Netzwerk abschotten",

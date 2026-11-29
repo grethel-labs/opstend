@@ -52,8 +52,8 @@ export function Operations() {
           ))}
           {data.unhealthy.filter((s) => !incidents.some((i) => i.target === `service/${s.id}`)).map((s) => (
             <div key={s.id} className="item sev-stripe high">
-              <div className="row between"><span className="title">{s.name}</span><Pill state={s.health} /></div>
-              <div className="muted small">{s.description}</div>
+              <div className="row between"><span className="title">{s.workload_id ? <a href={href(`/apps/${s.workload_id}`)}>{s.name}</a> : s.name}</span><Pill state={s.health} /></div>
+              <div className="muted small">{s.detail || s.description}</div>
             </div>
           ))}
         </Card>

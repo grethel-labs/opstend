@@ -170,3 +170,24 @@ def test_formatted_times_survive_storing():
     )
     stored = json.loads(json.dumps(i18n.capture({"reason": text})))
     assert "02:00" in i18n.render(stored["reason"], "de")
+
+
+def test_texts_stored_by_earlier_versions_never_break_a_page():
+    """Regression (found in the lab): one old job made the whole job list fail."""
+    old = {
+        "t": "Waits for the window on {start:%a %H:%M}.",
+        "p": {"start": "2026-11-29 02:00:00+00:00"},
+    }
+    assert "02:00" in i18n.render(old, "de") and "02:00" in i18n.render(old, "en")
+    node = {
+        "t": "{node_name} has not reported since {node_last_seen:%H:%M}",
+        "p": {"node_name": "a", "node_last_seen": "2026-11-29T13:05:09.5+00:00"},
+    }
+    assert i18n.render(node, "en") == "a has not reported since 13:05"
+    for broken in (
+        {"t": "At {when:%H:%M}", "p": {"when": "soon"}},
+        {"t": "Missing {thing}", "p": {}},
+        {"t": "Odd {a.b} {0}", "p": {"a": 1}},
+    ):
+        assert isinstance(i18n.render(broken, "de"), str)
+    assert i18n.render({"t": "At {when:%H:%M}", "p": {"when": "soon"}}, "en") == "At soon"

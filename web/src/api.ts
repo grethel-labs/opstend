@@ -143,7 +143,6 @@ export type Finding = {
 export type Service = {
   id: string; name: string; description: string; guest_id: string | null; health: Health;
   endpoints: string[]; core: boolean; version: string | null; exposed: boolean;
-  guest?: Guest | null; host_name?: string | null;
-};
+  guest?: Guest | null; host_name?: string | null; workload_id?: string | null; detail?: string; };
 
 export type AuditEntry = { seq: number; at: string; actor: string; action: string; target: string; job_id: string | null; outcome: string; detail: Record<string, unknown> };
