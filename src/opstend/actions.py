@@ -48,6 +48,7 @@ BACKUP_ACTIONS = (
     "workload.verify_backup",
     "workload.restore",
     "workload.delete_backup",
+    "workload.update",
 )
 
 
@@ -199,6 +200,17 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 when=_backup_time(store, p),
             ),
         ),
+        "workload.update": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Update {workload}: {versions}. First tried on a copy of its data",
+                workload=w(p),
+                versions=", ".join(
+                    f"{name} {image.rsplit(':', 1)[-1]}"
+                    for name, image in sorted(p["images"].items())
+                ),
+            ),
+        ),
         "workload.delete_backup": (
             Category.BACKUP,
             lambda p: tr(
@@ -345,6 +357,10 @@ def _backup_facts(p: dict[str, Any], s: Store) -> Any:
 FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "adapter.build": _build_facts,
     "workload.restore": _backup_facts,
+    "workload.update": lambda p, s: {
+        k: (s.get("workload", p["workload"]) or {}).get(k)
+        for k in ("services", "host_id", "environment")
+    },
     "workload.delete_backup": _backup_facts,
     "workload.deploy": lambda p, s: {
         k: v
@@ -912,6 +928,9 @@ class LiveBackend:
                 doc.update(state="failed", message=str(exc)[:500])
                 await self._save_workload(doc)
                 raise
+            from opstend.workloads import updates
+
+            doc["pins"] = {**wl.pins, **await updates.pins(wl, runner)}
             failed = [t for t in doc["tests"] if not t["ok"]]
             if failed:
                 doc["state"] = "failed"
@@ -985,9 +1004,9 @@ class LiveBackend:
 
     def backup_ops(self) -> Any:
         from opstend.workloads import manager
-        from opstend.workloads.backup_ops import BackupOps
+        from opstend.workloads.update_ops import UpdateOps
 
-        return BackupOps(
+        return UpdateOps(
             store=self.store,
             write=self.write,
             vault=self.vault,
@@ -998,6 +1017,8 @@ class LiveBackend:
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         ops = self.backup_ops()
+        if action == "workload.update":
+            return dict(await ops.update(p["workload"], p["images"]))
         if action == "workload.backup":
             record = await ops.backup(p["workload"], p.get("kind") or "manual")
             return {"backup": record.id, "bytes": record.bytes, "downtime_s": record.downtime_s}

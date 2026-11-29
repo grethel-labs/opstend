@@ -87,9 +87,19 @@ test("a model builds an adapter, a person approves it", async ({ page }, info) =
   await expect(page.getByRole("link", { name: "Installieren" })).toBeVisible();
 });
 
+test("a newer application version is offered and installed as a job", async ({ page }) => {
+  await page.goto("/#/updates");
+  await expect(page.getByRole("link", { name: /MQTT Broker/ })).toContainText("neues Image");
+  await page.getByRole("link", { name: /Uptime Kuma/ }).click();
+  await expect(page.getByText("Neue Hauptversion")).toBeVisible();
+  await page.getByRole("button", { name: "Aktualisieren" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Kopie");
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+});
+
 test("an application is backed up and shows that its backup restores", async ({ page }) => {
   await page.goto("/#/apps/kuma");
-  const card = page.locator("section, .card", { has: page.getByRole("button", { name: "Jetzt sichern" }) }).first();
+  const card = page.locator(".card", { has: page.getByRole("button", { name: "Jetzt sichern" }) }).first();
   await expect(card.getByText("Wiederherstellung getestet").first()).toBeVisible();
   await expect(card.getByText("jede Nacht").first()).toBeAttached();
   await page.getByRole("button", { name: "Jetzt sichern" }).click();

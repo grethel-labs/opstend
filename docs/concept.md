@@ -56,10 +56,11 @@ project's single source of truth, and it only counts what runs on real systems.
 - Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window (tested against recorded output).
 - OpsTend updates itself in waves, with signature check and automatic rollback.
 - Applications are backed up every night to another host, with a stop of a few seconds at most for small data; OpsTend restores the newest backup in a sealed sandbox to prove it works, and can put an application back to any backup.
+- Applications update themselves - rebuilt images and fix releases in the maintenance window, newer versions after asking. Each version must first work on a copy of the data; if it fails for real, data and the exact old version come back. Tested live, including a database migration.
 
 **Not yet**
 
-- Updating applications to new versions (test in a sandbox, switch, roll back).
+- Reading release notes and security advisories of applications.
 - Backups to storage outside the fleet, and backups that only keep what changed.
 - Starting an application elsewhere when its host dies.
 - Rebooting hosts and withdrawing public access automatically.
@@ -78,7 +79,7 @@ project's single source of truth, and it only counts what runs on real systems.
 
 **Not yet**
 
-- Adapters that also carry updates, control actions and adaptations. Backups already cover the data volumes an adapter marks.
+- Adapters that also carry control actions and adaptations. Updates and backups already follow the adapter (how far versions may go, which data to keep).
 - Software that has to be built from source; adapters use published container images.
 - Reading documentation on other web sites; paste what matters into the build.
 

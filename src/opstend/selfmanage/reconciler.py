@@ -26,7 +26,7 @@ from opstend.core.jobs import Engine, Job, JobError, Step
 from opstend.core.models import Finding, Node, NodeState, Service, Severity, Update
 from opstend.core.policy import Category, Governor, Verdict
 from opstend.i18n import tr
-from opstend.selfmanage import backups
+from opstend.selfmanage import app_updates, backups
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
 
@@ -51,6 +51,7 @@ class Observations:
     findings: list[Finding] = field(default_factory=list)
     updates: list[Update] = field(default_factory=list)
     backups: list[dict[str, Any]] = field(default_factory=list)
+    app_updates: list[dict[str, Any]] = field(default_factory=list)
     publications: dict[str, str] = field(default_factory=dict)  # service id -> publication id
     names: dict[str, str] = field(default_factory=dict)  # object id -> display name
     workloads: list[dict[str, Any]] = field(default_factory=list)
@@ -192,6 +193,7 @@ class Reconciler:
                         key=f"sandbox:{wl['id']}",
                     )
                 )
+        out += app_updates.propose(obs.workloads, obs.app_updates, obs.name)
         out += backups.propose(
             obs.workloads, obs.backups, now, self.governor.policy.window.timezone, obs.name
         )
@@ -215,6 +217,8 @@ class Reconciler:
         budget = p.budget or p.target
         decision = self.governor.decide(p.category, budget, urgent=p.urgent, now=now)
         verdict = Verdict(decision.verdict)
+        if p.ask and verdict in (Verdict.RUN, Verdict.WAIT_WINDOW):
+            verdict = Verdict.WAIT_APPROVAL
         if verdict == Verdict.BLOCKED:
             return _incident(p, p.key or p.target, decision.reason, "needs_operator")
         if verdict not in (Verdict.RUN, Verdict.WAIT_WINDOW, Verdict.WAIT_APPROVAL):

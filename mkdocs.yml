@@ -67,6 +67,7 @@ nav:
   - Run it:
       - Adding any software: adapters.md
       - Backups: backups.md
+      - Application updates: app-updates.md
       - Operations: operations.md
       - Security: security.md
       - Architecture: architecture.md

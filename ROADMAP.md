@@ -14,8 +14,8 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Idea | Today | What is missing |
 | --- | --- | --- |
 | [One fleet, across sites](docs/concept.md#fleet) | ✅ works | UniFi is connected through the configuration file and tested only against recorded data. Linux is the only managed operating system; Windows and macOS machines are not managed. Rights per site (who may operate which location). Removing a machine from the fleet and revoking its certificate. A retired machine stays listed as down. |
-| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Updating applications to new versions (test in a sandbox, switch, roll back). Backups to storage outside the fleet, and backups that only keep what changed. Starting an application elsewhere when its host dies. Rebooting hosts and withdrawing public access automatically. |
-| [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Adapters that also carry updates, control actions and adaptations. Backups already cover the data volumes an adapter marks. Software that has to be built from source; adapters use published container images. Reading documentation on other web sites; paste what matters into the build. |
+| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Reading release notes and security advisories of applications. Backups to storage outside the fleet, and backups that only keep what changed. Starting an application elsewhere when its host dies. Rebooting hosts and withdrawing public access automatically. |
+| [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Adapters that also carry control actions and adaptations. Updates and backups already follow the adapter (how far versions may go, which data to keep). Software that has to be built from source; adapters use published container images. Reading documentation on other web sites; paste what matters into the build. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
 | [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Passkeys or a second factor for signing in. Notifications on the phone for incidents and pending decisions. |
 
@@ -33,9 +33,8 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 ## Next, in this order
 
 1. ~~Adapters built with AI~~: built and tested on real hosts (see below).
-2. **Application life cycle.** Backups and restore tests are built (see below). Next:
-   **updates** (new versions tested on a copy of the data, switched over, rolled back when
-   checks fail), then **control actions** and changing an installed application's settings.
+2. **Application life cycle.** Backups, restore tests and updates are built (see below).
+   Next: **control actions** and changing an installed application's settings.
 3. **Retire machines:** remove a node from the fleet, revoke its certificate (it must not
    reach the cluster port again) and move its applications first.
 4. **Resilience:** start applications on another host from their backup when a host dies;
@@ -63,6 +62,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Network graph, insights, path explanation, excaliplant topology | done | unit + browser tests |
 | Security scans (Trivy/OSV, KEV, EPSS, exposure, hardening) | done | unit tests |
 | Self-management: reconciler, policy, budgets | done | unit + API tests. **Correction:** until 2026-11-29 this row said "done" while applications were checked only in the demo, and quarantine and backup triggers had no live action |
+| Application updates: found by tag and digest, tried on a data copy in a sealed sandbox, switched, rolled back with data and exact images | done | unit + API tests; **live**: Miniflux 2.2.3 → 2.3.5 (schema 99 → 135, data kept, 80 s); Postgres 19 failed in the sandbox with its own error quoted, running containers untouched |
 | Application backups: nightly to another host, restore tests in a sealed sandbox, restore with a safety backup first, retention | done | unit + API tests; **live** with Miniflux + Postgres (67 MB): stopped 0.8 s; a feed added later was gone after restoring; a backup with one file removed failed its test with the cause quoted and "needs you"; a scheduled backup and its restore test ran without anyone |
 | Job dispatch (one job per application at a time) | done | unit tests. **Correction:** until 2026-11-29 an approved job started beside whatever else ran on the same application (found live: two restore tests broke each other), and only the leader's page showed what needs a person |
 | Containers on Debian 13 / Ubuntu 24.04+ (AppArmor) | done | **Correction:** until 2026-11-29 every image that switches users with gosu (Postgres, MariaDB and many more) hung forever on such hosts, so most applications with a database never started; only single-container apps had been tested. Fixed with OpsTend's own container profile; **live**: Postgres starts and shuts down cleanly with no-new-privileges and AppArmor on |

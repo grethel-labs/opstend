@@ -1,4 +1,5 @@
 import { api, type Job } from "../api";
+import { AllAppVersions } from "../components/AppVersions";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading, useJobFlow } from "../components/ui";
 import { useCan, useData, useLang, useT } from "../lib";
@@ -26,6 +27,7 @@ export function Updates() {
         </div>
         <div className="small muted">{t("Next maintenance window")}: <b>{new Date(data.next_window).toLocaleString(lang, { weekday: "long", hour: "2-digit", minute: "2-digit" })}</b></div>
       </div>
+      <AllAppVersions />
       <div className="grid split">
         <Card title={t("Available")} flush>
           {data.updates.length === 0 && <Empty>{t("Everything is up to date.")}</Empty>}

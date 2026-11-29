@@ -976,6 +976,23 @@ def load(store: Store) -> None:
             ok=True, at=night.created_at + timedelta(minutes=2), host_id=night.host_id
         )
         store.put("backup", night.id, night.model_dump(mode="json"))
+    from opstend.workloads.updates import AppUpdates, ImageUpdate, UpdateKind
+
+    store.replace_kind("app_update", {})
+    for wl, kind, newer in (
+        (kuma, UpdateKind.MAJOR, "docker.io/louislam/uptime-kuma:2"),
+        (mqtt, UpdateKind.REBUILD, str(mqtt.services[0].image)),
+    ):
+        service = wl.services[0]
+        news = AppUpdates(
+            id=wl.id,
+            items=[
+                ImageUpdate(
+                    service=service.name, current=str(service.image), candidate=newer, kind=kind
+                )
+            ],
+        )
+        store.put("app_update", wl.id, news.model_dump(mode="json"))
         for svc in wl.services:
             gid = f"{wl.host_id}:podman:{wl.id}-{svc.name}"
             store.put(
