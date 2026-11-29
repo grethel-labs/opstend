@@ -21,6 +21,9 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
 
 class Role(StrEnum):
     VIEWER = "viewer"
@@ -122,23 +125,24 @@ class Sessions:
 # --- API tokens ----------------------------------------------------------------
 #
 # For scripts and `opstend apply`: `Authorization: Bearer ot_<id>_<secret>`. The secret
-# is not stored in any form: it is derived from the token's id and a random value with a
-# cluster key, which is itself stored encrypted. The replicated data alone can neither
-# check nor forge a token. A token never has more rights than its creator has now.
+# is the private half of a key pair and exists only in the token. Stored is the public
+# half, which checks a presented secret but cannot produce it: neither a copy of the
+# cluster's data nor the data key gives anybody a working token. A token never has more
+# rights than its creator has now.
 
 API_TOKEN_PREFIX = "ot"  # noqa: S105 - a prefix, not a secret
 
 
-def new_api_token(key: str) -> tuple[str, str, str]:
-    """(the token, shown once; its id; the random value to store with it)."""
-    token_id, nonce = secrets.token_hex(6), secrets.token_hex(16)
-    return f"{API_TOKEN_PREFIX}_{token_id}_{_derive(key, token_id, nonce)}", token_id, nonce
+def new_api_token() -> tuple[str, str, str]:
+    """(the token, shown once; its id; the public key to store)."""
+    token_id, seed = secrets.token_hex(6), secrets.token_bytes(32)
+    secret = base64.urlsafe_b64encode(seed).decode().rstrip("=")
+    return f"{API_TOKEN_PREFIX}_{token_id}_{secret}", token_id, _public_of(seed)
 
 
-def _derive(key: str, token_id: str, nonce: str) -> str:
-    bound = f"opstend api token\0{token_id}\0{nonce}".encode()
-    digest = hmac.new(key.encode(), bound, "sha256").digest()
-    return base64.urlsafe_b64encode(digest).decode().rstrip("=")
+def _public_of(seed: bytes) -> str:
+    key = Ed25519PrivateKey.from_private_bytes(seed)
+    return key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
 
 
 def parse_api_token(value: str) -> tuple[str, str] | None:
@@ -149,13 +153,17 @@ def parse_api_token(value: str) -> tuple[str, str] | None:
 
 
 def api_token_session(
-    secret: str, record: dict[str, Any], owner: dict[str, Any] | None, now: float, key: str
+    secret: str, record: dict[str, Any], owner: dict[str, Any] | None, now: float
 ) -> Session | None:
     """The rights a presented token gives right now, or None."""
-    if owner is None or not record.get("nonce"):
+    if owner is None or not record.get("public"):
         return None
-    expected = _derive(key, str(record["id"]), str(record["nonce"]))
-    if not hmac.compare_digest(expected.encode(), secret.encode()):
+    try:
+        seed = base64.urlsafe_b64decode(secret + "=" * (-len(secret) % 4))
+        presented = _public_of(seed)
+    except ValueError:  # not base64, or not a key of this length
+        return None
+    if not hmac.compare_digest(presented, str(record["public"])):
         return None
     expires = record.get("expires")
     if expires is not None and now >= float(expires):

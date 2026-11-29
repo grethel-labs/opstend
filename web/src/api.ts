@@ -10,6 +10,8 @@ export type Session = {
   version: string;
   site?: string;
   removed?: boolean;
+  /** Set on a machine that only carries out: where the web app that decides runs. */
+  managed_by?: string[];
   setup?: boolean;
   joining?: boolean;
   needs_code?: boolean;

@@ -23,11 +23,11 @@ from typing import TYPE_CHECKING, Any
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from starlette.responses import JSONResponse
 
 from opstend import i18n
-from opstend.cluster import certificates
+from opstend.cluster import certificates, reports
 from opstend.cluster.consensus import NotLeader, SnapshotRequest, VoteRequest
 from opstend.cluster.enrollment import (
     ClusterCA,
@@ -37,8 +37,16 @@ from opstend.cluster.enrollment import (
     make_csr,
     new_key,
 )
-from opstend.cluster.peers import REMOVED, Connections, Peer, is_revoked, may_command
+from opstend.cluster.peers import (
+    REMOVED,
+    RESTRICTED_MAY,
+    Connections,
+    Peer,
+    is_revoked,
+    restricted,
+)
 from opstend.cluster.transport import decode_append
+from opstend.core.models import Node, Usage
 from opstend.i18n import tr
 
 if TYPE_CHECKING:
@@ -209,6 +217,22 @@ class JoinRequest(BaseModel):
     node: dict[str, Any]
 
 
+def _machine_of(rt: Runtime, node: dict[str, Any]) -> str | None:
+    """The one machine a node at another site may report: the one it already is, or at
+    first the one named like it, if nothing else is that machine.
+    """
+    if node.get("host_id"):
+        return str(node["host_id"])
+    wanted = f"linux:{node['name']}"
+    taken = any(
+        other["id"] != node["id"] and other.get("host_id") == wanted
+        for other in rt.store.list("node")
+    )
+    configured = wanted in rt.integrations.linux and wanted not in rt.integrations.local
+    known = rt.store.get("host", wanted) is not None
+    return None if taken or configured or known else wanted
+
+
 def web_routes(app: FastAPI, rt: Runtime) -> None:
     """Join endpoints on the web port (TLS, no session: the token proves the right)."""
 
@@ -255,29 +279,41 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
                     name=existing.get("name", node_id),
                 ),
             )
-        await rt.write({"op": "delete", "kind": "join_token", "id": body.token_hash})
         info = body.node
-        await rt.write(
-            {
-                "op": "put",
-                "kind": "node",
-                "id": node_id,
-                "data": {
+        name = str(info.get("name", node_id))[:64]
+        if any(
+            other["id"] != node_id and str(other.get("name", "")).lower() == name.lower()
+            for other in rt.store.list("node")
+        ):
+            raise HTTPException(
+                409,
+                tr(
+                    "A node named {name} is already in the cluster. Join under another name.",
+                    name=name,
+                ),
+            )
+        labels = {str(k)[:64]: str(v)[:64] for k, v in dict(info.get("labels", {})).items()}
+        if token.get("external"):
+            # Decided by whoever created the code, not by the machine that uses it.
+            labels.update(external="yes", voter="no")
+        try:
+            joining = Node.model_validate(
+                {
                     "id": node_id,
-                    "name": str(info.get("name", node_id))[:64],
+                    "name": name,
                     "address": str(info.get("address", ""))[:255],
-                    "version": str(info.get("version", "")),
+                    "version": str(info.get("version", ""))[:64],
                     "state": "joining",
                     "voter": False,
                     "site": str(info.get("site", "default"))[:64],
-                    "labels": {k: str(v)[:64] for k, v in dict(info.get("labels", {})).items()},
-                    "capacity": info.get("capacity", {}),
-                    "usage": {},
-                    "last_seen": datetime.now(UTC).isoformat(),
-                    "host_id": None,
-                },
-            }
-        )
+                    "labels": labels,
+                    "capacity": info.get("capacity") or {},
+                }
+            ).model_dump(mode="json")
+        except ValidationError as exc:
+            raise HTTPException(422, "the description of the new node cannot be read") from exc
+        await rt.write({"op": "delete", "kind": "join_token", "id": body.token_hash})
+        await rt.write({"op": "put", "kind": "node", "id": node_id, "data": joining})
         peers = json.loads(rt.store.meta("peers") or "{}")
         peers[node_id] = f"https://{info.get('address')}:{info.get('cluster_port', 47471)}"
         await rt.write({"op": "meta", "key": "peers", "value": json.dumps(peers)})
@@ -312,18 +348,6 @@ def _proof_ok(body: JoinRequest, token: dict[str, Any]) -> bool:
     return hmac.compare_digest(expected, body.proof)
 
 
-# What asks a node to act. A node at another site without a vote may not (see peers).
-COMMANDS = (
-    "/cluster/raft/",
-    "/cluster/exec",
-    "/cluster/self-update",
-    "/cluster/volume/pull",
-    "/cluster/shell",
-    "/cluster/screen",
-    "/cluster/pty",
-)
-
-
 def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
     """Endpoints on the cluster port. The TLS layer already required a CA certificate;
     here the certificate also has to belong to a node that may ask (see peers).
@@ -337,7 +361,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         if is_revoked(rt.store, peer):
             return REMOVED
         path = scope.get("path", "")
-        if path.startswith(COMMANDS) and not may_command(rt.store, rt.raft.voters, peer):
+        if restricted(rt.store, rt.raft.voters, peer.node_id) and path not in RESTRICTED_MAY:
             return "a node at another site without a vote cannot command this one"
         return ""
 
@@ -388,7 +412,23 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         return asdict(await rt.raft.handle_snapshot(SnapshotRequest(**body)))
 
     @app.post("/cluster/propose")
-    async def propose(body: dict[str, Any]) -> dict[str, Any]:
+    async def propose(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        """A member asks the leader to change the cluster's data."""
+        asking = caller(request).node_id
+        if body.get("op") == "voters":
+            # The leader changes the voters itself. Taking this from the network would let
+            # any member give itself a vote, and with it the CA key.
+            rt.audit.record(asking, "cluster.refused", "voters", "refused")
+            raise HTTPException(403, "who has a vote is not decided over the network")
+        if restricted(rt.store, rt.raft.voters, asking):
+            node = rt.store.get("node", asking) or {}
+            try:
+                reports.check(rt.store, node.get("host_id"), body)
+            except reports.Refused as exc:
+                log.warning("refused a change asked for by %s: %s", asking, exc)
+                what = f"{body.get('op')} {body.get('kind', '')}"[:80]
+                rt.audit.record(asking, "cluster.refused", what, "refused")
+                raise HTTPException(403, str(exc)) from exc
         try:
             result = await rt.raft.propose(body)
         except NotLeader as exc:
@@ -434,11 +474,24 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             raise HTTPException(403, str(exc)) from exc
         return {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
 
+    @app.post("/cluster/volume/grant")
+    async def volume_grant(body: dict[str, Any], request: Request) -> dict[str, str]:
+        """The leader allows one node to copy one volume from this machine, once."""
+        if caller(request).node_id not in rt.raft.voters:
+            raise HTTPException(403, "only the cluster's voters hand out copies")
+        return {"ticket": rt.grant_export(str(body.get("volume", "")), str(body.get("node", "")))}
+
     @app.post("/cluster/volume/export")
-    async def volume_export(body: dict[str, Any]) -> StreamingResponse:
-        """Another member copies a workload volume from this machine."""
+    async def volume_export(body: dict[str, Any], request: Request) -> StreamingResponse:
+        """Another member copies a workload volume from this machine, with a ticket for
+        exactly this copy. Membership alone gives no access to anybody's data.
+        """
         from opstend.workloads.stream import export_stream
 
+        if not rt.redeem_export(
+            str(body.get("ticket", "")), str(body.get("volume", "")), caller(request).node_id
+        ):
+            raise HTTPException(403, "no ticket for this copy; update every node to one version")
         if not rt.own_hosts():
             raise HTTPException(403, "this node does not manage its machine")
         return StreamingResponse(
@@ -457,6 +510,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
                 str(body.get("source", "")),
                 dict(body.get("export") or {}),
                 dict(body.get("import") or {}),
+                str(body.get("ticket", "")),
             )
         except (RuntimeError, ConnectionError, OSError, httpx.HTTPError) as exc:
             raise HTTPException(502, str(exc)[:500]) from exc
@@ -468,10 +522,10 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
     console_api.cluster_shell_routes(app, rt)
 
     @app.post("/cluster/join-token")
-    async def join_token() -> dict[str, str]:
+    async def join_token(body: dict[str, Any]) -> dict[str, str]:
         """A member asks the founding node for a join token while it adds a host."""
         try:
-            return {"token": await rt.issue_join_token()}
+            return {"token": await rt.issue_join_token(bool(body.get("external")))}
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from exc
 
@@ -482,13 +536,23 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         node = rt.store.get("node", str(body.get("id")))
         if node is None:
             raise HTTPException(404, "unknown node")
+        try:
+            usage = Usage.model_validate(body.get("usage") or {}).model_dump()
+        except ValidationError as exc:
+            raise HTTPException(422, "unreadable usage figures") from exc
         node.update(
             last_seen=datetime.now(UTC).isoformat(),
-            usage=body.get("usage", {}),
-            version=str(body.get("version", node.get("version", ""))),
+            usage=usage,
+            version=str(body.get("version", node.get("version", "")))[:64],
         )
-        if isinstance(body.get("host_id"), str) and body["host_id"].startswith("linux:"):
-            node["host_id"] = body["host_id"][:128]
+        claimed = body.get("host_id")
+        if isinstance(claimed, str) and claimed.startswith("linux:"):
+            if not restricted(rt.store, rt.raft.voters, node["id"]):
+                node["host_id"] = claimed[:128]
+            elif _machine_of(rt, node) == claimed:
+                node["host_id"] = claimed
+            else:
+                log.warning("%s may not report the machine %s", node["id"], claimed[:128])
         # A node says what it can do now; an older version says nothing.
         features = body.get("features")
         node["features"] = (

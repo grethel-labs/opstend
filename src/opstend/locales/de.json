@@ -1745,5 +1745,9 @@
  "User names have 2 to 32 letters, digits, dots, dashes or underscores.": "Benutzernamen bestehen aus 2 bis 32 Buchstaben, Ziffern, Punkten, Binde- oder Unterstrichen.",
  "There must be at least one administrator.": "Es muss mindestens einen Administrator geben.",
  "Also manages accounts, the cluster, settings and consoles.": "Verwaltet zusätzlich Konten, den Cluster, Einstellungen und Konsolen.",
- "From the new host, these cannot be reached: {addresses}. Two usual reasons: your VPN's rules do not allow it, or the replies do not find back – your router needs a route to the VPN network via your VPN server.": "Vom neuen Host aus nicht erreichbar: {addresses}. Zwei übliche Gründe: Die Regeln deines VPN erlauben es nicht, oder die Antworten finden nicht zurück – dein Router braucht eine Route ins VPN-Netz über deinen VPN-Server."
+ "From the new host, these cannot be reached: {addresses}. Two usual reasons: your VPN's rules do not allow it, or the replies do not find back – your router needs a route to the VPN network via your VPN server.": "Vom neuen Host aus nicht erreichbar: {addresses}. Zwei übliche Gründe: Die Regeln deines VPN erlauben es nicht, oder die Antworten finden nicht zurück – dein Router braucht eine Route ins VPN-Netz über deinen VPN-Server.",
+ "This machine only carries out what OpsTend decides. Open OpsTend at {addresses}.": "Diese Maschine führt nur aus, was OpsTend entscheidet. Öffne OpsTend unter {addresses}.",
+ "It receives updates, backups and applications like every other machine. Sign in and make changes here:": "Sie bekommt Updates, Backups und Anwendungen wie jede andere Maschine. Anmelden und ändern kannst du hier:",
+ "This machine is managed from elsewhere.": "Diese Maschine wird von woanders verwaltet.",
+ "This protects your fleet: whoever breaks into a machine at another site cannot decide anything about the others.": "Das schützt deine Flotte: Wer in eine Maschine an einem anderen Standort einbricht, kann über die anderen nichts entscheiden."
 }

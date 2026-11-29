@@ -9,7 +9,9 @@ import json
 import logging
 import os
 import random
+import secrets
 import ssl
+import time
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
@@ -71,6 +73,7 @@ log = logging.getLogger("opstend")
 UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 # What this version does that the rest of the cluster relies on.
 FEATURES = ["fence"]
+TICKET_SECONDS = 600  # how long a granted volume copy may take to start
 # Actions that only copy and check data: they run beside the other jobs.
 DATA_ACTIONS = ("workload.backup", "workload.verify_backup")
 MAX_COPIES = 2
@@ -147,6 +150,7 @@ class Runtime:
         self.restart_hook: Callable[[], None] | None = None
         self.restart_requested = False
         self.removed = False  # the cluster told this node that it was removed
+        self._exports: dict[str, tuple[str, str, float]] = {}  # ticket -> volume, node, until
         if demo:
             from opstend.demo import fixtures
             from opstend.demo.onboarding import DemoRunner, no_ping
@@ -498,7 +502,10 @@ class Runtime:
         async with httpx.AsyncClient(verify=self.identity.client_context(), timeout=10) as c:
             resp = await c.post(f"{peers[leader]}{path}", json=body)
         if resp.status_code == 403:
-            self._refused(str(resp.json().get("detail", "")))
+            reason = str(resp.json().get("detail", ""))
+            self._refused(reason)
+            if reason != REMOVED:
+                raise PermissionError(reason)  # final: asking again changes nothing
         if resp.status_code != 200:
             raise NotLeader(leader)
         data = resp.json()
@@ -653,7 +660,7 @@ class Runtime:
         result: dict[str, Any] = resp.json()
         return result
 
-    async def issue_join_token(self) -> str:
+    async def issue_join_token(self, external: bool = False) -> str:
         ca = self.identity.ca() if self.identity else None
         if ca is None:
             raise RuntimeError("only the node that created the cluster can issue join tokens")
@@ -665,12 +672,52 @@ class Runtime:
                 "op": "put",
                 "kind": "join_token",
                 "id": ClusterCA.secret_hash(issued.token),
-                "data": {"secret": secret.hex(), "expires": issued.expires_at.isoformat()},
+                "data": {
+                    "secret": secret.hex(),
+                    "expires": issued.expires_at.isoformat(),
+                    # Whoever uses this code joins as a node at another site.
+                    "external": external,
+                },
             }
         )
         return issued.token
 
     # -- moving workload data between nodes --------------------------------
+
+    def grant_export(self, volume: str, node_id: str) -> str:
+        """Allow `node_id` to copy `volume` from this machine once, within ten minutes."""
+        now = time.monotonic()
+        for old, (_, _, until) in list(self._exports.items()):
+            if until < now:
+                del self._exports[old]
+        ticket = secrets.token_urlsafe(24)
+        self._exports[ticket] = (volume, node_id, now + TICKET_SECONDS)
+        return ticket
+
+    def redeem_export(self, ticket: str, volume: str, node_id: str) -> bool:
+        found = self._exports.get(ticket)
+        if found is None or found[:2] != (volume, node_id) or found[2] < time.monotonic():
+            return False
+        del self._exports[ticket]
+        return True
+
+    async def _export_ticket(self, source: str, volume: str, target: str) -> str:
+        if source == target:
+            return ""  # a copy on one machine does not cross the network
+        if source == self.config.node.id:
+            return self.grant_export(volume, target)
+        peers = json.loads(self.store.meta("peers") or "{}")
+        if source not in peers or self.identity is None:
+            raise RuntimeError(f"no cluster address for {source}")
+        async with httpx.AsyncClient(verify=self.identity.client_context(), timeout=30) as c:
+            resp = await c.post(
+                f"{peers[source]}/cluster/volume/grant", json={"volume": volume, "node": target}
+            )
+        if resp.status_code == 404:
+            return ""  # an older node, which does not ask for tickets yet
+        if resp.status_code != 200:
+            raise RuntimeError(str(resp.json().get("detail", resp.status_code))[:500])
+        return str(resp.json()["ticket"])
 
     async def pull_volume_here(
         self,
@@ -678,6 +725,7 @@ class Runtime:
         source: str,
         export_options: dict[str, Any],
         import_options: dict[str, Any],
+        ticket: str = "",
     ) -> dict[str, Any]:
         """Copy a volume from node `source` onto this machine. `volume` is what is read there;
         `into` in the import options names where it goes here, if that differs (backups).
@@ -697,7 +745,7 @@ class Runtime:
             client.stream(
                 "POST",
                 f"{peers[source]}/cluster/volume/export",
-                json={"volume": volume, "options": export_options},
+                json={"volume": volume, "options": export_options, "ticket": ticket},
             ) as resp,
         ):
             resp.raise_for_status()
@@ -712,8 +760,11 @@ class Runtime:
         import_options: dict[str, Any],
     ) -> dict[str, Any]:
         """Ask node `target` to copy a volume from node `source`; data goes directly."""
+        ticket = await self._export_ticket(source, volume, target)
         if target == self.config.node.id:
-            return await self.pull_volume_here(volume, source, export_options, import_options)
+            return await self.pull_volume_here(
+                volume, source, export_options, import_options, ticket
+            )
         peers = json.loads(self.store.meta("peers") or "{}")
         if target not in peers or self.identity is None:
             raise RuntimeError(f"no cluster address for {target}")
@@ -725,6 +776,7 @@ class Runtime:
                     "source": source,
                     "export": export_options,
                     "import": import_options,
+                    "ticket": ticket,
                 },
             )
         if resp.status_code != 200:
@@ -734,12 +786,12 @@ class Runtime:
 
     # -- adding hosts, integrations and the site VPN -----------------------
 
-    async def join_token(self) -> str:
+    async def join_token(self, external: bool = False) -> str:
         """A one-time join token; only the founding node can sign, so ask it if needed."""
         if self.demo:
             return "opstend1.demo.demo"
         if self.identity is not None and self.identity.ca() is not None:
-            return await self.issue_join_token()
+            return await self.issue_join_token(external)
         peers = json.loads(self.store.meta("peers") or "{}")
         if self.identity is None:
             raise RuntimeError("this node has no cluster identity")
@@ -750,7 +802,7 @@ class Runtime:
                 async with httpx.AsyncClient(
                     verify=self.identity.client_context(), timeout=10
                 ) as c:
-                    resp = await c.post(f"{url}/cluster/join-token", json={})
+                    resp = await c.post(f"{url}/cluster/join-token", json={"external": external})
                 if resp.status_code == 200:
                     return str(resp.json()["token"])
         raise RuntimeError("the node that created the cluster is not reachable")
@@ -1347,6 +1399,24 @@ class Runtime:
                 self.write({"op": "put", "kind": "candidate", "id": cand.key, "data": asdict(cand)})
             )
             self._tasks.append(task)
+
+    @property
+    def restricted(self) -> bool:
+        """This node only carries out: it runs at another site and has no vote."""
+        if self.demo or self.identity is None:
+            return False
+        me = self.config.node.id
+        node = self.store.get("node", me) or {"labels": self.config.node.labels}
+        return node.get("labels", {}).get("external") == "yes" and me not in self.raft.voters
+
+    def controller_urls(self) -> list[str]:
+        """Where the web app that decides things runs."""
+        port = self.config.listen.web.rpartition(":")[2]
+        return [
+            f"https://{n['address']}:{port}"
+            for n in self.store.list("node")
+            if n["id"] in self.raft.voters and n.get("address")
+        ]
 
     def own_hosts(self) -> list[str]:
         """This node's machine, once its agent is running."""

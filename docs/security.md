@@ -6,9 +6,9 @@
 | --- | --- |
 | Browser → API | HTTPS, scrypt passwords, HttpOnly SameSite=Strict session, CSRF header, role checks (viewer, operator, admin), login rate limit, strict CSP |
 | First start | A fresh node can only be set up or connected with its setup code (rate limited, deleted afterwards) |
-| Scripts → API | API tokens: shown once and never stored; derived from an encrypted cluster key and checked against it, never more rights than their creator has now, cannot manage tokens or open consoles; revoked on every node at once |
+| Scripts → API | API tokens: shown once; the secret is the private half of a key pair and only the public half is stored; never more rights than their creator has now, cannot manage tokens or open consoles; revoked on every node at once |
 | API → host | Unprivileged service; root work only through the agent's allowlist; no shell strings. The agent's socket belongs to the service user alone, and the agent checks the caller's user id |
-| Node ↔ node | Mutual TLS 1.3 with the cluster CA; join tokens are single-use, expire after 30 min and are bound to the certificate request and to what the node says about itself. The cluster signs its answer (certificate, peers, data key) for that request, so nothing between the two machines can change it |
+| Node ↔ node | Mutual TLS 1.3 with the cluster CA; who gets a vote is never decided over the network; a volume or backup leaves a machine only with a one-time ticket from the leader; join tokens are single-use, expire after 30 min and are bound to the certificate request and to what the node says about itself. The cluster signs its answer (certificate, peers, data key) for that request, so nothing between the two machines can change it |
 | OpsTend → Proxmox/UniFi | Least-privilege accounts; certificate pinned at adoption |
 | OpsTend → Linux | SSH keys, `StrictHostKeyChecking=yes` with a pinned known_hosts |
 | Adding a host | The person confirms the SSH host key or certificate fingerprint first; the password or key is used once, kept in memory only and never replicated |
@@ -19,6 +19,29 @@
 | Application → host and network | A host firewall (`opstend isolate`) closes every workload network: towards its own host only DNS; no private networks (LAN, VPNs, other applications) unless a person allows “May reach devices in your local network” for it, and then still not its own host. It is set before the first container starts, restored at boot before containers return and by the agent if removed. Containers also run in their own user namespace with all capabilities dropped. |
 | Releases → nodes | Sigstore signature of SHA256SUMS bound to the release workflow identity; checksum of the wheel; fail closed; automatic rollback when the new version is unhealthy |
 | Model → actions | Model output is data; actions are checked against the registry and need the same approval as any job |
+
+## Machines at another site
+
+A host added as **external** is the one most exposed to the outside. It gets the same
+updates, backups and applications as every other machine, but it only carries out:
+
+- Of everything a cluster member can ask of another, it may only report about itself:
+  that it is alive, the inventory of its own machine, the health of its own applications
+  and that it removed an old copy of one. The leader checks every report against the
+  node's certificate. Every other request is refused and recorded, and so is every new
+  endpoint until it is listed.
+- It cannot get a vote, hand out connection codes or command other machines. The planner
+  never makes it a voter.
+- Whether a machine is external is decided by whoever creates its connection code, not by
+  the machine that uses it.
+- Its web app shows only where to sign in. API tokens do not work there.
+
+**What this does not protect yet:** an external machine still keeps a full copy of the
+cluster's data together with the key for the stored secrets. Whoever takes it over can
+read them, including keys and passwords for other systems, although they cannot change
+the cluster through OpsTend. If such a machine is broken into, remove it and replace
+the secrets you stored. Ending this copy is the next step; see the
+[roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
 
 ## Signing in
 
@@ -34,8 +57,9 @@ set up with a QR code.
   password can therefore also keep you out for a few minutes.
 - Turning it off or getting new recovery codes needs the password and a code. API tokens
   cannot change how anyone signs in.
-- Both lost: `sudo opstend second-factor-off <user name>` on any node. Whoever has root
-  on a node controls OpsTend anyway.
+- Both lost: `sudo opstend second-factor-off <user name>` on a machine in your own
+  network. Whoever has root there controls OpsTend anyway; machines at another site
+  cannot do it.
 - API tokens are separate credentials: a second factor does not apply to them. Give them
   short lifetimes.
 
