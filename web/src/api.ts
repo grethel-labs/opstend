@@ -10,6 +10,9 @@ export type Session = {
   version: string;
   site?: string;
   setup?: boolean;
+  joining?: boolean;
+  needs_code?: boolean;
+  node?: { name: string; address: string };
 };
 
 let csrf = "";
@@ -40,7 +43,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
     const detail = data?.detail;
-    throw new ApiError(res.status, typeof detail === "string" ? detail : res.statusText);
+    // Invalid fields come as a list: name them instead of showing "Unprocessable Content".
+    const invalid = Array.isArray(detail)
+      ? detail.map((d: { loc?: unknown[]; msg?: string }) => `${(d.loc ?? []).slice(1).join(".")}: ${d.msg ?? ""}`).join("; ")
+      : "";
+    throw new ApiError(res.status, typeof detail === "string" ? detail : invalid || res.statusText);
   }
   return data as T;
 }

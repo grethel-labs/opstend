@@ -87,6 +87,7 @@ Parts of the docs are generated from code; CI fails when they are stale
 | Output | Source |
 | --- | --- |
 | `docs/zorec.md`, `docs/de/zorec.md`, `docs/zorec/*.svg` | `web/src/components/mascot/art.ts`, `mascot.css`, `de.json` |
+| `docs/reference/*` (API, `apply` file, node config, CLI) | endpoint docstrings and route roles, `declare/schema.py`, `config.py`, `cli.py` (run `uv run python scripts/docs_reference.py`) |
 
 A new gesture or mood needs a title and a "when" text in `art.ts` and its German text.
 

@@ -3,6 +3,7 @@
 #
 #   curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh
 #   sudo sh install.sh --version 0.3.0 --join opstend1.<fingerprint>.<secret>
+#   sudo sh install.sh --apply setup.yaml     # set up (or join) as described in a file
 #
 # What it does, in order:
 #   1. detects architecture (amd64, arm64, armv7, ppc64le, s390x, riscv64, 386), distribution
@@ -29,6 +30,7 @@ LABELS=""
 DEMO="no"
 WHEEL_FILE=""
 SERVICE="yes"
+APPLY=""
 
 say() { printf '\033[1;36mopstend\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mopstend\033[0m %s\n' "$*" >&2; exit 1; }
@@ -42,14 +44,16 @@ while [ $# -gt 0 ]; do
     --site) SITE="$2"; shift 2 ;;
     --label) LABELS="$LABELS $2"; shift 2 ;;    # key=value, may be repeated
     --demo) DEMO="yes"; shift ;;
+    --apply) APPLY="$2"; shift 2 ;;             # a YAML file, see docs/reference/apply.md
     --wheel) WHEEL_FILE="$2"; shift 2 ;;        # install a local wheel (CI, air-gapped)
     --no-service) SERVICE="no"; shift ;;        # install only; do not set up services
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) die "unknown option $1" ;;
   esac
 done
 
 [ "$(id -u)" = "0" ] || die "run as root (sudo sh install.sh)"
+[ -z "$APPLY" ] || [ -r "$APPLY" ] || die "cannot read $APPLY"
 
 case "$(uname -m)" in
   x86_64|amd64) ARCH=amd64; UVARCH=x86_64 ;;
@@ -274,5 +278,20 @@ if [ "$ok" != "yes" ]; then
   die "OpsTend did not answer on port 8443; see the service log"
 fi
 
-[ -n "$JOIN" ] && say "joining the cluster; the node appears under Cluster within a minute"
-say "ready: https://${ADDR:-$(hostname)}:8443  (first visit creates the admin account)"
+URL="https://${ADDR:-$(hostname)}:8443"
+if [ -n "$JOIN" ]; then
+  say "joining the cluster; the node appears under Cluster within a minute"
+elif [ -n "$APPLY" ]; then
+  say "applying $APPLY"
+  "$PREFIX/current/bin/opstend" apply -f "$APPLY" --yes || die "could not apply $APPLY (OpsTend itself is installed)"
+fi
+if [ -f "$DATA/setup-code" ] && [ -z "$JOIN" ]; then
+  CODE="$(cat "$DATA/setup-code")"
+  FP="$("$REL/bin/python" -c 'import hashlib, ssl; print(":".join(f"{b:02X}" for b in hashlib.sha256(ssl.PEM_cert_to_DER_cert(open("/etc/opstend/tls.crt").read())).digest()))')"
+  say "ready. Open this link to set it up (new, or connected to your existing OpsTend):"
+  printf '\n    %s/#/setup?code=%s\n\n' "$URL" "$CODE"
+  say "setup code:           $CODE   (again: sudo $PREFIX/current/bin/opstend setup-code)"
+  say "certificate SHA-256:  $FP"
+else
+  say "ready: $URL"
+fi

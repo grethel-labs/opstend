@@ -43,6 +43,10 @@ change has to keep three promises: **safe**, **understandable**, **self-managing
     `volume-*`) take validated data, never shell text or config files with hooks.
     Anything root writes from another host's data must not follow symlinks.
 
+13. **Documented or it does not ship.** Every API endpoint has a docstring (what it does,
+    what the caller must know), every config and `apply` field a description. The
+    reference generator fails otherwise.
+
 ## User experience
 
 - **Lead with what needs attention:** incidents and decisions first, numbers second.

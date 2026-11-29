@@ -64,6 +64,7 @@ class Node:
         token_file = self.dir / "join-token"
         if token:
             token_file.write_text(token)
+        self.cert, self.key = cert, key
         (self.dir / "opstend.yaml").write_text(
             json.dumps(
                 {
@@ -77,6 +78,12 @@ class Node:
                 }
             )
         )
+        self.start()
+        self.client = httpx.Client(
+            base_url=f"https://127.0.0.1:{self.web}", verify=False, timeout=10
+        )
+
+    def start(self):
         self.proc = subprocess.Popen(
             [
                 sys.executable,
@@ -88,17 +95,25 @@ class Node:
                 "--config",
                 str(self.dir / "opstend.yaml"),
                 "--tls-cert",
-                cert,
+                self.cert,
                 "--tls-key",
-                key,
+                self.key,
             ],
-            stdout=open(self.dir / "log", "w"),
+            stdout=open(self.dir / "log", "a"),
             stderr=subprocess.STDOUT,
             env=os.environ.copy(),
         )
-        self.client = httpx.Client(
-            base_url=f"https://127.0.0.1:{self.web}", verify=False, timeout=10
-        )
+
+    def restart_like_systemd(self, timeout=30):
+        """The node asks for a restart by exiting with a failure code."""
+        code = self.proc.wait(timeout)
+        assert code == 75, (code, (self.dir / "log").read_text()[-3000:])
+        self.start()
+        self.client.cookies.clear()
+        self.client.headers.pop("x-csrf-token", None)
+
+    def setup_code(self):
+        return (self.dir / "data" / "setup-code").read_text().strip()
 
     def wait(self, timeout=30):
         end = time.time() + timeout
@@ -110,10 +125,17 @@ class Node:
         raise AssertionError((self.dir / "log").read_text()[-3000:])
 
     def login(self):
-        s = self.client.post(
-            "/api/setup", json={"username": "admin", "password": "correct horse battery"}
-        )
-        if s.status_code == 409:
+        s = None
+        if self.client.get("/api/session").json().get("setup"):
+            s = self.client.post(
+                "/api/setup",
+                json={
+                    "username": "admin",
+                    "password": "correct horse battery",
+                    "code": self.setup_code(),
+                },
+            )
+        if s is None or s.status_code == 409:
             s = self.client.post(
                 "/api/session", json={"username": "admin", "password": "correct horse battery"}
             )
@@ -181,6 +203,128 @@ def test_three_nodes_join_and_survive_leader_loss(tmp_path):
         policy["kill_switch"] = False
         # Right after an election the first write may wait for the new term to commit.
         until(lambda: leader.client.put("/api/policy", json=policy).status_code == 200, 30)
+    finally:
+        for n in nodes:
+            n.stop()
+
+
+def test_fresh_nodes_connect_from_their_own_web_app_and_from_the_cluster(tmp_path):
+    """The two ways without a terminal, plus the API token and `opstend apply` paths."""
+    a = Node(tmp_path, "a")
+    nodes = [a]
+    try:
+        a.wait()
+        assert (
+            a.client.post(
+                "/api/setup",
+                json={"username": "eve", "password": "x" * 20, "code": "AAAA-AAAA-AAAA"},
+            ).status_code
+            == 403
+        ), "without the setup code nobody can claim a fresh node"
+        a.login()
+        until(lambda: a.cluster()["raft"]["role"] == "leader", 20)
+
+        # 1. The new node's web app: its setup code plus a connection code from the cluster.
+        b = Node(tmp_path, "b")
+        nodes.append(b)
+        assert b.wait()["setup"] is True
+        token = a.client.post("/api/cluster/tokens").json()["token"]
+        wrong = b.client.post(
+            "/api/setup/join", json={"code": "ZZZZ-ZZZZ-ZZZZ", "connection_code": token}
+        )
+        assert wrong.status_code == 403
+        garbage = b.client.post(
+            "/api/setup/join", json={"code": b.setup_code(), "connection_code": "nonsense"}
+        )
+        assert garbage.status_code == 409 and "malformed" in garbage.json()["detail"]
+        assert b.wait()["setup"] is True, "a failed attempt changes nothing"
+        done = b.client.post(
+            "/api/setup/join", json={"code": b.setup_code(), "connection_code": token}
+        )
+        assert done.status_code == 200, done.text
+        b.restart_like_systemd()
+        b.wait()
+        until(lambda: b.client.get("/api/session").json().get("joining") is not True, 60)
+        session = b.client.get("/api/session").json()
+        assert session["setup"] is False, "a member can never be claimed again"
+        b.login()  # with the account of the first node
+        until(
+            lambda: any(
+                n["id"] == "node-b" and n["state"] == "healthy" for n in a.cluster()["nodes"]
+            )
+        )
+
+        # 2. From the cluster: an API token and `opstend apply` connect a third node.
+        c = Node(tmp_path, "c")
+        nodes.append(c)
+        c.wait()
+        made = a.client.post("/api/tokens", json={"name": "ci", "role": "admin", "days": 1})
+        assert made.status_code == 201, made.text
+        fingerprint = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "opstend",
+                "fingerprint",
+                "https",
+                "127.0.0.1",
+                "--port",
+                str(c.web),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        a_fingerprint = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "opstend",
+                "fingerprint",
+                "https",
+                "127.0.0.1",
+                "--port",
+                str(a.web),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        (tmp_path / "c.code").write_text(c.setup_code())
+        (tmp_path / "cluster.yaml").write_text(
+            "opstend: opstend/v1\n"
+            "nodes:\n"
+            f'  - address: 127.0.0.1\n    port: {c.web}\n    fingerprint: "{fingerprint}"\n'
+            "    name: c\n    setup_code: {file: c.code}\n"
+        )
+        command = [
+            sys.executable,
+            "-m",
+            "opstend",
+            "apply",
+            "-f",
+            str(tmp_path / "cluster.yaml"),
+            "--url",
+            f"https://127.0.0.1:{a.web}",
+            "--fingerprint",
+            a_fingerprint,
+            "--yes",
+        ]
+        env = {**os.environ, "OPSTEND_TOKEN": made.json()["token"]}
+        running = subprocess.Popen(
+            command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        )
+        try:
+            c.restart_like_systemd(60)
+        except subprocess.TimeoutExpired:
+            running.kill()
+            raise AssertionError(running.communicate()[0]) from None
+        output, _ = running.communicate(timeout=120)
+        assert running.returncode == 0, output
+        assert "✓ nodes/c" in output, output
+        again = subprocess.run(command, env=env, capture_output=True, text=True, timeout=60)
+        assert "0 change(s)" in again.stdout, again.stdout + again.stderr
+        until(lambda: len(a.cluster()["raft"]["voters"]) == 3)
     finally:
         for n in nodes:
             n.stop()

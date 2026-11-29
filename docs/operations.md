@@ -10,10 +10,34 @@ The installer detects architecture, distribution and init system, verifies the r
 (checksum; Sigstore signature when `cosign` is installed), installs into
 `/opt/opstend/releases/<version>` with its own Python, creates the `opstend` user and
 starts `opstend` and `opstend-agent`. Re-running it upgrades and keeps the previous
-version for rollback. Options: `--version X`, `--join <token>`, `--demo`,
-`--wheel <file>` (air-gapped), `--no-service`.
+version for rollback. Options: `--version X`, `--join <code>`, `--apply <file>`,
+`--name`, `--address`, `--demo`, `--wheel <file>` (air-gapped), `--no-service`.
 
-Open `https://<host>:8443`. The first visit creates the admin account.
+At the end it prints a **setup link** with the one-time setup code, and the
+fingerprint of the node's web certificate.
+
+## First start
+
+Open the setup link. Choose what this machine should be:
+
+- **A new OpsTend** – create the administrator account. This machine starts the cluster.
+- **Connect to my existing OpsTend** – paste a connection code from your OpsTend
+  (**Cluster and roles → Connect a node**, valid once for 30 minutes). The machine
+  restarts as a member; sign in with your existing account.
+
+The setup code protects a fresh machine: without it nobody else on the network can
+claim it or connect it elsewhere. `sudo opstend setup-code` shows it again. It stops
+existing once the machine is set up.
+
+### Other ways to connect a machine
+
+| From | How |
+| --- | --- |
+| Your OpsTend, machine already installed | **Hosts → +** finds it (“waiting to be connected”); confirm its certificate fingerprint and enter its setup code |
+| Your OpsTend, nothing installed | **Hosts → +** installs it over SSH, see below |
+| The new machine's terminal | the install command from **Connect a node** (`install.sh --join …`) |
+| A file | `install.sh --apply setup.yaml`, or `opstend apply` – see [reference/apply.md](reference/apply.md) |
+| A script | `POST /api/onboarding/connect` with an API token – see [reference/api.md](reference/api.md) |
 
 ## Add hosts in the web app
 
@@ -76,6 +100,18 @@ card that says what is missing before you can turn it on:
 - **3 votes** (three nodes, or two plus a QDevice – set up the QDevice with `pvecm qdevice`),
 - the guest's disks on **shared storage** or on **ZFS with replication**.
 
+## Configuration as a file
+
+`opstend apply -f cluster.yaml` describes nodes, hosts, Proxmox, HA clusters and
+applications, shows what would change and applies it. Running it again changes nothing.
+Secrets come from environment variables or files, never from the YAML itself. See
+[reference/apply.md](reference/apply.md).
+
+## API access
+
+Create tokens under **Settings → API access** and send them as
+`Authorization: Bearer <token>`. See [reference/api.md](reference/api.md).
+
 ## Connect systems by file
 
 The web app is enough for most setups. For configuration management you can instead edit `/etc/opstend/opstend.yaml` (see `packaging/opstend.example.yaml`) and put each
@@ -91,11 +127,11 @@ secret in its own file under `/etc/opstend/secrets/` with mode 0600:
 
 Restart with `systemctl restart opstend`.
 
-## Add nodes
+## Cluster size
 
-Under **Cluster und Rollen** create a join command (valid 30 minutes) and run it on the
-new machine. The node joins, receives the state and takes the roles the planner gives
-it. Three or more nodes keep working when one fails.
+Nodes take roles on their own. Three or more nodes keep working when one fails.
+Names must be unique; a machine whose name is taken is refused rather than replacing
+the other one (use another name on the first-start screen or `--name`).
 
 ## Updates
 

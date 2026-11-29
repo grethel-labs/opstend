@@ -45,6 +45,7 @@ def routes(
 ) -> None:
     @app.get("/api/proxmox")
     async def overview(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
+        """Connected Proxmox clusters: nodes, quorum, votes and highly available guests."""
         if rt.demo:
             return demo.overview(rt)
         out = []
@@ -116,6 +117,9 @@ def routes(
 
     @app.post("/api/proxmox/preflight")
     async def preflight(req: ClusterRequest, _: Any = Depends(admin)) -> Any:
+        """Check whether standalone Proxmox nodes can form a cluster. Root passwords are used for
+        the check only.
+        """
         docs = members(req)
         if rt.demo:
             return dump(demo.preflight(req.name, [d["id"] for d in docs]))
@@ -133,6 +137,7 @@ def routes(
 
     @app.post("/api/proxmox/cluster", status_code=202)
     async def form_cluster(req: ClusterRequest, s: Any = Depends(admin)) -> Any:
+        """Join standalone Proxmox nodes into one cluster. Returns a task."""
         docs = members(req)
 
         async def work(progress: Progress) -> dict[str, Any]:
@@ -174,6 +179,7 @@ def routes(
 
     @app.get("/api/proxmox/guests/{guest_id:path}/ha")
     async def ha_status(guest_id: str, _: Any = Depends(viewer)) -> Any:
+        """Whether a guest can fail over, and what is missing if not."""
         guest = guest_of(guest_id)
         if rt.demo:
             return dump(demo.guest_ha(rt, guest))
@@ -213,6 +219,7 @@ def routes(
 
     @app.post("/api/proxmox/guests/{guest_id:path}/ha")
     async def change_ha(guest_id: str, body: HaChange, s: Any = Depends(operator)) -> Any:
+        """Preview turning high availability of a guest on or off."""
         guest = guest_of(guest_id)
         if body.enable:
             status = await ha_status(guest_id, s)

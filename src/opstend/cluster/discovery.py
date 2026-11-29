@@ -222,6 +222,19 @@ def classify_unifi(resp: tuple[int, dict[str, str], bytes] | None) -> dict[str, 
     return None
 
 
+def classify_opstend(resp: tuple[int, dict[str, str], bytes] | None) -> dict[str, str] | None:
+    """An OpsTend web app: freshly installed (can be connected) or already set up."""
+    if resp is None or resp[0] != 200:
+        return None
+    try:
+        data = json.loads(resp[2])
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or "version" not in data or "setup" not in data:
+        return None
+    return {"state": "fresh" if data["setup"] else "set up", "version": str(data["version"])[:20]}
+
+
 class Prober:
     def __init__(self, concurrency: int = 64, timeout: float = 1.5) -> None:
         self.sem = asyncio.Semaphore(concurrency)
@@ -242,6 +255,9 @@ class Prober:
                         )
                     )
                     break
+            ours = classify_opstend(await _http_get(host, 8443, "/api/session", self.timeout))
+            if ours:
+                found.append(Candidate(host, "opstend-node", detail=ours, confidence=0.95))
             if not pve:
                 banner = await _ssh_banner(host, self.timeout)
                 if banner and banner.startswith("SSH-"):

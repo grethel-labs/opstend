@@ -29,7 +29,9 @@ TOKEN_PREFIX = "opstend1"  # noqa: S105 - a format marker, not a secret
 
 
 class EnrollmentError(RuntimeError):
-    pass
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason  # safe to show: written by OpsTend, never a stack trace
 
 
 def _b64(data: bytes) -> str:

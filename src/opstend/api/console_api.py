@@ -124,6 +124,9 @@ def routes(app: FastAPI, rt: Runtime, session_of: Callable[[WebSocket], Any]) ->
     async def console(ws: WebSocket, target: str, cols: int = 100, rows: int = 30) -> None:
         # Browsers send cookies with cross-site WebSocket requests; the origin check stops
         # other sites from opening a console with the administrator's session.
+        """WebSocket: a terminal on a host or container (administrators, same origin only; not
+        usable with API tokens).
+        """
         origin = ws.headers.get("origin") or ""
         if urlparse(origin).netloc != ws.headers.get("host"):
             await ws.close(code=4403)
@@ -315,6 +318,7 @@ async def relay_vnc(info: dict[str, Any], send: Send, receive: Receive) -> None:
 def screen_routes(app: FastAPI, rt: Runtime, session_of: Callable[[Any], Any]) -> None:
     @app.post("/api/guests/{guest_id}/screen")
     async def screen_open(guest_id: str, request: Request) -> dict[str, Any]:
+        """Open a one-time screen session for a Proxmox VM (administrators)."""
         s = session_of(request)
         if s is None or s.role != "admin":
             raise HTTPException(403, "only administrators can open screens")
@@ -329,6 +333,7 @@ def screen_routes(app: FastAPI, rt: Runtime, session_of: Callable[[Any], Any]) -
 
     @app.websocket("/api/screen/{sid}")
     async def screen(ws: WebSocket, sid: str) -> None:
+        """WebSocket: the VNC stream of a screen session (same origin only)."""
         origin = ws.headers.get("origin") or ""
         s = session_of(ws)
         if urlparse(origin).netloc != ws.headers.get("host") or s is None or s.role != "admin":

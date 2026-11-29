@@ -9,6 +9,7 @@ import { DeviceDetail, GuestDetail, HostDetail, ObjectRedirect } from "./pages/D
 import { Infrastructure } from "./pages/Infrastructure";
 import { JobDetail, Jobs } from "./pages/Jobs";
 import { Login } from "./pages/Login";
+import { Setup } from "./pages/Setup";
 import { Network } from "./pages/Network";
 import { Operations } from "./pages/Operations";
 import { Security } from "./pages/Security";
@@ -41,7 +42,7 @@ export function App() {
   return (
     <LangContext.Provider value={{ lang, catalog }}>
       <SessionContext.Provider value={{ session, refresh }}>
-        {session.user ? <Shell /> : <Login setup={!!session.setup} onDone={refresh} />}
+        {session.user ? <Shell /> : session.setup || session.joining ? <Setup session={session} onDone={refresh} /> : <Login onDone={refresh} />}
       </SessionContext.Provider>
     </LangContext.Provider>
   );
