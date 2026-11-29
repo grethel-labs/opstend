@@ -115,10 +115,11 @@ project's single source of truth, and it only counts what runs on real systems.
 - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose.
 - Signing in can require a second factor from an authenticator app, with recovery codes.
 - Your phone hears about problems and waiting decisions, through ntfy or a webhook.
+- Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.
 
 **Not yet**
 
-- Passkeys. More than one account - roles exist, but only the administrator from setup can be created.
+- Rights per site - a role counts for the whole fleet. Passkeys.
 - Approving straight from a notification, e-mail and Web Push of the installed app.
 
 <!-- /generated:pillars -->

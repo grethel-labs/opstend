@@ -39,8 +39,27 @@ set up with a QR code.
 - API tokens are separate credentials: a second factor does not apply to them. Give them
   short lifetimes.
 
-Today there is one account, the administrator created at setup. Passkeys are not
-supported yet.
+### Accounts
+
+Administrators add people under **Settings → Accounts**. A role counts for the whole
+fleet; rights per site do not exist yet.
+
+| Role | May |
+| --- | --- |
+| Viewer | see everything and change nothing, except their own password, second factor and language |
+| Operator | also change systems and approve jobs |
+| Administrator | also manage accounts, the cluster, settings and consoles |
+
+- Adding, changing or removing an account needs the administrator's own password.
+- Every request reads the account again: a new role, a new password or a removal ends
+  that person's sessions on every node, as soon as the node has the change. Turning on a
+  second factor ends their other sessions the same way.
+- Removing an account also removes the API tokens that person created. A token never has
+  more rights than its creator has now.
+- There is always at least one administrator, and nobody removes their own account.
+- A job that was already approved still runs when the person who approved it is removed.
+
+Passkeys are not supported yet.
 
 ## Jobs and what they may be given
 

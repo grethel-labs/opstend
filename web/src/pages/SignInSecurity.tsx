@@ -80,3 +80,32 @@ export function SignInSecurity() {
     </Card>
   );
 }
+
+/** Everyone changes their own password here. */
+export function ChangePassword() {
+  const t = useT();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  async function change() {
+    setNote(null);
+    try {
+      await api.put("/api/account/password", { current, new: next });
+      setCurrent("");
+      setNext("");
+      setNote({ ok: true, text: t("Password changed. Your other sessions were signed out.") });
+    } catch (e) {
+      setNote({ ok: false, text: String((e as Error).message) });
+    }
+  }
+  return (
+    <Card title={t("Password")}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); change(); }}>
+        {note && <div className={note.ok ? "banner ok small" : "banner warn small"}>{note.text}</div>}
+        <label className="lbl">{t("Current password")}<input className="field" type="password" name="current-password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} /></label>
+        <label className="lbl">{t("New password")}<span className="help">{t("At least 12 characters.")}</span><input className="field" type="password" name="new-password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></label>
+        <div><button className="btn" disabled={next.length < 12}>{t("Change password")}</button></div>
+      </form>
+    </Card>
+  );
+}

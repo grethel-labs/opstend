@@ -134,8 +134,9 @@ pillars:
         - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose.
         - Signing in can require a second factor from an authenticator app, with recovery codes.
         - Your phone hears about problems and waiting decisions, through ntfy or a webhook.
+        - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.
       missing:
-        - Passkeys. More than one account - roles exist, but only the administrator from setup can be created.
+        - Rights per site - a role counts for the whole fleet. Passkeys.
         - Approving straight from a notification, e-mail and Web Push of the installed app.
     de:
       title: Du behältst die Kontrolle, mit oder ohne KI
@@ -146,6 +147,7 @@ pillars:
         - Zorec erklärt, zeigt, füllt aus und bereitet Aufträge vor, mit lokalen Modellen oder Cloud-Anbietern und mit Rechten, die du wählst.
         - Die Anmeldung kann einen zweiten Faktor aus einer Authenticator-App verlangen, mit Wiederherstellungscodes.
         - Dein Handy erfährt von Störungen und offenen Entscheidungen, über ntfy oder einen Webhook.
+        - Jede Person hat ein eigenes Konto (Betrachter, Bediener oder Administrator); Änderungen an einem Konto gelten sofort auf jedem Knoten.
       missing:
-        - Passkeys. Mehr als ein Konto - Rollen gibt es, anlegen lässt sich aber nur der Administrator aus der Einrichtung.
+        - Rechte je Standort - eine Rolle gilt für die ganze Flotte. Passkeys.
         - Direkt aus der Benachrichtigung freigeben, E-Mail und Web-Push der installierten App.

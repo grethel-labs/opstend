@@ -17,7 +17,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Reading release notes and security advisories of applications. Backups to storage outside the fleet, and backups that only keep what changed. Rebooting hosts and withdrawing public access automatically. |
 | [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Software that has to be built from source; adapters use published container images. Reading documentation on other web sites; paste what matters into the build. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
-| [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Passkeys. More than one account - roles exist, but only the administrator from setup can be created. Approving straight from a notification, e-mail and Web Push of the installed app. |
+| [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Rights per site - a role counts for the whole fleet. Passkeys. Approving straight from a notification, e-mail and Web Push of the installed app. |
 
 **Only in the demo so far** (real systems refuse these in the preview):
 
@@ -44,9 +44,9 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
    gateway, switch and access point; record every action's result here.
 6. **UniFi** in the web app, then live port VLANs and firewall rules; public access
    (publications) as jobs, so exposed vulnerable services can be withdrawn automatically.
-7. **Fleet comfort:** ~~a second factor~~ and ~~phone notifications~~ (done, see below).
-   Open:
-   user accounts (today only the first administrator), then rights per site; passkeys;
+7. **Fleet comfort:** ~~a second factor~~, ~~phone notifications~~ and ~~user accounts~~
+   (done, see below). Open: rights per site; passkeys (they need the web app under a
+   domain name, not a bare IP address);
    QDevice and ZFS replication for Proxmox; adoption by pairing code.
 8. ~~Catalog: Mosquitto login~~: done; live, the right password works, a wrong one and no
    login are refused.
@@ -71,6 +71,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Mixed versions | done | unit tests; stored objects now tolerate newer fields. **Correction:** releases before this one refuse unknown fields, so nodes on them can fail while the cluster is updated; update all nodes soon after each other |
 | Phone notifications (ntfy, webhook), outdated offers withdrawn | done | unit + browser tests; **live**: an ntfy server whose adapter the model wrote from pasted instructions received the test and, after two minutes, one message for four waiting items. Found live and fixed: offers whose reason was gone waited forever |
 | Second factor at sign-in (TOTP, recovery codes, emergency off by root) | done | unit tests incl. the RFC 6238 vectors, browser test; **live**: a code used on one node was refused on another, recovery codes worked once, root on a node turned it off |
+| User accounts: viewer, operator, administrator; changes count on every node | done | unit tests, including a viewer account against every writing API route |
 | Checks behind free-form jobs | done | unit + API tests. **Correction:** until 2026-11-29 someone with operator rights (for example an operator API token) could create jobs directly that skipped the checks of their pages: point an application at any stored secret, "recover" a running application so that fencing removed the original, or restore another application than the preview named. Update; if operator tokens were given to others, change stored passwords and keys |
 | Removing machines, certificate checks per request | done | unit tests + **three real processes**: a removed node with its still-valid certificate is refused on five endpoints of both others and learns it was removed; **live**: a stale lab node removed |
 | Certificate renewal, CA key on all voters | done | three real processes + **live** forced renewal. **Correction:** until 2026-11-29 node certificates (90 days) were never renewed, so every cluster would have stopped 90 days after setup, and only the first node could add nodes. **Upgrade every node before its certificate ends** (`openssl x509 -enddate -noout -in /var/lib/opstend/cluster/node.crt`) |

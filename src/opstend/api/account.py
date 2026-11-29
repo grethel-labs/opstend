@@ -72,7 +72,7 @@ def routes(
     app: FastAPI,
     rt: Runtime,
     sessions: Sessions,
-    interactive: Callable[..., Any],
+    person: Callable[..., Any],
 ) -> None:
     pending: dict[str, tuple[str, float]] = {}  # session token -> (key, until)
 
@@ -94,7 +94,7 @@ def routes(
             raise HTTPException(403, tr("Wrong password"))
 
     @app.get("/api/account/security")
-    async def security(s: Session = Depends(interactive)) -> dict[str, Any]:
+    async def security(s: Session = Depends(person)) -> dict[str, Any]:
         """Whether signing in asks for a second factor, and how many recovery codes are left."""
         factor = account(s).get("second_factor")
         return {
@@ -103,7 +103,7 @@ def routes(
         }
 
     @app.post("/api/account/second-factor")
-    async def start(body: Password, request: Request, s: Session = Depends(interactive)) -> Any:
+    async def start(body: Password, request: Request, s: Session = Depends(person)) -> Any:
         """A new key for an authenticator app. Nothing changes until a code confirms it."""
         user = account(s)
         confirm_password(request, user, body.password)
@@ -118,7 +118,7 @@ def routes(
         return {"key": key, "uri": uri, "qr": second_factor.qr_svg(uri)}
 
     @app.post("/api/account/second-factor/confirm")
-    async def confirm(body: Code, s: Session = Depends(interactive)) -> dict[str, Any]:
+    async def confirm(body: Code, s: Session = Depends(person)) -> dict[str, Any]:
         """Turn the second factor on with a code from the app. Returns the recovery codes,
         which are shown only now.
         """
@@ -141,7 +141,10 @@ def routes(
             "last_step": step,
             "recovery": stored,
         }
+        # Sessions that never proved the second factor end, on every node.
+        user["epoch"] = int(user.get("epoch", 0)) + 1
         await rt.write({"op": "put", "kind": "user", "id": user["id"], "data": user})
+        s.epoch = user["epoch"]
         pending.pop(s.token, None)
         sessions.drop_others(user["id"], s.token)
         rt.audit.record(s.user, "account.second_factor.on", "user")
@@ -158,7 +161,7 @@ def routes(
 
     @app.post("/api/account/second-factor/off")
     async def off(
-        body: PasswordAndCode, request: Request, s: Session = Depends(interactive)
+        body: PasswordAndCode, request: Request, s: Session = Depends(person)
     ) -> dict[str, bool]:
         """Turn the second factor off. Needs the password and a code."""
         user = await proven(request, s, body)
@@ -168,7 +171,7 @@ def routes(
 
     @app.post("/api/account/second-factor/recovery-codes")
     async def renew_codes(
-        body: PasswordAndCode, request: Request, s: Session = Depends(interactive)
+        body: PasswordAndCode, request: Request, s: Session = Depends(person)
     ) -> dict[str, Any]:
         """New recovery codes; the old ones stop working. Needs the password and a code."""
         user = await proven(request, s, body)
