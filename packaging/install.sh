@@ -79,19 +79,32 @@ if [ -d /run/systemd/system ]; then INIT=systemd; elif command -v rc-service >/d
 say "${PRETTY_NAME:-Linux} · $ARCH ($LIBC) · $INIT"
 
 need() { command -v "$1" >/dev/null 2>&1; }
+# Package mirrors fail now and then; try a few times before giving up.
+retry() {
+  for pause in 5 15 0; do
+    "$@" && return 0
+    [ "$pause" = 0 ] || { say "that did not work; trying again in ${pause}s"; sleep "$pause"; }
+  done
+  return 1
+}
 REFRESHED=no
-pkg_install() {
-  if [ "$REFRESHED" = "no" ]; then
-    if need apt-get; then apt-get update -q >/dev/null
-    elif need pacman; then pacman -Sy --noconfirm >/dev/null; fi
-    REFRESHED=yes
-  fi
-  if need apt-get; then DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@" >/dev/null
+refresh_packages() {
+  if need apt-get; then apt-get -o Acquire::Retries=3 update -q >/dev/null
+  elif need pacman; then pacman -Sy --noconfirm >/dev/null; fi
+}
+install_packages() {
+  # A failed apt refresh can leave the index empty, so refresh again before each attempt.
+  if [ "$REFRESHED" = "no" ]; then refresh_packages || return 1; fi
+  if need apt-get; then DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y -q "$@" >/dev/null
   elif need dnf; then dnf install -y -q "$@" >/dev/null
   elif need zypper; then zypper -n -q install "$@" >/dev/null
   elif need apk; then apk add -q --no-cache "$@" >/dev/null
   elif need pacman; then pacman -S --noconfirm --needed "$@" >/dev/null
   else die "no supported package manager to install $*"; fi
+}
+pkg_install() {
+  retry install_packages "$@" || die "could not install: $* (are the package mirrors reachable?)"
+  REFRESHED=yes
 }
 need curl || pkg_install curl
 need tar || pkg_install tar

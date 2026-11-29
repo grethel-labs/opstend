@@ -71,7 +71,12 @@ def routes(
                 except TimeoutError:
                     entry["error"] = tr("The cluster did not answer in time.")
                 except Exception as exc:
-                    entry["error"] = str(exc)[:200] or type(exc).__name__
+                    # Details stay in the log; error texts can carry internal addresses.
+                    log.warning("cluster overview of %s failed: %s", doc["cluster"], exc)
+                    entry["error"] = tr(
+                        "The cluster could not be read ({kind}). Details are in the server log.",
+                        kind=type(exc).__name__,
+                    )
             out.append(entry)
         return out
 

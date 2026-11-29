@@ -27,7 +27,7 @@ def test_two_pass_copy_sends_only_changes_and_removes_deleted_files(tmp_path):
     (src / "data" / "db").write_bytes(b"x" * 100_000)
     (src / "data" / "gone").write_text("old")
     (src / "link").symlink_to("data/db")
-    os.chmod(src / "data" / "db", 0o640)
+    os.chmod(src / "data" / "db", 0o700)
     old = 1_600_000_000_000_000_000
     for path in (src / "data" / "db", src / "data" / "gone"):
         os.utime(path, ns=(old, old))
@@ -35,7 +35,7 @@ def test_two_pass_copy_sends_only_changes_and_removes_deleted_files(tmp_path):
 
     first = copy(src, dst)
     assert (dst / "data" / "db").read_bytes() == b"x" * 100_000
-    assert stat.S_IMODE((dst / "data" / "db").stat().st_mode) == 0o640
+    assert stat.S_IMODE((dst / "data" / "db").stat().st_mode) == 0o700
     assert os.readlink(dst / "link") == "data/db"
     assert (dst / "data" / "db").stat().st_mtime_ns == old
     assert not (dst / "stale").exists()

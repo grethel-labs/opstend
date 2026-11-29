@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import logging
 import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -18,6 +19,8 @@ from opstend.onboarding import ssh as ssh_module
 from opstend.onboarding.proxmox import Admin, ProxmoxAdminError, integration_name, member_urls
 from opstend.onboarding.ssh import SSHError
 from opstend.onboarding.tasks import Progress
+
+log = logging.getLogger("opstend.onboarding")
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -313,7 +316,11 @@ def routes(
             status = await rt.vpn_status()
             peers = status.get("peers", [])
         except Exception as exc:
-            error = str(exc)[:200]
+            log.warning("VPN status failed: %s", exc)
+            error = tr(
+                "The VPN service did not report its state ({kind}). Details are in the server log.",
+                kind=type(exc).__name__,
+            )
         data = dump(vpn)
         data.pop("secret_id", None)
         live = {p["public_key"]: p for p in peers}

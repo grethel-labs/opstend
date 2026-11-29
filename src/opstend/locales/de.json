@@ -1,4 +1,6 @@
 {
+ "The cluster could not be read ({kind}). Details are in the server log.": "Der Cluster konnte nicht gelesen werden ({kind}). Einzelheiten stehen im Server-Protokoll.",
+ "The VPN service did not report its state ({kind}). Details are in the server log.": "Der VPN-Dienst hat seinen Zustand nicht gemeldet ({kind}). Einzelheiten stehen im Server-Protokoll.",
  "The cluster did not answer in time.": "Der Cluster hat nicht rechtzeitig geantwortet.",
  "'latest' changes silently; OpsTend pins the digest": "'latest' ändert sich unbemerkt; OpsTend fixiert den Digest",
  ", public": ", öffentlich erreichbar",
