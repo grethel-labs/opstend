@@ -1,5 +1,7 @@
 # Installs a published release on the architectures CI does not have natively.
-# Started by the Release workflow; can also be run by hand for any version.
+# Started by the Release workflow; can also be run by hand for any version. Once a week
+# it tests the latest release without any cache, so that building everything from source
+# stays proven.
 name: Architectures
 
 on:
@@ -9,11 +11,13 @@ on:
         description: Released version without the v, for example 0.8.0
         required: true
         type: string
+  schedule:
+    - cron: "41 1 * * 0"
 
 permissions:
   contents: read
 
-run-name: Architectures ${{ inputs.version }}
+run-name: Architectures ${{ inputs.version || 'latest, without cache' }}
 
 jobs:
   install:
@@ -34,12 +38,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
+          [ -n "$VERSION" ] || VERSION="$(gh release view --repo "${GITHUB_REPOSITORY}" --json tagName --jq '.tagName | ltrimstr("v")')"
           gh release download "v${VERSION}" --repo "${GITHUB_REPOSITORY}" --dir release \
             --pattern '*.whl' --pattern install.sh --pattern SHA256SUMS
           (cd release && sha256sum --check --ignore-missing SHA256SUMS)
+      # Under emulation nearly all the time goes into compiling the few dependencies that
+      # ship no wheel (mostly Rust). The installer keeps what it built in its cache, so
+      # the same sources are not compiled again; a new version of one is. Everything else
+      # is a full installation of the release, and the weekly run starts without a cache.
+      - name: Compiled wheels from earlier runs
+        id: cache
+        if: github.event_name != 'schedule'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: wheel-cache
+          key: wheels-${{ strategy.job-index }}-${{ hashFiles('uv.lock') }}
+          restore-keys: wheels-${{ strategy.job-index }}-
       - name: Install with the release wheel under emulation
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
-          docker run --rm --platform "$PLATFORM" -v "$PWD:/src:ro" debian:13 sh -c '
+          mkdir -p wheel-cache
+          docker run --rm --platform "$PLATFORM" -v "$PWD:/src:ro" \
+            -v "$PWD/wheel-cache:/opt/opstend/cache" debian:13 sh -c '
             sh /src/release/install.sh --wheel /src/release/opstend-*-py3-none-any.whl --no-service'
+          sudo chown -R "$(id -u):$(id -g)" wheel-cache
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: wheel-cache
+          key: wheels-${{ strategy.job-index }}-${{ hashFiles('uv.lock') }}-${{ github.run_id }}

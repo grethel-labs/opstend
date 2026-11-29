@@ -22,6 +22,7 @@ Read the skills before changing anything:
 - `.claude/skills/opstend-integration` – adding or extending Proxmox, Linux, UniFi or new integrations
 
 Checks before every push: `uv run ruff check src tests`, `uv run ruff format --check src tests`,
-`uv run mypy`, `uv run pytest`, `(cd web && npm run build && npm run test:e2e)`.
+`uv run mypy`, `uv run pytest`, `(cd web && npm run lint && npm run build && npm run test:e2e)`.
+CI runs these side by side; a new check belongs in its own job or runs in parallel.
 PR titles follow Conventional Commits; merging to `main` releases automatically.
 Status and plans belong in `ROADMAP.md`.
