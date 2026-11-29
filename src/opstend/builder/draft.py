@@ -144,14 +144,48 @@ class Draft:
         return self.adapter is not None and not self.problems
 
 
+def _without_thoughts(text: str) -> str:
+    """Drop `<think>…</think>` parts. Written without a regular expression, which needed
+    quadratic time for many openings without an end.
+    """
+    kept, position = [], 0
+    while True:
+        opened = text.find("<think>", position)
+        closed = text.find("</think>", opened + 7) if opened >= 0 else -1
+        if closed < 0:
+            kept.append(text[position:])
+            return "".join(kept)
+        kept.append(text[position:opened])
+        position = closed + 8
+
+
+def _fenced(text: str) -> list[tuple[int, str]]:
+    """Fenced YAML blocks as (where the fence opens, content), found line by line."""
+    found: list[tuple[int, str]] = []
+    content: list[str] = []
+    opened, position = -1, 0
+    for line in text.splitlines(keepends=True):
+        mark = line.strip()
+        if opened < 0:
+            if mark.startswith("```") and mark[3:].strip().lower() in ("", "yaml", "yml"):
+                opened, content = position + line.index("```"), []
+        elif mark.startswith("```"):
+            found.append((opened, "".join(content)))
+            opened = -1
+        else:
+            content.append(line)
+        position += len(line)
+    return found
+
+
 def split_reply(reply: str) -> tuple[str, str]:
     """The explanation and the YAML of a model reply."""
-    text = re.sub(r"<think>.*?</think>", "", reply, flags=re.S).strip()
-    blocks = list(re.finditer(r"```(?:ya?ml)?[ \t]*\n(.*?)```", text, re.S))
+    text = _without_thoughts(reply).strip()
+    blocks = _fenced(text)
     if blocks:
-        block = max(blocks, key=lambda m: len(m.group(1)))
-        return text[: block.start()].strip()[:600], block.group(1)
-    start = re.search(r"(?m)^id:\s*\S", text)
+        start_at, content = max(blocks, key=lambda b: len(b[1]))
+        return text[:start_at].strip()[:600], content
+    start = re.search(r"(?m)^id:[ \t]*\S", text)
     if start:
         return text[: start.start()].strip()[:600], text[start.start() :]
     return text[:600], ""
@@ -405,7 +439,8 @@ def check(
     rules apply to both. `adapter_id` is chosen by OpsTend, never by a model, and only a
     person can declare that software is a system service (`provides`).
     """
-    summary, text = split_reply(reply)
+    # What a person wrote is the file itself: nothing is cut out of it.
+    summary, text = ("", reply) if by_person else split_reply(reply)
     draft = Draft(summary=summary, text=text[:MAX_REPLY])
     if not text.strip():
         draft.problems.append(tr("The reply has no YAML block."))

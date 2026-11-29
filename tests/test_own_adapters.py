@@ -88,7 +88,7 @@ def test_only_a_person_can_call_software_a_system_service():
     reply = f"```yaml\n{text}```"
     by_model = draft.check(reply, text, set(), "my-notes", None)
     assert by_model.adapter is not None and by_model.adapter.provides == []
-    by_person = draft.check(reply, text, set(), "my-notes", None, by_person=True)
+    by_person = draft.check(text, text, set(), "my-notes", None, by_person=True)
     assert by_person.adapter is not None and by_person.adapter.provides == ["notifications"]
 
 
@@ -115,3 +115,21 @@ def test_a_passed_build_can_be_corrected_with_a_hint_and_the_old_draft_loses_its
     stored = web.rt.store.get("adapter", found["adapter_id"])
     assert stored["status"] == "draft"
     assert web.post(f"/api/catalog/{stored['id']}/approve", json={}).status_code == 409
+
+
+def test_reading_a_reply_stays_fast_for_hostile_text():
+    import time
+
+    hostile = "<think>" * 20_000 + "```yaml\n" * 5_000 + "id:" + " " * 40_000
+    started = time.perf_counter()
+    draft.split_reply(hostile)
+    assert time.perf_counter() - started < 0.5
+
+
+def test_a_reply_is_split_as_before():
+    reply = "<think>secret plan\n```yaml\nid: no\n```</think>Here it is.\n```yaml\nid: a\n```"
+    assert draft.split_reply(reply) == ("Here it is.", "id: a\n")
+    longest = "```\nx: 1\n```\nand\n```yml\nid: b\nname: b\n```"
+    assert draft.split_reply(longest)[1] == "id: b\nname: b\n"
+    assert draft.split_reply("Sure.\nid: c\nname: c")[1] == "id: c\nname: c"
+    assert draft.split_reply("<think>never ends id: d") == ("<think>never ends id: d", "")
