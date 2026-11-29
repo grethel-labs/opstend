@@ -111,6 +111,7 @@ def _host_change(wanted: Host, state: State, base: Path) -> Change:
                 "private_key": login.key.read(base, strip=False) if login.key else None,
                 "name": wanted.name,
                 "external": wanted.external,
+                "trust": wanted.trust,
                 "direction": wanted.vpn.direction,
                 "endpoint": wanted.vpn.endpoint,
                 "access": wanted.vpn.access,

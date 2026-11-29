@@ -6,7 +6,8 @@ broken into must not be able to command the others. So every request is checked
 against the certificate presented on its connection:
 
 * **revoked:** certificates issued before a node was removed are refused, always.
-* **restricted:** a node at another site without a vote only carries out. Of everything
+* **restricted:** a node that is only managed (the default at another site) and has no
+  vote only carries out. Of everything
   a member can ask for, it may use only what `RESTRICTED_MAY` lists; what it writes
   is checked in `reports`, and data leaves another machine only with a ticket.
 * A node may only report about itself.
@@ -27,6 +28,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.x509.oid import NameOID
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
+from opstend.core.models import Trust, trust_of
 from opstend.core.store import Store
 
 REVOKED = "revoked_nodes"  # store meta: node id -> when it was removed
@@ -67,13 +69,13 @@ def is_revoked(store: Store, peer: Peer) -> bool:
 
 
 def restricted(store: Store, voters: list[str], node_id: str) -> bool:
-    """Whether this node only carries out: it runs at another site and has no vote.
-    A node nobody knows counts as restricted.
+    """Whether this node only carries out: it is only managed and has no vote. A node
+    nobody knows counts as restricted.
     """
     if node_id in voters:
         return False
     node = store.get("node", node_id)
-    return node is None or node.get("labels", {}).get("external") == "yes"
+    return node is None or trust_of(node.get("labels", {})) == Trust.MANAGED
 
 
 # Everything a restricted node may ask of another node. Any other path is refused, so a

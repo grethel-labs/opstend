@@ -46,7 +46,7 @@ from opstend.cluster.peers import (
     restricted,
 )
 from opstend.cluster.transport import decode_append
-from opstend.core.models import Node, Usage
+from opstend.core.models import Node, Trust, Usage
 from opstend.i18n import tr
 
 if TYPE_CHECKING:
@@ -301,7 +301,12 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
         labels = {str(k)[:64]: str(v)[:64] for k, v in dict(info.get("labels", {})).items()}
         if token.get("external"):
             # Decided by whoever created the code, not by the machine that uses it.
-            labels.update(external="yes", voter="no")
+            trust = Trust.MEMBER if token.get("trust") == Trust.MEMBER else Trust.MANAGED
+            labels.update(external="yes", trust=str(trust))
+            if trust == Trust.MANAGED:
+                labels["voter"] = "no"
+            else:
+                labels.pop("voter", None)
         try:
             joining = Node.model_validate(
                 {
@@ -533,7 +538,10 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
     async def join_token(body: dict[str, Any]) -> dict[str, str]:
         """A member asks the founding node for a join token while it adds a host."""
         try:
-            return {"token": await rt.issue_join_token(bool(body.get("external")))}
+            token = await rt.issue_join_token(
+                bool(body.get("external")), str(body.get("trust", ""))
+            )
+            return {"token": token}
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from exc
 

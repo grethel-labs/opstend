@@ -125,6 +125,7 @@ A Linux server that becomes an OpsTend node.
 | `login` | Login | **required** | Used once for the installation, never stored |
 | `port` | integer | `22` |  |
 | `external` | boolean | `false` | Outside your network: connected through the site VPN |
+| `trust` | `managed` \\| `member` | `"managed"` | External hosts: `managed` only carries out; `member` may get a vote and take over applications |
 | `vpn` | Vpn |  |  |
 
 ### Login

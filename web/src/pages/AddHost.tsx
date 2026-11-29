@@ -270,6 +270,7 @@ function LinuxLogin({ target, identity, external, onStart, onBack }: {
   const [hub, setHub] = useState("");
   const [vip, setVip] = useState("");
   const [access, setAccess] = useState<"cluster" | "network">("cluster");
+  const [trust, setTrust] = useState<"managed" | "member">("managed");
   const [via, setVia] = useState<Via>("opstend");
   const [wgConfig, setWgConfig] = useState("");
   const [vpnAddress, setVpnAddress] = useState("");
@@ -279,7 +280,7 @@ function LinuxLogin({ target, identity, external, onStart, onBack }: {
   async function submit() {
     setError(null);
     try {
-      const body: Record<string, unknown> = { address: target.address, host_key: identity.key, user, external };
+      const body: Record<string, unknown> = { address: target.address, host_key: identity.key, user, external, ...(external ? { trust } : {}) };
       body[auth === "password" ? "password" : "private_key"] = secret;
       if (external && via === "opstend") {
         Object.assign(body, { direction, endpoint: endpoint || null, hub_node: hub || null, vip: vip || null, access });
@@ -315,6 +316,13 @@ function LinuxLogin({ target, identity, external, onStart, onBack }: {
       </Card>
       {external && (
         <Card title={t("VPN")} sub={t("How the new host reaches your network")}>
+          <fieldset className="choices" style={{ marginBottom: 12 }} data-zorec="host-trust">
+            <legend className="small"><b>{t("How far do you trust this machine?")}</b></legend>
+            <label className="choice"><input type="radio" name="host-trust" value="managed" checked={trust === "managed"} onChange={() => setTrust("managed")} />
+              <span><b>{t("Managed (recommended)")}</b><span className="small muted">{t("It gets the same updates, backups and applications, but only carries out. A break-in there cannot decide anything about your other machines.")}</span></span></label>
+            <label className="choice"><input type="radio" name="host-trust" value="member" checked={trust === "member"} onChange={() => setTrust("member")} />
+              <span><b>{t("Fully trusted")}</b><span className="small muted">{t("It may become a controller and take over applications when another host fails, e.g. in a cluster of rented servers. Whoever takes it over controls the whole fleet.")}</span></span></label>
+          </fieldset>
           <fieldset className="choices" style={{ marginBottom: 12 }}>
             <legend className="sr-only">{t("How the new host reaches your network")}</legend>
             {([["opstend", t("OpsTend's VPN"), t("Recommended: WireGuard, set up and kept running by OpsTend.")],

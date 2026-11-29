@@ -530,6 +530,7 @@ Body (`LinuxHost`):
 | `private_key` | string |  |  |
 | `port` | integer | `22` |  |
 | `external` | boolean | `false` |  |
+| `trust` | string | `"managed"` | External hosts: `managed` only carries out; `member` may get a vote and take over applications. Choose it only for machines you trust like those at home. |
 | `direction` | string | `"auto"` |  |
 | `endpoint` | string |  |  |
 | `hub_node` | string |  |  |

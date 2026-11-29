@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from opstend.core.jobs import Step
-from opstend.core.models import Host, Node, NodeState, Platform
+from opstend.core.models import Host, Node, NodeState, Platform, Trust, trust_of
 from opstend.core.policy import Category
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
@@ -81,20 +81,21 @@ def places(
     workloads: list[Workload],
     architectures: list[str] | None = None,
 ) -> list[str]:
-    """Hosts that could run it now, best first: healthy, OpsTend running, in your own
-    network, with room.
+    """Hosts that could run it now, best first: healthy, fully trusted, with room; hosts
+    at home before hosts elsewhere.
     """
-    healthy = {
-        n.host_id
-        for n in nodes
-        if n.state == NodeState.HEALTHY and n.labels.get("external") != "yes"
-    }
+    trusted = [
+        n for n in nodes if n.state == NodeState.HEALTHY and trust_of(n.labels) == Trust.MEMBER
+    ]
+    healthy = {n.host_id for n in trusted}
+    elsewhere = {n.host_id for n in trusted if n.labels.get("external") == "yes"}
     usable = [
         h for h in hosts if h.id in healthy and h.id != w.host_id and h.platform == Platform.LINUX
     ]
     others = [x for x in workloads if x.id != w.id]
     ranked = candidates(w, usable, [], reservations(others), architectures, others)
-    return [c.host_id for c in ranked if c.fits]
+    # A stable sort: within each place the ranking by fit stays.
+    return sorted((c.host_id for c in ranked if c.fits), key=lambda host: host in elsewhere)
 
 
 def _why(newest: Backup | None, warning: str) -> str:
