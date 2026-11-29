@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from opstend.api.app import build_app
 from opstend.cluster import certificates, retire
 from opstend.cluster.enrollment import ClusterCA, EnrollmentError, make_csr, new_key
-from opstend.cluster.peers import REVOKED, is_revoked, may_command, peer_from_der
+from opstend.cluster.peers import REVOKED, is_revoked, peer_from_der, restricted
 from opstend.config import Config
 from opstend.core.models import Node, NodeState
 from opstend.core.policy import Category, Governor, Policy
@@ -49,14 +49,14 @@ def test_a_node_at_another_site_without_a_vote_cannot_command_others():
     ca = ClusterCA.create("test")
     asking, _ = peer(ca)
     store = Store(":memory:")
-    assert not may_command(store, ["node-a"], asking)  # unknown
+    assert restricted(store, ["node-a"], asking.node_id)  # unknown
     store.put("node", "node-c", Node(id="node-c", name="c", address="x"))
-    assert may_command(store, ["node-a"], asking)  # in the own network
+    assert not restricted(store, ["node-a"], asking.node_id)  # in the own network
     store.put(
         "node", "node-c", Node(id="node-c", name="c", address="x", labels={"external": "yes"})
     )
-    assert not may_command(store, ["node-a"], asking)
-    assert may_command(store, ["node-a", "node-c"], asking)
+    assert restricted(store, ["node-a"], asking.node_id)
+    assert not restricted(store, ["node-a", "node-c"], asking.node_id)
 
 
 def test_only_ones_own_certificate_can_be_renewed():

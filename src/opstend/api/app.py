@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -54,7 +53,6 @@ from opstend.network import plantuml
 from opstend.runtime import Runtime
 from opstend.zorec.assistant import Mode
 
-TOKEN_KEY = "api-token-key"  # noqa: S105 - the name of a stored secret
 log = logging.getLogger("opstend.api")
 
 STATIC = Path(__file__).parent / "static"
@@ -248,6 +246,13 @@ def build_app(rt: Runtime) -> FastAPI:
             i18n.pick(request.headers.get("accept-language"), session.lang if session else None)
         )
         try:
+            if rt.restricted and not open_on_restricted(request):
+                where = ", ".join(rt.controller_urls())
+                text = tr(
+                    "This machine only carries out what OpsTend decides. Open OpsTend at {addresses}.",
+                    addresses=where,
+                )
+                return JSONResponse({"detail": i18n.localize(text)}, 403)
             if (
                 bearer is None
                 and request.url.path.startswith("/api/")
@@ -270,6 +275,15 @@ def build_app(rt: Runtime) -> FastAPI:
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         return response
 
+    def open_on_restricted(request: Request) -> bool:
+        """What a machine at another site still answers in its web app: the app itself and
+        where to go. Nobody signs in on the most exposed machine.
+        """
+        path = request.url.path
+        if not path.startswith("/api/") or path.startswith("/api/i18n"):
+            return True
+        return request.method == "GET" and path in ("/api/session", "/api/cluster/ca")
+
     def bearer_value(request: Request) -> str | None:
         header = request.headers.get("authorization", "")
         return header[7:].strip() if header[:7].lower() == "bearer " else None
@@ -278,13 +292,11 @@ def build_app(rt: Runtime) -> FastAPI:
         parsed = parse_api_token(value)
         record = rt.store.get("api_token", parsed[0]) if parsed else None
         found = None
-        if parsed and record and rt.store.get("secret", TOKEN_KEY):
+        if parsed and record:
             owner = rt.store.get("user", record["created_by"])
             if owner is None and rt.demo:
                 owner = {"role": Role.ADMIN}  # the demo account is not stored
-            found = api_token_session(
-                parsed[1], record, owner, time.time(), rt.vault.reveal(TOKEN_KEY)
-            )
+            found = api_token_session(parsed[1], record, owner, time.time())
         if found is None:
             address = request.client.host if request.client else "?"
             if not sessions.allow_login(f"token:{address}", limit=30):
@@ -298,7 +310,7 @@ def build_app(rt: Runtime) -> FastAPI:
         removing or changing an account must count everywhere and at once.
         """
         s = sessions.get(token)
-        if s is None:
+        if s is None or rt.restricted:
             return None
         user = rt.store.get("user", s.user)
         if user is None:
@@ -362,6 +374,17 @@ def build_app(rt: Runtime) -> FastAPI:
         """Who is signed in. Without a session it tells whether this node is fresh (`setup`) or
         still receiving a cluster's data (`joining`).
         """
+        if rt.restricted:
+            return {
+                "user": None,
+                "setup": False,
+                "joining": False,
+                "managed_by": rt.controller_urls(),
+                "node": {"name": rt.config.node.name, "address": rt.config.node.address},
+                "demo": False,
+                "version": __version__,
+                "removed": rt.removed,
+            }
         s = live_session(request.cookies.get(COOKIE))
         if s is None and rt.demo:
             s = sessions.create(
@@ -546,7 +569,7 @@ def build_app(rt: Runtime) -> FastAPI:
         return sorted(
             (
                 {
-                    **{k: v for k, v in t.items() if k not in ("hash", "nonce")},
+                    **{k: v for k, v in t.items() if k not in ("hash", "nonce", "public")},
                     "expired": t.get("expires") is not None and now >= t["expires"],
                 }
                 for t in rt.store.list("api_token")
@@ -561,18 +584,13 @@ def build_app(rt: Runtime) -> FastAPI:
             raise HTTPException(403, tr("Your role does not allow this"))
         if any(t["name"] == body.name for t in rt.store.list("api_token")):
             raise HTTPException(409, tr("There is already a token with this name."))
-        if rt.store.get("secret", TOKEN_KEY) is None:
-            sealed = rt.vault.seal(
-                TOKEN_KEY, secrets.token_urlsafe(32), label="API token key", owner="api"
-            )
-            await rt.write({"op": "put", "kind": "secret", "id": TOKEN_KEY, "data": sealed})
-        value, token_id, nonce = new_api_token(rt.vault.reveal(TOKEN_KEY))
+        value, token_id, public = new_api_token()
         now = time.time()
         record = {
             "id": token_id,
             "name": body.name,
             "role": body.role,
-            "nonce": nonce,
+            "public": public,
             "created_by": s.user,
             "created_at": now,
             "expires": now + body.days * 86400 if body.days else None,

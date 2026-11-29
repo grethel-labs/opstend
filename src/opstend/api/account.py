@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -17,6 +18,8 @@ from opstend.i18n import tr
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
+
+log = logging.getLogger("opstend.account")
 
 # How long a key that was shown but not yet confirmed stays usable.
 PENDING_SECONDS = 15 * 60
@@ -192,6 +195,9 @@ async def apply_local_requests(rt: Runtime) -> None:
     path = rt.data_dir / "requests" / REQUEST
     with contextlib.suppress(FileNotFoundError):
         user = path.read_text().strip().lower()[:64]
-        if await turn_off(rt, user):
+        if rt.restricted:
+            # Root on a machine at another site does not decide about accounts.
+            log.warning("run second-factor-off on a machine with a vote, not on this one")
+        elif await turn_off(rt, user):
             rt.audit.record("root on this machine", "account.second_factor.off", "user")
         path.unlink()

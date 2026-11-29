@@ -68,7 +68,8 @@ class Cluster:
     def local_addresses(self):
         return ["10.20.10.11", "10.20.10.12"]
 
-    async def join_token(self):
+    async def join_token(self, external=False):
+        assert external, "a host at another site gets a code that makes it one"
         return "opstend1.x.y"
 
 

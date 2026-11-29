@@ -51,6 +51,13 @@ ROLES: tuple[RoleSpec, ...] = (
 )
 
 
+def may_vote(node: Node) -> bool:
+    """Whether the planner may give this node the cluster's control state. A node at
+    another site never gets it by itself.
+    """
+    return node.labels.get("voter", "yes") != "no" and node.labels.get("external") != "yes"
+
+
 def voter_count(nodes: int) -> int:
     """Odd voter count: 1, 3 or 5. More voters only slow down commits."""
     if nodes >= 5:
@@ -144,13 +151,9 @@ class Planner:
                 # The count follows all members, not only the healthy ones: shrinking
                 # the voter set during a failure would lower fault tolerance exactly
                 # when it is needed. A failed voter is replaced only by a healthy node.
-                members = [
-                    n
-                    for n in nodes
-                    if NodeState(n.state) != NodeState.LEFT and n.labels.get("voter", "yes") != "no"
-                ]
+                members = [n for n in nodes if NodeState(n.state) != NodeState.LEFT and may_vote(n)]
                 want = voter_count(len(members))
-                pool = [n for n in eligible if n.labels.get("voter", "yes") != "no"]
+                pool = [n for n in eligible if may_vote(n)]
                 chosen = pick(role, want, pool)
                 member_ids = {n.id for n in members}
                 for kept in current.get(role.name, []):

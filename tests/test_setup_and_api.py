@@ -44,7 +44,7 @@ def test_api_tokens_work_without_cookie_and_are_limited_by_role(client):
     stored = client.rt.store.get("api_token", made["id"])
     assert made["token"].split("_", 2)[2] not in str(stored), "the secret is not stored"
     listed = client.get("/api/tokens").json()
-    assert listed[0]["name"] == "ci" and "nonce" not in listed[0]
+    assert listed[0]["name"] == "ci" and "public" not in listed[0]
     viewer = bearer(client, made["token"])
     assert viewer.get("/api/hosts").status_code == 200
     assert viewer.post("/api/network/explain", json={"src": "a", "dst": "b"}).status_code != 401

@@ -6,8 +6,9 @@ broken into must not be able to command the others. So every request is checked
 against the certificate presented on its connection:
 
 * **revoked:** certificates issued before a node was removed are refused, always.
-* **commands** (run something, copy data in, update, consoles) are not accepted from
-  a node at another site that has no vote in the cluster.
+* **restricted:** a node at another site without a vote only carries out. Of everything
+  a member can ask for, it may use only what `RESTRICTED_MAY` lists; what it writes
+  is checked in `reports`, and data leaves another machine only with a ticket.
 * A node may only report about itself.
 """
 
@@ -65,15 +66,25 @@ def is_revoked(store: Store, peer: Peer) -> bool:
     return removed is not None and peer.issued <= datetime.fromisoformat(removed)
 
 
-def may_command(store: Store, voters: list[str], peer: Peer) -> bool:
-    """Whether `peer` may ask this node to act. Voters always may; so may other members
-    in your own network. A non-voter at another site may not: it is the machine most
-    exposed to the outside.
+def restricted(store: Store, voters: list[str], node_id: str) -> bool:
+    """Whether this node only carries out: it runs at another site and has no vote.
+    A node nobody knows counts as restricted.
     """
-    if peer.node_id in voters:
-        return True
-    node = store.get("node", peer.node_id)
-    return node is not None and node.get("labels", {}).get("external") != "yes"
+    if node_id in voters:
+        return False
+    node = store.get("node", node_id)
+    return node is None or node.get("labels", {}).get("external") == "yes"
+
+
+# Everything a restricted node may ask of another node. Any other path is refused, so a
+# new endpoint is closed to it until someone decides otherwise.
+RESTRICTED_MAY = (
+    "/cluster/heartbeat",  # about itself only
+    "/cluster/propose",  # reports about its own machine only (see reports)
+    "/cluster/certificate/renew",  # its own, for the same key
+    "/cluster/certificate/ca-key",  # refused to anyone without a vote
+    "/cluster/volume/export",  # only with a ticket from the leader
+)
 
 
 def now() -> datetime:
