@@ -1,0 +1,142 @@
+# Zielbild: Kern, Dienste, Anwendungen
+
+Dieses Konzept beschreibt, **wohin** OpsTend gebaut wird. Was heute schon läuft, steht in
+der [Roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md); alles hier
+gilt erst als fertig, wenn es dort so steht.
+
+## Die Idee in drei Schichten
+
+| Schicht | Was dazugehört | Regel |
+| --- | --- | --- |
+| **Kern** | Controller, Agent auf jedem Host, Aufträge, Adapter, Richtlinien, Web-App | Läuft allein. Kein Dienst darunter ist nötig, um die Flotte zu verwalten oder zu reparieren. |
+| **Systemdienste** | VPN, Geheimnisse, Zugangs-Vermittler für KI, Identität, Zertifikate und DNS, Zeit, öffentlicher Zugang, KI-Modell, Backup-Speicher | Sind selbst Anwendungen (Container oder VMs), die OpsTend wie jede andere installiert, sichert, aktualisiert und kapselt. Auch unabhängige Anwendungen dürfen sie nutzen. |
+| **Unabhängige Anwendungen** | alles andere | Dürfen Dienste nutzen (Anmeldung, Geheimnisse, Zertifikate) und selbst welche anbieten. |
+
+## Steckplätze statt fester Abhängigkeiten
+
+Jede Fähigkeit, die das System braucht, ist ein **Steckplatz** mit austauschbarem Anbieter:
+
+| Steckplatz | Eingebaut (Rückfallebene) | Von OpsTend betrieben | Eigener, externer |
+| --- | --- | --- | --- |
+| Fernzugriff (VPN) | WireGuard-Hub *(gibt es)* | z. B. NetBird | „schon verbunden“ *(gibt es)* |
+| Geheimnisse | verschlüsselter Speicher im Cluster *(gibt es)* | OpenBao | vorhandenes OpenBao/Vault |
+| Identität (Nutzer, Gruppen, OIDC/LDAP) | eigene Konten *(gibt es)* | FreeIPA als Verzeichnis, authentik als Anmeldedienst | beliebiger OIDC- oder LDAP-Anbieter |
+| Zertifikate und DNS | Cluster-CA nur für OpsTend *(gibt es)* | FreeIPA | vorhandene CA, vorhandenes DNS |
+| Zeit | Zeitdienst des Betriebssystems | eigener NTP-Dienst | vorhandener NTP-Server |
+| Öffentlicher Zugang | keiner | Reverse-Proxy mit Anmeldung | vorhandener Proxy |
+| KI-Modell | keines: Zorec arbeitet auch ohne *(gibt es)* | Modell-Dienst auf eigener Hardware | externe KI-API *(gibt es)* |
+
+Drei Regeln halten das stabil:
+
+1. **Keine Henne-Ei-Fallen.** Was nötig ist, um einen Dienst wiederherzustellen, liegt nie
+   nur in diesem Dienst. Die Zugangsdaten zu OpenBao bleiben im eingebauten Speicher, ein
+   lokales Notfall-Konto funktioniert auch ohne Identitätsdienst.
+2. **Fällt ein Dienst aus, bleibt die Verwaltung bedienbar.** Sie sagt, was gerade nicht
+   geht.
+3. **Wechsel sind Aufträge.** Von eingebaut zu betrieben oder extern wird mit Vorschau,
+   Prüfung und Weg zurück umgestellt.
+
+Technisch beschreibt jeder Adapter, was er **anbietet** und was er **braucht**, und ob er
+als Container oder VM läuft. Beispiel: Eine Anwendung braucht „Anmeldung per OIDC“; OpsTend
+legt beim jeweiligen Anbieter den Client an, trägt ihn ein und räumt ihn beim Entfernen
+wieder ab. Gruppen des Identitätsdienstes werden auf Rollen abgebildet, auch auf die von
+OpsTend selbst.
+
+Ein Dienst aus einem eigenen Repository bringt dafür ein Adapter-Manifest und wenige
+einheitliche Schritte mit (prüfen, planen, anwenden, Gesundheit, sichern,
+wiederherstellen, aktualisieren, entfernen). Sie werden zu gewöhnlichen Aufträgen.
+
+## KI-Zugänge nutzen, ohne sie zu sehen
+
+Ein **Zugangs-Vermittler** ist ein eigener, gekapselter Systemdienst zwischen dem
+Geheimnisspeicher und allem, was KI ist (Zorec oder andere Agenten, etwa über MCP).
+Die KI bekommt nie einen Wert, sondern nur eine **Erlaubnis**, etwas tun zu lassen:
+
+- **Web-Anfragen:** Die KI beschreibt die Anfrage, der Vermittler setzt den Zugang ein und
+  schickt sie nur an festgelegte Ziele, Methoden und Pfade. Die Antwort wird von dem
+  Geheimnis bereinigt.
+- **Datenbanken und ähnliches:** kurzlebige Zugänge, über die der Vermittler die
+  Verbindung selbst führt.
+- **Nicht:** beliebige Befehle mit dem Geheimnis in einer Umgebungsvariablen. Ein Befehl,
+  den die KI wählt, könnte den Wert ausgeben oder verschlüsselt verschicken.
+
+Jede Erlaubnis nennt, wer, wohin, was und wie lange; Schreibendes kann eine Freigabe
+verlangen; alles steht im Protokoll.
+
+## Den KI-Dienst ohne KI installieren
+
+Der Modell-Dienst ist eine unabhängige Anwendung, die den Steckplatz „KI-Modell“ füllt.
+Damit das ohne KI geht, ist er ein **geprüfter, mitgelieferter Adapter**, kein von der KI
+gebauter: OpsTend prüft die Hardware, schlägt aus einer festen Tabelle passende Modelle
+vor und lädt sie mit Prüfsumme. Zorec arbeitet bis dahin regelbasiert. Beim Einrichten
+wählt man: **keine KI, hier betreiben oder externe API**. Der Dienst bekommt keine
+Geheimnisse und kann nichts im Cluster auslösen.
+
+## Netzwerk-Module
+
+UniFi ist **ein** Modul unter mehreren. Jedes Netzwerk-Modul meldet, was es kann
+(Geräte, Anschlüsse, Netze, Clients, Firewall-Regeln lesen; VLANs, Regeln, Firmware
+ändern). Netzkarte und Prüfungen arbeiten nur mit diesen allgemeinen Begriffen, und die
+App bietet nur an, was das Modul beherrscht.
+
+Reihenfolge: UniFi auf die gemeinsame Schnittstelle bringen, dann ein Linux-Router
+(nftables, Bridges, VLANs) als zweites, im Lab prüfbares Modul, danach OpenWrt, OPNsense
+und MikroTik; für unbekannte Switches nur lesend über SNMP/LLDP. Jedes Modul zeigt
+ehrlich, ob es an echter Hardware geprüft ist. Ändernder Netzwerk-Code kommt nie
+ungeprüft aus der KI.
+
+## Zusammengehörige Anwendungen
+
+Zwei Arten von Verbindung:
+
+- **Fest verbunden** (Anwendung und ihre Datenbank): ein **Verbund**. Er wird gemeinsam
+  gesichert (zum selben Zeitpunkt), wiederhergestellt, verschoben, nach einem Ausfall neu
+  gestartet und in abgestimmter Reihenfolge aktualisiert. Innerhalb eines Adapters ist das
+  heute schon so.
+- **Lose verbunden** (etwa ein Dienst, der nur Daten abholt): eine eigene Anwendung mit
+  einem **Konnektor** (Ziel, Port, Zugang). Zieht das Ziel um, stellt OpsTend nur den
+  Konnektor um und prüft die Verbindung.
+
+Die Grenzen bleiben dabei dicht: Jede Verbindung ist ausdrücklich, eng und sichtbar, auch
+über Hosts hinweg.
+
+## Wem welcher Knoten wie viel glaubt
+
+| Stufe | Wer | Darf und hat |
+| --- | --- | --- |
+| **Controller** | nur von dir ausgewählte Knoten, etwa zu Hause | entscheidet, hält Cluster-Daten und Schlüssel, zeigt die Web-App |
+| **Mitglied** | eigene Rechner im Heimnetz | wie heute |
+| **Verwaltet** | Standard für externe Rechner | führt aus und berichtet über sich selbst |
+
+**Sicherheit ohne Bedienpreis:** Verwaltete Knoten bekommen **dieselbe Steuerung** wie alle
+anderen: Updates, Patches, Backups, Anwendungen, Konsole. Gewählt wird die Stufe einmal
+beim Hinzufügen, mit der sicheren Voreinstellung. Bedient wird immer auf einem Controller;
+die Web-App eines verwalteten Knotens zeigt nur den Weg dorthin. Von unterwegs erreicht man
+den Controller über das VPN (später auch über den öffentlichen Zugang mit Anmeldung).
+
+Stand dieser Stufe:
+
+1. **Umgesetzt:** Verwaltete Knoten können nichts mehr entscheiden und nur noch über sich
+   selbst berichten ([Sicherheit](../security.md)).
+2. **Als Nächstes:** Sie behalten weder eine Kopie der Cluster-Daten noch den
+   Datenschlüssel. Sie bekommen nur, was ihr eigener Auftrag braucht. Erst dann bleibt ein
+   Einbruch dort wirklich draußen.
+3. Danach: In der App festlegen, welche Knoten Controller sein dürfen.
+
+## Reihenfolge
+
+1. Verwaltete Knoten ohne Datenkopie und Schlüssel; Controller wählbar.
+2. Schnittstelle für Netzwerk-Module: UniFi umziehen, Linux-Router als zweites Modul.
+3. Verbünde und Konnektoren, auch über Hosts.
+4. Steckplätze im Adapter-Format; als Erstes Identität (OpsTend-Anmeldung per OIDC mit
+   Gruppen, Notfall-Konto bleibt), dann OpenBao, Zugangs-Vermittler, Modell-Dienst.
+5. FreeIPA und authentik als von OpsTend betriebene Dienste.
+
+## Noch zu entscheiden
+
+- **OpenBao nach einem Neustart:** Es startet versiegelt. Entweder entsiegelt OpsTend
+  selbst (bequem; wer OpsTend übernimmt, hat dann auch OpenBao) oder eine Person tut es
+  (sicherer; nach jedem Neustart nötig). Vorschlag: beides anbieten, voreingestellt
+  automatisch, und die Folgen dabei nennen.
+- **FreeIPA** braucht in der Praxis eine eigene VM. Dafür muss OpsTend VMs als
+  Laufzeit für Dienste beherrschen; das gehört zu Schritt 5.

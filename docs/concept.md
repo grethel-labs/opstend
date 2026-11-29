@@ -32,6 +32,7 @@ project's single source of truth, and it only counts what runs on real systems.
 **Works today**
 
 - Add Linux machines (any distribution and architecture) and Proxmox VE by network search, one login, a file (`opstend apply`) or the API.
+- A machine at another site only carries out - it gets the same updates, backups and applications, but cannot decide anything about the others.
 - Machines elsewhere join through OpsTend's own WireGuard service (movable, fails over by itself), your own VPN server, or any VPN they are already in.
 - Several nodes share the work; the cluster survives the loss of its leader. Proxmox nodes can be joined into an HA cluster.
 - Machines can be removed; their certificate is refused from then on. Certificates renew themselves.
@@ -42,7 +43,8 @@ project's single source of truth, and it only counts what runs on real systems.
 - UniFi is connected through the configuration file and tested only against recorded data.
 - Linux is the only managed operating system; Windows and macOS machines are not managed.
 - Rights per site (who may operate which location).
-- Limiting what a node at another site may write to the cluster. Today every member is trusted with the cluster's data.
+- A machine at another site still keeps a copy of the cluster's data and the key to its secrets.
+- Network equipment other than UniFi.
 
 <a id="self-maintenance"></a>
 

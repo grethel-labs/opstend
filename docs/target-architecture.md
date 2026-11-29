@@ -1,0 +1,122 @@
+# Target architecture: core, services, applications
+
+This page describes **where** OpsTend is going. What works today is in the
+[roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md); nothing here
+counts as done until it says so there. The owner's version in German is
+[Zielbild](de/zielbild.md); change both together.
+
+## Three layers
+
+| Layer | Contents | Rule |
+| --- | --- | --- |
+| **Core** | controllers, the agent on every host, jobs, adapters, policy, web app | Runs on its own. No service below is needed to manage or repair the fleet. |
+| **System services** | VPN, secrets, credential broker for AI, identity, certificates and DNS, time, public entry, AI model, backup storage | Applications themselves (containers or VMs) that OpsTend installs, backs up, updates and seals like any other. Independent applications may use them too. |
+| **Independent applications** | everything else | May use services and may offer them. |
+
+## Slots instead of fixed dependencies
+
+Everything the system needs is a **slot** with a replaceable provider: built in (the
+fallback), run by OpsTend, or your own external one.
+
+| Slot | Built in | Run by OpsTend | External |
+| --- | --- | --- | --- |
+| Remote access | WireGuard hub *(exists)* | e.g. NetBird | "already connected" *(exists)* |
+| Secrets | encrypted store in the cluster *(exists)* | OpenBao | your OpenBao or Vault |
+| Identity (users, groups, OIDC/LDAP) | own accounts *(exists)* | FreeIPA as directory, authentik for sign-in | any OIDC or LDAP provider |
+| Certificates and DNS | cluster CA for OpsTend only *(exists)* | FreeIPA | your CA and DNS |
+| Time | the operating system's | an NTP service | your NTP server |
+| Public entry | none | reverse proxy with sign-in | your proxy |
+| AI model | none: Zorec works without *(exists)* | model service on your hardware | external API *(exists)* |
+
+1. **No chicken-and-egg.** Whatever restoring a service needs is never only inside it.
+   Access to OpenBao stays in the built-in store; a local emergency account works without
+   the identity service.
+2. **A service that fails leaves management usable**, and OpsTend says what is
+   unavailable.
+3. **Switching providers is a job** with a preview, a check and a way back.
+
+An adapter declares what it **provides** and **requires**, and whether it runs as
+containers or as a VM. An application that requires OIDC gets a client created at the
+provider, filled in, and removed with it. Identity groups map to roles, including
+OpsTend's own. A service kept in its own repository ships an adapter manifest and a few
+uniform operations (validate, plan, apply, health, backup, restore, upgrade, remove),
+which become ordinary jobs.
+
+## Credentials that AI uses without seeing them
+
+A **credential broker**, a sealed system service, sits between the secrets slot and
+anything AI (Zorec or other agents, e.g. over MCP). The AI never receives a value, only
+permission to have something done:
+
+- **Web requests:** the broker adds the credential and sends the request only to fixed
+  destinations, methods and paths, and removes the secret from the answer.
+- **Databases and the like:** short-lived credentials, with the broker holding the
+  connection.
+- **Not:** arbitrary commands with the secret in an environment variable. A command the AI
+  chooses could print or send the value in disguise.
+
+Each permission names who, where, what and for how long; writing may need approval; all of
+it is logged.
+
+## Installing the AI service without AI
+
+The model service is an independent application that fills the AI slot. It is a
+**curated adapter shipped with OpsTend**, not one built by AI: OpsTend checks the
+hardware, offers models from a fixed table and downloads them by digest. Zorec is
+rule-based until then. Setup offers **no AI, run it here, or an external API**. The
+service holds no secrets and can trigger nothing in the cluster.
+
+## Network modules
+
+UniFi is **one** module among several. Each declares what it can read (devices, ports,
+networks, clients, firewall rules) and change (VLANs, rules, firmware). The network map
+and checks use only these general terms, and the app offers only what a module can do.
+Order: move UniFi to the common interface; add a Linux router (nftables, bridges, VLANs)
+as a second module that can be tested in the lab; then OpenWrt, OPNsense and MikroTik;
+read-only SNMP/LLDP for other switches. Every module says whether it was tested on real
+hardware. Code that changes a network never comes unreviewed from AI.
+
+## Applications that belong together
+
+- **Bound** (an application and its database): one group, backed up at the same moment,
+  restored, moved and recovered together and updated in order. Inside one adapter this is
+  already so.
+- **Connected** (for example a service that only collects data): a separate application
+  with a **connector** (target, port, credential). When the target moves, only the
+  connector is reconfigured and checked.
+
+Every path stays explicit, narrow and visible, also across hosts.
+
+## How much a node is trusted
+
+| Level | Which | May and holds |
+| --- | --- | --- |
+| **Controller** | only nodes you choose, for example at home | decides, holds cluster data and keys, serves the web app |
+| **Member** | your own machines at home | as today |
+| **Managed** | default for external machines | carries out and reports about itself |
+
+Managed nodes get the **same control** as every other node: updates, patches, backups,
+applications, consoles. The level is chosen once when adding a node, with the safe
+default. People work on a controller; a managed node's web app only points there.
+
+1. **Done:** managed nodes decide nothing and only report about themselves
+   ([security](security.md)).
+2. **Next:** they keep no copy of the cluster's data and no data key, and receive only
+   what their own work needs. Only then does a break-in there stay there.
+3. Then: choose in the app which nodes may be controllers.
+
+## Order
+
+1. Managed nodes without a data copy and key; selectable controllers.
+2. Network module interface: move UniFi, add the Linux router.
+3. Application groups and connectors, also across hosts.
+4. Slots in the adapter format; first identity (OIDC sign-in to OpsTend with groups, the
+   emergency account stays), then OpenBao, the credential broker and the model service.
+5. FreeIPA and authentik as services run by OpsTend. FreeIPA in practice needs its own
+   VM, so VMs must become a runtime for services.
+
+## Open decision
+
+OpenBao starts sealed after every restart. Either OpsTend unseals it (convenient; whoever
+takes over OpsTend gets OpenBao too) or a person does (safer; needed after every
+restart). Proposal: offer both, default to automatic, and say what that means.

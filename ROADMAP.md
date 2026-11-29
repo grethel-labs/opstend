@@ -13,7 +13,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 
 | Idea | Today | What is missing |
 | --- | --- | --- |
-| [One fleet, across sites](docs/concept.md#fleet) | ✅ works | UniFi is connected through the configuration file and tested only against recorded data. Linux is the only managed operating system; Windows and macOS machines are not managed. Rights per site (who may operate which location). Limiting what a node at another site may write to the cluster. Today every member is trusted with the cluster's data. |
+| [One fleet, across sites](docs/concept.md#fleet) | ✅ works | UniFi is connected through the configuration file and tested only against recorded data. Linux is the only managed operating system; Windows and macOS machines are not managed. Rights per site (who may operate which location). A machine at another site still keeps a copy of the cluster's data and the key to its secrets. Network equipment other than UniFi. |
 | [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Reading release notes and security advisories of applications. Backups to storage outside the fleet, and backups that only keep what changed. Rebooting hosts and withdrawing public access automatically. |
 | [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Software that has to be built from source; adapters use published container images. Reading documentation on other web sites; paste what matters into the build. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
@@ -32,24 +32,27 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 
 ## Next, in this order
 
-1. ~~Adapters built with AI~~: built and tested on real hosts (see below).
-2. ~~Application life cycle~~: backups, restore tests, updates, commands and settings
-   changes are built and tested on real hosts (see below).
-3. ~~Retire machines~~: done (see below). Open from it: **limit what non-voting nodes may
-   write** (today a broken-into member could change cluster data, jobs included), and
-   replacing the data key after a machine is lost.
-4. ~~Resilience~~: applications start elsewhere when their host fails (see below). Open
-   from it: moving or recovering applications that have paths between them together.
-5. **Acceptance on real hardware:** Proxmox 9, two Linux servers (amd64, arm64), a UniFi
+Where this leads is described in the [target architecture](docs/target-architecture.md)
+(German: [Zielbild](docs/de/zielbild.md)).
+
+1. **Managed nodes, stage 2:** an external node keeps no copy of the cluster's data and no
+   data key; then choose in the app which nodes may be controllers. Stage 1 (external
+   nodes decide nothing) is built, see below. Also open: replacing the data key.
+2. **Network modules:** a common interface; UniFi moves onto it; a Linux router as the
+   second module, testable in the lab; later OpenWrt, OPNsense, MikroTik and read-only
+   SNMP/LLDP. Then live changes, and public access (publications) as jobs, so exposed
+   vulnerable services can be withdrawn automatically.
+3. **Applications that belong together:** groups that are backed up, moved and recovered
+   together, and connectors that are reconfigured when a target moves, also across hosts.
+4. **Services in slots** (built in, run by OpsTend, or external): first identity (OIDC
+   sign-in with groups, the local emergency account stays), then OpenBao, the credential
+   broker for AI, and the AI model service installed without AI.
+5. **FreeIPA and authentik** as services run by OpsTend; needs VMs as a runtime.
+6. **Acceptance on real hardware:** Proxmox 9, two Linux servers (amd64, arm64), a UniFi
    gateway, switch and access point; record every action's result here.
-6. **UniFi** in the web app, then live port VLANs and firewall rules; public access
-   (publications) as jobs, so exposed vulnerable services can be withdrawn automatically.
-7. **Fleet comfort:** ~~a second factor~~, ~~phone notifications~~ and ~~user accounts~~
-   (done, see below). Open: rights per site; passkeys (they need the web app under a
-   domain name, not a bare IP address);
-   QDevice and ZFS replication for Proxmox; adoption by pairing code.
-8. ~~Catalog: Mosquitto login~~: done; live, the right password works, a wrong one and no
-   login are refused.
+7. **Fleet comfort:** rights per site; passkeys (they need the web app under a domain
+   name, not a bare IP address); QDevice and ZFS replication for Proxmox; adoption by
+   pairing code; e-mail and Web Push.
 
 ## Built
 
@@ -72,6 +75,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Phone notifications (ntfy, webhook), outdated offers withdrawn | done | unit + browser tests; **live**: an ntfy server whose adapter the model wrote from pasted instructions received the test and, after two minutes, one message for four waiting items. Found live and fixed: offers whose reason was gone waited forever |
 | Second factor at sign-in (TOTP, recovery codes, emergency off by root) | done | unit tests incl. the RFC 6238 vectors, browser test; **live**: a code used on one node was refused on another, recovery codes worked once, root on a node turned it off |
 | User accounts: viewer, operator, administrator; changes count on every node | done | unit tests, including a viewer account against every writing API route |
+| Managed (external) nodes only carry out; volume copies need a ticket; only public keys of API tokens are stored | done | attack tests that failed before; **live**: 24 attempts with the external node's certificate against three controllers refused; backup and restore test across nodes and on the external node; the external node removed, wiped and added again |
 | Checks behind free-form jobs | done | unit + API tests. **Correction:** until 2026-11-29 someone with operator rights (for example an operator API token) could create jobs directly that skipped the checks of their pages: point an application at any stored secret, "recover" a running application so that fencing removed the original, or restore another application than the preview named. Update; if operator tokens were given to others, change stored passwords and keys |
 | Removing machines, certificate checks per request | done | unit tests + **three real processes**: a removed node with its still-valid certificate is refused on five endpoints of both others and learns it was removed; **live**: a stale lab node removed |
 | Certificate renewal, CA key on all voters | done | three real processes + **live** forced renewal. **Correction:** until 2026-11-29 node certificates (90 days) were never renewed, so every cluster would have stopped 90 days after setup, and only the first node could add nodes. **Upgrade every node before its certificate ends** (`openssl x509 -enddate -noout -in /var/lib/opstend/cluster/node.crt`) |
