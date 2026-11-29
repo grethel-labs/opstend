@@ -71,6 +71,7 @@ nav:
       - Was OpsTend ist: de/konzept.md
       - What OpsTend is: concept.md
       - Zielbild: de/zielbild.md
+      - Aufbau-Szenarien / setups: reference/scenarios.md
       - Target architecture: target-architecture.md
       - Architecture today: architecture.md
       - Security: security.md

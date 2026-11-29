@@ -140,6 +140,16 @@
           "title": "External",
           "type": "boolean"
         },
+        "trust": {
+          "default": "managed",
+          "description": "External hosts: `managed` only carries out; `member` may get a vote and take over applications",
+          "enum": [
+            "managed",
+            "member"
+          ],
+          "title": "Trust",
+          "type": "string"
+        },
         "vpn": {
           "$ref": "#/$defs/Vpn"
         }

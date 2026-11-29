@@ -17,6 +17,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any, Protocol
 
+from opstend.core.models import Trust
 from opstend.i18n import tr
 from opstend.onboarding import wgconf
 from opstend.onboarding.ssh import Session, SSHError
@@ -43,6 +44,16 @@ class LinuxRequest:
     vpn: str = "opstend"
     wireguard_config: str | None = None
     vpn_address: str | None = None  # connected: the host's address in your VPN
+    # External hosts: "managed" only carries out; "member" may vote and take over apps.
+    trust: str = "managed"
+
+
+def external_labels(trust: str) -> list[str]:
+    """What the new node says about itself; the join code decides what counts."""
+    labels = ["external=yes", f"trust={trust}"]
+    if trust != Trust.MEMBER:
+        labels.append("voter=no")
+    return [part for label in labels for part in ("--label", label)]
 
 
 @dataclass
@@ -59,7 +70,7 @@ class HostFacts:
 class Cluster(Protocol):
     """What onboarding needs from the running node."""
 
-    async def join_token(self, external: bool = False) -> str: ...
+    async def join_token(self, external: bool = False, trust: str = "") -> str: ...
     def node_names(self) -> set[str]: ...
     def node_by_name(self, name: str) -> dict[str, Any] | None: ...
     def vpn(self) -> manager.SiteVpn: ...
@@ -397,7 +408,7 @@ async def _external(
     async def join() -> None:
         vpn = _present(site.load())
         peer = next(p for p in vpn.peers if p.name == name)
-        token = await cluster.join_token(external=True)
+        token = await cluster.join_token(external=True, trust=req.trust)
         await _install(
             ssh,
             work,
@@ -408,10 +419,7 @@ async def _external(
             peer.address,
             "--site",
             "external",
-            "--label",
-            "external=yes",
-            "--label",
-            "voter=no",
+            *external_labels(req.trust),
             join=token,
         )
         site_after = _present(site.load())
@@ -555,7 +563,7 @@ async def _own_vpn(
         return tr("Both directions work.")
 
     async def join() -> None:
-        token = await cluster.join_token(external=True)
+        token = await cluster.join_token(external=True, trust=req.trust)
         await _install(
             ssh,
             work,
@@ -566,10 +574,7 @@ async def _own_vpn(
             address,
             "--site",
             "external",
-            "--label",
-            "external=yes",
-            "--label",
-            "voter=no",
+            *external_labels(req.trust),
             join=token,
         )
 

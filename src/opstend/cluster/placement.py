@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from opstend.core.models import Node, NodeState
+from opstend.core.models import Node, NodeState, Trust, trust_of
 
 
 @dataclass(frozen=True)
@@ -52,10 +52,10 @@ ROLES: tuple[RoleSpec, ...] = (
 
 
 def may_vote(node: Node) -> bool:
-    """Whether the planner may give this node the cluster's control state. A node at
-    another site never gets it by itself.
+    """Whether the planner may give this node the cluster's control state. A managed
+    node never gets it; a node at another site only if a person said it is trusted.
     """
-    return node.labels.get("voter", "yes") != "no" and node.labels.get("external") != "yes"
+    return node.labels.get("voter", "yes") != "no" and trust_of(node.labels) == Trust.MEMBER
 
 
 def voter_count(nodes: int) -> int:

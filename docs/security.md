@@ -22,8 +22,11 @@
 
 ## Machines at another site
 
-A host added as **external** is the one most exposed to the outside. It gets the same
-updates, backups and applications as every other machine, but it only carries out:
+A host added as **external** is the one most exposed to the outside. When you add it you
+choose how far you trust it. **Fully trusted** treats it like a machine at home: it may
+get a vote and take over applications, for example in a cluster of rented servers, and
+whoever takes it over controls the fleet. **Managed**, the default, gets the same
+updates, backups and applications as every other machine, but only carries out:
 
 - Of everything a cluster member can ask of another, it may only report about itself:
   that it is alive, the inventory of its own machine, the health of its own applications

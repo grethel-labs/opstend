@@ -90,7 +90,7 @@ def preview(
         "workload": w.model_dump(mode="json"),
         "candidates": [c.__dict__ for c in ranked],
         "host": host.host_id if host else None,
-        "isolation": isolation_summary(w),
+        "isolation": isolation_summary(w, host_doc.address if host_doc else None),
         "steps": [c.describe for c in plan],
         "problems": []
         if host

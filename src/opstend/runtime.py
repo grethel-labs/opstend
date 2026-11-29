@@ -35,7 +35,7 @@ from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, Job, Step
-from opstend.core.models import Node, NodeState, Resources, Usage
+from opstend.core.models import Node, NodeState, Resources, Trust, Usage, trust_of
 from opstend.core.policy import Category, Governor, Policy, Verdict
 from opstend.core.store import Store
 from opstend.i18n import tr
@@ -661,7 +661,7 @@ class Runtime:
         result: dict[str, Any] = resp.json()
         return result
 
-    async def issue_join_token(self, external: bool = False) -> str:
+    async def issue_join_token(self, external: bool = False, trust: str = "") -> str:
         ca = self.identity.ca() if self.identity else None
         if ca is None:
             raise RuntimeError("only the node that created the cluster can issue join tokens")
@@ -678,6 +678,7 @@ class Runtime:
                     "expires": issued.expires_at.isoformat(),
                     # Whoever uses this code joins as a node at another site.
                     "external": external,
+                    "trust": trust,
                 },
             }
         )
@@ -787,12 +788,12 @@ class Runtime:
 
     # -- adding hosts, integrations and the site VPN -----------------------
 
-    async def join_token(self, external: bool = False) -> str:
+    async def join_token(self, external: bool = False, trust: str = "") -> str:
         """A one-time join token; only the founding node can sign, so ask it if needed."""
         if self.demo:
             return "opstend1.demo.demo"
         if self.identity is not None and self.identity.ca() is not None:
-            return await self.issue_join_token(external)
+            return await self.issue_join_token(external, trust)
         peers = json.loads(self.store.meta("peers") or "{}")
         if self.identity is None:
             raise RuntimeError("this node has no cluster identity")
@@ -803,7 +804,9 @@ class Runtime:
                 async with httpx.AsyncClient(
                     verify=self.identity.client_context(), timeout=10
                 ) as c:
-                    resp = await c.post(f"{url}/cluster/join-token", json={"external": external})
+                    resp = await c.post(
+                        f"{url}/cluster/join-token", json={"external": external, "trust": trust}
+                    )
                 if resp.status_code == 200:
                     return str(resp.json()["token"])
         raise RuntimeError("the node that created the cluster is not reachable")
@@ -1407,12 +1410,12 @@ class Runtime:
 
     @property
     def restricted(self) -> bool:
-        """This node only carries out: it runs at another site and has no vote."""
+        """This node only carries out: it is only managed and has no vote."""
         if self.demo or self.identity is None:
             return False
         me = self.config.node.id
         node = self.store.get("node", me) or {"labels": self.config.node.labels}
-        return node.get("labels", {}).get("external") == "yes" and me not in self.raft.voters
+        return trust_of(node.get("labels", {})) == Trust.MANAGED and me not in self.raft.voters
 
     def controller_urls(self) -> list[str]:
         """Where the web app that decides things runs."""

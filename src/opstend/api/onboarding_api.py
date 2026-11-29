@@ -56,6 +56,12 @@ class LinuxHost(BaseModel):
     private_key: SecretStr | None = None
     port: int = Field(default=22, ge=1, le=65535)
     external: bool = False
+    trust: str = Field(
+        default="managed",
+        pattern="^(managed|member)$",
+        description="External hosts: `managed` only carries out; `member` may get a vote and "
+        "take over applications. Choose it only for machines you trust like those at home.",
+    )
     direction: str = Field(default="auto", pattern="^(auto|peer_dials|hub_dials)$")
     endpoint: str | None = Field(default=None, pattern=r"^[A-Za-z0-9.-]{1,253}:\d{1,5}$")
     hub_node: str | None = None
@@ -297,6 +303,7 @@ def routes(
             private_key=body.private_key.get_secret_value() if body.private_key else None,
             port=body.port,
             external=body.external,
+            trust=body.trust,
             direction=body.direction,
             access=body.access,
             vpn=body.vpn,

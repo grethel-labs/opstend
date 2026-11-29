@@ -1205,7 +1205,6 @@
  "The move failed and the service runs on the old host again: {error}": "Der Umzug ist fehlgeschlagen; der Dienst läuft wieder auf dem alten Host: {error}",
  "There is no other host yet.": "Es gibt noch keinen weiteren Host.",
  "These containers do not run on the target: {names}": "Diese Container laufen auf dem Ziel nicht: {names}",
- "external hosts are not part of the local network": "externe Hosts gehören nicht zum lokalen Netzwerk",
  "moving": "zieht um",
  "{cpu} CPU and {memory} MB memory free": "{cpu} CPU und {memory} MB Arbeitsspeicher frei",
  "1 problem open": "1 Problem offen",
@@ -1802,5 +1801,12 @@
  "Something not right?": "Stimmt etwas nicht?",
  "The checks passed, but you can still say what should be different. The model writes a new draft, which is tested again.": "Die Prüfungen sind bestanden, aber du kannst noch sagen, was anders sein soll. Das Modell schreibt einen neuen Entwurf, der wieder geprüft wird.",
  "What should be different": "Was anders sein soll",
- "{service}: an adapter cannot publish to the internet; use lan or internal": "{service}: Ein Adapter kann nicht ins Internet veröffentlichen; nimm lan oder internal"
+ "{service}: an adapter cannot publish to the internet; use lan or internal": "{service}: Ein Adapter kann nicht ins Internet veröffentlichen; nimm lan oder internal",
+ "a managed host does not take over applications": "ein verwalteter Host übernimmt keine Anwendungen",
+ "How far do you trust this machine?": "Wie sehr vertraust du dieser Maschine?",
+ "Managed (recommended)": "Verwaltet (empfohlen)",
+ "It gets the same updates, backups and applications, but only carries out. A break-in there cannot decide anything about your other machines.": "Sie bekommt dieselben Updates, Backups und Anwendungen, führt aber nur aus. Ein Einbruch dort kann nichts über deine anderen Maschinen entscheiden.",
+ "Fully trusted": "Voll vertrauenswürdig",
+ "It may become a controller and take over applications when another host fails, e.g. in a cluster of rented servers. Whoever takes it over controls the whole fleet.": "Sie darf Controller werden und beim Ausfall eines anderen Hosts Anwendungen übernehmen, etwa in einem Cluster aus Mietservern. Wer sie übernimmt, kontrolliert die ganze Flotte.",
+ "{address} is a public address: ports offered to the local network are reachable from the internet here. Use a firewall of your provider, or a VPN address.": "{address} ist eine öffentliche Adresse: Ports, die nur dem lokalen Netz angeboten werden, sind hier aus dem Internet erreichbar. Nutze eine Firewall deines Anbieters oder eine VPN-Adresse."
 }
