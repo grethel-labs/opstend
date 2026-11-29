@@ -378,6 +378,42 @@
     "Vpn": {
       "additionalProperties": false,
       "properties": {
+        "type": {
+          "default": "opstend",
+          "description": "OpsTend's VPN, your own WireGuard server (`config`), or already connected",
+          "enum": [
+            "opstend",
+            "wireguard",
+            "connected"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "config": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Secret"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`wireguard`: the client configuration your server made"
+        },
+        "address": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`connected`: the host's address in your VPN, if not `address`",
+          "title": "Address"
+        },
         "direction": {
           "default": "auto",
           "description": "Who opens the tunnel: the new host (needs a port forward) or your side",

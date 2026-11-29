@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from opstend.core.jobs import Job, Step
 from opstend.i18n import tr
-from opstend.onboarding import connect, linux, scan
+from opstend.onboarding import connect, linux, scan, wgconf
 from opstend.onboarding import ssh as ssh_module
 from opstend.onboarding.proxmox import Admin, ProxmoxAdminError, integration_name, member_urls
 from opstend.onboarding.ssh import SSHError
@@ -65,6 +65,20 @@ class LinuxHost(BaseModel):
         pattern="^(cluster|network)$",
         description="External hosts: only OpsTend, or your whole network through the VPN",
     )
+    vpn: str = Field(
+        default="opstend",
+        pattern="^(opstend|wireguard|connected)$",
+        description="External hosts: OpsTend's VPN, your own WireGuard server, or already connected",
+    )
+    wireguard_config: SecretStr | None = Field(
+        default=None,
+        description="`wireguard`: the client configuration your server made for this host",
+    )
+    vpn_address: str | None = Field(
+        default=None,
+        pattern=r"^\d{1,3}(\.\d{1,3}){3}$",
+        description="`connected`: the host's address in your VPN, if not `address`",
+    )
 
 
 class VpnAccess(BaseModel):
@@ -82,6 +96,34 @@ class ProxmoxHost(BaseModel):
 
 class VpnMove(BaseModel):
     target: str
+
+
+# Software that serves a VPN, recognised by the name or image of a guest or container.
+VPN_SOFTWARE = (
+    "wg-easy",
+    "wireguard",
+    "netbird",
+    "headscale",
+    "tailscale",
+    "openvpn",
+    "zerotier",
+    "firezone",
+    "pritunl",
+)
+
+
+def vpn_services(guests: list[Any], hosts: list[Any]) -> list[dict[str, str]]:
+    """VPN servers already running in your network, to use instead of a new one."""
+    names = {h.id: h.name for h in hosts}
+    found = []
+    for g in guests:
+        text = f"{g.name} {getattr(g, 'image', None) or ''}".lower()
+        software = next((s for s in VPN_SOFTWARE if s in text), None)
+        if software and not g.template:
+            found.append(
+                {"name": g.name, "software": software, "host": names.get(g.host_id, g.host_id)}
+            )
+    return found[:10]
 
 
 def routes(
@@ -132,7 +174,10 @@ def routes(
             defaults = await rt.vpn_defaults(ping_used=vpn is None)
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from exc
-        return dump({k: v for k, v in defaults.items() if k != "in_use"} | {"existing": vpn})
+        return dump(
+            {k: v for k, v in defaults.items() if k != "in_use"}
+            | {"existing": vpn, "found": vpn_services(rt.fleet().guests(), rt.fleet().hosts())}
+        )
 
     @app.post("/api/onboarding/scan", status_code=202)
     async def start_scan(body: ScanRequest, _: Any = Depends(admin)) -> Any:
@@ -236,6 +281,14 @@ def routes(
         """
         if not body.password and not body.private_key:
             raise HTTPException(422, tr("Enter a password or a private key."))
+        config = body.wireguard_config.get_secret_value() if body.wireguard_config else None
+        if body.external and body.vpn == "wireguard":
+            if len(config or "") > wgconf.MAX_SIZE:
+                raise HTTPException(422, tr("The configuration is too large."))
+            try:  # say what is wrong before anything touches the host
+                wgconf.parse(config or "", ["192.168.0.0/16"])
+            except wgconf.ConfigError as exc:
+                raise HTTPException(422, exc.reason) from exc
         request = linux.LinuxRequest(
             address=body.address,
             host_key=body.host_key,
@@ -246,6 +299,9 @@ def routes(
             external=body.external,
             direction=body.direction,
             access=body.access,
+            vpn=body.vpn,
+            wireguard_config=config,
+            vpn_address=body.vpn_address,
             endpoint=body.endpoint,
             hub_node=body.hub_node,
             vip=body.vip,

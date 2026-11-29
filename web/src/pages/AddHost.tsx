@@ -11,7 +11,9 @@ type HubCandidate = { node_id: string; name: string; address: string; score: num
 type Plan = {
   hub: HubCandidate; candidates: HubCandidate[]; vip: string | null; networks: string[]; names: Record<string, string>;
   existing: { hub_node: string; vip: string; endpoint: string; peers: unknown[] } | null;
+  found?: { name: string; software: string; host: string }[];
 };
+type Via = "opstend" | "wireguard" | "connected";
 type Where = "lan" | "external" | "command";
 type Target = { address: string; kind: "linux" | "proxmox" | "opstend"; name: string | null };
 
@@ -268,6 +270,9 @@ function LinuxLogin({ target, identity, external, onStart, onBack }: {
   const [hub, setHub] = useState("");
   const [vip, setVip] = useState("");
   const [access, setAccess] = useState<"cluster" | "network">("cluster");
+  const [via, setVia] = useState<Via>("opstend");
+  const [wgConfig, setWgConfig] = useState("");
+  const [vpnAddress, setVpnAddress] = useState("");
   const [error, setError] = useState<string | null>(null);
   const { data: plan, error: planError } = useData<Plan>(external ? "/api/onboarding/vpn-plan" : null, []);
 
@@ -276,11 +281,14 @@ function LinuxLogin({ target, identity, external, onStart, onBack }: {
     try {
       const body: Record<string, unknown> = { address: target.address, host_key: identity.key, user, external };
       body[auth === "password" ? "password" : "private_key"] = secret;
-      if (external) {
+      if (external && via === "opstend") {
         Object.assign(body, { direction, endpoint: endpoint || null, hub_node: hub || null, vip: vip || null, access });
+      } else if (external) {
+        Object.assign(body, { vpn: via, wireguard_config: via === "wireguard" ? wgConfig : null, vpn_address: via === "connected" ? vpnAddress.trim() || null : null });
       }
       const task = await api.post<Task>("/api/onboarding/linux", body);
       setSecret("");
+      setWgConfig("");
       onStart(task.id);
     } catch (e) {
       setError(String((e as Error).message));
@@ -302,20 +310,48 @@ function LinuxLogin({ target, identity, external, onStart, onBack }: {
             ? <label className="lbl">{t("Password")}<input className="field" type="password" name="ssh-password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password" /></label>
             : <label className="lbl">{t("Private key (unencrypted, for this setup only)")}<textarea className="field" rows={5} value={secret} onChange={(e) => setSecret(e.target.value)} /></label>}
           {error && <div className="banner warn">{error}</div>}
-          <div className="row"><button className="btn primary" disabled={!secret || !user} data-zorec="add-start"><Icon name="plus" size={14} />{t("Add the host")}</button></div>
+          <div className="row"><button className="btn primary" disabled={!secret || !user || (external && via === "wireguard" && !wgConfig.trim())} data-zorec="add-start"><Icon name="plus" size={14} />{t("Add the host")}</button></div>
         </form>
       </Card>
       {external && (
-        <Card title={t("VPN")} sub="WireGuard">
-          {planError && <div className="banner warn">{planError}</div>}
-          {!plan && !planError && <Loading />}
-          {plan?.existing && (
+        <Card title={t("VPN")} sub={t("How the new host reaches your network")}>
+          <fieldset className="choices" style={{ marginBottom: 12 }}>
+            <legend className="sr-only">{t("How the new host reaches your network")}</legend>
+            {([["opstend", t("OpsTend's VPN"), t("Recommended: WireGuard, set up and kept running by OpsTend.")],
+              ["wireguard", t("My own WireGuard server"), t("For example wg-easy, OPNsense or a Fritz!Box: paste the client configuration it made for this host.")],
+              ["connected", t("It is already connected"), t("Any VPN already on the host, such as NetBird, Tailscale or OpenVPN.")]] as const).map(([id, title, text]) => (
+              <label key={id} className="choice"><input type="radio" name="vpn-via" value={id} checked={via === id} onChange={() => setVia(id)} />
+                <span><b>{title}</b><span className="small muted">{text}</span></span></label>
+            ))}
+          </fieldset>
+          {plan?.found && plan.found.length > 0 && (
+            <p className="small banner" data-testid="vpn-found">
+              {t("Found in your network: {list}. To use it, choose your own WireGuard server or “already connected”.", { list: plan.found.map((f) => `${f.name} (${f.host})`).join(", ") })}
+            </p>
+          )}
+          {via === "wireguard" && (
+            <label className="lbl">{t("Client configuration for this host")}
+              <textarea className="field mono" name="wireguard-config" rows={9} value={wgConfig} onChange={(e) => setWgConfig(e.target.value)} spellCheck={false}
+                placeholder={"[Interface]\nPrivateKey = …\nAddress = 10.8.0.2/24\n\n[Peer]\nPublicKey = …\nAllowedIPs = 192.168.1.0/24\nEndpoint = vpn.example.com:51820"} />
+              <span className="help">{t("Its allowed IPs must include your local network. Lines that run commands are refused.")}</span>
+            </label>
+          )}
+          {via === "connected" && (
+            <div className="stack small">
+              <label className="lbl">{t("The host's address in your VPN")}<input className="field" name="vpn-address" value={vpnAddress} onChange={(e) => setVpnAddress(e.target.value)} placeholder={target.address} />
+                <span className="help">{t("Leave empty if the address above is already the one in the VPN.")}</span></label>
+              <p className="muted">{t("Your nodes and the host must reach each other in both directions (with NetBird or Tailscale: join your network with a routing peer, or install the client on your nodes). OpsTend checks this before joining.")}</p>
+            </div>
+          )}
+          {via === "opstend" && planError && <div className="banner warn">{planError}</div>}
+          {via === "opstend" && !plan && !planError && <Loading />}
+          {via === "opstend" && plan?.existing && (
             <div className="stack" data-testid="vpn-plan">
               <p><Icon name="check" size={14} /> {t("OpsTend found your VPN service on {node}. The new host becomes a client of it.", { node: plan.names[plan.existing.hub_node] ?? plan.existing.hub_node })}</p>
               <p className="small muted">{t("Address in your network: {vip} · reachable at {endpoint}", { vip: plan.existing.vip.split("/")[0], endpoint: plan.existing.endpoint })}</p>
             </div>
           )}
-          {plan && !plan.existing && chosen && (
+          {via === "opstend" && plan && !plan.existing && chosen && (
             <div className="stack" data-testid="vpn-plan">
               <p>{t("No VPN yet: OpsTend sets up WireGuard as a service on the best host. You can move it later while it runs.")}</p>
               <label className="lbl">{t("Runs on")}
@@ -328,7 +364,7 @@ function LinuxLogin({ target, identity, external, onStart, onBack }: {
               <p className="small muted">{t("This address moves with the service, so nothing else changes when it moves.")}</p>
             </div>
           )}
-          {plan && (
+          {via === "opstend" && plan && (
             <fieldset className="choices" style={{ marginTop: 12 }}>
               <legend className="small"><b>{t("What may the new host reach?")}</b></legend>
               <label className="choice"><input type="radio" name="vpn-access" checked={access === "cluster"} onChange={() => setAccess("cluster")} />
@@ -337,7 +373,7 @@ function LinuxLogin({ target, identity, external, onStart, onBack }: {
                 <span><b>{t("My whole network")}</b><span className="small muted">{t("For trusted hosts, e.g. another site of yours. If it is taken over, so is access to your devices.")}</span></span></label>
             </fieldset>
           )}
-          {plan && (
+          {via === "opstend" && plan && (
             <details style={{ marginTop: 10 }}>
               <summary className="small">{t("Connection direction")}</summary>
               <div className="stack" style={{ marginTop: 8 }}>

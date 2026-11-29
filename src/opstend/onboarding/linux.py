@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from opstend.i18n import tr
+from opstend.onboarding import wgconf
 from opstend.onboarding.ssh import Session, SSHError
 from opstend.onboarding.tasks import Progress
 from opstend.vpn import manager, system
@@ -37,6 +38,11 @@ class LinuxRequest:
     endpoint: str | None = None  # public host:port of the site, for peer_dials through a router
     hub_node: str | None = None  # only used when a VPN has to be created
     vip: str | None = None
+    # External hosts: "opstend" (our VPN), "wireguard" (your own server, with the
+    # client configuration it made for this host) or "connected" (any VPN already on it).
+    vpn: str = "opstend"
+    wireguard_config: str | None = None
+    vpn_address: str | None = None  # connected: the host's address in your VPN
 
 
 @dataclass
@@ -58,6 +64,7 @@ class Cluster(Protocol):
     def node_by_name(self, name: str) -> dict[str, Any] | None: ...
     def vpn(self) -> manager.SiteVpn: ...
     def vpn_defaults(self) -> Awaitable[dict[str, Any]]: ...
+    def local_addresses(self) -> list[str]: ...
 
 
 CHECK = r"""
@@ -213,7 +220,14 @@ async def add_linux_host(
     package: Callable[[], tuple[str, bytes, bytes]] = own_package,
 ) -> dict[str, Any]:
     titles = [tr("Connect over SSH"), tr("Check the host")]
-    if req.external:
+    if req.external and req.vpn != "opstend":
+        titles += [
+            tr("Copy and install OpsTend"),
+            tr("Connect through your VPN"),
+            tr("Check both directions"),
+            tr("Join the cluster through the VPN"),
+        ]
+    elif req.external:
         titles += [
             tr("Find or set up the VPN service"),
             tr("Copy and install OpsTend"),
@@ -251,7 +265,9 @@ async def add_linux_host(
         await progress.step(0, do_connect)
         await progress.step(1, do_check)
         session = _present(ssh)
-        if req.external:
+        if req.external and req.vpn != "opstend":
+            address = await _own_vpn(req, cluster, progress, session, name, package)
+        elif req.external:
             address = await _external(req, cluster, progress, session, name, package)
         else:
 
@@ -416,3 +432,153 @@ async def _external(
                 await ssh.run(f"rm -rf {shlex.quote(work)}", root=True, check=False)
     vpn = _present(site.load())
     return next(p.address for p in vpn.peers if p.name == name)
+
+
+# Run on the new host with the Python the installer brought along; no other tools needed.
+REACH = (
+    "/opt/opstend/current/bin/python -c "
+    "'import socket,sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 6).close()'"
+)
+CLUSTER_PORT = 47471
+
+
+async def reachable(address: str, port: int, timeout: float = 6) -> bool:
+    """Can this node open a connection to `address`?"""
+    try:
+        _reader, writer = await asyncio.wait_for(asyncio.open_connection(address, port), timeout)
+    except (OSError, TimeoutError):
+        return False
+    writer.close()
+    return True
+
+
+async def _own_vpn(
+    req: LinuxRequest,
+    cluster: Cluster,
+    progress: Progress,
+    ssh: Session,
+    name: str,
+    package: Callable[[], tuple[str, bytes, bytes]],
+    probe: Callable[[str, int], Awaitable[bool]] | None = None,
+) -> str:
+    """An external host that uses a VPN you run yourself."""
+    probe = probe or getattr(ssh, "probe_back", None) or reachable
+    nodes = cluster.local_addresses()
+    work = wheel = address = ""
+
+    async def install() -> str:
+        nonlocal work, wheel
+        work, wheel = await _upload_package(ssh, package)
+        await _install(ssh, work, wheel, "--no-service")
+        return wheel
+
+    async def connect() -> str:
+        nonlocal address
+        if req.vpn == "wireguard":
+            networks = sorted({manager.lan_of(a) for a in nodes})
+            client = wgconf.parse(req.wireguard_config or "", networks)
+            routed = [ipaddress.ip_network(n) for p in client.config.peers for n in p.allowed_ips]
+            missing = [a for a in nodes if not any(ipaddress.ip_address(a) in n for n in routed)]
+            if missing:
+                raise RuntimeError(
+                    tr(
+                        "The configuration does not send {addresses} through the VPN. Add your network to the allowed IPs of this client on your WireGuard server.",
+                        addresses=", ".join(missing),
+                    )
+                )
+            # The way to the VPN server stays outside the tunnel, so a node with the same
+            # address could never be reached through it.
+            servers = {p.endpoint.rsplit(":", 1)[0] for p in client.config.peers if p.endpoint}
+            clash = sorted(servers & set(nodes))
+            if clash:
+                raise RuntimeError(
+                    tr(
+                        "The VPN server's address {address} is also a node of OpsTend. The host reaches the server outside the tunnel and could never reach that node through it. Use another address of the server as endpoint, for example its public one.",
+                        address=", ".join(clash),
+                    )
+                )
+            await ssh.run(
+                f"{manager.BIN} vpn-apply",
+                root=True,
+                stdin=client.config.model_dump_json(),
+                timeout=600,
+            )
+            address = client.address
+            done = tr("WireGuard is up with the address {address}.", address=address)
+            for note in client.notes:  # nested, so every part stays translatable
+                done = tr("{first} {second}", first=done, second=note)
+            return done
+        address = req.vpn_address or req.address
+        own = (await ssh.run("ip -4 -o addr show", root=True)).stdout
+        if not re.search(rf"inet {re.escape(address)}/", own):
+            raise RuntimeError(
+                tr(
+                    "{address} is not an address of this host. Enter the address it has in your VPN.",
+                    address=address,
+                )
+            )
+        return tr("The host has the address {address} in your VPN.", address=address)
+
+    async def check() -> str:
+        # Right after a tunnel comes up the first packets may be lost.
+        blocked: list[str] = []
+        for target in nodes:
+            for _attempt in range(5):
+                result = await ssh.run(
+                    f"{REACH} {shlex.quote(target)} {CLUSTER_PORT}", check=False, timeout=20
+                )
+                if result.code == 0:
+                    break
+                await asyncio.sleep(2)
+            else:
+                blocked.append(target)
+        if blocked:
+            raise RuntimeError(
+                tr(
+                    "From the new host, OpsTend on {addresses} (port {port}) cannot be reached. Two usual reasons: your VPN's rules do not allow it, or the replies do not find back – your router needs a route to the VPN network via your VPN server.",
+                    addresses=", ".join(blocked),
+                    port=CLUSTER_PORT,
+                )
+            )
+        for _attempt in range(5):
+            if await probe(address, req.port):
+                break
+            await asyncio.sleep(2)
+        else:
+            raise RuntimeError(
+                tr(
+                    "Your network cannot reach {address}. Your router or VPN server must route traffic to the VPN network, for example with a static route to it via your VPN server.",
+                    address=address,
+                )
+            )
+        return tr("Both directions work.")
+
+    async def join() -> None:
+        token = await cluster.join_token()
+        await _install(
+            ssh,
+            work,
+            wheel,
+            "--name",
+            name,
+            "--address",
+            address,
+            "--site",
+            "external",
+            "--label",
+            "external=yes",
+            "--label",
+            "voter=no",
+            join=token,
+        )
+
+    try:
+        await progress.step(2, install)
+        await progress.step(3, connect)
+        await progress.step(4, check)
+        await progress.step(5, join)
+    finally:
+        if work:
+            with contextlib.suppress(Exception):
+                await ssh.run(f"rm -rf {shlex.quote(work)}", root=True, check=False)
+    return address

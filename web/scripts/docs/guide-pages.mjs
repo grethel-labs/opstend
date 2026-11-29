@@ -92,6 +92,23 @@ export const views = [
     ],
   },
   {
+    id: "external-vpn", area: "start", url: "/#/infra/add",
+    steps: async (page, t) => {
+      await page.locator('[data-zorec="add-external"]').click();
+      await page.locator('input[name="external-address"]').fill("203.0.113.20");
+      await button("Next")(page, t).click();
+      await button("Yes, this is my host")(page, t).click();
+      await page.locator('input[name="vpn-via"]').first().waitFor();
+    },
+    title: { de: "Externer Host: welches VPN?", en: "External host: which VPN?" },
+    intro: { de: "OpsTends eigenes VPN ist der einfachste Weg. Vorhandene VPN-Server und -Netze funktionieren genauso.", en: "OpsTend's own VPN is the simplest way. VPN servers and networks you already run work too." },
+    marks: [
+      { find: css('label:has(input[value="opstend"])'), de: "OpsTend richtet WireGuard ein und hält es am Laufen (umziehbar, mit Ausfallsicherung).", en: "OpsTend sets up WireGuard and keeps it running (movable, with failover)." },
+      { find: css('label:has(input[value="wireguard"])'), de: "Eigener WireGuard-Server (wg-easy, OPNsense, Fritz!Box …): Client-Konfiguration einfügen. Befehlszeilen darin werden abgelehnt.", en: "Your own WireGuard server (wg-easy, OPNsense, Fritz!Box …): paste the client configuration. Lines that run commands are refused." },
+      { find: css('label:has(input[value="connected"])'), de: "Der Host ist schon in einem VPN (NetBird, Tailscale, OpenVPN …). OpsTend prüft beide Richtungen.", en: "The host is already in a VPN (NetBird, Tailscale, OpenVPN …). OpsTend checks both directions." },
+    ],
+  },
+  {
     id: "operations", area: "daily", url: "/#/",
     title: { de: "Betrieb", en: "Operations" },
     intro: { de: "Die Startseite zeigt zuerst, was dich braucht.", en: "The start page leads with what needs you." },

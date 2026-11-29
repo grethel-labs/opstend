@@ -341,3 +341,20 @@ test("API tokens are shown once and can be revoked", async ({ page }) => {
   await row.getByRole("button", { name: "Widerrufen" }).click();
   await expect(row).toHaveCount(0);
 });
+
+test("an external host can use your own VPN instead", async ({ page }) => {
+  await page.goto("/#/infra/add");
+  await page.getByRole("button", { name: /Externer Host/ }).click();
+  await page.locator('input[name="external-address"]').fill("100.92.14.7");
+  await page.getByRole("button", { name: "Weiter" }).click();
+  await page.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+  await page.locator('input[value="wireguard"]').check();
+  const add = page.getByRole("button", { name: "Host hinzufügen" });
+  await page.locator('input[name="ssh-password"]').fill("one-time-password");
+  await page.locator('textarea[name="wireguard-config"]').fill("[Interface]\nPrivateKey = " + "A".repeat(43) + "=\nAddress = 10.8.0.2/24\nPostUp = id\n[Peer]\nPublicKey = " + "B".repeat(42) + "A=\nAllowedIPs = 0.0.0.0/0\n");
+  await add.click();
+  await expect(page.locator(".banner.warn")).toContainText("PostUp");
+  await page.locator('input[value="connected"]').check();
+  await add.click();
+  await expect(page.getByTestId("task-steps")).toContainText("Beide Richtungen funktionieren", { timeout: 20_000 });
+});

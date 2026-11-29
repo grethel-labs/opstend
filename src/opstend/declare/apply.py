@@ -114,6 +114,11 @@ def _host_change(wanted: Host, state: State, base: Path) -> Change:
                 "direction": wanted.vpn.direction,
                 "endpoint": wanted.vpn.endpoint,
                 "access": wanted.vpn.access,
+                "vpn": wanted.vpn.type,
+                "wireguard_config": wanted.vpn.config.read(base, strip=False)
+                if wanted.vpn.config
+                else None,
+                "vpn_address": wanted.vpn.address,
             },
         )
         await client.wait_task(task)

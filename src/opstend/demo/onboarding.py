@@ -138,6 +138,8 @@ class DemoSession:
             return Output(0, "/tmp/opstend-install.demo01\n", "")  # noqa: S108
         if command.endswith("vpn-keygen"):
             return Output(0, system.public_key(system.new_private_key()) + "\n", "")
+        if command == "ip -4 -o addr show":
+            return Output(0, "2: wt0    inet 100.92.14.7/16 scope global wt0\n", "")
         if command.startswith("ping"):
             return Output(0, "64 bytes from 10.213.0.1: icmp_seq=1 ttl=64 time=18.4 ms", "")
         if "sh install.sh" in command and stdin:
@@ -180,6 +182,9 @@ class DemoSession:
         await self.rt.write(
             {"op": "put", "kind": "host", "id": host.id, "data": host.model_dump(mode="json")}
         )
+
+    async def probe_back(self, _address: str, _port: int) -> bool:
+        return True
 
     async def upload(self, data: bytes, path: str, mode: int = 0o600) -> None:
         await asyncio.sleep(self.delay)

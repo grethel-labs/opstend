@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import json
 import logging
 import os
@@ -659,6 +660,14 @@ class Runtime:
                 if resp.status_code == 200:
                     return str(resp.json()["token"])
         raise RuntimeError("the node that created the cluster is not reachable")
+
+    def local_addresses(self) -> list[str]:
+        """Addresses of the nodes in your own network (external ones reach them)."""
+        out = []
+        for n in local_nodes(self.fleet().nodes()):
+            with contextlib.suppress(ValueError):
+                out.append(str(ipaddress.IPv4Address(n.address)))
+        return out
 
     def node_names(self) -> set[str]:
         return {n["name"] for n in self.store.list("node")} | {

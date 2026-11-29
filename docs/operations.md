@@ -76,6 +76,25 @@ and the cluster port 47471 of your nodes). Nothing else in your network, not eve
 services on the VPN node. Allow **My whole network** per host only for hosts you trust like
 your own, such as a second site. Change it under **Network → VPN** (a previewed job).
 
+### Your own VPN instead
+
+For an external host, choose how it reaches your network:
+
+| Choice | You provide | OpsTend does |
+| --- | --- | --- |
+| OpsTend's VPN (default) | nothing | creates or reuses its WireGuard hub, restricts the host to OpsTend |
+| My own WireGuard server (wg-easy, a WireGuard container or VM, OPNsense, Fritz!Box …) | the client configuration your server made for this host | applies it with the same validated root command; refuses `PostUp`/`PreDown`/`Table`/`SaveConfig`; narrows `0.0.0.0/0` to your LAN |
+| Already connected (NetBird, Tailscale, OpenVPN, ZeroTier …) | the host's address in that VPN | nothing to the VPN |
+
+Before the host joins, OpsTend checks **both directions**: the new host reaches every
+node's cluster port (47471), and your network reaches the host. If not, it says which
+address is missing – for a mesh VPN usually a network route or routing peer for your LAN,
+for your own WireGuard server a route to its client network. Who may reach what is then
+your VPN's job; OpsTend's firewall rules only apply to its own VPN.
+
+If OpsTend sees a VPN server among your guests (wg-easy, NetBird, Tailscale, Headscale …),
+it points to it. The same choice exists in `opstend apply` (`vpn.type`).
+
 The hub can be **moved** under **Network → VPN** (tunnels stay up). If its node fails,
 the cluster moves it by itself. External nodes never vote in the cluster.
 
