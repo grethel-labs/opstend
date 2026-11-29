@@ -65,6 +65,8 @@ class Session:
     csrf: str
     expires: float
     lang: str = "de"
+    # The account's state at sign-in; a changed password or role ends older sessions.
+    epoch: int = 0
 
 
 @dataclass
@@ -73,7 +75,7 @@ class Sessions:
     _items: dict[str, Session] = field(default_factory=dict)
     _attempts: dict[str, deque[float]] = field(default_factory=lambda: defaultdict(deque))
 
-    def create(self, user: str, name: str, role: Role, lang: str = "de") -> Session:
+    def create(self, user: str, name: str, role: Role, lang: str = "de", epoch: int = 0) -> Session:
         s = Session(
             secrets.token_urlsafe(32),
             user,
@@ -82,6 +84,7 @@ class Sessions:
             secrets.token_urlsafe(24),
             time.monotonic() + self.idle_seconds,
             lang,
+            epoch,
         )
         self._items[s.token] = s
         return s

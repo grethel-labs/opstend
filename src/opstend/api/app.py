@@ -23,6 +23,7 @@ from opstend.api import account as account_api
 from opstend.api import builds as builds_api
 from opstend.api import console_api, onboarding_api, proxmox_api, zorec_api
 from opstend.api import notifications as notifications_api
+from opstend.api import users as users_api
 from opstend.api import workloads as workloads_api
 from opstend.api.auth import (
     RANK,
@@ -240,7 +241,7 @@ def build_app(rt: Runtime) -> FastAPI:
         bearer = bearer_value(request)
         # With a token the cookie is ignored completely, so there is nothing to forge:
         # browsers never add an Authorization header to another site's request.
-        session = None if bearer is not None else sessions.get(request.cookies.get(COOKIE))
+        session = None if bearer is not None else live_session(request.cookies.get(COOKIE))
         token = i18n.current.set(
             i18n.pick(request.headers.get("accept-language"), session.lang if session else None)
         )
@@ -288,11 +289,28 @@ def build_app(rt: Runtime) -> FastAPI:
         found.lang = i18n.current.get()
         return found
 
+    def live_session(token: str | None) -> Session | None:
+        """The session, with the account as it is now: sessions live on one node, but
+        removing or changing an account must count everywhere and at once.
+        """
+        s = sessions.get(token)
+        if s is None:
+            return None
+        user = rt.store.get("user", s.user)
+        if user is None:
+            if rt.demo:
+                return s
+        elif int(user.get("epoch", 0)) == s.epoch:
+            s.role, s.name = Role(user["role"]), user["name"]
+            return s
+        sessions.drop(token)
+        return None
+
     def current(request: Request) -> Session:
         bearer = bearer_value(request)
         if bearer is not None:
             return token_session(request, bearer)
-        s = sessions.get(request.cookies.get(COOKIE))
+        s = live_session(request.cookies.get(COOKIE))
         if s is None:
             raise HTTPException(401, tr("Please sign in"))
         return s
@@ -340,10 +358,14 @@ def build_app(rt: Runtime) -> FastAPI:
         """Who is signed in. Without a session it tells whether this node is fresh (`setup`) or
         still receiving a cluster's data (`joining`).
         """
-        s = sessions.get(request.cookies.get(COOKIE))
+        s = live_session(request.cookies.get(COOKIE))
         if s is None and rt.demo:
             s = sessions.create(
-                "demo", "Demo", Role.ADMIN, i18n.pick(request.headers.get("accept-language"))
+                "demo",
+                "Demo",
+                Role.ADMIN,
+                i18n.pick(request.headers.get("accept-language")),
+                int((rt.store.get("user", "demo") or {}).get("epoch", 0)),
             )
             set_cookie(response, s, request)
         if s is None:
@@ -394,7 +416,13 @@ def build_app(rt: Runtime) -> FastAPI:
                     {"detail": i18n.localize(tr("That code is not right.")), "second_factor": True},
                     status_code=401,
                 )
-        s = sessions.create(user["id"], user["name"], Role(user["role"]), user.get("lang", "de"))
+        s = sessions.create(
+            user["id"],
+            user["name"],
+            Role(user["role"]),
+            user.get("lang", "de"),
+            int(user.get("epoch", 0)),
+        )
         set_cookie(response, s, request)
         rt.audit.record(s.user, "session.login", "user")
         return session_json(s)
@@ -496,7 +524,16 @@ def build_app(rt: Runtime) -> FastAPI:
 
     interactive.required_role = "admin (web app only)"  # type: ignore[attr-defined]
 
-    account_api.routes(app, rt, sessions, interactive)
+    def person(request: Request) -> Session:
+        """Anyone signed in to the web app, whatever their role; never an API token."""
+        if bearer_value(request) is not None:
+            raise HTTPException(403, tr("API tokens cannot change how a person signs in."))
+        return current(request)
+
+    person.required_role = "signed-in person (web app only)"  # type: ignore[attr-defined]
+
+    account_api.routes(app, rt, sessions, person)
+    users_api.routes(app, rt, sessions, interactive, person)
 
     @app.get("/api/tokens", tags=["API tokens"])
     async def list_tokens(_: Session = Depends(admin)) -> list[dict[str, Any]]:
@@ -1241,8 +1278,8 @@ def build_app(rt: Runtime) -> FastAPI:
     zorec_api.routes(app, rt, viewer, admin, dump)
     onboarding_api.routes(app, rt, viewer, admin, dump)
     proxmox_api.routes(app, rt, viewer, operator, admin, dump)
-    console_api.routes(app, rt, lambda ws: sessions.get(ws.cookies.get(COOKIE)))
-    console_api.screen_routes(app, rt, lambda conn: sessions.get(conn.cookies.get(COOKIE)))
+    console_api.routes(app, rt, lambda ws: live_session(ws.cookies.get(COOKIE)))
+    console_api.screen_routes(app, rt, lambda conn: live_session(conn.cookies.get(COOKIE)))
 
     # -- web app -----------------------------------------------------------
 

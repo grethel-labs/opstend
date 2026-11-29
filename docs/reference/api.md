@@ -59,11 +59,16 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/setup/join` |  | Make this fresh node a member of an existing OpsTend, then restart it |
 | `POST /api/setup` |  | Create the first administrator on a fresh node |
 | `PUT /api/session/lang` | viewer | Change the language of this session (`de` or `en`) |
-| `GET /api/account/security` | admin (web app only) | Whether signing in asks for a second factor, and how many recovery codes are left |
-| `POST /api/account/second-factor` | admin (web app only) | A new key for an authenticator app |
-| `POST /api/account/second-factor/confirm` | admin (web app only) | Turn the second factor on with a code from the app |
-| `POST /api/account/second-factor/off` | admin (web app only) | Turn the second factor off |
-| `POST /api/account/second-factor/recovery-codes` | admin (web app only) | New recovery codes; the old ones stop working |
+| `GET /api/account/security` | signed-in person (web app only) | Whether signing in asks for a second factor, and how many recovery codes are left |
+| `POST /api/account/second-factor` | signed-in person (web app only) | A new key for an authenticator app |
+| `POST /api/account/second-factor/confirm` | signed-in person (web app only) | Turn the second factor on with a code from the app |
+| `POST /api/account/second-factor/off` | signed-in person (web app only) | Turn the second factor off |
+| `POST /api/account/second-factor/recovery-codes` | signed-in person (web app only) | New recovery codes; the old ones stop working |
+| `GET /api/users` | admin (web app only) | The accounts, without anything secret |
+| `POST /api/users` | admin (web app only) | Add an account: `viewer` sees, `operator` also changes and approves, `admin` also manages accounts, the cluster and settings |
+| `PUT /api/users/{user_id}` | admin (web app only) | Change someone's role, give them a new password or remove their second factor (for a lost phone) |
+| `POST /api/users/{user_id}/remove` | admin (web app only) | Remove an account |
+| `PUT /api/account/password` | signed-in person (web app only) | Change your own password |
 | `GET /api/tokens` | admin | The API tokens, without their secrets |
 | `POST /api/tokens` | admin (web app only) | Create an API token |
 | `DELETE /api/tokens/{token_id}` | admin (web app only) | Revoke an API token at once, on every node |
@@ -226,13 +231,13 @@ Body (`Lang`):
 
 Whether signing in asks for a second factor, and how many recovery codes are left.
 
-Role: **admin (web app only)**.
+Role: **signed-in person (web app only)**.
 
 ### `POST /api/account/second-factor`
 
 A new key for an authenticator app. Nothing changes until a code confirms it.
 
-Role: **admin (web app only)**.
+Role: **signed-in person (web app only)**.
 
 Body (`Password`):
 
@@ -245,7 +250,7 @@ Body (`Password`):
 Turn the second factor on with a code from the app. Returns the recovery codes,
 which are shown only now.
 
-Role: **admin (web app only)**.
+Role: **signed-in person (web app only)**.
 
 Body (`Code`):
 
@@ -257,7 +262,7 @@ Body (`Code`):
 
 Turn the second factor off. Needs the password and a code.
 
-Role: **admin (web app only)**.
+Role: **signed-in person (web app only)**.
 
 Body (`PasswordAndCode`):
 
@@ -270,7 +275,7 @@ Body (`PasswordAndCode`):
 
 New recovery codes; the old ones stop working. Needs the password and a code.
 
-Role: **admin (web app only)**.
+Role: **signed-in person (web app only)**.
 
 Body (`PasswordAndCode`):
 
@@ -278,6 +283,19 @@ Body (`PasswordAndCode`):
 | --- | --- | --- | --- |
 | `password` | string |  |  |
 | `code` | string | **required** |  |
+
+### `PUT /api/account/password`
+
+Change your own password. Your other sessions end.
+
+Role: **signed-in person (web app only)**.
+
+Body (`OwnPassword`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `current` | string |  |  |
+| `new` | string | **required** |  |
 
 ### `GET /api/i18n`
 
@@ -322,6 +340,66 @@ Role: **admin (web app only)**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `token_id` | path | string | yes |
+
+## Accounts
+
+### `GET /api/users`
+
+The accounts, without anything secret.
+
+Role: **admin (web app only)**.
+
+### `POST /api/users`
+
+Add an account: `viewer` sees, `operator` also changes and approves, `admin` also
+manages accounts, the cluster and settings.
+
+Role: **admin (web app only)**.
+
+Body (`NewUser`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+| `username` | string | **required** |  |
+| `password` | string | **required** |  |
+| `role` | Role | `"viewer"` |  |
+
+### `PUT /api/users/{user_id}`
+
+Change someone's role, give them a new password or remove their second factor
+(for a lost phone). Their sessions end.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `user_id` | path | string | yes |
+
+Body (`ChangeUser`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+| `role` | Role |  |  |
+| `password` | string |  |  |
+| `remove_second_factor` | boolean | `false` |  |
+
+### `POST /api/users/{user_id}/remove`
+
+Remove an account. Their sessions and API tokens stop working at once.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `user_id` | path | string | yes |
+
+Body (`Confirmed`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
 
 ## Overview and events
 

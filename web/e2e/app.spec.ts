@@ -121,6 +121,20 @@ test("a second factor is set up with a code from an authenticator app", async ({
   await expect(page.getByRole("button", { name: "Einrichten" })).toBeVisible();
 });
 
+test("an account for another person is added and removed", async ({ page }) => {
+  await page.goto("/#/settings?tab=users");
+  await page.getByRole("button", { name: "Konto hinzufügen" }).first().click();
+  await page.locator('input[name="new-user-name"]').fill("Vera");
+  await page.locator('input[name="new-user-password"]').fill("a long enough password");
+  await page.getByRole("button", { name: "Speichern" }).click();
+  const row = page.locator(".item", { hasText: "Vera" });
+  await expect(row).toContainText("Betrachter");
+  await row.getByRole("button", { name: "Entfernen" }).click();
+  await expect(page.getByRole("dialog")).toContainText("gelten sofort nicht mehr");
+  await page.getByRole("dialog").getByRole("button", { name: "Entfernen" }).click();
+  await expect(row).toHaveCount(0);
+});
+
 test("an application says what happens when its host is gone", async ({ page }) => {
   await page.goto("/#/apps/kuma");
   const choice = page.locator('select[name="recovery-policy"]');

@@ -117,10 +117,11 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Zorec erklärt, zeigt, füllt aus und bereitet Aufträge vor, mit lokalen Modellen oder Cloud-Anbietern und mit Rechten, die du wählst.
 - Die Anmeldung kann einen zweiten Faktor aus einer Authenticator-App verlangen, mit Wiederherstellungscodes.
 - Dein Handy erfährt von Störungen und offenen Entscheidungen, über ntfy oder einen Webhook.
+- Jede Person hat ein eigenes Konto (Betrachter, Bediener oder Administrator); Änderungen an einem Konto gelten sofort auf jedem Knoten.
 
 **Noch nicht**
 
-- Passkeys. Mehr als ein Konto - Rollen gibt es, anlegen lässt sich aber nur der Administrator aus der Einrichtung.
+- Rechte je Standort - eine Rolle gilt für die ganze Flotte. Passkeys.
 - Direkt aus der Benachrichtigung freigeben, E-Mail und Web-Push der installierten App.
 
 <!-- /generated:pillars -->
