@@ -430,7 +430,7 @@ export function WorkloadDetail({ id }: { id: string }) {
         </div>
         <Pill state={STATE[w.state] ?? w.state}>{t(w.state)}</Pill>
       </div>
-      {w.message && <div className="banner warn">{w.message}</div>}
+      {w.message && <div className={["failed", "rolled_back"].includes(data.jobs[0]?.state ?? "") || w.state === "failed" ? "banner warn" : "banner"}>{w.message}</div>}
       {sandbox && w.expires_at && (
         <div className="banner">{t("This sandbox has no internet access and is removed automatically at {time}.", { time: new Date(w.expires_at).toLocaleString(lang) })}
           {allOk && canAct && <> <button className="btn small primary" onClick={() => act("promote")}>{t("Take into operation")}</button></>}
