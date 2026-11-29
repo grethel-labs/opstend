@@ -103,6 +103,10 @@ class Vpn(Strict):
     endpoint: str | None = Field(
         default=None, description="Public host:port of your network, with a port forward"
     )
+    access: Literal["cluster", "network"] = Field(
+        default="cluster",
+        description="What the host may reach: only OpsTend (cluster) or your local networks",
+    )
 
 
 class Host(Strict):

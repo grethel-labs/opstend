@@ -113,6 +113,7 @@ def _host_change(wanted: Host, state: State, base: Path) -> Change:
                 "external": wanted.external,
                 "direction": wanted.vpn.direction,
                 "endpoint": wanted.vpn.endpoint,
+                "access": wanted.vpn.access,
             },
         )
         await client.wait_task(task)

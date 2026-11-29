@@ -44,6 +44,11 @@ class Direction(StrEnum):
     HUB_DIALS = "hub_dials"  # the hub connects to the external host (needs a public address there)
 
 
+class Access(StrEnum):
+    CLUSTER = "cluster"  # only OpsTend: nothing else in your network
+    NETWORK = "network"  # everything in your local networks
+
+
 class Peer(Model):
     name: str
     public_key: str
@@ -51,6 +56,7 @@ class Peer(Model):
     direction: Direction
     endpoint: str | None = None  # for hub_dials: the external host's host:port
     node_id: str | None = None
+    access: Access = Access.CLUSTER
 
 
 class Vpn(Model):
@@ -116,6 +122,7 @@ def hub_config(
     endpoints: dict[str, str] | None = None,
     vip: bool = True,
     standby: bool = False,
+    targets: list[str] | None = None,
 ) -> system.SystemConfig:
     """The hub's configuration.
 
@@ -144,6 +151,8 @@ def hub_config(
         peers=peers,
         vip=vpn.vip if vip else None,
         forward=True,
+        restricted=[p.address for p in vpn.peers if p.access == Access.CLUSTER],
+        cluster_targets=[vpn.hub_address, *(targets or [])],
     )
 
 
@@ -292,6 +301,19 @@ class SiteVpn:
     def private_key(self) -> str:
         return self.vault.reveal(KEY_SECRET)
 
+    def targets(self) -> list[str]:
+        """Where OpsTend listens: every node's address (IPv4)."""
+        out = []
+        for n in self.nodes():
+            try:
+                out.append(str(ipaddress.IPv4Address(n.address)))
+            except ValueError:
+                continue  # a host name: it must be reached through the whole-network access
+        return out
+
+    def hub(self, vpn: Vpn, key: str, **kw: Any) -> system.SystemConfig:
+        return hub_config(vpn, key, targets=self.targets(), **kw)
+
     async def create(
         self, hub_node: str, vip: str, endpoint: str | None, networks: list[str], in_use: list[str]
     ) -> Vpn:
@@ -309,7 +331,7 @@ class SiteVpn:
             public_key=system.public_key(key),
             networks=networks,
         )
-        await apply_on(self.runner_for(hub_node), hub_config(vpn, key))
+        await apply_on(self.runner_for(hub_node), self.hub(vpn, key))
         await self.save(vpn)
         await self.sync_routes(vpn)
         return vpn
@@ -328,7 +350,12 @@ class SiteVpn:
         return failed
 
     async def add_peer(
-        self, name: str, public_key: str, direction: Direction, endpoint: str | None
+        self,
+        name: str,
+        public_key: str,
+        direction: Direction,
+        endpoint: str | None,
+        access: Access = Access.CLUSTER,
     ) -> tuple[Vpn, Peer]:
         vpn = self._require()
         vpn.peers = [p for p in vpn.peers if p.name != name and p.public_key != public_key]
@@ -338,16 +365,29 @@ class SiteVpn:
             address=vpn.next_address(),
             direction=direction,
             endpoint=endpoint,
+            access=access,
         )
         vpn.peers.append(peer)
-        await apply_on(self.runner_for(vpn.hub_node), hub_config(vpn, self.private_key()))
+        await apply_on(self.runner_for(vpn.hub_node), self.hub(vpn, self.private_key()))
         await self.save(vpn)
         return vpn, peer
+
+    async def set_access(self, name: str, access: Access) -> Access:
+        """Change what a peer may reach; returns what it could reach before."""
+        vpn = self._require()
+        peer = next((p for p in vpn.peers if p.name == name), None)
+        if peer is None:
+            raise RuntimeError(f"there is no VPN host {name}")
+        before = Access(peer.access)
+        peer.access = access
+        await apply_on(self.runner_for(vpn.hub_node), self.hub(vpn, self.private_key()))
+        await self.save(vpn)
+        return before
 
     async def remove_peer(self, name: str) -> Vpn:
         vpn = self._require()
         vpn.peers = [p for p in vpn.peers if p.name != name]
-        await apply_on(self.runner_for(vpn.hub_node), hub_config(vpn, self.private_key()))
+        await apply_on(self.runner_for(vpn.hub_node), self.hub(vpn, self.private_key()))
         await self.save(vpn)
         return vpn
 
@@ -385,7 +425,7 @@ class SiteVpn:
         )
         say(1, "prepare the new hub")
         # Prepare everything on the new node except the virtual address; it stays silent.
-        await apply_on(self.runner_for(target), hub_config(vpn, key, vip=False, standby=True))
+        await apply_on(self.runner_for(target), self.hub(vpn, key, vip=False, standby=True))
         started = time.time()
         say(2, "switch the virtual address")
         moved = vpn.model_copy(
@@ -398,14 +438,14 @@ class SiteVpn:
         try:
             if old_reachable:
                 await apply_on(self.runner_for(old), route_config(moved))
-            await apply_on(self.runner_for(target), hub_config(moved, key, endpoints))
+            await apply_on(self.runner_for(target), self.hub(moved, key, endpoints=endpoints))
             say(3, "verify the connections")
             downtime = await self._verify(target, connected, started)
         except Exception:
             log.warning("moving the VPN to %s failed; rolling back to %s", target, old)
             if old_reachable:
                 await apply_on(self.runner_for(target), route_config(vpn))
-                await apply_on(self.runner_for(old), hub_config(vpn, key, endpoints))
+                await apply_on(self.runner_for(old), self.hub(vpn, key, endpoints=endpoints))
             await self.save(vpn)  # clears the move marker
             raise
         await self.save(moved)
@@ -442,13 +482,23 @@ class SiteVpn:
                 continue
             want = system.Role.HUB if n.id == vpn.hub_node else system.Role.ROUTE
             try:
-                role = (await status_on(self.runner_for(n.id))).get("role")
-                if role != want:
-                    cfg = (
-                        hub_config(vpn, self.private_key())
-                        if want == system.Role.HUB
-                        else route_config(vpn)
-                    )
+                state = await status_on(self.runner_for(n.id))
+                cfg = (
+                    self.hub(vpn, self.private_key())
+                    if want == system.Role.HUB
+                    else route_config(vpn)
+                )
+                # A hub also drifts when nodes or a peer's access changed.
+                access = {"restricted": cfg.restricted, "cluster_targets": cfg.cluster_targets}
+                stale = want == system.Role.HUB and state.get("access") != access
+                if state.get("role") != want or stale:
+                    if want == system.Role.HUB:  # keep the live endpoints of the peers
+                        live = {
+                            p["public_key"]: p["endpoint"]
+                            for p in state.get("peers", [])
+                            if p.get("endpoint")
+                        }
+                        cfg = self.hub(vpn, self.private_key(), endpoints=live)
                     await apply_on(self.runner_for(n.id), cfg)
                     fixed.append(n.id)
             except Exception as exc:

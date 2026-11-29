@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 
 import asyncssh
@@ -332,3 +333,91 @@ def test_moving_an_application_reports_in_the_readers_language(client):
     # Managed addresses are not offered as new hosts.
     task = wait_task(client, client.post("/api/onboarding/scan", json={}).json()["id"])
     assert all(c["address"] != "10.20.10.60" or c["managed"] for c in task["result"]["candidates"])
+
+
+def test_external_hosts_reach_only_opstend_unless_allowed():
+    """Learned from the gateway design: a taken-over external host must not open the LAN."""
+    key = system.new_private_key()
+    pk = system.public_key(system.new_private_key())
+    vpn = manager.Vpn(
+        subnet="10.213.0.0/24",
+        hub_node="a",
+        vip="10.0.0.250/24",
+        endpoint="10.0.0.250:51820",
+        public_key=system.public_key(key),
+        networks=["10.0.0.0/24"],
+        peers=[
+            manager.Peer(name="vps", public_key=pk, address="10.213.0.2", direction="hub_dials")
+        ],
+    )
+    rules = system.nft_rules(manager.hub_config(vpn, key, targets=["10.0.0.11"]))
+    to_hub, through = rules.split("chain forward")
+    for chain in (to_hub, through):
+        assert chain.index("tcp dport { 8443, 47471 } accept") < chain.index(
+            "ip saddr { 10.213.0.2 } drop"
+        )
+    assert "ip daddr { 10.0.0.11, 10.213.0.1 }" in through
+    assert through.index("10.213.0.2 } drop") < through.index('iifname "opstend0" accept\n')
+    vpn.peers[0].access = manager.Access.NETWORK
+    assert "drop" not in system.nft_rules(manager.hub_config(vpn, key, targets=["10.0.0.11"]))
+    with pytest.raises(ValueError):
+        system.SystemConfig(role="hub", restricted=["10.0.0.1 } accept; drop"])
+
+
+async def test_the_hub_is_updated_when_nodes_or_access_change():
+    from opstend.adapters.runner import Result, Runner
+
+    applied = []
+
+    class Hub(Runner):
+        async def run(self, argv, **kw):
+            if argv[-1] == "vpn-apply":
+                applied.append(json.loads(kw["input_data"]))
+                return Result(argv, 0, "", "")
+            state = {
+                "role": "hub",
+                "peers": [],
+                "access": {"restricted": [], "cluster_targets": []},
+            }
+            return Result(argv, 0, json.dumps(state), "")
+
+    key = system.new_private_key()
+    doc = manager.Vpn(
+        subnet="10.213.0.0/24",
+        hub_node="a",
+        vip="10.0.0.250/24",
+        endpoint="x:51820",
+        public_key=system.public_key(key),
+    )
+
+    class Vault:
+        def reveal(self, _):
+            return key
+
+    node = Node(id="a", name="a", address="10.0.0.2", state=NodeState.HEALTHY)
+    site = manager.SiteVpn(lambda: doc, None, Vault(), None, lambda _n: Hub(), lambda: [node])
+    assert await site.enforce() == ["a"]
+    assert applied[0]["cluster_targets"] == ["10.0.0.2", "10.213.0.1"]
+
+
+def test_changing_vpn_access_is_a_previewed_job(client):
+    task = client.post(
+        "/api/onboarding/linux",
+        json={
+            "address": "1.0.0.40",
+            "host_key": "ssh-ed25519 " + "A" * 60,
+            "password": "x" * 12,
+            "external": True,
+        },
+    ).json()
+    assert wait_task(client, task["id"])["state"] == "done"
+    peer = client.get("/api/vpn").json()["vpn"]["peers"][0]
+    assert peer["access"] == "cluster"
+    job = client.post("/api/vpn/access", json={"peer": peer["name"], "access": "network"}).json()
+    assert "whole network" in job["title"]
+    assert approve_and_wait(client, job) == "succeeded"
+    assert client.get("/api/vpn").json()["vpn"]["peers"][0]["access"] == "network"
+    assert (
+        client.post("/api/vpn/access", json={"peer": "nobody", "access": "network"}).status_code
+        == 404
+    )

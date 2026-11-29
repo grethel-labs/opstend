@@ -5,7 +5,7 @@ import { Card, Empty, Loading, useJobFlow } from "../components/ui";
 import { href, useCan, useData, useT } from "../lib";
 
 type Live = { endpoint: string | null; latest_handshake: number; received: number; sent: number };
-type Peer = { name: string; address: string; direction: "peer_dials" | "hub_dials"; endpoint: string | null; live?: Live | null };
+type Peer = { name: string; address: string; direction: "peer_dials" | "hub_dials"; endpoint: string | null; access: "cluster" | "network"; live?: Live | null };
 type State = { vpn: { hub_node: string; vip: string; endpoint: string; subnet: string; networks: string[]; peers: Peer[]; moved_at: string | null } | null; hub_name?: string; error?: string | null; now?: number };
 type Candidate = { node_id: string; name: string; score: number; reasons: string[]; usable: boolean };
 
@@ -58,7 +58,7 @@ export function VpnTab() {
       </Card>
       <Card title={t("Connected hosts")} flush action={isAdmin && <a className="btn small" href={href("/infra/add?where=external")}><Icon name="plus" size={14} />{t("Add")}</a>}>
         <div className="table-wrap"><table>
-          <thead><tr><th>Host</th><th>{t("VPN address")}</th><th className="hide-sm">{t("Direction")}</th><th className="hide-sm">{t("Remote address")}</th><th>{t("State")}</th></tr></thead>
+          <thead><tr><th>Host</th><th>{t("VPN address")}</th><th>{t("May reach")}</th><th className="hide-sm">{t("Direction")}</th><th className="hide-sm">{t("Remote address")}</th><th>{t("State")}</th></tr></thead>
           <tbody>
             {vpn.peers.map((p) => {
               const seconds = age(p.live);
@@ -67,6 +67,15 @@ export function VpnTab() {
                 <tr key={p.name}>
                   <td><b>{p.name}</b></td>
                   <td className="mono">{p.address}</td>
+                  <td>
+                    {isAdmin ? (
+                      <select className="field" aria-label={t("What {host} may reach", { host: p.name })} value={p.access}
+                        onChange={(e) => flow.start(() => api.post<Job>("/api/vpn/access", { peer: p.name, access: e.target.value }).finally(reload))}>
+                        <option value="cluster">{t("Only OpsTend")}</option>
+                        <option value="network">{t("My whole network")}</option>
+                      </select>
+                    ) : p.access === "network" ? t("My whole network") : t("Only OpsTend")}
+                  </td>
                   <td className="hide-sm small">{p.direction === "hub_dials" ? t("your network dials it") : t("it dials your network")}</td>
                   <td className="hide-sm mono small">{p.live?.endpoint ?? p.endpoint ?? "–"}</td>
                   <td>{up ? <span className="pill ok">{t("connected")}</span> : <span className="pill bad">{t("no connection")}</span>}</td>

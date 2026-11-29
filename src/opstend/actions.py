@@ -230,6 +230,16 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 node=_name(store, "node", p["target"]),
             ),
         ),
+        "vpn.access": (
+            Category.NETWORK,
+            lambda p: (
+                tr("Let {host} reach your whole network through the VPN", host=p["peer"])
+                if p["access"] == "network"
+                else tr(
+                    "Limit {host} to OpsTend: it can no longer reach your network", host=p["peer"]
+                )
+            ),
+        ),
         "opstend.self_update": (
             Category.UPGRADE,
             lambda p: tr(
@@ -332,6 +342,9 @@ class DemoBackend:
         if action == "vpn.move":
             moved: dict[str, Any] = await self.vpn().move(p["target"])
             return moved
+        if action == "vpn.access":
+            before = await self.vpn().set_access(p["peer"], p["access"])
+            return {"before": before.value}
         if action == "guest.power":
             g = self._guest(p["guest"])
             before = g["state"]
@@ -617,6 +630,9 @@ class LiveBackend:
                 p["target"], old_reachable=not p.get("dead")
             )
             return moved
+        if action == "vpn.access":
+            before = await self.vpn().set_access(p["peer"], p["access"])
+            return {"before": before.value}
         if action == "guest.power":
             guest, adapter = self._guest(p["guest"])
             await adapter.power(guest, GuestAction(p["action"]))
@@ -832,6 +848,9 @@ class LiveBackend:
         return True
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
+        if action == "vpn.access" and "before" in result:
+            await self.vpn().set_access(p["peer"], result["before"])
+            return
         if action == "unifi.port_profile" and "previous" in result:
             dev = self.store.get("device", p["device"]) or {}
             unifi = self.unifi.get(dev.get("site", "default")) or next(iter(self.unifi.values()))

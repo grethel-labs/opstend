@@ -198,3 +198,4 @@ What to do with a freshly installed OpsTend. Ignored once it is set up.
 | --- | --- | --- | --- |
 | `direction` | `auto` \\| `peer_dials` \\| `hub_dials` | `"auto"` | Who opens the tunnel: the new host (needs a port forward) or your side |
 | `endpoint` | string |  | Public host:port of your network, with a port forward |
+| `access` | `cluster` \\| `network` | `"cluster"` | What the host may reach: only OpsTend (cluster) or your local networks |
