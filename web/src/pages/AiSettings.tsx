@@ -1,3 +1,4 @@
+import { GestureGallery } from "../components/mascot/GestureGallery";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
@@ -265,6 +266,7 @@ export function AiSettings() {
           )}
         </div>
       </Card>
+      <GestureGallery />
 
       {(dirty || message) && (
         <div className="savebar" role="region" aria-label={t("Unsaved changes")}>

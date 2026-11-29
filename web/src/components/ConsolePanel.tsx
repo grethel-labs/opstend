@@ -4,7 +4,8 @@ import { TerminalView, type ConsoleState, type Mood } from "../pages/Console";
 import { ScreenView } from "../pages/Screen";
 import { useCan, useT } from "../lib";
 import { Icon } from "./Icon";
-import { Mascot } from "./Zorec";
+import type { Gesture } from "./mascot/art";
+import { Mascot } from "./mascot/Mascot";
 
 type Size = "closed" | "compact" | "expanded";
 
@@ -89,7 +90,7 @@ export function ConsolePanel({ target, label, kind, start = "closed" }: {
           {{ connecting: t("Connecting …"), open: t("Connected"), closed: t("Closed") }[state]}
         </span>
         <span className="spacer" />
-        {kind === "terminal" && <span title={t("Type @zorec and a question")}><Mascot mood={mood} size={22} /></span>}
+        {kind === "terminal" && <span title={t("Type @zorec and a question")}><Mascot gesture={{ idle: "neutral", thinking: "thinking", acting: "executing" }[mood] as Gesture} size={24} /></span>}
         {kind === "screen" && state === "open" && <button className="btn small" onClick={() => rfb.current?.sendCtrlAltDel()}>Ctrl+Alt+Del</button>}
         {state === "closed" && <button className="icon-btn" onClick={() => setReload((r) => r + 1)} aria-label={t("Reconnect")} title={t("Reconnect")}><Icon name="refresh" size={16} /></button>}
         {!standalone && (

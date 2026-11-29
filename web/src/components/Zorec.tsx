@@ -1,7 +1,10 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, onLive, type Job } from "../api";
+import { api, ApiError, onLive, type Job } from "../api";
 import { go, href, useCan, useData, useRoute, useT } from "../lib";
 import { Diagram } from "./Diagram";
+import { GESTURES, type Gesture } from "./mascot/art";
+import { Mascot, useGaze } from "./mascot/Mascot";
+import { moodFor, RECOVERY_MS, SLEEP_AFTER_MS, type FleetState, type Mood } from "./mascot/status";
 import { Icon } from "./Icon";
 import { Pill } from "./ui";
 
@@ -12,6 +15,7 @@ type Answer = {
   actions: { title: string; action: string; params: Record<string, unknown> }[];
   ui: Ui[];
   commands?: Cmd[];
+  state?: "" | "missing-data" | "limit" | "offline";
 };
 type Cmd = {
   target: string; command: string; why: string; kind: "read_only" | "change" | "blocked"; decision: "run" | "confirm" | "blocked";
@@ -34,7 +38,6 @@ type Status = {
   mode: "rules" | "model"; reason: string; model?: string | null; enabled: boolean; capabilities: string[];
   execution?: { console: string; chat: string; rounds: number }; kill_switch?: boolean;
 };
-type Mood = "idle" | "thinking" | "acting" | "happy";
 type Sketch = { label: string; source: string };
 
 const STORE = "opstend.zorec";
@@ -166,15 +169,64 @@ function Text({ text }: { text: string }) {
   );
 }
 
-// --- the mascot ------------------------------------------------------------------------
+// --- the corner button's mood -------------------------------------------------------
 
-export function Mascot({ mood, size = 36 }: { mood: Mood; size?: number }) {
-  return (
-    <span className={`mascot ${mood}`} style={{ width: size, height: size }} aria-hidden="true">
-      <img src="/brand/zorec.svg" alt="" />
-      {mood === "thinking" && <span className="dots"><i /><i /><i /></span>}
-    </span>
-  );
+/** The fleet's mood, with the short "healthy again" phase and dozing off after a quiet while. */
+function useLauncherMood(fleet: FleetState | null): Mood {
+  const now: Mood = fleet ? moodFor(fleet, false) : { mood: "quiet", count: 0 };
+  const hadProblems = useRef(false);
+  const [recovering, setRecovering] = useState(false);
+  const [asleep, setAsleep] = useState(false);
+  const troubled = ["warning", "critical", "offline"].includes(now.mood);
+
+  useEffect(() => {
+    if (!fleet) return;
+    if (troubled) {
+      hadProblems.current = true;
+      setRecovering(false);
+      return;
+    }
+    if (!hadProblems.current) return;
+    hadProblems.current = false;
+    setRecovering(true);
+    const id = window.setTimeout(() => setRecovering(false), RECOVERY_MS);
+    return () => window.clearTimeout(id);
+  }, [troubled, fleet !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const mood = fleet ? moodFor(fleet, recovering) : now;
+  useEffect(() => {
+    setAsleep(false);
+    if (mood.mood !== "quiet") return;
+    let id = window.setTimeout(() => setAsleep(true), SLEEP_AFTER_MS);
+    const wake = () => {
+      window.clearTimeout(id);
+      setAsleep(false);
+      id = window.setTimeout(() => setAsleep(true), SLEEP_AFTER_MS);
+    };
+    window.addEventListener("pointermove", wake, { passive: true });
+    window.addEventListener("keydown", wake);
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("keydown", wake);
+    };
+  }, [mood.mood]);
+
+  return asleep && mood.mood === "quiet" ? { mood: "sleepy", count: 0 } : mood;
+}
+
+function useMoodLabel() {
+  const t = useT();
+  return ({ mood, count }: Mood) => {
+    if (mood === "critical") return t("{count} problems open", { count });
+    if (mood === "warning") return t("1 problem open");
+    if (mood === "offline") return t("Something is offline");
+    if (mood === "maintenance") return t("Maintenance running");
+    if (mood === "working") return count === 1 ? t("Working on {count} job", { count }) : t("Working on {count} jobs", { count });
+    if (mood === "approval") return count === 1 ? t("{count} decision open", { count }) : t("{count} decisions open", { count });
+    if (mood === "recovered") return t("Healthy again");
+    return t("All quiet");
+  };
 }
 
 // --- executions started from the chat --------------------------------------------------
@@ -207,7 +259,12 @@ function CommandCard({ c, onRun, onSkip }: { c: Cmd; onRun: () => void; onSkip: 
   );
 }
 
-function JobCard({ id, onDone }: { id: string; onDone: (job: Job) => void }) {
+const JOB_GESTURES: Record<string, Gesture> = {
+  previewed: "awaiting-approval", awaiting_approval: "awaiting-approval", scheduled: "awaiting-approval",
+  running: "executing", verifying: "verifying", succeeded: "ready", failed: "failed", rolled_back: "recovered",
+};
+
+function JobCard({ id, onState }: { id: string; onState: (gesture: Gesture) => void }) {
   const t = useT();
   const [job, setJob] = useState<Job | null>(null);
   const [busy, setBusy] = useState(false);
@@ -217,10 +274,10 @@ function JobCard({ id, onDone }: { id: string; onDone: (job: Job) => void }) {
     reload();
     return onLive((e) => e.type === "job" && e.id === id && reload());
   }, [id, reload]);
-  const finished = job && ["succeeded", "failed", "rolled_back", "rejected", "cancelled"].includes(job.state);
   useEffect(() => {
-    if (job && finished) onDone(job);
-  }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
+    const gesture = job && JOB_GESTURES[job.state];
+    if (gesture) onState(gesture);
+  }, [job?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!job) return <div className="jobcard"><span className="spinner" /></div>;
 
   async function decide(approve: boolean) {
@@ -265,20 +322,30 @@ function JobCard({ id, onDone }: { id: string; onDone: (job: Job) => void }) {
 
 // --- the panel ---------------------------------------------------------------------------
 
-export function Zorec({ status }: { status: { busy: boolean; label: string } }) {
+/** What a failed request says about Zorec: unreachable, not allowed, or its own mistake. */
+function failureGesture(error: unknown): Gesture {
+  if (error instanceof ApiError) return error.status >= 500 ? "embarrassed" : "limit";
+  return error instanceof TypeError && /fetch|network|load/i.test(error.message) ? "offline" : "embarrassed";
+}
+
+export function Zorec({ fleet }: { fleet: FleetState | null }) {
   const t = useT();
   const route = useRoute();
+  const corner = useLauncherMood(fleet);
+  const moodLabel = useMoodLabel();
   const canEdit = useCan("operator");
   const { data: ai } = useData<Status>("/api/zorec/status", ["zorec.settings"]);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"read" | "edit">("read");
   const [log, setLog] = useState<Msg[]>(load);
   const [text, setText] = useState("");
-  const [mood, setMood] = useState<Mood>("idle");
+  const [gesture, setGesture] = useState<Gesture>("listening");
+  const busy = gesture === "thinking";
   const [sketches, setSketches] = useState<Sketch[]>([]);
   const [sketch, setSketch] = useState<number | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  useGaze(open);
   const caps = new Set(ai?.capabilities ?? []);
   const logRef = useRef<Msg[]>(log);
   logRef.current = log;
@@ -313,7 +380,7 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
 
   async function perform(index: string, ui: Ui[]) {
     if (!ui.length) return;
-    setMood("acting");
+    setGesture("executing");
     for (const u of ui) {
       if (u.kind === "navigate") {
         go(u.target.replace(/^#/, ""));
@@ -341,8 +408,7 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
       }
       await wait(250);
     }
-    setMood("happy");
-    window.setTimeout(() => setMood("idle"), 1500);
+    setGesture("answered");
   }
 
   const patchCmd = (id: string, i: number, patch: Partial<Cmd>) =>
@@ -352,14 +418,15 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
     const c = given ?? logRef.current.find((m) => m.id === id)?.cmds?.[i];
     if (!c || c.kind === "blocked") return;
     patchCmd(id, i, { state: "running" });
-    setMood("acting");
+    setGesture(c.kind === "read_only" ? "scanning" : "executing");
     try {
       const r = await api.post<{ code: number; stdout: string; stderr: string }>("/api/zorec/run", { target: c.target, command: c.command, confirmed });
       patchCmd(id, i, { state: "done", code: r.code, output: (r.stdout + (r.stderr ? `\n${r.stderr}` : "")).trim().slice(-6000) });
+      setGesture(r.code === 0 ? "answered" : "failed");
     } catch (e) {
       patchCmd(id, i, { state: "done", code: -1, output: String((e as Error).message) });
+      setGesture(failureGesture(e));
     }
-    setMood("idle");
   }
 
   /** When every command of an answer is done or skipped, Zorec reads the results (up to the round limit). */
@@ -390,7 +457,7 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
     if (!opts.note) setText("");
     const history = logRef.current.slice(-20).map((m) => ({ role: m.role, content: m.text }));
     setLog((l) => [...l, { id: newId(), role: "user", text: q, note: opts.note }]);
-    setMood("thinking");
+    setGesture("thinking");
     try {
       const answer = await api.post<Answer>("/api/zorec", {
         question: q, mode, history, page: pageContext(route.path, route.params),
@@ -400,11 +467,11 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
       setLog((l) => [...l, { id, role: "assistant", text: answer.text, answer, cmds, round: opts.round ?? 0 }]);
       await wait(0);
       if (answer.ui?.length) await perform(id, answer.ui);
-      else setMood("idle");
+      setGesture(answer.state || (cmds.some((c) => c.decision === "confirm") ? "awaiting-approval" : "answered"));
       if (cmds.length) await runAll(id, cmds);
     } catch (e) {
       setLog((l) => [...l, { id: newId(), role: "assistant", text: String((e as Error).message) }]);
-      setMood("idle");
+      setGesture(failureGesture(e));
     }
   }
 
@@ -430,13 +497,15 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
   };
   const section = "/" + (route.path.split("/")[1] ?? "");
   const chips = suggestions[section] ?? suggestions["/"];
+  // The gestures follow what happens; only the catalog of faces is ever shown.
+  const shown: Gesture = gesture === "listening" && ai && !ai.enabled && log.length === 0 ? "setup" : gesture;
   const modelLabel = ai?.mode === "model" ? (ai.model ?? ai.reason) : t("rule based");
 
   if (!open) {
     return (
-      <button className={`zorec-fab${status.busy ? " busy" : ""}`} onClick={() => setOpen(true)} aria-label={t("Ask Zorec")} title="Ctrl+Shift+K">
-        <Mascot mood={status.busy ? "thinking" : "idle"} size={40} />
-        <span>{t("Ask Zorec")}<small>{status.label}</small></span>
+      <button className={`zorec-fab ${corner.mood}`} onClick={() => setOpen(true)} aria-label={t("Ask Zorec")} title="Ctrl+Shift+K" data-mood={corner.mood}>
+        <Mascot mood={corner.mood} size={44} follow />
+        <span>{t("Ask Zorec")}<small>{moodLabel(corner)}</small></span>
       </button>
     );
   }
@@ -458,10 +527,10 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
       )}
       <aside className={`zorec${mode === "edit" ? " edit" : ""}`} aria-label="Zorec">
         <header>
-          <Mascot mood={mood} />
+          <span title={t(GESTURES[shown].title)} data-testid="zorec-gesture" data-gesture={shown}><Mascot gesture={shown} size={40} /></span>
           <div style={{ flex: 1, minWidth: 0 }}>
             <b>Zorec</b>
-            <div className="small muted sub" title={ai?.reason}>{mood === "thinking" ? t("thinking …") : mood === "acting" ? t("working in the app …") : modelLabel}</div>
+            <div className="small muted sub" title={ai?.reason}>{busy ? t("thinking …") : gesture === "executing" ? t("working in the app …") : modelLabel}</div>
           </div>
           {canEdit && (caps.has("propose") || caps.has("execute")) && (
             <div className="seg" role="group" aria-label={t("Mode")}>
@@ -475,7 +544,7 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
         <div className="log" aria-live="polite">
           {log.length === 0 && (
             <div className="hello">
-              <Mascot mood="happy" size={64} />
+              <Mascot gesture={ai && !ai.enabled ? "setup" : "listening"} size={64} />
               <p>{t("I know the current state of your systems. Ask me anything – I can open pages, point at things, fill in forms and draw diagrams. In “Change” mode I prepare jobs for you to approve.")}</p>
               {ai && !ai.enabled && <p className="small muted">{t("AI is off: I answer with rules. You can turn it on in Settings → Zorec & AI.")}</p>}
             </div>
@@ -517,14 +586,11 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
                   onSkip={() => { patchCmd(m.id, i, { state: "skipped" }); followUp(m.id); }} />
               ))}
               {m.jobs?.map((id) => (
-                <JobCard key={id} id={id} onDone={(job) => {
-                  setMood(job.state === "succeeded" ? "happy" : "idle");
-                  window.setTimeout(() => setMood("idle"), 1500);
-                }} />
+                <JobCard key={id} id={id} onState={setGesture} />
               ))}
             </div>
           ))}
-          {mood === "thinking" && <div className="msg typing"><span /><span /><span /></div>}
+          {busy && <div className="msg typing"><span /><span /><span /></div>}
           <div ref={end} />
         </div>
         <footer>
@@ -533,10 +599,10 @@ export function Zorec({ status }: { status: { busy: boolean; label: string } }) 
           </div>
           <form className="ask" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
             <label className="sr-only" htmlFor="zorec-q">{t("Question for Zorec")}</label>
-            <textarea id="zorec-q" ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)}
+            <textarea id="zorec-q" ref={input} rows={1} value={text} onChange={(e) => { setText(e.target.value); if (!busy && gesture !== "awaiting-approval") setGesture("listening"); }}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(text); } }}
               placeholder={t("Ask about a service, device or job")} />
-            <button className="btn primary icon" disabled={mood === "thinking" || !text.trim()} aria-label={t("Send")}><Icon name="send" size={16} /></button>
+            <button className="btn primary icon" disabled={busy || !text.trim()} aria-label={t("Send")}><Icon name="send" size={16} /></button>
           </form>
         </footer>
       </aside>

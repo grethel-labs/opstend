@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, offline, onLive, setCsrf, type Device, type Guest, type Host, type Session } from "./api";
 import { Icon } from "./components/Icon";
 import { Zorec } from "./components/Zorec";
+import type { FleetState } from "./components/mascot/status";
 import { applyTheme, go, href, LangContext, loadCatalog, type Catalog, SessionContext, storedTheme, useData, useRoute, useT, type Lang, type Theme } from "./lib";
 import { Cluster } from "./pages/Cluster";
 import { DeviceDetail, GuestDetail, HostDetail, ObjectRedirect } from "./pages/Details";
@@ -46,7 +47,7 @@ export function App() {
   );
 }
 
-type Overview = { decisions: unknown[]; incidents: { state: string }[]; working: unknown[] };
+type Overview = FleetState;
 
 function Shell() {
   const t = useT();
@@ -70,7 +71,6 @@ function Shell() {
 
   const section = "/" + (route.path.split("/")[1] ?? "");
   const decisions = ov?.decisions.length ?? 0;
-  const working = ov?.working.length ?? 0;
   const nav: { group?: string; path: string; icon: string; label: string; badge?: number }[] = [
     { path: "/", icon: "ops", label: t("Operations"), badge: decisions },
     { group: t("Infrastructure"), path: "/infra", icon: "server", label: t("Hosts and guests") },
@@ -114,12 +114,6 @@ function Shell() {
     if (p === "/settings") return <Settings theme={theme} setTheme={(x) => { applyTheme(x); setTheme(x); }} />;
     return <Operations />;
   }, [route.path, route.params.toString(), theme, visit]);
-
-  const status = working > 0
-    ? { busy: true, label: working === 1 ? t("Working on {count} job", { count: working }) : t("Working on {count} jobs", { count: working }) }
-    : decisions > 0
-      ? { busy: false, label: decisions === 1 ? t("{count} decision open", { count: decisions }) : t("{count} decisions open", { count: decisions }) }
-      : { busy: false, label: t("All quiet") };
 
   return (
     <div className="shell">
@@ -166,7 +160,7 @@ function Shell() {
         ))}
         <a href="#" onClick={(e) => { e.preventDefault(); setMenu(true); }}><Icon name="menu" size={22} />{t("More")}</a>
       </nav>
-      <Zorec status={status} />
+      <Zorec fleet={ov} />
     </div>
   );
 }

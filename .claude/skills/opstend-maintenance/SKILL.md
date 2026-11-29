@@ -79,6 +79,17 @@ topology in the demo, check both themes and run the e2e topology test.
   bilingual text and, if possible, a `fix` that maps to an action; add it to
   `analyze()` and a test in `tests/test_network.py`.
 
+## Generated documentation
+
+Parts of the docs are generated from code; CI fails when they are stale
+(`npm run docs:check`). Run `(cd web && npm run docs)` after changing their sources:
+
+| Output | Source |
+| --- | --- |
+| `docs/zorec.md`, `docs/de/zorec.md`, `docs/zorec/*.svg` | `web/src/components/mascot/art.ts`, `mascot.css`, `de.json` |
+
+A new gesture or mood needs a title and a "when" text in `art.ts` and its German text.
+
 ## Screenshots for README and reviews
 
 `node web/scripts/screenshots.mjs` (with the demo running on :8080) writes
