@@ -46,6 +46,7 @@ from opstend.core.models import (
 )
 from opstend.core.store import Store
 from opstend.workloads.backups import RestoreTest
+from opstend.workloads.models import Workload
 
 NOW = datetime.now(UTC)
 
@@ -951,7 +952,8 @@ def load(store: Store) -> None:
     put_all("node", NODES)
     put_all("update", UPDATES)
     put_all("finding", FINDINGS)
-    from opstend.workloads.catalog import load_builtin
+    from opstend.system_services import Slot
+    from opstend.workloads.catalog import Adapter, load_builtin
     from opstend.workloads.models import WorkloadState, sandbox_from
 
     catalog = load_builtin()
@@ -966,7 +968,30 @@ def load(store: Store) -> None:
     )
     sandbox = sandbox_from(vault, hours=3)
     sandbox.id, sandbox.host_id, sandbox.state = "tresor-sbx", "linux:host-b", WorkloadState.TESTING
-    for wl in (kuma, mqtt, sandbox):
+    # A system service: it fills the notification slot, so it is shown as one.
+    ntfy_adapter = Adapter.model_validate(
+        {
+            "id": "demo-ntfy",
+            "name": "ntfy",
+            "version": "1.0.0",
+            "description": "Push messages for phones, on your own server.",
+            "category": "communication",
+            "status": "approved",
+            "provides": [Slot.NOTIFICATIONS],
+            "services": [
+                {
+                    "name": "ntfy",
+                    "image": "docker.io/binwiederhier/ntfy:v2.14.0",
+                    "ports": [{"container": 80, "exposure": "lan"}],
+                }
+            ],
+        }
+    )
+    store.put("adapter", ntfy_adapter.id, ntfy_adapter.model_dump(mode="json"))
+    push = ntfy_adapter.instantiate("push", "ntfy", {}, {})
+    push.host_id, push.state, push.created_by = "linux:host-b", WorkloadState.RUNNING, "anna"
+    _containers(store, push)
+    for wl in (kuma, mqtt, sandbox, push):
         wl.tests = [{**t, "ok": True, "detail": "200"} for t in wl.tests]
         store.put("workload", wl.id, wl.model_dump(mode="json"))
     from opstend.demo import backups
@@ -995,26 +1020,30 @@ def load(store: Store) -> None:
             ],
         )
         store.put("app_update", wl.id, news.model_dump(mode="json"))
-        for svc in wl.services:
-            gid = f"{wl.host_id}:podman:{wl.id}-{svc.name}"
-            store.put(
-                "guest",
-                gid,
-                Guest(
-                    id=gid,
-                    host_id=wl.host_id or "",
-                    kind=GuestKind.CONTAINER,
-                    native_id=f"{wl.id}-{svc.name}",
-                    name=f"{wl.id}-{svc.name}",
-                    state=GuestState.RUNNING,
-                    image=svc.image,
-                    tags=[f"opstend.workload={wl.id}"],
-                ).model_dump(mode="json"),
-            )
+        _containers(store, wl)
     store.set_meta("site.name", "Werkstatt")
     store.set_meta("demo", "true")
     if store.meta("zorec") is None:
         _ai(store)
+
+
+def _containers(store: Store, wl: Workload) -> None:
+    for svc in wl.services:
+        gid = f"{wl.host_id}:podman:{wl.container(svc.name)}"
+        store.put(
+            "guest",
+            gid,
+            Guest(
+                id=gid,
+                host_id=wl.host_id or "",
+                kind=GuestKind.CONTAINER,
+                native_id=wl.container(svc.name),
+                name=wl.container(svc.name),
+                state=GuestState.RUNNING,
+                image=svc.image,
+                tags=[f"opstend.workload={wl.id}"],
+            ).model_dump(mode="json"),
+        )
 
 
 def _ai(store: Store) -> None:

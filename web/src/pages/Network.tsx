@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, type Device, type Guest, type Host, type Insight, type Job } from "../api";
 import { Icon } from "../components/Icon";
 import { Topology } from "../components/Topology";
+import { RoleLegend } from "../components/ServiceRole";
 import { Card, Empty, HealthPill, Kpi, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
 import { go, href, useCan, useData, useRoute, useT } from "../lib";
 
@@ -114,6 +115,7 @@ function TopologyView() {
           ))}
           <label className="chk"><input type="checkbox" checked={clients} onChange={() => setClients((c) => !c)} />Clients</label>
         </div>} flush>
+        {layers.includes("network") && <div className="body" style={{ paddingBottom: 0 }}><RoleLegend /></div>}
         <Topology layers={layers.length ? layers : ["physical"]} clients={clients} focus={params.get("focus") ?? undefined} onSelect={setSelected} />
       </Card>
       <Card title={selected ? selected.name : t("Selection")}>

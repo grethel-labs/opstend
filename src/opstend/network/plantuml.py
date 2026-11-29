@@ -12,6 +12,7 @@ import re
 from collections import defaultdict
 
 from opstend import i18n
+from opstend.i18n import tr
 from opstend.network.analysis import Insight
 from opstend.network.graph import NetworkGraph
 
@@ -36,6 +37,8 @@ FILL = {
     "critical": "#FDE7E7",
     "maintenance": "#E7EEFB",
     "unknown": "#F1F3F2",
+    "system": "#CDBBFA",  # a system service
+    "app": "#A9D2F8",  # an independent application
 }
 FILL_DARK = {
     "ok": "#143A33",
@@ -43,6 +46,8 @@ FILL_DARK = {
     "critical": "#4D1E1C",
     "maintenance": "#1C2E4D",
     "unknown": "#223230",
+    "system": "#4B34A8",
+    "app": "#10609E",
 }
 
 
@@ -77,6 +82,7 @@ def render(
     focus: str | None = None,
     show_clients: bool = False,
     dark: bool = False,
+    roles: dict[str, str] | None = None,
 ) -> str:
     palette = FILL_DARK if dark else FILL
     lang = i18n.current.get()
@@ -136,6 +142,10 @@ def render(
         state = flagged.get(vid) or str(v.data.get("health") or "ok")
         if v.kind == "guest":
             state = flagged.get(vid) or ("ok" if v.data.get("state") == "running" else "unknown")
+        # OpsTend's applications show what they are while all is well; trouble keeps
+        # its signal colour.
+        if state == "ok" and vid in (roles or {}):
+            state = (roles or {})[vid]
         fill = palette.get(state, palette["unknown"])
         subtitle = {
             "switch": "Switch",
@@ -152,6 +162,10 @@ def render(
             )
             if count:
                 subtitle += f" · {count} {'Gäste' if lang == 'de' else 'guests'}"
+        if vid in (roles or {}):  # said in words too, not by colour alone
+            subtitle = str(
+                tr("System service") if (roles or {})[vid] == "system" else tr("Application")
+            )
         label = _q(f"{v.name}\n{subtitle}" if subtitle else v.name)
         shape = SHAPE.get(v.kind, "rectangle")
         if v.kind == "host" and guests_of.get(vid):

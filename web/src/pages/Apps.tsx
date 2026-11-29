@@ -8,6 +8,8 @@ import { AppVersions } from "../components/AppVersions";
 import { Backups } from "../components/Backups";
 import { Recovery } from "../components/Recovery";
 import { MoveDialog } from "../components/MoveDialog";
+import { RoleLegend, RolePill, type Role } from "../components/ServiceRole";
+import { SystemServices } from "./SystemServices";
 import { Card, Dialog, Empty, HealthPill, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
 import { go, href, useCan, useData, useRoute, useT, when, useLang } from "../lib";
 
@@ -29,7 +31,7 @@ type Workload = {
   id: string; name: string; adapter: string | null; environment: "production" | "sandbox"; state: string; host_id: string | null;
   services: Svc[]; settings: Record<string, unknown>; secrets: Record<string, string>; resources: { cpus: number; memory_mb: number; storage_gb: number };
   devices: DeviceReq[]; network: Network; connections: Connection[]; expires_at: string | null; sandbox_of: string | null;
-  tests: Test[]; created_by: string; message: string; address: string | null; host_name?: string; isolation?: Line[]; host_down?: boolean;
+  tests: Test[]; created_by: string; message: string; address: string | null; host_name?: string; isolation?: Line[]; host_down?: boolean; role?: Role;
 };
 type Line = { ok: boolean; text: string };
 type Candidate = { host_id: string; name: string; fits: boolean; reasons: string[]; free_cpu: number; free_memory_mb: number; devices: string[] };
@@ -116,7 +118,9 @@ export function Apps() {
         { path: "/apps", label: t("Installed"), count: prod.length },
         { path: "/apps?tab=catalog", label: t("Catalog") },
         { path: "/apps?tab=sandboxes", label: t("Sandboxes"), count: sandboxes.length },
+        { path: "/apps?tab=system", label: t("System services") },
       ]} />
+      {tab === "system" && <SystemServices />}
       {tab === "catalog" && (
         !catalog ? <Loading /> : (
           <div className="app-grid">
@@ -138,14 +142,15 @@ export function Apps() {
           </div>
         )
       )}
-      {tab !== "catalog" && (
+      {(tab === "installed" || tab === "sandboxes") && <RoleLegend />}
+      {(tab === "installed" || tab === "sandboxes") && (
         <WorkloadTable rows={tab === "sandboxes" ? sandboxes : prod} lang={lang}
           empty={tab === "sandboxes" ? t("No sandboxes. New applications start in a sandbox by default.") : t("No applications installed yet.")} />
       )}
       {tab === "installed" && core.length > 0 && (
         <Card title={t("Core services")} sub={t("Run by OpsTend itself")} flush>
           <div className="table-wrap"><table><tbody>{core.map((s) => (
-            <tr key={s.id}><td><b>{s.name}</b><span className="sub">{s.description}</span></td><td>{s.host_name ?? "–"}</td><td><HealthPill health={s.health} /></td></tr>
+            <tr key={s.id} className="role-system"><td><b>{s.name}</b><span className="sub">{s.description}</span></td><td>{s.host_name ?? "–"}</td><td><HealthPill health={s.health} /></td></tr>
           ))}</tbody></table></div>
         </Card>
       )}
@@ -161,8 +166,8 @@ function WorkloadTable({ rows, empty, lang }: { rows: Workload[]; empty: string;
       <div className="table-wrap"><table>
         <thead><tr><th>{t("Application")}</th><th>{t("Runs on")}</th><th className="hide-sm">{t("Network")}</th><th className="hide-sm">{t("Checks")}</th><th>{t("State")}</th></tr></thead>
         <tbody>{rows.map((w) => (
-          <tr key={w.id} className="link" data-zorec={`app-${w.id}`} onClick={() => go(`/apps/${w.id}`)}>
-            <td><b>{w.name}</b><span className="sub">{w.adapter ?? w.id}{w.expires_at ? ` · ${t("until {time}", { time: new Date(w.expires_at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) })}` : ""}</span></td>
+          <tr key={w.id} className={`link role-${w.role ?? "app"}`} data-zorec={`app-${w.id}`} onClick={() => go(`/apps/${w.id}`)}>
+            <td><b>{w.name}</b> {w.role === "system" && <RolePill role="system" />}<span className="sub">{w.adapter ?? w.id}{w.expires_at ? ` · ${t("until {time}", { time: new Date(w.expires_at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) })}` : ""}</span></td>
             <td>{w.host_name ?? "–"}</td>
             <td className="hide-sm small">{w.network.egress === "none" ? t("No internet") : w.network.egress === "internet" ? t("Internet") : t("{count} allowed hosts", { count: w.network.egress_hosts.length })}{w.connections.length ? ` · ${t("{count} paths", { count: w.connections.length })}` : ""}</td>
             <td className="hide-sm">{w.tests.length ? `${w.tests.filter((x) => x.ok).length}/${w.tests.length}` : "–"}</td>

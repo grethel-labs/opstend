@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from opstend import __version__, actions, i18n
+from opstend import __version__, actions, i18n, system_services
 from opstend import setup as first_start
 from opstend.adapters.base import Capability
 from opstend.api import account as account_api
@@ -51,6 +51,7 @@ from opstend.i18n import tr
 from opstend.network import graph as netgraph
 from opstend.network import plantuml
 from opstend.runtime import Runtime
+from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
 
 log = logging.getLogger("opstend.api")
@@ -825,6 +826,13 @@ def build_app(rt: Runtime) -> FastAPI:
             "insights": [i.as_dict() for i in f.insights],
         }
 
+    @app.get("/api/system-services", tags=["System services"])
+    async def list_system_services(_: Session = Depends(viewer)) -> list[dict[str, Any]]:
+        """Every slot the system needs and what fills it: built in, run by OpsTend, external,
+        not set up, or not possible yet.
+        """
+        return system_services.overview(rt)
+
     @app.get("/api/network/topology")
     async def topology(
         layers: str = "physical",
@@ -838,8 +846,21 @@ def build_app(rt: Runtime) -> FastAPI:
         """
         f = rt.fleet()
         wanted = {x for x in layers.split(",") if x in plantuml.LAYERS} or {"physical"}
+        adapters = rt.adapters()
+        # OpsTend's own services belong to the system, like applications that fill a slot.
+        roles = {
+            d["guest_id"]: "system"
+            for d in rt.store.list("service")
+            if d.get("core") and d.get("guest_id")
+        }
+        for doc in rt.store.list("workload"):
+            if doc.get("state") != "removed" and doc.get("host_id"):
+                w = Workload.model_validate(doc)
+                for service in w.services:
+                    guest = f"{w.host_id}:podman:{w.container(service.name)}"
+                    roles[guest] = system_services.role_of(adapters, w)
         source = plantuml.render(
-            f.graph, wanted, f.insights, focus=focus, show_clients=clients, dark=dark
+            f.graph, wanted, f.insights, focus=focus, show_clients=clients, dark=dark, roles=roles
         )
         hooks = {
             plantuml.hook_id(v.id): {"id": v.id, "kind": v.kind, "name": v.name}

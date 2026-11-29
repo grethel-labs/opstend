@@ -21,6 +21,7 @@ from pydantic import Field
 
 from opstend.core.models import Model
 from opstend.deploy.spec import EnvVar, Exposure, HealthSpec, PortSpec, ServiceSpec, VolumeSpec
+from opstend.system_services import Slot
 from opstend.workloads.models import DeviceRequest, Egress, NetworkPolicy, Resources, Workload
 
 CATALOG_DIR = Path(__file__).resolve().parent.parent / "catalog"
@@ -131,6 +132,9 @@ class Adapter(Model):
     category: str = "other"
     homepage: str | None = None
     status: AdapterStatus = AdapterStatus.CURATED
+    # Slots this software fills for the whole system. Such an application is a system
+    # service; one that provides nothing is independent.
+    provides: list[Slot] = Field(default_factory=list)
     services: list[ServiceSpec]
     settings: list[Setting] = Field(default_factory=list)
     files: list[ConfigFile] = Field(default_factory=list)
