@@ -4,6 +4,7 @@ import { Icon } from "../components/Icon";
 import { Card, Dialog, Empty, HealthPill, Loading, Meter, Pill, useJobFlow } from "../components/ui";
 import { gb, go, href, pct, speed, useCan, useData, useLang, useT, when } from "../lib";
 import { GuestTable } from "./Infrastructure";
+import { ConsolePanel } from "../components/ConsolePanel";
 
 function InsightList({ items }: { items: Insight[] }) {
   const t = useT();
@@ -51,22 +52,16 @@ export function HostDetail({ id }: { id: string }) {
         </div>
         <div className="row">
           <HealthPill health={h.health} />
-          {isAdmin && h.platform === "linux" && <a className="btn" data-zorec="host-console" href={href(`/console?target=${encodeURIComponent(`host:${h.id}`)}&label=${encodeURIComponent(h.name)}`)}><Icon name="terminal" />{t("Console")}</a>}
           <a className="btn" href={href(`/network/topology?focus=${encodeURIComponent(h.id)}`)}><Icon name="map" />{t("On the map")}</a>
         </div>
       </div>
-      <div className="grid cols-3">
-        <Card title="CPU"><div className="stack"><b className="num">{pct(h.usage.cpu_pct)}</b><Meter value={h.usage.cpu_pct} max={100} /><span className="muted small">{h.capacity.cpu_cores} {t("cores")}</span></div></Card>
-        <Card title={t("Memory")}><div className="stack"><b className="num">{gb(h.usage.memory_mb)} / {gb(h.capacity.memory_mb)}</b><Meter value={h.usage.memory_mb} max={h.capacity.memory_mb} /></div></Card>
-        <Card title={t("Storage")}><div className="stack"><b className="num">{h.usage.disk_gb ?? "–"} / {h.capacity.disk_gb} GB</b><Meter value={h.usage.disk_gb} max={h.capacity.disk_gb} /></div></Card>
-      </div>
-      <InsightList items={data.insights} />
-      <div className="grid split">
+      <div className={isAdmin && h.platform === "linux" ? "halves" : "grid"}>
         <div className="grid">
-          <h2>{t("Guests and containers")}</h2>
-          <GuestTable guests={data.guests} />
-        </div>
-        <div className="grid">
+          <div className="grid cols-3">
+            <Card title="CPU"><div className="stack"><b className="num">{pct(h.usage.cpu_pct)}</b><Meter value={h.usage.cpu_pct} max={100} /><span className="muted small">{h.capacity.cpu_cores} {t("cores")}</span></div></Card>
+            <Card title={t("Memory")}><div className="stack"><b className="num">{gb(h.usage.memory_mb)} / {gb(h.capacity.memory_mb)}</b><Meter value={h.usage.memory_mb} max={h.capacity.memory_mb} /></div></Card>
+            <Card title={t("Storage")}><div className="stack"><b className="num">{h.usage.disk_gb ?? "–"} / {h.capacity.disk_gb} GB</b><Meter value={h.usage.disk_gb} max={h.capacity.disk_gb} /></div></Card>
+          </div>
           <Card title={t("Facts")}>
             <Facts rows={[
               [t("Platform"), h.platform === "proxmox" ? "Proxmox VE" : "Linux"],
@@ -75,6 +70,16 @@ export function HostDetail({ id }: { id: string }) {
               [t("Source"), h.observed ? `${h.observed.source}, ${when(h.observed.observed_at, lang)}` : "–"],
             ]} />
           </Card>
+        </div>
+        {isAdmin && h.platform === "linux" && <ConsolePanel target={`host:${h.id}`} label={h.name} kind="terminal" />}
+      </div>
+      <InsightList items={data.insights} />
+      <div className="grid split">
+        <div className="grid">
+          <h2>{t("Guests and containers")}</h2>
+          <GuestTable guests={data.guests} />
+        </div>
+        <div className="grid">
           <Card title={t("Network bridges")} flush>
             {data.bridges.map((b) => (
               <div key={b.name} className="item small">
@@ -120,6 +125,9 @@ export function GuestDetail({ id }: { id: string }) {
   const job = (action: string, params: Record<string, unknown> = {}) =>
     flow.start(() => api.post<Job>(`/api/guests/${encodeURIComponent(g.id)}/jobs`, { action, params }));
   const kind = { vm: "VM", lxc: "LXC", container: "Container" }[g.kind];
+  const panel = !isAdmin || g.state !== "running" ? null
+    : g.kind === "container" && h.platform === "linux" ? <ConsolePanel target={`container:${h.id}:${g.native_id}`} label={g.name} kind="terminal" />
+      : caps.includes("console") && g.kind !== "container" ? <ConsolePanel target={g.id} label={g.name} kind="screen" /> : null;
 
   return (
     <>
@@ -141,22 +149,19 @@ export function GuestDetail({ id }: { id: string }) {
           {caps.includes("backup") && <button className="btn" onClick={() => job("backup", { destination: "local" })}><Icon name="download" />{t("Back up")}</button>}
           {caps.includes("clone") && <button className="btn" onClick={() => { setValue(`${g.name}-kopie`); setDlg("clone"); }}><Icon name="copy" />{g.template ? t("New from template") : t("Clone")}</button>}
           {caps.includes("migrate") && <button className="btn" onClick={() => setDlg("migrate")}><Icon name="move" />{t("Move")}</button>}
-          {isAdmin && g.kind === "container" && g.state === "running" && h.platform === "linux" && (
-            <a className="btn" data-zorec="guest-console" href={href(`/console?target=${encodeURIComponent(`container:${h.id}:${g.native_id}`)}&label=${encodeURIComponent(g.name)}`)}><Icon name="terminal" />{t("Console")}</a>
-          )}
-          {isAdmin && caps.includes("console") && g.kind !== "container" && g.state === "running" && (
-            <a className="btn" data-zorec="guest-screen" href={href(`/screen?guest=${encodeURIComponent(g.id)}&label=${encodeURIComponent(g.name)}`)}><Icon name="screen" />{t("Screen")}</a>
-          )}
         </div>
       )}
 
       <InsightList items={data.insights} />
+      <div className={panel ? "halves" : "grid"}>
+        <div className="grid cols-2 align-start">
+          <Card title="CPU"><div className="stack"><b className="num">{pct(g.usage.cpu_pct)}</b><Meter value={g.usage.cpu_pct} max={100} /><span className="muted small">{g.capacity.cpu_cores} vCPU</span></div></Card>
+          <Card title={t("Memory")}><div className="stack"><b className="num">{gb(g.usage.memory_mb)} / {gb(g.capacity.memory_mb)}</b><Meter value={g.usage.memory_mb} max={g.capacity.memory_mb} /></div></Card>
+        </div>
+        {panel}
+      </div>
       <div className="grid split">
         <div className="grid">
-          <div className="grid cols-2">
-            <Card title="CPU"><div className="stack"><b className="num">{pct(g.usage.cpu_pct)}</b><Meter value={g.usage.cpu_pct} max={100} /><span className="muted small">{g.capacity.cpu_cores} vCPU</span></div></Card>
-            <Card title={t("Memory")}><div className="stack"><b className="num">{gb(g.usage.memory_mb)} / {gb(g.capacity.memory_mb)}</b><Meter value={g.usage.memory_mb} max={g.capacity.memory_mb} /></div></Card>
-          </div>
           <Card title={t("Network")} flush>
             <div className="table-wrap"><table>
               <thead><tr><th>NIC</th><th>MAC</th><th>Bridge</th><th>VLAN</th><th>{t("Address")}</th></tr></thead>

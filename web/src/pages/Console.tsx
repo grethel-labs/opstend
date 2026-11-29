@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { api } from "../api";
-import { Icon } from "../components/Icon";
-import { Mascot } from "../components/Zorec";
-import { href, isDark, useCan, useLang, useRoute, useT } from "../lib";
+import { isDark, useLang, useRoute, useT } from "../lib";
+import { ConsolePanel } from "../components/ConsolePanel";
 
-type ConsoleAnswer = { text: string; commands: { command: string; why: string }[]; model: string | null; seconds: number | null };
+type Proposed = { command: string; why: string; kind?: "read_only" | "change" | "blocked"; decision?: "run" | "confirm" | "blocked" };
+type ConsoleAnswer = { text: string; commands: Proposed[]; model: string | null; seconds: number | null };
 
 const C = {
   zorec: "\x1b[38;5;141m",
@@ -18,8 +18,14 @@ const C = {
   reset: "\x1b[0m",
 };
 
+/** Markdown from the model as terminal text: **bold**, `code`, bullets, line endings. */
 function wrap(text: string) {
-  return text.replace(/\r?\n/g, "\r\n");
+  return text
+    .replace(/\*\*([^*\n]+)\*\*/g, "\x1b[1m$1\x1b[22m")
+    .replace(/`([^`\n]+)`/g, "\x1b[38;5;37m$1\x1b[39m")
+    .replace(/^\s*[*-]\s+/gm, "  • ")
+    .replace(/^#+\s*/gm, "")
+    .replace(/\r?\n/g, "\r\n");
 }
 
 /** Plain text of the last lines on screen, for Zorec's context. */
@@ -32,20 +38,21 @@ function screen(term: Terminal, lines = 400) {
   return out.join("\n").replace(/\n+$/, "");
 }
 
-export function Console() {
+export type ConsoleState = "connecting" | "open" | "closed";
+export type Mood = "idle" | "thinking" | "acting";
+
+/** One live terminal. The element only resizes when its container changes; the session stays. */
+export function TerminalView({ target, reload = 0, onState, onMood }: {
+  target: string; reload?: number; onState?: (s: ConsoleState) => void; onMood?: (m: Mood) => void;
+}) {
   const t = useT();
   const lang = useLang();
-  const route = useRoute();
-  const isAdmin = useCan("admin");
-  const target = route.params.get("target") ?? "";
-  const label = route.params.get("label") ?? target.split(":").slice(-1)[0];
   const host = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<"connecting" | "open" | "closed">("connecting");
-  const [mood, setMood] = useState<"idle" | "thinking" | "acting">("idle");
-  const [reload, setReload] = useState(0);
+  const setState = (s: ConsoleState) => onState?.(s);
+  const setMood = (m: Mood) => onMood?.(m);
 
   useEffect(() => {
-    if (!host.current || !target || !isAdmin) return;
+    if (!host.current || !target) return;
     const dark = isDark();
     const term = new Terminal({
       cursorBlink: true,
@@ -69,7 +76,7 @@ export function Console() {
     // @zorec mode: a line that starts with "@" goes to Zorec instead of the shell.
     let atLineStart = true;
     let zorec: string | null = null;
-    let pending: { command: string; why: string }[] = [];
+    let pending: Proposed[] = [];
     const history: { role: string; content: string }[] = [];
     const send = (s: string) => ws.readyState === WebSocket.OPEN && ws.send(enc.encode(s));
 
@@ -78,6 +85,15 @@ export function Console() {
       if (!next) {
         term.write(`${C.dim}${t("Back to the shell.")}${C.reset}\r\n`);
         send("\r");
+        setMood("idle");
+        return;
+      }
+      if (next.decision === "run") {
+        // Allowed by the settings: Zorec types it into the shell on its own.
+        pending.shift();
+        term.write(`\r\n${C.zorec}❯${C.reset} ${C.bold}${next.command}${C.reset}  ${C.dim}${t("runs automatically")}${C.reset}\r\n`);
+        send(next.command + "\r");
+        window.setTimeout(offerNext, 900);
         return;
       }
       term.write(`\r\n${C.zorec}❯${C.reset} ${C.bold}${next.command}${C.reset}${next.why ? `  ${C.dim}# ${next.why}${C.reset}` : ""}\r\n`);
@@ -92,7 +108,10 @@ export function Console() {
         history.push({ role: "user", content: question }, { role: "assistant", content: a.text });
         term.write(`\r\x1b[2K${C.zorec}● Zorec${C.reset}${a.model ? `${C.dim} · ${a.model}${a.seconds != null ? ` · ${a.seconds} s` : ""}${C.reset}` : ""}\r\n`);
         term.write(wrap(a.text) + "\r\n");
-        pending = a.commands;
+        for (const c of a.commands.filter((c) => c.decision === "blocked")) {
+          term.write(`${C.yellow}✗ ${c.command}  ${t("blocked: could destroy data or weaken security")}${C.reset}\r\n`);
+        }
+        pending = a.commands.filter((c) => c.decision !== "blocked");
         if (pending.length) {
           setMood("acting");
           offerNext();
@@ -188,30 +207,17 @@ export function Console() {
       ws.close();
       term.dispose();
     };
-  }, [target, isAdmin, reload, lang]);
+  }, [target, reload, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!isAdmin) return <div className="banner warn">{t("Only administrators can open consoles.")}</div>;
-
-  return (
-    <div className="console-page">
-      <div className="page-head">
-        <div>
-          <div className="eyebrow">{target.startsWith("container:") ? t("Container console") : t("Host console")}</div>
-          <h1>{label}</h1>
-        </div>
-        <div className="row">
-          <span className={`pill ${state === "open" ? "ok" : state === "connecting" ? "info" : "plain"}`}>
-            {{ connecting: t("Connecting …"), open: t("Connected"), closed: t("Closed") }[state]}
-          </span>
-          {state === "closed" && <button className="btn" onClick={() => setReload((r) => r + 1)}><Icon name="refresh" size={14} />{t("Reconnect")}</button>}
-          <a className="btn ghost" href={href("/infra")}>{t("Close")}</a>
-        </div>
-      </div>
-      <div className="console-hint" data-zorec="console-hint">
-        <Mascot mood={mood} size={28} />
-        <span>{t("Type @zorec and a question to ask Zorec about this machine. It proposes commands; each runs only when you press Enter.")}</span>
-      </div>
-      <div ref={host} className="console-term" data-zorec="terminal" />
-    </div>
-  );
+  return <div ref={host} className="console-term" data-zorec="terminal" />;
 }
+
+/** Full page console (direct links); detail pages embed a ConsolePanel instead. */
+export function Console() {
+  const route = useRoute();
+  const target = route.params.get("target") ?? "";
+  const label = route.params.get("label") ?? target.split(":").slice(-1)[0];
+  return <ConsolePanel target={target} label={label} kind="terminal" start="expanded" />;
+}
+
+

@@ -11,10 +11,12 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from opstend.api.console_api import shell_on
 from opstend.core.policy import PRESETS as POLICY_PRESETS
 from opstend.core.policy import preset as policy_preset
 from opstend.i18n import tr
 from opstend.zorec.assistant import console_help
+from opstend.zorec.commands import Decision, classify, decide
 from opstend.zorec.providers import PRESETS, ProviderConfig, ProviderError, build
 from opstend.zorec.settings import AISettings, Capability, catalog, status
 
@@ -36,11 +38,44 @@ class PresetChoice(BaseModel):
     preset: str
 
 
+class RunCommand(BaseModel):
+    target: str = Field(max_length=200)
+    command: str = Field(max_length=4000)
+    confirmed: bool = False  # the person clicked "Run"
+
+
 class ConsoleQuestion(BaseModel):
     target: str = Field(max_length=200)
     question: str = Field(max_length=2000)
     output: str = Field(default="", max_length=400_000)
     history: list[dict[str, str]] = Field(default_factory=list, max_length=12)
+
+
+def describe_target(rt: Runtime, target: str) -> str:
+    """Where the console runs, so Zorec proposes commands that exist there."""
+    kind, _, rest = target.partition(":")
+    if kind == "host":
+        host = rt.store.get("host", rest) or {}
+        apps = [w["name"] for w in rt.store.list("workload") if w.get("host_id") == rest]
+        return (
+            f"a root shell on the host {host.get('name', rest)} ({host.get('os', 'Linux')}; "
+            f"tools: {', '.join(host.get('tags', [])) or 'unknown'}). Applications run there as "
+            f"Podman containers ({', '.join(apps) or 'none'}); use podman, not docker."
+        )
+    host_id, _, name = rest.rpartition(":")
+    for w in rt.store.list("workload"):
+        for svc in w.get("services", []):
+            if f"{w['id']}-{svc['name']}" == name:
+                ports = ", ".join(
+                    f"{p['container']}/{p.get('protocol', 'tcp')}" for p in svc.get("ports", [])
+                )
+                return (
+                    f"a shell INSIDE the container {name} (service {svc['name']} of the application "
+                    f"{w['name']}, image {svc.get('image')}, listens on {ports or 'no ports'}) on host "
+                    f"{host_id}. There is no podman or docker in here and possibly no curl or wget; "
+                    "use what the image has (ps, ls, cat, the app's own tools) and 127.0.0.1 for its ports."
+                )
+    return f"a shell inside the container {name} on host {host_id}; no podman or docker in here."
 
 
 def public(ai: AISettings) -> dict[str, Any]:
@@ -64,6 +99,8 @@ def routes(
             **dump(status(ai)),
             "enabled": ai.enabled,
             "capabilities": sorted(c.value for c in Capability if ai.allowed(c)),
+            "execution": ai.execution.model_dump(mode="json"),
+            "kill_switch": rt.policy.kill_switch,
         }
 
     @app.get("/api/zorec/settings")
@@ -190,7 +227,14 @@ def routes(
                 403, tr("Zorec may not work in consoles. Allow it in Settings → Zorec & AI.")
             )
         answer = await console_help(
-            rt.provider, body.question, body.target, body.output, s.lang, body.history
+            rt.provider,
+            body.question,
+            describe_target(rt, body.target),
+            body.output,
+            s.lang,
+            body.history,
+            mode=rt.ai.execution.console,
+            kill_switch=rt.policy.kill_switch,
         )
         rt.audit.record(
             s.user,
@@ -202,6 +246,40 @@ def routes(
             },
         )
         return dump(answer)
+
+    @app.post("/api/zorec/run")
+    async def run_command(body: RunCommand, s: Any = Depends(admin)) -> dict[str, Any]:
+        """Run a command Zorec proposed in the chat, if the settings allow it."""
+        ai = rt.ai
+        if not ai.allowed(Capability.EXECUTE) or ai.execution.chat == "off":
+            raise HTTPException(
+                403,
+                tr("Zorec may not run commands from the chat. Allow it in Settings → Zorec & AI."),
+            )
+        kind = classify(body.command)
+        decision = decide(ai.execution.chat, kind, rt.policy.kill_switch)
+        if decision == Decision.BLOCKED:
+            raise HTTPException(
+                403, tr("This command is blocked: it could destroy data or weaken security.")
+            )
+        if decision == Decision.CONFIRM and not body.confirmed:
+            raise HTTPException(409, tr("This command needs your confirmation."))
+        try:
+            out = await shell_on(rt, body.target, body.command)
+        except (ValueError, LookupError, PermissionError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        rt.audit.record(
+            s.user,
+            "zorec.run",
+            body.target,
+            detail={
+                "command": body.command[:500],
+                "kind": kind,
+                "code": out.get("code"),
+                "confirmed": body.confirmed,
+            },
+        )
+        return {**out, "kind": kind}
 
     @app.post("/api/policy/preset")
     async def apply_preset(body: PresetChoice, s: Any = Depends(admin)) -> Any:

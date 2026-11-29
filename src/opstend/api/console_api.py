@@ -197,6 +197,8 @@ async def demo_console(target: str, send: Send, receive: Receive) -> None:
         "uptime": " 14:02:11 up 12 days,  3:41,  1 user,  load average: 0.21, 0.18, 0.15",
         "df -h": "Filesystem      Size  Used Avail Use% Mounted on\r\n/dev/sda2        64G   19G   42G  31% /",
         "free -m": "               total        used        free\r\nMem:            7872        2210        4011",
+        "podman ps -a --filter name=sensorik": "CONTAINER ID  IMAGE                              STATUS                    NAMES\n8c1d22f0a913  ghcr.io/werkstatt/sensorik:2.4.1   Exited (1) 4 minutes ago  sensorik",
+        "podman logs --tail 30 sensorik": "2026-11-28T13:58:02 sensorik 2.4.1 starting\n2026-11-28T13:58:02 opening serial port /dev/ttyUSB0\n2026-11-28T13:58:02 error: /dev/ttyUSB0: no such device (was the USB adapter unplugged or not passed to the container?)\n2026-11-28T13:58:02 exiting with status 1",
         "podman ps": "CONTAINER ID  IMAGE                               STATUS        NAMES\r\n3f2a9c1d0b77  docker.io/louislam/uptime-kuma:2   Up 3 days     kuma-app",
         "systemctl --failed": "  UNIT              LOAD   ACTIVE SUB    DESCRIPTION\r\n● sensorik.service loaded failed failed Sensor bridge",
     }
@@ -390,3 +392,65 @@ def cluster_screen_routes(app: FastAPI, rt: Runtime) -> None:
         finally:
             with contextlib.suppress(Exception):
                 await ws.close()
+
+
+# --- one command for Zorec in the chat --------------------------------------------------
+
+DEMO_OUTPUT = {
+    "podman ps -a --filter name=sensorik": "CONTAINER ID  IMAGE                              STATUS                    NAMES\n8c1d22f0a913  ghcr.io/werkstatt/sensorik:2.4.1   Exited (1) 4 minutes ago  sensorik",
+    "podman logs --tail 30 sensorik": "2026-11-28T13:58:02 sensorik 2.4.1 starting\n2026-11-28T13:58:02 opening serial port /dev/ttyUSB0\n2026-11-28T13:58:02 error: /dev/ttyUSB0: no such device (was the USB adapter unplugged or not passed to the container?)\n2026-11-28T13:58:02 exiting with status 1",
+    "uptime": " 14:02:11 up 12 days,  3:41,  1 user,  load average: 0.21, 0.18, 0.15",
+    "df -h": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda2        64G   19G   42G  31% /",
+    "free -m": "               total        used        free\nMem:            7872        2210        4011",
+    "systemctl --failed": "  UNIT              LOAD   ACTIVE SUB    DESCRIPTION\n● sensorik.service loaded failed failed Sensor bridge",
+    "systemctl status sensorik": "× sensorik.service - Sensor bridge\n     Active: failed (Result: exit-code)\n    Process: 4211 ExecStart=/usr/local/bin/sensorik (code=exited, status=1/FAILURE)",
+    "journalctl -u sensorik -n 20 --no-pager": "sensorik[4211]: error: cannot open /dev/ttyUSB0: No such file or directory\nsystemd[1]: sensorik.service: Failed with result 'exit-code'.",
+    "podman ps": "CONTAINER ID  IMAGE                               STATUS        NAMES\n3f2a9c1d0b77  docker.io/louislam/uptime-kuma:2   Up 3 days     kuma-app",
+}
+
+
+async def shell_on(rt: Runtime, target: str, command: str, timeout: float = 60) -> dict[str, Any]:
+    """Run one command on a host or in a container: locally, or on the node that owns it."""
+    host_id, agent_target = parse_target(target)
+    if rt.demo:
+        out = DEMO_OUTPUT.get(command.strip())
+        if out is None:
+            prog = command.split()[0] if command.split() else command
+            return {"code": 0, "stdout": f"(demo) {prog}: ran on {host_id}", "stderr": ""}
+        return {"code": 0, "stdout": out, "stderr": ""}
+    if host_id in rt.own_hosts():
+        from opstend.console import agent_shell
+
+        return await agent_shell(agent_target, command, timeout)
+    node = next((n for n in rt.store.list("node") if n.get("host_id") == host_id), None)
+    peers = json.loads(rt.store.meta("peers") or "{}")
+    if node is None or node["id"] not in peers or rt.identity is None:
+        raise LookupError("no node manages this host")
+    import httpx
+
+    async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=timeout + 15) as c:
+        resp = await c.post(
+            f"{peers[node['id']]}/cluster/shell",
+            json={"target": agent_target, "command": command, "timeout": timeout},
+        )
+    if resp.status_code != 200:
+        raise PermissionError(resp.json().get("detail", "refused"))
+    data: dict[str, Any] = resp.json()
+    return data
+
+
+def cluster_shell_routes(app: FastAPI, rt: Runtime) -> None:
+    @app.post("/cluster/shell")
+    async def shell(body: dict[str, Any]) -> dict[str, Any]:
+        if not rt.own_hosts():
+            raise HTTPException(403, "this node does not manage its machine")
+        from opstend.console import agent_shell
+
+        try:
+            return await agent_shell(
+                str(body.get("target", "")),
+                str(body.get("command", "")),
+                float(body.get("timeout") or 60),
+            )
+        except (PermissionError, ValueError) as exc:
+            raise HTTPException(403, str(exc)) from exc

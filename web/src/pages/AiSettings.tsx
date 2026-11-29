@@ -13,9 +13,11 @@ type Selection = {
   enabled: boolean; auto_switch: boolean; prefer: "quality" | "speed" | "local";
   include: string[]; exclude: string[]; providers: string[]; max_candidates: number; interval_days: number;
 };
+type ExecMode = "off" | "confirm" | "read_only" | "auto";
 type AISettings = {
   enabled: boolean; providers: Provider[]; active: string | null; fallback: string | null;
   capabilities: Record<string, boolean>; selection: Selection;
+  execution: { console: ExecMode; chat: ExecMode; rounds: number };
 };
 type Capability = { id: string; label: string; description: string; features: string[]; risk: "low" | "medium" | "high" };
 type Preset = { id: string; label: string; kind: Provider["kind"]; url: string | null; needs_key: boolean; local: boolean; command: string | null; context_tokens: number; note: string; docs: string };
@@ -191,6 +193,35 @@ export function AiSettings() {
             ))}
           </div>
         )}
+      </Card>
+
+      <Card title={t("Commands")} sub={t("What Zorec runs on hosts and in containers without asking. Blocked commands never run, and the kill switch stops every automatic run.")}>
+        <div className="stack" data-zorec="ai-execution">
+          {([
+            ["console", t("In consoles (@zorec)"), ["confirm", "read_only", "auto"], !after.has("console")],
+            ["chat", t("In the chat"), ["off", "confirm", "read_only", "auto"], !after.has("execute")],
+          ] as const).map(([key, label, modes, locked]) => (
+            <div key={key} className="exec-row">
+              <b>{label}</b>
+              <div className="seg" role="group" aria-label={label}>
+                {modes.map((m) => (
+                  <button key={m} disabled={locked} aria-pressed={draft.execution[key] === m}
+                    onClick={() => set({ execution: { ...draft.execution, [key]: m } })}>
+                    {{ off: t("Off"), confirm: t("Ask every time"), read_only: t("Read-only on its own"), auto: t("Everything on its own") }[m]}
+                  </button>
+                ))}
+              </div>
+              <span className="small muted">
+                {locked ? t("Needs the permission “{name}”.", { name: byId[key === "console" ? "console" : "execute"]?.label ?? key })
+                  : { off: t("Zorec proposes no commands here."), confirm: t("Each command waits for your click or Enter."), read_only: t("Commands that only look (logs, status, processes) run at once; changes wait for you."), auto: t("Everything that is not blocked runs at once. Every command is in the audit trail.") }[draft.execution[key]]}
+              </span>
+            </div>
+          ))}
+          <label className="lbl" style={{ maxWidth: 260 }}>{t("Follow-up rounds after commands")}
+            <input className="field" type="number" name="execution-rounds" min={1} max={8} value={draft.execution.rounds}
+              onChange={(e) => set({ execution: { ...draft.execution, rounds: Number(e.target.value) } })} />
+          </label>
+        </div>
       </Card>
 
       <Card title={t("Automatic model search")} sub={t("Tests the models your providers offer with fixed checks in the maintenance window and switches only to a better one. The previous model stays as a fallback.")}
