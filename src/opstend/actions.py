@@ -9,11 +9,12 @@ the same effects on the example data so every flow can be tried safely.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from typing import Any, Protocol
 
 from opstend.adapters.base import Compute, GuestAction
-from opstend.core.jobs import ActionRegistry, Context, FunctionAction
+from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError
 from opstend.core.models import Guest, GuestKind, GuestState, Health
 from opstend.core.policy import Category
 from opstend.core.store import Store
@@ -280,8 +281,33 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
 }
 
 
+def _unavailable(action: str) -> Callable[[dict[str, Any]], str]:
+    def describe(_params: dict[str, Any]) -> str:
+        raise JobError(tr("OpsTend cannot do this on real systems yet ({action}).", action=action))
+
+    return describe
+
+
+# Actions that only the demo can carry out. Real systems refuse them already in the
+# preview, so nobody approves something that cannot happen. tests/test_live_actions.py
+# keeps this list honest; ROADMAP.md names what is missing.
+NOT_YET_LIVE = frozenset(
+    {
+        "backup.run",
+        "deploy.apply",
+        "host.bridge_vlan_aware",
+        "host.reboot",
+        "publication.withdraw",
+        "unifi.firewall_block",
+        "unifi.port_vlans",
+    }
+)
+
+
 def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
     for name, (category, describe) in descriptions(store).items():
+        if isinstance(backend, LiveBackend) and name in NOT_YET_LIVE:
+            describe = _unavailable(name)
 
         def make(
             action: str,
@@ -617,7 +643,25 @@ class LiveBackend:
                 return guest, adapter
         raise RuntimeError(f"no adapter manages {guest.host_id}")
 
+    async def _roles_moved(self, node_id: str) -> None:
+        """The membership loop re-plans roles when a node goes down; confirm that it did.
+
+        The voter role is left out: a failed voter stays until a healthy node can
+        replace it, so that the cluster keeps its majority.
+        """
+        for _ in range(30):
+            placement = json.loads(self.store.meta("placement") or "{}").get("assignments", {})
+            if not any(
+                node_id in nodes for role, nodes in placement.items() if role != "controller"
+            ):
+                return
+            await asyncio.sleep(1)
+        raise RuntimeError(tr("OpsTend roles are still assigned to {node}.", node=node_id))
+
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
+        if action == "cluster.replace_node":
+            await self._roles_moved(p["node"])
+            return {}
         if action in ("pve.ha_enable", "pve.ha_disable"):
             guest, adapter = self._guest(p["guest"])
             if not hasattr(adapter, "ha_add"):

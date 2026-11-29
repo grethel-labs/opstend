@@ -1,0 +1,32 @@
+@startuml
+title OpsTend: a fleet that looks after itself
+left to right direction
+actor "You\n(one app)" as you
+package "OpsTend cluster\n(shared by your machines)" as brain {
+  rectangle "Watch" as watch
+  rectangle "Decide\n(your rules)" as decide
+  rectangle "Act as a job\n(check, roll back)" as act
+  watch --> decide
+  decide --> act
+  act --> watch
+}
+package "Site: home" as home {
+  node "Linux and\nProxmox hosts" as h1
+  rectangle "Application\nsealed in" as a1
+  component "Adapter" as ad1
+  h1 -- a1
+  a1 -- ad1
+}
+package "Site: office or VPS" as office {
+  node "Linux hosts\n(through a VPN)" as h2
+  rectangle "Application\nsealed in" as a2
+  component "Adapter" as ad2
+  h2 -- a2
+  a2 -- ad2
+}
+you --> brain : see, approve
+brain --> h1 : maintain
+brain --> h2 : maintain
+ad1 ..> watch : health, updates, backups
+ad2 ..> watch
+@enduml

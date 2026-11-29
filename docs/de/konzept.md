@@ -1,0 +1,127 @@
+# Was OpsTend ist
+
+[English](../concept.md)
+
+**OpsTend ist ein sich selbst verwaltendes System für eine Rechnerflotte.** Server,
+Mini-PCs, virtuelle Maschinen und Container – zu Hause, im Büro, auf einem Mietserver –
+laufen als ein System. Es beobachtet sich selbst, repariert, aktualisiert und schützt,
+was darauf läuft, und fragt dich nur, wenn ein Mensch entscheiden sollte.
+
+Das Ziel: Viele Rechner an mehreren Standorten zu betreiben soll nicht mehr Mühe machen
+als einen einzigen:
+
+1. **Du fügst einen Rechner hinzu.** Er tritt der Flotte bei und übernimmt seinen Teil der Arbeit.
+2. **Du fügst Software hinzu.** Ein Adapter – mit KI gebaut – verbindet sie mit OpsTend:
+   Installation, Einstellungen, Überwachung, Updates, Backups, Steuerung und Anpassung an
+   deine Umgebung.
+3. **Die Flotte kümmert sich darum.** Probleme werden bemerkt und behoben, innerhalb deiner Regeln.
+4. **Ein Einbruch bleibt drinnen.** Software läuft abgekapselt und erreicht das System um
+   sie herum nicht.
+
+![Die Idee: eine App, ein Cluster, der beobachtet, entscheidet und handelt, Standorte mit abgekapselten Anwendungen und ihren Adaptern](../diagrams/concept-de-light.svg)
+
+Das Bild zeigt die Idee. Wie weit jeder Teil heute ist, steht darunter – diese Liste ist
+die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen läuft.
+
+<!-- generated:pillars (scripts/docs_reference.py) -->
+
+<a id="fleet"></a>
+
+## Eine Flotte über alle Standorte
+
+*✅ funktioniert* · Server, Mini-PCs, VMs und Container zu Hause, im Büro und auf einem VPS laufen als ein System, bedient in einer einfachen App.
+
+**Das geht heute**
+
+- Linux-Rechner (jede Distribution und Architektur) und Proxmox VE kommen per Netzsuche, mit einer Anmeldung, aus einer Datei (`opstend apply`) oder über die API dazu.
+- Rechner an anderen Orten verbinden sich über OpsTends eigenes WireGuard (umziehbar, mit selbstständiger Ausfallübernahme), deinen eigenen VPN-Server oder ein VPN, in dem sie schon sind.
+- Mehrere Knoten teilen sich die Arbeit; der Cluster übersteht den Ausfall seines Leaders. Proxmox-Knoten lassen sich zu einem HA-Cluster verbinden.
+- Eine Web-App für Handy und Desktop, auf Deutsch und Englisch.
+
+**Noch nicht**
+
+- UniFi wird über die Konfigurationsdatei angebunden und ist nur gegen aufgezeichnete Daten getestet.
+- Verwaltet wird nur Linux; Windows- und macOS-Rechner nicht.
+- Rechte je Standort (wer welchen Standort bedienen darf).
+- Einen Rechner aus der Flotte entfernen und sein Zertifikat sperren. Ein ausgemusterter Rechner bleibt als ausgefallen stehen.
+
+<a id="self-maintenance"></a>
+
+## Server und Anwendungen warten sich selbst
+
+*🟡 teilweise* · OpsTend bemerkt Probleme und behebt sie selbst, innerhalb von Regeln, Budgets und einem Notaus, die du festlegst.
+
+**Das geht heute**
+
+- Jeder Knoten prüft seine Anwendungen alle 30 Sekunden; nach drei Fehlschlägen startet OpsTend sie neu oder rollt sie neu aus, wenn Teile fehlen.
+- Ausgefallene Knoten geben ihre Rollen an gesunde ab; der VPN-Dienst zieht selbst um.
+- Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster (gegen aufgezeichnete Ausgaben getestet).
+- OpsTend aktualisiert sich selbst in Wellen, mit Signaturprüfung und automatischem Zurückrollen.
+
+**Noch nicht**
+
+- Anwendungen auf neue Versionen aktualisieren (in der Sandbox testen, umschalten, zurückrollen).
+- Geplante Backups der Anwendungen mit Wiederherstellungstests. Heute gibt es nur das manuelle Backup eines Proxmox-Gasts.
+- Eine Anwendung anderswo starten, wenn ihr Host ausfällt.
+- Hosts automatisch neu starten und öffentliche Zugänge automatisch zurücknehmen.
+
+<a id="adapters"></a>
+
+## Jede Software über Adapter, mit KI gebaut
+
+*🟠 Anfang gemacht* · Ein Adapter verbindet eine Software mit OpsTend, sodass sie sich wie alles andere installieren, überwachen, aktualisieren, sichern, steuern und anpassen lässt. Schreiben soll ihn die KI.
+
+**Das geht heute**
+
+- Ein gepflegter Katalog; jeder Adapter beschreibt Einstellungen, Ressourcen, Geräte, Netzzugriff und Prüfungen. Die Prüfungen steuern Überwachung und Reparatur.
+- Ein erster Entwurf aus den Container-Dateien eines Repositorys, nach festen Regeln erstellt. Er läuft nur in einer Sandbox, bis seine Prüfungen bestehen und du ihn freigibst.
+
+**Noch nicht**
+
+- Eine KI, die den Adapter für beliebige Software baut – Dokumentation lesen, Adapter schreiben und in der Sandbox verbessern, bis die Prüfungen bestehen.
+- Adapter, die auch Updates, Backup und Wiederherstellung, Steuerbefehle und Anpassungen mitbringen. Backup-Pfade werden erfasst, aber noch nicht benutzt.
+
+<a id="isolation"></a>
+
+## Abgekapselte Umgebungen – ein Einbruch bleibt drinnen
+
+*✅ funktioniert* · Software läuft gekapselt, sodass eine gekaperte Anwendung das System um sie herum nicht erreicht.
+
+**Das geht heute**
+
+- Jede Anwendung läuft in Containern mit eigenem Benutzer-Namensraum, ohne Privilegien, mit Ressourcengrenzen und eigenem Netz.
+- Eine Firewall auf dem Host schließt dieses Netz - zum eigenen Host nur DNS; ohne deine Erlaubnis kein Zugriff auf dein lokales Netz, VPNs oder andere Anwendungen, und nie auf den eigenen Host.
+- Ausgehender Zugriff lässt sich auf benannte Ziele beschränken; Geräte wie GPU oder USB brauchen deine Freigabe.
+- Rechner an anderen Standorten erreichen über OpsTends VPN nur OpsTend, solange du nicht mehr erlaubst. Geheimnisse sind verschlüsselt; die Web-App läuft ohne root.
+
+**Noch nicht**
+
+- VMs und Container, die du selbst in Proxmox oder libvirt anlegst, nutzen deine Netze so, wie du sie eingerichtet hast.
+- Eine Kernel-Lücke, die aus einem Container ausbricht, überwindet auch diese Grenze; Software, der du gar nicht traust, gehört in eine VM.
+
+<a id="control"></a>
+
+## Du behältst die Kontrolle, mit oder ohne KI
+
+*✅ funktioniert* · Jede Änderung ist ein Auftrag, den du vorher lesen kannst. Der Assistent Zorec hilft, aber nichts hängt an einem Sprachmodell.
+
+**Das geht heute**
+
+- Vorschau, Freigabe (durch dich oder deine Richtlinie), Ausführung, Nachprüfung und Zurückrollen für jede Änderung, mit fälschungssicherem Protokoll.
+- Automatisierungsregeln mit Budgets, Pausen, Wartungsfenstern und Notaus.
+- Zorec erklärt, zeigt, füllt aus und bereitet Aufträge vor, mit lokalen Modellen oder Cloud-Anbietern und mit Rechten, die du wählst.
+
+**Noch nicht**
+
+- Passkeys oder ein zweiter Faktor beim Anmelden.
+- Benachrichtigungen aufs Handy bei Störungen und offenen Entscheidungen.
+
+<!-- /generated:pillars -->
+
+## Was OpsTend nicht ist
+
+- Keine Anzeigetafel, die nur Diagramme zeigt: Es handelt, und jede Aktion wird nachgeprüft.
+- Keine allgemeine Cloud- oder Kubernetes-Plattform: gemacht für Homelabs, kleine Büros und
+  kleine Flotten, auf gewöhnlichen Linux-Rechnern und Proxmox.
+- Nicht abhängig von einem Hersteller oder KI-Dienst: Die Flotte läuft auch ohne
+  Sprachmodell; KI macht es leichter.

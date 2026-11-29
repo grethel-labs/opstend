@@ -1,0 +1,137 @@
+# What OpsTend is for, and how far each idea is today.
+#
+# This is the only place this is written down. `uv run python scripts/docs_reference.py`
+# builds the README table, the concept pages (docs/concept.md, docs/de/konzept.md) and
+# the status in ROADMAP.md from it; CI fails when they differ.
+#
+# status: works | partly | early
+# "works" lists only what runs on real systems. Something that runs only in the demo
+# belongs under "missing".
+
+pillars:
+  - id: fleet
+    status: works
+    en:
+      title: One fleet, across sites
+      short: Servers, mini PCs, VMs and containers at home, in the office and on a VPS are operated as one system from one simple app.
+      works:
+        - Add Linux machines (any distribution and architecture) and Proxmox VE by network search, one login, a file (`opstend apply`) or the API.
+        - Machines elsewhere join through OpsTend's own WireGuard service (movable, fails over by itself), your own VPN server, or any VPN they are already in.
+        - Several nodes share the work; the cluster survives the loss of its leader. Proxmox nodes can be joined into an HA cluster.
+        - One web app for phone and desktop, German and English.
+      missing:
+        - UniFi is connected through the configuration file and tested only against recorded data.
+        - Linux is the only managed operating system; Windows and macOS machines are not managed.
+        - Rights per site (who may operate which location).
+        - Removing a machine from the fleet and revoking its certificate. A retired machine stays listed as down.
+    de:
+      title: Eine Flotte über alle Standorte
+      short: Server, Mini-PCs, VMs und Container zu Hause, im Büro und auf einem VPS laufen als ein System, bedient in einer einfachen App.
+      works:
+        - Linux-Rechner (jede Distribution und Architektur) und Proxmox VE kommen per Netzsuche, mit einer Anmeldung, aus einer Datei (`opstend apply`) oder über die API dazu.
+        - Rechner an anderen Orten verbinden sich über OpsTends eigenes WireGuard (umziehbar, mit selbstständiger Ausfallübernahme), deinen eigenen VPN-Server oder ein VPN, in dem sie schon sind.
+        - Mehrere Knoten teilen sich die Arbeit; der Cluster übersteht den Ausfall seines Leaders. Proxmox-Knoten lassen sich zu einem HA-Cluster verbinden.
+        - Eine Web-App für Handy und Desktop, auf Deutsch und Englisch.
+      missing:
+        - UniFi wird über die Konfigurationsdatei angebunden und ist nur gegen aufgezeichnete Daten getestet.
+        - Verwaltet wird nur Linux; Windows- und macOS-Rechner nicht.
+        - Rechte je Standort (wer welchen Standort bedienen darf).
+        - Einen Rechner aus der Flotte entfernen und sein Zertifikat sperren. Ein ausgemusterter Rechner bleibt als ausgefallen stehen.
+
+  - id: self-maintenance
+    status: partly
+    en:
+      title: Servers and applications maintain themselves
+      short: OpsTend notices problems and fixes them on its own, within rules, budgets and a kill switch you control.
+      works:
+        - Every node checks its applications every 30 seconds; after three failures OpsTend restarts them, or deploys them again when parts are gone.
+        - Failed nodes lose their roles to healthy ones; the VPN service moves by itself.
+        - Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window (tested against recorded output).
+        - OpsTend updates itself in waves, with signature check and automatic rollback.
+      missing:
+        - Updating applications to new versions (test in a sandbox, switch, roll back).
+        - Scheduled backups of applications with restore tests. Today only a manual backup of a Proxmox guest exists.
+        - Starting an application elsewhere when its host dies.
+        - Rebooting hosts and withdrawing public access automatically.
+    de:
+      title: Server und Anwendungen warten sich selbst
+      short: OpsTend bemerkt Probleme und behebt sie selbst, innerhalb von Regeln, Budgets und einem Notaus, die du festlegst.
+      works:
+        - Jeder Knoten prüft seine Anwendungen alle 30 Sekunden; nach drei Fehlschlägen startet OpsTend sie neu oder rollt sie neu aus, wenn Teile fehlen.
+        - Ausgefallene Knoten geben ihre Rollen an gesunde ab; der VPN-Dienst zieht selbst um.
+        - Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster (gegen aufgezeichnete Ausgaben getestet).
+        - OpsTend aktualisiert sich selbst in Wellen, mit Signaturprüfung und automatischem Zurückrollen.
+      missing:
+        - Anwendungen auf neue Versionen aktualisieren (in der Sandbox testen, umschalten, zurückrollen).
+        - Geplante Backups der Anwendungen mit Wiederherstellungstests. Heute gibt es nur das manuelle Backup eines Proxmox-Gasts.
+        - Eine Anwendung anderswo starten, wenn ihr Host ausfällt.
+        - Hosts automatisch neu starten und öffentliche Zugänge automatisch zurücknehmen.
+
+  - id: adapters
+    status: early
+    en:
+      title: Any software, through adapters built with AI
+      short: An adapter connects a piece of software to OpsTend, so that it can be installed, watched, updated, backed up, controlled and adapted like everything else. AI is meant to write it.
+      works:
+        - A curated catalog; each adapter describes settings, resources, devices, network access and health checks. The checks drive monitoring and repair.
+        - A first draft from a repository's container files, made with fixed rules. It runs only in a sandbox until its checks pass and you approve it.
+      missing:
+        - AI that builds the adapter for any software – reading its documentation, writing the adapter and improving it in the sandbox until the checks pass.
+        - Adapters that also carry updates, backup and restore, control actions and adaptations. Backup paths are recorded but not yet used.
+    de:
+      title: Jede Software über Adapter, mit KI gebaut
+      short: Ein Adapter verbindet eine Software mit OpsTend, sodass sie sich wie alles andere installieren, überwachen, aktualisieren, sichern, steuern und anpassen lässt. Schreiben soll ihn die KI.
+      works:
+        - Ein gepflegter Katalog; jeder Adapter beschreibt Einstellungen, Ressourcen, Geräte, Netzzugriff und Prüfungen. Die Prüfungen steuern Überwachung und Reparatur.
+        - Ein erster Entwurf aus den Container-Dateien eines Repositorys, nach festen Regeln erstellt. Er läuft nur in einer Sandbox, bis seine Prüfungen bestehen und du ihn freigibst.
+      missing:
+        - Eine KI, die den Adapter für beliebige Software baut – Dokumentation lesen, Adapter schreiben und in der Sandbox verbessern, bis die Prüfungen bestehen.
+        - Adapter, die auch Updates, Backup und Wiederherstellung, Steuerbefehle und Anpassungen mitbringen. Backup-Pfade werden erfasst, aber noch nicht benutzt.
+
+  - id: isolation
+    status: works
+    en:
+      title: Sealed environments – a break-in stays inside
+      short: Software runs encapsulated, so that a taken-over application cannot reach the system around it.
+      works:
+        - Each application runs in containers with their own user namespace, without privileges, with resource limits and its own network.
+        - A host firewall closes that network - towards its host only DNS; no access to your local network, VPNs or other applications unless you allow it, and never to its own host.
+        - Outbound access can be limited to named hosts; devices such as GPUs or USB need your approval.
+        - Machines at other sites reach only OpsTend through its VPN unless you allow more. Secrets are encrypted; the web app runs without root.
+      missing:
+        - VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them.
+        - A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM.
+    de:
+      title: Abgekapselte Umgebungen – ein Einbruch bleibt drinnen
+      short: Software läuft gekapselt, sodass eine gekaperte Anwendung das System um sie herum nicht erreicht.
+      works:
+        - Jede Anwendung läuft in Containern mit eigenem Benutzer-Namensraum, ohne Privilegien, mit Ressourcengrenzen und eigenem Netz.
+        - Eine Firewall auf dem Host schließt dieses Netz - zum eigenen Host nur DNS; ohne deine Erlaubnis kein Zugriff auf dein lokales Netz, VPNs oder andere Anwendungen, und nie auf den eigenen Host.
+        - Ausgehender Zugriff lässt sich auf benannte Ziele beschränken; Geräte wie GPU oder USB brauchen deine Freigabe.
+        - Rechner an anderen Standorten erreichen über OpsTends VPN nur OpsTend, solange du nicht mehr erlaubst. Geheimnisse sind verschlüsselt; die Web-App läuft ohne root.
+      missing:
+        - VMs und Container, die du selbst in Proxmox oder libvirt anlegst, nutzen deine Netze so, wie du sie eingerichtet hast.
+        - Eine Kernel-Lücke, die aus einem Container ausbricht, überwindet auch diese Grenze; Software, der du gar nicht traust, gehört in eine VM.
+
+  - id: control
+    status: works
+    en:
+      title: You stay in control, with or without AI
+      short: Every change is a job you can read before it happens. The assistant Zorec helps, but nothing depends on a language model.
+      works:
+        - Preview, approval (by you or your policy), execution, check and rollback for every change, with a tamper-evident log.
+        - Automation rules with budgets, pauses, maintenance windows and a kill switch.
+        - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose.
+      missing:
+        - Passkeys or a second factor for signing in.
+        - Notifications on the phone for incidents and pending decisions.
+    de:
+      title: Du behältst die Kontrolle, mit oder ohne KI
+      short: Jede Änderung ist ein Auftrag, den du vorher lesen kannst. Der Assistent Zorec hilft, aber nichts hängt an einem Sprachmodell.
+      works:
+        - Vorschau, Freigabe (durch dich oder deine Richtlinie), Ausführung, Nachprüfung und Zurückrollen für jede Änderung, mit fälschungssicherem Protokoll.
+        - Automatisierungsregeln mit Budgets, Pausen, Wartungsfenstern und Notaus.
+        - Zorec erklärt, zeigt, füllt aus und bereitet Aufträge vor, mit lokalen Modellen oder Cloud-Anbietern und mit Rechten, die du wählst.
+      missing:
+        - Passkeys oder ein zweiter Faktor beim Anmelden.
+        - Benachrichtigungen aufs Handy bei Störungen und offenen Entscheidungen.

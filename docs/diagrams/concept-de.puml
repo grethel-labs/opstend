@@ -1,0 +1,32 @@
+@startuml
+title OpsTend: eine Flotte, die sich selbst pflegt
+left to right direction
+actor "Du\n(eine App)" as you
+package "OpsTend-Cluster\n(auf deinen Rechnern)" as brain {
+  rectangle "Beobachten" as watch
+  rectangle "Entscheiden\n(deine Regeln)" as decide
+  rectangle "Als Auftrag handeln\n(prüfen, zurückrollen)" as act
+  watch --> decide
+  decide --> act
+  act --> watch
+}
+package "Standort: zu Hause" as home {
+  node "Linux- und\nProxmox-Hosts" as h1
+  rectangle "Anwendung\nabgekapselt" as a1
+  component "Adapter" as ad1
+  h1 -- a1
+  a1 -- ad1
+}
+package "Standort: Büro oder VPS" as office {
+  node "Linux-Hosts\n(über ein VPN)" as h2
+  rectangle "Anwendung\nabgekapselt" as a2
+  component "Adapter" as ad2
+  h2 -- a2
+  a2 -- ad2
+}
+you --> brain : sehen, freigeben
+brain --> h1 : pflegen
+brain --> h2 : pflegen
+ad1 ..> watch : Zustand, Updates, Backups
+ad2 ..> watch
+@enduml
