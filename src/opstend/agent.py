@@ -195,7 +195,7 @@ class Agent:
 
         dog = Watchdog()
         while True:
-            await asyncio.sleep(10)
+            await asyncio.sleep(5)
             try:
                 reset = await asyncio.to_thread(dog.check, time.monotonic())
                 if reset:

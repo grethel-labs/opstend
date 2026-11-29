@@ -442,7 +442,7 @@ class Watchdog:
     address) is set again, which starts a fresh handshake.
     """
 
-    def __init__(self, quiet: float = 45) -> None:
+    def __init__(self, quiet: float = 35) -> None:  # keepalives arrive every 25 s
         self.quiet = quiet
         self.received: dict[str, tuple[int, float]] = {}
 
