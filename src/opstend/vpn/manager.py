@@ -318,8 +318,8 @@ class SiteVpn:
         """Every other local node routes the VPN network to the virtual address."""
         failed = []
         for n in local_nodes(self.nodes()):
-            if n.id == vpn.hub_node:
-                continue
+            if n.id == vpn.hub_node or NodeState(n.state) == NodeState.DOWN:
+                continue  # the drift check catches nodes that come back
             try:
                 await apply_on(self.runner_for(n.id), route_config(vpn))
             except Exception as exc:  # one unreachable node must not stop the others

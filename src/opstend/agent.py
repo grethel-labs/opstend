@@ -179,8 +179,29 @@ class Agent:
         os.chmod(self.path.parent, 0o750)  # noqa: S103 - group is the service user only
         os.chmod(self.path, 0o660)
         log.info("agent listening on %s", self.path)
+        watch = asyncio.create_task(self._vpn_watchdog()) if os.geteuid() == 0 else None
         async with server:
-            await server.serve_forever()
+            try:
+                await server.serve_forever()
+            finally:
+                if watch:
+                    watch.cancel()
+
+    async def _vpn_watchdog(self) -> None:
+        """On external hosts: keep the VPN pointed at a live endpoint (see vpn.system)."""
+        import time
+
+        from opstend.vpn.system import Watchdog
+
+        dog = Watchdog()
+        while True:
+            await asyncio.sleep(10)
+            try:
+                reset = await asyncio.to_thread(dog.check, time.monotonic())
+                if reset:
+                    log.info("VPN quiet: reset the endpoint of %d peer(s)", len(reset))
+            except Exception:
+                log.exception("VPN watchdog failed")
 
 
 class AgentRunner(Runner):

@@ -248,6 +248,19 @@ def _keep_outside_tunnel(endpoint: str) -> None:
         _run(argv, check=False)
 
 
+def _held_elsewhere(iface: str, ip: str) -> bool:
+    """Duplicate address detection (RFC 5227) with arping; False when arping is missing."""
+    links = json.loads(_run(["ip", "-j", "-4", "addr", "show", "dev", iface]).stdout)
+    if any(a.get("local") == ip for link in links for a in link.get("addr_info", [])):
+        return False  # already ours
+    if not shutil.which("arping"):
+        return False
+    return (
+        _run(["arping", "-D", "-q", "-c", "2", "-w", "2", "-I", iface, ip], check=False).returncode
+        == 1
+    )
+
+
 def _remove_vip(vip: str) -> None:
     ip = str(ipaddress.IPv4Interface(vip).ip)
     links = json.loads(_run(["ip", "-j", "-4", "addr", "show"]).stdout)
@@ -313,10 +326,15 @@ def up(cfg: SystemConfig) -> list[str]:
     if cfg.vip:
         iface = _lan_interface(cfg.vip)
         ip = str(ipaddress.IPv4Interface(cfg.vip).ip)
-        _run(["ip", "addr", "replace", f"{ip}/32", "dev", iface])
-        if shutil.which("arping"):
-            _run(["arping", "-U", "-c", "3", "-I", iface, ip], check=False)
-        done.append(f"virtual address {ip} on {iface}")
+        if _held_elsewhere(iface, ip):
+            # E.g. a failed hub that boots after another node took over: never claim
+            # an address someone else answers for. The cluster then re-applies roles.
+            done.append(f"virtual address {ip} is held by another node; not claimed")
+        else:
+            _run(["ip", "addr", "replace", f"{ip}/32", "dev", iface])
+            if shutil.which("arping"):
+                _run(["arping", "-U", "-c", "3", "-I", iface, ip], check=False)
+            done.append(f"virtual address {ip} on {iface}")
     for r in cfg.routes:
         _run(["ip", "route", "replace", r.to, "via", r.via])
         done.append(f"route {r.to} via {r.via}")
@@ -412,6 +430,76 @@ def keygen() -> str:
     key = new_private_key()
     _write_private(KEYFILE, key + "\n")
     return public_key(key)
+
+
+class Watchdog:
+    """On a peer: fall back to the configured endpoint when the VPN goes quiet.
+
+    WireGuard follows the last address a peer sent from. After a hub failed or moved,
+    that can be a dead address (for example a router's old NAT mapping), so the peer
+    would keep sending into nothing. The hub sends keepalives every 25 s; if nothing
+    arrives for `quiet` seconds, the configured endpoint (the router or the virtual
+    address) is set again, which starts a fresh handshake.
+    """
+
+    def __init__(self, quiet: float = 45) -> None:
+        self.quiet = quiet
+        self.received: dict[str, tuple[int, float]] = {}
+
+    def stale(self, peers: list[dict[str, str | int | None]], now: float) -> list[str]:
+        out = []
+        for p in peers:
+            key, rx = str(p["public_key"]), int(p.get("received") or 0)
+            last = self.received.get(key)
+            if last is None or rx != last[0]:
+                self.received[key] = (rx, now)
+            elif now - last[1] >= self.quiet:
+                out.append(key)
+                self.received[key] = (rx, now)  # wait again before the next reset
+        return out
+
+    def check(self, now: float) -> list[str]:
+        cfg = read_config()
+        if cfg is None or cfg.role != Role.PEER or not shutil.which("wg"):
+            return []
+        res = _run(["wg", "show", IFACE, "dump"], check=False)
+        if res.returncode != 0:
+            return []
+        configured = {p.public_key: p for p in cfg.peers if p.endpoint}
+        reset = []
+        for key in self.stale(parse_dump(res.stdout), now):
+            peer = configured.get(key)
+            if peer is None or peer.endpoint is None:
+                continue
+            _keep_outside_tunnel(peer.endpoint)
+            _run(
+                [
+                    "wg",
+                    "set",
+                    IFACE,
+                    "peer",
+                    key,
+                    "endpoint",
+                    peer.endpoint,
+                    "persistent-keepalive",
+                    "0",
+                ],
+                check=False,
+            )
+            _run(
+                [
+                    "wg",
+                    "set",
+                    IFACE,
+                    "peer",
+                    key,
+                    "persistent-keepalive",
+                    str(peer.keepalive or 25),
+                ],
+                check=False,
+            )
+            reset.append(key)
+        return reset
 
 
 def parse_dump(dump: str) -> list[dict[str, str | int | None]]:

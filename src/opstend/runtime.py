@@ -172,6 +172,7 @@ class Runtime:
         self.screens = Screens()
         self.tasks = Tasks(self.publish)
         self._vpn_down_since: float | None = None
+        self._vpn_enforced = 0.0
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
         self._tasks: list[asyncio.Task[Any]] = []
         self.started_at = datetime.now(UTC)
@@ -412,7 +413,7 @@ class Runtime:
             self._tasks.append(
                 asyncio.create_task(self._loop(self._collect_own, 60.0, leader_only=False))
             )
-            self._tasks.append(asyncio.create_task(self._loop(self._vpn_watch, 30.0)))
+            self._tasks.append(asyncio.create_task(self._loop(self._vpn_watch, 10.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._scan, 6 * 3600.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._model_search, 1800.0)))
             if self.config.discovery_subnets:
@@ -645,9 +646,17 @@ class Runtime:
             return
         node = self.store.get("node", vpn.hub_node)
         loop = asyncio.get_running_loop()
-        if node is None or node.get("state") == "down":
+        if node is None or node.get("state") != "healthy":
+            # Fail over quickly, but only when the hub's agent really does not answer.
+            if node is not None and node.get("state") != "down":
+                try:
+                    await asyncio.wait_for(status_on(self.runner_for(vpn.hub_node)), 5)
+                    self._vpn_down_since = None
+                    return
+                except Exception as exc:
+                    log.debug("VPN hub check: %s", exc)
             self._vpn_down_since = self._vpn_down_since or loop.time()
-            if loop.time() - self._vpn_down_since < 30:
+            if loop.time() - self._vpn_down_since < 15:
                 return
             defaults = await self.vpn_defaults(ping_used=False)
             target = next(
@@ -680,6 +689,9 @@ class Runtime:
                 )
             return
         self._vpn_down_since = None
+        if loop.time() - self._vpn_enforced < 30:
+            return
+        self._vpn_enforced = loop.time()
         fixed = await self.vpn().enforce()
         if fixed:
             self.audit.record("opstend", "vpn.enforce", "vpn/site", detail={"nodes": fixed})
