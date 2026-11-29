@@ -462,3 +462,4 @@ tr.role-app > td:first-child { box-shadow: inset 4px 0 0 var(--app); }
 .slot { display: grid; gap: 6px; align-content: start; border: 1px solid var(--line); border-left: 4px solid var(--system); border-radius: var(--radius); padding: 12px 14px; background: var(--surface); }
 .slot.none, .slot.planned { border-left-color: var(--line-strong); border-style: dashed; }
 .slot .row.between { align-items: flex-start; gap: 8px; }
+.field.code { font: 13px/1.5 var(--mono); white-space: pre; overflow-wrap: normal; overflow-x: auto; }

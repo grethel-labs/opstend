@@ -4,6 +4,8 @@
 // stable attributes. The browser test e2e/guide.spec.ts opens every view, so a
 // renamed or removed element fails CI instead of leaving an outdated guide.
 
+import { services } from "./guide-services.mjs";
+
 const button = (name) => (page, t) => page.getByRole("button", { name: t(name), exact: true });
 const text = (value) => (page, t) => page.getByText(t(value), { exact: true });
 const css = (selector) => (page) => page.locator(selector);
@@ -27,12 +29,17 @@ async function addExternalHost(page, t) {
 
 export const areas = {
   start: { de: "Einrichten und verbinden", en: "Set up and connect" },
+  services: services.title,
   daily: { de: "Täglicher Betrieb", en: "Daily operation" },
   network: { de: "Netzwerk und Cluster", en: "Network and clusters" },
   settings: { de: "Zorec, Einstellungen und API", en: "Zorec, settings and API" },
 };
 
+/** Longer text before and after an area's pictures. */
+export const framing = { services: { lead: services.lead, tail: services.tail } };
+
 export const views = [
+  ...services.views.map((view) => ({ ...view, area: "services" })),
   {
     id: "first-start", area: "start", url: "/#/setup?code=ABCD-EFGH-JKMN", before: freshNode,
     title: { de: "Erster Aufruf", en: "First start" },

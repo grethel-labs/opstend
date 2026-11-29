@@ -110,6 +110,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/catalog` | viewer | The application catalog: curated and drafted adapters |
 | `GET /api/catalog/{adapter_id}` | viewer | One catalog entry with its services, settings, devices and network needs |
 | `POST /api/catalog/draft` | operator | Draft an adapter from a repository with fixed rules, without a model |
+| `GET /api/catalog-template` | viewer | A small, complete, commented adapter to start your own from |
+| `GET /api/catalog/{adapter_id}/yaml` | viewer | An adapter as the file it can be written as, to start your own from |
+| `POST /api/catalog/import` | operator | Take an adapter you wrote |
 | `POST /api/catalog/{adapter_id}/approve` | admin | Approve a drafted adapter that passed its sandbox, so it can run in production |
 | `GET /api/workloads` | viewer | Installed applications with their host and what isolates them |
 | `POST /api/workloads` | operator | Install an application |
@@ -820,6 +823,35 @@ Body (`DraftAdapter`):
 | --- | --- | --- | --- |
 | `repo` | string | **required** |  |
 | `name` | string |  |  |
+
+### `GET /api/catalog-template`
+
+A small, complete, commented adapter to start your own from.
+
+Role: **viewer**.
+
+### `GET /api/catalog/{adapter_id}/yaml`
+
+An adapter as the file it can be written as, to start your own from.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `adapter_id` | path | string | yes |
+
+### `POST /api/catalog/import`
+
+Take an adapter you wrote. It is checked with the same rules as a model's draft and
+then runs in sandboxes only, until its checks passed and an administrator approved it.
+
+Role: **operator**.
+
+Body (`ImportAdapter`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `adapter_yaml` | string | **required** |  |
 
 ### `POST /api/catalog/{adapter_id}/approve`
 

@@ -82,6 +82,7 @@ export function AddSoftware() {
           <h1>{t("Add any software")}</h1>
           <p className="muted">{t("A model reads the project and writes an adapter. OpsTend tries it in a sealed sandbox, and the model improves it until the checks pass. You approve the result.")}</p>
         </div>
+        {canAct && <a className="btn" href={href("/apps/write")} data-zorec="write-adapter"><Icon name="link" />{t("Write the adapter yourself")}</a>}
       </div>
       {canAct && (
         <Card>
@@ -208,8 +209,10 @@ export function BuildDetail({ id }: { id: string }) {
       setError(String((e as Error).message));
     }
   }
-  const resumable = ["needs-input", "failed", "interrupted", "cancelled", "proposed"].includes(data.state);
   const approved = data.adapter_status === "approved";
+  // A passed build can be corrected too, as long as nobody approved it: then with a hint.
+  const correcting = data.state === "passed" && !approved;
+  const resumable = correcting || ["needs-input", "failed", "interrupted", "cancelled", "proposed"].includes(data.state);
   return (
     <>
       <div className="page-head">
@@ -247,11 +250,11 @@ export function BuildDetail({ id }: { id: string }) {
       )}
 
       {resumable && canAct && (
-        <Card title={t("Go on")} sub={t("The model sees your hint together with the last result.")}>
-          <label className="lbl">{t("Hint for the model (optional)")}
+        <Card title={correcting ? t("Something not right?") : t("Go on")} sub={correcting ? t("The checks passed, but you can still say what should be different. The model writes a new draft, which is tested again.") : t("The model sees your hint together with the last result.")}>
+          <label className="lbl">{correcting ? t("What should be different") : t("Hint for the model (optional)")}
             <input name="hint" className="field" value={hint} onChange={(e) => setHint(e.target.value)} placeholder={t("e.g. the web interface listens on port 9000")} /></label>
           <div className="row" style={{ marginTop: 8 }}>
-            <button className="btn" onClick={() => goOn()}><Icon name="refresh" />{data.state === "needs-input" ? t("Write a different draft") : t("Try again")}</button>
+            <button className="btn" disabled={correcting && !hint.trim()} onClick={() => goOn()}><Icon name="refresh" />{data.state === "needs-input" || correcting ? t("Write a different draft") : t("Try again")}</button>
             <button className="btn ghost" onClick={() => act(async () => { await api.del(`/api/adapter-builds/${id}`); go("/apps/new"); })}>{t("Delete this build")}</button>
           </div>
         </Card>

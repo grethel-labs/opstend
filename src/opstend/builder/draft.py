@@ -399,8 +399,12 @@ def check(
     allowed_images: set[str],
     adapter_id: str,
     origin: str | None,
+    by_person: bool = False,
 ) -> Draft:
-    """Read a model reply. `adapter_id` is chosen by OpsTend, never by the model."""
+    """Read a draft: a model's reply, or (`by_person`) an adapter somebody wrote. The same
+    rules apply to both. `adapter_id` is chosen by OpsTend, never by a model, and only a
+    person can declare that software is a system service (`provides`).
+    """
     summary, text = split_reply(reply)
     draft = Draft(summary=summary, text=text[:MAX_REPLY])
     if not text.strip():
@@ -417,7 +421,7 @@ def check(
         if not isinstance(data, dict):
             raise yaml.YAMLError("the document must be a mapping")
         _as_text(data)
-        for key in ("status", "origin", "id"):
+        for key in ("status", "origin", "id", *(() if by_person else ("provides",))):
             data.pop(key, None)
         adapter = Adapter.model_validate(
             {**data, "id": adapter_id, "status": AdapterStatus.DRAFT, "origin": origin}
@@ -438,12 +442,17 @@ def check(
     if len(set(names)) != len(names) or "egress" in names:
         draft.problems.append(tr("Service names must be unique; 'egress' is reserved."))
     for violation in validate(WorkloadSpec(name=adapter.id, services=adapter.services)):
-        if violation.blocking and violation.rule not in ("source", "secret-inline"):
+        # (public ports are refused as a whole below, so their hostname rule adds nothing)
+        ignored = ("source", "secret-inline", "public-hostname")
+        if violation.blocking and violation.rule not in ignored:
             draft.problems.append(f"{violation.service}: {violation.message}")
     for service in adapter.services:
         if any(p.exposure == Exposure.PUBLIC for p in service.ports):
             draft.problems.append(
-                tr("{service}: only a person can publish to the internet", service=service.name)
+                tr(
+                    "{service}: an adapter cannot publish to the internet; use lan or internal",
+                    service=service.name,
+                )
             )
         for env in service.env:
             if env.secret and env.value:

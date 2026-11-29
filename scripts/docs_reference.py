@@ -299,6 +299,146 @@ def apply_pages() -> tuple[str, str]:
     return "\n".join(parts), json.dumps(schema, indent=2)
 
 
+# --- the adapter format ---------------------------------------------------------
+
+NOT_APPLIED = "**No effect today.** Accepted and kept, but OpsTend does not act on it."
+
+ADAPTER_DOCS = {
+    "Adapter.id": "Identifies the adapter. Lowercase letters, digits and dashes. Built-in ids cannot be reused.",
+    "Adapter.name": "Name in the catalog",
+    "Adapter.version": "Version of the adapter, not of the software. Raise it when you change the adapter.",
+    "Adapter.description": "One or two sentences for the catalog",
+    "Adapter.category": "Groups the catalog, e.g. `monitoring`, `media`, `iot`, `productivity`",
+    "Adapter.homepage": "The software's website",
+    "Adapter.status": "Set by OpsTend: `curated` (built in), `draft`, `tested` (passed its sandbox) or `approved`. Ignored when you import a file.",
+    "Adapter.provides": "Slots this software fills for the whole system; then it counts as a **system service**. Only a person can set it; a model's value is dropped.",
+    "Adapter.services": "The containers, 1 to 6. Their names must be unique; `egress` is reserved.",
+    "Adapter.settings": "What a person chooses when installing, and the secrets the software needs",
+    "Adapter.files": "Small configuration files written into a container before it starts",
+    "Adapter.resources": "What the whole application needs; used to choose a host. At most 4 CPUs, 8 GB memory and 200 GB storage.",
+    "Adapter.devices": "Hardware the software can use. A person approves it at installation.",
+    "Adapter.network": "What the application may reach",
+    "Adapter.tests": "Checks that must pass in the sandbox, and then every 30 seconds while it runs. At least one.",
+    "Adapter.actions": "Maintenance commands a person can run, at most 8",
+    "Adapter.backup_paths": NOT_APPLIED + " What is backed up is decided by each volume's `backup`.",
+    "Adapter.update": "How far updates are offered: `none`, `patch`, `minor` or `major`. Only rebuilt images and patch releases install themselves; major versions always ask.",
+    "Adapter.architectures": "Processor architectures the images exist for; other hosts are not offered",
+    "Adapter.notes": "Shown before installing, e.g. how to create the first account",
+    "Adapter.origin": "Set by OpsTend: where a draft came from",
+    "ServiceSpec.name": "Name of the service; other services reach it under this name. Lowercase letters, digits and dashes.",
+    "ServiceSpec.image": "A published image from a public registry, **with a version tag** (not `latest`). OpsTend pins its digest on deploy.",
+    "ServiceSpec.build_context": "Not allowed in adapters: OpsTend does not build from source",
+    "ServiceSpec.dockerfile": "Not allowed in adapters: OpsTend does not build from source",
+    "ServiceSpec.command": "Replaces the image's start command (one list entry per argument)",
+    "ServiceSpec.ports": "Ports the service listens on",
+    "ServiceSpec.volumes": "Data that must survive restarts and updates",
+    "ServiceSpec.env": "Fixed environment variables. For values a person chooses, use `settings`.",
+    "ServiceSpec.health": NOT_APPLIED + " Use `tests`.",
+    "ServiceSpec.cpus": "CPU limit of this container",
+    "ServiceSpec.memory_mb": "Memory limit of this container",
+    "ServiceSpec.user": NOT_APPLIED + " Containers use the image's user, in their own user namespace without capabilities.",
+    "ServiceSpec.read_only": "The container's own files cannot be changed (volumes and `/tmp` can). Set `false` only if the software needs it.",
+    "ServiceSpec.depends_on": "Services that must be started first",
+    "PortSpec.container": "Port inside the container",
+    "PortSpec.protocol": "`tcp` or `udp`",
+    "PortSpec.exposure": "`internal`: only this application's services. `lan`: also your networks. `public` is refused in drafts and behaves like `lan` today (there is no public proxy yet).",
+    "PortSpec.hostname": "Name for public access (planned)",
+    "VolumeSpec.name": "A plain name; the volume is called `<application>-<name>`",
+    "VolumeSpec.path": "Where it appears in the container. System paths are refused.",
+    "VolumeSpec.backup": "Whether backups contain it. Set `false` only for caches.",
+    "EnvVar.name": "Name of the variable",
+    "EnvVar.value": "Its value. A secret never carries one.",
+    "EnvVar.secret": "Filled from the encrypted secret store; normally created by a setting of type `secret`",
+    "EnvVar.required": "Kept from a repository analysis; settings decide what is required",
+    "HealthSpec.kind": NOT_APPLIED,
+    "HealthSpec.path": NOT_APPLIED,
+    "HealthSpec.port": NOT_APPLIED,
+    "Setting.name": "Lowercase letters, digits and `_`",
+    "Setting.label": "Shown in the install wizard",
+    "Setting.type": "`string`, `number`, `boolean`, `secret` or `select`",
+    "Setting.default": "Used when nothing is chosen. Not allowed for secrets.",
+    "Setting.required": "Installation needs a value",
+    "Setting.help": "A sentence below the field",
+    "Setting.options": "The choices of a `select`",
+    "Setting.env": "The environment variable that receives the value",
+    "Setting.service": "Which service receives it; all services when empty",
+    "Setting.also": "Further variables that receive the same value, e.g. the database's own name for the password",
+    "Setting.generate": "Secrets only: made up by OpsTend when left empty, and never shown. Use it for passwords programs use among themselves, never for one a person signs in with.",
+    "Setting.template": "Secrets only: composed from other settings, e.g. `postgres://app:{db_password}@db/app`",
+    "Target.env": "The environment variable",
+    "Target.service": "Which service; all when empty",
+    "ConfigFile.service": "The container that gets the file",
+    "ConfigFile.path": "Absolute path in the container",
+    "ConfigFile.content": "The text, at most 16 KB. `{setting_name}` is replaced by that setting's value.",
+    "SmokeTest.name": "What the check proves, in plain words",
+    "SmokeTest.service": "Which service is asked",
+    "SmokeTest.port": "On which container port",
+    "SmokeTest.path": "An HTTP path such as `/health`, or `tcp` to only open the port",
+    "SmokeTest.expect_status": "HTTP status codes that count as success: 2xx, 3xx, 401 or 403. Error pages are refused.",
+    "SmokeTest.expect_text": "Text the answer must contain",
+    "ControlAction.id": "Short id of the command",
+    "ControlAction.label": "Button text",
+    "ControlAction.help": "What it does and when to use it",
+    "ControlAction.service": "The service whose image, data, settings and network the command gets",
+    "ControlAction.command": "The command, one list entry per argument; it runs once in its own container",
+    "Resources.cpus": "CPUs",
+    "Resources.memory_mb": "Memory in MB",
+    "Resources.storage_gb": "Disk space in GB",
+    "DeviceRequest.kind": "`gpu`, `usb`, `display`, `serial` or `audio`",
+    "DeviceRequest.selector": "Which one: `vendor:product` for USB, `nvidia`/`intel`/`amd` for a GPU, otherwise a device path",
+    "DeviceRequest.optional": "The application also runs without it",
+    "DeviceRequest.reason": "Why the software wants it; shown to the person approving",
+    "NetworkPolicy.egress": "`none` (no internet), `allowlist` (only `egress_hosts`) or `internet`. Drafts may use only `none` or `allowlist`.",
+    "NetworkPolicy.egress_hosts": "Host names the software needs, e.g. `api.example-service.com` or `*.cdn-vendor.net`",
+    "NetworkPolicy.lan": "May reach devices in your local network, never the host itself. Not allowed in drafts; a person decides at installation.",
+}
+
+ADAPTER_INTRO = """An adapter is one YAML file that tells OpsTend how to run a piece of software.
+The guides show how to get one: [written by AI or by you](../guide/en/services.md)
+([deutsch](../guide/de/services.md)). Every field is listed below; this page is
+generated from the code, and building it fails when a field has no explanation.
+
+## A complete example
+
+This is the template the app starts you with (**Applications → Add any software →
+Write the adapter yourself**). It passes every check.
+
+```yaml
+"""
+
+ADAPTER_RULES = """## What is refused
+
+The same rules apply whether a model or a person wrote the file:
+
+- an image without a version tag, with `latest`, from a private registry, or built from source,
+- `exposure: public`, full internet access (`egress: internet`) or `lan: true`,
+- a secret with a value or a default,
+- a test that accepts an error page, or no test at all,
+- more than 6 services, 4 CPUs, 8 GB memory or 200 GB storage,
+- placeholder hosts such as `example.com` in `egress_hosts`,
+- YAML anchors and aliases, and files in system paths.
+
+At installation a person may allow more network access or devices; the install view shows
+what that opens. Whatever an adapter says, every container runs in its own user namespace
+with all capabilities dropped, behind the host's workload firewall.
+"""
+
+
+def adapter_page() -> str:
+    from opstend.builder import draft
+    from opstend.workloads.catalog import Adapter
+
+    schema = Adapter.model_json_schema()
+    template = Path(draft.__file__).with_name("template.yaml").read_text()
+    parts = [GENERATED, "# Adapter format", "", ADAPTER_INTRO + template + "```", "", ADAPTER_RULES]
+    parts += ["## Fields", "", "### The adapter", "", fields_table(schema, ADAPTER_DOCS, "Adapter")]
+    for name, definition in sorted(schema.get("$defs", {}).items()):
+        if "properties" not in definition:
+            continue  # lists of allowed words are explained where they are used
+        parts += ["", f"### {name}", "", fields_table(definition, ADAPTER_DOCS, name)]
+    return "\n".join(parts)
+
+
 # --- node configuration ---------------------------------------------------------
 
 CONFIG_DOCS = {
@@ -520,6 +660,7 @@ def main() -> int:
     check = "--check" in sys.argv
     apply_md, apply_schema = apply_pages()
     pages = {
+        "adapter.md": adapter_page(),
         "api.md": api_page(),
         "apply.md": apply_md,
         "apply.schema.json": apply_schema,

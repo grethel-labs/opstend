@@ -17,6 +17,7 @@ import { Operations } from "./pages/Operations";
 import { Security } from "./pages/Security";
 import { Apps, InstallWizard, WorkloadDetail } from "./pages/Apps";
 import { AddSoftware, BuildDetail } from "./pages/AddSoftware";
+import { WriteAdapter } from "./pages/WriteAdapter";
 import { Settings } from "./pages/Settings";
 import { Console } from "./pages/Console";
 import { AddHost } from "./pages/AddHost";
@@ -105,6 +106,7 @@ function Shell() {
     if (p.startsWith("/devices/")) return <DeviceDetail id={decodeURIComponent(p.slice(9))} />;
     if (p.startsWith("/object/")) return <ObjectRedirect id={decodeURIComponent(p.slice(8))} />;
     if (p === "/apps/new" || p === "/services/new") return <AddSoftware />;
+    if (p === "/apps/write") return <WriteAdapter />;
     if (p.startsWith("/apps/builds/")) return <BuildDetail id={decodeURIComponent(p.slice(13))} />;
     if (p.startsWith("/apps/install/")) return <InstallWizard adapterId={decodeURIComponent(p.slice(14))} />;
     if (p === "/apps" || p === "/services") return <Apps />;

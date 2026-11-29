@@ -1,9 +1,15 @@
 # Adding any software
 
+!!! tip "Illustrated, step by step"
+    [Add your own service](guide/en/services.md) ([deutsch](guide/de/services.md)) shows
+    both ways with pictures. Every field: [adapter format](reference/adapter.md).
+
 An **adapter** describes how OpsTend runs one piece of software: its containers,
 settings and secrets, data to keep, resources, network access and the checks that
 prove it works. OpsTend's catalog ships a few. For everything else a language model
-writes one.
+writes one – or you write it yourself (**Add any software → Write the adapter
+yourself**). Your own file follows the same rules, runs in sandboxes until its checks
+passed and an administrator approved it, and cannot replace a built-in or approved one.
 
 ## How a build works
 
@@ -21,7 +27,9 @@ paste its installation instructions) and approve the job. Then OpsTend
 6. removes the sandbox, whatever happened.
 
 Every attempt is kept: what the model said it changed, what was wrong, the logs and
-the draft itself. If a build gets stuck, give the model a hint and let it go on.
+the draft itself. If a build gets stuck, give the model a hint and let it go on. A build
+that passed but is not what you want can be corrected the same way, as long as nobody
+approved it; its draft cannot be approved while the model rewrites it.
 
 A passed adapter is only **tested**. Read what it would get – images, open ports,
 internet, devices, data, passwords – and approve it. Only approved adapters and the
