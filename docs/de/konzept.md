@@ -116,11 +116,12 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Automatisierungsregeln mit Budgets, Pausen, Wartungsfenstern und Notaus.
 - Zorec erklärt, zeigt, füllt aus und bereitet Aufträge vor, mit lokalen Modellen oder Cloud-Anbietern und mit Rechten, die du wählst.
 - Die Anmeldung kann einen zweiten Faktor aus einer Authenticator-App verlangen, mit Wiederherstellungscodes.
+- Dein Handy erfährt von Störungen und offenen Entscheidungen, über ntfy oder einen Webhook.
 
 **Noch nicht**
 
 - Passkeys. Mehr als ein Konto - Rollen gibt es, anlegen lässt sich aber nur der Administrator aus der Einrichtung.
-- Benachrichtigungen aufs Handy bei Störungen und offenen Entscheidungen.
+- Direkt aus der Benachrichtigung freigeben, E-Mail und Web-Push der installierten App.
 
 <!-- /generated:pillars -->
 

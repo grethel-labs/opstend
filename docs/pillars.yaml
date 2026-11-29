@@ -133,9 +133,10 @@ pillars:
         - Automation rules with budgets, pauses, maintenance windows and a kill switch.
         - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose.
         - Signing in can require a second factor from an authenticator app, with recovery codes.
+        - Your phone hears about problems and waiting decisions, through ntfy or a webhook.
       missing:
         - Passkeys. More than one account - roles exist, but only the administrator from setup can be created.
-        - Notifications on the phone for incidents and pending decisions.
+        - Approving straight from a notification, e-mail and Web Push of the installed app.
     de:
       title: Du behältst die Kontrolle, mit oder ohne KI
       short: Jede Änderung ist ein Auftrag, den du vorher lesen kannst. Der Assistent Zorec hilft, aber nichts hängt an einem Sprachmodell.
@@ -144,6 +145,7 @@ pillars:
         - Automatisierungsregeln mit Budgets, Pausen, Wartungsfenstern und Notaus.
         - Zorec erklärt, zeigt, füllt aus und bereitet Aufträge vor, mit lokalen Modellen oder Cloud-Anbietern und mit Rechten, die du wählst.
         - Die Anmeldung kann einen zweiten Faktor aus einer Authenticator-App verlangen, mit Wiederherstellungscodes.
+        - Dein Handy erfährt von Störungen und offenen Entscheidungen, über ntfy oder einen Webhook.
       missing:
         - Passkeys. Mehr als ein Konto - Rollen gibt es, anlegen lässt sich aber nur der Administrator aus der Einrichtung.
-        - Benachrichtigungen aufs Handy bei Störungen und offenen Entscheidungen.
+        - Direkt aus der Benachrichtigung freigeben, E-Mail und Web-Push der installierten App.

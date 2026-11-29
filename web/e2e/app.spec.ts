@@ -130,6 +130,15 @@ test("an application says what happens when its host is gone", async ({ page }) 
   await choice.selectOption("ask");
 });
 
+test("notifications to the phone are set up and tested", async ({ page }) => {
+  await page.goto("/#/settings?tab=notifications");
+  await page.getByRole("button", { name: "Zufälliges erzeugen" }).click();
+  await expect(page.locator('input[name="notifications-topic"]')).toHaveValue(/^opstend-[a-z0-9]{12}$/);
+  await page.locator('input[name="notifications-enabled"]').check();
+  await page.getByRole("button", { name: "Speichern und Test senden" }).click();
+  await expect(page.getByText("Testnachricht gesendet")).toBeVisible();
+});
+
 test("removing a node shows what it means before anything happens", async ({ page }) => {
   await page.goto("/#/cluster");
   await page.getByRole("row", { name: /nuc-c|edge-01|pve-01/ }).first().getByRole("button", { name: "Entfernen" }).click();

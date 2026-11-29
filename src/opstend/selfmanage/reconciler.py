@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from opstend.core.jobs import Engine, Job, JobError, Step
+from opstend.core.jobs import Engine, Job, JobError, JobState, Step
 from opstend.core.models import Finding, Host, Node, NodeState, Service, Severity, Update
 from opstend.core.policy import Category, Governor, Verdict
 from opstend.i18n import tr
@@ -251,6 +251,7 @@ class Reconciler:
     async def act(self, proposals: list[Proposal], now: datetime | None = None) -> list[Incident]:
         """Turn proposals into jobs; one that cannot be previewed is left to a person."""
         now = now or datetime.now(UTC)
+        await self._withdraw_outdated(proposals, now)
         incidents: list[Incident] = []
         for p in proposals:
             try:
@@ -259,6 +260,22 @@ class Reconciler:
                 reason = str(exc.args[0]) if exc.args else ""
                 incidents.append(_incident(p, p.key or p.target, reason, "needs_operator"))
         return incidents
+
+    async def _withdraw_outdated(self, proposals: list[Proposal], now: datetime) -> None:
+        """An offer whose reason is gone (the host is back, the version is installed) must
+        not keep waiting for an approval. `proposals` is everything wanted right now.
+        """
+        wanted = {p.key for p in proposals if p.key}
+        for job in self.engine.list(open_only=True):
+            if not job.idempotency_key or job.idempotency_key in wanted:
+                continue  # only jobs of this reconciler carry a key
+            waiting = job.state == JobState.AWAITING_APPROVAL or (
+                job.state == JobState.SCHEDULED
+                and job.not_before is not None
+                and job.not_before > now
+            )
+            if waiting:
+                await self.engine.withdraw(job.id, tr("No longer needed."))
 
     async def _act_on(self, p: Proposal, now: datetime) -> Incident:
         if not p.steps:  # something only a person can sort out

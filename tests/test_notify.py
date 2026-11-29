@@ -1,0 +1,195 @@
+"""Telling a person's phone: what is sent, when, and where."""
+
+import json
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from opstend import i18n, notify
+from opstend.api.app import build_app
+from opstend.config import Config
+from opstend.core.jobs import Job
+from opstend.i18n import tr
+from opstend.runtime import Runtime
+
+NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+
+
+def incident(ident="a", state="needs_operator", title=None, job=None):
+    title = title or tr("Needs you.")
+    return {
+        "id": ident,
+        "state": state,
+        "title": str(title),
+        "detail": "why",
+        "job_id": job,
+        "i18n": i18n.capture({"title": title}),
+    }
+
+
+def job(ident, state="awaiting_approval", by="system", title="Update Wiki"):
+    return Job(id=ident, title=title, category="x", target="y", state=state, requested_by=by)
+
+
+def test_only_what_waits_for_a_person_counts_and_in_their_language():
+    found = notify.waiting(
+        [incident(job="j1"), incident("b", state="handling"), incident("c", state="waiting")],
+        [job("j1"), job("j2"), job("j3", by="anna"), job("j4", state="running")],
+        "de",
+    )
+    assert [(i.id, i.urgent) for i in found] == [("a", True), ("job:j2", False)]
+    assert found[0].title == "Braucht dich." and found[1].path == "/jobs/j2"
+
+
+def items(*ids):
+    return [notify.Item(i, f"title {i}", "detail", "/", True) for i in ids]
+
+
+def test_each_is_sent_once_after_it_lasted_and_again_only_after_it_went_away():
+    ready, state = notify.due(items("a"), {}, NOW)
+    assert not ready  # it may still sort itself out
+    later = NOW + notify.SETTLE
+    ready, state = notify.due(items("a", "b"), state, later)
+    assert [i.id for i in ready] == ["a"]
+    state["a"]["sent"] = True
+    ready, state = notify.due(items("a", "b"), state, later + timedelta(minutes=5))
+    assert [i.id for i in ready] == ["b"]
+    ready, state = notify.due([], state, later + timedelta(minutes=6))
+    assert not ready and state == {}
+    ready, state = notify.due(items("a"), state, later + timedelta(hours=1))
+    assert not ready and state["a"]["sent"] is False
+
+
+def test_many_at_once_arrive_as_one_message():
+    channel = notify.Channel(topic="t", app_url="https://nas:8443/", language="de")
+    single = notify.messages(items("a", "b"), channel)
+    assert [m["link"] for m in single] == ["https://nas:8443/#/", "https://nas:8443/#/"]
+    [many] = notify.messages(items("a", "b", "c", "d"), channel)
+    assert many["title"] == "4 Dinge brauchen dich" and many["message"].count("•") == 4
+
+
+async def test_ntfy_gets_json_and_the_token_never_follows_a_redirect():
+    seen = []
+
+    def answer(request):
+        seen.append(request)
+        if "moved" in str(request.url):
+            return httpx.Response(301, headers={"location": "https://evil.example/"})
+        return httpx.Response(200, json={})
+
+    transport = httpx.MockTransport(answer)
+    message = {"title": "Ünïcode", "message": "x", "urgent": True, "link": "https://a/#/"}
+    channel = notify.Channel(url="https://ntfy.example/", topic="abc")
+    await notify.deliver(channel, message, "tk_secret", transport)
+    body = json.loads(seen[0].content)
+    assert str(seen[0].url) == "https://ntfy.example"
+    assert body == {
+        "topic": "abc",
+        "title": "Ünïcode",
+        "message": "x",
+        "priority": 4,
+        "click": "https://a/#/",
+    }
+    assert seen[0].headers["authorization"] == "Bearer tk_secret"
+    moved = notify.Channel(url="https://moved.example", topic="abc")
+    with pytest.raises(RuntimeError, match="301"):
+        await notify.deliver(moved, message, "tk_secret", transport)
+    assert len(seen) == 2
+
+
+def test_addresses_are_checked():
+    for bad in ("ftp://x", "https://user:pw@host", "file:///etc/passwd", "nonsense"):
+        with pytest.raises(ValueError):
+            notify.Channel(url=bad)
+    assert notify.Channel(topic="").problem() and not notify.Channel(topic="a").problem()
+    with pytest.raises(ValueError):
+        notify.Channel(topic="a/../b")
+
+
+async def test_a_message_that_could_not_be_sent_is_tried_again(monkeypatch):
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+
+    async def write(command):
+        rt.store.apply(command)
+
+    rt.write = write
+    rt.store.set_meta(notify.CONFIG, notify.Channel(enabled=True, topic="t").model_dump_json())
+    rt.store.set_meta("incidents", json.dumps([incident()]))
+    sent, broken = [], [True]
+
+    async def deliver(channel, message, token=None, transport=None):
+        if broken[0]:
+            raise RuntimeError("down")
+        sent.append(message["title"])
+
+    monkeypatch.setattr(notify, "deliver", deliver)
+    monkeypatch.setattr(notify, "SETTLE", timedelta(0))
+    await rt._notify()
+    assert not sent
+    broken[0] = False
+    await rt._notify()
+    await rt._notify()
+    assert sent == ["Braucht dich."]  # once, in the channel's language
+
+
+def test_the_token_is_stored_encrypted_never_returned_and_stays_with_its_server():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as client:
+        client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+        body = {
+            "enabled": True,
+            "url": "https://ntfy.example",
+            "topic": "abc",
+            "token": "tk_s3cr3t",
+        }
+        saved = client.put("/api/notifications", json=body)
+        assert saved.status_code == 200 and saved.json()["has_token"]
+        assert "tk_s3cr3t" not in saved.text and "tk_s3cr3t" not in str(rt.store.dump())
+        keep = client.put("/api/notifications", json={**body, "token": None, "topic": "other"})
+        assert keep.json()["has_token"]
+        moved = client.put(
+            "/api/notifications", json={**body, "token": None, "url": "https://else.example"}
+        )
+        assert not moved.json()["has_token"]
+        assert client.put("/api/notifications", json={**body, "topic": ""}).status_code == 422
+        assert client.put("/api/notifications", json={**body, "tpoic": "x"}).status_code == 422
+        assert client.post("/api/notifications/test").json() == {"sent": True}
+
+
+async def test_offers_whose_reason_is_gone_are_withdrawn():
+    """Seen live: "start it on another host" kept waiting long after the host was back,
+    and was even sent to the phone.
+    """
+    from opstend.core.audit import AuditLog
+    from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, JobState, Step
+    from opstend.core.policy import Category, Governor, Policy
+    from opstend.core.store import Store
+    from opstend.selfmanage.proposal import Proposal
+    from opstend.selfmanage.reconciler import Reconciler
+
+    async def done(params, ctx):
+        return {}
+
+    registry = ActionRegistry()
+    registry.register(FunctionAction("x.do", "x", describe=lambda p: "x", execute=done))
+    engine = Engine(Store(), AuditLog(), registry)
+    reconciler = Reconciler(Governor(Policy()), engine)
+
+    def offer(key):
+        step = [Step(action="x.do", params={})]
+        return Proposal(Category.UPGRADE, key, "t", "r", step, key=key)
+
+    await reconciler.act([offer("stays"), offer("goes")], NOW)
+    by_person = await engine.preview(
+        Job(title="mine", category="x", target="y", steps=[Step(action="x.do", params={})])
+    )
+    await reconciler.act([offer("stays")], NOW)
+    states = {j.idempotency_key or j.title: j.state for j in engine.list()}
+    assert states == {
+        "stays": JobState.AWAITING_APPROVAL,
+        "goes": JobState.CANCELLED,
+        "mine": JobState.AWAITING_APPROVAL,
+    }, states
+    assert by_person.id

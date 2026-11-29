@@ -266,6 +266,17 @@ class Engine:
         self.audit.record(actor, "job.reject", job.target, job_id=job.id, detail={"reason": reason})
         return job
 
+    async def withdraw(self, job_id: str, reason: str) -> Job:
+        """Cancel a job that has not started, because what it was for is gone."""
+        job = self.get(job_id)
+        if job.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED):
+            return job
+        job.state = JobState.CANCELLED
+        job.message = reason
+        await self._save(job)
+        self.audit.record("opstend", "job.withdraw", job.target, job_id=job.id)
+        return job
+
     async def run(self, job_id: str) -> Job:
         lock = self._locks.setdefault(job_id, asyncio.Lock())
         async with lock:

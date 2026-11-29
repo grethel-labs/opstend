@@ -20,7 +20,7 @@ from typing import Any
 import httpx
 import uvicorn
 
-from opstend import __version__, actions, i18n, setup
+from opstend import __version__, actions, i18n, notify, setup
 from opstend.adapters.runner import Runner
 from opstend.builder.service import MIN_CONTEXT, Builder
 from opstend.cluster import certificates, discovery, placement, retire
@@ -535,6 +535,8 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self._reconcile, 20.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._membership, 10.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
+        if not self.demo:
+            self._tasks.append(asyncio.create_task(self._loop(self._notify, 30.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._recover_backups, 60.0)))
         if not self.demo:
             self._tasks.append(
@@ -1112,6 +1114,38 @@ class Runtime:
         from opstend.api import account
 
         await account.apply_local_requests(self)
+
+    @property
+    def notification_channel(self) -> notify.Channel:
+        raw = self.store.meta(notify.CONFIG)
+        return notify.Channel.model_validate_json(raw) if raw else notify.Channel()
+
+    def notification_token(self) -> str | None:
+        try:
+            return self.vault.reveal(notify.TOKEN_SECRET)
+        except KeyError:
+            return None
+
+    async def _notify(self) -> None:
+        """On the leader: tell the person's phone what newly waits for them."""
+        channel = self.notification_channel
+        if not channel.enabled or channel.problem():
+            return
+        items = notify.waiting(self.incidents, self.engine.list(open_only=True), channel.language)
+        state = json.loads(self.store.meta(notify.SENT) or "{}")
+        ready, remembered = notify.due(items, state, datetime.now(UTC))
+        if ready:
+            try:
+                for message in notify.messages(ready, channel):
+                    await notify.deliver(channel, message, self.notification_token())
+            except RuntimeError as exc:  # tried again next round
+                log.warning("notification not delivered: %s", exc)
+            else:
+                for item in ready:
+                    remembered[item.id]["sent"] = True
+        if remembered != state:
+            value = json.dumps(remembered, sort_keys=True)
+            await self.write({"op": "meta", "key": notify.SENT, "value": value})
 
     async def _recover_backups(self) -> None:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
