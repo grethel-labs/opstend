@@ -24,7 +24,7 @@ export function setCsrf(token: string | undefined) {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public body?: Record<string, unknown>) {
     super(message);
   }
 }
@@ -48,7 +48,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     const invalid = Array.isArray(detail)
       ? detail.map((d: { loc?: unknown[]; msg?: string }) => `${(d.loc ?? []).slice(1).join(".")}: ${d.msg ?? ""}`).join("; ")
       : "";
-    throw new ApiError(res.status, typeof detail === "string" ? detail : invalid || res.statusText);
+    throw new ApiError(res.status, typeof detail === "string" ? detail : invalid || res.statusText, data ?? undefined);
   }
   return data as T;
 }

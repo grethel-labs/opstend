@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from opstend import __version__, i18n
 from opstend import setup as first_start
 from opstend.adapters.base import Capability
+from opstend.api import account as account_api
 from opstend.api import builds as builds_api
 from opstend.api import console_api, onboarding_api, proxmox_api, zorec_api
 from opstend.api import workloads as workloads_api
@@ -57,6 +58,12 @@ COOKIE = "opstend_session"
 
 
 # -- request models -------------------------------------------------------------
+
+
+class SignIn(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=256)
+    code: str = Field(default="", max_length=32)  # the second factor, when one is set up
 
 
 class Login(BaseModel):
@@ -351,10 +358,12 @@ def build_app(rt: Runtime) -> FastAPI:
             }
         return session_json(s)
 
-    @app.post("/api/session")
-    async def login(body: Login, request: Request, response: Response) -> dict[str, Any]:
-        """Sign in with user name and password. Sets the session cookie and returns the CSRF token.
-        Rate limited. Scripts should use an API token instead.
+    @app.post("/api/session", response_model=None)
+    async def login(body: SignIn, request: Request, response: Response) -> Any:
+        """Sign in with user name and password, and a `code` when a second factor is set up
+        (then a first request without it answers 401 with `second_factor: true`). Sets the
+        session cookie and returns the CSRF token. Rate limited. Scripts should use an API
+        token instead.
         """
         addr = request.client.host if request.client else "?"
         if not sessions.allow_login(addr):
@@ -366,6 +375,24 @@ def build_app(rt: Runtime) -> FastAPI:
         if not user or not check_password(body.password, user["password"]):
             rt.audit.record(body.username, "session.login", "user", "refused")
             raise HTTPException(401, tr("Wrong user name or password"))
+        if user.get("second_factor"):
+            if not body.code:
+                return JSONResponse(
+                    {
+                        "detail": i18n.localize(tr("Enter the code from your authenticator app.")),
+                        "second_factor": True,
+                    },
+                    status_code=401,
+                )
+            # Counted per person too: codes are short, and addresses are easy to change.
+            if not sessions.allow_login(f"second-factor:{user['id']}"):
+                raise HTTPException(429, tr("Too many attempts. Wait five minutes."))
+            if not await account_api.check_code(rt, user, body.code):
+                rt.audit.record(user["id"], "session.second_factor", "user", "refused")
+                return JSONResponse(
+                    {"detail": i18n.localize(tr("That code is not right.")), "second_factor": True},
+                    status_code=401,
+                )
         s = sessions.create(user["id"], user["name"], Role(user["role"]), user.get("lang", "de"))
         set_cookie(response, s, request)
         rt.audit.record(s.user, "session.login", "user")
@@ -467,6 +494,8 @@ def build_app(rt: Runtime) -> FastAPI:
         return admin(request)
 
     interactive.required_role = "admin (web app only)"  # type: ignore[attr-defined]
+
+    account_api.routes(app, rt, sessions, interactive)
 
     @app.get("/api/tokens", tags=["API tokens"])
     async def list_tokens(_: Session = Depends(admin)) -> list[dict[str, Any]]:

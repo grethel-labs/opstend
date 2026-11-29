@@ -54,11 +54,16 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | Endpoint | Role | What it does |
 | --- | --- | --- |
 | `GET /api/session` |  | Who is signed in |
-| `POST /api/session` |  | Sign in with user name and password |
+| `POST /api/session` |  | Sign in with user name and password, and a `code` when a second factor is set up (then a first request without it answers 401 with `second_factor: true`) |
 | `DELETE /api/session` |  | End the session |
 | `POST /api/setup/join` |  | Make this fresh node a member of an existing OpsTend, then restart it |
 | `POST /api/setup` |  | Create the first administrator on a fresh node |
 | `PUT /api/session/lang` | viewer | Change the language of this session (`de` or `en`) |
+| `GET /api/account/security` | admin (web app only) | Whether signing in asks for a second factor, and how many recovery codes are left |
+| `POST /api/account/second-factor` | admin (web app only) | A new key for an authenticator app |
+| `POST /api/account/second-factor/confirm` | admin (web app only) | Turn the second factor on with a code from the app |
+| `POST /api/account/second-factor/off` | admin (web app only) | Turn the second factor off |
+| `POST /api/account/second-factor/recovery-codes` | admin (web app only) | New recovery codes; the old ones stop working |
 | `GET /api/tokens` | admin | The API tokens, without their secrets |
 | `POST /api/tokens` | admin (web app only) | Create an API token |
 | `DELETE /api/tokens/{token_id}` | admin (web app only) | Revoke an API token at once, on every node |
@@ -161,15 +166,18 @@ still receiving a cluster's data (`joining`).
 
 ### `POST /api/session`
 
-Sign in with user name and password. Sets the session cookie and returns the CSRF token.
-Rate limited. Scripts should use an API token instead.
+Sign in with user name and password, and a `code` when a second factor is set up
+(then a first request without it answers 401 with `second_factor: true`). Sets the
+session cookie and returns the CSRF token. Rate limited. Scripts should use an API
+token instead.
 
-Body (`Login`):
+Body (`SignIn`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `username` | string | **required** |  |
 | `password` | string | **required** |  |
+| `code` | string |  |  |
 
 ### `DELETE /api/session`
 
@@ -210,6 +218,63 @@ Body (`Lang`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `lang` | string | **required** |  |
+
+### `GET /api/account/security`
+
+Whether signing in asks for a second factor, and how many recovery codes are left.
+
+Role: **admin (web app only)**.
+
+### `POST /api/account/second-factor`
+
+A new key for an authenticator app. Nothing changes until a code confirms it.
+
+Role: **admin (web app only)**.
+
+Body (`Password`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `password` | string |  |  |
+
+### `POST /api/account/second-factor/confirm`
+
+Turn the second factor on with a code from the app. Returns the recovery codes,
+which are shown only now.
+
+Role: **admin (web app only)**.
+
+Body (`Code`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `code` | string | **required** |  |
+
+### `POST /api/account/second-factor/off`
+
+Turn the second factor off. Needs the password and a code.
+
+Role: **admin (web app only)**.
+
+Body (`PasswordAndCode`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `password` | string |  |  |
+| `code` | string | **required** |  |
+
+### `POST /api/account/second-factor/recovery-codes`
+
+New recovery codes; the old ones stop working. Needs the password and a code.
+
+Role: **admin (web app only)**.
+
+Body (`PasswordAndCode`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `password` | string |  |  |
+| `code` | string | **required** |  |
 
 ### `GET /api/i18n`
 

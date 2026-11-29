@@ -1,4 +1,18 @@
+import { createHmac } from "node:crypto";
 import { expect, test } from "@playwright/test";
+
+/** The code an authenticator app would show (RFC 6238). */
+function totp(key: string, at = Date.now()) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const c of key) bits += alphabet.indexOf(c).toString(2).padStart(5, "0");
+  const raw = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+  const step = Buffer.alloc(8);
+  step.writeBigUInt64BE(BigInt(Math.floor(at / 30000)));
+  const digest = createHmac("sha1", raw).update(step).digest();
+  const offset = digest[digest.length - 1] & 0x0f;
+  return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
 
 test.describe.configure({ mode: "serial" });
 
@@ -85,6 +99,26 @@ test("a model builds an adapter, a person approves it", async ({ page }, info) =
   await page.getByRole("button", { name: "Adapter freigeben" }).click();
   await expect(page.getByText("Freigegebener Adapter")).toBeVisible();
   await expect(page.getByRole("link", { name: "Installieren" })).toBeVisible();
+});
+
+test("a second factor is set up with a code from an authenticator app", async ({ page }, info) => {
+  // The demo has one account for every test; set it up once, in one project.
+  test.skip(info.project.name !== "desktop", "one shared demo account");
+  await page.goto("/#/settings?tab=signin");
+  await page.getByLabel("Dein Passwort").fill("demo has no password");
+  await page.getByRole("button", { name: "Einrichten" }).click();
+  await expect(page.getByRole("img", { name: /QR-Code/ })).toBeVisible();
+  const key = await page.getByTestId("second-factor-key").innerText();
+  await page.getByLabel("Code", { exact: true }).fill(totp(key));
+  await page.getByRole("button", { name: "Aktivieren", exact: true }).click();
+  await expect(page.getByTestId("recovery-codes")).toContainText("-");
+  const recovery = (await page.getByTestId("recovery-codes").innerText()).split("\n")[0];
+  await page.getByRole("button", { name: "Ich habe sie gesichert" }).click();
+  await expect(page.getByText("Noch 10 Wiederherstellungscodes")).toBeVisible();
+  await page.getByLabel("Dein Passwort").fill("demo has no password");
+  await page.getByLabel("Code", { exact: true }).fill(recovery);
+  await page.getByRole("button", { name: "Deaktivieren", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Einrichten" })).toBeVisible();
 });
 
 test("an application says what happens when its host is gone", async ({ page }) => {

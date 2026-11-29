@@ -99,6 +99,11 @@ class Sessions:
     def drop(self, token: str | None) -> None:
         self._items.pop(token or "", None)
 
+    def drop_others(self, user: str, keep: str) -> None:
+        """End a person's other sessions, e.g. after the way of signing in changed."""
+        for token in [t for t, s in self._items.items() if s.user == user and t != keep]:
+            self._items.pop(token)
+
     def allow_login(self, address: str, limit: int = 10, window: float = 300) -> bool:
         now = time.monotonic()
         q = self._attempts[address]

@@ -6,6 +6,7 @@ import { go, useCan, useData, useLang, useRoute, useSession, useT, type Theme } 
 import { AiSettings } from "./AiSettings";
 import { ApiAccess } from "./ApiAccess";
 import { Integrations } from "./Integrations";
+import { SignInSecurity } from "./SignInSecurity";
 
 type Policy = {
   autonomy: Record<string, "observe" | "propose" | "auto">;
@@ -81,13 +82,14 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
         {saved && <span className="pill ok">{saved}</span>}
       </div>
       <div className="tabs" role="tablist">
-        {([["automation", t("Automation")], ["ai", t("Zorec & AI")], ["connections", t("Connections")], ["api", t("API access")], ["general", t("Appearance and language")]] as const).map(([id, label]) => (
+        {([["automation", t("Automation")], ["ai", t("Zorec & AI")], ["connections", t("Connections")], ["api", t("API access")], ["signin", t("Sign-in security")], ["general", t("Appearance and language")]] as const).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => go(`/settings?tab=${id}`)}>{label}</button>
         ))}
       </div>
       {tab === "ai" && <AiSettings />}
       {tab === "connections" && <Integrations />}
       {tab === "api" && <ApiAccess />}
+      {tab === "signin" && <SignInSecurity />}
       {tab === "automation" && <>
       <div className="preset-grid three" data-zorec="automation-presets">
         {presets.map((p) => (

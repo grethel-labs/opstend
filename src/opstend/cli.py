@@ -121,6 +121,13 @@ def build_parser() -> argparse.ArgumentParser:
         volume = sub.add_parser(name, help=f"{text} a workload volume as a stream (root)")
         volume.add_argument("volume")
 
+    off = sub.add_parser(
+        "second-factor-off",
+        help="turn off a person's second factor when phone and recovery codes are lost (root)",
+    )
+    off.add_argument("user")
+    off.add_argument("--config", default="/etc/opstend/opstend.yaml")
+
     code = sub.add_parser("setup-code", help="show the code that sets up a new installation (root)")
     code.add_argument("--config", default="/etc/opstend/opstend.yaml")
 
@@ -152,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
         return _check(args)
     if args.command == "setup-code":
         return _setup_code(args)
+    if args.command == "second-factor-off":
+        return _second_factor_off(args)
     if args.command in ("plan", "apply"):
         from opstend.declare.cli import run_plan_or_apply
 
@@ -210,6 +219,30 @@ def _setup_code(args: argparse.Namespace) -> int:
     port = config.listen.web.rpartition(":")[2]
     print(code)
     print(f"https://{config.node.address}:{port}/#/setup?code={code}", file=sys.stderr)
+    return 0
+
+
+def _second_factor_off(args: argparse.Namespace) -> int:
+    import os
+    from pathlib import Path
+
+    from opstend.config import Config
+
+    data = Path(Config.load(args.config).data_dir)
+    folder = data / "requests"
+    try:
+        if os.geteuid() != 0:
+            raise PermissionError
+        owner = data.stat()
+        folder.mkdir(mode=0o700, exist_ok=True)
+        os.chown(folder, owner.st_uid, owner.st_gid)
+        request = folder / "second-factor-off"
+        request.write_text(args.user + "\n")
+        os.chown(request, owner.st_uid, owner.st_gid)
+    except PermissionError:
+        print("Run this with sudo.", file=sys.stderr)
+        return 1
+    print(f"The running service turns it off for {args.user} within a few seconds.")
     return 0
 
 
