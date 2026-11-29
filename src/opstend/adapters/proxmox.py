@@ -100,13 +100,18 @@ class Proxmox:
         await self._client.aclose()
 
     async def _send(self, method: str, path: str, **kw: Any) -> httpx.Response:
+        # Requests that never reached a node are safe to repeat on another member. Reads
+        # are also safe when a node accepts the connection but does not answer.
+        retry: tuple[type[Exception], ...] = (httpx.ConnectError, httpx.ConnectTimeout)
+        if method == "GET" and len(self.urls) > 1:
+            retry = (*retry, httpx.ReadTimeout, httpx.RemoteProtocolError)
+            kw.setdefault("timeout", httpx.Timeout(8.0, connect=4.0))
         for attempt in range(len(self.urls)):
             try:
                 return await self._client.request(method, path, **kw)
-            except (httpx.ConnectError, httpx.ConnectTimeout):
+            except retry:
                 if attempt == len(self.urls) - 1:
                     raise
-                # Requests that never reached a node are safe to repeat on another member.
                 self.url = self.urls[(self.urls.index(self.url) + 1) % len(self.urls)]
                 self._client.base_url = httpx.URL(f"{self.url}/api2/json")
         raise AssertionError("unreachable")  # pragma: no cover

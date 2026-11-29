@@ -1,4 +1,5 @@
 {
+ "The cluster did not answer in time.": "Der Cluster hat nicht rechtzeitig geantwortet.",
  "'latest' changes silently; OpsTend pins the digest": "'latest' ändert sich unbemerkt; OpsTend fixiert den Digest",
  ", public": ", öffentlich erreichbar",
  "@zorec in host and service consoles": "@zorec in Host- und Dienst-Konsolen",

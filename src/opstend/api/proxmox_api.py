@@ -68,8 +68,10 @@ def routes(
                         for g in rt.fleet().guests()
                         if g.host_id.startswith(f"pve:{doc['cluster']}:")
                     )
+                except TimeoutError:
+                    entry["error"] = tr("The cluster did not answer in time.")
                 except Exception as exc:
-                    entry["error"] = str(exc)[:200]
+                    entry["error"] = str(exc)[:200] or type(exc).__name__
             out.append(entry)
         return out
 

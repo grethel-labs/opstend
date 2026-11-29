@@ -430,3 +430,32 @@ async def test_guests_of_an_unreachable_node_stay_visible():
     pve = Proxmox("https://x:8006", "u@pve!t", "s", transport=httpx.MockTransport(handler))
     inv = await pve.inventory()
     assert [(g.name, g.state) for g in inv.guests] == [("ha-demo", "unknown")]
+
+
+async def test_reads_move_on_when_a_member_hangs_but_changes_are_not_repeated():
+    """Regression (found in the lab): one member accepted connections but never answered."""
+    import httpx
+    import pytest
+
+    from opstend.adapters.proxmox import Proxmox
+
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.host))
+        if request.url.host == "a":
+            raise httpx.ReadTimeout("hangs", request=request)
+        return httpx.Response(200, json={"data": []})
+
+    pve = Proxmox(
+        "https://a:8006",
+        "u@pve!t",
+        "s",
+        transport=httpx.MockTransport(handler),
+        fallback_urls=["https://b:8006"],
+    )
+    with pytest.raises(httpx.ReadTimeout):
+        await pve.post("/nodes/a/lxc/100/status/start")
+    assert seen == [("POST", "a")]
+    assert await pve.get("/cluster/status") == []
+    assert seen[1:] == [("GET", "a"), ("GET", "b")]
