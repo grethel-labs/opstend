@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="#try-it"><b>▶ Try the demo in one command</b></a> ·
+  <a href="https://grethel-labs.github.io/opstend/demo/"><b>▶ Online demo (in your browser)</b></a> ·
+  <a href="#try-it">Try it locally</a> ·
   <a href="#install">Install on any Linux</a> ·
   <a href="https://grethel-labs.github.io/opstend/">📖 Documentation</a> ·
   <a href="#the-idea">The idea</a> ·

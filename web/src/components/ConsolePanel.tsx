@@ -1,3 +1,4 @@
+import { ONLINE_DEMO } from "../mode";
 import { useEffect, useRef, useState } from "react";
 import type RFB from "@novnc/novnc";
 import { TerminalView, type ConsoleState, type Mood } from "../pages/Console";
@@ -17,6 +18,16 @@ type Size = "closed" | "compact" | "expanded";
  */
 export function ConsolePanel({ target, label, kind, start = "closed" }: {
   target: string; label: string; kind: "terminal" | "screen"; start?: Size;
+}) {
+  const t = useT();
+  if (ONLINE_DEMO) {
+    return <div className="banner info">{t("Consoles and screens need a real host, so the online demo has none.")}</div>;
+  }
+  return <LivePanel target={target} label={label} kind={kind} start={start} />;
+}
+
+function LivePanel({ target, label, kind, start }: {
+  target: string; label: string; kind: "terminal" | "screen"; start: Size;
 }) {
   const t = useT();
   const isAdmin = useCan("admin");

@@ -1,4 +1,6 @@
 // Thin API client: JSON, CSRF header, typed errors and a live event stream.
+import * as online from "./demo/online";
+import { ONLINE_DEMO } from "./mode";
 
 export type Session = {
   user: string | null;
@@ -32,6 +34,12 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (ONLINE_DEMO) {
+    const found = await online.answer(method, path, body);
+    const data = structuredClone(found.body) as { detail?: string } | null;
+    if (found.status >= 400) throw new ApiError(found.status, data?.detail ?? "", data ?? undefined);
+    return data as T;
+  }
   const headers: Record<string, string> = { accept: "application/json" };
   if (body !== undefined) headers["content-type"] = "application/json";
   if (method !== "GET") headers["x-csrf-token"] = csrf;
@@ -68,7 +76,8 @@ let source: EventSource | null = null;
 
 export function onLive(listener: Listener): () => void {
   listeners.add(listener);
-  if (!source) {
+  if (ONLINE_DEMO) online.connect((event) => listeners.forEach((l) => l(event)));
+  else if (!source) {
     source = new EventSource("/api/stream");
     source.onmessage = (msg) => {
       try {

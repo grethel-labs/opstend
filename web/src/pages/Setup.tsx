@@ -1,3 +1,4 @@
+import { asset } from "../mode";
 import { useEffect, useRef, useState } from "react";
 import { api, type Session } from "../api";
 import { Icon } from "../components/Icon";
@@ -17,7 +18,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   return (
     <main className="setup">
       <div className="card setup-card">
-        <div className="row"><img src="/brand/opstend.svg" alt="" width={40} /><h1>OpsTend</h1></div>
+        <div className="row"><img src={asset("brand/opstend.svg")} alt="" width={40} /><h1>OpsTend</h1></div>
         {children}
       </div>
     </main>

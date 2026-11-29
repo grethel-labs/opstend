@@ -1,3 +1,4 @@
+import { asset } from "../mode";
 import { api, type AuditEntry, type Insight, type Job, type Service } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Kpi, Loading, Meter, Pill, useJobFlow } from "../components/ui";
@@ -81,7 +82,7 @@ export function Operations() {
       </div>
 
       {data.working.length > 0 && (
-        <Card title={<span className="row"><img src="/brand/zorec.svg" alt="" width={22} />{t("Zorec is working on")}</span>} flush>
+        <Card title={<span className="row"><img src={asset("brand/zorec.svg")} alt="" width={22} />{t("Zorec is working on")}</span>} flush>
           {data.working.map((j) => (
             <a key={j.id} className="item" href={href(`/jobs/${j.id}`)} style={{ color: "inherit" }}>
               <div className="row between"><span className="title">{j.title}</span><Pill state={j.state} /></div>

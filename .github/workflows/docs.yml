@@ -52,6 +52,9 @@ jobs:
         run: uv run --no-project --with mkdocs-material==9.8.2 --with mkdocs==1.6.1 mkdocs build --strict
         env:
           NO_MKDOCS_2_WARNING: "1"
+      # The web app with recordings of this commit's demo, served as plain files at /demo/.
+      - name: Online demo
+        run: node web/scripts/online-demo.mjs site/demo
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site

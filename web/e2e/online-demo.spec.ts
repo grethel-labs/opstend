@@ -1,0 +1,74 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// The online demo is built from recordings. A page that asks for something that was not
+// recorded would be broken for every visitor, so every page is opened and any such
+// request fails the test.
+
+const misses = (page: Page) => page.evaluate(() => (window as unknown as { demoMisses: string[] }).demoMisses);
+
+async function settled(page: Page) {
+  await expect(page.locator("main#main")).toBeVisible();
+  await expect(page.locator("main#main").getByText("Lädt …")).toHaveCount(0);
+}
+
+const PAGES = [
+  "/", "/infra", "/infra?tab=guests", "/apps", "/apps?tab=catalog", "/apps?tab=sandboxes", "/apps?tab=system", "/apps/new",
+  "/network", "/network/topology", "/network/devices", "/network/clients", "/network/networks", "/network/path", "/network/vpn",
+  "/security", "/updates", "/jobs", "/cluster", "/settings", "/settings?tab=notifications", "/settings?tab=users",
+  "/settings?tab=signin", "/settings?tab=ai", "/settings?tab=api", "/settings?tab=connections", "/settings?tab=general",
+];
+
+test("every page of the online demo has its data", async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("./#/");
+  await expect(page.locator('[data-zorec="online-demo"]')).toContainText("Online-Demo");
+  for (const path of PAGES) {
+    await page.goto(`./#${path}`);
+    await settled(page);
+    await page.waitForTimeout(path.includes("topology") ? 2500 : 150);
+    expect(await misses(page), path).toEqual([]);
+  }
+  expect(errors).toEqual([]);
+});
+
+test("every row of the main lists opens its details", async ({ page }) => {
+  test.setTimeout(120_000);
+  for (const list of ["/infra", "/infra?tab=guests", "/apps", "/jobs", "/network/devices"]) {
+    await page.goto(`./#${list}`);
+    await settled(page);
+    const rows = page.locator("main#main tbody tr.link");
+    const count = Math.min(await rows.count(), 12);
+    for (let i = 0; i < count; i++) {
+      await page.goto(`./#${list}`);
+      await rows.nth(i).click();
+      await settled(page);
+      await page.waitForTimeout(120);
+      expect(await misses(page), `${list} row ${i}`).toEqual([]);
+    }
+  }
+});
+
+test("a job can be previewed, approved and watched, and the rest says it cannot", async ({ page }) => {
+  await page.goto("./#/infra?tab=guests");
+  await page.getByRole("cell", { name: /^fotos/ }).click();
+  await page.getByRole("button", { name: "Snapshot" }).click();
+  await page.getByRole("button", { name: "Vorschau erstellen" }).click();
+  await page.getByRole("button", { name: "Freigeben und ausführen" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+  await expect(page.locator(".pill", { hasText: "Erledigt" }).first()).toBeVisible({ timeout: 10_000 });
+  await page.goto("./#/settings?tab=api");
+  await page.locator('input[name="token-name"]').fill("test");
+  await page.getByRole("button", { name: "Token erstellen" }).click();
+  await expect(page.locator("main#main")).toContainText("Das geht in der Online-Demo nicht");
+});
+
+test("the online demo speaks English too", async ({ page }) => {
+  await page.goto("./#/settings?tab=general");
+  await page.getByRole("button", { name: "English" }).click();
+  await expect(page.locator('[data-zorec="online-demo"]')).toContainText("Online demo with example data.");
+  await page.goto("./#/apps");
+  await expect(page.getByRole("heading", { name: "Applications" })).toBeVisible();
+  expect(await misses(page)).toEqual([]);
+});

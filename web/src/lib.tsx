@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api, onLive, type Session } from "./api";
+import { catalog } from "./demo/online";
+import { ONLINE_DEMO } from "./mode";
 
 // --- language -------------------------------------------------------------------
 // One catalog per language lives on the server (src/opstend/locales/<lang>.json) and is
@@ -29,6 +31,7 @@ export function useLang() {
 
 export async function loadCatalog(lang: Lang): Promise<Catalog> {
   if (lang === "en") return {};
+  if (ONLINE_DEMO) return catalog();
   try {
     const res = await fetch(`/api/i18n/${encodeURIComponent(lang)}`);
     return res.ok ? await res.json() : {};
