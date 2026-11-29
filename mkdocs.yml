@@ -69,6 +69,7 @@ nav:
       - Backups: backups.md
       - Application updates: app-updates.md
       - When a host fails: resilience.md
+      - Notifications: notifications.md
       - Operations: operations.md
       - Security: security.md
       - Architecture: architecture.md

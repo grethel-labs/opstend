@@ -127,6 +127,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/adapter-builds/{build_id}` | operator | Delete the history of a build |
 | `POST /api/adapter-builds/{build_id}/continue` | operator | Go on with a build that stopped: allow images it asked for (administrators), give the model a hint or more attempts |
 | `POST /api/adapter-builds/{build_id}/cancel` | operator | Stop a build and remove its sandbox |
+| `GET /api/notifications` | admin | Where messages about things that need a person are sent |
+| `PUT /api/notifications` | admin | Set up notifications: `kind` is `ntfy` (with `url` and `topic`) or `webhook` |
+| `POST /api/notifications/test` | admin | Send a test message to the saved channel |
 | `GET /api/zorec/status` | viewer | Whether AI is on, which model answers and what Zorec may do |
 | `GET /api/zorec/settings` | admin | The AI settings (API keys are never returned), provider presets and the permission catalog |
 | `PUT /api/zorec/settings` | admin | Save the AI settings |
@@ -1240,6 +1243,37 @@ Body (`Policy`):
 | `window` | Window |  |  |
 | `kill_switch` | boolean | `false` |  |
 | `require_backup_before_disruptive` | boolean | `true` |  |
+
+### `GET /api/notifications`
+
+Where messages about things that need a person are sent.
+
+Role: **admin**.
+
+### `PUT /api/notifications`
+
+Set up notifications: `kind` is `ntfy` (with `url` and `topic`) or `webhook`.
+`token` is stored encrypted.
+
+Role: **admin**.
+
+Body (`NewChannel`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` |  |
+| `kind` | string | `"ntfy"` |  |
+| `url` | string | `"https://ntfy.sh"` |  |
+| `topic` | string |  |  |
+| `language` | string | `"de"` |  |
+| `app_url` | string |  |  |
+| `token` | string |  |  |
+
+### `POST /api/notifications/test`
+
+Send a test message to the saved channel.
+
+Role: **admin**.
 
 ### `POST /api/policy/preset`
 

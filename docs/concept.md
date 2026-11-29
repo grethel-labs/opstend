@@ -114,11 +114,12 @@ project's single source of truth, and it only counts what runs on real systems.
 - Automation rules with budgets, pauses, maintenance windows and a kill switch.
 - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose.
 - Signing in can require a second factor from an authenticator app, with recovery codes.
+- Your phone hears about problems and waiting decisions, through ntfy or a webhook.
 
 **Not yet**
 
 - Passkeys. More than one account - roles exist, but only the administrator from setup can be created.
-- Notifications on the phone for incidents and pending decisions.
+- Approving straight from a notification, e-mail and Web Push of the installed app.
 
 <!-- /generated:pillars -->
 

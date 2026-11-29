@@ -22,6 +22,7 @@ from opstend.adapters.base import Capability
 from opstend.api import account as account_api
 from opstend.api import builds as builds_api
 from opstend.api import console_api, onboarding_api, proxmox_api, zorec_api
+from opstend.api import notifications as notifications_api
 from opstend.api import workloads as workloads_api
 from opstend.api.auth import (
     RANK,
@@ -1220,6 +1221,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files)
     builds_api.routes(app, rt, viewer, operator, dump, repo_files)
+    notifications_api.routes(app, rt, admin)
     zorec_api.routes(app, rt, viewer, admin, dump)
     onboarding_api.routes(app, rt, viewer, admin, dump)
     proxmox_api.routes(app, rt, viewer, operator, admin, dump)
