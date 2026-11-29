@@ -107,6 +107,14 @@ def unique_name(hostname: str, taken: set[str]) -> str:
     return name
 
 
+def _inside(address: str, networks: list[str]) -> bool:
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return any(ip in ipaddress.ip_network(n) for n in networks)
+
+
 def choose_direction(address: str, wanted: str) -> manager.Direction:
     """A host with a public address can be dialled: no port forward on the router needed."""
     if wanted != "auto":
@@ -298,6 +306,15 @@ async def _external(
 
     async def find_vpn() -> str:
         existing = site.load()
+        seen_from = (await ssh.run("echo ${SSH_CLIENT%% *}", check=False)).stdout.strip()
+        networks = existing.networks if existing else (await cluster.vpn_defaults())["networks"]
+        if _inside(seen_from, networks):
+            raise RuntimeError(
+                tr(
+                    "This host reaches your network directly (it sees {address}). Add it as a host in your network instead.",
+                    address=seen_from,
+                )
+            )
         if existing is not None:
             return tr("Using the VPN service on {node}.", node=existing.hub_node)
         defaults = await cluster.vpn_defaults()

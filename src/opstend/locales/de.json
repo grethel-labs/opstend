@@ -796,6 +796,7 @@
  "This console target does not exist.": "Dieses Konsolenziel gibt es nicht.",
  "This happens when you approve. OpsTend checks the result afterwards.": "Das passiert, wenn du freigibst. OpsTend prüft das Ergebnis danach selbst.",
  "This host already belongs to an OpsTend cluster.": "Dieser Host gehört bereits zu einem OpsTend-Cluster.",
+ "This host reaches your network directly (it sees {address}). Add it as a host in your network instead.": "Dieser Host erreicht dein Netz direkt (er sieht {address}). Füge ihn stattdessen als Host in deinem Netz hinzu.",
  "This model runs in my network (no data leaves it)": "Dieses Modell läuft in meinem Netz (keine Daten verlassen es)",
  "This node": "Rolle dieses Knotens",
  "This node has no copy of its installation package. Reinstall it with the current installer.": "Diesem Knoten fehlt die Kopie seines Installationspakets. Installiere ihn mit dem aktuellen Installer neu.",
