@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from opstend.core.jobs import Engine, Job, Step
+from opstend.core.jobs import Engine, Job, JobError, Step
 from opstend.core.models import Finding, Node, NodeState, Service, Severity, Update
 from opstend.core.policy import Category, Governor, Verdict
 from opstend.i18n import tr
@@ -72,6 +72,19 @@ class Observations:
 def both(what: str, then: str) -> str:
     """Why something is proposed and what happens now, still translatable as a whole."""
     return tr("{what}. {then}", what=what, then=then)
+
+
+def _incident(
+    p: Proposal, ident: str, then: str, state: str, urgent_only: bool = False
+) -> Incident:
+    return Incident(
+        id=ident,
+        target=p.target,
+        title=p.title,
+        detail=both(p.reason, then),
+        severity=Severity.MEDIUM if urgent_only else Severity.HIGH,
+        state=state,
+    )
 
 
 class Reconciler:
@@ -207,63 +220,49 @@ class Reconciler:
         return out
 
     async def act(self, proposals: list[Proposal], now: datetime | None = None) -> list[Incident]:
+        """Turn proposals into jobs; one that cannot be previewed is left to a person."""
         now = now or datetime.now(UTC)
         incidents: list[Incident] = []
         for p in proposals:
-            decision = self.governor.decide(p.category, p.target, urgent=p.urgent, now=now)
-            verdict = Verdict(decision.verdict)
-            job = Job(
-                title=p.title,
-                category=p.category,
-                target=p.target,
-                reason=p.reason,
-                steps=p.steps,
-                idempotency_key=p.key or None,
-            )
-            if verdict == Verdict.RUN:
-                job = await self.engine.preview(job, auto_approve=True)
-                self.governor.spend(p.category, p.target, now)
-                state = "handling"
-            elif verdict == Verdict.WAIT_WINDOW:
-                job.not_before = self.governor.policy.window.next_open(now)[0]
-                job = await self.engine.preview(job, auto_approve=True)
-                state = "waiting"
-            elif verdict == Verdict.WAIT_APPROVAL:
-                job = await self.engine.preview(job)
-                state = "waiting"
-            elif verdict == Verdict.BLOCKED:
-                incidents.append(
-                    Incident(
-                        id=p.key or p.target,
-                        target=p.target,
-                        title=p.title,
-                        detail=both(p.reason, decision.reason),
-                        severity=Severity.HIGH,
-                        state="needs_operator",
-                    )
-                )
-                continue
-            else:
-                incidents.append(
-                    Incident(
-                        id=p.key or p.target,
-                        target=p.target,
-                        title=p.title,
-                        detail=both(p.reason, decision.reason),
-                        severity=Severity.MEDIUM,
-                        state="waiting",
-                    )
-                )
-                continue
-            incidents.append(
-                Incident(
-                    id=p.key or job.id,
-                    target=p.target,
-                    title=p.title,
-                    detail=both(p.reason, decision.reason),
-                    severity=Severity.HIGH if p.urgent else Severity.MEDIUM,
-                    state=state,
-                    job_id=job.id,
-                )
-            )
+            try:
+                incidents.append(await self._act_on(p, now))
+            except JobError as exc:
+                reason = str(exc.args[0]) if exc.args else ""
+                incidents.append(_incident(p, p.key or p.target, reason, "needs_operator"))
         return incidents
+
+    async def _act_on(self, p: Proposal, now: datetime) -> Incident:
+        decision = self.governor.decide(p.category, p.target, urgent=p.urgent, now=now)
+        verdict = Verdict(decision.verdict)
+        if verdict == Verdict.BLOCKED:
+            return _incident(p, p.key or p.target, decision.reason, "needs_operator")
+        if verdict not in (Verdict.RUN, Verdict.WAIT_WINDOW, Verdict.WAIT_APPROVAL):
+            return _incident(p, p.key or p.target, decision.reason, "waiting", urgent_only=True)
+        job = Job(
+            title=p.title,
+            category=p.category,
+            target=p.target,
+            reason=p.reason,
+            steps=p.steps,
+            idempotency_key=p.key or None,
+        )
+        state = "waiting"
+        if verdict == Verdict.RUN:
+            job = await self.engine.preview(job, auto_approve=True)
+            self.governor.spend(p.category, p.target, now)
+            state = "handling"
+        elif verdict == Verdict.WAIT_WINDOW:
+            job.not_before = self.governor.policy.window.next_open(now)[0]
+            job = await self.engine.preview(job, auto_approve=True)
+        else:
+            job = await self.engine.preview(job)
+        severity = Severity.HIGH if p.urgent else Severity.MEDIUM
+        return Incident(
+            id=p.key or job.id,
+            target=p.target,
+            title=p.title,
+            detail=both(p.reason, decision.reason),
+            severity=severity,
+            state=state,
+            job_id=job.id,
+        )

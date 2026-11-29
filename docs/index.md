@@ -1,8 +1,12 @@
 # OpsTend
 
-Your homelab and small-office infrastructure, run by itself: Proxmox, Linux servers,
-containers and UniFi networks in one app that watches, explains, scans, updates and
-repairs – and asks before anything risky.
+**A fleet of computers that looks after itself – across all your sites.** Servers, mini PCs,
+VMs and containers run as one system with one simple app that watches, repairs, updates and
+secures what runs on them, and asks you only when a person should decide. Software arrives
+through adapters, and runs sealed in.
+
+**[What OpsTend is](concept.md)** · **[Was OpsTend ist (deutsch)](de/konzept.md)** – the idea,
+and honestly how far each part is today.
 
 ## Start here
 

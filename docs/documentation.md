@@ -14,6 +14,7 @@ Committed, so they read well on GitHub too. CI regenerates them and compares.
 | [Node configuration](reference/config.md) | `config.py`; `packaging/opstend.example.yaml` must validate | same |
 | [Command line](reference/cli.md) | the argument parser | same |
 | README: application catalog | `src/opstend/catalog/*.yaml` | same |
+| README idea table, [What OpsTend is](concept.md) (en/de), status in `ROADMAP.md` | `docs/pillars.yaml` and the list of demo-only actions | same |
 | [Zorec's gestures](zorec.md) and the animated pictures | `web/src/components/mascot/art.ts`, the translation catalog | `(cd web && npm run docs)` |
 
 **Undocumented does not ship:** the generator fails when an API endpoint has no

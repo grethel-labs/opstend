@@ -2,9 +2,58 @@
 
 This file is the single place for status and plans. It says what is built, how it is
 verified, and what comes next. "Verified" means tested against the real thing;
-"contract-tested" means tested against recorded API or command output.
+"contract-tested" means tested against recorded API or command output. **"Done" means it
+runs on real systems.** What works only in the demo is not done.
 
-## Built in 0.2 (the rebuild)
+Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
+
+## Status by idea
+
+<!-- generated:status (scripts/docs_reference.py) -->
+
+| Idea | Today | What is missing |
+| --- | --- | --- |
+| [One fleet, across sites](docs/concept.md#fleet) | ✅ works | UniFi is connected through the configuration file and tested only against recorded data. Linux is the only managed operating system; Windows and macOS machines are not managed. Rights per site (who may operate which location). Removing a machine from the fleet and revoking its certificate. A retired machine stays listed as down. |
+| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Updating applications to new versions (test in a sandbox, switch, roll back). Scheduled backups of applications with restore tests. Today only a manual backup of a Proxmox guest exists. Starting an application elsewhere when its host dies. Rebooting hosts and withdrawing public access automatically. |
+| [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟠 early stage | AI that builds the adapter for any software – reading its documentation, writing the adapter and improving it in the sandbox until the checks pass. Adapters that also carry updates, backup and restore, control actions and adaptations. Backup paths are recorded but not yet used. |
+| [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
+| [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Passkeys or a second factor for signing in. Notifications on the phone for incidents and pending decisions. |
+
+**Only in the demo so far** (real systems refuse these in the preview):
+
+- `backup.run` – run a scheduled backup
+- `deploy.apply` – deploy an analyzed repository directly (use the application catalog)
+- `host.bridge_vlan_aware` – make a Linux bridge VLAN-aware
+- `host.reboot` – reboot a host
+- `publication.withdraw` – withdraw public access
+- `unifi.firewall_block` – add a UniFi firewall rule
+- `unifi.port_vlans` – change the VLANs of a UniFi port
+
+<!-- /generated:status -->
+
+## Next, in this order
+
+1. **Adapters built with AI** (the central idea, today only at its beginning): from a
+   project's documentation and container files, a model writes the adapter; the sandbox
+   runs its checks; the model improves it from the results until they pass; a person
+   approves it. The adapter format grows by **updates** (where new versions come from),
+   **backup and restore** (what, how, and how to check a restore) and **control actions**.
+2. **Application life cycle** using those fields: new versions tested in a sandbox, switched
+   over, rolled back when checks fail; scheduled backups with restore tests.
+3. **Retire machines:** remove a node from the fleet, revoke its certificate (it must not
+   reach the cluster port again) and move its applications first.
+4. **Resilience:** start applications on another host from their backup when a host dies;
+   memory-free moves of applications with paths between them.
+5. **Acceptance on real hardware:** Proxmox 9, two Linux servers (amd64, arm64), a UniFi
+   gateway, switch and access point; record every action's result here.
+6. **UniFi** in the web app, then live port VLANs and firewall rules; public access
+   (publications) as jobs, so exposed vulnerable services can be withdrawn automatically.
+7. **Fleet comfort:** passkeys or a second factor, rights per site, phone notifications,
+   QDevice and ZFS replication for Proxmox, adoption by pairing code.
+8. **Catalog:** Mosquitto needs a user name and password setting; today it refuses all
+   clients unless anonymous access is allowed.
+
+## Built
 
 | Area | State | Verification |
 | --- | --- | --- |
@@ -17,8 +66,10 @@ verified, and what comes next. "Verified" means tested against the real thing;
 | UniFi adapter | done | contract-tested |
 | Network graph, insights, path explanation, excaliplant topology | done | unit + browser tests |
 | Security scans (Trivy/OSV, KEV, EPSS, exposure, hardening) | done | unit tests |
-| Self-management (restart, reschedule, quarantine, patch, backup triggers) | done | unit + API tests |
-| AI-assisted deployment (analyzer, validator, hardened Podman) | done | unit + browser tests |
+| Self-management: reconciler, policy, budgets | done | unit + API tests. **Correction:** until 2026-11-29 this row said "done" while applications were checked only in the demo, and quarantine and backup triggers had no live action |
+| Application health checks and self-repair | done | unit tests; **live**: a stopped, a frozen and a deleted container each repaired without anyone, working again after 100–114 s |
+| Workload isolation (host firewall, allowlist proxy, explicit LAN access) | done | unit tests; **live**: from containers the host, other nodes and the Proxmox API are unreachable; firewall set before containers after a reboot. **Correction:** before 2026-11-29 containers could reach their host and the LAN, and the allowlist proxy ran out of memory |
+| Drafting from a repository (rule-based analyzer, validator, hardened Podman) | partly | unit + browser tests; no model writes adapters yet |
 | Zorec (rules, Claude, local models) | done | unit + browser tests (rules); model providers contract-only |
 | Web app (PWA, de/en, light/dark, phone) | done | 23 browser tests (desktop and phone) |
 | Release pipeline (versioning, Sigstore, provenance, multi-arch install tests) | done | v0.2.0 released; QEMU installs fixed for 386 (32-bit userland) and riscv64/s390x (source builds) |
@@ -39,27 +90,6 @@ verified, and what comes next. "Verified" means tested against the real thing;
 | Qwen3.6-35B-A3B (UD-Q4_K_XL, MTP) | 70–95 tokens/s generation, ~1,300 tokens/s prompt processing at 20K tokens, 256K context; passes all model-search checks |
 | Gemma 4 26B-A4B (Ollama, ROCm) | passes the checks at 32K context; slower and not reliable beyond its window |
 | Zorec answer (fleet question, 131K window) | 6–8 s including page navigation and a diagram |
-
-## Next
-
-1. **Real-hardware acceptance** on the reference site: Proxmox 9 node, two Linux
-   servers (amd64, arm64), UniFi gateway + switch + AP. Run every action once,
-   record the result here.
-2. **Live network changes:** `unifi.port_vlans` and `unifi.firewall_block` on real
-   UniFi (today: demo backend), Linux bridge VLAN awareness.
-3. **Publications:** manage the HTTPS proxy and WireGuard tunnel as jobs (today:
-   inventory and withdrawal in the demo).
-4. **Backups:** Proxmox Backup Server and restic targets with scheduled restore tests.
-5. **Adoption by pairing code:** approve discovered agents in the UI instead of
-   copying a join command.
-6. **UniFi in the web app:** add controllers with the same one-time login as hosts.
-7. **Proxmox:** set up a QDevice for two-node clusters, ZFS replication jobs from the app.
-8. **Moving:** applications with direct paths (move them together), automatic restart
-   elsewhere from backups when a host dies, memory live-migration for VMs without Proxmox.
-9. **Catalog:** Mosquitto needs a username and password setting; today it refuses all
-   clients unless anonymous access is allowed.
-10. **Passkeys/TOTP** and OIDC for the web app.
-11. **Push notifications** to the installed app for incidents and decisions.
 
 ## Archived
 

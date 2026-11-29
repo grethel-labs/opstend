@@ -6,16 +6,14 @@
 </h1>
 
 <p align="center">
-  <b>Your homelab and small-office infrastructure, run by itself.</b><br />
-  Proxmox, Linux servers, containers and UniFi networks in one app that watches, explains,
-  scans, updates and repairs – and asks you before anything risky. With <b>Zorec</b>, an assistant
-  that works in the app, in your consoles and without any cloud if you want.
+  <b>A fleet of computers that looks after itself – across all your sites.</b>
 </p>
 
 <p align="center">
   <a href="#try-it"><b>▶ Try the demo in one command</b></a> ·
   <a href="#install">Install on any Linux</a> ·
   <a href="https://grethel-labs.github.io/opstend/">📖 Documentation</a> ·
+  <a href="#the-idea">The idea</a> ·
   <a href="docs/architecture.md">How it works</a>
 </p>
 
@@ -39,6 +37,38 @@
   <kbd>libvirt</kbd> <kbd>UniFi</kbd> <kbd>WireGuard</kbd> <kbd>Trivy · OSV · KEV · EPSS</kbd>
   <kbd>Ollama · llama.cpp · vLLM</kbd> <kbd>Claude · OpenAI · Gemini</kbd>
 </p>
+
+## What is OpsTend?
+
+**OpsTend is a self-managing system for your computers.** Servers, mini PCs, VMs and
+containers – at home, in the office, on a rented server – run as one system with one simple
+app. It watches what runs on them, repairs, updates and secures it, and asks you only when
+a person should decide. Any software is meant to arrive through an **adapter** that AI
+builds between that software and OpsTend, bringing monitoring, updates, backups, control
+and adaptation with it. Everything runs **sealed in**, so that a taken-over application
+does not take over your system.
+
+## The idea
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/concept-dark.svg" />
+  <img src="docs/diagrams/concept-light.svg" alt="One app; a cluster that watches, decides by your rules and acts as checked jobs; sites with sealed applications and their adapters" width="100%" />
+</picture>
+
+How far each part is today – counting only what runs on real systems. Details and what is
+still missing: [What OpsTend is](docs/concept.md) · [Was OpsTend ist (deutsch)](docs/de/konzept.md).
+
+<!-- generated:pillars (scripts/docs_reference.py) -->
+
+| The idea | Today |
+| --- | --- |
+| **[One fleet, across sites](docs/concept.md#fleet)**<br>Servers, mini PCs, VMs and containers at home, in the office and on a VPS are operated as one system from one simple app. | ✅ works |
+| **[Servers and applications maintain themselves](docs/concept.md#self-maintenance)**<br>OpsTend notices problems and fixes them on its own, within rules, budgets and a kill switch you control. | 🟡 partly |
+| **[Any software, through adapters built with AI](docs/concept.md#adapters)**<br>An adapter connects a piece of software to OpsTend, so that it can be installed, watched, updated, backed up, controlled and adapted like everything else. AI is meant to write it. | 🟠 early stage |
+| **[Sealed environments – a break-in stays inside](docs/concept.md#isolation)**<br>Software runs encapsulated, so that a taken-over application cannot reach the system around it. | ✅ works |
+| **[You stay in control, with or without AI](docs/concept.md#control)**<br>Every change is a job you can read before it happens. The assistant Zorec helps, but nothing depends on a language model. | ✅ works |
+
+<!-- /generated:pillars -->
 
 ## Add hosts, move services, survive failures
 
@@ -64,7 +94,7 @@
 
 ## Applications in the catalog
 
-Each runs isolated, with the devices and network access you allow – try it in a sandbox first.
+Each runs sealed in, with the devices and network access you allow – try it in a sandbox first.
 
 <!-- generated:catalog (scripts/docs_reference.py) -->
 
@@ -86,10 +116,10 @@ Each runs isolated, with the devices and network access you allow – try it in 
 - **Decisions first, not dashboards.** The start page shows what needs you: incidents, pending approvals and what OpsTend is fixing right now. Every change is a job with a plain-language preview, approval (or your policy), execution, readback and rollback.
 - **Proxmox and beyond.** Start, stop, snapshot, back up, clone and migrate VMs, LXC and containers with the same buttons on Proxmox VE, libvirt and Podman – on any Linux distribution and architecture.
 - **A network view that connects the dots.** UniFi ports, VLANs, PoE and Wi-Fi joined with Proxmox bridges, guest NICs, firewall rules and WireGuard. OpsTend finds what no single system sees – *a guest tagged VLAN 40 on a port that does not carry it* – and explains paths: *why can't my phone reach the media server?*
-- **Applications in sealed boxes.** Each app gets its own network without internet. Outbound traffic goes through an allowlist, inbound only through ports you publish, and two apps talk only over a link you create. Containers run in their own user namespace: root inside is an unprivileged user on the host.
-- **Sandboxes before production.** Try an app or a new version in a time-limited copy with smoke tests, then take it into operation with one click. Zorec drafts adapters for any repository; they run only in a sandbox until their checks pass.
+- **Applications in sealed boxes.** Each app gets its own network. A host firewall keeps it away from its host and your local network unless you allow it. Internet is off, limited to named hosts, or on – your choice; two apps talk only over a link you create. Containers run in their own user namespace: root inside is an unprivileged user on the host.
+- **Sandboxes before production.** Try an app or a new version in a time-limited copy with smoke tests, then take it into operation with one click. OpsTend drafts a first adapter from a repository's container files (fixed rules today; building adapters with AI is the next big step). Drafts run only in a sandbox until their checks pass.
 - **Security on its own.** Packages and images scanned with Trivy or OSV, ranked by CISA KEV, EPSS and whether a service is reachable from outside; hardening checks for every host.
-- **Self-managing and highly available.** Restarts, patches in the maintenance window, coordinated rollouts (canary first, access points before switches before the gateway, never losing quorum) and roles that move off failed nodes – within budgets, cooldowns and a kill switch. Several nodes share the work; a Raft-replicated state survives the loss of the leader.
+- **Self-managing and highly available.** Applications are checked every 30 seconds and repaired, security updates run in the maintenance window, OpsTend updates itself in coordinated waves without losing quorum, and roles move off failed nodes – within budgets, cooldowns and a kill switch. Several nodes share the work; a Raft-replicated state survives the loss of the leader. (Rollouts to UniFi devices are tested against recorded data only.)
 - **Works without AI.** Inventory, scans, updates and self-healing need no model. AI adds answers, guidance and help in consoles – with permissions that show exactly what each one adds.
 
 ## Meet Zorec
@@ -184,11 +214,15 @@ merging to `main` releases, signs and publishes automatically.
 
 ## Auf Deutsch
 
-OpsTend betreibt Proxmox, Linux-Server, Container und UniFi-Netze selbstständig: Es beobachtet,
-erklärt, scannt, aktualisiert und repariert – und fragt vor allem Riskanten nach. Die Oberfläche
-ist deutsch (Englisch umschaltbar), läuft als App auf Handy und Desktop und zeigt zuerst, was deine
-Aufmerksamkeit braucht. Zorec hilft in der App und in Konsolen – mit einem Modell in deinem Netz
-oder gar keinem.
+**OpsTend ist ein sich selbst verwaltendes System für deine Rechnerflotte.** Server, Mini-PCs,
+VMs und Container – auch an mehreren Standorten – laufen als ein System mit einer einfachen
+App. Es überwacht, repariert, aktualisiert und schützt, was darauf läuft, und fragt nur, wenn
+ein Mensch entscheiden sollte. Software soll über Adapter kommen, die eine KI zwischen ihr und
+OpsTend baut – mit Überwachung, Updates, Backups, Steuerung und Anpassung. Alles läuft
+abgekapselt, damit eine gekaperte Anwendung nicht dein System übernimmt.
+Was davon heute geht und was noch fehlt: **[Was OpsTend ist](docs/de/konzept.md)**.
+Die Oberfläche gibt es auf Deutsch und Englisch; Zorec hilft in der App und in Konsolen – mit
+einem Modell in deinem Netz oder ganz ohne.
 
 ## License
 

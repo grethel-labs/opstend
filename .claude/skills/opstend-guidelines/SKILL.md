@@ -8,6 +8,15 @@ description: OpsTend's rules for security, user experience, automation and code.
 OpsTend runs infrastructure for people who are not full-time administrators. Every
 change has to keep three promises: **safe**, **understandable**, **self-managing**.
 
+## Focus (read first)
+
+The ideas OpsTend exists for are in `docs/pillars.yaml`: one fleet across sites; servers
+and applications maintain themselves; any software through adapters built with AI; sealed
+environments; people stay in control. Work serves one of them; features are not removed
+without the owner's agreement; **done means it runs on real systems** (a demo-only action
+belongs in `actions.NOT_YET_LIVE`). Never write a status into README or docs that the live
+code path does not back.
+
 ## Security invariants (never relax these)
 
 1. **Every change is a job.** Nothing outside `core/jobs.py` changes a system. A job

@@ -1,0 +1,125 @@
+# What OpsTend is
+
+[Deutsch](de/konzept.md)
+
+**OpsTend is a self-managing system for a fleet of computers.** Servers, mini PCs, virtual
+machines and containers – at home, in the office, on a rented server – run as one system.
+It watches itself, repairs, updates and secures what runs on it, and asks you only when a
+person should decide.
+
+The goal is that running many computers in several places takes no more effort than
+running one:
+
+1. **You add a machine.** It joins the fleet and takes over its share of the work.
+2. **You add software.** An adapter – built with AI – connects it to OpsTend: installing,
+   settings, monitoring, updates, backups, control and adapting it to your environment.
+3. **The fleet looks after it.** Problems are noticed and fixed, within rules you set.
+4. **A break-in stays inside.** Software runs sealed in and cannot reach the system around it.
+
+![The idea: one app, a cluster that watches, decides and acts, sites with sealed applications and their adapters](diagrams/concept-light.svg)
+
+The picture shows the idea. How far each part is today is listed below – this list is the
+project's single source of truth, and it only counts what runs on real systems.
+
+<!-- generated:pillars (scripts/docs_reference.py) -->
+
+<a id="fleet"></a>
+
+## One fleet, across sites
+
+*✅ works* · Servers, mini PCs, VMs and containers at home, in the office and on a VPS are operated as one system from one simple app.
+
+**Works today**
+
+- Add Linux machines (any distribution and architecture) and Proxmox VE by network search, one login, a file (`opstend apply`) or the API.
+- Machines elsewhere join through OpsTend's own WireGuard service (movable, fails over by itself), your own VPN server, or any VPN they are already in.
+- Several nodes share the work; the cluster survives the loss of its leader. Proxmox nodes can be joined into an HA cluster.
+- One web app for phone and desktop, German and English.
+
+**Not yet**
+
+- UniFi is connected through the configuration file and tested only against recorded data.
+- Linux is the only managed operating system; Windows and macOS machines are not managed.
+- Rights per site (who may operate which location).
+- Removing a machine from the fleet and revoking its certificate. A retired machine stays listed as down.
+
+<a id="self-maintenance"></a>
+
+## Servers and applications maintain themselves
+
+*🟡 partly* · OpsTend notices problems and fixes them on its own, within rules, budgets and a kill switch you control.
+
+**Works today**
+
+- Every node checks its applications every 30 seconds; after three failures OpsTend restarts them, or deploys them again when parts are gone.
+- Failed nodes lose their roles to healthy ones; the VPN service moves by itself.
+- Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window (tested against recorded output).
+- OpsTend updates itself in waves, with signature check and automatic rollback.
+
+**Not yet**
+
+- Updating applications to new versions (test in a sandbox, switch, roll back).
+- Scheduled backups of applications with restore tests. Today only a manual backup of a Proxmox guest exists.
+- Starting an application elsewhere when its host dies.
+- Rebooting hosts and withdrawing public access automatically.
+
+<a id="adapters"></a>
+
+## Any software, through adapters built with AI
+
+*🟠 early stage* · An adapter connects a piece of software to OpsTend, so that it can be installed, watched, updated, backed up, controlled and adapted like everything else. AI is meant to write it.
+
+**Works today**
+
+- A curated catalog; each adapter describes settings, resources, devices, network access and health checks. The checks drive monitoring and repair.
+- A first draft from a repository's container files, made with fixed rules. It runs only in a sandbox until its checks pass and you approve it.
+
+**Not yet**
+
+- AI that builds the adapter for any software – reading its documentation, writing the adapter and improving it in the sandbox until the checks pass.
+- Adapters that also carry updates, backup and restore, control actions and adaptations. Backup paths are recorded but not yet used.
+
+<a id="isolation"></a>
+
+## Sealed environments – a break-in stays inside
+
+*✅ works* · Software runs encapsulated, so that a taken-over application cannot reach the system around it.
+
+**Works today**
+
+- Each application runs in containers with their own user namespace, without privileges, with resource limits and its own network.
+- A host firewall closes that network - towards its host only DNS; no access to your local network, VPNs or other applications unless you allow it, and never to its own host.
+- Outbound access can be limited to named hosts; devices such as GPUs or USB need your approval.
+- Machines at other sites reach only OpsTend through its VPN unless you allow more. Secrets are encrypted; the web app runs without root.
+
+**Not yet**
+
+- VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them.
+- A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM.
+
+<a id="control"></a>
+
+## You stay in control, with or without AI
+
+*✅ works* · Every change is a job you can read before it happens. The assistant Zorec helps, but nothing depends on a language model.
+
+**Works today**
+
+- Preview, approval (by you or your policy), execution, check and rollback for every change, with a tamper-evident log.
+- Automation rules with budgets, pauses, maintenance windows and a kill switch.
+- Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose.
+
+**Not yet**
+
+- Passkeys or a second factor for signing in.
+- Notifications on the phone for incidents and pending decisions.
+
+<!-- /generated:pillars -->
+
+## What OpsTend is not
+
+- Not a dashboard that only shows graphs: it acts, and every action is checked.
+- Not a general cloud or Kubernetes platform: it is made for homelabs, small offices and
+  small fleets, on ordinary Linux machines and Proxmox.
+- Not dependent on a vendor or an AI service: the fleet keeps working without a language
+  model; AI makes it easier.

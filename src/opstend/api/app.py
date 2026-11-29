@@ -231,6 +231,12 @@ def build_app(rt: Runtime) -> FastAPI:
         openapi_url="/api/openapi.json",
     )
 
+    @app.exception_handler(JobError)
+    async def job_refused(_request: Request, exc: JobError) -> JSONResponse:
+        # Raised with a sentence written for people, e.g. for something not possible yet.
+        reason = exc.args[0] if exc.args else ""
+        return JSONResponse({"detail": i18n.localize(reason)}, status_code=409)
+
     @app.exception_handler(NotLeader)
     async def leadership_changing(_request: Request, _exc: NotLeader) -> JSONResponse:
         return JSONResponse(

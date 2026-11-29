@@ -418,6 +418,80 @@ def cli_page() -> str:
     return "\n".join(parts)
 
 
+# --- what OpsTend is for (docs/pillars.yaml) -------------------------------------
+
+STATUS = {
+    "en": {"works": "✅ works", "partly": "🟡 partly", "early": "🟠 early stage"},
+    "de": {"works": "✅ funktioniert", "partly": "🟡 teilweise", "early": "🟠 Anfang gemacht"},
+}
+WORDS = {
+    "en": {"idea": "The idea", "today": "Today", "works": "Works today", "missing": "Not yet"},
+    "de": {"idea": "Die Idee", "today": "Heute", "works": "Das geht heute", "missing": "Noch nicht"},
+}
+# What the actions that only run in the demo would do (see actions.NOT_YET_LIVE).
+DEMO_ONLY = {
+    "backup.run": "run a scheduled backup",
+    "deploy.apply": "deploy an analyzed repository directly (use the application catalog)",
+    "host.bridge_vlan_aware": "make a Linux bridge VLAN-aware",
+    "host.reboot": "reboot a host",
+    "publication.withdraw": "withdraw public access",
+    "unifi.firewall_block": "add a UniFi firewall rule",
+    "unifi.port_vlans": "change the VLANs of a UniFi port",
+}
+
+
+def pillars() -> list[dict[str, Any]]:
+    data = yaml.safe_load((ROOT / "docs/pillars.yaml").read_text())["pillars"]
+    for p in data:
+        if p["status"] not in STATUS["en"]:
+            problems.append(f"pillars.yaml: unknown status {p['status']} for {p['id']}")
+        for key in ("works", "missing"):
+            if len(p["en"][key]) != len(p["de"][key]):
+                problems.append(f"pillars.yaml: {p['id']}.{key} differs between en and de")
+    return list(data)
+
+
+def pillar_table(lang: str, page: str) -> str:
+    rows = [
+        [f"**[{p[lang]['title']}]({page}#{p['id']})**<br>{p[lang]['short']}", STATUS[lang][p["status"]]]
+        for p in pillars()
+    ]
+    return table([WORDS[lang]["idea"], WORDS[lang]["today"]], rows)
+
+
+def pillar_sections(lang: str) -> str:
+    parts = []
+    for p in pillars():
+        text = p[lang]
+        parts += [f'<a id="{p["id"]}"></a>', "", f"## {text['title']}", "", f"*{STATUS[lang][p['status']]}* · {text['short']}", ""]
+        for key in ("works", "missing"):
+            if text[key]:
+                parts += [f"**{WORDS[lang][key]}**", "", *(f"- {line}" for line in text[key]), ""]
+    return "\n".join(parts).rstrip()
+
+
+def roadmap_status() -> str:
+    from opstend.actions import NOT_YET_LIVE
+
+    if set(DEMO_ONLY) != NOT_YET_LIVE:
+        problems.append(f"DEMO_ONLY and actions.NOT_YET_LIVE differ: {set(DEMO_ONLY) ^ NOT_YET_LIVE}")
+    parts = [table(["Idea", "Today", "What is missing"], [
+        [f"[{p['en']['title']}](docs/concept.md#{p['id']})", STATUS["en"][p["status"]], " ".join(p["en"]["missing"])]
+        for p in pillars()
+    ]), "", "**Only in the demo so far** (real systems refuse these in the preview):", ""]
+    parts += [f"- `{name}` – {DEMO_ONLY.get(name, '?')}" for name in sorted(NOT_YET_LIVE)]
+    return "\n".join(parts)
+
+
+def fill(text: str, name: str, content: str, where: str) -> str:
+    """Replace the generated block `name` of a hand-written page."""
+    start, end = f"<!-- generated:{name} (scripts/docs_reference.py) -->", f"<!-- /generated:{name} -->"
+    if start not in text or end not in text:
+        problems.append(f"{where} lacks the generated markers for {name}")
+        return text
+    return f"{text.split(start)[0]}{start}\n\n{content}\n\n{end}{text.split(end)[1]}"
+
+
 # --- README ----------------------------------------------------------------------
 
 CATALOG_START = "<!-- generated:catalog (scripts/docs_reference.py) -->"
@@ -450,17 +524,24 @@ def main() -> int:
         "config.md": config_page(),
         "cli.md": cli_page(),
     }
-    readme_path = ROOT / "README.md"
-    readme = readme_with_catalog(readme_path.read_text())
+    readme = readme_with_catalog((ROOT / "README.md").read_text())
+    readme = fill(readme, "pillars", pillar_table("en", "docs/concept.md"), "README.md")
+    written = {
+        "README.md": readme,
+        "docs/concept.md": fill((ROOT / "docs/concept.md").read_text(), "pillars", pillar_sections("en"), "docs/concept.md"),
+        "docs/de/konzept.md": fill((ROOT / "docs/de/konzept.md").read_text(), "pillars", pillar_sections("de"), "docs/de/konzept.md"),
+        "ROADMAP.md": fill((ROOT / "ROADMAP.md").read_text(), "status", roadmap_status(), "ROADMAP.md"),
+    }
     if problems:
         print("The reference cannot be generated:", *sorted(set(problems)), sep="\n  ")
         return 1
     stale = []
-    if readme != readme_path.read_text():
-        if check:
-            stale.append("README.md")
-        else:
-            readme_path.write_text(readme)
+    for relative, content in written.items():
+        if content != (ROOT / relative).read_text():
+            if check:
+                stale.append(relative)
+            else:
+                (ROOT / relative).write_text(content)
     for name, content in pages.items():
         path = OUT / name
         content = content.rstrip() + "\n"
