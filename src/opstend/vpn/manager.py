@@ -26,7 +26,7 @@ from typing import Any
 from pydantic import Field
 
 from opstend.adapters.runner import Runner
-from opstend.core.models import Model, Node, NodeState
+from opstend.core.models import Node, NodeState, Stored
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.vpn import system
@@ -49,7 +49,7 @@ class Access(StrEnum):
     NETWORK = "network"  # everything in your local networks
 
 
-class Peer(Model):
+class Peer(Stored):
     name: str
     public_key: str
     address: str  # tunnel address without prefix
@@ -59,7 +59,7 @@ class Peer(Model):
     access: Access = Access.CLUSTER
 
 
-class Vpn(Model):
+class Vpn(Stored):
     id: str = DOC
     subnet: str
     hub_node: str

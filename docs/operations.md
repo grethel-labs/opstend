@@ -1,5 +1,13 @@
 # Operations
 
+## Updating a cluster
+
+Update all nodes within a short time. Releases before 0.13 cannot read fields that a
+newer node stores, so a node that stays behind may stop checking its applications until
+it is updated. From 0.13 on, nodes ignore stored fields they do not know. OpsTend only
+starts applications elsewhere by itself when their host runs a version that can stop its
+old copy.
+
 ## Certificates
 
 Nodes renew their certificates themselves (see [security](security.md#cluster-certificates-and-removing-machines)).

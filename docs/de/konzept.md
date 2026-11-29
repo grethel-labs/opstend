@@ -60,12 +60,12 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - OpsTend aktualisiert sich selbst in Wellen, mit Signaturprüfung und automatischem Zurückrollen.
 - Anwendungen werden jede Nacht auf einen anderen Host gesichert, bei kleinen Datenmengen mit höchstens wenigen Sekunden Unterbrechung. Das neueste Backup stellt OpsTend zum Beweis in einer abgeschotteten Sandbox wieder her; jede Anwendung lässt sich auf jedes Backup zurücksetzen.
 - Anwendungen aktualisieren sich selbst - neu gebaute Images und Fehlerkorrekturen im Wartungsfenster, neuere Versionen nach Rückfrage. Jede Version muss zuerst an einer Datenkopie laufen; scheitert sie im Betrieb, kommen Daten und exakt die alte Version zurück. Auf echten Systemen erprobt, einschließlich einer Datenbankmigration.
+- Ist ein Host 10 Minuten weg, starten seine Anwendungen aus ihren Backups auf einem anderen Host, nach Rückfrage oder von selbst. Kommt der Host zurück, stoppt er seine alte Kopie und behält ihre Daten. Durch Ausschalten eines Rechners erprobt.
 
 **Noch nicht**
 
 - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
 - Backups auf Speicher außerhalb der Flotte und Backups, die nur Änderungen speichern.
-- Eine Anwendung anderswo starten, wenn ihr Host ausfällt.
 - Hosts automatisch neu starten und öffentliche Zugänge automatisch zurücknehmen.
 
 <a id="adapters"></a>

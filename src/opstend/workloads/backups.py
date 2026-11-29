@@ -25,7 +25,7 @@ from pydantic import Field
 
 from opstend.adapters.runner import Runner
 from opstend.builder import trial
-from opstend.core.models import Localized, Model, utcnow
+from opstend.core.models import Localized, Stored, utcnow
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import manager
@@ -59,7 +59,7 @@ class RestoreTest(Localized):
     host_id: str = ""
 
 
-class VolumeCopy(Model):
+class VolumeCopy(Stored):
     volume: str  # the volume's name on the application's host
     name: str  # the name the adapter gives it
     files: int = 0

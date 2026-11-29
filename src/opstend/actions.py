@@ -52,6 +52,7 @@ BACKUP_ACTIONS = (
     "workload.update",
     "workload.configure",
     "workload.run_action",
+    "workload.recover",
 )
 
 
@@ -250,6 +251,23 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 names=", ".join(sorted([*p["settings"], *p["secrets"]])),
             ),
         ),
+        "workload.recover": (
+            Category.RESCHEDULE,
+            lambda p: (
+                tr(
+                    "Start {workload} on {host} from the backup of {when:%Y-%m-%d %H:%M}",
+                    workload=w(p),
+                    host=_name(store, "host", p["host"]),
+                    when=_backup_time(store, p),
+                )
+                if p["backup"]
+                else tr(
+                    "Start {workload} on {host}",
+                    workload=w(p),
+                    host=_name(store, "host", p["host"]),
+                )
+            ),
+        ),
         "workload.delete_backup": (
             Category.BACKUP,
             lambda p: tr(
@@ -415,6 +433,15 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "cluster.remove_node": _removal_facts,
     "adapter.build": _build_facts,
     "workload.restore": _backup_facts,
+    # If its old host comes back, the approval no longer fits.
+    "workload.recover": lambda p, s: [
+        _backup_facts(p, s),
+        sorted(
+            n["state"] == "down"
+            for n in s.list("node")
+            if n.get("host_id") == (s.get("workload", p["workload"]) or {}).get("host_id")
+        ),
+    ],
     # What is approved is the command itself: a changed adapter needs a new preview.
     "workload.run_action": lambda p, s: [
         control_action(s, p),
@@ -1094,6 +1121,8 @@ class LiveBackend:
         ops = self.backup_ops()
         if action == "workload.update":
             return dict(await ops.update(p["workload"], p["images"]))
+        if action == "workload.recover":
+            return dict(await ops.recover_elsewhere(p["workload"], p["backup"], p["host"]))
         if action == "workload.run_action":
             spec = control_action(self.store, p)
             output = await ops.run_command(p["workload"], spec["command"], spec["service"])

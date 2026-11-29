@@ -333,6 +333,92 @@ class BackupOps:
                     tr("Restoring was interrupted. Restore a backup again."),
                 )
 
+    async def recover_elsewhere(
+        self, workload_id: str, backup_id: str, host_id: str
+    ) -> dict[str, Any]:
+        """Start the application on `host_id` because its host is gone: from a backup, or
+        simply anew when it keeps no data.
+        """
+        record = self.record(backup_id) if backup_id else None
+        if record and record.state != "complete":
+            raise RuntimeError(tr("This backup is not complete."))
+        current = self.workload(record.workload_id if record else workload_id)
+        if record is None and backups.data_volumes(current):
+            raise RuntimeError(tr("This application keeps data; choose a backup."))
+        if host_id == current.host_id:
+            raise RuntimeError(tr("Choose another host."))
+        storage = self.storage(record) if record else None
+        side, host = self.side(host_id)
+        target = restored(current, record) if record else current.model_copy(deep=True)
+        target.host_id = host_id
+        devices, missing = match_devices(target.devices, host.devices, target.id)
+        if missing:
+            raise RuntimeError("; ".join(missing))
+        peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        await self._state(current.id, WorkloadState.RESTORING)
+        try:
+            if target.address:
+                from opstend.workloads.move import _address
+
+                # Refused if anything still answers there: then the old copy is alive.
+                await _address(side.runner, "check", target.address)
+            plan = podman_plan(
+                target, target.bind(host.address), devices, peers, start=record is None
+            )
+            await manager.execute(plan, side.runner, self.vault)
+            if record is not None and storage is not None:
+                if target.address:
+                    await _address(side.runner, "add", target.address)
+                await backups.restore(record, target, side, storage, self.pull)
+            else:
+                outcome = await trials.observe(target, side.runner, [])
+                if not outcome.ok:
+                    raise RuntimeError(explain(outcome))
+        except Exception as exc:
+            await manager.remove(target, side.runner, purge=True)
+            # Its old host is gone: it is not running, whatever it said before.
+            message = tr(
+                "Its host is gone, and starting it on {host} did not work: {error}",
+                host=host.name,
+                error=str(exc)[:300],
+            )
+            await self._state(current.id, WorkloadState.FAILED, message)
+            failed = self.workload(current.id)
+            failed.recovery_failed = {**failed.recovery_failed, host_id: str(exc)[:200]}
+            await self.write(
+                {
+                    "op": "put",
+                    "kind": "workload",
+                    "id": failed.id,
+                    "data": failed.model_dump(mode="json"),
+                }
+            )
+            raise RuntimeError(message) from exc
+        done = (
+            tr(
+                "Started on {host} from the backup of {when:%Y-%m-%d %H:%M}.",
+                host=host.name,
+                when=record.created_at,
+            )
+            if record
+            else tr("Started on {host}.", host=host.name)
+        )
+        target.state = WorkloadState.RUNNING
+        target.message = done
+        target.remember_texts("message")
+        old = current.host_id or ""
+        target.abandoned_on = sorted({*current.abandoned_on, old} - {host_id, ""})
+        target.recovery_failed = {}
+        await self.write(
+            {
+                "op": "put",
+                "kind": "workload",
+                "id": target.id,
+                "data": target.model_dump(mode="json"),
+            }
+        )
+        return {"from": old, "to": host_id}
+
     async def _replace(
         self, current: Workload, target: Workload, record: Backup, storage: Side
     ) -> None:
@@ -356,7 +442,18 @@ def restored(current: Workload, record: Backup) -> Workload:
     """The application as it was in the backup, in its present place."""
     then = record.snapshot()
     data = then.model_dump()
-    for key in ("host_id", "address", "network", "connections", "devices", "backup", "created_at"):
+    for key in (
+        "host_id",
+        "address",
+        "network",
+        "connections",
+        "devices",
+        "backup",
+        "updates",
+        "recovery",
+        "abandoned_on",
+        "created_at",
+    ):
         data[key] = current.model_dump()[key]
     data.update(state=WorkloadState.RUNNING, message="", i18n=current.i18n, tests=then.tests)
     return Workload.model_validate(data)

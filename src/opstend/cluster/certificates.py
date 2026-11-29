@@ -77,15 +77,17 @@ def sign_renewal(ca: ClusterCA, csr_pem: bytes, peer: Peer) -> bytes:
     return ca.sign(csr_pem)
 
 
-def _write(path: Path, data: bytes, mode: int) -> None:
-    """Replace a file in one step: a half-written certificate would cut the node off."""
+def _write(path: Path, data: bytes) -> None:
+    """Replace a file in one step: a half-written certificate would cut the node off.
+    Only the service needs to read these files.
+    """
     temporary = path.with_suffix(path.suffix + ".new")
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as handle:
         handle.write(data)
         handle.flush()
         os.fsync(handle.fileno())
-    os.chmod(temporary, mode)
+    os.chmod(temporary, 0o600)  # also when a leftover file had other rights
     os.replace(temporary, path)
 
 
@@ -131,7 +133,7 @@ async def renew_if_due(rt: Runtime, within_days: int | None = None) -> bool:
     from opstend.cluster.node import check_issued
 
     check_issued(identity.path("ca.crt").read_bytes(), renewed, _key(identity), node_id)
-    _write(identity.path("node.crt"), renewed, 0o644)
+    _write(identity.path("node.crt"), renewed)
     rt.reload_tls()
     log.info("renewed this node's certificate; it is valid until %s", expires(identity))
     return True
@@ -155,6 +157,6 @@ async def fetch_ca_key(rt: Runtime) -> bool:
     key = open_sealed(_key(identity), answer["sealed"])
     # It must be the key of the CA this node already trusts.
     ClusterCA(identity.path("ca.crt").read_bytes(), key).check_pair()
-    _write(identity.path("ca.key"), key, 0o600)
+    _write(identity.path("ca.key"), key)
     log.info("this node now holds the cluster CA key, as a voter")
     return True

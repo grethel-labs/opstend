@@ -56,4 +56,4 @@ the container, so a backup can be restored on any host.
 - With a single host, backups stay on that host and do not survive its loss.
 - Only data volumes the adapter marks are covered. Virtual machines and containers you
   manage in Proxmox have their own backup job there.
-- An application is not yet started elsewhere from its backup when its host dies.
+- When a host fails, applications can [start elsewhere](resilience.md) from these backups.

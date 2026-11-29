@@ -6,6 +6,7 @@ import { Icon } from "../components/Icon";
 import { AppCommands, AppSettings, type ActionSpec } from "../components/AppControls";
 import { AppVersions } from "../components/AppVersions";
 import { Backups } from "../components/Backups";
+import { Recovery } from "../components/Recovery";
 import { MoveDialog } from "../components/MoveDialog";
 import { Card, Dialog, Empty, HealthPill, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
 import { go, href, useCan, useData, useRoute, useT, when, useLang } from "../lib";
@@ -28,7 +29,7 @@ type Workload = {
   id: string; name: string; adapter: string | null; environment: "production" | "sandbox"; state: string; host_id: string | null;
   services: Svc[]; settings: Record<string, unknown>; secrets: Record<string, string>; resources: { cpus: number; memory_mb: number; storage_gb: number };
   devices: DeviceReq[]; network: Network; connections: Connection[]; expires_at: string | null; sandbox_of: string | null;
-  tests: Test[]; created_by: string; message: string; address: string | null; host_name?: string; isolation?: Line[];
+  tests: Test[]; created_by: string; message: string; address: string | null; host_name?: string; isolation?: Line[]; host_down?: boolean;
 };
 type Line = { ok: boolean; text: string };
 type Candidate = { host_id: string; name: string; fits: boolean; reasons: string[]; free_cpu: number; free_memory_mb: number; devices: string[] };
@@ -165,7 +166,7 @@ function WorkloadTable({ rows, empty, lang }: { rows: Workload[]; empty: string;
             <td>{w.host_name ?? "–"}</td>
             <td className="hide-sm small">{w.network.egress === "none" ? t("No internet") : w.network.egress === "internet" ? t("Internet") : t("{count} allowed hosts", { count: w.network.egress_hosts.length })}{w.connections.length ? ` · ${t("{count} paths", { count: w.connections.length })}` : ""}</td>
             <td className="hide-sm">{w.tests.length ? `${w.tests.filter((x) => x.ok).length}/${w.tests.length}` : "–"}</td>
-            <td><Pill state={STATE[w.state] ?? w.state}>{t(w.state)}</Pill></td>
+            <td>{w.host_down ? <Pill state="failed">{t("Host is down")}</Pill> : <Pill state={STATE[w.state] ?? w.state}>{t(w.state)}</Pill>}</td>
           </tr>
         ))}</tbody>
       </table></div>
@@ -439,7 +440,7 @@ export function WorkloadDetail({ id }: { id: string }) {
           <h1>{w.name} {sandbox && <span className="env-badge">{t("Sandbox")}</span>}</h1>
           <p className="muted">{data.adapter?.description ?? w.adapter}</p>
         </div>
-        <Pill state={STATE[w.state] ?? w.state}>{t(w.state)}</Pill>
+        {w.host_down ? <Pill state="failed">{t("Host is down")}</Pill> : <Pill state={STATE[w.state] ?? w.state}>{t(w.state)}</Pill>}
       </div>
       {w.message && <div className={["failed", "rolled_back"].includes(data.jobs[0]?.state ?? "") || w.state === "failed" ? "banner warn" : "banner"}>{w.message}</div>}
       {sandbox && w.expires_at && (
@@ -460,6 +461,7 @@ export function WorkloadDetail({ id }: { id: string }) {
       )}
       {!sandbox && canAct && w.state === "running" && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
       {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={data.adapter.actions ?? []} onAction={act} />}
+      {!sandbox && <Recovery workload={w.id} canAct={canAct} onAction={act} />}
       {!sandbox && <AppVersions workload={w.id} canAct={canAct} onAction={act} />}
       {!sandbox && <Backups workload={w.id} canAct={canAct} onAction={act} />}
       <div className={consoleTarget ? "halves" : "grid"}>

@@ -68,6 +68,7 @@ nav:
       - Adding any software: adapters.md
       - Backups: backups.md
       - Application updates: app-updates.md
+      - When a host fails: resilience.md
       - Operations: operations.md
       - Security: security.md
       - Architecture: architecture.md

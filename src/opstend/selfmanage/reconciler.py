@@ -23,10 +23,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from opstend.core.jobs import Engine, Job, JobError, Step
-from opstend.core.models import Finding, Node, NodeState, Service, Severity, Update
+from opstend.core.models import Finding, Host, Node, NodeState, Service, Severity, Update
 from opstend.core.policy import Category, Governor, Verdict
 from opstend.i18n import tr
-from opstend.selfmanage import app_updates, backups
+from opstend.selfmanage import app_updates, backups, recovery
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
 
@@ -55,6 +55,9 @@ class Observations:
     updates: list[Update] = field(default_factory=list)
     backups: list[dict[str, Any]] = field(default_factory=list)
     app_updates: list[dict[str, Any]] = field(default_factory=list)
+    hosts: list[Host] = field(default_factory=list)
+    # role -> nodes it is assigned to; None when no placement is known
+    roles: dict[str, list[str]] | None = None
     publications: dict[str, str] = field(default_factory=dict)  # service id -> publication id
     names: dict[str, str] = field(default_factory=dict)  # object id -> display name
     workloads: list[dict[str, Any]] = field(default_factory=list)
@@ -81,6 +84,15 @@ def _incident(
     )
 
 
+def _holds_roles(obs: Observations, node_id: str) -> bool:
+    """Whether a role that can move is still assigned to the node. A vote stays until
+    a healthy node can take it over, so that the cluster keeps its majority.
+    """
+    if obs.roles is None:
+        return True
+    return any(node_id in nodes for role, nodes in obs.roles.items() if role != "controller")
+
+
 class Reconciler:
     def __init__(self, governor: Governor, engine: Engine, failures_before_action: int = 3) -> None:
         self.governor = governor
@@ -105,7 +117,23 @@ class Reconciler:
                     )
                 )
         for node in obs.nodes:
-            if NodeState(node.state) == NodeState.DOWN:
+            if NodeState(node.state) == NodeState.DOWN and not _holds_roles(obs, node.id):
+                # Nothing left to move: it is simply down, until it returns or goes.
+                out.append(
+                    Proposal(
+                        Category.RESCHEDULE,
+                        f"node/{node.id}",
+                        tr("{node_name} is down", node_name=node.name),
+                        tr(
+                            "It has not reported since {node_last_seen:%H:%M}; its roles have moved. If it will not return, remove it under Cluster and roles",
+                            node_last_seen=node.last_seen,
+                        ),
+                        [],
+                        urgent=True,
+                        key=f"reschedule:{node.id}",
+                    )
+                )
+            elif NodeState(node.state) == NodeState.DOWN:
                 out.append(
                     Proposal(
                         Category.RESCHEDULE,
@@ -213,6 +241,7 @@ class Reconciler:
                         key=f"certificate:{node.id}",
                     )
                 )
+        out += recovery.propose(obs.workloads, obs.backups, obs.nodes, obs.hosts, now, obs.name)
         out += app_updates.propose(obs.workloads, obs.app_updates, obs.name)
         out += backups.propose(
             obs.workloads, obs.backups, now, self.governor.policy.window.timezone, obs.name
