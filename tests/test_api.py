@@ -181,3 +181,42 @@ def test_consoles_need_same_origin_and_screens_need_proxmox(client):
         assert b"load average" in out
     r = client.post("/api/guests/pve:home:101/screen")
     assert r.status_code == 409, r.text
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["workload.configure", "workload.recover", "workload.restore", "cluster.remove_node"],
+)
+def test_actions_with_their_own_checks_cannot_be_created_free_form(client, action):
+    """Regression: a free-form job could point an application at any stored secret, or
+    "recover" a running application and let fencing remove the original.
+    """
+    body = {"title": "x", "target": "workload/x", "steps": [{"action": action, "params": {}}]}
+    r = client.post("/api/jobs", json=body)
+    assert r.status_code == 422 and "own page" in r.json()["detail"], r.text
+
+
+def test_an_application_never_gets_somebody_elses_secret():
+    from opstend import actions
+    from opstend.core.jobs import JobError
+    from opstend.core.store import Store
+
+    store = Store(":memory:")
+    store.put("secret", "mine", {"owner": "workload/wiki"})
+    store.put("secret", "vpn-hub-key", {"owner": "vpn/site"})
+    actions.own_secrets(store, "wiki", {"password": "mine"})
+    for other in ("vpn-hub-key", "nope"):
+        with pytest.raises(JobError, match="does not belong"):
+            actions.own_secrets(store, "wiki", {"password": other})
+
+
+def test_a_backup_of_another_application_cannot_hide_behind_a_name():
+    from opstend import actions
+    from opstend.core.jobs import JobError
+    from opstend.core.store import Store
+
+    store = Store(":memory:")
+    store.put("backup", "b", {"workload_id": "payroll", "created_at": "2026-11-01T00:00:00Z"})
+    describe = actions.descriptions(store)["workload.restore"][1]
+    with pytest.raises(JobError, match="another application"):
+        describe({"workload": "wiki", "backup": "b"})

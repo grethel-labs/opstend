@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from opstend import __version__, i18n
+from opstend import __version__, actions, i18n
 from opstend import setup as first_start
 from opstend.adapters.base import Capability
 from opstend.api import account as account_api
@@ -989,6 +989,15 @@ def build_app(rt: Runtime) -> FastAPI:
         unknown = [st.action for st in body.steps if st.action not in rt.registry.names()]
         if unknown:
             raise HTTPException(422, f"unknown action {unknown[0]}")
+        own = [st.action for st in body.steps if st.action in actions.OWN_ENDPOINT]
+        if own:
+            raise HTTPException(
+                422,
+                tr(
+                    "{action} is prepared on its own page, which checks what it may be given.",
+                    action=own[0],
+                ),
+            )
         job = await rt.engine.preview(
             Job(
                 title=body.title,
@@ -1015,6 +1024,13 @@ def build_app(rt: Runtime) -> FastAPI:
         """Approve a previewed job; it runs on the cluster leader. Send the `fingerprint` of the
         preview you saw: if the facts changed since, approval is refused.
         """
+        if s.role != Role.ADMIN:
+            try:
+                steps = rt.engine.get(job_id).steps
+            except JobError as exc:
+                raise HTTPException(404, str(exc)) from exc
+            if any(step.action in actions.ADMIN_ONLY for step in steps):
+                raise HTTPException(403, tr("Only administrators can approve this."))
         try:
             j = await rt.engine.approve(job_id, s.user, body.fingerprint)
         except JobError as exc:

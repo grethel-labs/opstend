@@ -347,6 +347,12 @@ class BackupOps:
             raise RuntimeError(tr("This application keeps data; choose a backup."))
         if host_id == current.host_id:
             raise RuntimeError(tr("Choose another host."))
+        if any(
+            n.get("host_id") == current.host_id and n.get("state") != NodeState.DOWN
+            for n in self.store.list("node")
+        ):
+            # Starting it twice would let the returning copy's fence remove the original.
+            raise RuntimeError(tr("Its host answers. Move the application instead."))
         storage = self.storage(record) if record else None
         side, host = self.side(host_id)
         target = restored(current, record) if record else current.model_copy(deep=True)

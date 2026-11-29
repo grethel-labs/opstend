@@ -75,10 +75,57 @@ def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
     return dict(found.model_dump())
 
 
+# Actions whose own endpoint checks what they may be given. Creating them as free-form
+# jobs would skip those checks, so `POST /api/jobs` refuses them.
+OWN_ENDPOINT = frozenset(
+    {
+        "adapter.build",
+        "cluster.remove_node",
+        "cluster.replace_node",
+        "opstend.self_update",
+        "vpn.access",
+        "vpn.move",
+        "workload.backup",
+        "workload.configure",
+        "workload.delete_backup",
+        "workload.deploy",
+        "workload.move",
+        "workload.promote",
+        "workload.recover",
+        "workload.restore",
+        "workload.run_action",
+        "workload.update",
+        "workload.verify_backup",
+    }
+)
+# Only administrators may approve these, whoever prepared them.
+ADMIN_ONLY = frozenset({"cluster.remove_node", "vpn.access", "vpn.move"})
+
+
+def own_secrets(store: Store, workload_id: str, secret_ids: dict[str, str]) -> None:
+    """An application only ever gets secrets stored for it: never somebody else's."""
+    for secret_id in secret_ids.values():
+        doc = store.get("secret", str(secret_id))
+        if doc is None or doc.get("owner") != f"workload/{workload_id}":
+            raise JobError(tr("This secret does not belong to the application."))
+
+
+def _configure_effect(store: Store, p: dict[str, Any]) -> str:
+    own_secrets(store, p["workload"], p["secrets"])
+    return tr(
+        "Change settings of {workload}: {names}. First tried on a copy of its data",
+        workload=_name(store, "workload", p["workload"]),
+        names=", ".join(sorted([*p["settings"], *p["secrets"]])),
+    )
+
+
 def _backup_time(store: Store, p: dict[str, Any]) -> datetime:
     doc = store.get("backup", str(p.get("backup")))
     if doc is None:
         raise JobError(tr("This backup no longer exists."))
+    if doc.get("workload_id") != p.get("workload"):
+        # The preview names the application: it must be the one that would change.
+        raise JobError(tr("This backup belongs to another application."))
     return datetime.fromisoformat(doc["created_at"])
 
 
@@ -245,11 +292,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.configure": (
             Category.DEPLOY,
-            lambda p: tr(
-                "Change settings of {workload}: {names}. First tried on a copy of its data",
-                workload=w(p),
-                names=", ".join(sorted([*p["settings"], *p["secrets"]])),
-            ),
+            lambda p: _configure_effect(store, p),
         ),
         "workload.recover": (
             Category.RESCHEDULE,
@@ -1119,6 +1162,8 @@ class LiveBackend:
         from opstend.workloads import configure
 
         ops = self.backup_ops()
+        if p.get("backup") and ops.record(p["backup"]).workload_id != p["workload"]:
+            raise RuntimeError(tr("This backup belongs to another application."))
         if action == "workload.update":
             return dict(await ops.update(p["workload"], p["images"]))
         if action == "workload.recover":
@@ -1128,6 +1173,7 @@ class LiveBackend:
             output = await ops.run_command(p["workload"], spec["command"], spec["service"])
             return {"output": output}
         if action == "workload.configure":
+            own_secrets(self.store, p["workload"], p["secrets"])
             current = ops.running(p["workload"])
             target = configure.reconfigured(
                 current, adapter_of(self.store, current.id), p["settings"], p["secrets"]
