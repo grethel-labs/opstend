@@ -537,6 +537,9 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._recover_backups, 60.0)))
         if not self.demo:
+            self._tasks.append(
+                asyncio.create_task(self._loop(self._local_requests, 5.0, leader_only=False))
+            )
             self._tasks.append(asyncio.create_task(self._loop(self._check_app_updates, 120.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(
@@ -1104,6 +1107,11 @@ class Runtime:
         for host_id in self.own_hosts():
             if host_id in self.machines:
                 await fence.fence(self.store, self.write, host_id, self.machines[host_id].runner)
+
+    async def _local_requests(self) -> None:
+        from opstend.api import account
+
+        await account.apply_local_requests(self)
 
     async def _recover_backups(self) -> None:
         """Tidy up after a node that stopped in the middle of a backup or restore."""

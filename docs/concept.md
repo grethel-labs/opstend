@@ -113,10 +113,11 @@ project's single source of truth, and it only counts what runs on real systems.
 - Preview, approval (by you or your policy), execution, check and rollback for every change, with a tamper-evident log.
 - Automation rules with budgets, pauses, maintenance windows and a kill switch.
 - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose.
+- Signing in can require a second factor from an authenticator app, with recovery codes.
 
 **Not yet**
 
-- Passkeys or a second factor for signing in.
+- Passkeys. More than one account - roles exist, but only the administrator from setup can be created.
 - Notifications on the phone for incidents and pending decisions.
 
 <!-- /generated:pillars -->

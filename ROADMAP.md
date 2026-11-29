@@ -17,7 +17,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Reading release notes and security advisories of applications. Backups to storage outside the fleet, and backups that only keep what changed. Rebooting hosts and withdrawing public access automatically. |
 | [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Software that has to be built from source; adapters use published container images. Reading documentation on other web sites; paste what matters into the build. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
-| [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Passkeys or a second factor for signing in. Notifications on the phone for incidents and pending decisions. |
+| [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Passkeys. More than one account - roles exist, but only the administrator from setup can be created. Notifications on the phone for incidents and pending decisions. |
 
 **Only in the demo so far** (real systems refuse these in the preview):
 
@@ -44,8 +44,9 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
    gateway, switch and access point; record every action's result here.
 6. **UniFi** in the web app, then live port VLANs and firewall rules; public access
    (publications) as jobs, so exposed vulnerable services can be withdrawn automatically.
-7. **Fleet comfort:** passkeys or a second factor, rights per site, phone notifications,
-   QDevice and ZFS replication for Proxmox, adoption by pairing code.
+7. **Fleet comfort:** ~~a second factor~~ (done, see below). Open: phone notifications;
+   user accounts (today only the first administrator), then rights per site; passkeys;
+   QDevice and ZFS replication for Proxmox; adoption by pairing code.
 8. ~~Catalog: Mosquitto login~~: done; live, the right password works, a wrong one and no
    login are refused.
 
@@ -67,6 +68,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Application updates: found by tag and digest, tried on a data copy in a sealed sandbox, switched, rolled back with data and exact images | done | unit + API tests; **live**: Miniflux 2.2.3 → 2.3.5 (schema 99 → 135, data kept, 80 s); Postgres 19 failed in the sandbox with its own error quoted, running containers untouched |
 | Starting applications elsewhere when a host fails; fencing the returning host | done | unit tests; **live**, a VM powered off: VPN hub moved after about 75 s; after 10 minutes an application started elsewhere from its backup (data as of the backup), one without data without loss; when the VM returned it removed its old copies and kept the volume. Found and fixed in that test: a host with the port already taken was chosen; a failed attempt showed the application as running; the returning node, one build behind, could not read a new stored field and did not fence |
 | Mixed versions | done | unit tests; stored objects now tolerate newer fields. **Correction:** releases before this one refuse unknown fields, so nodes on them can fail while the cluster is updated; update all nodes soon after each other |
+| Second factor at sign-in (TOTP, recovery codes, emergency off by root) | done | unit tests incl. the RFC 6238 vectors, browser test; **live**: a code used on one node was refused on another, recovery codes worked once, root on a node turned it off |
 | Removing machines, certificate checks per request | done | unit tests + **three real processes**: a removed node with its still-valid certificate is refused on five endpoints of both others and learns it was removed; **live**: a stale lab node removed |
 | Certificate renewal, CA key on all voters | done | three real processes + **live** forced renewal. **Correction:** until 2026-11-29 node certificates (90 days) were never renewed, so every cluster would have stopped 90 days after setup, and only the first node could add nodes. **Upgrade every node before its certificate ends** (`openssl x509 -enddate -noout -in /var/lib/opstend/cluster/node.crt`) |
 | Application backups: nightly to another host, restore tests in a sealed sandbox, restore with a safety backup first, retention | done | unit + API tests; **live** with Miniflux + Postgres (67 MB): stopped 0.8 s; a feed added later was gone after restoring; a backup with one file removed failed its test with the cause quoted and "needs you"; a scheduled backup and its restore test ran without anyone |

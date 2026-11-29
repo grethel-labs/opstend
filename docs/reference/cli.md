@@ -6,12 +6,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,backup-delete,volume-export,volume-import,setup-code,plan,apply,fingerprint,check-config} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,backup-delete,volume-export,volume-import,second-factor-off,setup-code,plan,apply,fingerprint,check-config} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,backup-delete,volume-export,volume-import,setup-code,plan,apply,fingerprint,check-config}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,backup-delete,volume-export,volume-import,second-factor-off,setup-code,plan,apply,fingerprint,check-config}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -26,6 +26,8 @@ positional arguments:
     backup-delete       delete one backup from this host (JSON on stdin, root)
     volume-export       write a workload volume as a stream (root)
     volume-import       read a workload volume as a stream (root)
+    second-factor-off   turn off a person's second factor when phone and recovery codes
+                        are lost (root)
     setup-code          show the code that sets up a new installation (root)
     plan                show what `apply` would change
     apply               set up or change an OpsTend as described in a YAML file
@@ -185,6 +187,19 @@ positional arguments:
 
 options:
   -h, --help  show this help message and exit
+```
+
+## `opstend second-factor-off`
+
+```text
+usage: opstend second-factor-off [-h] [--config CONFIG] user
+
+positional arguments:
+  user
+
+options:
+  -h, --help       show this help message and exit
+  --config CONFIG
 ```
 
 ## `opstend setup-code`

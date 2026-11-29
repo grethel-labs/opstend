@@ -20,6 +20,28 @@
 | Releases → nodes | Sigstore signature of SHA256SUMS bound to the release workflow identity; checksum of the wheel; fail closed; automatic rollback when the new version is unhealthy |
 | Model → actions | Model output is data; actions are checked against the registry and need the same approval as any job |
 
+## Signing in
+
+Passwords are stored as scrypt hashes; sessions are HttpOnly cookies with CSRF
+protection, and sign-in attempts are limited. Under **Settings → Sign-in security** you
+can add a **second factor**: a time-based code from an authenticator app (RFC 6238),
+set up with a QR code.
+
+- A code works once, on every node of the cluster.
+- Ten recovery codes are shown once, for a lost phone; each works once. Only their
+  hashes are kept, and the shared key is stored encrypted.
+- Attempts are limited per person, whatever address they come from. Someone who has the
+  password can therefore also keep you out for a few minutes.
+- Turning it off or getting new recovery codes needs the password and a code. API tokens
+  cannot change how anyone signs in.
+- Both lost: `sudo opstend second-factor-off <user name>` on any node. Whoever has root
+  on a node controls OpsTend anyway.
+- API tokens are separate credentials: a second factor does not apply to them. Give them
+  short lifetimes.
+
+Today there is one account, the administrator created at setup. Passkeys are not
+supported yet.
+
 ## Secrets
 
 Secrets live in files under `/etc/opstend/secrets` (0600, owner `opstend`) or systemd

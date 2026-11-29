@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { useT } from "../lib";
 
 export function Login({ onDone, removed }: { onDone: () => void; removed?: boolean }) {
@@ -7,13 +7,19 @@ export function Login({ onDone, removed }: { onDone: () => void; removed?: boole
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [needsCode, setNeedsCode] = useState(false);
+  const [code, setCode] = useState("");
   async function submit() {
     setError(null);
     try {
-      await api.post("/api/session", { username, password });
+      await api.post("/api/session", { username, password, code });
       onDone();
     } catch (e) {
-      setError(String((e as Error).message));
+      const asked = e instanceof ApiError && e.body?.second_factor === true;
+      // The first answer only asks for the code: that is not an error to show.
+      setError(asked && !code ? null : String((e as Error).message));
+      if (asked) setNeedsCode(true);
+      setCode("");
     }
   }
   return (
@@ -24,6 +30,11 @@ export function Login({ onDone, removed }: { onDone: () => void; removed?: boole
         <p className="muted">{t("Sign in.")}</p>
         <label className="lbl">{t("User name")}<input className="field" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} /></label>
         <label className="lbl">{t("Password")}<input className="field" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+        {needsCode && (
+          <label className="lbl">{t("Code from your authenticator app")}
+            <input className="field" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
+            <span className="help">{t("A recovery code works too.")}</span></label>
+        )}
         {error && <div className="banner warn">{error}</div>}
         <button className="btn primary" disabled={!username || !password}>{t("Sign in")}</button>
       </form>

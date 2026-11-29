@@ -115,10 +115,11 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Vorschau, Freigabe (durch dich oder deine Richtlinie), Ausführung, Nachprüfung und Zurückrollen für jede Änderung, mit fälschungssicherem Protokoll.
 - Automatisierungsregeln mit Budgets, Pausen, Wartungsfenstern und Notaus.
 - Zorec erklärt, zeigt, füllt aus und bereitet Aufträge vor, mit lokalen Modellen oder Cloud-Anbietern und mit Rechten, die du wählst.
+- Die Anmeldung kann einen zweiten Faktor aus einer Authenticator-App verlangen, mit Wiederherstellungscodes.
 
 **Noch nicht**
 
-- Passkeys oder ein zweiter Faktor beim Anmelden.
+- Passkeys. Mehr als ein Konto - Rollen gibt es, anlegen lässt sich aber nur der Administrator aus der Einrichtung.
 - Benachrichtigungen aufs Handy bei Störungen und offenen Entscheidungen.
 
 <!-- /generated:pillars -->
