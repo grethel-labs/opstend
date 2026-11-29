@@ -245,10 +245,12 @@ def test_the_important_files_are_read_first_and_shortened_fairly():
 async def test_repository_files_come_from_one_commit():
     seen = []
 
+    commit = "abc123" + "0" * 34
+
     def answer(request: httpx.Request) -> httpx.Response:
         seen.append(str(request.url))
         if request.url.path.endswith("/commits/HEAD"):
-            return httpx.Response(200, json={"sha": "abc123"})
+            return httpx.Response(200, json={"sha": commit})
         if "/git/trees/" in request.url.path:
             tree = [
                 {"path": "README.md", "type": "blob", "size": 5},
@@ -260,9 +262,15 @@ async def test_repository_files_come_from_one_commit():
     files, sha = await fetch_github(
         "https://github.com/acme/notes.git", httpx.MockTransport(answer)
     )
-    assert files == {"README.md": "hello"} and sha == "abc123"
-    assert seen[-1] == "https://raw.githubusercontent.com/acme/notes/abc123/README.md"
-    for bad in ("https://example.org/a/b", "https://github.com/../x", "http://169.254.169.254/"):
+    assert files == {"README.md": "hello"} and sha == commit
+    assert seen[-1] == f"https://raw.githubusercontent.com/acme/notes/{commit}/README.md"
+    for bad in (
+        "https://example.org/a/b",
+        "https://github.com/../x",
+        "https://github.com/a/..",
+        "https://github.com/ä/x",
+        "http://169.254.169.254/",
+    ):
         with pytest.raises(ValueError):
             await fetch_github(bad, httpx.MockTransport(answer))
 

@@ -46,6 +46,25 @@ class SourceError(ValueError):
     pass
 
 
+def _name(part: str) -> str:
+    """An owner or repository name: letters and digits, separated by `.`, `_` or `-`.
+
+    These become parts of the addresses OpsTend fetches, so nothing else gets through.
+    """
+    out = []
+    for piece in re.split(r"([._-])", part):
+        if piece.isascii() and piece.isalnum():  # noqa: SIM114 - one check per branch
+            out.append(piece)
+        elif piece in ("", ".", "_", "-"):
+            out.append(piece)
+        else:
+            raise SourceError(tr("Invalid repository URL"))
+    name = "".join(out)
+    if not name or name.startswith("."):
+        raise SourceError(tr("Invalid repository URL"))
+    return name
+
+
 def select(paths: list[str]) -> list[str]:
     ranked = []
     for path in paths:
@@ -63,15 +82,15 @@ async def fetch_github(
     match = REPOSITORY.fullmatch(url.strip())
     if not match:
         raise SourceError(tr("Only https://github.com/<owner>/<repo> URLs are supported yet"))
-    owner, repo = (quote(part, safe="") for part in match.groups())
-    if owner.startswith(".") or repo.startswith("."):
-        raise SourceError(tr("Invalid repository URL"))
+    owner, repo = (_name(part) for part in match.groups())
     api = f"https://api.github.com/repos/{owner}/{repo}"
     async with httpx.AsyncClient(timeout=20, transport=transport) as client:
         head = await client.get(f"{api}/commits/HEAD")
         if head.status_code != 200:
             raise SourceError(tr("Repository not found or not public"))
-        sha = str(head.json()["sha"])
+        sha = str(head.json().get("sha", ""))
+        if not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise SourceError(tr("Repository not found or not public"))
         tree = await client.get(f"{api}/git/trees/{sha}", params={"recursive": "1"})
         if tree.status_code == 200:
             paths = select(
