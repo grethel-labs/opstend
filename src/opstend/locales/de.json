@@ -1,4 +1,6 @@
 {
+ "A node named {name} is already in the cluster. Join under another name.": "Einen Knoten namens {name} gibt es im Cluster schon. Tritt unter einem anderen Namen bei.",
+ "The connection code is unknown, already used or expired.": "Der Verbindungscode ist unbekannt, schon benutzt oder abgelaufen.",
  "The node that created the cluster is not reachable, so no code can be made now.": "Der Knoten, der den Cluster angelegt hat, ist nicht erreichbar. Deshalb kann gerade kein Code erstellt werden.",
  "The cluster could not be read ({kind}). Details are in the server log.": "Der Cluster konnte nicht gelesen werden ({kind}). Einzelheiten stehen im Server-Protokoll.",
  "The VPN service did not report its state ({kind}). Details are in the server log.": "Der VPN-Dienst hat seinen Zustand nicht gemeldet ({kind}). Einzelheiten stehen im Server-Protokoll.",

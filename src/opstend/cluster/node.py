@@ -25,9 +25,11 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from opstend import i18n
 from opstend.cluster.consensus import NotLeader, SnapshotRequest, VoteRequest
 from opstend.cluster.enrollment import ClusterCA, EnrollmentError, key_pem, make_csr, new_key
 from opstend.cluster.transport import decode_append
+from opstend.i18n import tr
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -127,6 +129,8 @@ class Identity:
                     "token_hash": hashlib.sha256(secret).hexdigest(),
                     "node": info,
                 },
+                # Reasons for a refusal come back in the language of the person joining.
+                headers={"accept-language": i18n.current.get()},
             )
         if resp.status_code != 200:
             raise EnrollmentError(resp.json().get("detail", "join refused"))
@@ -199,7 +203,7 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
             raise HTTPException(409, "this node cannot sign; send the request to a voter")
         token = rt.store.get("join_token", body.token_hash)
         if token is None or datetime.fromisoformat(token["expires"]) < datetime.now(UTC):
-            raise HTTPException(403, "join token is unknown, used or expired")
+            raise HTTPException(403, tr("The connection code is unknown, already used or expired."))
         ca.remember_token(body.token_hash, datetime.fromisoformat(token["expires"]))
         try:
             cert = (
@@ -217,8 +221,10 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
             # Joining under a taken name would replace that node without a word.
             raise HTTPException(
                 409,
-                f"a node named {existing.get('name', node_id)} is already in this cluster; "
-                "join under another name",
+                tr(
+                    "A node named {name} is already in the cluster. Join under another name.",
+                    name=existing.get("name", node_id),
+                ),
             )
         await rt.write({"op": "delete", "kind": "join_token", "id": body.token_hash})
         info = body.node
