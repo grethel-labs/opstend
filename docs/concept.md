@@ -55,11 +55,12 @@ project's single source of truth, and it only counts what runs on real systems.
 - Failed nodes lose their roles to healthy ones; the VPN service moves by itself.
 - Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window (tested against recorded output).
 - OpsTend updates itself in waves, with signature check and automatic rollback.
+- Applications are backed up every night to another host, with a stop of a few seconds at most for small data; OpsTend restores the newest backup in a sealed sandbox to prove it works, and can put an application back to any backup.
 
 **Not yet**
 
 - Updating applications to new versions (test in a sandbox, switch, roll back).
-- Scheduled backups of applications with restore tests. Today only a manual backup of a Proxmox guest exists.
+- Backups to storage outside the fleet, and backups that only keep what changed.
 - Starting an application elsewhere when its host dies.
 - Rebooting hosts and withdrawing public access automatically.
 
@@ -77,7 +78,7 @@ project's single source of truth, and it only counts what runs on real systems.
 
 **Not yet**
 
-- Adapters that also carry updates, backup and restore, control actions and adaptations. Backup paths are recorded but not yet used.
+- Adapters that also carry updates, control actions and adaptations. Backups already cover the data volumes an adapter marks.
 - Software that has to be built from source; adapters use published container images.
 - Reading documentation on other web sites; paste what matters into the build.
 

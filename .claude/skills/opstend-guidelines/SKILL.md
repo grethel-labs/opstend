@@ -32,7 +32,10 @@ code path does not back.
    rollback. Do not add API routes or loops that call adapters directly.
 2. **Stale previews are refused.** Actions declare the facts their preview depends on
    (`FACTS` in `actions.py`). If those facts change, approval fails.
-3. **Only the leader executes, fenced by term.** Do not run jobs on followers.
+3. **Only the leader executes, fenced by term.** Do not run jobs on followers. Jobs are
+   started only by `Runtime.dispatch()`, which never runs two on one application; do not
+   call `engine.run` elsewhere. Anything a person must see is stored in the replicated
+   store, never only in the leader's memory.
 4. **Least privilege.** The web app/API runs as the `opstend` user. Root work goes
    through the agent (`agent.py`) with its allowlist and deny list. Never add `sh`,
    `bash`, `env`, interpreters or editors to `ALLOWED`. New privileged commands need a

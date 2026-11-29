@@ -14,6 +14,8 @@ from opstend.deploy import analyzer
 from opstend.i18n import tr, translate
 from opstend.workloads import manager
 from opstend.workloads.address import lan_address
+from opstend.workloads.backup_ops import storage_node
+from opstend.workloads.backups import Backup, data_volumes
 from opstend.workloads.catalog import (
     AdapterStatus,
     adapter_from_spec,
@@ -21,6 +23,7 @@ from opstend.workloads.catalog import (
     secret_values,
 )
 from opstend.workloads.models import (
+    BackupPolicy,
     Connection,
     Environment,
     NetworkPolicy,
@@ -43,6 +46,7 @@ class WorkloadAction(BaseModel):
     action: str
     purge: bool = False
     hours: int = Field(default=4, ge=1, le=72)
+    backup: str | None = Field(default=None, max_length=32)  # restore, verify, delete
     host: str | None = None  # move: the new host
     address: str | None = Field(default=None, max_length=18)  # move: fixed LAN address
 
@@ -320,10 +324,60 @@ def routes(
             "lan": w.exposure() != "internal",
         }
 
+    @app.get("/api/workloads/{workload_id}/backups")
+    async def list_backups(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
+        """The application's backups, newest first, what is backed up and where the next one
+        would be kept.
+        """
+        w = get(workload_id)
+        names = {h.id: h.name for h in hosts()}
+        found = sorted(
+            (
+                Backup.model_validate(d)
+                for d in rt.store.list("backup")
+                if d.get("workload_id") == w.id
+            ),
+            key=lambda b: b.created_at,
+            reverse=True,
+        )
+        node = storage_node(rt.store, w)
+        return {
+            "policy": dump(w.backup),
+            "volumes": sorted(name for name, _owner in data_volumes(w).values()),
+            "keeps_next": names.get(node.host_id or "") if node else None,
+            "same_host": bool(node and node.host_id == w.host_id),
+            "backups": [
+                {
+                    **{k: v for k, v in dump(b).items() if k not in ("workload", "sandbox")},
+                    "bytes": b.bytes,
+                    "stored_name": names.get(b.stored_on, b.stored_on),
+                    "same_host": b.stored_on == b.host_id,
+                    "versions": {s.name: s.image for s in b.snapshot().services},
+                }
+                for b in found
+            ],
+        }
+
+    @app.put("/api/workloads/{workload_id}/backup-policy")
+    async def change_backup_policy(
+        workload_id: str, body: BackupPolicy, s: Any = Depends(operator)
+    ) -> dict[str, Any]:
+        """How often the application is backed up, how many are kept and how often one is
+        test-restored.
+        """
+        w = get(workload_id)
+        w.backup = body
+        await rt.write(
+            {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
+        )
+        rt.audit.record(s.user, "workload.backup_policy", f"workload/{w.id}", detail=dump(body))
+        return dict(dump(w.backup))
+
     @app.post("/api/workloads/{workload_id}/actions")
     async def act(workload_id: str, body: WorkloadAction, s: Any = Depends(operator)) -> Any:
         """Preview `start`, `stop`, `restart`, `test`, `remove`, `promote` (sandbox to production),
-        `sandbox` or `move` (with `host` and optional fixed `address`).
+        `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a
+        `backup` id: `restore`, `verify_backup` and `delete_backup`.
         """
         w = get(workload_id)
         target = f"workload/{w.id}"
@@ -360,6 +414,32 @@ def routes(
                 reason=tr(
                     "Data is copied while the service runs; it stops only for the last changes. If anything fails, it runs on the old host again."
                 ),
+            )
+        if body.action == "backup":
+            if not data_volumes(w):
+                raise HTTPException(409, tr("This application has no data to back up."))
+            return await job(
+                "",
+                target,
+                [Step(action="workload.backup", params={"workload": w.id, "kind": "manual"})],
+                s.user,
+            )
+        if body.action in ("restore", "verify_backup", "delete_backup"):
+            record = rt.store.get("backup", body.backup or "")
+            if record is None or record.get("workload_id") != w.id:
+                raise HTTPException(404, tr("This backup no longer exists."))
+            if body.action != "delete_backup" and record.get("state") != "complete":
+                raise HTTPException(409, tr("This backup is not complete."))
+            return await job(
+                "",
+                target,
+                [
+                    Step(
+                        action=f"workload.{body.action}",
+                        params={"workload": w.id, "backup": record["id"]},
+                    )
+                ],
+                s.user,
             )
         if body.action == "test":
             return await job(

@@ -1,0 +1,90 @@
+import { useState } from "react";
+import { api } from "../api";
+import { Card, Empty, Pill } from "./ui";
+import { Icon } from "./Icon";
+import { useData, useLang, useT, when } from "../lib";
+
+type Policy = { enabled: boolean; every_hours: number; keep: number; test_every_days: number };
+type Backup = {
+  id: string; kind: "manual" | "scheduled" | "before-update" | "before-restore"; state: "running" | "complete" | "failed";
+  created_at: string; bytes: number; stored_name: string; same_host: boolean; downtime_s: number; error: string;
+  restore_test: { at: string; ok: boolean; detail: string } | null; versions: Record<string, string | null>;
+};
+type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; backups: Backup[] };
+
+function size(bytes: number) {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
+  if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(0)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1e3))} kB`;
+}
+
+/** Backups of one application: when, where, whether they restore, and going back. */
+export function Backups({ workload, canAct, onAction }: { workload: string; canAct: boolean; onAction: (action: string, extra?: Record<string, unknown>) => void }) {
+  const t = useT();
+  const lang = useLang();
+  const { data, reload } = useData<Data>(`/api/workloads/${workload}/backups`);
+  const [error, setError] = useState<string | null>(null);
+  if (!data || data.volumes.length === 0) return null;
+  const p = data.policy;
+
+  async function change(next: Policy) {
+    setError(null);
+    try {
+      await api.put(`/api/workloads/${workload}/backup-policy`, next);
+      reload();
+    } catch (e) {
+      setError(String((e as Error).message));
+    }
+  }
+  const kinds = { manual: t("By hand"), scheduled: t("Scheduled"), "before-update": t("Before an update"), "before-restore": t("Before a restore") };
+
+  return (
+    <Card title={t("Backups")} sub={t("Of {volumes}. The application stops for a moment, so the copy is consistent.", { volumes: data.volumes.join(", ") })}
+      action={canAct && <button className="btn small primary" onClick={() => onAction("backup")}><Icon name="copy" size={14} />{t("Back up now")}</button>}>
+      {data.same_host && <div className="banner warn small">{t("There is no second host, so backups stay on the same machine. They do not survive its loss.")}</div>}
+      {error && <div className="banner warn small">{error}</div>}
+      {canAct && (
+        <div className="row small" data-zorec="backup-policy">
+          <label className="row"><input type="checkbox" name="backup-enabled" checked={p.enabled} onChange={(e) => change({ ...p, enabled: e.target.checked })} />{t("Automatically")}</label>
+          <label className="row">{t("How often")}
+            <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.every_hours} onChange={(e) => change({ ...p, every_hours: Number(e.target.value) })}>
+              <option value={6}>{t("every 6 hours")}</option><option value={24}>{t("every night")}</option><option value={168}>{t("every week")}</option>
+              {![6, 24, 168].includes(p.every_hours) && <option value={p.every_hours}>{t("every {hours} hours", { hours: p.every_hours })}</option>}
+            </select></label>
+          <label className="row">{t("Keep")}
+            <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.keep} onChange={(e) => change({ ...p, keep: Number(e.target.value) })}>
+              {[...new Set([1, 3, 7, 14, 30, p.keep])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}
+            </select></label>
+          <label className="row">{t("Restore test")}
+            <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.test_every_days} onChange={(e) => change({ ...p, test_every_days: Number(e.target.value) })}>
+              <option value={1}>{t("every day")}</option><option value={7}>{t("every week")}</option><option value={30}>{t("every month")}</option><option value={0}>{t("never")}</option>
+              {![0, 1, 7, 30].includes(p.test_every_days) && <option value={p.test_every_days}>{t("every {days} days", { days: p.test_every_days })}</option>}
+            </select></label>
+        </div>
+      )}
+      {data.backups.length === 0 ? <Empty>{data.keeps_next ? t("No backup yet. The first one is kept on {host}.", { host: data.keeps_next }) : t("No backup yet.")}</Empty> : (
+        <div>
+          {data.backups.map((b) => (
+            <div key={b.id} className="item small">
+              <div className="row between">
+                <span><b>{new Date(b.created_at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}</b> <span className="muted">· {kinds[b.kind]} · {when(b.created_at, lang)}</span></span>
+                {b.state !== "complete" ? <Pill state={b.state === "running" ? "verifying" : "failed"}>{b.state === "running" ? t("Copying") : t("failed")}</Pill>
+                  : b.restore_test ? <Pill state={b.restore_test.ok ? "ok" : "failed"}>{b.restore_test.ok ? t("Restore tested") : t("Restore failed")}</Pill>
+                  : <span className="pill plain">{t("Not tested yet")}</span>}
+              </div>
+              <span className="muted">{b.state === "complete" ? t("{size} on {host}", { size: size(b.bytes), host: b.stored_name }) : b.error}{b.same_host ? ` · ${t("same machine")}` : ""}{b.state === "complete" && b.downtime_s ? ` · ${t("stopped for {seconds} s", { seconds: b.downtime_s })}` : ""}</span>
+              {b.restore_test && !b.restore_test.ok && <span>{b.restore_test.detail}</span>}
+              {canAct && b.state !== "running" && (
+                <div className="row">
+                  {b.state === "complete" && <button className="btn small" onClick={() => onAction("restore", { backup: b.id })}><Icon name="refresh" size={14} />{t("Restore")}</button>}
+                  {b.state === "complete" && <button className="btn small" onClick={() => onAction("verify_backup", { backup: b.id })}><Icon name="check" size={14} />{t("Test restoring")}</button>}
+                  <button className="btn small ghost" onClick={() => onAction("delete_backup", { backup: b.id })}>{t("Delete")}</button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}

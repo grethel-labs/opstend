@@ -346,15 +346,16 @@ class Engine:
         await self._save(job)
         self.audit.record("opstend", "job." + job.state, job.target, "failed", job.id)
 
-    async def run_due(self, now: datetime | None = None) -> builtins.list[Job]:
+    def due(self, now: datetime | None = None) -> builtins.list[Job]:
         now = now or datetime.now(UTC)
-        ran = []
-        for job in self.list(open_only=True):
-            if job.state == JobState.SCHEDULED and (
-                job.not_before is None or job.not_before <= now
-            ):
-                ran.append(await self.run(job.id))
-        return ran
+        return [
+            job
+            for job in self.list(open_only=True)
+            if job.state == JobState.SCHEDULED and (job.not_before is None or job.not_before <= now)
+        ]
+
+    async def run_due(self, now: datetime | None = None) -> builtins.list[Job]:
+        return [await self.run(job.id) for job in self.due(now)]
 
 
 class FunctionAction:

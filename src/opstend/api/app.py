@@ -195,7 +195,6 @@ async def fetch_repo(url: str) -> tuple[dict[str, str], str | None]:
 
 def build_app(rt: Runtime) -> FastAPI:
     sessions = Sessions()
-    background: set[asyncio.Task[Any]] = set()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -557,7 +556,7 @@ def build_app(rt: Runtime) -> FastAPI:
         findings = f.findings()
         ups = f.updates()
         return {
-            "incidents": [dump(i) for i in rt.incidents if i.state != "resolved"],
+            "incidents": [dump(i) for i in rt.incidents if i["state"] != "resolved"],
             "unhealthy": [dump(s) for s in services if s.health in ("critical", "warning")],
             "offline_hosts": sorted(h.name for h in hosts if h.health == "critical"),
             "decisions": dump([j for j in jobs if j.state == JobState.AWAITING_APPROVAL]),
@@ -987,9 +986,7 @@ def build_app(rt: Runtime) -> FastAPI:
             j = await rt.engine.approve(job_id, s.user, body.fingerprint)
         except JobError as exc:
             raise HTTPException(409, str(exc)) from exc
-        task = asyncio.create_task(rt.engine.run(job_id))
-        background.add(task)
-        task.add_done_callback(background.discard)
+        await rt.dispatch()
         return dump(j)
 
     @app.post("/api/jobs/{job_id}/reject")

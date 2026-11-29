@@ -1,0 +1,594 @@
+"""Backups: where they go, how they are made, when they are due, and going back."""
+
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from opstend.adapters.runner import Result
+from opstend.agent import check
+from opstend.api.app import build_app
+from opstend.config import Config
+from opstend.core.models import Host, Node, NodeState, Platform
+from opstend.core.store import Store
+from opstend.runtime import Runtime
+from opstend.secrets import DataKey, Vault
+from opstend.selfmanage import backups as planner
+from opstend.workloads import backups, transfer
+from opstend.workloads.backup_ops import BackupOps, storage_node
+from opstend.workloads.backups import Backup, BackupKind, RestoreTest, VolumeCopy, expired
+from opstend.workloads.models import BackupPolicy, Workload
+from opstend.workloads.move import Side
+
+BID = "0123456789ab"
+
+
+def app(**changes):
+    return Workload.model_validate(
+        {
+            "id": "notes",
+            "name": "Notes",
+            "state": "running",
+            "host_id": "linux:a",
+            "services": [
+                {
+                    "name": "db",
+                    "image": "docker.io/library/postgres:17",
+                    "volumes": [{"name": "db", "path": "/var/lib/postgresql/data"}],
+                },
+                {
+                    "name": "web",
+                    "image": "ghcr.io/acme/notes:2.1",
+                    "ports": [{"container": 8080, "exposure": "lan"}],
+                    "volumes": [{"name": "cache", "path": "/cache", "backup": False}],
+                },
+            ],
+            "tests": [{"name": "web", "service": "web", "port": 8080, "path": "/"}],
+            **changes,
+        }
+    )
+
+
+# --- the files ------------------------------------------------------------------------
+
+
+def test_backup_places_are_inside_the_backup_directory_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(transfer, "BACKUP_ROOT", str(tmp_path / "backups"))
+    ref = f"backup:notes/{BID}/opstend-notes-db"
+    path = transfer.volume_path(ref, create=True)
+    assert path == str(tmp_path / "backups" / "notes" / BID / "opstend-notes-db")
+    assert (tmp_path / "backups").stat().st_mode & 0o777 == 0o700
+    assert transfer.volume_path(ref) == path
+    for bad in (
+        f"backup:../{BID}/opstend-notes-db",
+        "backup:notes/../opstend-notes-db",
+        f"backup:notes/{BID}/opstend-../x",
+        f"backup:notes/{BID}/etc",
+        f"backup:/notes/{BID}/opstend-x",
+    ):
+        with pytest.raises(ValueError):
+            transfer.volume_path(bad, create=True)
+    with pytest.raises(ValueError, match="not on this machine"):
+        transfer.volume_path(f"backup:other/{BID}/opstend-x")
+    assert not transfer.delete_backup("notes", "ffffffffffff")
+    assert transfer.delete_backup("notes", BID) and not (tmp_path / "backups" / "notes").exists()
+    for bad_pair in (("..", BID), ("notes", ".."), ("notes", "a/b")):
+        with pytest.raises(ValueError):
+            transfer.delete_backup(*bad_pair)
+
+
+def test_a_backup_keeps_the_containers_own_user_ids():
+    assert transfer.to_container(70, []) == 70 and transfer.to_host(70, []) == 70
+
+
+def test_the_agent_may_delete_backups_with_nothing_but_the_fixed_command():
+    check(["/opt/opstend/current/bin/opstend", "backup-delete"])
+    with pytest.raises(PermissionError):
+        check(["opstend", "backup-delete", "--all"])
+
+
+# --- making one ------------------------------------------------------------------------
+
+
+class Machine:
+    """A fake host: remembers what ran, answers inspections and checks."""
+
+    def __init__(self, log, name, web_status="200", fail=""):
+        self.log, self.name = log, name
+        self.web_status, self.fail = web_status, fail
+        self.up = True
+
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        text = " ".join(argv[:2] if argv[0] != "podman" else argv)
+        self.log.append(f"{self.name}: {text}")
+        if self.fail and self.fail in text:
+            return Result(argv, 125, "", "boom")
+        if "stop" in argv[:2]:
+            self.up = False
+        if "start" in argv[:2]:
+            self.up = True
+        if argv[:2] == ["podman", "inspect"]:
+            form = argv[3]
+            if "IDMappings" in form:
+                return Result(argv, 0, json.dumps({"UidMap": ["0:1000:1024"]}), "")
+            if "ExitCode" in form:
+                return Result(argv, 0, "running|0|0|false", "")
+            state = "true" if self.up else "false"
+            return Result(argv, 0, "".join(f"{n} {state}\n" for n in argv[4:]), "")
+        if "--rm" in argv:
+            return Result(argv, 0, f"x\n{self.web_status}", "")
+        return Result(argv, 0, "", "")
+
+
+def puller(log, fail_on=0):
+    count = [0]
+
+    async def pull(target, volume, source, out, into):
+        count[0] += 1
+        log.append(f"copy {volume} {source}->{target} into {into['into']} {into['idmap']}")
+        if "previous" in out:
+            log.append("copy is the second pass")
+        if count[0] == fail_on:
+            raise RuntimeError("the connection broke")
+        return {"manifest": {"files": {".": [], "a": []}}, "bytes": 10, "files": 1}
+
+    return pull
+
+
+def sides(log, **machine):
+    return (
+        Side("linux:a", "node-a", "10.0.0.1", Machine(log, "a", **machine)),
+        Side("linux:b", "node-b", "10.0.0.2", Machine(log, "b")),
+    )
+
+
+def new_record(w):
+    return Backup(
+        id=BID,
+        workload_id=w.id,
+        name=w.name,
+        host_id="linux:a",
+        stored_on="linux:b",
+        node_id="node-b",
+        workload=w.model_dump(mode="json"),
+    )
+
+
+def at(log, text):
+    return next(i for i, line in enumerate(log) if text in line)
+
+
+async def test_a_backup_copies_while_running_and_stops_only_for_the_rest(monkeypatch):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    source, storage = sides(log)
+    w = app()
+    record = await backups.create(w, new_record(w), source, storage, puller(log))
+    assert record.state == "complete" and [v.name for v in record.volumes] == ["db"]
+    assert record.volumes[0].files == 2 and record.bytes == 20
+    first = at(log, "copy opstend-notes-db")
+    assert f"into backup:notes/{BID}/opstend-notes-db []" in log[first]
+    assert first < at(log, "podman stop --time 30 notes-web") < at(log, "second pass")
+    assert at(log, "second pass") < at(log, "podman start notes-db")
+    assert not any("cache" in line for line in log if line.startswith("copy"))
+
+
+@pytest.mark.parametrize("fail_on", [1, 2])
+async def test_a_broken_copy_leaves_the_application_running_and_no_half_backup(fail_on):
+    log = []
+    source, storage = sides(log)
+    w = app()
+    with pytest.raises(RuntimeError, match="connection broke"):
+        await backups.create(w, new_record(w), source, storage, puller(log, fail_on))
+    assert source.runner.up
+    assert "b: /opt/opstend/current/bin/opstend backup-delete" in log
+
+
+async def test_the_restore_test_runs_sealed_on_the_backups_data(monkeypatch):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    source, storage = sides(log)
+    w = app(network={"egress": "internet", "lan": True}, address="192.168.1.9/24")
+    record = new_record(w)
+    record.volumes = [VolumeCopy(volume="opstend-notes-db", name="db")]
+    vault = Vault(Store(":memory:"), DataKey.generate())
+    outcome = await backups.rehearse(record, w, source, storage, puller(log), vault, settle=0)
+    assert outcome.ok, outcome
+    assert any(
+        f"copy backup:notes/{BID}/opstend-notes-db node-b->node-a into opstend-vfy-{BID}-db" in x
+        for x in log
+    )
+    commands = [x for x in log if x.startswith("a: podman")]
+    assert not any("--publish" in c for c in commands)
+    assert any("network create" in c and "--internal" in c for c in commands)
+    assert not any("service-address" in x for x in log)
+    # The application itself is never touched, and the copy is removed with its data.
+    assert not any(" notes-web" in c or "opstend-notes-db:" in c for c in commands)
+    assert any("volume rm -f opstend-vfy-" in c for c in commands)
+
+
+# --- choosing, keeping and planning --------------------------------------------------------
+
+
+def cluster(*nodes):
+    store = Store(":memory:")
+    for name, site, state, external in nodes:
+        host = f"linux:{name}"
+        store.put(
+            "host", host, Host(id=host, name=name, platform=Platform.LINUX, address="10.0.0.1")
+        )
+        node = Node(
+            id=f"node-{name}",
+            name=name,
+            address="10.0.0.1",
+            host_id=host,
+            site=site,
+            state=state,
+            labels={"external": "yes"} if external else {},
+        )
+        store.put("node", node.id, node)
+    return store
+
+
+def test_backups_go_to_another_healthy_host_close_by():
+    store = cluster(
+        ("a", "home", NodeState.HEALTHY, False),
+        ("b", "vps", NodeState.HEALTHY, True),
+        ("c", "home", NodeState.HEALTHY, False),
+        ("d", "home", NodeState.DOWN, False),
+    )
+    assert storage_node(store, app()).name == "c"
+    store.put(
+        "backup",
+        "x",
+        {
+            "workload_id": "notes",
+            "state": "complete",
+            "node_id": "node-b",
+            "created_at": "2026-11-01T00:00:00Z",
+        },
+    )
+    assert storage_node(store, app()).name == "b"  # where the earlier ones are
+    alone = cluster(("a", "home", NodeState.HEALTHY, False))
+    assert storage_node(alone, app()).name == "a"
+
+
+def made(kind, days, state="complete", tested=None):
+    record = new_record(app())
+    record.id = f"{days:012d}"
+    record.kind, record.state = BackupKind(kind), state
+    record.created_at = datetime(2026, 11, 30, tzinfo=UTC) - timedelta(days=days)
+    if tested is not None:
+        record.restore_test = RestoreTest(ok=tested, at=record.created_at, detail="boom")
+    return record
+
+
+def test_old_backups_go_but_manual_and_the_last_proven_one_stay():
+    records = [
+        made("scheduled", 1),
+        made("scheduled", 2),
+        made("scheduled", 3, tested=True),
+        made("scheduled", 4),
+        made("manual", 30),
+        made("before-restore", 5),
+        made("before-restore", 6),
+        made("scheduled", 7, state="failed"),
+    ]
+    gone = {int(b.id) for b in expired(records, keep_scheduled=2)}
+    assert gone == {4, 6, 7}
+
+
+NIGHT = datetime(2026, 11, 30, 2, 0, tzinfo=UTC)  # 03:00 in Berlin
+NOON = datetime(2026, 11, 30, 11, 0, tzinfo=UTC)
+
+
+def plans(records, now, **changes):
+    docs = [r.model_dump(mode="json") for r in records]
+    found = planner.propose(
+        [app(**changes).model_dump(mode="json")], docs, now, "Europe/Berlin", str
+    )
+    return [(p.steps[0].action if p.steps else "needs a person") for p in found]
+
+
+def test_daily_backups_wait_for_the_night_unless_badly_overdue():
+    assert plans([], NIGHT) == ["workload.backup"]
+    assert plans([], NOON) == []
+    old = made("scheduled", 0, tested=True)
+    old.created_at = NIGHT - timedelta(hours=20)
+    old.restore_test.at = old.created_at
+    assert plans([old], NIGHT) == []
+    old.created_at = NIGHT - timedelta(hours=23, minutes=40)
+    assert plans([old], NIGHT) == ["workload.backup"]
+    old.created_at = NOON - timedelta(days=3)
+    assert plans([old], NOON) == ["workload.backup"]
+    assert plans([], NOON, backup=BackupPolicy(every_hours=6).model_dump()) == ["workload.backup"]
+    assert plans([], NIGHT, backup=BackupPolicy(enabled=False).model_dump()) == []
+    assert plans([], NIGHT, environment="sandbox") == []
+
+
+def test_a_failed_backup_is_not_retried_at_once_and_running_ones_are_left_alone():
+    failed = made("scheduled", 0, state="failed")
+    failed.created_at = NIGHT - timedelta(hours=1)
+    assert plans([failed], NIGHT) == []
+    failed.created_at = NIGHT - timedelta(hours=7)
+    assert plans([failed], NIGHT) == ["workload.backup"]
+    assert plans([made("manual", 0, state="running")], NIGHT) == []
+
+
+def test_the_newest_backup_is_restore_tested_and_a_failed_test_needs_a_person():
+    fresh = made("manual", 0)
+    fresh.created_at = NOON - timedelta(hours=1)
+    assert plans([fresh], NOON) == ["workload.verify_backup"]
+    proven = made("scheduled", 2, tested=True)
+    proven.restore_test.at = NOON - timedelta(days=2)
+    assert plans([fresh, proven], NOON) == []  # tested two days ago, weekly is enough
+    broken = made("manual", 0, tested=False)
+    broken.created_at = NOON - timedelta(hours=1)
+    assert plans([broken], NOON) == ["needs a person"]
+
+
+# --- restoring ---------------------------------------------------------------------------------
+
+
+def operations(log, store, source, storage, pull):
+    async def write(command):
+        return store.apply(command)
+
+    hosts = {
+        side.host_id: (
+            side,
+            Host(id=side.host_id, name=side.node_id, platform=Platform.LINUX, address=side.address),
+        )
+        for side in (source, storage)
+    }
+    return BackupOps(
+        store=store,
+        write=write,
+        vault=Vault(store, DataKey.generate()),
+        pull=pull,
+        side=lambda h: hosts[h],
+        restore_checks=lambda _w: None,
+    )
+
+
+def lab():
+    store = cluster(
+        ("a", "home", NodeState.HEALTHY, False), ("b", "home", NodeState.HEALTHY, False)
+    )
+    now = app()
+    store.put("workload", now.id, now)
+    then = app()
+    then.services[1].image = "ghcr.io/acme/notes:2.0"
+    record = new_record(then)
+    record.state = "complete"
+    record.volumes = [VolumeCopy(volume="opstend-notes-db", name="db")]
+    store.put("backup", record.id, record)
+    return store, record
+
+
+async def test_restoring_saves_today_first_and_brings_back_the_old_version(monkeypatch):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    store, record = lab()
+    source, storage = sides(log)
+    ops = operations(log, store, source, storage, puller(log))
+    result = await ops.restore(record.id)
+    safety = store.get("backup", result["safety_backup"])
+    assert safety["kind"] == "before-restore" and safety["state"] == "complete"
+    restored = store.get("workload", "notes")
+    assert restored["state"] == "running"
+    assert restored["services"][1]["image"] == "ghcr.io/acme/notes:2.0"
+    assert "Restored to the backup" in restored["message"]
+    created = at(log, "ghcr.io/acme/notes:2.0")
+    assert at(log, f"into backup:notes/{safety['id']}/") < created
+    assert created < at(log, f"copy backup:notes/{BID}/opstend-notes-db node-b->node-a")
+
+
+async def test_a_failed_restore_goes_back_to_todays_data(monkeypatch):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    store, record = lab()
+    source, storage = sides(log)
+    # Passes 1 and 2 make the safety backup; the third copy is the restore itself.
+    ops = operations(log, store, source, storage, puller(log, fail_on=3))
+    with pytest.raises(RuntimeError, match="runs as before"):
+        await ops.restore(record.id)
+    after = store.get("workload", "notes")
+    assert after["state"] == "running"
+    assert after["services"][1]["image"] == "ghcr.io/acme/notes:2.1"
+    safety = next(d for d in store.list("backup") if d["kind"] == "before-restore")
+    assert any(
+        f"copy backup:notes/{safety['id']}/opstend-notes-db node-b->node-a" in x for x in log
+    )
+
+
+async def test_an_interrupted_backup_is_cleaned_up_and_the_application_started():
+    log = []
+    store, record = lab()
+    half = record.model_copy(update={"id": "ffffffffffff", "state": "running"})
+    store.put("backup", half.id, half)
+    doc = store.get("workload", "notes") | {"state": "backing-up"}
+    store.put("workload", "notes", doc)
+    source, storage = sides(log)
+    ops = operations(log, store, source, storage, puller(log))
+    await ops.recover({"workload/notes"})  # its job is still running: hands off
+    assert store.get("backup", half.id)["state"] == "running"
+    await ops.recover(set())
+    assert store.get("backup", half.id)["state"] == "failed"
+    assert store.get("workload", "notes")["state"] == "running"
+    assert "a: podman start notes-web" in log
+
+
+# --- through the API (demo) ----------------------------------------------------------------
+
+
+def test_back_up_test_and_delete_through_the_api():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as client:
+        client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+        w = app(id="station", host_id=rt.fleet().hosts()[0].id)
+        rt.store.put("workload", w.id, w)
+
+        def act(**body):
+            r = client.post("/api/workloads/station/actions", json=body)
+            assert r.status_code == 200, r.text
+            job = r.json()
+            client.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
+            for _ in range(100):
+                state = client.get(f"/api/jobs/{job['id']}").json()
+                state = state.get("job", state)
+                if state["state"] in ("succeeded", "failed", "rolled_back"):
+                    assert state["state"] == "succeeded", state
+                    return
+                client.portal.call(asyncio.sleep, 0.05)
+            raise AssertionError("job did not finish")
+
+        act(action="backup")
+        listed = client.get("/api/workloads/station/backups").json()
+        assert listed["volumes"] == ["db"] and listed["backups"][0]["state"] == "complete"
+        first = listed["backups"][0]["id"]
+        assert "workload" not in listed["backups"][0]
+        act(action="verify_backup", backup=first)
+        assert client.get("/api/workloads/station/backups").json()["backups"][0]["restore_test"][
+            "ok"
+        ]
+        r = client.put("/api/workloads/station/backup-policy", json={"every_hours": 168, "keep": 7})
+        assert r.json()["every_hours"] == 168
+        assert (
+            client.put("/api/workloads/station/backup-policy", json={"keep": 0}).status_code == 422
+        )
+        other = client.post(
+            "/api/workloads/station/actions", json={"action": "restore", "backup": "nope"}
+        )
+        assert other.status_code == 404
+        act(action="delete_backup", backup=first)
+        assert not client.get("/api/workloads/station/backups").json()["backups"]
+
+
+async def test_two_jobs_never_work_on_one_application_at_once():
+    """Regression (found in the lab): an approved restore test and the automatic one ran in
+    the same sandbox at the same time and removed each other's containers.
+    """
+    from opstend.core.jobs import FunctionAction, Job, JobState, Step
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    release, running, most = asyncio.Event(), set(), []
+
+    async def slow(params, ctx):
+        running.add(ctx.job.id)
+        most.append(len(running))
+        await release.wait()
+        running.discard(ctx.job.id)
+        return {}
+
+    for name in ("test.data", "test.other"):
+        rt.registry.register(FunctionAction(name, "x", describe=lambda p: "x", execute=slow))
+    rt.raft.role = __import__("opstend.cluster.consensus", fromlist=["Role"]).Role.LEADER
+
+    async def put(command):
+        rt.store.apply(command)
+
+    rt.engine._writer = put
+    rt.store.put("service", "wl-notes", {"id": "wl-notes", "workload_id": "notes"})
+
+    async def add(action, target, auto=False, **params):
+        job = Job(
+            title="t", category="x", target=target, steps=[Step(action=action, params=params)]
+        )
+        job = await rt.engine.preview(job, auto_approve=auto)
+        if not auto:
+            job = await rt.engine.approve(job.id, "admin", job.fingerprint)
+        return job.id
+
+    first = await add("test.data", "workload/notes", auto=True, workload="notes")
+    same = await add("test.data", "workload/notes", workload="notes")
+    repair = await add("test.other", "wl-notes", auto=True, service="wl-notes")
+    other = await add("test.other", "workload/kuma", workload="kuma")
+    await rt.dispatch()
+    await rt.dispatch()
+    await asyncio.sleep(0.05)
+    states = {i: rt.engine.get(i).state for i in (first, same, repair, other)}
+    # Only the first one on this application, and the unrelated one beside it.
+    assert states[first] != JobState.SCHEDULED and states[other] != JobState.SCHEDULED
+    assert states[same] == JobState.SCHEDULED and states[repair] == JobState.SCHEDULED
+    assert max(most) == 2
+    release.set()
+    for _ in range(50):
+        await asyncio.sleep(0.02)
+        await rt.dispatch()
+        if all(rt.engine.get(i).state == JobState.SUCCEEDED for i in states):
+            break
+    assert all(rt.engine.get(i).state == JobState.SUCCEEDED for i in states)
+
+
+def test_the_cause_is_quoted_not_what_followed_from_it():
+    from opstend.workloads.backup_ops import telling_line
+
+    logs = {
+        "db": "starting\nPANIC:  could not locate a valid checkpoint record\nshutting down",
+        "web": "dial tcp: lookup db: no such host",
+    }
+    assert telling_line(logs) == ("db", "PANIC:  could not locate a valid checkpoint record")
+    assert telling_line({"db": "ready", "web": "error: boom"}) == ("web", "error: boom")
+    assert telling_line({"db": "ready\nbye"}) == ("db", "bye") and telling_line({}) is None
+
+
+async def test_every_node_shows_what_needs_a_person():
+    """Regression (found in the lab): only the leader's page listed incidents."""
+    from opstend.core.models import Severity
+    from opstend.i18n import tr
+    from opstend.selfmanage.reconciler import Incident
+
+    leader = Runtime(Config(), demo=True, demo_delay=0.0)
+
+    async def put(command):
+        leader.store.apply(command)
+
+    leader.write = put
+    first = Incident("a", "workload/x", tr("Needs you."), "d", Severity.HIGH, "needs_operator")
+    await leader._publish_incidents([first])
+    since = leader.incidents[0]["since"]
+    again = Incident("a", "workload/x", tr("Needs you."), "d", Severity.HIGH, "needs_operator")
+    await leader._publish_incidents([again])
+    assert leader.incidents[0]["since"] == since  # still the same problem since then
+    follower = Runtime(Config(), demo=True, demo_delay=0.0)
+    follower.store.set_meta("incidents", leader.store.meta("incidents"))
+    from opstend import i18n
+
+    shown = i18n.localize(follower.incidents, "de")
+    assert shown[0]["title"] == "Braucht dich." and shown[0]["state"] == "needs_operator"
+    await leader._publish_incidents([])
+    assert leader.incidents == []
+
+
+async def test_the_restore_test_is_not_held_back_by_the_backup_that_just_ran():
+    """Regression (found in the lab): it showed up as "needs you" for ten minutes."""
+    from opstend.core.audit import AuditLog
+    from opstend.core.jobs import ActionRegistry, Engine, FunctionAction
+    from opstend.core.policy import Governor, Policy
+    from opstend.selfmanage.reconciler import Observations, Reconciler
+
+    async def done(params, ctx):
+        return {}
+
+    registry = ActionRegistry()
+    for name in ("workload.backup", "workload.verify_backup"):
+        registry.register(FunctionAction(name, "backup", describe=lambda p: "x", execute=done))
+    engine = Engine(Store(), AuditLog(), registry)
+    reconciler = Reconciler(Governor(Policy()), engine)
+    doc = app().model_dump(mode="json")
+    first = await reconciler.act(reconciler.propose(Observations(workloads=[doc]), NIGHT), NIGHT)
+    assert [i.state for i in first] == ["handling"]
+    await engine.run_due()
+    made_now = made("scheduled", 0)
+    made_now.created_at = NIGHT
+    seen = Observations(workloads=[doc], backups=[made_now.model_dump(mode="json")])
+    later = NIGHT + timedelta(seconds=20)
+    then = await reconciler.act(reconciler.propose(seen, later), later)
+    assert [i.state for i in then] == ["handling"], then

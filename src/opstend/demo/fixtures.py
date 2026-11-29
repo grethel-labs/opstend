@@ -45,6 +45,7 @@ from opstend.core.models import (
     Usage,
 )
 from opstend.core.store import Store
+from opstend.workloads.backups import RestoreTest
 
 NOW = datetime.now(UTC)
 
@@ -966,6 +967,15 @@ def load(store: Store) -> None:
     for wl in (kuma, mqtt, sandbox):
         wl.tests = [{**t, "ok": True, "detail": "200"} for t in wl.tests]
         store.put("workload", wl.id, wl.model_dump(mode="json"))
+    from opstend.demo import backups
+
+    store.replace_kind("backup", {})
+    for wl in (kuma, mqtt):
+        night = backups.make(store, wl, "scheduled", age=timedelta(hours=14))
+        night.restore_test = RestoreTest(
+            ok=True, at=night.created_at + timedelta(minutes=2), host_id=night.host_id
+        )
+        store.put("backup", night.id, night.model_dump(mode="json"))
         for svc in wl.services:
             gid = f"{wl.host_id}:podman:{wl.id}-{svc.name}"
             store.put(

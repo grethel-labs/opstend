@@ -116,6 +116,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "service-address", help="add or release a workload's fixed address (JSON on stdin, root)"
     )
+    sub.add_parser("backup-delete", help="delete one backup from this host (JSON on stdin, root)")
     for name, text in (("volume-export", "write"), ("volume-import", "read")):
         volume = sub.add_parser(name, help=f"{text} a workload volume as a stream (root)")
         volume.add_argument("volume")
@@ -173,6 +174,10 @@ def main(argv: list[str] | None = None) -> int:
 
         print(address.apply(address.Request.model_validate_json(sys.stdin.read(4096))))
         return 0
+    if args.command == "backup-delete":
+        from opstend.workloads import transfer
+
+        return transfer.cli_delete_backup()
     if args.command in ("volume-export", "volume-import"):
         from opstend.workloads import transfer
 

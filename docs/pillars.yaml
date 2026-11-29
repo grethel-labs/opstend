@@ -48,9 +48,10 @@ pillars:
         - Failed nodes lose their roles to healthy ones; the VPN service moves by itself.
         - Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window (tested against recorded output).
         - OpsTend updates itself in waves, with signature check and automatic rollback.
+        - Applications are backed up every night to another host, with a stop of a few seconds at most for small data; OpsTend restores the newest backup in a sealed sandbox to prove it works, and can put an application back to any backup.
       missing:
         - Updating applications to new versions (test in a sandbox, switch, roll back).
-        - Scheduled backups of applications with restore tests. Today only a manual backup of a Proxmox guest exists.
+        - Backups to storage outside the fleet, and backups that only keep what changed.
         - Starting an application elsewhere when its host dies.
         - Rebooting hosts and withdrawing public access automatically.
     de:
@@ -61,9 +62,10 @@ pillars:
         - Ausgefallene Knoten geben ihre Rollen an gesunde ab; der VPN-Dienst zieht selbst um.
         - Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster (gegen aufgezeichnete Ausgaben getestet).
         - OpsTend aktualisiert sich selbst in Wellen, mit Signaturprüfung und automatischem Zurückrollen.
+        - Anwendungen werden jede Nacht auf einen anderen Host gesichert, bei kleinen Datenmengen mit höchstens wenigen Sekunden Unterbrechung. Das neueste Backup stellt OpsTend zum Beweis in einer abgeschotteten Sandbox wieder her; jede Anwendung lässt sich auf jedes Backup zurücksetzen.
       missing:
         - Anwendungen auf neue Versionen aktualisieren (in der Sandbox testen, umschalten, zurückrollen).
-        - Geplante Backups der Anwendungen mit Wiederherstellungstests. Heute gibt es nur das manuelle Backup eines Proxmox-Gasts.
+        - Backups auf Speicher außerhalb der Flotte und Backups, die nur Änderungen speichern.
         - Eine Anwendung anderswo starten, wenn ihr Host ausfällt.
         - Hosts automatisch neu starten und öffentliche Zugänge automatisch zurücknehmen.
 
@@ -77,7 +79,7 @@ pillars:
         - A curated catalog; each adapter describes settings, resources, devices, network access and health checks. The checks drive monitoring and repair.
         - Without AI, a first draft from a repository's container files, made with fixed rules.
       missing:
-        - Adapters that also carry updates, backup and restore, control actions and adaptations. Backup paths are recorded but not yet used.
+        - Adapters that also carry updates, control actions and adaptations. Backups already cover the data volumes an adapter marks.
         - Software that has to be built from source; adapters use published container images.
         - Reading documentation on other web sites; paste what matters into the build.
     de:
@@ -88,7 +90,7 @@ pillars:
         - Ein gepflegter Katalog; jeder Adapter beschreibt Einstellungen, Ressourcen, Geräte, Netzzugriff und Prüfungen. Die Prüfungen steuern Überwachung und Reparatur.
         - Ohne KI ein erster Entwurf aus den Container-Dateien eines Repositorys, nach festen Regeln erstellt.
       missing:
-        - Adapter, die auch Updates, Backup und Wiederherstellung, Steuerbefehle und Anpassungen mitbringen. Backup-Pfade werden erfasst, aber noch nicht benutzt.
+        - Adapter, die auch Updates, Steuerbefehle und Anpassungen mitbringen. Backups erfassen bereits die Daten-Volumes, die ein Adapter dafür markiert.
         - Software, die erst aus Quellcode gebaut werden muss; Adapter nutzen veröffentlichte Container-Images.
         - Dokumentation auf anderen Webseiten lesen; das Wichtige fügst du in den Bau ein.
 

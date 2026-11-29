@@ -16,6 +16,7 @@ inside a volume cannot redirect writes outside of it.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -30,6 +31,12 @@ from collections.abc import Iterator
 from typing import IO, Any
 
 VOLUME = re.compile(r"^opstend-[a-z0-9][a-z0-9_.-]{0,120}$")
+# One volume inside a backup: backup:<application>/<backup>/<volume>. A backup is a plain
+# directory tree with the container's user IDs, readable by root only.
+BACKUP = re.compile(
+    r"^backup:([a-z0-9][a-z0-9-]{0,40})/([a-z0-9]{8,32})/(opstend-[a-z0-9][a-z0-9_.-]{0,120})$"
+)
+BACKUP_ROOT = "/var/lib/opstend-backups"
 MANIFEST = ".opstend-manifest.json"
 # Files changed this close to the previous pass are always sent again: file system
 # timestamps are coarse, so a write in the same instant could look unchanged.
@@ -65,8 +72,44 @@ def to_host(ident: int, mapping: IdMap) -> int:
     raise ValueError(f"user {ident} does not exist in the target container")
 
 
-def volume_path(name: str) -> str:
-    """The directory of an OpsTend volume on this host."""
+def backup_directory(workload: str, backup: str) -> str:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", workload) or not re.fullmatch(
+        r"[a-z0-9]{8,32}", backup
+    ):
+        raise ValueError("not a backup")
+    return os.path.join(BACKUP_ROOT, workload, backup)
+
+
+def delete_backup(workload: str, backup: str) -> bool:
+    path = backup_directory(workload, backup)
+    if not os.path.isdir(path):
+        return False
+    shutil.rmtree(path)
+    with contextlib.suppress(OSError):  # the application's folder, once empty
+        os.rmdir(os.path.dirname(path))
+    return True
+
+
+def _backup_path(match: re.Match[str], create: bool) -> str:
+    workload, backup, volume = match.groups()
+    directory = backup_directory(workload, backup)
+    path = os.path.join(directory, volume)
+    if create:
+        # Only root may look inside: the files belong to users that mean nothing on this
+        # host, and some may be set-user-ID inside the application.
+        os.makedirs(BACKUP_ROOT, mode=0o700, exist_ok=True)
+        os.chmod(BACKUP_ROOT, 0o700)
+        os.makedirs(path, mode=0o700, exist_ok=True)
+    if not os.path.isdir(path):
+        raise ValueError("this backup is not on this machine")
+    return path
+
+
+def volume_path(name: str, create: bool = False) -> str:
+    """The directory of an OpsTend volume, or of a volume in a backup, on this host."""
+    found = BACKUP.fullmatch(name)
+    if found:
+        return _backup_path(found, create)
     if not VOLUME.fullmatch(name):
         raise ValueError("not an OpsTend volume")
     out = subprocess.run(
@@ -328,9 +371,18 @@ def cli_export(volume: str) -> int:
 
 def cli_import(volume: str) -> int:
     options = _options(sys.stdin.buffer)
-    result = receive(volume_path(volume), sys.stdin.buffer, parse_idmap(options.get("idmap", [])))
+    result = receive(
+        volume_path(volume, create=True), sys.stdin.buffer, parse_idmap(options.get("idmap", []))
+    )
     # Swallow the tar padding so the sender does not see a closed pipe.
     while sys.stdin.buffer.read(1024 * 1024):
         pass
     print(json.dumps(result))
+    return 0
+
+
+def cli_delete_backup() -> int:
+    request = json.loads(sys.stdin.buffer.readline() or b"{}")
+    deleted = delete_backup(str(request.get("workload", "")), str(request.get("backup", "")))
+    print(json.dumps({"deleted": deleted}))
     return 0
