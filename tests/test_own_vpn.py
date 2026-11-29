@@ -138,13 +138,15 @@ async def test_own_wireguard_is_checked_both_ways_before_joining():
     assert "PostUp" not in applied
     join = next(command for command, _ in ssh.commands if "--address 10.8.0.2" in command)
     assert "--label vpn" not in join and "external=yes" in join
-    assert any("create_connection" in c and "10.20.10.12 47471" in c for c, _ in ssh.commands)
+    for port in (47471, 8443):  # cluster traffic, and the web port that joining needs
+        assert any("create_connection" in c and f"10.20.10.12 {port}" in c for c, _ in ssh.commands)
 
 
 async def test_nothing_joins_when_a_direction_is_blocked_or_the_lan_is_missing():
     req = linux.LinuxRequest(address="100.92.1.5", host_key="k", external=True, vpn="connected")
     for ssh, probe_ok, reason in (
-        (Ssh(blocked=["10.20.10.12"]), True, "10.20.10.12"),
+        (Ssh(blocked=["10.20.10.12"]), True, "10.20.10.12:47471"),
+        (Ssh(blocked=["10.20.10.11 8443"]), True, "10.20.10.11:8443"),
         (Ssh(), False, "static route"),
     ):
         task, _ = await run_own(req, ssh, probe_ok)

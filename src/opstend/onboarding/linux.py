@@ -440,6 +440,7 @@ REACH = (
     "'import socket,sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 6).close()'"
 )
 CLUSTER_PORT = 47471
+WEB_PORT = 8443  # joining goes through the web app of a node
 
 
 async def reachable(address: str, port: int, timeout: float = 6) -> bool:
@@ -523,21 +524,21 @@ async def _own_vpn(
         # Right after a tunnel comes up the first packets may be lost.
         blocked: list[str] = []
         for target in nodes:
-            for _attempt in range(5):
-                result = await ssh.run(
-                    f"{REACH} {shlex.quote(target)} {CLUSTER_PORT}", check=False, timeout=20
-                )
-                if result.code == 0:
-                    break
-                await asyncio.sleep(2)
-            else:
-                blocked.append(target)
+            for port in (CLUSTER_PORT, WEB_PORT):
+                for _attempt in range(5):
+                    result = await ssh.run(
+                        f"{REACH} {shlex.quote(target)} {port}", check=False, timeout=20
+                    )
+                    if result.code == 0:
+                        break
+                    await asyncio.sleep(2)
+                else:
+                    blocked.append(f"{target}:{port}")
         if blocked:
             raise RuntimeError(
                 tr(
-                    "From the new host, OpsTend on {addresses} (port {port}) cannot be reached. Two usual reasons: your VPN's rules do not allow it, or the replies do not find back – your router needs a route to the VPN network via your VPN server.",
+                    "From the new host, these cannot be reached: {addresses}. Two usual reasons: your VPN's rules do not allow it, or the replies do not find back – your router needs a route to the VPN network via your VPN server.",
                     addresses=", ".join(blocked),
-                    port=CLUSTER_PORT,
                 )
             )
         for _attempt in range(5):
