@@ -19,6 +19,7 @@ import httpx
 import uvicorn
 
 from opstend import __version__, actions, i18n
+from opstend.adapters.runner import Runner
 from opstend.cluster import discovery, placement
 from opstend.cluster.consensus import NotLeader, RaftConfig, RaftNode, RaftStorage, Role
 from opstend.cluster.enrollment import ClusterCA
@@ -27,15 +28,27 @@ from opstend.cluster.remote import Machines
 from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
 from opstend.core.audit import AuditLog
-from opstend.core.jobs import ActionRegistry, Engine, Job
+from opstend.core.jobs import ActionRegistry, Engine, Job, Step
 from opstend.core.models import Node, NodeState, Resources, Usage
-from opstend.core.policy import Governor, Policy
+from opstend.core.policy import Category, Governor, Policy, Verdict
 from opstend.core.store import Store
 from opstend.integrations import Integrations
 from opstend.secrets import DataKey, Vault
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
 from opstend.state import Fleet
+from opstend.vpn.manager import DOC as VPN_DOC
+from opstend.vpn.manager import (
+    SiteVpn,
+    Vpn,
+    free_address,
+    lan_of,
+    link_facts,
+    local_nodes,
+    ping,
+    rank_hubs,
+    status_on,
+)
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.zorec import selection
 from opstend.zorec.assistant import Zorec
@@ -109,8 +122,14 @@ class Runtime:
             is_leader=lambda: self.raft.role == Role.LEADER,
             writer=self.write,
         )
+        self.version = __version__
+        self.demo_delay = demo_delay
         if demo:
             from opstend.demo import fixtures
+            from opstend.demo.onboarding import DemoRunner, no_ping
+
+            self.demo_runner: Runner = DemoRunner(self.store, demo_delay * 0.3)
+            self._no_ping = no_ping
 
             fixtures.load(self.store)
             self.integrations = Integrations()
@@ -131,10 +150,13 @@ class Runtime:
                 self.machines,  # type: ignore[arg-type]
             )
         actions.register(self.registry, self.store, self.backend)
+        if isinstance(self.backend, actions.DemoBackend):
+            self.backend.vpn = self.vpn
         if isinstance(self.backend, actions.LiveBackend):
             self.backend.node_update = self._node_update
             self.backend.write = self.write
             self.backend.vault = self.vault
+            self.backend.vpn = self.vpn
         self._policy_raw: str | None = None
         self.governor = Governor(Policy())
         self.reconciler = Reconciler(self.governor, self.engine)
@@ -145,8 +167,11 @@ class Runtime:
         self._providers: dict[str, Provider] = {}
         self._selection_running = False
         from opstend.api.console_api import Screens
+        from opstend.onboarding.tasks import Tasks
 
         self.screens = Screens()
+        self.tasks = Tasks(self.publish)
+        self._vpn_down_since: float | None = None
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
         self._tasks: list[asyncio.Task[Any]] = []
         self.started_at = datetime.now(UTC)
@@ -387,6 +412,7 @@ class Runtime:
             self._tasks.append(
                 asyncio.create_task(self._loop(self._collect_own, 60.0, leader_only=False))
             )
+            self._tasks.append(asyncio.create_task(self._loop(self._vpn_watch, 30.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._scan, 6 * 3600.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._model_search, 1800.0)))
             if self.config.discovery_subnets:
@@ -503,6 +529,160 @@ class Runtime:
             }
         )
         return issued.token
+
+    # -- adding hosts, integrations and the site VPN -----------------------
+
+    async def join_token(self) -> str:
+        """A one-time join token; only the founding node can sign, so ask it if needed."""
+        if self.demo:
+            return "opstend1.demo.demo"
+        if self.identity is not None and self.identity.ca() is not None:
+            return await self.issue_join_token()
+        peers = json.loads(self.store.meta("peers") or "{}")
+        if self.identity is None:
+            raise RuntimeError("this node has no cluster identity")
+        for node_id, url in peers.items():
+            if node_id == self.config.node.id:
+                continue
+            with contextlib.suppress(httpx.HTTPError):
+                async with httpx.AsyncClient(
+                    verify=self.identity.client_context(), timeout=10
+                ) as c:
+                    resp = await c.post(f"{url}/cluster/join-token", json={})
+                if resp.status_code == 200:
+                    return str(resp.json()["token"])
+        raise RuntimeError("the node that created the cluster is not reachable")
+
+    def node_names(self) -> set[str]:
+        return {n["name"] for n in self.store.list("node")} | {
+            n["id"].removeprefix("node-") for n in self.store.list("node")
+        }
+
+    def node_by_name(self, name: str) -> dict[str, Any] | None:
+        return next((n for n in self.store.list("node") if n["id"] == f"node-{name}"), None)
+
+    def runner_for(self, node_id: str) -> Runner:
+        """The agent of a cluster node (this one or another over mutual TLS)."""
+        if self.demo:
+            return self.demo_runner
+        if node_id == self.config.node.id:
+            from opstend.agent import AgentRunner
+
+            return AgentRunner()
+        node = self.store.get("node", node_id)
+        if node is None or not node.get("host_id") or node["host_id"] not in self.machines:
+            raise ConnectionError(f"{node_id} does not manage its machine")
+        return self.machines[node["host_id"]].runner
+
+    def load_vpn(self) -> Vpn | None:
+        doc = self.store.get("vpn", VPN_DOC)
+        return Vpn.model_validate(doc) if doc else None
+
+    def vpn(self) -> SiteVpn:
+        async def save(doc: Vpn) -> None:
+            await self.write(
+                {"op": "put", "kind": "vpn", "id": doc.id, "data": doc.model_dump(mode="json")}
+            )
+
+        return SiteVpn(
+            self.load_vpn,
+            save,
+            self.vault,
+            self.write,
+            self.runner_for,
+            lambda: self.fleet().nodes(),
+            verify_seconds=3 if self.demo else 45,
+        )
+
+    async def vpn_defaults(self, ping_used: bool = True) -> dict[str, Any]:
+        """The best hub, its reasons, a free virtual address and the networks behind it."""
+        nodes = self.fleet().nodes()
+        local = local_nodes(nodes)
+        facts: dict[str, dict[str, Any]] = {}
+        for n in local:
+            try:
+                facts[n.id] = await asyncio.wait_for(link_facts(self.runner_for(n.id)), 15)
+            except Exception as exc:
+                log.debug("no link facts for %s: %s", n.id, exc)
+        ranked = rank_hubs(nodes, facts, list(self.raft.voters))
+        usable = [c for c in ranked if c["usable"]]
+        if not usable:
+            raise RuntimeError("no healthy node in the local network can run the VPN")
+        hub = usable[0]
+        fleet = self.fleet()
+        used = {n.address for n in nodes} | {c.ip for c in fleet.clients() if c.ip}
+        used |= {ip for g in fleet.guests() for nic in g.nics for ip in nic.ips}
+        hub_lan = lan_of(hub["address"])
+        vip = None
+        if ping_used:
+            check = self._no_ping if self.demo else ping
+            vip = f"{await free_address(hub_lan, used, check)}/24"
+        networks = sorted({lan_of(n.address) for n in local})
+        in_use = networks + [n.subnet for n in fleet.networks() if n.subnet]
+        return {
+            "hub": hub,
+            "candidates": ranked,
+            "vip": vip,
+            "networks": networks,
+            "in_use": in_use,
+            "names": {n.id: n.name for n in nodes},
+        }
+
+    async def vpn_status(self) -> dict[str, Any]:
+        vpn = self.load_vpn()
+        if vpn is None:
+            return {}
+        return await asyncio.wait_for(status_on(self.runner_for(vpn.hub_node)), 20)
+
+    def refresh_integrations(self) -> None:
+        if not self.demo:
+            self.integrations.refresh(self.store.list("integration"), self.vault.reveal)
+
+    async def _vpn_watch(self) -> None:
+        """Move the VPN when its node fails; re-apply roles that drifted."""
+        vpn = self.load_vpn()
+        if vpn is None:
+            return
+        node = self.store.get("node", vpn.hub_node)
+        loop = asyncio.get_running_loop()
+        if node is None or node.get("state") == "down":
+            self._vpn_down_since = self._vpn_down_since or loop.time()
+            if loop.time() - self._vpn_down_since < 30:
+                return
+            defaults = await self.vpn_defaults(ping_used=False)
+            target = next(
+                (c for c in defaults["candidates"] if c["usable"] and c["node_id"] != vpn.hub_node),
+                None,
+            )
+            if target is None:
+                return
+            decision = self.governor.decide(Category.RESCHEDULE, "vpn", urgent=True)
+            if decision.verdict == Verdict.RUN:
+                self.governor.spend(Category.RESCHEDULE, "vpn")
+                result = await self.vpn().move(target["node_id"], old_reachable=False)
+                self.audit.record("opstend", "vpn.failover", "vpn/site", detail=result)
+                self._vpn_down_since = None
+            elif not any(j.target == "vpn/site" for j in self.engine.list(open_only=True)):
+                await self.engine.preview(
+                    Job(
+                        title="",
+                        category="network",
+                        target="vpn/site",
+                        reason=decision.reason,
+                        requested_by="opstend",
+                        steps=[
+                            Step(
+                                action="vpn.move",
+                                params={"target": target["node_id"], "dead": True},
+                            )
+                        ],
+                    )
+                )
+            return
+        self._vpn_down_since = None
+        fixed = await self.vpn().enforce()
+        if fixed:
+            self.audit.record("opstend", "vpn.enforce", "vpn/site", detail={"nodes": fixed})
 
     async def stop(self) -> None:
         beacons = getattr(self, "_beacons", None)
@@ -703,6 +883,7 @@ class Runtime:
 
     async def _collect(self) -> None:
         """Leader: read the shared integrations; machines reported by their nodes stay."""
+        self.refresh_integrations()
         snapshot = await self.integrations.collect()
         keep = sorted({n["host_id"] for n in self.store.list("node") if n.get("host_id")})
         for kind, docs in snapshot.items():
@@ -740,8 +921,6 @@ class Runtime:
         self.publish({"type": "tick"})
 
     async def _seed_demo_jobs(self) -> None:
-        from opstend.core.jobs import Step
-
         if self.store.meta("demo.seeded"):
             return
         self.store.set_meta("demo.seeded", "1")

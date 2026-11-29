@@ -331,6 +331,14 @@ def cluster_app(rt: Runtime) -> FastAPI:
     console_api.cluster_screen_routes(app, rt)
     console_api.cluster_shell_routes(app, rt)
 
+    @app.post("/cluster/join-token")
+    async def join_token() -> dict[str, str]:
+        """A member asks the founding node for a join token while it adds a host."""
+        try:
+            return {"token": await rt.issue_join_token()}
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
     @app.post("/cluster/heartbeat")
     async def heartbeat(body: dict[str, Any]) -> dict[str, Any]:
         node = rt.store.get("node", str(body.get("id")))

@@ -14,6 +14,7 @@ import { Security } from "./pages/Security";
 import { Apps, FromRepository, InstallWizard, WorkloadDetail } from "./pages/Apps";
 import { Settings } from "./pages/Settings";
 import { Console } from "./pages/Console";
+import { AddHost } from "./pages/AddHost";
 import { Screen } from "./pages/Screen";
 import { Updates } from "./pages/Updates";
 
@@ -82,6 +83,7 @@ function Shell() {
     const p = route.path;
     if (p === "/") return <Operations />;
     if (p === "/infra") return <Infrastructure />;
+    if (p === "/infra/add") return <AddHost />;
     if (p.startsWith("/hosts/")) return <HostDetail id={decodeURIComponent(p.slice(7))} />;
     if (p.startsWith("/guests/")) return <GuestDetail id={decodeURIComponent(p.slice(8))} />;
     if (p.startsWith("/devices/")) return <DeviceDetail id={decodeURIComponent(p.slice(9))} />;

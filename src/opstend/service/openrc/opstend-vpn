@@ -1,0 +1,15 @@
+#!/sbin/openrc-run
+# OpsTend VPN: WireGuard interface, virtual address and routes
+description="OpsTend VPN"
+
+depend() {
+  need net
+}
+
+start() {
+  /opt/opstend/current/bin/opstend vpn-up
+}
+
+stop() {
+  return 0
+}

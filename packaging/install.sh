@@ -21,7 +21,11 @@ PREFIX="/opt/opstend"
 CONF="/etc/opstend"
 DATA="/var/lib/opstend"
 VERSION="latest"
-JOIN=""
+JOIN="${OPSTEND_JOIN:-}"          # preferred over --join: not visible in the process list
+NAME=""
+ADDRESS=""
+SITE=""
+LABELS=""
 DEMO="no"
 WHEEL_FILE=""
 SERVICE="yes"
@@ -33,6 +37,10 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --version) VERSION="$2"; shift 2 ;;
     --join) JOIN="$2"; shift 2 ;;
+    --name) NAME="$2"; shift 2 ;;               # node name (default: the host name)
+    --address) ADDRESS="$2"; shift 2 ;;         # address other nodes use to reach this one
+    --site) SITE="$2"; shift 2 ;;
+    --label) LABELS="$LABELS $2"; shift 2 ;;    # key=value, may be repeated
     --demo) DEMO="yes"; shift ;;
     --wheel) WHEEL_FILE="$2"; shift 2 ;;        # install a local wheel (CI, air-gapped)
     --no-service) SERVICE="no"; shift ;;        # install only; do not set up services
@@ -148,6 +156,11 @@ if [ ! -x "$REL/bin/opstend" ] || [ -n "$WHEEL_FILE" ]; then
   # shellcheck disable=SC2086
   VIRTUAL_ENV="$REL" "$PREFIX/bin/uv" pip install -q --reinstall-package opstend $EXTRA_INDEX "$TMP/${WHEEL}[signing]"
 fi
+# Keep the package: this node installs hosts you add with exactly the same version.
+if [ -f "$TMP/${WHEEL:-}" ]; then
+  mkdir -p "$REL/wheel"; rm -f "$REL/wheel"/opstend-*.whl
+  install -m 0644 "$TMP/$WHEEL" "$REL/wheel/$WHEEL"
+fi
 PREV="$(readlink "$PREFIX/current" 2>/dev/null || true)"
 ln -sfn "$REL" "$PREFIX/current.new" && mv -T "$PREFIX/current.new" "$PREFIX/current"
 
@@ -164,14 +177,25 @@ fi
 install -d -m 0750 -o opstend -g opstend "$DATA"
 install -d -m 0750 -o root -g opstend "$CONF" "$CONF/secrets"
 # The address other nodes use: the source address of the default route.
-ADDR="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)"
+ADDR="$ADDRESS"
+[ -n "$ADDR" ] || ADDR="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)"
 [ -n "$ADDR" ] || ADDR="$(hostname -I 2>/dev/null | awk '{print $1}')"
+[ -n "$NAME" ] || NAME="$(cat /proc/sys/kernel/hostname)"
+case "$NAME$SITE" in *[!A-Za-z0-9._-]*) die "--name and --site may only contain letters, digits, '.', '_' and '-'" ;; esac
+LABEL_YAML=""
+for pair in $LABELS; do
+  key="${pair%%=*}"; value="${pair#*=}"
+  case "$key$value" in *[!A-Za-z0-9._-]*) die "invalid --label $pair" ;; esac
+  LABEL_YAML="$LABEL_YAML${LABEL_YAML:+, }$key: \"$value\""
+done
 if [ ! -f "$CONF/opstend.yaml" ]; then
   cat > "$CONF/opstend.yaml" <<YAML
 node:
-  name: $(cat /proc/sys/kernel/hostname)
+  id: node-$NAME
+  name: $NAME
   address: ${ADDR:-127.0.0.1}
-  site: default
+  site: ${SITE:-default}
+  labels: {$LABEL_YAML}
 listen:
   web: 0.0.0.0:8443
 data_dir: $DATA

@@ -7,10 +7,17 @@
 #
 # The lab gets its own bridge with NAT to the internet. Lab VMs cannot reach the
 # host's LAN (private ranges are dropped), so experiments stay contained.
-# Settings via environment: LAB_VMID (9401), LAB_COUNT (3), LAB_BRIDGE (vmbr9400),
+# Nested Proxmox VE nodes for HA tests (needs nested virtualisation), then run
+# scripts/lab/pve-node-install.sh on each:
+#   sudo LAB_VMID=9411 LAB_NAME=pve-lab LAB_IP=21 sh scripts/lab/proxmox-lab.sh up
+#
+# Settings via environment: LAB_NAME (opstend-lab), LAB_IP (11, first host part),
+# LAB_VMID (9401), LAB_COUNT (3), LAB_BRIDGE (vmbr9400),
 # LAB_NET (10.94.0), LAB_UPLINK (vmbr0), LAB_STORAGE (local-lvm), LAB_MEM (6144),
 # LAB_CORES (4), LAB_DISK (32G), LAB_KEY (~/.ssh/opstend-lab.pub of the caller).
 set -eu
+NAME="${LAB_NAME:-opstend-lab}"
+FIRST_IP="${LAB_IP:-11}"
 VMID="${LAB_VMID:-9401}"
 COUNT="${LAB_COUNT:-3}"
 BRIDGE="${LAB_BRIDGE:-vmbr9400}"
@@ -70,9 +77,9 @@ image() {
 vm_up() {
   i=0
   while [ "$i" -lt "$COUNT" ]; do
-    id=$((VMID + i)); n=$((i + 1)); ip="$NET.$((10 + n))"
+    id=$((VMID + i)); n=$((i + 1)); ip="$NET.$((FIRST_IP + i))"
     if qm status "$id" >/dev/null 2>&1; then i=$((i + 1)); continue; fi
-    qm create "$id" --name "opstend-lab-$n" --memory "$MEM" --cores "$CORES" --cpu host \
+    qm create "$id" --name "$NAME-$n" --memory "$MEM" --cores "$CORES" --cpu host \
       --machine q35 --scsihw virtio-scsi-single --net0 "virtio,bridge=$BRIDGE" \
       --serial0 socket --vga serial0 --agent enabled=1 --ostype l26 \
       --tags opstend-lab --description "OpsTend test lab node $n (disposable)"
@@ -82,7 +89,7 @@ vm_up() {
       --ipconfig0 "ip=$ip/24,gw=$NET.1" --nameserver 9.9.9.9 --ciuser opstend \
       --sshkeys "$KEY" >/dev/null
     qm start "$id"
-    say "started opstend-lab-$n ($id) at $ip"
+    say "started $NAME-$n ($id) at $ip"
     i=$((i + 1))
   done
 }

@@ -177,3 +177,37 @@ test("command execution is set per mode in the AI settings", async ({ page }) =>
   await expect(row).toContainText("Alles, was nicht gesperrt ist, läuft sofort");
   await expect(page.getByText("Ungespeicherte Änderungen")).toBeVisible();
 });
+
+test("adding a host from a network search takes a few clicks", async ({ page }) => {
+  await page.goto("/#/infra");
+  await page.getByRole("link", { name: "Host hinzufügen" }).click();
+  await page.getByRole("button", { name: /In meinem Netz/ }).click();
+  const found = page.getByTestId("candidates");
+  await expect(found).toContainText("raspi-keller");
+  await expect(found.locator(".candidate", { hasText: "nuc-c" })).toBeDisabled();
+  await found.locator(".candidate", { hasText: "minipc" }).click();
+  await expect(page.getByTestId("fingerprint")).toContainText("SHA256:");
+  await page.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+  await page.locator('input[name="ssh-password"]').fill("one-time-password");
+  await page.getByRole("button", { name: "Host hinzufügen" }).click();
+  await expect(page.getByTestId("task-steps")).toContainText("Per SSH verbinden");
+  await page.getByRole("button", { name: "Host öffnen" }).click({ timeout: 20_000 });
+  await expect(page.getByRole("heading", { name: "minipc" })).toBeVisible();
+});
+
+test("an external host brings up a VPN, which can then be moved", async ({ page }) => {
+  await page.goto("/#/infra/add");
+  await page.getByRole("button", { name: /Externer Host/ }).click();
+  await page.locator('input[name="external-address"]').fill("10.20.10.57");
+  await page.getByRole("button", { name: "Weiter" }).click();
+  await page.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+  await expect(page.getByTestId("vpn-plan")).toContainText("WireGuard");
+  await page.locator('input[name="ssh-password"]').fill("one-time-password");
+  await page.getByRole("button", { name: "Host hinzufügen" }).click();
+  await expect(page.getByTestId("task-steps")).toContainText("Tunnel funktioniert", { timeout: 20_000 }); // translated on read;
+  await page.getByRole("link", { name: "VPN anzeigen" }).click({ timeout: 20_000 });
+  await expect(page.getByRole("row", { name: /raspi-keller/ })).toContainText("verbunden");
+  await page.getByRole("button", { name: "Umziehen", exact: true }).click();
+  await page.getByTestId("vpn-targets").getByRole("button", { name: "Hierhin umziehen" }).first().click();
+  await expect(page.getByRole("dialog")).toContainText("VPN-Dienst nach");
+});

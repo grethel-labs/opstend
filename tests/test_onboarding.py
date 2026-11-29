@@ -1,0 +1,280 @@
+import asyncio
+import time
+
+import asyncssh
+import pytest
+from fastapi.testclient import TestClient
+
+from opstend.api.app import build_app
+from opstend.config import Config
+from opstend.core.models import Node, NodeState, Resources, Usage
+from opstend.onboarding import linux, scan
+from opstend.onboarding.ssh import Session, SSHError, host_key
+from opstend.runtime import Runtime
+from opstend.vpn import manager, system
+
+
+@pytest.fixture
+def client():
+    rt = Runtime(Config(), demo=True, demo_delay=0.01)
+    with TestClient(build_app(rt)) as c:
+        s = c.get("/api/session", headers={"accept-language": "en"}).json()
+        c.headers["x-csrf-token"] = s["csrf"]
+        c.rt = rt
+        yield c
+
+
+def wait_task(client, task_id):
+    for _ in range(300):
+        task = client.get(f"/api/onboarding/tasks/{task_id}").json()
+        if task["state"] != "running":
+            return task
+        time.sleep(0.02)
+    raise AssertionError("task did not finish")
+
+
+def approve_and_wait(client, job):
+    client.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
+    for _ in range(300):
+        state = client.get(f"/api/jobs/{job['id']}").json()["job"]["state"]
+        if state in ("succeeded", "failed", "rolled_back"):
+            return state
+        time.sleep(0.02)
+    raise AssertionError("job did not finish")
+
+
+def test_search_then_add_a_local_host(client):
+    task = wait_task(client, client.post("/api/onboarding/scan", json={}).json()["id"])
+    found = {c["name"]: c for c in task["result"]["candidates"]}
+    assert found["minipc"]["kind"] == "linux" and found["nuc-c"]["managed"]
+    fp = client.post(
+        "/api/onboarding/fingerprint", json={"kind": "ssh", "address": "10.20.10.44"}
+    ).json()
+    task = client.post(
+        "/api/onboarding/linux",
+        json={"address": "10.20.10.44", "host_key": fp["key"], "password": "hunter22-secret"},
+    ).json()
+    assert "hunter22" not in str(task)
+    task = wait_task(client, task["id"])
+    assert task["state"] == "done", task
+    assert [s["state"] for s in task["steps"]] == ["done"] * len(task["steps"])
+    assert task["result"]["host_id"] == "linux:minipc"
+    assert any(h["id"] == "linux:minipc" for h in client.get("/api/hosts").json())
+    # The password is nowhere in the replicated state.
+    assert "hunter22" not in str(client.rt.store.dump())
+
+
+def test_external_host_gets_a_vpn_and_the_hub_can_move(client):
+    task = client.post(
+        "/api/onboarding/linux",
+        json={
+            "address": "1.0.0.40",
+            "host_key": "ssh-ed25519 " + "A" * 60,
+            "password": "x" * 12,
+            "external": True,
+        },
+    ).json()
+    task = wait_task(client, task["id"])
+    assert task["state"] == "done", task
+    state = client.get("/api/vpn").json()
+    vpn = state["vpn"]
+    assert vpn["peers"][0]["direction"] == "hub_dials", (
+        "a public address is dialled; no port forward"
+    )
+    assert vpn["peers"][0]["address"].startswith("10.213.0.")
+    assert vpn["peers"][0]["live"]["latest_handshake"]
+    node = next(n for n in client.rt.fleet().nodes() if n.name == "edge-neu")
+    assert (
+        node.labels == {"external": "yes", "voter": "no"}
+        and node.address == vpn["peers"][0]["address"]
+    )
+    # A second external host reuses the same VPN service.
+    task = wait_task(
+        client,
+        client.post(
+            "/api/onboarding/linux",
+            json={
+                "address": "10.20.10.57",
+                "host_key": "ssh-ed25519 " + "B" * 60,
+                "password": "x" * 12,
+                "external": True,
+            },
+        ).json()["id"],
+    )
+    assert task["state"] == "done", task
+    assert "Using the VPN service" in task["steps"][2]["detail"]
+    assert len(client.get("/api/vpn").json()["vpn"]["peers"]) == 2
+    plan = client.get("/api/onboarding/vpn-plan").json()
+    other = next(c for c in plan["candidates"] if c["usable"] and c["node_id"] != vpn["hub_node"])
+    job = client.post("/api/vpn/move", json={"target": other["node_id"]}).json()
+    assert "VPN" in job["title"]
+    assert approve_and_wait(client, job) == "succeeded"
+    assert client.get("/api/vpn").json()["vpn"]["hub_node"] == other["node_id"]
+
+
+def test_add_proxmox_with_one_login(client):
+    fp = client.post(
+        "/api/onboarding/fingerprint", json={"kind": "proxmox", "address": "10.20.10.31"}
+    ).json()
+    task = wait_task(
+        client,
+        client.post(
+            "/api/onboarding/proxmox",
+            json={
+                "address": "10.20.10.31",
+                "password": "root-secret-pw",
+                "fingerprint": fp["fingerprint"],
+            },
+        ).json()["id"],
+    )
+    assert task["state"] == "done", task
+    assert any(
+        i["name"] == "pve-neu" and "token_id" not in i
+        for i in client.get("/api/integrations").json()
+    )
+    assert "root-secret-pw" not in str(client.rt.store.dump())
+
+
+def test_facts_requirements_and_direction():
+    f = linux.parse_facts(
+        'arch=aarch64\nos="Raspberry Pi OS"\nhostname=pi_1\ninit=systemd\nfree_mb=5000\nnet=yes\nmember=no\n'
+    )
+    assert f.hostname == "pi-1" and f.internet and not f.member
+    linux.check_requirements(f)
+    f.member = True
+    with pytest.raises(RuntimeError, match="already belongs"):
+        linux.check_requirements(f)
+    assert linux.unique_name("nuc", {"nuc", "nuc-2"}) == "nuc-3"
+    assert (
+        linux.choose_direction("203.0.113.5", "auto") == manager.Direction.PEER_DIALS
+    )  # documentation range is not global
+    assert linux.choose_direction("1.1.1.1", "auto") == manager.Direction.HUB_DIALS
+    assert linux.choose_direction("192.168.4.2", "auto") == manager.Direction.PEER_DIALS
+
+
+def test_vpn_configuration_cannot_carry_commands():
+    key = system.public_key(system.new_private_key())
+    for endpoint in ("host:51820\nPostUp = rm -rf /", "a b:1", "host:99999", "$(id):1"):
+        with pytest.raises(ValueError):
+            system.WgPeer(public_key=key, allowed_ips=["10.0.0.0/24"], endpoint=endpoint)
+    with pytest.raises(ValueError):
+        system.WgPeer(public_key=key, allowed_ips=["0.0.0.0/0"])
+    with pytest.raises(ValueError):
+        system.WgPeer(public_key="x", allowed_ips=["10.0.0.0/24"])
+    with pytest.raises(ValueError):
+        system.SystemConfig(role="hub", address="8.8.8.8/24")
+    with pytest.raises(ValueError):
+        system.SystemConfig.model_validate({"role": "off", "post_up": "id"})
+    cfg = system.SystemConfig(
+        role="hub",
+        address="10.213.0.1/24",
+        private_key=system.new_private_key(),
+        listen_port=51820,
+        peers=[system.WgPeer(public_key=key, allowed_ips=["10.213.0.2/32"])],
+        forward=True,
+    )
+    text = system.wg_setconf(cfg, cfg.private_key)
+    assert "PostUp" not in text and "AllowedIPs = 10.213.0.2/32" in text
+    assert "masquerade" in system.nft_rules(cfg)
+    dump = (
+        "priv\tpub\t51820\toff\n"
+        + f"{key}\t(none)\t1.2.3.4:5\t10.213.0.2/32\t1700000000\t10\t20\toff\n"
+    )
+    assert system.parse_dump(dump)[0]["latest_handshake"] == 1700000000 and "priv" not in str(
+        system.parse_dump(dump)
+    )
+
+
+def test_vpn_configs_for_hub_peer_and_routes():
+    key = system.new_private_key()
+    vpn = manager.Vpn(
+        subnet="10.213.0.0/24",
+        hub_node="n1",
+        vip="10.0.0.250/24",
+        endpoint="10.0.0.250:51820",
+        public_key=system.public_key(key),
+        networks=["10.0.0.0/24"],
+    )
+    pk = system.public_key(system.new_private_key())
+    vpn.peers.append(
+        manager.Peer(name="e", public_key=pk, address=vpn.next_address(), direction="peer_dials")
+    )
+    hub = manager.hub_config(vpn, key, endpoints={pk: "198.51.100.1:4000"})
+    assert hub.vip == "10.0.0.250/24" and hub.peers[0].endpoint == "198.51.100.1:4000"
+    assert manager.hub_config(vpn, key, vip=False).vip is None
+    peer = manager.peer_config(vpn, vpn.peers[0])
+    assert (
+        peer.peers[0].endpoint == "10.0.0.250:51820" and "10.0.0.0/24" in peer.peers[0].allowed_ips
+    )
+    assert manager.route_config(vpn).routes[0].via == "10.0.0.250"
+    assert manager.free_subnet(["10.213.0.0/16"]) == "10.214.0.0/24"
+
+
+def test_hub_ranking_explains_itself():
+    def node(i, free, wifi=False, state=NodeState.HEALTHY, labels=None):
+        return Node(
+            id=i,
+            name=i,
+            address="10.0.0.1",
+            state=state,
+            labels=labels or {},
+            capacity=Resources(cpu_cores=4, memory_mb=free),
+            usage=Usage(cpu_pct=0, memory_mb=0),
+        )
+
+    ranked = manager.rank_hubs(
+        [
+            node("wifi", 16000),
+            node("wired", 8000),
+            node("dead", 64000, state=NodeState.DOWN),
+            node("ext", 64000, labels={"external": "yes"}),
+        ],
+        {"wifi": {"wireless": True}, "wired": {"wireless": False, "speed": 2500}},
+        ["wired"],
+    )
+    assert [c["node_id"] for c in ranked] == ["wired", "wifi", "dead"]
+    assert any("2500" in r for r in ranked[0]["reasons"])
+
+
+def test_scan_suggestions_and_os_hints():
+    assert scan.suggested_networks(["192.168.1.20", "8.8.8.8", "x"], ["10.1.0.0/24"]) == [
+        "10.1.0.0/24",
+        "192.168.1.0/24",
+    ]
+    assert scan.os_hint("SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u3") == "Debian 12"
+
+
+class _Server(asyncssh.SSHServer):
+    def password_auth_supported(self):
+        return True
+
+    def validate_password(self, username, password):
+        return password == "right"
+
+
+async def _handle(process):
+    process.stdout.write(f"ran:{process.command}\n")
+    process.exit(0)
+
+
+async def test_ssh_sends_credentials_only_to_the_confirmed_host_key():
+    server_key = asyncssh.generate_private_key("ssh-ed25519")
+    server = await asyncssh.create_server(
+        _Server, "127.0.0.1", 0, server_host_keys=[server_key], process_factory=_handle
+    )
+    port = server.sockets[0].getsockname()[1]
+    try:
+        seen = await host_key("127.0.0.1", port)
+        assert seen["fingerprint"].startswith("SHA256:")
+        session = await Session.connect("127.0.0.1", seen["key"], "root", "right", port=port)
+        out = await session.run("uname -a")
+        assert out.stdout.startswith("ran:sh -c")
+        await session.close()
+        other = asyncssh.generate_private_key("ssh-ed25519").export_public_key().decode().strip()
+        with pytest.raises(SSHError, match="host key changed"):
+            await Session.connect("127.0.0.1", other, "root", "right", port=port)
+        with pytest.raises(SSHError, match="not accepted"):
+            await Session.connect("127.0.0.1", seen["key"], "root", "wrong", port=port)
+    finally:
+        server.close()
+        await asyncio.wait_for(server.wait_closed(), 5)

@@ -1,9 +1,11 @@
 import type { Guest, Host } from "../api";
+import { Icon } from "../components/Icon";
 import { Card, Empty, HealthPill, Loading, Meter, Pill, Tabs } from "../components/ui";
-import { gb, go, pct, useData, useRoute, useT } from "../lib";
+import { gb, go, pct, useCan, useData, useRoute, useT } from "../lib";
 
 export function Infrastructure() {
   const t = useT();
+  const isAdmin = useCan("admin");
   const { params } = useRoute();
   const tab = params.get("tab") ?? "hosts";
   const site = params.get("site");
@@ -22,7 +24,10 @@ export function Infrastructure() {
           <h1>{t("Hosts and guests")}</h1>
           <p className="muted">{t("Proxmox, Linux servers and their VMs, LXC and containers – with the same actions on every platform.")}</p>
         </div>
-        {site && <a className="btn" href="#/infra">{t("Show all sites")}</a>}
+        <div className="row">
+          {site && <a className="btn" href="#/infra">{t("Show all sites")}</a>}
+          {isAdmin && <a className="btn primary" href="#/infra/add" data-zorec="add-host"><Icon name="plus" size={16} />{t("Add host")}</a>}
+        </div>
       </div>
       <Tabs current={tab === "guests" ? "/infra?tab=guests" : "/infra"} items={[
         { path: "/infra", label: "Hosts", count: shownHosts.length },

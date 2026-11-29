@@ -76,10 +76,13 @@ class Proxmox:
         transport: httpx.AsyncBaseTransport | None = None,
         task_poll: float = 1.0,
         task_timeout: float = 900.0,
+        fallback_urls: list[str] | None = None,
     ) -> None:
         if not re.fullmatch(r"[\w.\-]+@[\w.\-]+![\w.\-]+", token_id):
             raise ValueError("token id must look like user@realm!name")
         self.url = url.rstrip("/")
+        # Other members of the same cluster, used when the current node stops answering.
+        self.urls = [self.url, *(u.rstrip("/") for u in fallback_urls or [])]
         self.cluster = cluster
         self.task_poll = task_poll
         self.task_timeout = task_timeout
@@ -96,8 +99,20 @@ class Proxmox:
     async def close(self) -> None:
         await self._client.aclose()
 
+    async def _send(self, method: str, path: str, **kw: Any) -> httpx.Response:
+        for attempt in range(len(self.urls)):
+            try:
+                return await self._client.request(method, path, **kw)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                if attempt == len(self.urls) - 1:
+                    raise
+                # Requests that never reached a node are safe to repeat on another member.
+                self.url = self.urls[(self.urls.index(self.url) + 1) % len(self.urls)]
+                self._client.base_url = httpx.URL(f"{self.url}/api2/json")
+        raise AssertionError("unreachable")  # pragma: no cover
+
     async def _req(self, method: str, path: str, **kw: Any) -> Any:
-        resp = await self._client.request(method, path, **kw)
+        resp = await self._send(method, path, **kw)
         if resp.status_code >= 400:
             reason = (
                 resp.json().get("errors")
@@ -357,6 +372,7 @@ class Proxmox:
         params: dict[str, Any] = {"target": target_host}
         if guest.kind == GuestKind.VM:
             params["online"] = int(online)
+            params["with-local-disks"] = 1  # also moves disks on local storage while running
         else:
             params["restart"] = 1
         await self.wait_task(node, await self.post(f"{path}/migrate", **params))

@@ -100,6 +100,11 @@ def main(argv: list[str] | None = None) -> int:
         "prepare-containers", help="install Podman and user namespaces for workloads (root)"
     )
 
+    sub.add_parser("vpn-apply", help="apply a VPN configuration given as JSON on stdin (root)")
+    sub.add_parser("vpn-up", help="bring up the stored VPN configuration (root, used at boot)")
+    sub.add_parser("vpn-status", help="show VPN peers and handshakes as JSON (root)")
+    sub.add_parser("vpn-keygen", help="create this host's VPN key and print the public key (root)")
+
     check = sub.add_parser("check-config", help="validate the configuration file")
     check.add_argument("--config", default="/etc/opstend/opstend.yaml")
 
@@ -120,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
         return _check(args)
     if args.command == "self-update":
         return _self_update(args)
+    if args.command.startswith("vpn-"):
+        return _vpn(args.command)
     if args.command == "prepare-containers":
         from opstend.workloads.hostprep import prepare
 
@@ -127,6 +134,25 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     parser.print_help()
     return 2
+
+
+def _vpn(command: str) -> int:
+    import json
+
+    from opstend.vpn import system
+
+    if command == "vpn-apply":
+        wanted = system.SystemConfig.model_validate_json(sys.stdin.read(256 * 1024))
+        print("; ".join(system.apply(wanted)))
+    elif command == "vpn-up":
+        stored = system.read_config()
+        if stored is not None:
+            print("; ".join(system.up(stored)))
+    elif command == "vpn-status":
+        print(json.dumps(system.status()))
+    elif command == "vpn-keygen":
+        print(system.keygen())
+    return 0
 
 
 if __name__ == "__main__":

@@ -1,0 +1,442 @@
+"""The root side of the OpsTend VPN: apply, run and report one WireGuard interface.
+
+The agent allows exactly ``opstend vpn-apply`` (configuration as JSON on stdin),
+``opstend vpn-status`` and ``opstend vpn-keygen``. Every value is validated and the
+interface is configured with ``ip``, ``wg`` and ``nft`` directly: there are no
+configuration files with hooks, so no input can become a command.
+
+Roles:
+
+* ``hub``: the site's VPN service; optionally holds a virtual address (VIP) that
+  moves with it, forwards into the local networks and masquerades.
+* ``peer``: an external host connected to the hub (or waiting for the hub to dial in).
+* ``route``: a node in the local network that only routes the VPN subnet to the VIP.
+* ``off``: remove everything.
+"""
+
+from __future__ import annotations
+
+import base64
+import ipaddress
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import tempfile
+from enum import StrEnum
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from opstend.workloads import hostprep
+
+IFACE = "opstend0"
+CONFIG = Path("/etc/opstend/vpn.json")
+KEYFILE = Path("/etc/opstend/vpn.key")
+TABLE = "opstend_vpn"
+UNIT = "opstend-vpn.service"
+ENDPOINT = re.compile(r"^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]{1,253}):(\d{1,5})$")
+
+
+class Role(StrEnum):
+    HUB = "hub"
+    PEER = "peer"
+    ROUTE = "route"
+    OFF = "off"
+
+
+def _key(value: str) -> str:
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except ValueError as exc:
+        raise ValueError("not a WireGuard key") from exc
+    if len(raw) != 32:
+        raise ValueError("not a WireGuard key")
+    return value
+
+
+def _private_net(value: str) -> str:
+    net = ipaddress.ip_network(value, strict=False)
+    if net.version != 4 or not net.is_private or net.prefixlen < 8:
+        raise ValueError(f"{value} is not a private IPv4 network")
+    return str(net)
+
+
+class WgPeer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    public_key: str
+    allowed_ips: list[str] = Field(min_length=1, max_length=64)
+    endpoint: str | None = None
+    keepalive: int = Field(default=25, ge=0, le=300)
+
+    _pk = field_validator("public_key")(staticmethod(_key))
+
+    @field_validator("allowed_ips")
+    @classmethod
+    def _ips(cls, v: list[str]) -> list[str]:
+        return [_private_net(x) for x in v]
+
+    @field_validator("endpoint")
+    @classmethod
+    def _endpoint(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        m = ENDPOINT.fullmatch(v)
+        if not m or not 0 < int(m.group(2)) < 65536:
+            raise ValueError("endpoint must be host:port")
+        return v
+
+
+class Route(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    to: str
+    via: str
+
+    _to = field_validator("to")(staticmethod(_private_net))
+
+    @field_validator("via")
+    @classmethod
+    def _via(cls, v: str) -> str:
+        return str(ipaddress.IPv4Address(v))
+
+
+class SystemConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Role
+    address: str | None = None  # tunnel address with prefix, e.g. 10.213.0.1/24
+    private_key: str | None = None  # None: use the key generated on this host
+    listen_port: int | None = Field(default=None, ge=1, le=65535)
+    peers: list[WgPeer] = Field(default_factory=list, max_length=256)
+    vip: str | None = None  # e.g. 192.168.1.250/24, held by the hub
+    forward: bool = False  # hub: forward and masquerade into the local networks
+    routes: list[Route] = Field(default_factory=list, max_length=64)
+
+    @field_validator("private_key")
+    @classmethod
+    def _pk(cls, v: str | None) -> str | None:
+        return None if v is None else _key(v)
+
+    @field_validator("address", "vip")
+    @classmethod
+    def _iface(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        iface = ipaddress.IPv4Interface(v)
+        if not iface.ip.is_private:
+            raise ValueError(f"{v} is not a private address")
+        return str(iface)
+
+
+def public_key(private_b64: str) -> str:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+
+    key = X25519PrivateKey.from_private_bytes(base64.b64decode(private_b64))
+    raw = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    return base64.b64encode(raw).decode()
+
+
+def new_private_key() -> str:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+
+    raw = X25519PrivateKey.generate().private_bytes(
+        serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption()
+    )
+    return base64.b64encode(raw).decode()
+
+
+def wg_setconf(cfg: SystemConfig, private_key: str) -> str:
+    lines = ["[Interface]", f"PrivateKey = {private_key}"]
+    if cfg.listen_port:
+        lines.append(f"ListenPort = {cfg.listen_port}")
+    for p in cfg.peers:
+        lines += [
+            "",
+            "[Peer]",
+            f"PublicKey = {p.public_key}",
+            f"AllowedIPs = {', '.join(p.allowed_ips)}",
+        ]
+        if p.endpoint:
+            lines.append(f"Endpoint = {p.endpoint}")
+        if p.keepalive:
+            lines.append(f"PersistentKeepalive = {p.keepalive}")
+    return "\n".join(lines) + "\n"
+
+
+def nft_rules(cfg: SystemConfig) -> str:
+    """Forwarding for the hub: VPN traffic into the local networks is masqueraded."""
+    if cfg.role != Role.HUB or not cfg.forward or not cfg.address:
+        return ""
+    tunnel = ipaddress.IPv4Interface(cfg.address).network
+    return f"""table ip {TABLE} {{
+  chain forward {{
+    type filter hook forward priority -5; policy accept;
+    iifname "{IFACE}" accept
+    oifname "{IFACE}" accept
+  }}
+  chain postrouting {{
+    type nat hook postrouting priority 90;
+    ip saddr {tunnel} oifname != "{IFACE}" masquerade
+  }}
+}}
+"""
+
+
+# --- applying ---------------------------------------------------------------------------
+
+
+def _run(
+    argv: list[str], check: bool = True, stdin: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(argv, input=stdin, capture_output=True, text=True, check=check)
+
+
+def _lan_interface(address: str) -> str:
+    """The interface whose network contains `address`."""
+    ip = ipaddress.IPv4Interface(address).ip
+    links = json.loads(_run(["ip", "-j", "-4", "addr", "show"]).stdout)
+    for link in links:
+        if link.get("ifname") in (IFACE, "lo"):
+            continue
+        for a in link.get("addr_info", []):
+            if ip in ipaddress.IPv4Network(f"{a['local']}/{a['prefixlen']}", strict=False):
+                return str(link["ifname"])
+    raise RuntimeError(f"no interface is in the network of {address}")
+
+
+def _connected_networks() -> list[ipaddress.IPv4Network]:
+    links = json.loads(_run(["ip", "-j", "-4", "addr", "show"]).stdout)
+    return [
+        ipaddress.IPv4Network(f"{a['local']}/{a['prefixlen']}", strict=False)
+        for link in links
+        if link.get("ifname") not in (IFACE, "lo")
+        and not str(link.get("ifname")).startswith(("podman", "veth", "docker", "cni"))
+        for a in link.get("addr_info", [])
+    ]
+
+
+def _check_overlap(networks: list[str]) -> None:
+    """A network this host is directly on cannot also be reached through the tunnel."""
+    mine = _connected_networks()
+    for net in networks:
+        other = ipaddress.IPv4Network(net)
+        clash = next((m for m in mine if m.overlaps(other)), None)
+        if clash is not None:
+            raise RuntimeError(
+                f"this host is already in {clash}, which overlaps {net} behind the VPN"
+            )
+
+
+def _keep_outside_tunnel(endpoint: str) -> None:
+    """Pin the route to the VPN server itself to the current path."""
+    host = endpoint.rsplit(":", 1)[0].strip("[]")
+    try:
+        ip = str(ipaddress.IPv4Address(socket.gethostbyname(host)))
+    except (OSError, ValueError):
+        return
+    current = json.loads(_run(["ip", "-j", "route", "get", ip]).stdout or "[]")
+    if current and current[0].get("dev") != IFACE:
+        argv = ["ip", "route", "replace", f"{ip}/32", "dev", current[0]["dev"]]
+        if current[0].get("gateway"):
+            argv += ["via", current[0]["gateway"]]
+        _run(argv, check=False)
+
+
+def _remove_vip(vip: str) -> None:
+    ip = str(ipaddress.IPv4Interface(vip).ip)
+    links = json.loads(_run(["ip", "-j", "-4", "addr", "show"]).stdout)
+    for link in links:
+        for a in link.get("addr_info", []):
+            if a.get("local") == ip:
+                _run(
+                    ["ip", "addr", "del", f"{ip}/{a['prefixlen']}", "dev", link["ifname"]],
+                    check=False,
+                )
+
+
+def down(previous: SystemConfig | None) -> None:
+    if previous and previous.vip:
+        _remove_vip(previous.vip)
+    if previous:
+        for r in previous.routes:
+            _run(["ip", "route", "del", r.to, "via", r.via], check=False)
+    _run(["ip", "link", "del", IFACE], check=False)
+    if shutil.which("nft"):
+        _run(["nft", "delete", "table", "ip", TABLE], check=False)
+
+
+def up(cfg: SystemConfig) -> list[str]:
+    done: list[str] = []
+    if cfg.role in (Role.HUB, Role.PEER):
+        key = cfg.private_key or KEYFILE.read_text().strip()
+        if _run(["ip", "link", "show", IFACE], check=False).returncode != 0:
+            _run(["ip", "link", "add", IFACE, "type", "wireguard"])
+        with tempfile.NamedTemporaryFile("w", dir="/run", delete=False) as fh:
+            os.chmod(fh.name, 0o600)
+            fh.write(wg_setconf(cfg, key))
+        try:
+            _run(["wg", "setconf", IFACE, fh.name])
+        finally:
+            os.unlink(fh.name)
+        if cfg.address:
+            _run(["ip", "addr", "replace", cfg.address, "dev", IFACE])
+        _run(["ip", "link", "set", IFACE, "mtu", "1420", "up"])
+        # Route every allowed network of the peers through the tunnel.
+        own = ipaddress.IPv4Interface(cfg.address).network if cfg.address else None
+        wanted = [
+            net
+            for p in cfg.peers
+            for net in p.allowed_ips
+            if own is None or not ipaddress.IPv4Network(net).subnet_of(own)
+        ]
+        if cfg.role == Role.PEER and wanted:
+            _check_overlap(wanted)
+            for p in cfg.peers:
+                if p.endpoint:
+                    _keep_outside_tunnel(p.endpoint)
+        for net in wanted:
+            _run(["ip", "route", "replace", net, "dev", IFACE])
+        done.append(f"interface {IFACE} up with {len(cfg.peers)} peer(s)")
+    if cfg.role == Role.HUB and cfg.forward:
+        Path("/proc/sys/net/ipv4/ip_forward").write_text("1\n")
+        _run(["nft", "delete", "table", "ip", TABLE], check=False)
+        _run(["nft", "-f", "-"], stdin=nft_rules(cfg))
+        done.append("forwarding into the local network")
+    if cfg.vip:
+        iface = _lan_interface(cfg.vip)
+        ip = str(ipaddress.IPv4Interface(cfg.vip).ip)
+        _run(["ip", "addr", "replace", f"{ip}/32", "dev", iface])
+        if shutil.which("arping"):
+            _run(["arping", "-U", "-c", "3", "-I", iface, ip], check=False)
+        done.append(f"virtual address {ip} on {iface}")
+    for r in cfg.routes:
+        _run(["ip", "route", "replace", r.to, "via", r.via])
+        done.append(f"route {r.to} via {r.via}")
+    return done
+
+
+def read_config() -> SystemConfig | None:
+    try:
+        return SystemConfig.model_validate_json(CONFIG.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _write_private(path: Path, data: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(data)
+
+
+def ensure_tools() -> None:
+    if shutil.which("wg") and shutil.which("nft"):
+        return
+    for tool, argv in hostprep.INSTALL:
+        if shutil.which(tool):
+            base = argv[:-1]
+            if tool == "apt-get":
+                hostprep._run(["apt-get", "update", "-q"])
+                packages = ["wireguard-tools", "nftables", "iputils-arping"]
+            else:
+                packages = ["wireguard-tools", "nftables"]
+            hostprep._run([*base, *packages])
+            return
+    raise RuntimeError("no supported package manager found to install WireGuard")
+
+
+def _service(enable: bool) -> None:
+    """Bring the VPN back after reboots."""
+    from importlib.resources import files
+
+    if Path("/run/systemd/system").exists():
+        unit = Path("/etc/systemd/system") / UNIT
+        if enable:
+            unit.write_text((files("opstend") / "service/systemd" / UNIT).read_text())
+            _run(["systemctl", "daemon-reload"])
+            _run(["systemctl", "enable", UNIT])
+        elif unit.exists():
+            _run(["systemctl", "disable", UNIT], check=False)
+            unit.unlink()
+            _run(["systemctl", "daemon-reload"])
+    elif Path("/etc/init.d").is_dir() and shutil.which("rc-update"):
+        script = Path("/etc/init.d/opstend-vpn")
+        if enable:
+            script.write_text((files("opstend") / "service/openrc/opstend-vpn").read_text())
+            script.chmod(0o755)
+            _run(["rc-update", "add", "opstend-vpn", "default"], check=False)
+        elif script.exists():
+            _run(["rc-update", "del", "opstend-vpn", "default"], check=False)
+            script.unlink()
+
+
+def apply(cfg: SystemConfig) -> list[str]:
+    if os.geteuid() != 0:
+        raise PermissionError("must run as root")
+    previous = read_config()
+    if cfg.role == Role.OFF:
+        down(previous)
+        CONFIG.unlink(missing_ok=True)
+        _service(False)
+        return ["VPN removed"]
+    ensure_tools()
+    if previous:
+        # Remove what the new configuration no longer has before bringing it up.
+        if previous.vip and previous.vip != cfg.vip:
+            _remove_vip(previous.vip)
+        for r in previous.routes:
+            if r not in cfg.routes:
+                _run(["ip", "route", "del", r.to, "via", r.via], check=False)
+        if cfg.role == Role.ROUTE or previous.role == Role.ROUTE:
+            _run(["ip", "link", "del", IFACE], check=False)
+        if cfg.role != Role.HUB and shutil.which("nft"):
+            _run(["nft", "delete", "table", "ip", TABLE], check=False)
+    done = up(cfg)
+    _write_private(CONFIG, cfg.model_dump_json())
+    _service(True)
+    return done
+
+
+def keygen() -> str:
+    """The key pair of this host (kept here); returns the public key."""
+    if KEYFILE.exists():
+        return public_key(KEYFILE.read_text().strip())
+    key = new_private_key()
+    _write_private(KEYFILE, key + "\n")
+    return public_key(key)
+
+
+def parse_dump(dump: str) -> list[dict[str, str | int | None]]:
+    """`wg show <iface> dump` without the interface line, which contains the private key."""
+    peers: list[dict[str, str | int | None]] = []
+    for line in dump.splitlines()[1:]:
+        f = line.split("\t")
+        if len(f) < 8:
+            continue
+        peers.append(
+            {
+                "public_key": f[0],
+                "endpoint": None if f[2] == "(none)" else f[2],
+                "allowed_ips": f[3],
+                "latest_handshake": int(f[4]),
+                "received": int(f[5]),
+                "sent": int(f[6]),
+            }
+        )
+    return peers
+
+
+def status() -> dict[str, object]:
+    cfg = read_config()
+    out: dict[str, object] = {"role": cfg.role if cfg else "off", "peers": []}
+    if shutil.which("wg"):
+        res = _run(["wg", "show", IFACE, "dump"], check=False)
+        if res.returncode == 0:
+            out["peers"] = parse_dump(res.stdout)
+    return out

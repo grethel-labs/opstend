@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -28,6 +30,42 @@ class Integrations:
     unifi: dict[str, Unifi] = field(default_factory=dict)  # site -> adapter
     proxmox: list[Proxmox] = field(default_factory=list)
     local: set[str] = field(default_factory=set)  # host ids of this node's own machine
+    # Integrations added in the web app: id -> (document hash, compute prefix, adapter)
+    stored: dict[str, tuple[str, str, Proxmox]] = field(default_factory=dict)
+
+    def refresh(self, docs: list[dict[str, Any]], reveal: Callable[[str], str]) -> None:
+        """Apply integrations from the replicated store, changing the maps in place."""
+        wanted = {d["id"]: d for d in docs if d.get("type") == "proxmox"}
+        for key in [k for k in self.stored if k not in wanted]:
+            _, prefix, adapter = self.stored.pop(key)
+            self.compute.pop(prefix, None)
+            if adapter in self.proxmox:
+                self.proxmox.remove(adapter)
+        for key, doc in wanted.items():
+            digest = json.dumps(doc, sort_keys=True)
+            if key in self.stored and self.stored[key][0] == digest:
+                continue
+            try:
+                pve = Proxmox(
+                    doc["urls"][0],
+                    doc["token_id"],
+                    reveal(doc["secret_id"]),
+                    cluster=doc["cluster"],
+                    cert_pem=doc.get("cert_pem"),
+                    fallback_urls=doc["urls"][1:],
+                )
+            except (KeyError, ValueError, IndexError) as exc:
+                log.error("proxmox integration %s disabled: %s", key, exc)
+                continue
+            prefix = f"pve:{doc['cluster']}:"
+            old = self.stored.get(key)
+            if old:
+                self.compute.pop(old[1], None)
+                if old[2] in self.proxmox:
+                    self.proxmox.remove(old[2])
+            self.proxmox.append(pve)
+            self.compute[prefix] = pve
+            self.stored[key] = (digest, prefix, pve)
 
     @classmethod
     def from_config(cls, config: Config) -> Integrations:

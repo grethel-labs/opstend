@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from opstend import __version__, i18n
 from opstend.adapters.base import Capability
-from opstend.api import console_api, zorec_api
+from opstend.api import console_api, onboarding_api, zorec_api
 from opstend.api import workloads as workloads_api
 from opstend.api.auth import RANK, Role, Session, Sessions, check_password, hash_password
 from opstend.cluster import rollout
@@ -936,6 +936,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files)
     zorec_api.routes(app, rt, viewer, admin, dump)
+    onboarding_api.routes(app, rt, viewer, admin, dump)
     console_api.routes(app, rt, lambda ws: sessions.get(ws.cookies.get(COOKIE)))
     console_api.screen_routes(app, rt, lambda conn: sessions.get(conn.cookies.get(COOKIE)))
 

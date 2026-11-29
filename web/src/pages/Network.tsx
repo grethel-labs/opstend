@@ -1,3 +1,4 @@
+import { VpnTab } from "./Vpn";
 import { useState } from "react";
 import { api, type Device, type Guest, type Host, type Insight, type Job } from "../api";
 import { Icon } from "../components/Icon";
@@ -27,6 +28,7 @@ export function Network() {
     { path: "/network/clients", label: "Clients", count: data.clients.length },
     { path: "/network/vlans", label: t("Networks and firewall"), count: data.networks.length },
     { path: "/network/path", label: t("Check a path") },
+    { path: "/network/vpn", label: "VPN" },
   ];
   return (
     <>
@@ -43,6 +45,7 @@ export function Network() {
       {sub === "clients" && <Clients data={data} />}
       {sub === "vlans" && <Vlans data={data} />}
       {sub === "path" && <PathCheck data={data} />}
+      {sub === "vpn" && <VpnTab />}
     </>
   );
 }

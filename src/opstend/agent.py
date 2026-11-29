@@ -29,6 +29,8 @@ log = logging.getLogger("opstend.agent")
 SOCKET = Path("/run/opstend/agent.sock")
 MAX_REQUEST = 1024 * 1024
 MAX_ANSWER = 64 * 1024 * 1024
+# Fixed `opstend` subcommands that run as root; their input is validated there.
+OPSTEND_COMMANDS = ("prepare-containers", "vpn-apply", "vpn-status", "vpn-keygen")
 
 # Arguments that would turn an allowed program into a general shell or editor.
 DENIED_ARGS = {
@@ -56,7 +58,7 @@ def check(argv: list[str]) -> None:
         ):
             raise PermissionError("self-update accepts only --version <version>")
         return
-    if prog == "opstend" and argv[1:] == ["prepare-containers"]:
+    if prog == "opstend" and len(argv) == 2 and argv[1] in OPSTEND_COMMANDS:
         return
     if prog not in ALLOWED or prog in ("env", "opstend"):
         raise PermissionError(f"{prog} is not allowed through the agent")

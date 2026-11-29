@@ -205,6 +205,13 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             Category.DEPLOY,
             lambda p: tr("Take {workload} from the sandbox into operation", workload=w(p)),
         ),
+        "vpn.move": (
+            Category.RESCHEDULE,
+            lambda p: tr(
+                "Move the VPN service to {node}",
+                node=_name(store, "node", p["target"]),
+            ),
+        ),
         "opstend.self_update": (
             Category.UPGRADE,
             lambda p: tr(
@@ -284,6 +291,7 @@ class DemoBackend:
     def __init__(self, store: Store, delay: float = 0.6) -> None:
         self.store = store
         self.delay = delay
+        self.vpn: Any = None  # set by the runtime: () -> SiteVpn
 
     async def _wait(self, factor: float = 1.0) -> None:
         await asyncio.sleep(self.delay * factor)
@@ -297,6 +305,9 @@ class DemoBackend:
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         await self._wait()
         s = self.store
+        if action == "vpn.move":
+            moved: dict[str, Any] = await self.vpn().move(p["target"])
+            return moved
         if action == "guest.power":
             g = self._guest(p["guest"])
             before = g["state"]
@@ -533,6 +544,7 @@ class LiveBackend:
         self.node_update: Any = None  # set by the runtime: (node id, version) -> result
         self.write: Any = None  # set by the runtime: replicated write
         self.vault: Any = None  # set by the runtime: secret store
+        self.vpn: Any = None  # set by the runtime: () -> SiteVpn
 
     def _guest(self, gid: str) -> tuple[Guest, Compute]:
         doc = self.store.get("guest", gid)
@@ -545,6 +557,11 @@ class LiveBackend:
         raise RuntimeError(f"no adapter manages {guest.host_id}")
 
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
+        if action == "vpn.move":
+            moved: dict[str, Any] = await self.vpn().move(
+                p["target"], old_reachable=not p.get("dead")
+            )
+            return moved
         if action == "guest.power":
             guest, adapter = self._guest(p["guest"])
             await adapter.power(guest, GuestAction(p["action"]))
