@@ -256,3 +256,28 @@ test("a running application moves to another host with a fixed address", async (
   await page.getByRole("button", { name: "Freigeben und ausführen" }).click();
   await expect(page).toHaveURL(/#\/jobs\//);
 });
+
+test("Zorec's face follows what happens", async ({ page }) => {
+  await page.goto("/#/");
+  const corner = page.getByRole("button", { name: "Zorec fragen" });
+  // The demo has open problems: the corner button says so with its face.
+  await expect(corner).toHaveAttribute("data-mood", /^(critical|warning|offline)$/);
+  await expect(corner.locator("svg.zorec-mascot")).toHaveAttribute("data-mood", /critical|warning|offline/);
+  await corner.click();
+  const face = page.getByTestId("zorec-gesture");
+  await expect(face).toHaveAttribute("data-gesture", /listening|setup/);
+  await page.locator("#zorec-q").fill("Wie wird das Wetter morgen?");
+  await page.keyboard.press("Enter");
+  await expect(face).toHaveAttribute("data-gesture", "missing-data");
+  await page.locator("#zorec-q").fill("W");
+  await expect(face).toHaveAttribute("data-gesture", "listening");
+});
+
+test("every face of Zorec is shown side by side with its meaning", async ({ page }) => {
+  await page.goto("/#/settings?tab=ai");
+  const gallery = page.getByTestId("gesture-gallery");
+  await gallery.getByText(/Alle 28 anzeigen/).click();
+  await expect(gallery.locator("[data-gesture-name]")).toHaveCount(18);
+  await expect(gallery.locator("[data-mood-name]")).toHaveCount(10);
+  await expect(gallery).toContainText("döst er ein");
+});

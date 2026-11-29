@@ -76,6 +76,8 @@ class Answer:
     )  # target, command, why, kind, decision
     provider: str | None = None
     seconds: float | None = None
+    # Why the answer is limited, for Zorec's face: "", "missing-data", "limit", "offline".
+    state: str = ""
 
 
 SEV_ORDER = {Severity.CRITICAL: 0, Severity.HIGH: 1, Severity.MEDIUM: 2, Severity.LOW: 3}
@@ -769,6 +771,7 @@ class Zorec:
                     "I cannot answer that without a language model. Ask me about incidents, updates, security, the network, where something runs or how two systems reach each other."
                 ),
                 "rules",
+                state="missing-data",
             )
         guide = self.can(Capability.GUIDE)
         system = SYSTEM.format(
@@ -808,9 +811,12 @@ class Zorec:
             return Answer(
                 tr("The language model is not available right now ({exc}).", exc=error),
                 "rules",
+                state="offline",
             )
         if reply.refused:
-            return Answer(tr("I can't help with that question."), "model", model=reply.model)
+            return Answer(
+                tr("I can't help with that question."), "model", model=reply.model, state="limit"
+            )
         text, ui = self._parse_ui(reply.text)
         text, commands = self._parse_run(text, mode)
         text, actions = self._parse_actions(text)
@@ -818,6 +824,7 @@ class Zorec:
             actions = []
         if not guide:
             ui = []
+        blocked = any(c["decision"] == "blocked" for c in commands)
         return Answer(
             text,
             "model",
@@ -828,6 +835,7 @@ class Zorec:
             commands=commands if self.can(Capability.EXECUTE) and self.run_mode != "off" else [],
             provider=used.config.label,
             seconds=round(reply.seconds, 1),
+            state="limit" if blocked else "",
         )
 
 

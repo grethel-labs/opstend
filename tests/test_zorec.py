@@ -386,3 +386,22 @@ def test_chat_run_endpoint_enforces_the_settings(client):
     )
     r = client.post("/api/zorec", json={"question": "Warum ist Sensorik ausgefallen?"}).json()
     assert [c["decision"] for c in r["commands"]] == ["run", "run"]
+
+
+async def test_answers_say_why_they_are_limited(zorec_parts):
+    """Zorec's face follows these: missing information and an unreachable model."""
+    fleet, engine = zorec_parts
+    answer = await Zorec(fleet, engine).ask("Wie wird das Wetter morgen?")
+    assert answer.state == "missing-data"
+
+
+def test_every_answer_state_has_a_face():
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    art = (root / "web/src/components/mascot/art.ts").read_text()
+    gestures = set(re.findall(r'^  "?([a-z-]+)"?: \{ title:', art, re.M))
+    source = (root / "src/opstend/zorec/assistant.py").read_text()
+    states = set(re.findall(r'state="([a-z-]+)"', source))
+    assert states and states <= gestures

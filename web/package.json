@@ -8,6 +8,8 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "icons": "node scripts/icons.mjs",
+    "docs": "node scripts/docs/zorec.mjs",
+    "docs:check": "node scripts/docs/zorec.mjs --check",
     "test:e2e": "playwright test"
   },
   "dependencies": {

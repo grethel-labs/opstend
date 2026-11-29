@@ -389,6 +389,7 @@ def build_app(rt: Runtime) -> FastAPI:
         return {
             "incidents": [dump(i) for i in rt.incidents if i.state != "resolved"],
             "unhealthy": [dump(s) for s in services if s.health in ("critical", "warning")],
+            "offline_hosts": sorted(h.name for h in hosts if h.health == "critical"),
             "decisions": dump([j for j in jobs if j.state == JobState.AWAITING_APPROVAL]),
             "working": dump(
                 [

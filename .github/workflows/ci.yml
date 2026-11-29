@@ -64,6 +64,9 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
+      - name: Generated documentation matches the code
+        working-directory: web
+        run: npm run docs:check
       - run: npx playwright install --with-deps chromium
         working-directory: web
       - run: uv sync --locked

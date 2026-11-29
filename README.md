@@ -78,6 +78,14 @@
 Zorec knows the live state of your systems and works *in* the app: it opens the right page,
 points at the element it talks about, fills in forms for you to check, draws diagrams in a side
 panel and prepares jobs that run after your approval – with their progress right in the chat.
+<p align="center">
+  <img src="docs/zorec/mood-quiet.svg" width="72" alt="calm" /> <img src="docs/zorec/gesture-thinking.svg" width="72" alt="thinking" />
+  <img src="docs/zorec/gesture-awaiting-approval.svg" width="72" alt="waiting for you" /> <img src="docs/zorec/gesture-recovered.svg" width="72" alt="recovered" />
+  <img src="docs/zorec/mood-critical.svg" width="64" alt="critical" /> <img src="docs/zorec/mood-sleepy.svg" width="64" alt="dozing" /><br />
+  <sub>Zorec's face shows what he is doing and how your systems are –
+  <a href="docs/zorec.md">all 18 gestures and 10 moods</a> (<a href="docs/de/zorec.md">deutsch</a>).</sub>
+</p>
+
 In a host or container console, type `@zorec` and a question: it reads the screen, explains,
 and proposes commands that run in your shell only when you press Enter.
 
