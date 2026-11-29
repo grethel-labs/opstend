@@ -49,8 +49,9 @@ pillars:
         - Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window (tested against recorded output).
         - OpsTend updates itself in waves, with signature check and automatic rollback.
         - Applications are backed up every night to another host, with a stop of a few seconds at most for small data; OpsTend restores the newest backup in a sealed sandbox to prove it works, and can put an application back to any backup.
+        - Applications update themselves - rebuilt images and fix releases in the maintenance window, newer versions after asking. Each version must first work on a copy of the data; if it fails for real, data and the exact old version come back. Tested live, including a database migration.
       missing:
-        - Updating applications to new versions (test in a sandbox, switch, roll back).
+        - Reading release notes and security advisories of applications.
         - Backups to storage outside the fleet, and backups that only keep what changed.
         - Starting an application elsewhere when its host dies.
         - Rebooting hosts and withdrawing public access automatically.
@@ -63,8 +64,9 @@ pillars:
         - Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster (gegen aufgezeichnete Ausgaben getestet).
         - OpsTend aktualisiert sich selbst in Wellen, mit Signaturprüfung und automatischem Zurückrollen.
         - Anwendungen werden jede Nacht auf einen anderen Host gesichert, bei kleinen Datenmengen mit höchstens wenigen Sekunden Unterbrechung. Das neueste Backup stellt OpsTend zum Beweis in einer abgeschotteten Sandbox wieder her; jede Anwendung lässt sich auf jedes Backup zurücksetzen.
+        - Anwendungen aktualisieren sich selbst - neu gebaute Images und Fehlerkorrekturen im Wartungsfenster, neuere Versionen nach Rückfrage. Jede Version muss zuerst an einer Datenkopie laufen; scheitert sie im Betrieb, kommen Daten und exakt die alte Version zurück. Auf echten Systemen erprobt, einschließlich einer Datenbankmigration.
       missing:
-        - Anwendungen auf neue Versionen aktualisieren (in der Sandbox testen, umschalten, zurückrollen).
+        - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
         - Backups auf Speicher außerhalb der Flotte und Backups, die nur Änderungen speichern.
         - Eine Anwendung anderswo starten, wenn ihr Host ausfällt.
         - Hosts automatisch neu starten und öffentliche Zugänge automatisch zurücknehmen.
@@ -79,7 +81,7 @@ pillars:
         - A curated catalog; each adapter describes settings, resources, devices, network access and health checks. The checks drive monitoring and repair.
         - Without AI, a first draft from a repository's container files, made with fixed rules.
       missing:
-        - Adapters that also carry updates, control actions and adaptations. Backups already cover the data volumes an adapter marks.
+        - Adapters that also carry control actions and adaptations. Updates and backups already follow the adapter (how far versions may go, which data to keep).
         - Software that has to be built from source; adapters use published container images.
         - Reading documentation on other web sites; paste what matters into the build.
     de:
@@ -90,7 +92,7 @@ pillars:
         - Ein gepflegter Katalog; jeder Adapter beschreibt Einstellungen, Ressourcen, Geräte, Netzzugriff und Prüfungen. Die Prüfungen steuern Überwachung und Reparatur.
         - Ohne KI ein erster Entwurf aus den Container-Dateien eines Repositorys, nach festen Regeln erstellt.
       missing:
-        - Adapter, die auch Updates, Steuerbefehle und Anpassungen mitbringen. Backups erfassen bereits die Daten-Volumes, die ein Adapter dafür markiert.
+        - Adapter, die auch Steuerbefehle und Anpassungen mitbringen. Updates und Backups folgen dem Adapter bereits (wie weit Versionen gehen dürfen, welche Daten bleiben).
         - Software, die erst aus Quellcode gebaut werden muss; Adapter nutzen veröffentlichte Container-Images.
         - Dokumentation auf anderen Webseiten lesen; das Wichtige fügst du in den Bau ein.
 

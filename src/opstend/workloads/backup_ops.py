@@ -7,6 +7,7 @@ import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from opstend.builder import trial as trials
 from opstend.core.models import Host, Node, NodeState, Platform
 from opstend.core.store import Store
 from opstend.i18n import tr
@@ -69,6 +70,18 @@ def telling_line(logs: dict[str, str]) -> tuple[str, str] | None:
         if lines := text.strip().splitlines():
             return service, lines[-1][:200]
     return None
+
+
+def explain(outcome: trials.Outcome) -> str:
+    """Why a sandbox did not work, with the line of the log that most likely says so."""
+    if not outcome.ok and (cause := telling_line(outcome.logs)):
+        return tr(
+            "{problem} Log of {service}: {line}",
+            problem=outcome.error,
+            service=cause[0],
+            line=cause[1],
+        )
+    return outcome.error
 
 
 class BackupOps:
@@ -142,7 +155,9 @@ class BackupOps:
 
     # -- jobs -------------------------------------------------------------
 
-    async def backup(self, workload_id: str, kind: str = BackupKind.MANUAL) -> Backup:
+    async def backup(
+        self, workload_id: str, kind: str = BackupKind.MANUAL, leave_stopped: bool = False
+    ) -> Backup:
         w = self.workload(workload_id)
         if w.state not in (WorkloadState.RUNNING, WorkloadState.STOPPED, WorkloadState.FAILED):
             raise RuntimeError(tr("{name} cannot be backed up right now.", name=w.name))
@@ -165,7 +180,7 @@ class BackupOps:
         # While it is stopped for the copy, the health watch must not "repair" it.
         await self._state(w.id, WorkloadState.BACKING_UP, w.message)
         try:
-            await backups.create(w, record, source, storage, self.pull)
+            await backups.create(w, record, source, storage, self.pull, leave_stopped)
         except BaseException as exc:
             record.state = "failed"
             record.error = _reason(exc)
@@ -190,35 +205,35 @@ class BackupOps:
             await backups.delete(record, self.storage(record).runner)
         await self.write({"op": "delete", "kind": KIND, "id": record.id})
 
-    async def verify(self, backup_id: str) -> RestoreTest:
-        record = self.record(backup_id)
-        if record.state != "complete":
-            raise RuntimeError(tr("This backup is not complete."))
-        w = self.workload(record.workload_id)
-        side = self.side(w.host_id or "")[0]
-        snapshot = record.snapshot()
-        self.restore_checks(snapshot)
+    async def rehearse(self, record: Backup, snapshot: Workload) -> trials.Outcome:
+        """Run `snapshot` on the backup's data in a sealed sandbox on the application's host."""
+        side = self.side(self.workload(record.workload_id).host_id or "")[0]
         storage = self.storage(record)
         # Recorded before anything runs, so that a new leader knows what to remove.
         record.sandbox = backups.rehearsal(record, snapshot, side.host_id).model_dump(mode="json")
         await self.save(record)
         outcome = await backups.rehearse(record, snapshot, side, storage, self.pull, self.vault)
         record.sandbox = None
+        await self.save(record)
         if not outcome.ok:
             log.warning(
-                "restore test of %s failed: %s\n%s",
+                "sandbox from backup %s failed: %s\n%s",
                 record.id,
                 outcome.error,
                 "\n".join(f"--- {n}\n{text}" for n, text in outcome.logs.items()),
             )
-        detail = outcome.error
-        if not outcome.ok and (cause := telling_line(outcome.logs)):
-            detail = tr(
-                "{problem} Log of {service}: {line}",
-                problem=outcome.error,
-                service=cause[0],
-                line=cause[1],
-            )
+        return outcome
+
+    async def verify(self, backup_id: str) -> RestoreTest:
+        record = self.record(backup_id)
+        if record.state != "complete":
+            raise RuntimeError(tr("This backup is not complete."))
+        w = self.workload(record.workload_id)
+        snapshot = record.snapshot()
+        self.restore_checks(snapshot)
+        outcome = await self.rehearse(record, snapshot)
+        side = self.side(w.host_id or "")[0]
+        detail = explain(outcome)
         test = RestoreTest(ok=outcome.ok, detail=detail, host_id=side.host_id)
         record.restore_test = test
         test.remember_texts("detail")

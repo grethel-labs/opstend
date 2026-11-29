@@ -27,12 +27,14 @@ from opstend.workloads.models import (
     Connection,
     Environment,
     NetworkPolicy,
+    UpdatePolicy,
     Workload,
     WorkloadState,
     promote,
     sandbox_from,
 )
 from opstend.workloads.plan import candidates, isolation_summary, reservations
+from opstend.workloads.updates import AppUpdates
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -47,8 +49,13 @@ class WorkloadAction(BaseModel):
     purge: bool = False
     hours: int = Field(default=4, ge=1, le=72)
     backup: str | None = Field(default=None, max_length=32)  # restore, verify, delete
+    images: dict[str, str] = Field(default_factory=dict)  # update: service -> new image
     host: str | None = None  # move: the new host
     address: str | None = Field(default=None, max_length=18)  # move: fixed LAN address
+
+
+class UpdateRule(BaseModel):
+    updates: UpdatePolicy
 
 
 class NetworkChange(BaseModel):
@@ -358,6 +365,66 @@ def routes(
             ],
         }
 
+    def versions_of(w: Workload) -> dict[str, Any]:
+        doc = rt.store.get("app_update", w.id)
+        current = {s.name: s.image for s in w.services}
+        data: dict[str, Any] = dump(AppUpdates.model_validate(doc)) if doc else {}
+        failed = data.get("failed", {})
+        return {
+            "workload": w.id,
+            "name": w.name,
+            "policy": w.updates,
+            "checked_at": data.get("checked_at"),
+            "error": data.get("error", ""),
+            "items": [
+                {**i, "failed": failed.get(f"{i['service']} {i['candidate']}")}
+                for i in data.get("items", [])
+                # What no longer applies to the running version is not offered.
+                if current.get(i["service"]) == i["current"]
+            ],
+        }
+
+    @app.get("/api/app-updates")
+    async def all_app_updates(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
+        """Newer versions of installed applications."""
+        return [
+            found
+            for w in workloads()
+            if w.environment == Environment.PRODUCTION
+            and w.state != WorkloadState.REMOVED
+            and (found := versions_of(w))["items"]
+        ]
+
+    @app.get("/api/workloads/{workload_id}/updates")
+    async def app_updates(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
+        """Newer versions of one application, and when OpsTend last looked."""
+        return versions_of(get(workload_id))
+
+    @app.post("/api/workloads/{workload_id}/check-updates")
+    async def check_updates(workload_id: str, _: Any = Depends(operator)) -> dict[str, Any]:
+        """Look for newer versions now. Reads the image registries; changes nothing."""
+        w = get(workload_id)
+        try:
+            await rt.check_app_updates(w.id)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return versions_of(get(workload_id))
+
+    @app.put("/api/workloads/{workload_id}/update-policy")
+    async def change_update_policy(
+        workload_id: str, body: UpdateRule, s: Any = Depends(operator)
+    ) -> dict[str, Any]:
+        """`automatic` (fixes install themselves, newer versions ask), `ask` or `off`."""
+        w = get(workload_id)
+        w.updates = body.updates
+        await rt.write(
+            {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
+        )
+        rt.audit.record(
+            s.user, "workload.update_policy", f"workload/{w.id}", detail={"updates": body.updates}
+        )
+        return versions_of(w)
+
     @app.put("/api/workloads/{workload_id}/backup-policy")
     async def change_backup_policy(
         workload_id: str, body: BackupPolicy, s: Any = Depends(operator)
@@ -377,7 +444,8 @@ def routes(
     async def act(workload_id: str, body: WorkloadAction, s: Any = Depends(operator)) -> Any:
         """Preview `start`, `stop`, `restart`, `test`, `remove`, `promote` (sandbox to production),
         `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a
-        `backup` id: `restore`, `verify_backup` and `delete_backup`.
+        `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images`
+        (service to new image, as offered by `/updates`).
         """
         w = get(workload_id)
         target = f"workload/{w.id}"
@@ -413,6 +481,20 @@ def routes(
                 s.user,
                 reason=tr(
                     "Data is copied while the service runs; it stops only for the last changes. If anything fails, it runs on the old host again."
+                ),
+            )
+        if body.action == "update":
+            # Only versions OpsTend found: a request cannot pick any tag, let alone image.
+            offered = {(i["service"], i["candidate"]) for i in versions_of(w)["items"]}
+            if not body.images or any(pair not in offered for pair in body.images.items()):
+                raise HTTPException(409, tr("Choose one of the offered versions."))
+            return await job(
+                "",
+                target,
+                [Step(action="workload.update", params={"workload": w.id, "images": body.images})],
+                s.user,
+                reason=tr(
+                    "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
                 ),
             )
         if body.action == "backup":

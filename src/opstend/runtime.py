@@ -54,8 +54,10 @@ from opstend.vpn.manager import (
     rank_hubs,
     status_on,
 )
+from opstend.workloads import updates as app_versions
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.models import Workload
+from opstend.workloads.registry import Registry
 from opstend.zorec import selection
 from opstend.zorec.assistant import Zorec
 from opstend.zorec.providers import Kind, Provider, ProviderConfig, ProviderError
@@ -524,6 +526,7 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._recover_backups, 60.0)))
         if not self.demo:
+            self._tasks.append(asyncio.create_task(self._loop(self._check_app_updates, 120.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(
                 asyncio.create_task(self._loop(self._collect_own, 60.0, leader_only=False))
@@ -996,6 +999,40 @@ class Runtime:
         if not task.cancelled() and task.exception() is not None:
             log.warning("job %s ended with an error: %s", job_id, task.exception())
 
+    async def check_app_updates(self, workload_id: str) -> dict[str, Any]:
+        """Look for newer versions of one application's images. Changes nothing."""
+        w = Workload.model_validate(self.store.get("workload", workload_id))
+        if self.demo:
+            return dict(self.store.get("app_update", w.id) or {})
+        if not w.host_id or w.host_id not in self.machines:
+            raise RuntimeError(tr("No managed Linux host for this workload"))
+        adapter = self.adapters().get(w.adapter or "")
+        previous = self.store.get("app_update", w.id)
+        found = await app_versions.find(
+            w,
+            adapter.update if adapter else "minor",
+            Registry(),
+            self.machines[w.host_id].runner,
+            app_versions.AppUpdates.model_validate(previous) if previous else None,
+        )
+        data = found.model_dump(mode="json")
+        await self.write({"op": "put", "kind": "app_update", "id": w.id, "data": data})
+        return data
+
+    async def _check_app_updates(self) -> None:
+        """Every application twice a day, one per round, to stay within registry limits."""
+        stale = datetime.now(UTC) - timedelta(hours=12)
+        for doc in self.store.list("workload"):
+            if doc.get("environment", "production") != "production":
+                continue
+            if doc.get("state") != "running" or doc.get("updates") == "off":
+                continue
+            known = self.store.get("app_update", doc["id"])
+            if known and datetime.fromisoformat(known["checked_at"]) > stale:
+                continue
+            await self.check_app_updates(doc["id"])
+            return
+
     async def _recover_backups(self) -> None:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
         if isinstance(self.backend, actions.LiveBackend):
@@ -1016,6 +1053,7 @@ class Runtime:
             publications={p.service_id: p.id for p in fleet.publications()},
             workloads=self.store.list("workload"),
             backups=self.store.list("backup"),
+            app_updates=self.store.list("app_update"),
             names={
                 **{h.id: h.name for h in fleet.hosts()},
                 **{s.id: s.name for s in fleet.services()},

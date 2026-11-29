@@ -18,3 +18,4 @@ class Proposal:
     urgent: bool = False
     key: str = ""
     budget: str = ""  # what shares retries and pauses; the target when empty
+    ask: bool = False  # a person has to approve, whatever the policy says

@@ -9,6 +9,7 @@ from typing import Any
 from opstend.core.models import NodeState
 from opstend.core.store import Store
 from opstend.i18n import tr
+from opstend.workloads import updates
 from opstend.workloads.backups import (
     KIND,
     Backup,
@@ -53,8 +54,25 @@ def make(store: Store, w: Workload, kind: str, age: timedelta = timedelta(0)) ->
     return record
 
 
+def _update(store: Store, w: Workload, images: dict[str, str]) -> dict[str, Any]:
+    before = make(store, w, BackupKind.BEFORE_UPDATE)
+    new = updates.updated(w, images)
+    new.message = tr(
+        "Updated: {versions}.",
+        versions=", ".join(f"{n} {i.rsplit(':', 1)[-1]}" for n, i in images.items()),
+    )
+    new.remember_texts("message")
+    store.put("workload", w.id, new.model_dump(mode="json"))
+    if doc := store.get(updates.KIND, w.id):
+        doc["items"] = [i for i in doc["items"] if images.get(i["service"]) != i["candidate"]]
+        store.put(updates.KIND, w.id, doc)
+    return {"backup": before.id}
+
+
 def carry_out(store: Store, action: str, p: dict[str, Any]) -> dict[str, Any]:
     w = Workload.model_validate(store.get("workload", p["workload"]))
+    if action == "workload.update":
+        return _update(store, w, p["images"])
     if action == "workload.backup":
         return {"backup": make(store, w, p.get("kind") or "manual").id}
     doc = store.get(KIND, p["backup"])

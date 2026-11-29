@@ -58,10 +58,11 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster (gegen aufgezeichnete Ausgaben getestet).
 - OpsTend aktualisiert sich selbst in Wellen, mit Signaturprüfung und automatischem Zurückrollen.
 - Anwendungen werden jede Nacht auf einen anderen Host gesichert, bei kleinen Datenmengen mit höchstens wenigen Sekunden Unterbrechung. Das neueste Backup stellt OpsTend zum Beweis in einer abgeschotteten Sandbox wieder her; jede Anwendung lässt sich auf jedes Backup zurücksetzen.
+- Anwendungen aktualisieren sich selbst - neu gebaute Images und Fehlerkorrekturen im Wartungsfenster, neuere Versionen nach Rückfrage. Jede Version muss zuerst an einer Datenkopie laufen; scheitert sie im Betrieb, kommen Daten und exakt die alte Version zurück. Auf echten Systemen erprobt, einschließlich einer Datenbankmigration.
 
 **Noch nicht**
 
-- Anwendungen auf neue Versionen aktualisieren (in der Sandbox testen, umschalten, zurückrollen).
+- Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
 - Backups auf Speicher außerhalb der Flotte und Backups, die nur Änderungen speichern.
 - Eine Anwendung anderswo starten, wenn ihr Host ausfällt.
 - Hosts automatisch neu starten und öffentliche Zugänge automatisch zurücknehmen.
@@ -80,7 +81,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 **Noch nicht**
 
-- Adapter, die auch Updates, Steuerbefehle und Anpassungen mitbringen. Backups erfassen bereits die Daten-Volumes, die ein Adapter dafür markiert.
+- Adapter, die auch Steuerbefehle und Anpassungen mitbringen. Updates und Backups folgen dem Adapter bereits (wie weit Versionen gehen dürfen, welche Daten bleiben).
 - Software, die erst aus Quellcode gebaut werden muss; Adapter nutzen veröffentlichte Container-Images.
 - Dokumentation auf anderen Webseiten lesen; das Wichtige fügst du in den Bau ein.
 

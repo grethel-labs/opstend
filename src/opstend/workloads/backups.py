@@ -130,8 +130,11 @@ async def create(
     source: Side,
     storage: Side,
     pull: Pull,
+    leave_stopped: bool = False,
 ) -> Backup:
-    """Copy the application's data to `storage`. The application keeps its state."""
+    """Copy the application's data to `storage`. The application keeps its state, unless
+    `leave_stopped`: then nothing can change after a successful copy (for updates).
+    """
     volumes = data_volumes(w)
     if not volumes:
         raise RuntimeError(tr("This application has no data to back up."))
@@ -161,16 +164,18 @@ async def create(
         for volume in volumes:
             await copy(volume, None)
         stopped_at = time.monotonic()
+        copied = False
         try:
             if was_running:
                 await _stop(source.runner, names)
             for volume in volumes:
                 await copy(volume, passes[volume])
+            copied = True
         finally:
-            if was_running:
+            if was_running and not (copied and leave_stopped):
                 await _start(source.runner, names, check=False)
                 record.downtime_s = round(time.monotonic() - stopped_at, 1)
-        if was_running:
+        if was_running and not leave_stopped:
             await asyncio.sleep(3)
             down = await _running(source.runner, names)
             if down:

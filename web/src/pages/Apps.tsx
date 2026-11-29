@@ -3,6 +3,7 @@ import { api, type Guest, type Job, type Service } from "../api";
 import { Diagram } from "../components/Diagram";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { Icon } from "../components/Icon";
+import { AppVersions } from "../components/AppVersions";
 import { Backups } from "../components/Backups";
 import { MoveDialog } from "../components/MoveDialog";
 import { Card, Dialog, Empty, HealthPill, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
@@ -456,6 +457,7 @@ export function WorkloadDetail({ id }: { id: string }) {
           <button className="btn danger" onClick={() => act("remove", { purge: sandbox })}>{t("Remove")}</button>
         </div>
       )}
+      {!sandbox && <AppVersions workload={w.id} canAct={canAct} onAction={act} />}
       {!sandbox && <Backups workload={w.id} canAct={canAct} onAction={act} />}
       <div className={consoleTarget ? "halves" : "grid"}>
         <div className="grid">

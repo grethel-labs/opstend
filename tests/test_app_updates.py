@@ -1,0 +1,258 @@
+"""Application updates: what counts as newer, trying it on a copy, and going back."""
+
+import asyncio
+
+import pytest
+from fastapi.testclient import TestClient
+
+from opstend.adapters.runner import Result
+from opstend.api.app import build_app
+from opstend.config import Config
+from opstend.core.models import NodeState
+from opstend.core.policy import Category
+from opstend.runtime import Runtime
+from opstend.selfmanage import app_updates as planner
+from opstend.workloads import updates
+from opstend.workloads.plan import podman_plan
+from opstend.workloads.registry import RegistryError
+from opstend.workloads.update_ops import UpdateOps
+from opstend.workloads.updates import AppUpdates, Failure, ImageUpdate, newer
+from test_backups import Machine, app, at, cluster, puller, sides
+
+D = "sha256:" + "a" * 64
+OLD = "sha256:" + "b" * 64
+
+
+@pytest.mark.parametrize(
+    ("tag", "tags", "level", "expected"),
+    [
+        (
+            "2.2.3",
+            ["2.2.5", "2.3.0", "3.0.1", "2.9", "2.4.0-alpine"],
+            "minor",
+            [("minor", "2.3.0"), ("major", "3.0.1")],
+        ),
+        ("2.2.3", ["2.2.5", "2.3.0"], "patch", [("patch", "2.2.5")]),
+        ("2.2.3", ["2.2.5", "2.2.4"], "minor", [("patch", "2.2.5")]),
+        ("2.1", ["2.0", "2.1", "2.10", "2.2"], "minor", [("minor", "2.10")]),
+        ("17-alpine", ["17.5-alpine", "18-alpine", "18"], "minor", [("major", "18-alpine")]),
+        ("v1.11", ["1.12", "v1.12", "v1.13-rc1"], "minor", [("minor", "v1.12")]),
+        ("1.2.3", ["20250101.1.1", "1.2.3", "1.2.2", "latest"], "major", []),
+        ("2.2.3", ["2.2.5"], "none", []),
+        ("latest", ["2.0.0"], "minor", []),
+    ],
+)
+def test_only_tags_of_the_same_shape_count_as_newer(tag, tags, level, expected):
+    assert [(k.value, t) for k, t in newer(tag, tags, level)] == expected
+
+
+class Registry:
+    def __init__(self, tags, digest=D, broken=()):
+        self.known, self.latest, self.broken = tags, digest, broken
+
+    async def tags(self, image):
+        if any(b in image for b in self.broken):
+            raise RegistryError("the registry did not answer")
+        return self.known.get(image.split(":")[0].rsplit("/", 1)[-1], [])
+
+    async def digest(self, image):
+        return self.latest
+
+
+class Host:
+    def __init__(self, digests):
+        self.digests = digests
+
+    async def run(self, argv, **_):
+        return Result(argv, 0, "".join(f"docker.io/x@{d}\n" for d in self.digests), "")
+
+
+async def test_a_rebuilt_tag_is_found_by_its_digest():
+    w = app()
+    registry = Registry({"notes": ["2.1", "2.2"]}, broken=("postgres",))
+    found = await updates.find(w, "minor", registry, Host([OLD]))
+    assert [(i.service, i.kind, i.candidate) for i in found.items] == [
+        ("web", "minor", "ghcr.io/acme/notes:2.2")
+    ]
+    assert "db: the registry did not answer" in found.error
+    same = await updates.find(w, "minor", Registry({}), Host([D, OLD]))
+    assert not same.items
+    rebuilt = await updates.find(w, "minor", Registry({}), Host([OLD]))
+    assert [(i.service, i.kind) for i in rebuilt.items] == [("db", "rebuild"), ("web", "rebuild")]
+    unknown = await updates.find(w, "minor", Registry({}), Host([]))
+    assert not unknown.items  # without knowing what runs, nothing is claimed
+
+
+def test_an_update_may_change_the_version_and_nothing_else():
+    w = app(pins={"web": f"ghcr.io/acme/notes@{OLD}", "db": f"docker.io/library/postgres@{OLD}"})
+    new = updates.updated(w, {"web": "ghcr.io/acme/notes:2.2"})
+    assert new.services[1].image == "ghcr.io/acme/notes:2.2"
+    assert "web" not in new.pins and "db" in new.pins and "web" in w.pins
+    for bad in (
+        {"web": "docker.io/attacker/notes:2.2"},
+        {"web": f"ghcr.io/acme/notes@{D}"},
+        {"web": "ghcr.io/acme/notes:2.2 --privileged"},
+        {"nope": "ghcr.io/acme/notes:2.2"},
+    ):
+        with pytest.raises(ValueError):
+            updates.updated(w, bad)
+
+
+def test_pinned_images_are_what_runs():
+    w = app(pins={"db": f"docker.io/library/postgres@{OLD}"})
+    commands = [" ".join(c.argv) for c in podman_plan(w, "10.0.0.1", [])]
+    assert f"podman pull --quiet docker.io/library/postgres@{OLD}" in commands
+    assert any(c.endswith(f"docker.io/library/postgres@{OLD}") and "run" in c for c in commands)
+    assert any(c.endswith("ghcr.io/acme/notes:2.1") and "run" in c for c in commands)
+
+
+# --- deciding -------------------------------------------------------------------------
+
+
+def news(kind="patch", failed=False, current="ghcr.io/acme/notes:2.1"):
+    item = ImageUpdate(
+        service="web", current=current, candidate="ghcr.io/acme/notes:2.2", kind=kind
+    )
+    found = AppUpdates(id="notes", items=[item])
+    if failed:
+        found.failed[f"web {item.candidate}"] = Failure(reason="boom")
+    return found.model_dump(mode="json")
+
+
+def planned(found, **changes):
+    docs = [app(**changes).model_dump(mode="json")]
+    return [(p.category, p.ask, bool(p.steps)) for p in planner.propose(docs, [found], str)]
+
+
+def test_fixes_follow_the_patch_rule_and_newer_versions_the_upgrade_rule():
+    assert planned(news("patch")) == [(Category.PATCH, False, True)]
+    assert planned(news("rebuild")) == [(Category.PATCH, False, True)]
+    assert planned(news("minor")) == [(Category.UPGRADE, False, True)]
+    assert planned(news("patch"), updates="ask") == [(Category.UPGRADE, True, True)]
+    assert planned(news("patch"), updates="off") == []
+    assert planned(news("major")) == []
+    assert planned(news("patch"), environment="sandbox") == []
+    assert planned(news("patch", current="ghcr.io/acme/notes:2.0")) == []  # no longer true
+
+
+def test_what_did_not_work_is_not_tried_again_but_needs_a_person():
+    assert planned(news("patch", failed=True)) == [(Category.UPGRADE, False, False)]
+
+
+# --- carrying out -----------------------------------------------------------------------
+
+
+class Updating(Machine):
+    """A host on which one image can be made to fail its checks, in or outside a sandbox."""
+
+    def __init__(self, log, name, bad="", bad_live=""):
+        super().__init__(log, name)
+        self.bad, self.bad_live = bad, bad_live
+        self.images: dict[str, str] = {}
+
+    async def run(self, argv, **kw):
+        if argv[:2] in (["podman", "run"], ["podman", "create"]) and "--name" in argv:
+            self.images[argv[argv.index("--name") + 1]] = argv[-1]
+        if "--rm" in argv:
+            network = argv[argv.index("--network") + 1]
+            sandbox = "vfy-" in network or "upd-" in network
+            bad = self.bad if sandbox else self.bad_live
+            prefix = network.removeprefix("opstend-wl-")
+            broken = bad and any(n.startswith(prefix) and i == bad for n, i in self.images.items())
+            self.log.append(f"{self.name}: check {network}")
+            return Result(argv, 0, f"x\n{'500' if broken else '200'}", "")
+        if argv[:2] == ["podman", "inspect"] and "ImageDigest" in argv[3]:
+            return Result(argv, 0, OLD + "\n", "")
+        return await super().run(argv, **kw)
+
+
+NEW = "ghcr.io/acme/notes:2.2"
+
+
+def setup(monkeypatch, **machine):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    store = cluster(
+        ("a", "home", NodeState.HEALTHY, False), ("b", "home", NodeState.HEALTHY, False)
+    )
+    store.put("workload", "notes", app())
+    store.put("app_update", "notes", news("minor"))
+    source, storage = sides(log)
+    source.runner = Updating(log, "a", **machine)
+    from test_backups import operations
+
+    base = operations(log, store, source, storage, puller(log))
+    ops = UpdateOps(
+        **{
+            k: getattr(base, k)
+            for k in ("store", "write", "vault", "pull", "side", "restore_checks")
+        }
+    )
+    return log, store, ops
+
+
+async def test_a_new_version_is_tried_on_a_copy_before_anything_changes(monkeypatch):
+    log, store, ops = setup(monkeypatch, bad=NEW)
+    with pytest.raises(RuntimeError, match="nothing was changed"):
+        await ops.update("notes", {"web": NEW})
+    after = store.get("workload", "notes")
+    assert after["state"] == "running" and after["services"][1]["image"].endswith(":2.1")
+    assert not any("rm -f --time 10 --depend notes-web" in x for x in log)
+    failed = store.get("app_update", "notes")["failed"]
+    assert list(failed) == [f"web {NEW}"]
+
+
+async def test_a_good_version_is_switched_with_nothing_written_in_between(monkeypatch):
+    log, store, ops = setup(monkeypatch)
+    result = await ops.update("notes", {"web": NEW})
+    after = store.get("workload", "notes")
+    assert after["state"] == "running" and after["services"][1]["image"] == NEW
+    assert after["pins"]["web"] == f"ghcr.io/acme/notes@{OLD}"  # what the host reports now
+    assert "Updated: web 2.2." in after["message"]
+    assert not store.get("app_update", "notes")["items"]
+    kept = [d for d in store.list("backup")]
+    assert [d["id"] for d in kept] == [result["backup"]]
+    # After the last backup the old version is never started again.
+    final = max(i for i, x in enumerate(log) if x == "copy is the second pass")
+    switch = at(log, "podman rm -f --time 10 --depend notes-web")
+    assert final < switch
+    assert not any("podman start notes-" in x for x in log[final:switch])
+
+
+async def test_a_version_that_fails_for_real_goes_back_with_its_data(monkeypatch):
+    log, store, ops = setup(monkeypatch, bad_live=NEW)
+    with pytest.raises(RuntimeError, match="old version again"):
+        await ops.update("notes", {"web": NEW})
+    after = store.get("workload", "notes")
+    assert after["state"] == "running" and after["services"][1]["image"].endswith(":2.1")
+    # Exactly the images from before, by digest.
+    assert after["pins"]["web"] == f"ghcr.io/acme/notes@{OLD}"
+    final = max(store.list("backup"), key=lambda d: d["created_at"])
+    restored = [i for i, x in enumerate(log) if f"copy backup:notes/{final['id']}/" in x]
+    assert restored and restored[-1] > at(log, "podman rm -f --time 10 --depend notes-web")
+    assert store.get("app_update", "notes")["failed"]
+
+
+# --- through the API (demo) ---------------------------------------------------------------
+
+
+def test_only_offered_versions_can_be_installed():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as client:
+        client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+        listed = client.get("/api/app-updates").json()
+        assert {a["workload"] for a in listed} == {"kuma", "mqtt-broker"}
+        offered = client.get("/api/workloads/kuma/updates").json()["items"][0]
+        refused = client.post(
+            "/api/workloads/kuma/actions",
+            json={"action": "update", "images": {"app": "docker.io/evil/kuma:2"}},
+        )
+        assert refused.status_code == 409
+        ok = client.post(
+            "/api/workloads/kuma/actions",
+            json={"action": "update", "images": {offered["service"]: offered["candidate"]}},
+        )
+        assert ok.status_code == 200 and "copy of its data" in ok.json()["title"]
+        r = client.put("/api/workloads/kuma/update-policy", json={"updates": "off"})
+        assert r.json()["policy"] == "off"

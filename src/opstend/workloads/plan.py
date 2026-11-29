@@ -243,6 +243,11 @@ def _device_args(devices: list[HostDevice]) -> list[str]:
     return args
 
 
+def image_of(w: Workload, s: ServiceSpec) -> str | None:
+    """What to run: the pinned image if the application has run before, else its tag."""
+    return w.pins.get(s.name) or s.image
+
+
 def service_args(
     w: Workload,
     s: ServiceSpec,
@@ -316,7 +321,7 @@ def service_args(
     args += _device_args(devices)
     # Health is checked from outside (a probe container in the workload network), so it
     # does not depend on tools inside the image.
-    args.append(s.image or f"localhost/opstend-{w.id}-{s.name}:latest")
+    args.append(image_of(w, s) or f"localhost/opstend-{w.id}-{s.name}:latest")
     if s.command:
         args += s.command
     return args
@@ -523,11 +528,9 @@ def podman_plan(
                 )
             )
     for s in startup_order(w.services):
-        if s.image:
+        if image := image_of(w, s):
             plan.append(
-                Command(
-                    ["podman", "pull", "--quiet", s.image], tr("Download {image}", image=s.image)
-                )
+                Command(["podman", "pull", "--quiet", image], tr("Download {image}", image=image))
             )
         plan.append(
             Command(

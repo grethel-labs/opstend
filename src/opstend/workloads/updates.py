@@ -1,0 +1,218 @@
+"""New versions of applications: finding them, and recording what runs.
+
+What counts as an update is decided by fixed rules, not by a model:
+
+* **rebuild:** the same tag now points to a different image (often security fixes in
+  the base image).
+* **patch** and **minor:** a newer tag of the same shape and variant, ``2.2.3`` to
+  ``2.2.5`` or ``2.3.0``, never ``2.4`` or ``2.3.0-alpine``. The adapter's ``update``
+  field says how far this goes.
+* **major:** a newer first number. It is only ever offered to a person; such versions
+  often change how data is stored.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from datetime import datetime
+from enum import StrEnum
+
+from pydantic import Field
+
+from opstend.adapters.runner import Runner
+from opstend.core.models import Localized, Model, utcnow
+from opstend.workloads.models import Workload
+from opstend.workloads.registry import Registry, RegistryError, image_parts, parse_version
+
+log = logging.getLogger("opstend.updates")
+
+KIND = "app_update"
+LEVELS = ("none", "patch", "minor", "major")
+
+
+class UpdateKind(StrEnum):
+    REBUILD = "rebuild"
+    PATCH = "patch"
+    MINOR = "minor"
+    MAJOR = "major"
+
+
+# What installs itself where the application allows automatic updates.
+FIXES = (UpdateKind.REBUILD, UpdateKind.PATCH)
+
+
+class ImageUpdate(Model):
+    service: str
+    current: str
+    candidate: str
+    kind: UpdateKind
+
+
+class Failure(Localized):
+    reason: str
+    at: datetime = Field(default_factory=utcnow)
+
+
+class AppUpdates(Localized):
+    """What is newer than what one application runs. The id is the application's."""
+
+    id: str
+    items: list[ImageUpdate] = Field(default_factory=list)
+    checked_at: datetime = Field(default_factory=utcnow)
+    error: str = ""
+    # Candidates that did not work, by "service image". They are not tried again by
+    # themselves; a person may.
+    failed: dict[str, Failure] = Field(default_factory=dict)
+
+    def due(self) -> list[ImageUpdate]:
+        """What can be installed next: no major versions, nothing that already failed."""
+        return [
+            i
+            for i in self.items
+            if i.kind != UpdateKind.MAJOR and f"{i.service} {i.candidate}" not in self.failed
+        ]
+
+
+def reference(image: str) -> tuple[str, str]:
+    """("registry/name", tag) of an image; the tag is empty for digest references."""
+    registry, repository, suffix = image_parts(image)
+    return f"{registry}/{repository}", suffix[1:] if suffix.startswith(":") else ""
+
+
+def _shape(tag: str) -> tuple[bool, int, str] | None:
+    parsed = parse_version(tag)
+    if parsed is None or parsed[0][0] >= 10000:  # dates are not versions
+        return None
+    return tag.startswith("v"), len(parsed[0]), parsed[1]
+
+
+def newer(tag: str, tags: list[str], level: str = "minor") -> list[tuple[UpdateKind, str]]:
+    """The newest tag within the allowed level, and the newest major version if any."""
+    shape = _shape(tag)
+    here = parse_version(tag)
+    if shape is None or here is None or level == "none":
+        return []
+    numbers = here[0]
+    within: list[tuple[tuple[int, ...], str]] = []
+    majors: list[tuple[tuple[int, ...], str]] = []
+    for other in tags:
+        if _shape(other) != shape:
+            continue
+        found = parse_version(other)
+        if found is None or found[0] <= numbers:
+            continue
+        if found[0][0] != numbers[0]:
+            majors.append((found[0], other))
+        elif level == "patch" and found[0][:2] != numbers[:2]:
+            continue
+        else:
+            within.append((found[0], other))
+    out: list[tuple[UpdateKind, str]] = []
+    if within:
+        best, name = max(within)
+        patch = len(numbers) > 2 and best[:2] == numbers[:2]
+        out.append((UpdateKind.PATCH if patch else UpdateKind.MINOR, name))
+    if majors:
+        out.append((UpdateKind.MAJOR, max(majors)[1]))
+    return out
+
+
+async def local_digests(runner: Runner, image: str) -> list[str]:
+    """Every digest the host knows the image it runs by."""
+    result = await runner.run(
+        [
+            "podman",
+            "image",
+            "inspect",
+            "--format",
+            "{{range .RepoDigests}}{{println .}}{{end}}",
+            image,
+        ],
+        check=False,
+        timeout=60,
+    )
+    return [line.rpartition("@")[2] for line in result.stdout.split() if "@sha256:" in line]
+
+
+async def pins(w: Workload, runner: Runner) -> dict[str, str]:
+    """The exact image of every container, as references that can be pulled again."""
+    out: dict[str, str] = {}
+    for service in w.services:
+        if not service.image:
+            continue
+        result = await runner.run(
+            ["podman", "inspect", "--format", "{{.ImageDigest}}", w.container(service.name)],
+            check=False,
+            timeout=60,
+        )
+        digest = result.stdout.strip()
+        if result.code == 0 and re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            out[service.name] = f"{reference(service.image)[0]}@{digest}"
+    return out
+
+
+async def find(
+    w: Workload,
+    level: str,
+    registry: Registry,
+    runner: Runner,
+    previous: AppUpdates | None = None,
+) -> AppUpdates:
+    found = AppUpdates(id=w.id, failed=previous.failed if previous else {})
+    problems = []
+    for service in w.services:
+        if not service.image:
+            continue
+        name, tag = reference(service.image)
+        if not tag or name.startswith("localhost/"):
+            continue
+        try:
+            versions = newer(tag, await registry.tags(service.image), level)
+            for kind, candidate in versions:
+                found.items.append(
+                    ImageUpdate(
+                        service=service.name,
+                        current=service.image,
+                        candidate=f"{name}:{candidate}",
+                        kind=kind,
+                    )
+                )
+            if not any(kind != UpdateKind.MAJOR for kind, _ in versions) and level != "none":
+                running = w.pins.get(service.name) or service.image
+                known = await local_digests(runner, running)
+                latest = await registry.digest(service.image)
+                if known and latest not in known:
+                    found.items.append(
+                        ImageUpdate(
+                            service=service.name,
+                            current=service.image,
+                            candidate=service.image,
+                            kind=UpdateKind.REBUILD,
+                        )
+                    )
+        except RegistryError as exc:
+            problems.append(f"{service.name}: {exc}")
+    found.error = "; ".join(problems)[:500]
+    # A failed rebuild may be tried again once the tag points somewhere new.
+    candidates = {f"{i.service} {i.candidate}" for i in found.items}
+    found.failed = {k: v for k, v in found.failed.items() if k in candidates}
+    return found
+
+
+def updated(w: Workload, images: dict[str, str]) -> Workload:
+    """`w` with new images for some services. Only the version may change, never the image."""
+    out = w.model_copy(deep=True)
+    services = {s.name: s for s in out.services}
+    for name, image in images.items():
+        service = services.get(name)
+        if service is None or not service.image:
+            raise ValueError(f"no service {name}")
+        repository, tag = reference(image)
+        if repository != reference(service.image)[0] or not tag:
+            raise ValueError(f"{image} is not another version of {service.image}")
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag):
+            raise ValueError(f"{tag} is not a version")
+        service.image = f"{repository}:{tag}"
+        out.pins.pop(name, None)  # take what the tag points to now
+    return out

@@ -99,6 +99,12 @@ class Resources(Model):
     storage_gb: int = 5
 
 
+class UpdatePolicy(StrEnum):
+    AUTOMATIC = "automatic"  # fixes install themselves; newer versions ask
+    ASK = "ask"  # every update asks
+    OFF = "off"
+
+
 class BackupPolicy(Model):
     """When OpsTend backs an application up on its own, and how long it keeps that."""
 
@@ -124,6 +130,11 @@ class Workload(Localized):
     files: list[dict[str, str]] = Field(default_factory=list)  # service, path, content
     resources: Resources = Field(default_factory=Resources)
     backup: BackupPolicy = Field(default_factory=BackupPolicy)
+    updates: UpdatePolicy = UpdatePolicy.AUTOMATIC
+    # The exact images running, per service ("registry/name@sha256:…"). Set after a
+    # deployment, so that repairs and rollbacks run the same bytes, not what a tag
+    # points to by then.
+    pins: dict[str, str] = Field(default_factory=dict)
     devices: list[DeviceRequest] = Field(default_factory=list)
     network: NetworkPolicy = Field(default_factory=NetworkPolicy)
     connections: list[Connection] = Field(default_factory=list)
