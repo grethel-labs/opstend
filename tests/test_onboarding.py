@@ -278,3 +278,34 @@ async def test_ssh_sends_credentials_only_to_the_confirmed_host_key():
     finally:
         server.close()
         await asyncio.wait_for(server.wait_closed(), 5)
+
+
+async def test_the_drift_check_leaves_a_running_move_alone():
+    """Regression (found in the lab): enforce() removed the new hub in the middle of a move."""
+    import time as _time
+
+    from opstend.adapters.runner import Result, Runner
+
+    calls = []
+
+    class R(Runner):
+        async def run(self, argv, **kw):
+            calls.append(argv[-1])
+            return Result(argv, 0, '{"role": "hub", "peers": []}', "")
+
+    key = system.new_private_key()
+    doc = manager.Vpn(
+        subnet="10.213.0.0/24",
+        hub_node="a",
+        vip="10.0.0.250/24",
+        endpoint="10.0.0.250:51820",
+        public_key=system.public_key(key),
+        moving_until=_time.time() + 60,
+    )
+
+    async def save(_):
+        return None
+
+    node = Node(id="b", name="b", address="10.0.0.2", state=NodeState.HEALTHY)
+    site = manager.SiteVpn(lambda: doc, save, None, None, lambda _n: R(), lambda: [node])
+    assert await site.enforce() == [] and calls == []

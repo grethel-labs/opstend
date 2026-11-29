@@ -65,6 +65,9 @@ class Vpn(Model):
     peers: list[Peer] = Field(default_factory=list)
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
     moved_at: str | None = None
+    # Set while a move is running (replicated, so every leader sees it); the drift
+    # check must not "repair" nodes in the middle of a move. Expires on its own.
+    moving_until: float = 0
 
     @property
     def hub_address(self) -> str:
@@ -108,15 +111,27 @@ def lan_of(address: str, prefix: int = 24) -> str:
 
 
 def hub_config(
-    vpn: Vpn, private_key: str, endpoints: dict[str, str] | None = None, vip: bool = True
+    vpn: Vpn,
+    private_key: str,
+    endpoints: dict[str, str] | None = None,
+    vip: bool = True,
+    standby: bool = False,
 ) -> system.SystemConfig:
+    """The hub's configuration.
+
+    `standby` prepares a node before a move: keys and peers are loaded, but it has no
+    endpoints and no keepalive, so it does not contact anyone before taking over.
+    """
     endpoints = endpoints or {}
     peers = [
         system.WgPeer(
             public_key=p.public_key,
             allowed_ips=[f"{p.address}/32"],
-            endpoint=endpoints.get(p.public_key)
+            endpoint=None
+            if standby
+            else endpoints.get(p.public_key)
             or (p.endpoint if p.direction == Direction.HUB_DIALS else None),
+            keepalive=0 if standby else 25,
         )
         for p in vpn.peers
     ]
@@ -363,13 +378,22 @@ class SiteVpn:
             except Exception as exc:
                 log.warning("old VPN hub %s not readable: %s", old, exc)
                 old_reachable = False
+        if vpn.moving_until > time.time():
+            raise RuntimeError("another move is already running")
+        await self.save(
+            vpn.model_copy(update={"moving_until": time.time() + self.verify_seconds + 600})
+        )
         say(1, "prepare the new hub")
-        # Prepare everything on the new node except the virtual address.
-        await apply_on(self.runner_for(target), hub_config(vpn, key, endpoints, vip=False))
+        # Prepare everything on the new node except the virtual address; it stays silent.
+        await apply_on(self.runner_for(target), hub_config(vpn, key, vip=False, standby=True))
         started = time.time()
         say(2, "switch the virtual address")
         moved = vpn.model_copy(
-            update={"hub_node": target, "moved_at": datetime.now(UTC).isoformat()}
+            update={
+                "hub_node": target,
+                "moved_at": datetime.now(UTC).isoformat(),
+                "moving_until": 0,
+            }
         )
         try:
             if old_reachable:
@@ -382,6 +406,7 @@ class SiteVpn:
             if old_reachable:
                 await apply_on(self.runner_for(target), route_config(vpn))
                 await apply_on(self.runner_for(old), hub_config(vpn, key, endpoints))
+            await self.save(vpn)  # clears the move marker
             raise
         await self.save(moved)
         await self.sync_routes(moved)
@@ -409,7 +434,7 @@ class SiteVpn:
     async def enforce(self) -> list[str]:
         """Re-apply the right role on nodes that drifted (e.g. an old hub that returned)."""
         vpn = self.load()
-        if vpn is None:
+        if vpn is None or vpn.moving_until > time.time():
             return []
         fixed = []
         for n in local_nodes(self.nodes()):

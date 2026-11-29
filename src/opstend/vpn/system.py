@@ -275,13 +275,15 @@ def up(cfg: SystemConfig) -> list[str]:
     done: list[str] = []
     if cfg.role in (Role.HUB, Role.PEER):
         key = cfg.private_key or KEYFILE.read_text().strip()
-        if _run(["ip", "link", "show", IFACE], check=False).returncode != 0:
+        exists = _run(["ip", "link", "show", IFACE], check=False).returncode == 0
+        if not exists:
             _run(["ip", "link", "add", IFACE, "type", "wireguard"])
         with tempfile.NamedTemporaryFile("w", dir="/run", delete=False) as fh:
             os.chmod(fh.name, 0o600)
             fh.write(wg_setconf(cfg, key))
         try:
-            _run(["wg", "setconf", IFACE, fh.name])
+            # syncconf keeps the sessions of unchanged peers; setconf would drop them.
+            _run(["wg", "syncconf" if exists else "setconf", IFACE, fh.name])
         finally:
             os.unlink(fh.name)
         if cfg.address:

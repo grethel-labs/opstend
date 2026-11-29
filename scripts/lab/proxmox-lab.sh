@@ -63,7 +63,9 @@ table inet opstend_lab {
     type filter hook forward priority -10; policy accept;
     ct state established,related accept
     iifname "$BRIDGE" ip daddr $NET.0/24 accept
-    iifname "$BRIDGE" oifname "$EXT_BRIDGE" meta l4proto { tcp, udp } th dport { 22, 51820 } accept
+    # Outbound like a home router: any UDP (WireGuard peers use random ports) and SSH.
+    iifname "$BRIDGE" oifname "$EXT_BRIDGE" meta l4proto udp accept
+    iifname "$BRIDGE" oifname "$EXT_BRIDGE" tcp dport 22 accept
     iifname "$EXT_BRIDGE" oifname "$BRIDGE" udp dport 51820 accept
     iifname "$BRIDGE" ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 } drop
     iifname "$EXT_BRIDGE" ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 } drop
