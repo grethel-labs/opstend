@@ -67,17 +67,19 @@ project's single source of truth, and it only counts what runs on real systems.
 
 ## Any software, through adapters built with AI
 
-*🟠 early stage* · An adapter connects a piece of software to OpsTend, so that it can be installed, watched, updated, backed up, controlled and adapted like everything else. AI is meant to write it.
+*🟡 partly* · An adapter connects a piece of software to OpsTend, so that it can be installed, watched, updated, backed up, controlled and adapted like everything else. AI writes it.
 
 **Works today**
 
+- A model writes the adapter from a GitHub repository or pasted instructions, runs it in a sealed sandbox and improves it from the results until its checks pass. A person approves it before it runs in operation. Tested with a local Qwen model on real hosts, for example Miniflux with its database.
 - A curated catalog; each adapter describes settings, resources, devices, network access and health checks. The checks drive monitoring and repair.
-- A first draft from a repository's container files, made with fixed rules. It runs only in a sandbox until its checks pass and you approve it.
+- Without AI, a first draft from a repository's container files, made with fixed rules.
 
 **Not yet**
 
-- AI that builds the adapter for any software – reading its documentation, writing the adapter and improving it in the sandbox until the checks pass.
 - Adapters that also carry updates, backup and restore, control actions and adaptations. Backup paths are recorded but not yet used.
+- Software that has to be built from source; adapters use published container images.
+- Reading documentation on other web sites; paste what matters into the build.
 
 <a id="isolation"></a>
 

@@ -69,17 +69,19 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 ## Jede Software über Adapter, mit KI gebaut
 
-*🟠 Anfang gemacht* · Ein Adapter verbindet eine Software mit OpsTend, sodass sie sich wie alles andere installieren, überwachen, aktualisieren, sichern, steuern und anpassen lässt. Schreiben soll ihn die KI.
+*🟡 teilweise* · Ein Adapter verbindet eine Software mit OpsTend, sodass sie sich wie alles andere installieren, überwachen, aktualisieren, sichern, steuern und anpassen lässt. Die KI schreibt ihn.
 
 **Das geht heute**
 
+- Ein Modell schreibt den Adapter aus einem GitHub-Repository oder eingefügten Anleitungen, startet ihn in einer abgeschotteten Sandbox und verbessert ihn anhand der Ergebnisse, bis seine Prüfungen bestehen. Vor dem Betrieb gibt ein Mensch ihn frei. Mit einem lokalen Qwen-Modell auf echten Hosts getestet, zum Beispiel Miniflux mit seiner Datenbank.
 - Ein gepflegter Katalog; jeder Adapter beschreibt Einstellungen, Ressourcen, Geräte, Netzzugriff und Prüfungen. Die Prüfungen steuern Überwachung und Reparatur.
-- Ein erster Entwurf aus den Container-Dateien eines Repositorys, nach festen Regeln erstellt. Er läuft nur in einer Sandbox, bis seine Prüfungen bestehen und du ihn freigibst.
+- Ohne KI ein erster Entwurf aus den Container-Dateien eines Repositorys, nach festen Regeln erstellt.
 
 **Noch nicht**
 
-- Eine KI, die den Adapter für beliebige Software baut – Dokumentation lesen, Adapter schreiben und in der Sandbox verbessern, bis die Prüfungen bestehen.
 - Adapter, die auch Updates, Backup und Wiederherstellung, Steuerbefehle und Anpassungen mitbringen. Backup-Pfade werden erfasst, aber noch nicht benutzt.
+- Software, die erst aus Quellcode gebaut werden muss; Adapter nutzen veröffentlichte Container-Images.
+- Dokumentation auf anderen Webseiten lesen; das Wichtige fügst du in den Bau ein.
 
 <a id="isolation"></a>
 

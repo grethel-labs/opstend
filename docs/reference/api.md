@@ -96,7 +96,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/cluster/join` |  | Used by a joining node: redeem a one-time connection code for a node certificate |
 | `GET /api/catalog` | viewer | The application catalog: curated and drafted adapters |
 | `GET /api/catalog/{adapter_id}` | viewer | One catalog entry with its services, settings, devices and network needs |
-| `POST /api/catalog/draft` | operator | Zorec reads a repository and drafts an adapter; it must pass a sandbox before use |
+| `POST /api/catalog/draft` | operator | Draft an adapter from a repository with fixed rules, without a model |
 | `POST /api/catalog/{adapter_id}/approve` | admin | Approve a drafted adapter that passed its sandbox, so it can run in production |
 | `GET /api/workloads` | viewer | Installed applications with their host and what isolates them |
 | `POST /api/workloads` | operator | Install an application |
@@ -105,6 +105,12 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/workloads/{workload_id}/move-targets` | viewer | Hosts the application can move to, with free resources or the reason why not |
 | `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `test`, `remove`, `promote` (sandbox to production), `sandbox` or `move` (with `host` and optional fixed `address`) |
 | `PUT /api/workloads/{workload_id}/network` | operator | Change an application's network rules and paths; returns the job that applies them |
+| `GET /api/adapter-builds` | viewer | Adapters being written by a model, and which model would write the next one |
+| `POST /api/adapter-builds` | operator | Read the project and prepare a build |
+| `GET /api/adapter-builds/{build_id}` | viewer | One build with every draft, what was wrong with it and what its sandbox showed |
+| `DELETE /api/adapter-builds/{build_id}` | operator | Delete the history of a build |
+| `POST /api/adapter-builds/{build_id}/continue` | operator | Go on with a build that stopped: allow images it asked for (administrators), give the model a hint or more attempts |
+| `POST /api/adapter-builds/{build_id}/cancel` | operator | Stop a build and remove its sandbox |
 | `GET /api/zorec/status` | viewer | Whether AI is on, which model answers and what Zorec may do |
 | `GET /api/zorec/settings` | admin | The AI settings (API keys are never returned), provider presets and the permission catalog |
 | `PUT /api/zorec/settings` | admin | Save the AI settings |
@@ -615,7 +621,8 @@ Role: **viewer**.
 
 ### `POST /api/catalog/draft`
 
-Zorec reads a repository and drafts an adapter; it must pass a sandbox before use.
+Draft an adapter from a repository with fixed rules, without a model. It runs only in a
+sandbox until its checks pass. For adapters a model writes, see `/api/adapter-builds`.
 
 Role: **operator**.
 
@@ -749,6 +756,78 @@ Body (`NetworkChange`):
 | --- | --- | --- | --- |
 | `network` | NetworkPolicy | **required** |  |
 | `connections` | list of Connection |  |  |
+
+### `GET /api/adapter-builds`
+
+Adapters being written by a model, and which model would write the next one.
+
+Role: **viewer**.
+
+### `POST /api/adapter-builds`
+
+Read the project and prepare a build. A model writes the adapter once the returned
+job is approved.
+
+Role: **operator**.
+
+Body (`NewBuild`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `repo` | string |  |  |
+| `notes` | string |  |  |
+| `name` | string |  |  |
+| `host` | string |  |  |
+| `attempts` | integer | `5` |  |
+
+### `GET /api/adapter-builds/{build_id}`
+
+One build with every draft, what was wrong with it and what its sandbox showed.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `build_id` | path | string | yes |
+
+### `DELETE /api/adapter-builds/{build_id}`
+
+Delete the history of a build. An adapter it produced stays in the catalog.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `build_id` | path | string | yes |
+
+### `POST /api/adapter-builds/{build_id}/continue`
+
+Go on with a build that stopped: allow images it asked for (administrators), give
+the model a hint or more attempts. Returns a job to approve.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `build_id` | path | string | yes |
+
+Body (`ContinueBuild`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `allow_images` | list of string |  |  |
+| `hint` | string |  |  |
+| `attempts` | integer | `3` |  |
+
+### `POST /api/adapter-builds/{build_id}/cancel`
+
+Stop a build and remove its sandbox.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `build_id` | path | string | yes |
 
 ## Network and VPN
 

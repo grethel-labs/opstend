@@ -1,0 +1,86 @@
+# Adding any software
+
+An **adapter** describes how OpsTend runs one piece of software: its containers,
+settings and secrets, data to keep, resources, network access and the checks that
+prove it works. OpsTend's catalog ships a few. For everything else a language model
+writes one.
+
+## How a build works
+
+Open **Applications → Add any software**, give the software's GitHub repository (or
+paste its installation instructions) and approve the job. Then OpsTend
+
+1. reads the repository's compose files, container files, README and installation
+   pages, all from one commit,
+2. asks your model for an adapter,
+3. checks the answer against the rules below; what breaks them goes back to the model,
+4. starts the draft in a **sealed sandbox** on one of your hosts and runs its checks,
+   waits, and checks again that nothing stopped or restarted,
+5. sends the model the check results, container states and last log lines, and
+   repeats until the draft passes or the attempts are used up,
+6. removes the sandbox, whatever happened.
+
+Every attempt is kept: what the model said it changed, what was wrong, the logs and
+the draft itself. If a build gets stuck, give the model a hint and let it go on.
+
+A passed adapter is only **tested**. Read what it would get – images, open ports,
+internet, devices, data, passwords – and approve it. Only approved adapters and the
+catalog can be installed for operation; others run in sandboxes.
+
+!!! warning "Passwords you never see"
+    OpsTend makes up passwords that programs use among themselves, such as a database
+    password, and never shows them. A password you sign in with has to be asked from
+    you. The approval view lists both. If your sign-in password is among the made-up
+    ones, do not approve; give the model a hint instead.
+
+## What the sandbox cannot tell you
+
+Checks prove that the software answers and stays up. They do not prove that every
+feature works, that the first account was created, or that the settings are the ones
+you want. Try a new application in a sandbox and sign in before you rely on it.
+
+## Safety rules
+
+The project's files, the logs and the model's answer are all treated as untrusted.
+A repository can contain text written to steer a model; the rules do not depend on the
+model following instructions.
+
+| The sandbox | |
+| --- | --- |
+| Network | no open port, no internet, no access to the host, your networks or other applications |
+| Hardware and paths | no devices, no connections to other applications, no host directories |
+| Secrets | throwaway values made up for the trial, removed from the logs the model sees |
+| Lifetime | removed after every attempt, also when you cancel or the node fails |
+
+A model **cannot**
+
+- name the adapter's id or call it approved,
+- build from source, or use images from private addresses,
+- publish anything to the internet, or allow full internet or local network access,
+- exceed 4 CPUs, 8 GB memory or 200 GB storage, or ask for more than six containers,
+- write a password into the adapter, or accept an error page as a passing check.
+
+An image that the project's own files do not mention stops the build until an
+administrator allows it, unless it is an official image from `docker.io/library`.
+This catches invented and look-alike names. It does not vouch for the project: only
+add software whose repository you trust.
+
+OpsTend fetches the GitHub repository you name and nothing the model asks for. When a
+guessed version does not exist, it looks up the existing ones in the image's public
+registry.
+
+## Which model
+
+Any model set up under **Settings → AI** with a window of at least 16,000 tokens, with
+the permission **Build adapters**. With a model outside your network, the project files
+and the sandbox logs are sent to that provider. Smaller local models need more
+attempts. Without a model, **Draft with fixed rules** makes a first draft from the
+container files.
+
+## Limits today
+
+- Adapters use published container images.
+- Documentation on other web sites is not read; paste what matters.
+- One build runs at a time.
+- Adapters do not yet describe updates, backup and restore, or control actions. See the
+  [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).

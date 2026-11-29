@@ -197,3 +197,35 @@ def test_data_key_and_sealed_transport():
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
     )
     assert open_sealed(node, seal_for(pem, key.key)) == key.key
+
+
+def test_hosts_with_a_runtime_profile_get_a_container_profile_that_lets_gosu_work(tmp_path):
+    """Regression: on Debian 13 every image using gosu (Postgres, MariaDB) hung forever."""
+    from opstend.workloads import hostprep
+
+    apparmor, enabled = tmp_path / "apparmor.d", tmp_path / "enabled"
+    apparmor.mkdir()
+    config = tmp_path / "containers.conf.d" / "50.conf"
+    loaded: list[list[str]] = []
+    args = (apparmor, enabled, config, loaded.append)
+    # No AppArmor, or no runtime profile: nothing changes on the host.
+    assert "unchanged" in hostprep.ensure_confinement(*args)
+    enabled.write_text("Y\n")
+    assert "unchanged" in hostprep.ensure_confinement(*args) and not config.exists()
+    (apparmor / "crun").write_text("profile crun flags=(unconfined) {}")
+    assert "installed" in hostprep.ensure_confinement(*args)
+    assert "present" in hostprep.ensure_confinement(*args)
+    profile = (apparmor / "opstend-containers").read_text()
+    assert "signal (send,receive) peer=crun//&opstend-containers," in profile
+    assert "signal (send,receive) peer=opstend-containers//&runc," in profile
+    assert "deny mount," in profile and "peer=unconfined,\n  signal (send" in profile
+    assert 'apparmor_profile = "opstend-containers"' in config.read_text()
+    assert config.parent.stat().st_mode & 0o777 == 0o755
+    assert loaded[-1][0] == "apparmor_parser"
+
+    def broken(_argv):
+        raise OSError("no parser")
+
+    # A host that cannot load it keeps Podman's default instead of failing to start anything.
+    assert "stays" in hostprep.ensure_confinement(apparmor, enabled, config, broken)
+    assert not config.exists() and not (apparmor / "opstend-containers").exists()

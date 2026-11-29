@@ -1,0 +1,193 @@
+"""Run a draft once, in a sandbox on a real host, and report exactly what happened.
+
+The trial is stricter than any installation: no port is opened to any network, there
+is no internet access, no device and no path to other applications, and every secret
+is a throwaway value made up for this run. Whatever happens, everything is removed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import re
+import secrets as pysecrets
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from opstend.adapters.runner import Runner
+from opstend.deploy.spec import Exposure
+from opstend.i18n import tr
+from opstend.workloads import manager
+from opstend.workloads.catalog import Adapter, SettingType, secret_values
+from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
+from opstend.workloads.plan import container_names, podman_plan
+
+SETTLE_SECONDS = 20.0
+LOG_LINES = 60
+LOG_CHARS = 3000
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+@dataclass
+class Outcome:
+    ok: bool = False
+    error: str = ""
+    checks: list[dict[str, Any]] = field(default_factory=list)
+    containers: list[dict[str, Any]] = field(default_factory=list)
+    logs: dict[str, str] = field(default_factory=dict)
+
+
+class _Throwaway:
+    """Secrets of one trial. They are never stored anywhere."""
+
+    def __init__(self, values: dict[str, str]) -> None:
+        self.values = values
+
+    def reveal(self, secret_id: str) -> str:
+        return self.values[secret_id]
+
+
+def trial_workload(adapter: Adapter, trial_id: str) -> tuple[Workload, dict[str, str]]:
+    """The sandbox workload for a draft, and its throwaway secrets by id."""
+    # What only a person could know is replaced by a random value for the trial.
+    stand_ins = {
+        s.name: pysecrets.token_hex(24)
+        for s in adapter.settings
+        if s.type == SettingType.SECRET and s.required and not (s.generate or s.template)
+    }
+    values = secret_values(adapter, {}, stand_ins)
+    ids = {name: f"trial-{trial_id}-{name}" for name in values}
+    w = adapter.instantiate(trial_id, f"{adapter.name} (trial)", {}, ids)
+    w.environment = Environment.SANDBOX
+    w.expires_at = datetime.now(UTC) + timedelta(hours=2)
+    w.devices = []
+    w.connections = []
+    w.address = None
+    w.network = NetworkPolicy(egress=Egress.NONE)
+    for service in w.services:
+        for port in service.ports:
+            port.exposure = Exposure.INTERNAL
+            port.hostname = None
+    return Workload.model_validate(w.model_dump()), {ids[n]: v for n, v in values.items()}
+
+
+async def _states(w: Workload, runner: Runner) -> list[dict[str, Any]]:
+    out = []
+    for name in container_names(w):
+        result = await runner.run(
+            [
+                "podman",
+                "inspect",
+                "--format",
+                "{{.State.Status}}|{{.State.ExitCode}}|{{.RestartCount}}|{{.State.OOMKilled}}",
+                name,
+            ],
+            check=False,
+            timeout=60,
+        )
+        parts = result.stdout.strip().split("|")
+        if result.code != 0 or len(parts) != 4:
+            out.append({"name": name, "status": "missing", "exit": 0, "restarts": 0, "oom": False})
+            continue
+        out.append(
+            {
+                "name": name,
+                "status": parts[0],
+                "exit": int(parts[1] or 0),
+                "restarts": int(parts[2] or 0),
+                "oom": parts[3] == "true",
+            }
+        )
+    return out
+
+
+async def _logs(w: Workload, runner: Runner, secrets: list[str]) -> dict[str, str]:
+    out = {}
+    for name in container_names(w):
+        result = await runner.run(
+            ["podman", "logs", "--tail", str(LOG_LINES), name], check=False, timeout=60
+        )
+        text = _ANSI.sub("", f"{result.stdout}\n{result.stderr}").strip()
+        for value in secrets:
+            text = text.replace(value, "[secret]")
+        if result.code == 0 and text:
+            out[name.removeprefix(f"{w.id}-")] = text[-LOG_CHARS:]
+    return out
+
+
+def _unstable(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> list[str]:
+    earlier = {c["name"]: c for c in before}
+    return [
+        c["name"]
+        for c in after
+        if c["status"] != "running" or c["restarts"] > earlier.get(c["name"], c)["restarts"]
+    ]
+
+
+async def run(
+    w: Workload,
+    secrets: dict[str, str],
+    runner: Runner,
+    settle: float = SETTLE_SECONDS,
+) -> Outcome:
+    """Deploy, check, wait, check again. Removes everything afterwards."""
+    outcome = Outcome()
+    try:
+        plan = podman_plan(w, "127.0.0.1", [])
+        try:
+            await manager.execute(plan, runner, _Throwaway(secrets))  # type: ignore[arg-type]
+        except Exception as exc:
+            outcome.error = str(exc)[:1500]
+            outcome.containers = await _states(w, runner)
+            outcome.logs = await _logs(w, runner, list(secrets.values()))
+            return outcome
+        outcome.checks = await manager.smoke_tests(w, runner)
+        passed = all(c["ok"] for c in outcome.checks)
+        before = await _states(w, runner)
+        if passed:
+            # It has to stay up, not merely answer once.
+            await asyncio.sleep(settle)
+        after = await _states(w, runner)
+        outcome.containers = after
+        failing = _unstable(before, after)
+        if passed and not failing:
+            outcome.checks = await manager.smoke_tests(w, runner)
+            passed = all(c["ok"] for c in outcome.checks)
+        outcome.ok = passed and not failing
+        if failing:
+            outcome.error = tr(
+                "Not stable: {containers} stopped or restarted.",
+                containers=", ".join(n.removeprefix(f"{w.id}-") for n in failing),
+            )
+        elif not passed:
+            outcome.error = tr(
+                "{count} check(s) failed", count=sum(not c["ok"] for c in outcome.checks)
+            )
+        outcome.logs = await _logs(w, runner, list(secrets.values()))
+        return outcome
+    finally:
+        # Also when the build is cancelled: nothing of a trial stays behind.
+        with contextlib.suppress(Exception):
+            await asyncio.shield(manager.remove(w, runner, purge=True))
+
+
+def report(outcome: Outcome) -> str:
+    """The sandbox result as text for the model."""
+    lines = [f"passed: {'yes' if outcome.ok else 'no'}"]
+    if outcome.error:
+        lines.append(f"error: {outcome.error}")
+    for check in outcome.checks:
+        lines.append(
+            f"check {check.get('service')}:{check.get('port')} {check.get('path')}: "
+            f"{'ok' if check.get('ok') else 'failed'} (answer: {check.get('detail') or 'none'})"
+        )
+    for c in outcome.containers:
+        extra = " killed: out of memory" if c["oom"] else ""
+        lines.append(
+            f"container {c['name']}: {c['status']}, exit code {c['exit']}, "
+            f"restarts {c['restarts']}{extra}"
+        )
+    for name, text in outcome.logs.items():
+        lines.append(f"--- last log lines of {name} ---\n{text}")
+    return "\n".join(lines)

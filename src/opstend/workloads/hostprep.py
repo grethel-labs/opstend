@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 USER = "containers"
@@ -68,6 +69,97 @@ def ensure_range(path: Path) -> str:
     return f"{path.name} added"
 
 
+PROFILE = "opstend-containers"
+APPARMOR_DIR = Path("/etc/apparmor.d")
+APPARMOR_ENABLED = Path("/sys/module/apparmor/parameters/enabled")
+CONTAINERS_CONF = Path("/etc/containers/containers.conf.d/50-opstend-apparmor.conf")
+
+
+def apparmor_profile() -> str:
+    """Podman's default container profile plus the signals it forgets.
+
+    Where the runtime has an AppArmor profile of its own (Debian 13, Ubuntu 24.04 and
+    newer), containers started with no-new-privileges carry both labels. Podman's
+    profile only allows signals to itself, so tools that switch users by signalling
+    their threads (gosu, used by Postgres, MariaDB and many others) wait forever.
+    The two extra rules name exactly that combined label. Nothing else is relaxed.
+    AppArmor writes the parts of a combined label in alphabetical order.
+    """
+    combined = (f"crun//&{PROFILE}", f"{PROFILE}//&runc")
+    extra = "".join(
+        f"  signal (send,receive) peer={label},\n  ptrace (trace,read) peer={label},\n"
+        for label in combined
+    )
+    return f"""# Written by OpsTend (opstend prepare-containers). Changes are overwritten.
+#include <tunables/global>
+
+profile {PROFILE} flags=(attach_disconnected,mediate_deleted) {{
+  #include <abstractions/base>
+
+  network,
+  capability,
+  file,
+  umount,
+
+  signal (receive) peer=unconfined,
+  signal (send,receive) peer={PROFILE},
+  ptrace (trace,read) peer={PROFILE},
+{extra}  signal (receive) peer={{/usr/bin/,/usr/sbin/,}}runc,
+  signal (receive) peer={{/usr/bin/,/usr/sbin/,}}crun*,
+  signal (receive) set=(int, quit, kill, term) peer={{/usr/bin/,/usr/sbin/,}}podman,
+
+  deny @{{PROC}}/* w,
+  deny @{{PROC}}/{{[^1-9],[^1-9][^0-9],[^1-9s][^0-9y][^0-9s],[^1-9][^0-9][^0-9][^0-9]*}}/** w,
+  deny @{{PROC}}/sys/[^k]** w,
+  deny @{{PROC}}/sys/kernel/{{?,??,[^s][^h][^m]**}} w,
+  deny @{{PROC}}/sysrq-trigger rwklx,
+  deny @{{PROC}}/kcore rwklx,
+
+  deny mount,
+
+  deny /sys/[^f]*/** wklx,
+  deny /sys/f[^s]*/** wklx,
+  deny /sys/fs/[^c]*/** wklx,
+  deny /sys/fs/c[^g]*/** wklx,
+  deny /sys/fs/cg[^r]*/** wklx,
+  deny /sys/firmware/** rwklx,
+  deny /sys/kernel/security/** rwklx,
+}}
+"""
+
+
+def ensure_confinement(
+    apparmor_dir: Path = APPARMOR_DIR,
+    enabled: Path = APPARMOR_ENABLED,
+    config: Path = CONTAINERS_CONF,
+    load: Callable[[list[str]], None] = _run,
+) -> str:
+    """Give containers on affected hosts a profile under which user switching works."""
+    affected = any((apparmor_dir / runtime).exists() for runtime in ("crun", "runc"))
+    if not (enabled.exists() and enabled.read_text().startswith("Y") and affected):
+        return "container confinement unchanged"
+    profile = apparmor_dir / PROFILE
+    text = apparmor_profile()
+    unchanged = profile.exists() and profile.read_text() == text and config.exists()
+    profile.write_text(text)
+    profile.chmod(0o644)
+    try:
+        # Also after every boot: apparmor.service loads the directory before containers start.
+        load(["apparmor_parser", "--replace", str(profile)])
+    except (OSError, subprocess.CalledProcessError):
+        profile.unlink(missing_ok=True)
+        config.unlink(missing_ok=True)
+        return "AppArmor profile could not be loaded; Podman's default stays"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.parent.chmod(0o755)  # the agent's umask would hide it from rootless Podman
+    config.write_text(
+        "# Written by OpsTend (opstend prepare-containers).\n"
+        f'[containers]\napparmor_profile = "{PROFILE}"\n'
+    )
+    config.chmod(0o644)
+    return "AppArmor profile present" if unchanged else "AppArmor profile installed"
+
+
 def ensure_restart() -> str:
     """Start containers with --restart=always again after a reboot."""
     if shutil.which("systemctl") and Path("/run/systemd/system").exists():
@@ -97,5 +189,6 @@ def prepare() -> list[str]:
         ensure_user(),
         ensure_range(Path("/etc/subuid")),
         ensure_range(Path("/etc/subgid")),
+        ensure_confinement(),
         ensure_restart(),
     ]

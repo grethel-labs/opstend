@@ -34,6 +34,7 @@ theme:
       toggle: {icon: material/weather-sunny, name: Light}
 
 markdown_extensions:
+  - admonition
   - tables
   - toc: {permalink: true}
   - pymdownx.superfences
@@ -64,6 +65,7 @@ nav:
       - Node configuration: reference/config.md
       - Command line: reference/cli.md
   - Run it:
+      - Adding any software: adapters.md
       - Operations: operations.md
       - Security: security.md
       - Architecture: architecture.md

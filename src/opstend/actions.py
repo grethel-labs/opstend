@@ -249,6 +249,15 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 version=p["version"],
             ),
         ),
+        "adapter.build": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Let {model} write an adapter for {name} and test it in sealed sandboxes, up to {count} attempts",
+                model=(store.get("adapter_build", p["build"]) or {}).get("model"),
+                name=_name(store, "adapter_build", p["build"]),
+                count=p["attempts"],
+            ),
+        ),
         "deploy.apply": (
             Category.DEPLOY,
             lambda p: tr("Deploy {spec_name} on {h_p}", spec_name=p["spec"]["name"], h_p=h(p)),
@@ -256,7 +265,38 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
     }
 
 
+def _build_facts(p: dict[str, Any], s: Store) -> Any:
+    doc = s.get("adapter_build", p["build"]) or {}
+    return [doc.get(k) for k in ("state", "repo", "notes", "hints", "allowed_images", "model")]
+
+
+async def mark_tested(
+    store: Store, workload_id: str, write: Callable[[dict[str, Any]], Any]
+) -> None:
+    """A drafted adapter whose sandbox passes its checks may now be approved."""
+    doc = store.get("workload", workload_id) or {}
+    adapter = store.get("adapter", str(doc.get("adapter"))) if doc.get("adapter") else None
+    tests = doc.get("tests") or []
+    if (
+        adapter
+        and adapter.get("status") == "draft"
+        and doc.get("environment") == "sandbox"
+        and doc.get("state") == "testing"
+        and tests
+        and all(t.get("ok") for t in tests)
+    ):
+        await write(
+            {
+                "op": "put",
+                "kind": "adapter",
+                "id": adapter["id"],
+                "data": {**adapter, "status": "tested"},
+            }
+        )
+
+
 FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
+    "adapter.build": _build_facts,
     "workload.deploy": lambda p, s: {
         k: v
         for k, v in (s.get("workload", p["workload"]) or {}).items()
@@ -346,6 +386,7 @@ class DemoBackend:
         self.store = store
         self.delay = delay
         self.vpn: Any = None  # set by the runtime: () -> SiteVpn
+        self.builds: Any = None  # set by the runtime: the adapter builder
 
     async def _wait(self, factor: float = 1.0) -> None:
         await asyncio.sleep(self.delay * factor)
@@ -359,6 +400,9 @@ class DemoBackend:
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         await self._wait()
         s = self.store
+        if action == "adapter.build":
+            await self.builds.start(p["build"])
+            return {}
         if action in ("pve.ha_enable", "pve.ha_disable"):
             doc = self._guest(p["guest"])
             tags = [t for t in doc.get("tags", []) if t != "opstend.ha"]
@@ -456,7 +500,13 @@ class DemoBackend:
                     s.delete("update", u["id"])
             return {}
         if action.startswith("workload."):
-            return await self._workload(action, p)
+            result = await self._workload(action, p)
+
+            async def put(command: dict[str, Any]) -> None:
+                s.put(command["kind"], command["id"], command["data"])
+
+            await mark_tested(s, p["workload"], put)
+            return result
         if action == "opstend.self_update":
             await self._wait(2)
             node = s.get("node", p["node"]) or {}
@@ -632,6 +682,7 @@ class LiveBackend:
         self.vault: Any = None  # set by the runtime: secret store
         self.vpn: Any = None  # set by the runtime: () -> SiteVpn
         self.pull: Any = None  # set by the runtime: copy a volume between nodes
+        self.builds: Any = None  # set by the runtime: the adapter builder
 
     def _guest(self, gid: str) -> tuple[Guest, Compute]:
         doc = self.store.get("guest", gid)
@@ -659,6 +710,9 @@ class LiveBackend:
         raise RuntimeError(tr("OpsTend roles are still assigned to {node}.", node=node_id))
 
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
+        if action == "adapter.build":
+            await self.builds.start(p["build"])
+            return {}
         if action == "cluster.replace_node":
             await self._roles_moved(p["node"])
             return {}
@@ -704,7 +758,9 @@ class LiveBackend:
             await adapter.migrate(guest, p["host"].rsplit(":", 1)[-1])
             return {"before": guest.host_id}
         if action.startswith("workload."):
-            return await self._workload(action, p)
+            result = await self._workload(action, p)
+            await mark_tested(self.store, p["workload"], self.write)
+            return result
         if action == "opstend.self_update":
             if self.node_update is None:
                 raise RuntimeError("cluster transport is not ready")
@@ -929,6 +985,9 @@ class LiveBackend:
         return True
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
+        if action == "adapter.build":
+            await self.builds.cancel(p["build"])
+            return
         if action == "vpn.access" and "before" in result:
             await self.vpn().set_access(p["peer"], result["before"])
             return

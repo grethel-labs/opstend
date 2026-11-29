@@ -15,7 +15,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | --- | --- | --- |
 | [One fleet, across sites](docs/concept.md#fleet) | ✅ works | UniFi is connected through the configuration file and tested only against recorded data. Linux is the only managed operating system; Windows and macOS machines are not managed. Rights per site (who may operate which location). Removing a machine from the fleet and revoking its certificate. A retired machine stays listed as down. |
 | [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Updating applications to new versions (test in a sandbox, switch, roll back). Scheduled backups of applications with restore tests. Today only a manual backup of a Proxmox guest exists. Starting an application elsewhere when its host dies. Rebooting hosts and withdrawing public access automatically. |
-| [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟠 early stage | AI that builds the adapter for any software – reading its documentation, writing the adapter and improving it in the sandbox until the checks pass. Adapters that also carry updates, backup and restore, control actions and adaptations. Backup paths are recorded but not yet used. |
+| [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Adapters that also carry updates, backup and restore, control actions and adaptations. Backup paths are recorded but not yet used. Software that has to be built from source; adapters use published container images. Reading documentation on other web sites; paste what matters into the build. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
 | [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Passkeys or a second factor for signing in. Notifications on the phone for incidents and pending decisions. |
 
@@ -33,12 +33,10 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 
 ## Next, in this order
 
-1. **Adapters built with AI** (the central idea, today only at its beginning): from a
-   project's documentation and container files, a model writes the adapter; the sandbox
-   runs its checks; the model improves it from the results until they pass; a person
-   approves it. The adapter format grows by **updates** (where new versions come from),
-   **backup and restore** (what, how, and how to check a restore) and **control actions**.
-2. **Application life cycle** using those fields: new versions tested in a sandbox, switched
+1. ~~Adapters built with AI~~: built and tested on real hosts (see below).
+2. **Application life cycle.** The adapter format grows by **updates** (where new versions
+   come from), **backup and restore** (what, how, and how to check a restore) and
+   **control actions**, and OpsTend uses them: new versions tested in a sandbox, switched
    over, rolled back when checks fail; scheduled backups with restore tests.
 3. **Retire machines:** remove a node from the fleet, revoke its certificate (it must not
    reach the cluster port again) and move its applications first.
@@ -67,9 +65,11 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Network graph, insights, path explanation, excaliplant topology | done | unit + browser tests |
 | Security scans (Trivy/OSV, KEV, EPSS, exposure, hardening) | done | unit tests |
 | Self-management: reconciler, policy, budgets | done | unit + API tests. **Correction:** until 2026-11-29 this row said "done" while applications were checked only in the demo, and quarantine and backup triggers had no live action |
+| Containers on Debian 13 / Ubuntu 24.04+ (AppArmor) | done | **Correction:** until 2026-11-29 every image that switches users with gosu (Postgres, MariaDB and many more) hung forever on such hosts, so most applications with a database never started; only single-container apps had been tested. Fixed with OpsTend's own container profile; **live**: Postgres starts and shuts down cleanly with no-new-privileges and AppArmor on |
 | Application health checks and self-repair | done | unit tests; **live**: a stopped, a frozen and a deleted container each repaired without anyone, working again after 100–114 s |
 | Workload isolation (host firewall, allowlist proxy, explicit LAN access) | done | unit tests; **live**: from containers the host, other nodes and the Proxmox API are unreachable; firewall set before containers after a reboot. **Correction:** before 2026-11-29 containers could reach their host and the LAN, and the allowlist proxy ran out of memory |
-| Drafting from a repository (rule-based analyzer, validator, hardened Podman) | partly | unit + browser tests; no model writes adapters yet |
+| Adapters built with AI (draft, rules, sealed trial, improvement from results, approval) | done | unit + browser tests; **live** with Qwen3.6-35B on the lab: linkding (5 attempts, 2 min) and Miniflux with Postgres (4 attempts, 2.5 min), approved, installed, signed in with the chosen password; from a running trial the host, other nodes, Proxmox, the model server and the internet were unreachable and nothing was left behind |
+| Drafting from a repository without AI (rule-based analyzer) | partly | unit + browser tests |
 | Zorec (rules, Claude, local models) | done | unit + browser tests (rules); model providers contract-only |
 | Web app (PWA, de/en, light/dark, phone) | done | 23 browser tests (desktop and phone) |
 | Release pipeline (versioning, Sigstore, provenance, multi-arch install tests) | done | installs on armv7, ppc64le, s390x, riscv64 under QEMU passed. **Correction:** 386 failed on every release up to 0.7.1 (no standalone Python for it); since then the installer uses the distribution's Python there, tested in a 32-bit container |

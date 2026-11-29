@@ -11,7 +11,7 @@ import { go, href, useCan, useData, useRoute, useT, when, useLang } from "../lib
 
 type Port = { container: number; protocol: string; exposure: "internal" | "lan" | "public"; hostname: string | null };
 type Svc = { name: string; image: string | null; ports: Port[]; volumes: { name: string; path: string; backup: boolean }[]; cpus: number; memory_mb: number };
-type Setting = { name: string; label: string; type: "string" | "number" | "boolean" | "secret" | "select"; default: unknown; required: boolean; help: string; options: string[] };
+type Setting = { name: string; label: string; type: "string" | "number" | "boolean" | "secret" | "select"; default: unknown; required: boolean; help: string; options: string[]; generate?: boolean; template?: string | null };
 type DeviceReq = { kind: "gpu" | "usb" | "display" | "serial" | "audio"; selector: string; optional: boolean; reason: string };
 type Network = { egress: "none" | "allowlist" | "internet"; egress_hosts: string[]; lan?: boolean };
 type Connection = { to_workload: string; to_service: string; port: number; reason: string };
@@ -86,7 +86,8 @@ export function Apps() {
   const tab = params.get("tab") ?? "installed";
   const canAct = useCan("operator");
   const { data: workloads } = useData<Workload[]>("/api/workloads");
-  const { data: catalog } = useData<Adapter[]>(tab === "catalog" ? "/api/catalog" : null, []);
+  const { data: catalog, reload: reloadCatalog } = useData<Adapter[]>(tab === "catalog" ? "/api/catalog" : null, []);
+  const isAdmin = useCan("admin");
   const { data: services } = useData<Service[]>(tab === "installed" ? "/api/services" : null);
   if (!workloads) return <Loading />;
   const prod = workloads.filter((w) => w.environment === "production");
@@ -102,7 +103,7 @@ export function Apps() {
         </div>
         {canAct && (
           <div className="row">
-            <a className="btn" href={href("/apps/new")}><Icon name="link" />{t("From a repository")}</a>
+            <a className="btn" href={href("/apps/new")}><Icon name="link" />{t("Add any software")}</a>
             <a className="btn primary" href={href("/apps?tab=catalog")}><Icon name="plus" />{t("Install an application")}</a>
           </div>
         )}
@@ -126,7 +127,8 @@ export function Apps() {
                   {a.devices.length > 0 && <span className="pill plain">{a.devices.map((d) => d.kind.toUpperCase()).join(", ")}</span>}
                   {a.installed && <span className="pill ok">{t("Installed")}</span>}
                 </div>
-                {canAct && <a className="btn primary small" href={href(`/apps/install/${a.id}`)}>{t("Install")}</a>}
+                {canAct && <a className="btn primary small" href={href(`/apps/install/${a.id}`)}>{a.status === "draft" || a.status === "tested" ? t("Try it in a sandbox") : t("Install")}</a>}
+                {isAdmin && a.status === "tested" && <button className="btn small" onClick={() => api.post(`/api/catalog/${a.id}/approve`, {}).then(reloadCatalog)}><Icon name="check" size={14} />{t("Approve the adapter")}</button>}
               </div>
             ))}
           </div>
@@ -196,7 +198,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
     setDevices(adapter.devices.filter((d) => !d.optional));
     setNetwork(adapter.network);
     setSettings(Object.fromEntries(adapter.settings.filter((s) => s.type !== "secret" && s.default != null).map((s) => [s.name, s.default])));
-    if (adapter.status === "draft") setEnvironment("sandbox");
+    if (!["curated", "approved"].includes(adapter.status)) setEnvironment("sandbox");
   }, [adapter]);
 
   const request = useMemo(() => ({ adapter: adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host }),
@@ -211,8 +213,9 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
   }, [request, step]);
 
   if (!adapter) return <Loading />;
+  const ready = ["curated", "approved"].includes(adapter.status);
   const steps = [t("Settings"), t("Resources and devices"), t("Network"), t("Where and how"), t("Check")];
-  const missingSecret = adapter.settings.some((s) => s.type === "secret" && s.required && !secrets[s.name]);
+  const missingSecret = adapter.settings.some((s) => s.type === "secret" && s.required && !s.generate && !s.template && !secrets[s.name]);
   const idOk = /^[a-z0-9][a-z0-9-]{0,30}$/.test(id) && !(existing ?? []).some((w) => w.id === id);
 
   return (
@@ -235,12 +238,12 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
             <label className="lbl">{t("Name")}<input className="field" name="app-name" value={name} onChange={(e) => setName(e.target.value)} /></label>
             <label className="lbl">{t("Short name")}<span className="help">{t("Lowercase letters, digits and dashes; used for containers and networks.")}</span>
               <input className="field" name="app-id" value={id} onChange={(e) => setId(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))} aria-invalid={!idOk} /></label>
-            {adapter.settings.map((s) => (
-              <label key={s.name} className="lbl">{s.label}{s.required && " *"}
+            {adapter.settings.filter((s) => !s.template).map((s) => (
+              <label key={s.name} className="lbl">{s.label}{s.required && !s.generate && " *"}
                 {s.help && <span className="help">{s.help}</span>}
                 {s.type === "secret" ? (
                   <><input className="field" type="password" autoComplete="new-password" value={secrets[s.name] ?? ""} onChange={(e) => setSecrets({ ...secrets, [s.name]: e.target.value })} />
-                    <span className="help">{t("Stored encrypted; never shown again or written to jobs.")}</span></>
+                    <span className="help">{s.generate ? t("Leave empty and OpsTend makes up a strong one. Stored encrypted.") : t("Stored encrypted; never shown again or written to jobs.")}</span></>
                 ) : s.type === "boolean" ? (
                   <input type="checkbox" name={`setting-${s.name}`} checked={Boolean(settings[s.name])} onChange={(e) => setSettings({ ...settings, [s.name]: e.target.checked })} />
                 ) : s.type === "select" ? (
@@ -291,8 +294,8 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
             <div className="stack">
               <label className="choice"><input type="radio" name="env" checked={environment === "sandbox"} onChange={() => setEnvironment("sandbox")} />
                 <span><b>{t("Test in a sandbox first (recommended)")}</b><span className="small muted">{t("No internet, no real data, removed automatically after a few hours. Take it into operation when the checks pass.")}</span></span></label>
-              <label className="choice"><input type="radio" name="env" checked={environment === "production"} disabled={adapter.status === "draft"} onChange={() => setEnvironment("production")} />
-                <span><b>{t("Install for operation")}</b><span className="small muted">{adapter.status === "draft" ? t("Available after the adapter passed a sandbox.") : t("Uses the network rules from the previous step.")}</span></span></label>
+              <label className="choice"><input type="radio" name="env" checked={environment === "production"} disabled={!ready} onChange={() => setEnvironment("production")} />
+                <span><b>{t("Install for operation")}</b><span className="small muted">{ready ? t("Uses the network rules from the previous step.") : t("Available after the adapter passed a sandbox and an administrator approved it.")}</span></span></label>
             </div>
           </Card>
           <Card title={t("Where")} sub={t("Hosts are ranked by free resources and requested devices.")} flush>
@@ -501,58 +504,6 @@ export function WorkloadDetail({ id }: { id: string }) {
       </Dialog>
       <MoveDialog workload={w.id} name={w.name} open={moving} onClose={() => setMoving(false)} onStart={flow.start} />
       {flow.dialog}
-    </>
-  );
-}
-
-// --- from a repository ---------------------------------------------------------------------------------
-
-export function FromRepository() {
-  const t = useT();
-  const { params } = useRoute();
-  const [repo, setRepo] = useState(params.get("repo") ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ adapter: Adapter; questions: string[] } | null>(null);
-  async function analyze(url = repo) {
-    setBusy(true);
-    setError(null);
-    try {
-      setDraft(await api.post("/api/catalog/draft", { repo: url }));
-    } catch (e) {
-      setError(String((e as Error).message));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <>
-      <div className="page-head">
-        <div>
-          <div className="eyebrow"><a href={href("/apps")}>{t("Applications")}</a></div>
-          <h1>{t("New application from a repository")}</h1>
-          <p className="muted">{t("Zorec reads the Compose file or Containerfile and drafts an adapter. Drafts run only in a sandbox until their checks pass.")}</p>
-        </div>
-      </div>
-      <Card>
-        <form className="row" onSubmit={(e) => { e.preventDefault(); analyze(); }}>
-          <label className="sr-only" htmlFor="repo">Repository</label>
-          <input id="repo" name="repo" className="field" style={{ flex: 1, minWidth: 240 }} value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/owner/repo" />
-          <button className="btn primary" disabled={busy || !repo}>{busy ? t("Reading …") : t("Draft adapter")}</button>
-          <button type="button" className="btn ghost" onClick={() => { const r = "https://github.com/werkstatt/wetterstation"; setRepo(r); analyze(r); }}>{t("Load example")}</button>
-        </form>
-        {error && <div className="banner warn" style={{ marginTop: 12 }}>{error}</div>}
-      </Card>
-      {draft && (
-        <Card title={t("Draft: {name}", { name: draft.adapter.name })} sub={draft.adapter.origin ?? ""}>
-          <div className="stack">
-            {draft.questions.map((q) => <div key={q} className="banner warn">{q}</div>)}
-            {draft.adapter.notes.map((q) => <div key={q} className="banner">{q}</div>)}
-            <p className="small">{t("Services")}: {draft.adapter.services.map((s) => s.name).join(", ")} · {t("Settings")}: {draft.adapter.settings.length}</p>
-            <div><a className="btn primary" href={href(`/apps/install/${draft.adapter.id}`)}>{t("Test in a sandbox")}</a></div>
-          </div>
-        </Card>
-      )}
     </>
   );
 }

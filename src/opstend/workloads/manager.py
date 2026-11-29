@@ -204,7 +204,11 @@ async def smoke_tests(
                     and int(code) in test.get("expect_status", [200])
                     and (not test.get("expect_text") or test["expect_text"] in body)
                 )
-            detail = code.strip() or res.stderr.strip()[:120]
+            if test.get("path") == "tcp":
+                # curl has no status for a plain connection and would print 000.
+                detail = "" if ok else res.stderr.strip()[:120]
+            else:
+                detail = code.strip() or res.stderr.strip()[:120]
             if ok:
                 break
             await asyncio.sleep(5)

@@ -96,7 +96,8 @@ export function Dialog({ open, onClose, title, children, footer }: { open: boole
 }
 
 /** Create a job preview, show its effect, then approve it in the same dialog. */
-export function useJobFlow() {
+/** Preview, approve, then follow: `after` names the page to open once a job is approved. */
+export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.id}`) {
   const t = useT();
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -119,9 +120,9 @@ export function useJobFlow() {
     setBusy(true);
     try {
       await api.post(`/api/jobs/${job.id}/approve`, { fingerprint: job.fingerprint });
-      const id = job.id;
+      const next = after(job);
       setJob(null);
-      go(`/jobs/${id}`);
+      go(next);
     } catch (e) {
       setError(String((e as Error).message));
     } finally {

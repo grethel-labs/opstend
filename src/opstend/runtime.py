@@ -21,6 +21,7 @@ import uvicorn
 
 from opstend import __version__, actions, i18n, setup
 from opstend.adapters.runner import Runner
+from opstend.builder.service import MIN_CONTEXT, Builder
 from opstend.cluster import discovery, placement
 from opstend.cluster.consensus import NotLeader, RaftConfig, RaftNode, RaftStorage, Role
 from opstend.cluster.enrollment import ClusterCA
@@ -33,6 +34,7 @@ from opstend.core.jobs import ActionRegistry, Engine, Job, Step
 from opstend.core.models import Node, NodeState, Resources, Usage
 from opstend.core.policy import Category, Governor, Policy, Verdict
 from opstend.core.store import Store
+from opstend.i18n import tr
 from opstend.integrations import Integrations
 from opstend.secrets import DataKey, Vault
 from opstend.selfmanage import workloads as app_health
@@ -159,6 +161,8 @@ class Runtime:
                 self.machines,  # type: ignore[arg-type]
             )
         actions.register(self.registry, self.store, self.backend)
+        self.builds = self._builder()
+        self.backend.builds = self.builds
         if isinstance(self.backend, actions.DemoBackend):
             self.backend.vpn = self.vpn
         if isinstance(self.backend, actions.LiveBackend):
@@ -259,6 +263,49 @@ class Runtime:
             ca_pem=Path(z.ca_file).read_text() if z.ca_file else None,
         )
         return cfg, read_secret(z.api_key_file)
+
+    # -- adapters built with AI --------------------------------------------
+
+    def _builder(self) -> Builder:
+        trial: dict[str, Any] = {}
+        if self.demo:
+            from opstend.demo.builder import DemoWriter, demo_trial
+
+            self._demo_writer: Provider = DemoWriter()
+            trial = {"trial": demo_trial(self.demo_delay)}
+
+        def runner(host_id: str) -> Runner | None:
+            if self.demo:
+                return self.demo_runner
+            return self.machines[host_id].runner if host_id in self.machines else None
+
+        return Builder(
+            store=self.store,
+            write=self.write,
+            audit=self.audit,
+            provider=lambda: self.writer_model()[0],
+            hosts=lambda: self.fleet().hosts(),
+            runner=runner,
+            is_leader=lambda: self.raft.role == Role.LEADER,
+            stopped=lambda: self.policy.kill_switch,
+            publish=self.publish,
+            **trial,
+        )
+
+    def writer_model(self) -> tuple[Provider | None, str]:
+        """The model that would write adapters, or the reason there is none."""
+        if not self.ai.allowed(Capability.ADAPTERS):
+            return None, tr("Drafting adapters is turned off in the AI settings.")
+        provider = self._demo_writer if self.demo else self.provider
+        if provider is None:
+            return None, tr("No language model is available. Set one up under AI settings.")
+        if provider.config.context_tokens < MIN_CONTEXT:
+            return None, tr(
+                "The model's window of {tokens} tokens is too small to write adapters; {minimum} are needed.",
+                tokens=provider.config.context_tokens,
+                minimum=MIN_CONTEXT,
+            )
+        return provider, ""
 
     # -- state -----------------------------------------------------------
 
@@ -468,6 +515,7 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self._run_jobs, 1.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._reconcile, 20.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._membership, 10.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(
@@ -870,6 +918,12 @@ class Runtime:
             task.cancel()
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(asyncio.gather(*self._tasks, return_exceptions=True), 5)
+        # A running build removes its sandbox when it is cancelled.
+        building = [t for t in self.builds.tasks.values() if not t.done()]
+        for task in building:
+            task.cancel()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(asyncio.gather(*building, return_exceptions=True), 30)
 
     async def _loop(
         self, fn: Callable[[], Awaitable[None]], every: float, leader_only: bool = True
