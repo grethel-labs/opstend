@@ -10,6 +10,7 @@ from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.models import NodeState
 from opstend.core.policy import Category
+from opstend.deploy.spec import EnvVar
 from opstend.runtime import Runtime
 from opstend.selfmanage import app_updates as planner
 from opstend.workloads import updates
@@ -256,3 +257,138 @@ def test_only_offered_versions_can_be_installed():
         assert ok.status_code == 200 and "copy of its data" in ok.json()["title"]
         r = client.put("/api/workloads/kuma/update-policy", json={"updates": "off"})
         assert r.json()["policy"] == "off"
+
+
+# --- settings and commands ---------------------------------------------------------------
+
+
+def adapter_with_settings():
+    from opstend.workloads.catalog import Adapter
+
+    return Adapter.model_validate(
+        {
+            "id": "notes",
+            "name": "Notes",
+            "version": "1",
+            "description": "x",
+            "services": [{"name": "db", "image": "postgres:17"}, {"name": "web", "image": "a/b:1"}],
+            "settings": [
+                {
+                    "name": "signups",
+                    "label": "Sign-ups",
+                    "type": "boolean",
+                    "default": False,
+                    "env": "SIGNUPS",
+                    "service": "web",
+                },
+                {"name": "title", "label": "Title", "env": "TITLE", "service": "web"},
+                {
+                    "name": "mode",
+                    "label": "Mode",
+                    "type": "select",
+                    "options": ["a", "b"],
+                    "default": "a",
+                },
+                {
+                    "name": "db_password",
+                    "label": "DB",
+                    "type": "secret",
+                    "generate": True,
+                    "env": "POSTGRES_PASSWORD",
+                    "service": "db",
+                },
+                {
+                    "name": "mail_password",
+                    "label": "Mail",
+                    "type": "secret",
+                    "env": "MAIL_PASSWORD",
+                    "service": "web",
+                },
+                {
+                    "name": "mail_url",
+                    "label": "Mail URL",
+                    "type": "secret",
+                    "template": "smtp://{title}:{mail_password}@mail",
+                    "env": "MAIL_URL",
+                    "service": "web",
+                },
+            ],
+            "files": [{"service": "web", "path": "/c.ini", "content": "title={title} {x}"}],
+        }
+    )
+
+
+def test_only_what_a_person_set_can_be_changed():
+    from opstend.workloads import configure
+
+    adapter = adapter_with_settings()
+    w = adapter.instantiate("notes", "N", {}, {"db_password": "s-db"})
+    # What stays the same is not a change.
+    assert configure.changed_settings(w, adapter, {"signups": True, "mode": "a"}, {}) == (
+        {"signups": "true"},
+        [],
+    )
+    for values, secrets in (
+        ({}, {"db_password": "x"}),  # generated: the data was created with it
+        ({}, {"mail_url": "x"}),  # composed
+        ({"nope": 1}, {}),
+        ({"mail_password": "in the clear"}, {}),
+        ({"mode": "c"}, {}),
+    ):
+        with pytest.raises(ValueError):
+            configure.changed_settings(w, adapter, values, secrets)
+    plain, names = configure.changed_settings(w, adapter, {"title": "Neu"}, {"mail_password": "pw"})
+    assert names == ["mail_password"]
+    assert [s.name for s in configure.recomposed(adapter, {"title"})] == ["mail_url"]
+    new = configure.reconfigured(
+        w, adapter, plain, {"mail_password": "s-mail", "mail_url": "s-url"}
+    )
+    web = {e.name: e for e in new.services[1].env}
+    assert web["TITLE"].value == "Neu" and web["MAIL_PASSWORD"].secret
+    assert new.secrets["POSTGRES_PASSWORD"] == "s-db" and new.secrets["MAIL_URL"] == "s-url"
+    assert new.files[0]["content"] == "title=Neu {x}" and w.settings.get("title") is None
+
+
+def test_a_command_runs_beside_the_service_with_the_same_walls():
+    from opstend.workloads.plan import one_off_args
+
+    w = app(
+        secrets={"DB_PASSWORD": "s1"},
+        pins={"web": f"ghcr.io/acme/notes@{OLD}"},
+        network={"egress": "none"},
+    )
+    w.services[1].env = [EnvVar(name="DB_PASSWORD", secret=True)]
+    argv = one_off_args(w, w.services[1], ["/bin/tool", "re index", "--all"], "notes-action-1")
+    text = " ".join(argv)
+    assert argv[:3] == ["podman", "run", "--rm"]
+    assert "--userns=container:notes-web" in argv and "--volumes-from" in argv
+    assert argv[argv.index("--network") + 1] == "opstend-wl-notes"
+    assert "--cap-drop=ALL" in argv and "--security-opt=no-new-privileges" in argv
+    assert "--secret opstend-notes-db_password,type=env,target=DB_PASSWORD" in text
+    assert argv[-3:] == [f"ghcr.io/acme/notes@{OLD}", "re index", "--all"]
+    assert '--entrypoint=["/bin/tool"]' in argv
+    for forbidden in ("--publish", "--detach", "--restart", "--userns=auto", "--privileged"):
+        assert not any(a.startswith(forbidden) for a in argv), forbidden
+    assert "--volume" not in argv
+
+
+async def test_a_commands_output_hides_secrets_and_the_container_never_stays(monkeypatch):
+    log, store, ops = setup(monkeypatch)
+    from opstend.workloads.update_ops import UpdateOps as Ops
+
+    doc = store.get("workload", "notes") | {"secrets": {"TOKEN": "s-token"}}
+    store.put("workload", "notes", doc)
+    ops.vault.reveal = lambda _id: "hunter2"
+    runner = ops.side("linux:a")[0].runner
+    original = runner.run
+
+    async def run(argv, **kw):
+        if argv[:3] == ["podman", "run", "--rm"] and "--userns=container:notes-web" in argv:
+            runner.log.append("a: one-off")
+            return Result(argv, 0, "token is hunter2\n", "")
+        return await original(argv, **kw)
+
+    runner.run = run
+    out = await Ops.run_command(ops, "notes", ["tool"], "web")
+    assert out == "token is [secret]"
+    assert any("podman rm -f --ignore notes-action-" in x for x in log)

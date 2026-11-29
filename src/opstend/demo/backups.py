@@ -9,7 +9,7 @@ from typing import Any
 from opstend.core.models import NodeState
 from opstend.core.store import Store
 from opstend.i18n import tr
-from opstend.workloads import updates
+from opstend.workloads import configure, updates
 from opstend.workloads.backups import (
     KIND,
     Backup,
@@ -69,10 +69,25 @@ def _update(store: Store, w: Workload, images: dict[str, str]) -> dict[str, Any]
     return {"backup": before.id}
 
 
+def _configure(store: Store, w: Workload, p: dict[str, Any]) -> dict[str, Any]:
+    from opstend.actions import adapter_of
+
+    new = configure.reconfigured(w, adapter_of(store, w.id), p["settings"], p["secrets"])
+    new.message = tr("The new settings are in use.")
+    new.i18n.pop("message", None)
+    new.remember_texts("message")
+    store.put("workload", w.id, new.model_dump(mode="json"))
+    return {}
+
+
 def carry_out(store: Store, action: str, p: dict[str, Any]) -> dict[str, Any]:
     w = Workload.model_validate(store.get("workload", p["workload"]))
     if action == "workload.update":
         return _update(store, w, p["images"])
+    if action == "workload.run_action":
+        return {"output": "Demo: the command is not run.\ndone"}
+    if action == "workload.configure":
+        return _configure(store, w, p)
     if action == "workload.backup":
         return {"backup": make(store, w, p.get("kind") or "manual").id}
     doc = store.get(KIND, p["backup"])

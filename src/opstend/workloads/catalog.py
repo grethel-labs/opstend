@@ -104,6 +104,18 @@ class SmokeTest(Model):
     expect_text: str | None = None
 
 
+class ControlAction(Model):
+    """A maintenance command the software offers, run on request in a one-off container
+    with the service's image, data, settings and network.
+    """
+
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,30}$")
+    label: str = Field(max_length=80)
+    help: str = Field(default="", max_length=300)
+    service: str
+    command: list[str] = Field(min_length=1, max_length=20)
+
+
 class AdapterStatus(StrEnum):
     CURATED = "curated"  # shipped with OpsTend
     DRAFT = "draft"  # drafted by Zorec or a person, not tested
@@ -126,6 +138,7 @@ class Adapter(Model):
     devices: list[DeviceRequest] = Field(default_factory=list)
     network: NetworkPolicy = Field(default_factory=NetworkPolicy)
     tests: list[SmokeTest] = Field(default_factory=list)
+    actions: list[ControlAction] = Field(default_factory=list)
     backup_paths: list[str] = Field(default_factory=list)
     update: str = "minor"  # none | patch | minor | major
     architectures: list[str] = Field(default_factory=lambda: ["amd64", "arm64"])
@@ -242,6 +255,7 @@ __all__ = [
     "Adapter",
     "AdapterStatus",
     "ConfigFile",
+    "ControlAction",
     "Exposure",
     "HealthSpec",
     "PortSpec",
@@ -264,6 +278,8 @@ def texts(adapter: dict[str, Any]) -> list[str]:
         out += [s.get("label") or "", s.get("help") or ""]
     out += [d.get("reason") or "" for d in adapter.get("devices") or []]
     out += [t.get("name") or "" for t in adapter.get("tests") or []]
+    for a in adapter.get("actions") or []:
+        out += [a.get("label") or "", a.get("help") or ""]
     return [t for t in out if t]
 
 
@@ -284,5 +300,9 @@ def localized(adapter: dict[str, Any]) -> dict[str, Any]:
     ]
     data["tests"] = [
         {**t, "name": lookup(t["name"])} if t.get("name") else t for t in data.get("tests") or []
+    ]
+    data["actions"] = [
+        {**a, **{k: lookup(a[k]) for k in ("label", "help") if a.get(k)}}
+        for a in data.get("actions") or []
     ]
     return data

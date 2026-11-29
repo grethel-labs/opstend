@@ -104,6 +104,7 @@ export function JobDetail({ id }: { id: string }) {
                   {s.title && s.effect && s.title !== s.effect && <div className="muted small">{s.effect}</div>}
                   <div className="small muted"><span className="mono">{s.action}</span> · <Pill state={s.state === "done" ? "succeeded" : s.state}>{undefined}</Pill></div>
                   {s.error && <div className="banner warn small" style={{ marginTop: 6 }}>{s.error}</div>}
+                  {typeof s.output?.output === "string" && <pre className="cmdout" aria-label={t("Output")}>{s.output.output}</pre>}
                 </div>
               </li>
             ))}

@@ -178,6 +178,17 @@ def test_only_real_mentions_name_an_image():
     assert image_parts("index.docker.io/a/b@sha256:ff") == ("docker.io", "a/b", "@sha256:ff")
 
 
+def test_the_images_a_project_names_can_be_listed_for_the_model():
+    from opstend.builder.draft import named_images
+
+    material = (
+        "docker pull ghcr.io/acme/notes:2\n  image: ${IMG:-miniflux/miniflux:latest}\n"
+        "  image: postgres:18\nsee https://github.com/acme/other\n"
+    )
+    assert named_images(material) == ["ghcr.io/acme/notes", "docker.io/miniflux/miniflux"]
+    assert named_images("nothing here") == []
+
+
 def test_reasoning_is_ignored_and_the_adapter_block_is_found():
     text = "<think>```yaml\nid: wrong\n```</think>Changed the port.\n```yaml\nname: right\n```"
     assert split_reply(text) == ("Changed the port.", "name: right\n")
@@ -546,6 +557,26 @@ def test_an_unapproved_adapter_cannot_reach_production(client):
     wait(client, "/api/workloads/x1-sbx", lambda d: d["workload"]["state"] == "testing")
     promote = client.post("/api/workloads/x1-sbx/actions", json={"action": "promote"})
     assert promote.status_code == 409 and "approve" in promote.json()["detail"]
+
+
+def test_a_refused_image_is_explained_to_the_model(client):
+    """Seen live: told only in the first message, the model proposed the same image again."""
+    from opstend.builder.service import AdapterBuild, Attempt, BuildState
+
+    build = AdapterBuild(
+        adapter_id="x",
+        name="X",
+        notes="image: acme/real:1",
+        state=BuildState.NEEDS_INPUT,
+        unknown_images=["ghcr.io/acme/guess"],
+        attempts=[Attempt(number=1, verdict="needs-input", adapter_yaml="name: X")],
+    )
+    client.portal.call(client.rt.builds.save, build)
+    assert client.post(f"/api/adapter-builds/{build.id}/continue", json={}).status_code == 200
+    attempt = client.rt.builds.get(build.id).attempts[-1]
+    assert attempt.verdict == "invalid"
+    assert "Not allowed: ghcr.io/acme/guess" in attempt.problems[0].text
+    assert "docker.io/acme/real" in attempt.problems[0].text
 
 
 def test_builds_need_a_model_and_a_source(client):

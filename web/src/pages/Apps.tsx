@@ -3,6 +3,7 @@ import { api, type Guest, type Job, type Service } from "../api";
 import { Diagram } from "../components/Diagram";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { Icon } from "../components/Icon";
+import { AppCommands, AppSettings, type ActionSpec } from "../components/AppControls";
 import { AppVersions } from "../components/AppVersions";
 import { Backups } from "../components/Backups";
 import { MoveDialog } from "../components/MoveDialog";
@@ -20,7 +21,7 @@ type Connection = { to_workload: string; to_service: string; port: number; reaso
 type Adapter = {
   id: string; name: string; version: string; description: string; category: string; status: string; homepage: string | null;
   services: Svc[]; settings: Setting[]; resources: { cpus: number; memory_mb: number; storage_gb: number };
-  devices: DeviceReq[]; network: Network; architectures: string[]; notes: string[]; installed?: boolean; origin: string | null;
+  devices: DeviceReq[]; network: Network; architectures: string[]; notes: string[]; installed?: boolean; origin: string | null; actions?: ActionSpec[];
 };
 type Test = { name: string; ok?: boolean; detail?: string };
 type Workload = {
@@ -457,6 +458,8 @@ export function WorkloadDetail({ id }: { id: string }) {
           <button className="btn danger" onClick={() => act("remove", { purge: sandbox })}>{t("Remove")}</button>
         </div>
       )}
+      {!sandbox && canAct && w.state === "running" && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
+      {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={data.adapter.actions ?? []} onAction={act} />}
       {!sandbox && <AppVersions workload={w.id} canAct={canAct} onAction={act} />}
       {!sandbox && <Backups workload={w.id} canAct={canAct} onAction={act} />}
       <div className={consoleTarget ? "halves" : "grid"}>

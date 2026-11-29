@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from opstend.builder.service import AdapterBuild, BuildState, slug
+from opstend.builder.draft import named_images
+from opstend.builder.service import AdapterBuild, BuildState, Note, slug
 from opstend.builder.sources import MAX_NOTES, SourceError
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Platform
@@ -185,9 +186,20 @@ def routes(
             build.hints = [*build.hints, body.hint.strip()][-6:]
         if pending and (build.unknown_images or body.hint.strip()):
             # Not allowed, or the person wants something else: the model writes a new draft.
-            if not body.hint.strip() and not body.allow_images:
-                build.hints.append("Do not use these images: " + ", ".join(build.unknown_images))
-            build.attempts[-1].verdict = "invalid"
+            refused = build.attempts[-1]
+            if build.unknown_images:
+                # Said where the model reads what was wrong with its last draft.
+                named = named_images(build.material())
+                refused.problems = [
+                    Note(
+                        text=tr(
+                            "Not allowed: {images}. Use an image the project itself names: {named}",
+                            images=", ".join(build.unknown_images),
+                            named=", ".join(named) or "–",
+                        )
+                    )
+                ]
+            refused.verdict = "invalid"
             build.unknown_images = []
         if build.remaining() <= 0:
             build.max_attempts = min(30, build.max_attempts + body.attempts)

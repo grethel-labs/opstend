@@ -12,13 +12,14 @@ from opstend.core.jobs import Job, Step
 from opstend.core.models import Host, NodeState, Platform
 from opstend.deploy import analyzer
 from opstend.i18n import tr, translate
-from opstend.workloads import manager
+from opstend.workloads import configure, manager
 from opstend.workloads.address import lan_address
 from opstend.workloads.backup_ops import storage_node
 from opstend.workloads.backups import Backup, data_volumes
 from opstend.workloads.catalog import (
     AdapterStatus,
     adapter_from_spec,
+    fill,
     localized,
     secret_values,
 )
@@ -50,8 +51,14 @@ class WorkloadAction(BaseModel):
     hours: int = Field(default=4, ge=1, le=72)
     backup: str | None = Field(default=None, max_length=32)  # restore, verify, delete
     images: dict[str, str] = Field(default_factory=dict)  # update: service -> new image
+    command: str | None = Field(default=None, max_length=32)  # command: the action's id
     host: str | None = None  # move: the new host
     address: str | None = Field(default=None, max_length=18)  # move: fixed LAN address
+
+
+class NewSettings(BaseModel):
+    settings: dict[str, Any] = Field(default_factory=dict)
+    secrets: dict[str, str] = Field(default_factory=dict)  # setting name -> value (write-only)
 
 
 class UpdateRule(BaseModel):
@@ -384,6 +391,63 @@ def routes(
             ],
         }
 
+    @app.post("/api/workloads/{workload_id}/settings")
+    async def change_settings(
+        workload_id: str, body: NewSettings, s: Any = Depends(operator)
+    ) -> Any:
+        """Change settings of an installed application. Only what a person set can change.
+        Returns a job; the new settings are first tried on a copy of the data.
+        """
+        w = get(workload_id)
+        adapter = rt.adapters().get(w.adapter or "")
+        if adapter is None:
+            raise HTTPException(409, tr("The adapter of this application is gone."))
+        if w.state != WorkloadState.RUNNING:
+            raise HTTPException(409, tr("Only a running application can be changed like this."))
+        try:
+            plain, secret_names = configure.changed_settings(
+                w, adapter, body.settings, body.secrets
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if not plain and not secret_names:
+            raise HTTPException(409, tr("Nothing would change."))
+        values: dict[str, str] = {name: body.secrets[name] for name in secret_names}
+        composed = configure.recomposed(adapter, {*plain, *secret_names})
+        if composed:
+            known: dict[str, Any] = {
+                x.name: w.settings.get(x.name, x.default) for x in adapter.settings
+            }
+            for setting in adapter.settings:
+                held = next(
+                    (w.secrets.get(t.env) for t in setting.targets() if t.env in w.secrets), None
+                )
+                if held:
+                    known[setting.name] = rt.vault.reveal(held)
+            known.update({**plain, **values})
+            for setting in composed:
+                values[setting.name] = fill(setting.template or "", known)
+        secret_ids = {name: manager.new_secret_id(w.id, name) for name in values}
+        for name, value in values.items():
+            doc = rt.vault.seal(
+                secret_ids[name], value, label=f"{w.name}: {name}", owner=f"workload/{w.id}"
+            )
+            await rt.write({"op": "put", "kind": "secret", "id": secret_ids[name], "data": doc})
+        return await job(
+            "",
+            f"workload/{w.id}",
+            [
+                Step(
+                    action="workload.configure",
+                    params={"workload": w.id, "settings": plain, "secrets": secret_ids},
+                )
+            ],
+            s.user,
+            reason=tr(
+                "A backup first; the settings must work on a copy of the data before anything changes. If they fail afterwards, it goes back."
+            ),
+        )
+
     @app.get("/api/app-updates")
     async def all_app_updates(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
         """Newer versions of installed applications."""
@@ -445,7 +509,8 @@ def routes(
         """Preview `start`, `stop`, `restart`, `test`, `remove`, `promote` (sandbox to production),
         `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a
         `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images`
-        (service to new image, as offered by `/updates`).
+        (service to new image, as offered by `/updates`), or `command` with the id of one of the
+        adapter's actions.
         """
         w = get(workload_id)
         target = f"workload/{w.id}"
@@ -481,6 +546,21 @@ def routes(
                 s.user,
                 reason=tr(
                     "Data is copied while the service runs; it stops only for the last changes. If anything fails, it runs on the old host again."
+                ),
+            )
+        if body.action == "command":
+            return await job(
+                "",
+                target,
+                [
+                    Step(
+                        action="workload.run_action",
+                        params={"workload": w.id, "command": body.command or ""},
+                    )
+                ],
+                s.user,
+                reason=tr(
+                    "Runs once in its own container with the application's data and network, then it is removed."
                 ),
             )
         if body.action == "update":

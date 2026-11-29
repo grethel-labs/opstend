@@ -327,6 +327,51 @@ def service_args(
     return args
 
 
+def one_off_args(w: Workload, s: ServiceSpec, command: list[str], name: str) -> list[str]:
+    """A container that runs one command beside a service and is removed afterwards.
+
+    It sees the service's data (same volumes, same user namespace), its settings and
+    the application's network, with the same hardening. It publishes nothing.
+    """
+    running = w.container(s.name)
+    full = service_args(w, s, "", [], Egress(w.network.egress) == Egress.ALLOWLIST, publish=False)
+    # Keep what describes the software's surroundings; drop what makes it a service.
+    keep: list[str] = []
+    options = iter(full[2:])
+    image = image_of(w, s) or ""
+    for option in options:
+        if option == image:
+            break
+        if option in ("--detach", "--replace") or option.startswith(("--restart", "--userns")):
+            continue
+        if option in ("--name", "--network", "--volume", "--log-opt"):
+            next(options)
+            continue
+        if option == "--label":
+            value = next(options)
+            if value.startswith(("opstend.service=", "opstend.environment=")):
+                continue
+            keep += [option, value]
+            continue
+        keep.append(option)
+    return [
+        "podman",
+        "run",
+        "--rm",
+        "--name",
+        name,
+        "--network",
+        w.network_name,
+        f"--userns=container:{running}",
+        "--volumes-from",
+        running,
+        *keep,
+        f"--entrypoint={json.dumps([command[0]])}",
+        image,
+        *command[1:],
+    ]
+
+
 def startup_order(services: list[ServiceSpec]) -> list[ServiceSpec]:
     done: list[ServiceSpec] = []
     pending = list(services)
