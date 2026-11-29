@@ -247,3 +247,47 @@ def test_a_joined_node_never_restarts_as_its_own_single_voter(tmp_path):
     rt = Runtime(cfg)
     assert rt.raft.voters == ["node-a"]
     assert "node-a" in _json.loads(rt.store.meta("peers"))
+
+
+async def test_a_node_that_reported_before_the_planner_looked_still_gets_its_roles():
+    """A heartbeat can turn a joining node healthy before the membership round sees it.
+    Planning then must still notice the new member.
+    """
+    from opstend.config import Config
+    from opstend.core.models import Node, NodeState
+    from opstend.runtime import Runtime
+
+    rt = Runtime(Config(), demo=True)
+    written = []
+
+    async def write(command, patience=10.0):
+        written.append(command)
+        return rt.store.apply(command)
+
+    rt.write = write
+    for node in rt.store.list("node"):
+        rt.store.delete("node", node["id"])
+    first = Node(id=rt.config.node.id, name="a", address="x", state=NodeState.HEALTHY)
+    first.capacity.cpu_cores, first.capacity.memory_mb = 4, 8000
+    rt.store.put("node", first.id, first)
+    await rt._membership()
+    written.clear()
+    # Already healthy, as the leader's heartbeat handler leaves a new node.
+    for name in ("b", "c"):
+        node = Node(id=f"node-{name}", name=name, address="x", state=NodeState.HEALTHY)
+        node.capacity.cpu_cores, node.capacity.memory_mb = 4, 8000
+        rt.store.put("node", node.id, node)
+    await rt._membership()
+    plans = [c for c in written if c.get("key") == "placement"]
+    assert (
+        plans
+        and len(__import__("json").loads(plans[-1]["value"])["assignments"]["controller"]) == 3
+    )
+    written.clear()
+    await rt._membership()
+    assert not [c for c in written if c.get("key") == "placement"], "nothing changed: no new plan"
+    # A change of trust or labels is noticed too.
+    changed = rt.store.get("node", "node-c") | {"labels": {"voter": "no"}}
+    rt.store.put("node", "node-c", changed)
+    await rt._membership()
+    assert [c for c in written if c.get("key") == "placement"]

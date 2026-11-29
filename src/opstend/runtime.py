@@ -1274,7 +1274,6 @@ class Runtime:
         """Mark silent nodes suspect or down and re-plan roles when membership changes."""
         now = datetime.now(UTC)
         nodes = self.fleet().nodes()
-        changed = False
         for node in nodes:
             if node.id == self.config.node.id:
                 node.last_seen, node.version = now, __version__
@@ -1297,7 +1296,6 @@ class Runtime:
                 if node.id == self.config.node.id and not self.demo:
                     node.host_id = next(iter(self.own_hosts()), None)
                 node.state = new
-                changed = changed or new != state
                 await self.write(
                     {
                         "op": "put",
@@ -1324,7 +1322,6 @@ class Runtime:
             await self.write(
                 {"op": "put", "kind": "node", "id": me.id, "data": me.model_dump(mode="json")}
             )
-            changed = True
         if self.identity is not None:
             peers = json.loads(self.store.meta("peers") or "{}")
             port = self.config.listen.cluster.rpartition(":")[2]
@@ -1332,12 +1329,16 @@ class Runtime:
             if peers.get(self.config.node.id) != mine:
                 peers[self.config.node.id] = mine
                 await self.write({"op": "meta", "key": "peers", "value": json.dumps(peers)})
-        current = json.loads(self.store.meta("placement") or "{}").get("assignments", {})
-        if changed or not current:
-            plan = placement.Planner().plan(self.fleet().nodes(), current)
-            await self.write(
-                {"op": "meta", "key": "placement", "value": json.dumps(plan.as_dict())}
-            )
+        stored = json.loads(self.store.meta("placement") or "{}")
+        current = stored.get("assignments", {})
+        members = self.fleet().nodes()
+        basis = placement.inputs(members)
+        # Compared with what the last plan was made from, not with what this round saw
+        # change: a heartbeat may have changed a node before this round looked.
+        if not current or stored.get("basis") != basis:
+            plan = placement.Planner().plan(members, current)
+            value = json.dumps({**plan.as_dict(), "basis": basis})
+            await self.write({"op": "meta", "key": "placement", "value": value})
             current = plan.assignments
         await self._adjust_voters(current.get("controller", []))
 
