@@ -235,7 +235,7 @@ def routes(
                 ),
             )
         checked = draft_rules.check(
-            f"```yaml\n{body.adapter_yaml}\n```",
+            body.adapter_yaml,
             body.adapter_yaml,
             set(),
             adapter_id,
