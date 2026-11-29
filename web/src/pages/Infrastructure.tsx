@@ -26,6 +26,7 @@ export function Infrastructure() {
         </div>
         <div className="row">
           {site && <a className="btn" href="#/infra">{t("Show all sites")}</a>}
+          {hosts.some((h) => h.platform === "proxmox") && <a className="btn" href="#/infra/clusters"><Icon name="cluster" size={16} />{t("Proxmox clusters")}</a>}
           {isAdmin && <a className="btn primary" href="#/infra/add" data-zorec="add-host"><Icon name="plus" size={16} />{t("Add host")}</a>}
         </div>
       </div>

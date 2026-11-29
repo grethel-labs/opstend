@@ -322,6 +322,9 @@ body.console-expanded .zorec-fab { display: none; }
 .reasons { margin: 0; padding-left: 18px; }
 .steps li.failed .dot { background: var(--bad-soft); color: var(--bad); }
 .steps li.done .dot { background: var(--ok-soft); color: var(--ok); }
+.join-row { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 360px); gap: 10px; align-items: center; }
+@media (max-width: 700px) { .join-row { grid-template-columns: minmax(0, 1fr); } }
+.checks.single { grid-template-columns: minmax(0, 1fr); }
 .facts dl { display: grid; grid-template-columns: minmax(140px, max-content) minmax(0, 1fr); gap: 6px 16px; margin: 0; }
 .facts dt { color: var(--muted); } .facts dd { margin: 0; overflow-wrap: anywhere; }
 

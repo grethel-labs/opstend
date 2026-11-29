@@ -384,3 +384,85 @@ class Proxmox:
 
     async def refresh_updates(self, node: str) -> None:
         await self.wait_task(node, await self.post(f"/nodes/{node}/apt/update"))
+
+    # -- high availability -------------------------------------------------
+
+    async def cluster_overview(self) -> dict[str, Any]:
+        """Quorum, nodes, votes and HA resources of this node's cluster (if any)."""
+        status = await self.get("/cluster/status")
+        info = next((s for s in status if s.get("type") == "cluster"), None)
+        nodes = [
+            {"name": s["name"], "ip": s.get("ip"), "online": bool(s.get("online"))}
+            for s in status
+            if s.get("type") == "node"
+        ]
+        out: dict[str, Any] = {
+            "corosync": info.get("name") if info else None,
+            "quorate": bool(info.get("quorate")) if info else None,
+            "nodes": nodes,
+            "votes": 0,
+            "resources": [],
+            "manager": None,
+        }
+        if not info:
+            return out
+        from opstend.proxmox.cluster import votes
+
+        out["votes"] = await votes(self)
+        resources = await self.get("/cluster/ha/resources")
+        current = await self.get("/cluster/ha/status/current")
+        live = {c.get("sid"): c for c in current if c.get("type") == "service"}
+        out["resources"] = [
+            {
+                "sid": r["sid"],
+                "requested": r.get("state", "started"),
+                "state": live.get(r["sid"], {}).get("crm_state")
+                or live.get(r["sid"], {}).get("state"),
+                "node": live.get(r["sid"], {}).get("node"),
+            }
+            for r in resources
+        ]
+        master = next((c for c in current if c.get("type") == "master"), None)
+        out["manager"] = master.get("status") if master else None
+        return out
+
+    @staticmethod
+    def ha_sid(guest: Guest) -> str:
+        return f"{'vm' if guest.kind == GuestKind.VM else 'ct'}:{guest.native_id}"
+
+    async def guest_failover_facts(self, guest: Guest) -> dict[str, Any]:
+        """What decides whether another node could start the guest."""
+        node, path = self._path(guest)
+        config = await self.get(f"{path}/config")
+        storages = {s["storage"]: s for s in await self.get("/storage")}
+        jobs = await self.get("/cluster/replication")
+        replicated = sorted(
+            j["target"]
+            for j in jobs
+            if str(j.get("guest")) == str(guest.native_id) and not j.get("disable")
+        )
+        resources = {r["sid"] for r in await self.get("/cluster/ha/resources")}
+        return {
+            "config": config,
+            "storages": storages,
+            "replicated_to": replicated,
+            "protected": self.ha_sid(guest) in resources,
+            "node": node,
+        }
+
+    async def ha_add(self, guest: Guest) -> None:
+        await self.post(
+            "/cluster/ha/resources",
+            sid=self.ha_sid(guest),
+            state="started",
+            max_restart=2,
+            max_relocate=1,
+        )
+
+    async def ha_remove(self, guest: Guest) -> None:
+        await self.delete(f"/cluster/ha/resources/{quote(self.ha_sid(guest), safe='')}")
+
+    async def ha_state(self, guest: Guest) -> str | None:
+        current = await self.get("/cluster/ha/status/current")
+        found = next((c for c in current if c.get("sid") == self.ha_sid(guest)), None)
+        return None if found is None else str(found.get("crm_state") or found.get("state"))

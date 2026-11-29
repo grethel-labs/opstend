@@ -635,6 +635,19 @@ class Runtime:
             return {}
         return await asyncio.wait_for(status_on(self.runner_for(vpn.hub_node)), 20)
 
+    def proxmox_adapter(self, cluster_id: str) -> Any:
+        self.refresh_integrations()
+        return self.integrations.compute.get(f"pve:{cluster_id}:")
+
+    def proxmox_adapter_for(self, host_id: str) -> Any:
+        from opstend.adapters.proxmox import Proxmox
+
+        self.refresh_integrations()
+        for prefix, adapter in self.integrations.compute.items():
+            if host_id.startswith(prefix) and isinstance(adapter, Proxmox):
+                return adapter
+        return None
+
     def refresh_integrations(self) -> None:
         if not self.demo:
             self.integrations.refresh(self.store.list("integration"), self.vault.reveal)

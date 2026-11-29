@@ -61,7 +61,7 @@ async def reverse_name(address: str) -> str | None:
     return None
 
 
-async def certificate_fingerprint(address: str, port: int, timeout: float = 4) -> tuple[str, str]:
+async def certificate_fingerprint(address: str, port: int, timeout: float = 15) -> tuple[str, str]:
     """SHA-256 fingerprint and PEM of the server certificate, for the person to confirm."""
     ctx = ssl.create_default_context()
     ctx.check_hostname = False

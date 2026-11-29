@@ -211,3 +211,34 @@ test("an external host brings up a VPN, which can then be moved", async ({ page 
   await page.getByTestId("vpn-targets").getByRole("button", { name: "Hierhin umziehen" }).first().click();
   await expect(page.getByRole("dialog")).toContainText("VPN-Dienst nach");
 });
+
+test("two new Proxmox nodes are joined into an HA cluster", async ({ page }) => {
+  for (const address of ["10.20.10.31", "10.20.10.32"]) {
+    await page.goto("/#/infra");
+    await page.getByRole("link", { name: "Host hinzufügen" }).click();
+    await page.getByRole("button", { name: /In meinem Netz/ }).click();
+    await page.getByText("Der Host steht nicht in der Liste").click();
+    await page.locator('input[name="manual-address"]').fill(address);
+    await page.locator("select").last().selectOption("proxmox");
+    await page.getByRole("button", { name: "Weiter" }).click();
+    await page.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+    await page.locator('input[name="pve-password"]').fill("root-password-1");
+    await page.getByRole("button", { name: "Host hinzufügen" }).click();
+    await expect(page.getByRole("button", { name: "Host öffnen" })).toBeVisible({ timeout: 20_000 });
+  }
+  await page.goto("/#/infra/clusters");
+  await expect(page.getByText("Cluster home")).toBeVisible();
+  await page.getByRole("button", { name: "Zu einem HA-Cluster zusammenschließen" }).click();
+  for (const field of await page.locator('input[type="password"]').all()) await field.fill("root-password-1");
+  await page.getByRole("button", { name: "Prüfen", exact: true }).click();
+  await expect(page.getByTestId("preflight")).toContainText("Hochverfügbarkeit braucht 3 Stimmen");
+  await page.getByRole("button", { name: "Cluster anlegen" }).click();
+  await expect(page.getByTestId("task-steps")).toContainText("hinter einer Verbindung", { timeout: 20_000 });
+});
+
+test("a guest shows whether it can fail over and turns HA on as a job", async ({ page }) => {
+  await page.goto("/#/guests/pve%3Ahome%3A101");
+  await expect(page.getByTestId("ha-card")).toContainText("gemeinsamem Speicher");
+  await page.getByRole("button", { name: "Aktivieren" }).click();
+  await expect(page.getByRole("dialog")).toContainText("hochverfügbar machen");
+});

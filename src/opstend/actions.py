@@ -205,6 +205,16 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             Category.DEPLOY,
             lambda p: tr("Take {workload} from the sandbox into operation", workload=w(p)),
         ),
+        "pve.ha_enable": (
+            Category.DEPLOY,
+            lambda p: tr("Make {guest} highly available", guest=_name(store, "guest", p["guest"])),
+        ),
+        "pve.ha_disable": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Stop making {guest} highly available", guest=_name(store, "guest", p["guest"])
+            ),
+        ),
         "vpn.move": (
             Category.RESCHEDULE,
             lambda p: tr(
@@ -305,6 +315,12 @@ class DemoBackend:
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         await self._wait()
         s = self.store
+        if action in ("pve.ha_enable", "pve.ha_disable"):
+            doc = self._guest(p["guest"])
+            tags = [t for t in doc.get("tags", []) if t != "opstend.ha"]
+            doc["tags"] = [*tags, "opstend.ha"] if action == "pve.ha_enable" else tags
+            s.put("guest", doc["id"], doc)
+            return {}
         if action == "vpn.move":
             moved: dict[str, Any] = await self.vpn().move(p["target"])
             return moved
@@ -557,6 +573,13 @@ class LiveBackend:
         raise RuntimeError(f"no adapter manages {guest.host_id}")
 
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
+        if action in ("pve.ha_enable", "pve.ha_disable"):
+            guest, adapter = self._guest(p["guest"])
+            if not hasattr(adapter, "ha_add"):
+                raise RuntimeError(tr("Only Proxmox guests can be made highly available."))
+            change = getattr(adapter, "ha_add" if action == "pve.ha_enable" else "ha_remove")
+            await change(guest)
+            return {}
         if action == "vpn.move":
             moved: dict[str, Any] = await self.vpn().move(
                 p["target"], old_reachable=not p.get("dead")

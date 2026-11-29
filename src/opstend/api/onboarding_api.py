@@ -390,22 +390,24 @@ async def _adopt(
         await progress.step(2, create)
         if facts is None:
             raise RuntimeError("no facts read")
-        return await save_proxmox(rt, facts, url, pem, token, body.site, progress, 3)
+        result: dict[str, Any] = {}
+
+        async def verify() -> str:
+            nonlocal result
+            result, summary = await save_proxmox(rt, facts, url, pem, token, body.site)
+            return summary
+
+        await progress.step(3, verify)
+        return result
     finally:
         if admin_client is not None:
             await admin_client.close()
 
 
 async def save_proxmox(
-    rt: Runtime,
-    facts: Any,
-    url: str,
-    pem: str,
-    token: tuple[str, str],
-    site: str,
-    progress: Progress,
-    step: int,
-) -> dict[str, Any]:
+    rt: Runtime, facts: Any, url: str, pem: str, token: tuple[str, str], site: str
+) -> tuple[dict[str, Any], str]:
+    """Check the new token, then store the integration and its first inventory."""
     from opstend.adapters.proxmox import Proxmox
 
     name = integration_name(facts)
@@ -416,22 +418,17 @@ async def save_proxmox(
         cluster, n = f"{name}-{n}", n + 1
     integration_id = f"proxmox-{cluster}"
     secret_id = f"pve-token-{cluster}"
-    inventory: Any = None
 
-    async def verify() -> str:
-        nonlocal inventory
-        client = Proxmox(url, token[0], token[1], cluster=cluster, cert_pem=pem)
-        try:
-            inventory = await client.inventory()
-        finally:
-            await client.close()
-        return tr(
-            "{hosts} hosts and {guests} guests",
-            hosts=len(inventory.hosts),
-            guests=len(inventory.guests),
-        )
-
-    await progress.step(step, verify)
+    client = Proxmox(url, token[0], token[1], cluster=cluster, cert_pem=pem)
+    try:
+        inventory = await client.inventory()
+    finally:
+        await client.close()
+    summary = tr(
+        "{hosts} hosts and {guests} guests",
+        hosts=len(inventory.hosts),
+        guests=len(inventory.guests),
+    )
     sealed = rt.vault.seal(
         secret_id, token[1], label=f"Proxmox {cluster}", owner=f"integration/{integration_id}"
     )
@@ -463,11 +460,8 @@ async def save_proxmox(
     }.items():
         await rt.write({"op": "replace", "kind": kind, "docs": docs, "scope": [f"pve:{cluster}"]})
     rt.publish({"type": "tick"})
-    return {
-        "integration": integration_id,
-        "cluster": cluster,
-        "host_id": inventory.hosts[0].id if inventory.hosts else None,
-    }
+    host_id = inventory.hosts[0].id if inventory.hosts else None
+    return {"integration": integration_id, "cluster": cluster, "host_id": host_id}, summary
 
 
 async def _demo_proxmox(rt: Runtime, body: ProxmoxHost, progress: Progress) -> dict[str, Any]:
@@ -476,7 +470,10 @@ async def _demo_proxmox(rt: Runtime, body: ProxmoxHost, progress: Progress) -> d
     from opstend.core.models import Health, Host, Platform, Resources, Usage
     from opstend.demo.onboarding import SCAN
 
-    name = next((c["name"] for c in SCAN if c["address"] == body.address), "pve-neu")
+    name = next(
+        (c["name"] for c in SCAN if c["address"] == body.address),
+        f"pve-{body.address.rsplit('.', 1)[-1]}",
+    )
 
     async def wait(text: str) -> str:
         await asyncio.sleep(rt.demo_delay * 2)
