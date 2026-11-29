@@ -247,14 +247,15 @@ class Agent:
         server = await asyncio.start_unix_server(
             self.handle, path=str(self.path), limit=MAX_REQUEST + 1024
         )
-        group = pwd.getpwnam(self.user).pw_gid
-        # The service user must be able to enter the directory and open the socket;
-        # nobody else can (the directory is created by systemd/OpenRC as root).
+        service = pwd.getpwnam(self.user)
+        # The socket belongs to the service user and nobody else may open it. The
+        # directory stays root's, so the service cannot replace the socket; its group
+        # may only pass through.
         if os.geteuid() == 0:
-            os.chown(self.path.parent, 0, group)
-            os.chown(self.path, 0, group)
-        os.chmod(self.path.parent, 0o750)  # noqa: S103 - group is the service user only
-        os.chmod(self.path, 0o660)
+            os.chown(self.path.parent, 0, service.pw_gid)
+            os.chmod(self.path.parent, 0o710)  # noqa: S103 - the group may only pass through
+            os.chown(self.path, service.pw_uid, service.pw_gid)
+        os.chmod(self.path, 0o600)
         log.info("agent listening on %s", self.path)
         watchers = (
             [asyncio.create_task(w()) for w in (self._vpn_watchdog, self._isolation_watchdog)]

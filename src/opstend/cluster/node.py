@@ -29,7 +29,14 @@ from starlette.responses import JSONResponse
 from opstend import i18n
 from opstend.cluster import certificates
 from opstend.cluster.consensus import NotLeader, SnapshotRequest, VoteRequest
-from opstend.cluster.enrollment import ClusterCA, EnrollmentError, key_pem, make_csr, new_key
+from opstend.cluster.enrollment import (
+    ClusterCA,
+    EnrollmentError,
+    check_answer,
+    key_pem,
+    make_csr,
+    new_key,
+)
 from opstend.cluster.peers import REMOVED, Connections, Peer, is_revoked, may_command
 from opstend.cluster.transport import decode_append
 from opstend.i18n import tr
@@ -120,15 +127,15 @@ class Identity:
                 raise EnrollmentError("the cluster CA does not match the token")
         key = new_key()
         csr = make_csr(key, node_id, info.get("addresses", []))
-        # The web port may use any certificate. The exchange stays safe without trusting it:
-        # the HMAC proof binds the token to this certificate request, and the answer is only
-        # accepted if the pinned cluster CA signed a certificate for exactly our key.
+        # The web port may use any certificate, so nothing here relies on it. The proof
+        # binds the code to this request and to what we say about ourselves; the answer is
+        # accepted only with a signature of the pinned cluster CA, for this request.
         async with httpx.AsyncClient(verify=False, timeout=15) as client:  # noqa: S501
             resp = await client.post(
                 f"https://{server}/api/cluster/join",
                 json={
                     "csr": csr.decode(),
-                    "proof": ClusterCA.proof(secret, csr),
+                    "proof": ClusterCA.proof(secret, csr, info),
                     "token_hash": hashlib.sha256(secret).hexdigest(),
                     "node": info,
                 },
@@ -138,6 +145,7 @@ class Identity:
         if resp.status_code != 200:
             raise EnrollmentError(resp.json().get("detail", "join refused"))
         data: dict[str, Any] = resp.json()
+        check_answer(ca_pem, csr, data)
         check_issued(ca_pem, data["cert"].encode(), key, node_id)
         self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._save_membership(list(data["voters"]), dict(data["peers"]), founder=False)
@@ -286,20 +294,22 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
                 serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
             )
         )
-        return {
+        answer = {
             "cert": cert.decode(),
             "peers": peers,
-            "voters": rt.raft.voters,
+            "voters": list(rt.raft.voters),
             "node_id": node_id,
             "data_key": seal_for(node_key, rt.data_key.key),
         }
+        return {**answer, "signature": ca.sign_answer(body.csr.encode(), answer)}
 
 
 def _proof_ok(body: JoinRequest, token: dict[str, Any]) -> bool:
     import hmac
 
     secret = bytes.fromhex(token["secret"])
-    return hmac.compare_digest(ClusterCA.proof(secret, body.csr.encode()), body.proof)
+    expected = ClusterCA.proof(secret, body.csr.encode(), body.node)
+    return hmac.compare_digest(expected, body.proof)
 
 
 # What asks a node to act. A node at another site without a vote may not (see peers).

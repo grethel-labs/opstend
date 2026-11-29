@@ -16,11 +16,14 @@ import base64
 import hashlib
 import hmac
 import ipaddress
+import json
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
@@ -87,6 +90,34 @@ def make_csr(key: ec.EllipticCurvePrivateKey, node_id: str, addresses: list[str]
         .sign(key, hashes.SHA256())
     )
     return csr.public_bytes(serialization.Encoding.PEM)
+
+
+def canonical(data: dict[str, Any]) -> bytes:
+    return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def _signed_part(csr_pem: bytes, answer: dict[str, Any]) -> bytes:
+    # Bound to this request, so an answer to another node cannot be replayed.
+    return b"opstend join answer\0" + hashlib.sha256(csr_pem).digest() + canonical(answer)
+
+
+def check_answer(ca_pem: bytes, csr_pem: bytes, answer: dict[str, Any]) -> None:
+    """The answer to a join request must come from whoever holds the pinned CA's key."""
+    key = x509.load_pem_x509_certificate(ca_pem).public_key()
+    said = {k: v for k, v in answer.items() if k != "signature"}
+    try:
+        if not isinstance(key, ec.EllipticCurvePublicKey):
+            raise ValueError("not an EC key")
+        key.verify(
+            _unb64(str(answer.get("signature", ""))),
+            _signed_part(csr_pem, said),
+            ec.ECDSA(hashes.SHA256()),
+        )
+    except (InvalidSignature, ValueError) as exc:
+        raise EnrollmentError(
+            "the answer was not signed by the cluster: either something sits between the two "
+            "machines, or the cluster runs an older OpsTend; update it first"
+        ) from exc
 
 
 @dataclass
@@ -190,8 +221,15 @@ class ClusterCA:
         return hashlib.sha256(ClusterCA.parse_token(token)[1]).hexdigest()
 
     @staticmethod
-    def proof(secret: bytes, csr_pem: bytes) -> str:
-        return hmac.new(secret, csr_pem, hashlib.sha256).hexdigest()
+    def proof(secret: bytes, csr_pem: bytes, info: dict[str, Any] | None = None) -> str:
+        """Knowledge of the code, bound to the request and to what the node says about itself."""
+        said = b"" if info is None else b"\0" + canonical(info)
+        return hmac.new(secret, csr_pem + said, hashlib.sha256).hexdigest()
+
+    def sign_answer(self, csr_pem: bytes, answer: dict[str, Any]) -> str:
+        """The CA's signature over what a joining node is told."""
+        signature = self.key.sign(_signed_part(csr_pem, answer), ec.ECDSA(hashes.SHA256()))
+        return _b64(signature)
 
     def redeem(self, csr_pem: bytes, proof: str, secret_hash: str) -> bytes:
         expires = self._tokens.get(secret_hash)

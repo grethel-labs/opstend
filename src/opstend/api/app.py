@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -53,6 +54,7 @@ from opstend.network import plantuml
 from opstend.runtime import Runtime
 from opstend.zorec.assistant import Mode
 
+TOKEN_KEY = "api-token-key"  # noqa: S105 - the name of a stored secret
 log = logging.getLogger("opstend.api")
 
 STATIC = Path(__file__).parent / "static"
@@ -276,11 +278,13 @@ def build_app(rt: Runtime) -> FastAPI:
         parsed = parse_api_token(value)
         record = rt.store.get("api_token", parsed[0]) if parsed else None
         found = None
-        if parsed and record:
+        if parsed and record and rt.store.get("secret", TOKEN_KEY):
             owner = rt.store.get("user", record["created_by"])
             if owner is None and rt.demo:
                 owner = {"role": Role.ADMIN}  # the demo account is not stored
-            found = api_token_session(parsed[1], record, owner, time.time())
+            found = api_token_session(
+                parsed[1], record, owner, time.time(), rt.vault.reveal(TOKEN_KEY)
+            )
         if found is None:
             address = request.client.host if request.client else "?"
             if not sessions.allow_login(f"token:{address}", limit=30):
@@ -557,7 +561,12 @@ def build_app(rt: Runtime) -> FastAPI:
             raise HTTPException(403, tr("Your role does not allow this"))
         if any(t["name"] == body.name for t in rt.store.list("api_token")):
             raise HTTPException(409, tr("There is already a token with this name."))
-        value, token_id, digest = new_api_token()
+        if rt.store.get("secret", TOKEN_KEY) is None:
+            sealed = rt.vault.seal(
+                TOKEN_KEY, secrets.token_urlsafe(32), label="API token key", owner="api"
+            )
+            await rt.write({"op": "put", "kind": "secret", "id": TOKEN_KEY, "data": sealed})
+        value, token_id, digest = new_api_token(rt.vault.reveal(TOKEN_KEY))
         now = time.time()
         record = {
             "id": token_id,
