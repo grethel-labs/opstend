@@ -13,6 +13,7 @@ from opstend.core.models import Host, NodeState, Platform, utcnow
 from opstend.deploy import analyzer
 from opstend.i18n import tr, translate
 from opstend.selfmanage import recovery
+from opstend.system_services import role_of
 from opstend.workloads import configure, manager
 from opstend.workloads.address import lan_address
 from opstend.workloads.backup_ops import storage_node
@@ -204,6 +205,7 @@ def routes(
                 # What it said last no longer holds while nobody hears from its host.
                 "host_down": w.host_id in down,
                 "isolation": isolation_summary(w),
+                "role": role_of(rt.adapters(), w),
             }
             for w in workloads()
             if w.state != WorkloadState.REMOVED

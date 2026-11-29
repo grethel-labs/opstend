@@ -78,6 +78,7 @@ GROUPS = [
     ("Sign-in and first start", ("/api/session", "/api/setup", "/api/account", "/api/i18n")),
     ("API tokens", ("/api/tokens",)),
     ("Accounts", ("/api/users",)),
+    ("System services", ("/api/system-services",)),
     ("Overview and events", ("/api/overview", "/api/events", "/api/stream")),
     ("Adding hosts", ("/api/onboarding", "/api/integrations")),
     ("Cluster", ("/api/cluster",)),

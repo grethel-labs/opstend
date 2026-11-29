@@ -82,6 +82,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/guests/{guest_id}/jobs` | operator | Preview a job for a guest: `power`, `snapshot`, `snapshot_rollback`, `snapshot_delete`, `backup`, `clone` or `migrate` |
 | `GET /api/services` | viewer | All services with the guest and host they run on |
 | `GET /api/network` | viewer | Devices, networks, clients, firewall rules, tunnels, publications and network insights |
+| `GET /api/system-services` | viewer | Every slot the system needs and what fills it: built in, run by OpsTend, external, not set up, or not possible yet |
 | `GET /api/network/topology` | viewer | The network as PlantUML for excaliplant |
 | `POST /api/network/explain` | viewer | How `src` reaches `dst` (optionally on `port`): the path through VLANs and the firewall, and what blocks it |
 | `POST /api/network/insights/{insight_id}/fix` | operator | Preview the job that fixes a network insight, if it has an automatic fix |
@@ -400,6 +401,15 @@ Body (`Confirmed`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `your_password` | string |  |  |
+
+## System services
+
+### `GET /api/system-services`
+
+Every slot the system needs and what fills it: built in, run by OpsTend, external,
+not set up, or not possible yet.
+
+Role: **viewer**.
 
 ## Overview and events
 

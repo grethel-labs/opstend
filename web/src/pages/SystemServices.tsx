@@ -1,0 +1,38 @@
+import { Card, Loading, Pill } from "../components/ui";
+import { href, useData, useT } from "../lib";
+
+type Provider = "builtin" | "managed" | "external" | "none" | "planned";
+type Slot = {
+  slot: string; title: string; provider: Provider; detail: string; link: string;
+  applications: { id: string; name: string; host_name: string | null; state: string }[];
+};
+
+/** Everything the system itself needs, and what provides it today. */
+export function SystemServices() {
+  const t = useT();
+  const { data } = useData<Slot[]>("/api/system-services");
+  if (!data) return <Loading />;
+  const words: Record<Provider, string> = {
+    builtin: t("Built in"), managed: t("Run by OpsTend"), external: t("External"),
+    none: t("Not set up"), planned: t("Not possible yet"),
+  };
+  return (
+    <Card title={t("System services")} sub={t("What the system itself needs. Each place is filled by something built in, an application OpsTend runs, or somebody else's service.")} flush>
+      <ul className="slots">
+        {data.map((s) => (
+          <li key={s.slot} className={`slot ${s.provider}`} data-zorec={`slot-${s.slot}`}>
+            <div className="row between">
+              <b>{s.title}</b>
+              <Pill state={s.provider === "planned" || s.provider === "none" ? "unknown" : "system"}>{words[s.provider]}</Pill>
+            </div>
+            <span className="small muted">{s.detail}</span>
+            <span className="row small">
+              {s.applications.map((a) => <a key={a.id} className="chip role-system" href={href(`/apps/${a.id}`)}>{a.name}{a.host_name ? ` · ${a.host_name}` : ""}</a>)}
+              {s.link && <a href={href(s.link)}>{s.provider === "none" ? t("Set up") : t("Open")}</a>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}

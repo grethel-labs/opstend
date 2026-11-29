@@ -135,6 +135,15 @@ test("an account for another person is added and removed", async ({ page }) => {
   await expect(row).toHaveCount(0);
 });
 
+test("system services and applications are told apart", async ({ page }) => {
+  await page.goto("/#/apps");
+  await expect(page.locator("tr.role-system", { hasText: "ntfy" })).toContainText("Systemdienst");
+  await expect(page.locator("tr.role-app", { hasText: "Uptime Kuma" })).toBeVisible();
+  await page.goto("/#/apps?tab=system");
+  await expect(page.locator('[data-zorec="slot-notifications"]')).toContainText("Von OpsTend betrieben");
+  await expect(page.locator('[data-zorec="slot-storage"]')).toContainText("Noch nicht möglich");
+});
+
 test("an application says what happens when its host is gone", async ({ page }) => {
   await page.goto("/#/apps/kuma");
   const choice = page.locator('select[name="recovery-policy"]');

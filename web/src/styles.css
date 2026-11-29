@@ -438,3 +438,26 @@ textarea.field { width: 100%; font-family: ui-monospace, monospace; font-size: 0
 .copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; }
 .copy code { display: block; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); overflow-wrap: anywhere; max-height: 96px; overflow-y: auto; }
 .item .sub { display: block; color: var(--muted); font-size: 0.82rem; }
+
+/* --- system services and independent applications -----------------------------
+   The map uses the same two hues (network/plantuml.py). */
+/* One colour each, everywhere: lists, chips, the map. Status keeps its own colours. */
+:root { --system: #4f31bd; --system-soft: #ddd1fb; --app: #0a5795; --app-soft: #c3e0fa; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --system: #bcaaff; --system-soft: #35276b; --app: #8cc8f7; --app-soft: #123e63; }
+}
+:root[data-theme="dark"] { --system: #bcaaff; --system-soft: #35276b; --app: #8cc8f7; --app-soft: #123e63; }
+.pill.role-system, .pill.system, .chip.role-system { background: var(--system-soft); color: var(--system); }
+.pill.role-app, .chip.role-app { background: var(--app-soft); color: var(--app); }
+.chip { display: inline-block; padding: 2px 10px; border-radius: 99px; font-weight: 600; }
+tr.role-system > td:first-child { box-shadow: inset 4px 0 0 var(--system); }
+tr.role-app > td:first-child { box-shadow: inset 4px 0 0 var(--app); }
+.legend { gap: 16px; flex-wrap: wrap; padding: 0 0 8px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 14px; height: 14px; border-radius: 4px; display: inline-block; border: 1px solid var(--line-strong); }
+.swatch.role-system { background: var(--system-soft); border-color: var(--system); }
+.swatch.role-app { background: var(--app-soft); border-color: var(--app); }
+.slots { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; padding: 14px 18px; }
+.slot { display: grid; gap: 6px; align-content: start; border: 1px solid var(--line); border-left: 4px solid var(--system); border-radius: var(--radius); padding: 12px 14px; background: var(--surface); }
+.slot.none, .slot.planned { border-left-color: var(--line-strong); border-style: dashed; }
+.slot .row.between { align-items: flex-start; gap: 8px; }
