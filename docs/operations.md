@@ -104,9 +104,11 @@ For an external host, choose how it reaches your network:
 | My own WireGuard server (wg-easy, a WireGuard container or VM, OPNsense, Fritz!Box …) | the client configuration your server made for this host | applies it with the same validated root command; refuses `PostUp`/`PreDown`/`Table`/`SaveConfig`; narrows `0.0.0.0/0` to your LAN |
 | Already connected (NetBird, Tailscale, OpenVPN, ZeroTier …) | the host's address in that VPN | nothing to the VPN |
 
-Before the host joins, OpsTend checks **both directions**: the new host reaches every
-node's cluster port (47471), and your network reaches the host. If not, it says which
-address is missing – for a mesh VPN usually a network route or routing peer for your LAN,
+Before the host joins, OpsTend checks **both directions**: the new host reaches the
+cluster port (47471) and the web port (8443, needed to join) of every node, and your
+network reaches the host's SSH port. The cluster port towards the new host cannot be
+checked yet, because nothing listens there before it joins. If a check fails, OpsTend says
+which address is missing – for a mesh VPN usually a network route or routing peer for your LAN,
 for your own WireGuard server a route to its client network. Who may reach what is then
 your VPN's job; OpsTend's firewall rules only apply to its own VPN.
 

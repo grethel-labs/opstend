@@ -1349,7 +1349,6 @@
  "Connect through your VPN": "Über dein VPN verbinden",
  "For example wg-easy, OPNsense or a Fritz!Box: paste the client configuration it made for this host.": "Zum Beispiel wg-easy, OPNsense oder eine Fritz!Box: Füge die Client-Konfiguration ein, die er für diesen Host erzeugt hat.",
  "Found in your network: {list}. To use it, choose your own WireGuard server or “already connected”.": "In deinem Netz gefunden: {list}. Um es zu nutzen, wähle „Eigener WireGuard-Server“ oder „Ist schon verbunden“.",
- "From the new host, OpsTend on {addresses} (port {port}) cannot be reached. Two usual reasons: your VPN's rules do not allow it, or the replies do not find back – your router needs a route to the VPN network via your VPN server.": "Vom neuen Host aus ist OpsTend auf {addresses} (Port {port}) nicht erreichbar. Zwei übliche Ursachen: Die Regeln deines VPN erlauben es nicht, oder die Antworten finden nicht zurück – dein Router braucht eine Route ins VPN-Netz über deinen VPN-Server.",
  "How the new host reaches your network": "Wie der neue Host dein Netz erreicht",
  "It is already connected": "Ist schon verbunden",
  "Its allowed IPs must include your local network. Lines that run commands are refused.": "Die erlaubten IPs müssen dein lokales Netz enthalten. Zeilen, die Befehle ausführen, werden abgelehnt.",
@@ -1745,5 +1744,6 @@
  "Administrator": "Administrator",
  "User names have 2 to 32 letters, digits, dots, dashes or underscores.": "Benutzernamen bestehen aus 2 bis 32 Buchstaben, Ziffern, Punkten, Binde- oder Unterstrichen.",
  "There must be at least one administrator.": "Es muss mindestens einen Administrator geben.",
- "Also manages accounts, the cluster, settings and consoles.": "Verwaltet zusätzlich Konten, den Cluster, Einstellungen und Konsolen."
+ "Also manages accounts, the cluster, settings and consoles.": "Verwaltet zusätzlich Konten, den Cluster, Einstellungen und Konsolen.",
+ "From the new host, these cannot be reached: {addresses}. Two usual reasons: your VPN's rules do not allow it, or the replies do not find back – your router needs a route to the VPN network via your VPN server.": "Vom neuen Host aus nicht erreichbar: {addresses}. Zwei übliche Gründe: Die Regeln deines VPN erlauben es nicht, oder die Antworten finden nicht zurück – dein Router braucht eine Route ins VPN-Netz über deinen VPN-Server."
 }
