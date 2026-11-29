@@ -7,7 +7,7 @@
 import { spawn } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { ROOT } from "./lib.mjs";
-import { areas, openView, views } from "./guide-pages.mjs";
+import { areas, framing, openView, views } from "./guide-pages.mjs";
 
 const textOnly = process.argv.includes("--text-only");
 const OUT = `${ROOT}docs/guide`;
@@ -98,10 +98,12 @@ async function pictures(lang) {
 function page(lang, area) {
   const info = LANGS[lang];
   const parts = [`# ${areas[area][lang]}`, "", `[${info.other === "de" ? "Deutsch" : "English"}](../${info.other}/${area}.md)`, "", info.note, ""];
+  if (framing[area]) parts.push(framing[area].lead[lang], "");
   for (const view of views.filter((v) => v.area === area)) {
     parts.push(`## ${view.title[lang]}`, "", view.intro[lang], "", `![${view.title[lang]}](img/${view.id}.png)`, "");
     parts.push(...view.marks.map((mark, i) => `${i + 1}. ${mark[lang]}`), "");
   }
+  if (framing[area]) parts.push(framing[area].tail[lang], "");
   return parts.join("\n");
 }
 

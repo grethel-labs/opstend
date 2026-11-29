@@ -14,7 +14,7 @@ from opstend.builder.sources import MAX_NOTES, SourceError
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Platform
 from opstend.i18n import tr
-from opstend.workloads.catalog import localized
+from opstend.workloads.catalog import AdapterStatus, localized
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -172,8 +172,27 @@ def routes(
         if provider is None:
             raise HTTPException(409, reason)
         build = get(build_id)
-        if build.state in (BuildState.RUNNING, BuildState.PASSED):
+        if build.state == BuildState.RUNNING:
             raise HTTPException(409, tr("This build does not need to be continued."))
+        if build.state == BuildState.PASSED:
+            # Passing checks proves that it answers, not that it is right.
+            if not body.hint.strip():
+                raise HTTPException(409, tr("Say what should be different."))
+            stored = rt.store.get("adapter", build.adapter_id)
+            if stored is not None and stored["status"] == AdapterStatus.APPROVED:
+                raise HTTPException(
+                    409, tr("This adapter is approved. Start a new build to change it.")
+                )
+            if stored is not None:
+                # What the person found wrong must not be approved while it is rewritten.
+                await rt.write(
+                    {
+                        "op": "put",
+                        "kind": "adapter",
+                        "id": build.adapter_id,
+                        "data": {**stored, "status": AdapterStatus.DRAFT},
+                    }
+                )
         if body.allow_images:
             if s.role != "admin":
                 raise HTTPException(403, tr("Only administrators can allow images."))

@@ -17,10 +17,14 @@ theme:
   logo: brand/logo-dark.svg
   font: false # no requests to font services
   features:
-    - navigation.sections
+    - navigation.tabs
+    - navigation.tabs.sticky
     - navigation.top
+    - navigation.footer
+    - toc.follow
     - content.code.copy
     - search.suggest
+    - search.highlight
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -44,36 +48,43 @@ validation:
     anchors: warn
 
 nav:
-  - Home: index.md
-  - Demo ausprobieren: https://grethel-labs.github.io/opstend/demo/
-  - What OpsTend is: concept.md
-  - Was OpsTend ist: de/konzept.md
-  - Zielbild: de/zielbild.md
+  - Start:
+      - Übersicht / overview: index.md
+      - Demo ausprobieren / try the demo: https://grethel-labs.github.io/opstend/demo/
   - Anleitung (Deutsch):
-      - guide/de/start.md
-      - guide/de/daily.md
-      - guide/de/network.md
-      - guide/de/settings.md
+      - Einrichten und verbinden: guide/de/start.md
+      - Eigenen Dienst erstellen: guide/de/services.md
+      - Täglicher Betrieb: guide/de/daily.md
+      - Netzwerk und Cluster: guide/de/network.md
+      - Zorec, Einstellungen, API: guide/de/settings.md
       - Zorecs Gesten: de/zorec.md
-  - User guide (English):
-      - guide/en/start.md
-      - guide/en/daily.md
-      - guide/en/network.md
-      - guide/en/settings.md
+      - Begriffe: de/begriffe.md
+  - Guide (English):
+      - Set up and connect: guide/en/start.md
+      - Add your own service: guide/en/services.md
+      - Daily operation: guide/en/daily.md
+      - Network and clusters: guide/en/network.md
+      - Zorec, settings, API: guide/en/settings.md
       - Zorec's gestures: zorec.md
-  - Reference:
-      - HTTP API: reference/api.md
-      - opstend apply: reference/apply.md
-      - Node configuration: reference/config.md
-      - Command line: reference/cli.md
-  - Run it:
-      - Adding any software: adapters.md
+      - Glossary: glossary.md
+  - Verstehen / concepts:
+      - Was OpsTend ist: de/konzept.md
+      - What OpsTend is: concept.md
+      - Zielbild: de/zielbild.md
+      - Target architecture: target-architecture.md
+      - Architecture today: architecture.md
+      - Security: security.md
+  - Betrieb / operate:
+      - Adapters built with AI: adapters.md
       - Backups: backups.md
       - Application updates: app-updates.md
       - When a host fails: resilience.md
       - Notifications: notifications.md
       - Operations: operations.md
-      - Security: security.md
-      - Architecture: architecture.md
-      - Target architecture: target-architecture.md
-  - About these docs: documentation.md
+  - Referenz / reference:
+      - Adapter format: reference/adapter.md
+      - HTTP API: reference/api.md
+      - opstend apply: reference/apply.md
+      - Node configuration: reference/config.md
+      - Command line: reference/cli.md
+      - How these docs stay current: documentation.md

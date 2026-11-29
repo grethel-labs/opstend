@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import yaml
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from opstend.builder import draft as draft_rules
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Host, NodeState, Platform, utcnow
 from opstend.deploy import analyzer
@@ -83,9 +87,25 @@ class NetworkChange(BaseModel):
     connections: list[Connection] = Field(default_factory=list)
 
 
+TEMPLATE = Path(draft_rules.__file__).with_name("template.yaml")
+
+
 class DraftAdapter(BaseModel):
     repo: str
     name: str | None = None
+
+
+class ImportAdapter(BaseModel):
+    adapter_yaml: str = Field(max_length=draft_rules.MAX_REPLY)
+
+
+def own_adapter_id(text: str) -> str:
+    """The id the writer chose, or one made from the name."""
+    found = re.search(r"(?m)^id:[ \t]*[\"']?([^\"'#\n]+)", text) or re.search(
+        r"(?m)^name:[ \t]*[\"']?([^\"'#\n]+)", text
+    )
+    wanted = re.sub(r"[^a-z0-9]+", "-", (found.group(1) if found else "").strip().lower())
+    return wanted.strip("-")[:40] or "own-adapter"
 
 
 def routes(
@@ -177,6 +197,63 @@ def routes(
         )
         rt.audit.record(s.user, "adapter.draft", f"adapter/{draft.id}", detail={"repo": body.repo})
         return {"adapter": draft.model_dump(mode="json"), "questions": spec.questions}
+
+    @app.get("/api/catalog-template")
+    async def adapter_template(_: Any = Depends(viewer)) -> dict[str, str]:
+        """A small, complete, commented adapter to start your own from."""
+        return {"adapter_yaml": TEMPLATE.read_text()}
+
+    @app.get("/api/catalog/{adapter_id}/yaml")
+    async def adapter_yaml(adapter_id: str, _: Any = Depends(viewer)) -> dict[str, str]:
+        """An adapter as the file it can be written as, to start your own from."""
+        found = rt.adapters().get(adapter_id)
+        if found is None:
+            raise HTTPException(404, tr("Adapter not found"))
+        data = found.model_dump(mode="json", exclude_defaults=True, exclude={"status", "origin"})
+        text = yaml.safe_dump(
+            {"id": found.id, **data}, sort_keys=False, allow_unicode=True, width=100
+        )
+        return {"adapter_yaml": text}
+
+    @app.post("/api/catalog/import")
+    async def import_adapter(body: ImportAdapter, s: Any = Depends(operator)) -> dict[str, Any]:
+        """Take an adapter you wrote. It is checked with the same rules as a model's draft and
+        then runs in sandboxes only, until its checks passed and an administrator approved it.
+        """
+        adapter_id = own_adapter_id(body.adapter_yaml)
+        if adapter_id in rt.catalog:
+            raise HTTPException(
+                409, tr("{id} is a built-in adapter. Choose another id.", id=adapter_id)
+            )
+        known = rt.store.get("adapter", adapter_id)
+        if known is not None and known["status"] == AdapterStatus.APPROVED:
+            raise HTTPException(
+                409,
+                tr(
+                    "{id} is approved and in use. Changing it needs a new id, so that nothing changes unnoticed.",
+                    id=adapter_id,
+                ),
+            )
+        checked = draft_rules.check(
+            f"```yaml\n{body.adapter_yaml}\n```",
+            body.adapter_yaml,
+            set(),
+            adapter_id,
+            f"written by {s.user}",
+            by_person=True,
+        )
+        if checked.problems or checked.adapter is None:
+            return {"saved": None, "problems": [str(p) for p in checked.problems]}
+        await rt.write(
+            {
+                "op": "put",
+                "kind": "adapter",
+                "id": adapter_id,
+                "data": checked.adapter.model_dump(mode="json"),
+            }
+        )
+        rt.audit.record(s.user, "adapter.import", f"adapter/{adapter_id}")
+        return {"saved": adapter_id, "problems": []}
 
     @app.post("/api/catalog/{adapter_id}/approve")
     async def approve_adapter(adapter_id: str, s: Any = Depends(admin)) -> dict[str, Any]:

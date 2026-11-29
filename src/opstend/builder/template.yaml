@@ -1,0 +1,45 @@
+# A complete small adapter to start from. Every field is explained in the
+# adapter format reference of the documentation.
+id: my-notes            # lowercase letters, digits and dashes
+name: My Notes
+version: "1.0.0"        # of this adapter; raise it when you change it
+description: A tiny web page, as an example of an adapter.
+category: productivity
+
+services:
+  - name: web
+    image: docker.io/library/nginx:1.27-alpine   # always with a version tag
+    ports:
+      - {container: 80, exposure: lan}           # internal | lan
+    volumes:
+      - {name: pages, path: /usr/share/nginx/html, backup: true}
+    memory_mb: 64
+    read_only: false
+
+settings:
+  - name: title
+    label: Title of the page
+    type: string                                 # string | number | boolean | secret | select
+    default: My notes
+    env: PAGE_TITLE                              # the variable that receives it
+  - name: admin_password
+    label: Admin password
+    type: secret                                 # stored encrypted, never shown again
+    generate: true                               # made up when left empty
+    env: ADMIN_PASSWORD
+
+resources: {cpus: 0.25, memory_mb: 64, storage_gb: 1}
+
+network:
+  egress: none                                   # none | allowlist (with egress_hosts)
+
+tests:                                           # must pass in the sandbox
+  - {name: The page answers, service: web, port: 80, path: /}
+
+update: minor                                    # how far updates go by themselves
+
+actions:                                         # commands a person can run
+  - id: check-config
+    label: Check the configuration
+    service: web
+    command: [nginx, -t]
