@@ -9,7 +9,7 @@ ExecStart=/opt/opstend/current/bin/opstend agent
 Restart=on-failure
 RestartSec=5
 RuntimeDirectory=opstend
-RuntimeDirectoryMode=0750
+RuntimeDirectoryMode=0710
 # The agent runs package managers and container tools, so it needs root. It accepts
 # requests only from the opstend user over /run/opstend/agent.sock and only for the
 # commands on its allowlist; it opens no network ports. The tools it starts (apt,
