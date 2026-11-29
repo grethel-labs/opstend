@@ -358,3 +358,14 @@ test("an external host can use your own VPN instead", async ({ page }) => {
   await add.click();
   await expect(page.getByTestId("task-steps")).toContainText("Beide Richtungen funktionieren", { timeout: 20_000 });
 });
+
+test("local network access for an application is an explicit choice", async ({ page }) => {
+  await page.goto("/#/apps/kuma");
+  await expect(page.getByText("Darf Geräte in deinem lokalen Netz erreichen.", { exact: false })).toBeVisible();
+  await page.goto("/#/apps/mqtt-broker");
+  await expect(page.getByText("Erreicht weder diesen Host noch dein lokales Netz", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Ändern", exact: true }).click();
+  await expect(page.locator('input[name="lan-access"]')).toHaveCount(0);
+  await page.getByRole("dialog").getByText("Das ganze Internet").click();
+  await expect(page.locator('input[name="lan-access"]')).not.toBeChecked();
+});

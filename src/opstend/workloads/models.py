@@ -67,6 +67,8 @@ class Egress(StrEnum):
 class NetworkPolicy(Model):
     egress: Egress = Egress.NONE
     egress_hosts: list[str] = Field(default_factory=list)
+    # Reach devices in the local network (never the host itself). Off unless asked for.
+    lan: bool = False
 
     @field_validator("egress_hosts")
     @classmethod

@@ -17,6 +17,7 @@ from opstend.workloads.catalog import Adapter, SettingType
 from opstend.workloads.models import (
     Connection,
     DeviceRequest,
+    Egress,
     Environment,
     NetworkPolicy,
     Resources,
@@ -145,7 +146,18 @@ async def smoke_tests(
 ) -> list[dict[str, Any]]:
     """Run the adapter's checks from inside the workload's own network."""
     results = []
-    for test in w.tests:
+    checks = [t for t in w.tests if t.get("service") != "egress"]
+    if Egress(w.network.egress) == Egress.ALLOWLIST:
+        # Without it the application has no way out, however healthy it looks.
+        checks.append(
+            {
+                "name": tr("The outbound proxy answers"),
+                "service": "egress",
+                "port": 3128,
+                "path": "tcp",
+            }
+        )
+    for test in checks:
         if test.get("path") == "tcp":
             argv = [
                 "podman",

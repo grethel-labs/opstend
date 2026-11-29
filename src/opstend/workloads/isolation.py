@@ -1,0 +1,153 @@
+"""The host firewall that keeps workloads away from the host and the local network.
+
+A compromised application must not reach the system around it. For every network
+OpsTend created for a workload:
+
+* towards **this host** only DNS is allowed (the resolver of the container network);
+  SSH, OpsTend and every other service of the host are closed, over IPv4 and IPv6;
+* towards **private networks** (your LAN, VPNs, other containers' published ports)
+  everything is dropped unless the workload was explicitly allowed to reach the
+  local network. Even then, the host itself stays closed.
+
+Connections that start outside (people using the application) are unaffected.
+The table is rebuilt from Podman's network list: before any container starts, at
+boot before containers come back, and by the agent if something removed it.
+Run as root (``opstend isolate``).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass
+from typing import Any
+
+from opstend.workloads import hostprep
+
+TABLE = "opstend_isolation"
+LABEL = "opstend.workload"
+LAN_LABEL = "opstend.lan"  # "yes": may reach the local network
+INTERFACE = re.compile(r"[A-Za-z0-9_.-]{1,15}")
+PRIVATE_4 = (
+    "0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, "
+    "172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4"
+)
+PRIVATE_6 = "::1/128, fc00::/7, fe80::/10, ff00::/8"
+
+
+@dataclass(frozen=True)
+class Network:
+    interface: str
+    lan: bool  # allowed to reach the local network
+
+
+def parse_networks(data: list[dict[str, Any]]) -> list[Network]:
+    """OpsTend's workload networks from `podman network ls --format json`."""
+    out = []
+    for net in data:
+        labels = net.get("labels") or {}
+        interface = str(net.get("network_interface") or "")
+        if LABEL not in labels:
+            continue
+        if not INTERFACE.fullmatch(interface):
+            # Never skip a workload network silently: that would leave it open.
+            raise RuntimeError(f"network {net.get('name')} has no usable interface name")
+        out.append(Network(interface, labels.get(LAN_LABEL) == "yes"))
+    return sorted(out, key=lambda n: n.interface)
+
+
+def _set(names: list[str]) -> str:
+    return "{ " + ", ".join(f'"{n}"' for n in names) + " }"
+
+
+def rules(networks: list[Network]) -> str:
+    """The complete table; loading it replaces the previous one in one step."""
+    head = f"table inet {TABLE}\ndelete table inet {TABLE}\n"
+    if not networks:
+        return head
+    every = _set([n.interface for n in networks])
+    inward = [
+        f"iifname {every} ct state established,related accept",
+        f"iifname {every} meta l4proto {{ tcp, udp }} th dport 53 accept",
+        f"iifname {every} drop",
+    ]
+    through = []
+    closed = [n.interface for n in networks if not n.lan]
+    if closed:
+        limited = _set(closed)
+        through.append(f"iifname {limited} ct state established,related accept")
+        # Containers of one network talk to each other, also if bridged traffic is filtered.
+        through += [f'iifname "{name}" oifname "{name}" accept' for name in closed]
+        through += [
+            f"iifname {limited} ip daddr {{ {PRIVATE_4} }} drop",
+            f"iifname {limited} ip6 daddr {{ {PRIVATE_6} }} drop",
+        ]
+
+    def chain(name: str, lines: list[str]) -> str:
+        body = "".join(f"    {line}\n" for line in lines)
+        return f"  chain {name} {{\n    type filter hook {name} priority -10; policy accept;\n{body}  }}\n"
+
+    return f"{head}table inet {TABLE} {{\n{chain('input', inward)}{chain('forward', through)}}}\n"
+
+
+def current_networks() -> list[Network]:
+    out = subprocess.run(
+        ["podman", "network", "ls", "--format", "json", "--filter", f"label={LABEL}"],  # noqa: S607
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return parse_networks(json.loads(out or "[]"))
+
+
+def apply() -> str:
+    if os.geteuid() != 0:
+        raise PermissionError("must run as root")
+    if shutil.which("podman") is None:
+        return "no containers on this host"
+    networks = current_networks()
+    if shutil.which("nft") is None:
+        if not networks:
+            return "nothing to isolate"
+        for tool, argv in hostprep.INSTALL:
+            if shutil.which(tool):
+                hostprep._run([*argv[:-1], "nftables"])
+                break
+    subprocess.run(
+        ["nft", "-f", "-"],  # noqa: S607
+        input=rules(networks),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    if networks:
+        from opstend.vpn import system
+
+        system._service(True)  # restores the rules at boot, before containers start
+    closed = sum(not n.lan for n in networks)
+    return (
+        f"{len(networks)} workload network(s) isolated, {len(networks) - closed} may reach the LAN"
+    )
+
+
+def present() -> bool:
+    return (
+        subprocess.run(
+            ["nft", "list", "table", "inet", TABLE],  # noqa: S607
+            capture_output=True,
+        ).returncode
+        == 0
+    )
+
+
+def repair() -> bool:
+    """Called regularly by the agent: restore the table if something removed it."""
+    if shutil.which("podman") is None or shutil.which("nft") is None or present():
+        return False
+    if not current_networks():
+        return False
+    apply()
+    return True

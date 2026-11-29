@@ -15,6 +15,7 @@ services:
 resources: {cpus: 1, memory_mb: 384, storage_gb: 2}
 network:
   egress: internet
+  lan: true # watches or controls devices in your network
 tests:
   - {name: Web interface answers, service: app, port: 3001, path: /, expect_status: [200, 302]}
 backup_paths: [/app/data]

@@ -16,6 +16,7 @@
 | VPN configuration (root) | A validated schema without hooks or free text; applied with `ip`, `wg` and `nft` argument lists |
 | Moving data | Node to node over cluster mutual TLS; root-side import never follows symlinks and deletes nothing from an incomplete stream |
 | Fixed addresses | Only private addresses; an address in use elsewhere is not claimed, and only addresses OpsTend added are removed |
+| Application → host and network | A host firewall (`opstend isolate`) closes every workload network: towards its own host only DNS; no private networks (LAN, VPNs, other applications) unless a person allows “May reach devices in your local network” for it, and then still not its own host. It is set before the first container starts, restored at boot before containers return and by the agent if removed. Containers also run in their own user namespace with all capabilities dropped. |
 | Releases → nodes | Sigstore signature of SHA256SUMS bound to the release workflow identity; checksum of the wheel; fail closed; automatic rollback when the new version is unhealthy |
 | Model → actions | Model output is data; actions are checked against the registry and need the same approval as any job |
 
@@ -36,3 +37,13 @@ used up OpsTend stops and asks. The kill switch pauses all automatic changes.
 
 Please report vulnerabilities privately through GitHub security advisories of
 `grethel-labs/opstend`.
+
+## What isolation does not cover
+
+- **VMs and containers you create yourself** in Proxmox or libvirt use your networks as
+  you configured them; OpsTend does not isolate them.
+- An application **allowed into the local network** can reach your devices; allow it only
+  where it is needed. Other devices on that network see it as its host.
+- A **kernel vulnerability** that breaks out of a container breaks this boundary too. Keep
+  hosts patched; run software you do not trust at all in a VM.
+- Devices you pass into a container (GPU, USB) are shared with it.

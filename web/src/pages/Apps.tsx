@@ -13,7 +13,7 @@ type Port = { container: number; protocol: string; exposure: "internal" | "lan" 
 type Svc = { name: string; image: string | null; ports: Port[]; volumes: { name: string; path: string; backup: boolean }[]; cpus: number; memory_mb: number };
 type Setting = { name: string; label: string; type: "string" | "number" | "boolean" | "secret" | "select"; default: unknown; required: boolean; help: string; options: string[] };
 type DeviceReq = { kind: "gpu" | "usb" | "display" | "serial" | "audio"; selector: string; optional: boolean; reason: string };
-type Network = { egress: "none" | "allowlist" | "internet"; egress_hosts: string[] };
+type Network = { egress: "none" | "allowlist" | "internet"; egress_hosts: string[]; lan?: boolean };
 type Connection = { to_workload: string; to_service: string; port: number; reason: string };
 type Adapter = {
   id: string; name: string; version: string; description: string; category: string; status: string; homepage: string | null;
@@ -64,6 +64,7 @@ function isolationSource(w: Workload, labels: { internet: string; lan: string; y
     }
   }
   if (w.network.egress === "internet") lines.push(`wl --> inet`);
+  if (w.network.egress === "internet" && w.network.lan) lines.push(`node "${labels.lan}" as home`, `wl --> home`);
   if (w.network.egress === "allowlist") {
     for (const s of w.services) lines.push(`svc_${safe(s.name)} --> proxy`);
     lines.push(`proxy --> inet : "${w.network.egress_hosts.slice(0, 3).join(", ")}${w.network.egress_hosts.length > 3 ? " …" : ""}"`);
@@ -359,6 +360,10 @@ function NetworkEditor({ network, setNetwork, connections, setConnections, self 
           {network.egress === "allowlist" && (
             <label className="lbl">{t("Allowed hosts, one per line")}
               <textarea className="field" rows={4} value={hostText} onChange={(e) => { setHostText(e.target.value); setNetwork({ ...network, egress_hosts: e.target.value.split(/\s+/).filter(Boolean) }); }} /></label>
+          )}
+          {network.egress === "internet" && (
+            <label className="choice"><input type="checkbox" name="lan-access" checked={network.lan === true} onChange={(e) => setNetwork({ ...network, lan: e.target.checked })} />
+              <span><b>{t("May reach devices in your local network")}</b><span className="small muted">{t("Only for applications that need it, such as monitoring or home automation. If it is taken over, it can reach your devices. This host stays closed either way.")}</span></span></label>
           )}
         </div>
       </Card>

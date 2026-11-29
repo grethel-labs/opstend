@@ -1,4 +1,13 @@
 {
+ "Create the proxy's way out": "Ausgang für den Proxy anlegen",
+ "Remove the proxy's way out": "Ausgang des Proxys entfernen",
+ "Close the new networks off from this host and your network": "Die neuen Netze gegen diesen Host und dein Netzwerk abschotten",
+ "Update the host firewall": "Firewall des Hosts aktualisieren",
+ "May reach devices in your local network. This host's own services stay closed.": "Darf Geräte in deinem lokalen Netz erreichen. Die Dienste dieses Hosts bleiben gesperrt.",
+ "Cannot reach this host or your local network, even if it is taken over.": "Erreicht weder diesen Host noch dein lokales Netz, auch wenn sie gekapert wird.",
+ "The outbound proxy answers": "Der Ausgangs-Proxy antwortet",
+ "May reach devices in your local network": "Darf Geräte in deinem Netz erreichen",
+ "Only for applications that need it, such as monitoring or home automation. If it is taken over, it can reach your devices. This host stays closed either way.": "Nur für Anwendungen, die das brauchen, etwa Überwachung oder Hausautomation. Wird sie gekapert, erreicht sie deine Geräte. Der Host bleibt in jedem Fall gesperrt.",
  "The VPN server's address {address} is also a node of OpsTend. The host reaches the server outside the tunnel and could never reach that node through it. Use another address of the server as endpoint, for example its public one.": "Die Adresse {address} des VPN-Servers ist zugleich ein OpsTend-Knoten. Den Server erreicht der Host außerhalb des Tunnels; diesen Knoten könnte er durch den Tunnel also nie erreichen. Nimm als Endpunkt eine andere Adresse des Servers, z. B. seine öffentliche.",
  "{first} {second}": "{first} {second}",
  "Let {host} reach your whole network through the VPN": "{host} über das VPN dein ganzes Netz erreichen lassen",
