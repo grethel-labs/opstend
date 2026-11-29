@@ -957,7 +957,9 @@ def load(store: Store) -> None:
     catalog = load_builtin()
     kuma = catalog["uptime-kuma"].instantiate("kuma", "Uptime Kuma", {}, {})
     kuma.host_id, kuma.state, kuma.created_by = "linux:nuc-c", WorkloadState.RUNNING, "anna"
-    mqtt = catalog["mosquitto"].instantiate("mqtt-broker", "MQTT Broker", {}, {})
+    mqtt = catalog["mosquitto"].instantiate(
+        "mqtt-broker", "MQTT Broker", {}, {"password": "demo-mqtt-password"}
+    )
     mqtt.host_id, mqtt.state = "linux:pi-sensor", WorkloadState.RUNNING
     vault = catalog["vaultwarden"].instantiate(
         "tresor", "Tresor", {"signups": False}, {"admin_token": "demo-tresor-admin"}

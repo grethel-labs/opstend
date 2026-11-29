@@ -209,7 +209,9 @@ def test_secrets_are_generated_and_composed_and_other_braces_stay():
     assert fill("a {known} {unknown} {{x}}", {"known": 1}) == "a 1 {unknown} {{x}}"
     assert (
         "allow_anonymous false"
-        in load_builtin()["mosquitto"].instantiate("m", "M", {}, {}).files[0]["content"]
+        in load_builtin()["mosquitto"]
+        .instantiate("m", "M", {}, {"password": "s"})
+        .files[0]["content"]
     )
 
 

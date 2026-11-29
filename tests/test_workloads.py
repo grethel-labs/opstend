@@ -50,7 +50,10 @@ def test_catalog_adapters_instantiate():
     assert w.secrets == {"ADMIN_TOKEN": "s1"}
     with pytest.raises(ValueError):
         CATALOG["vaultwarden"].instantiate("vault", "Tresor", {}, {})
-    mq = CATALOG["mosquitto"].instantiate("mqtt", "MQTT", {}, {})
+    with pytest.raises(ValueError):  # without a password nobody could sign in
+        CATALOG["mosquitto"].instantiate("mqtt", "MQTT", {}, {})
+    mq = CATALOG["mosquitto"].instantiate("mqtt", "MQTT", {}, {"password": "s2"})
+    assert mq.secrets == {"MQTT_PASSWORD": "s2"}
     assert "allow_anonymous false" in mq.files[0]["content"]
 
 
@@ -229,3 +232,14 @@ def test_hosts_with_a_runtime_profile_get_a_container_profile_that_lets_gosu_wor
     # A host that cannot load it keeps Podman's default instead of failing to start anything.
     assert "stays" in hostprep.ensure_confinement(apparmor, enabled, config, broken)
     assert not config.exists() and not (apparmor / "opstend-containers").exists()
+
+
+def test_mosquitto_makes_its_password_file_at_start_and_keeps_it_in_memory():
+    """Regression: the broker refused every client, there was no way to sign in."""
+    w = CATALOG["mosquitto"].instantiate("mqtt", "MQTT", {}, {"password": "s2"})
+    run = next(c.argv for c in podman_plan(w, "10.0.0.5", []) if "mqtt-broker" in c.argv)
+    assert "--read-only" in run and any(a.startswith("--tmpfs=/tmp") for a in run)
+    assert any("opstend-mqtt-mqtt_password,type=env,target=MQTT_PASSWORD" in a for a in run)
+    start = run[-1]
+    assert "mosquitto_passwd -b -c /tmp/passwords" in start and "s2" not in " ".join(run)
+    assert "password_file /tmp/passwords" in w.files[0]["content"]

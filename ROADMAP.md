@@ -46,8 +46,8 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
    (publications) as jobs, so exposed vulnerable services can be withdrawn automatically.
 7. **Fleet comfort:** passkeys or a second factor, rights per site, phone notifications,
    QDevice and ZFS replication for Proxmox, adoption by pairing code.
-8. **Catalog:** Mosquitto needs a user name and password setting; today it refuses all
-   clients unless anonymous access is allowed.
+8. ~~Catalog: Mosquitto login~~: done; live, the right password works, a wrong one and no
+   login are refused.
 
 ## Built
 
