@@ -18,6 +18,7 @@ type Draft = {
   settings: { name: string; label: string; type: string; required: boolean; generate: boolean; template: string | null }[];
   devices: { kind: string; reason: string }[]; network: { egress: string; egress_hosts: string[] };
   resources: { cpus: number; memory_mb: number; storage_gb: number }; tests: { name: string }[];
+  actions?: { label: string; service: string; command: string[] }[];
 };
 type Build = Omit<Summary, "attempts"> & {
   repo: string | null; revision: string | null; files: string[]; model: string; message: string; host_name: string | null;
@@ -173,6 +174,7 @@ function AdapterFacts({ adapter }: { adapter: Draft }) {
     [t("Made up, never shown"), unseen.length ? t("{names}. If you need one of them to sign in, do not approve.", { names: unseen.map((s) => s.label).join(", ") }) : t("None")],
     [t("Resources"), `${adapter.resources.cpus} CPU · ${adapter.resources.memory_mb} MB · ${adapter.resources.storage_gb} GB`],
     [t("Checks"), adapter.tests.map((x) => x.name).join(", ")],
+    [t("Commands you can run later"), (adapter.actions ?? []).map((a) => `${a.label} (${a.service}: ${a.command.join(" ")})`).join(", ") || t("None")],
   ];
   return (
     <>

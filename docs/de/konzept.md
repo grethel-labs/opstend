@@ -78,10 +78,10 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Ein Modell schreibt den Adapter aus einem GitHub-Repository oder eingefügten Anleitungen, startet ihn in einer abgeschotteten Sandbox und verbessert ihn anhand der Ergebnisse, bis seine Prüfungen bestehen. Vor dem Betrieb gibt ein Mensch ihn frei. Mit einem lokalen Qwen-Modell auf echten Hosts getestet, zum Beispiel Miniflux mit seiner Datenbank.
 - Ein gepflegter Katalog; jeder Adapter beschreibt Einstellungen, Ressourcen, Geräte, Netzzugriff und Prüfungen. Die Prüfungen steuern Überwachung und Reparatur.
 - Ohne KI ein erster Entwurf aus den Container-Dateien eines Repositorys, nach festen Regeln erstellt.
+- Adapter bringen mit, was die Software später braucht - welche Daten gesichert werden, wie weit Updates gehen dürfen und welche Wartungsbefehle sie anbietet. Einstellungen lassen sich nachträglich ändern und werden vorher an einer Datenkopie erprobt.
 
 **Noch nicht**
 
-- Adapter, die auch Steuerbefehle und Anpassungen mitbringen. Updates und Backups folgen dem Adapter bereits (wie weit Versionen gehen dürfen, welche Daten bleiben).
 - Software, die erst aus Quellcode gebaut werden muss; Adapter nutzen veröffentlichte Container-Images.
 - Dokumentation auf anderen Webseiten lesen; das Wichtige fügst du in den Bau ein.
 

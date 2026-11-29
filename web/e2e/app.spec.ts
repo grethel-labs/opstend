@@ -87,6 +87,17 @@ test("a model builds an adapter, a person approves it", async ({ page }, info) =
   await expect(page.getByRole("link", { name: "Installieren" })).toBeVisible();
 });
 
+test("a setting of an installed application is changed as a job", async ({ page }) => {
+  await page.goto("/#/apps/mqtt-broker");
+  const button = page.getByRole("button", { name: "Änderungen übernehmen" });
+  await expect(button).toBeDisabled();
+  await page.locator('input[name="change-allow_anonymous"]').check();
+  await button.click();
+  await expect(page.getByRole("dialog")).toContainText("allow_anonymous");
+  await expect(page.getByRole("dialog")).toContainText("Datenkopie");
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+});
+
 test("a newer application version is offered and installed as a job", async ({ page }) => {
   await page.goto("/#/updates");
   await expect(page.getByRole("link", { name: /MQTT Broker/ })).toContainText("neues Image");

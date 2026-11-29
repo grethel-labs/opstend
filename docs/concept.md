@@ -76,10 +76,10 @@ project's single source of truth, and it only counts what runs on real systems.
 - A model writes the adapter from a GitHub repository or pasted instructions, runs it in a sealed sandbox and improves it from the results until its checks pass. A person approves it before it runs in operation. Tested with a local Qwen model on real hosts, for example Miniflux with its database.
 - A curated catalog; each adapter describes settings, resources, devices, network access and health checks. The checks drive monitoring and repair.
 - Without AI, a first draft from a repository's container files, made with fixed rules.
+- Adapters carry what is needed to run the software later - which data to back up, how far updates may go and which maintenance commands it offers. Settings can be changed afterwards, tried on a copy of the data first.
 
 **Not yet**
 
-- Adapters that also carry control actions and adaptations. Updates and backups already follow the adapter (how far versions may go, which data to keep).
 - Software that has to be built from source; adapters use published container images.
 - Reading documentation on other web sites; paste what matters into the build.
 

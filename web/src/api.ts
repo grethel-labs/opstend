@@ -108,7 +108,7 @@ export type Guest = {
   host_name?: string; platform?: string; capabilities?: string[];
 };
 
-export type Step = { action: string; params: Record<string, unknown>; title: string; state: string; effect: string; error: string | null; started_at: string | null; finished_at: string | null };
+export type Step = { action: string; params: Record<string, unknown>; title: string; state: string; effect: string; error: string | null; output?: Record<string, unknown>; started_at: string | null; finished_at: string | null };
 
 export type Job = {
   id: string; title: string; category: string; target: string; reason: string; requested_by: string;

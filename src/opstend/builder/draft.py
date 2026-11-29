@@ -92,6 +92,8 @@ network: {egress: none}  # or {egress: allowlist, egress_hosts: [api.example.org
 tests:                   # prove that it works, run from inside the sandbox network
   - {name: Web interface answers, service: web, port: 8000, path: /, expect_status: [200, 302]}
   - {name: Database accepts connections, service: db, port: 5432, path: tcp}
+actions:                 # optional: maintenance commands the project documents
+  - {id: reindex, label: Rebuild the search index, service: web, command: [/app/bin/tool, reindex]}
 backup_paths: [/var/lib/postgresql/data, /app/data]
 architectures: [amd64, arm64]
 notes: []                # anything the person should know before using it
@@ -124,6 +126,8 @@ Rules:
   Never use placeholder names. You cannot grant full internet or local network access: if
   the software needs it (feed readers, monitors, downloaders), use none and say so in notes.
 - Ask for resources the software realistically needs.
+- Add actions only for maintenance commands the project's own documentation names. They
+  must finish on their own without input. They are not run in the sandbox.
 """
 
 
@@ -163,6 +167,21 @@ def named_in(registry: str, repository: str, text: str) -> bool:
     else:
         pattern = r"(?:(?<=:-)|(?<![\w.-]))" + re.escape(f"{registry}/{repository}")
     return re.search(pattern + r"(?![\w/-])", text, re.I) is not None
+
+
+def named_images(material: str) -> list[str]:
+    """Images the project's material mentions, as far as they can be recognized."""
+    found: list[str] = []
+    pattern = r"(?:\bimage:\s*[\"']?(?:\$\{\w+:-)?|\b(?:docker pull|docker\.io/|ghcr\.io/|quay\.io/))([a-z0-9][a-z0-9._/-]+)"
+    for match in re.finditer(pattern, material, re.I):
+        text = match.group(0)
+        prefix = next((p for p in ("ghcr.io/", "quay.io/", "docker.io/") if p in text), "")
+        name = match.group(1) if match.group(1).startswith(prefix) else prefix + match.group(1)
+        registry, repository, _ = image_parts(name.rstrip("./-"))
+        full = f"{registry}/{repository}"
+        if "/" in repository and full not in found and named_in(registry, repository, material):
+            found.append(full)
+    return found[:12]
 
 
 def _check_images(adapter: Adapter, material: str, allowed: set[str], draft: Draft) -> None:
@@ -306,6 +325,21 @@ def _check_settings(adapter: Adapter, draft: Draft) -> None:
                             env=env.name,
                         )
                     )
+
+
+def _check_actions(adapter: Adapter, draft: Draft) -> None:
+    services = {s.name for s in adapter.services}
+    if len(adapter.actions) > 8:
+        draft.problems.append(tr("At most {max} actions.", max=8))
+    if len({a.id for a in adapter.actions}) != len(adapter.actions):
+        draft.problems.append(tr("Action ids must be unique."))
+    for action in adapter.actions:
+        if action.service not in services:
+            draft.problems.append(
+                tr("An action names the unknown service {service}", service=action.service)
+            )
+        if any(len(a) > 300 or any(ord(c) < 32 for c in a) for a in action.command):
+            draft.problems.append(tr("Action {id}: each part is one short line", id=action.id))
 
 
 def _check_tests(adapter: Adapter, draft: Draft) -> None:
@@ -459,6 +493,7 @@ def check(
             or len(config.content) > MAX_CONFIG
         ):
             draft.problems.append(tr("Configuration file {path} is not allowed", path=config.path))
+    _check_actions(adapter, draft)
     _check_images(adapter, material, allowed_images, draft)
     _tidy_env(adapter)
     _check_settings(adapter, draft)

@@ -14,6 +14,9 @@ sandbox.
 from __future__ import annotations
 
 import logging
+import re
+import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from opstend.builder import trial as trials
@@ -23,10 +26,13 @@ from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.move import Side
-from opstend.workloads.plan import match_devices, podman_plan
+from opstend.workloads.plan import match_devices, one_off_args, podman_plan
 from opstend.workloads.updates import KIND, AppUpdates, Failure
 
 log = logging.getLogger("opstend.updates")
+
+OUTPUT_CHARS = 4000
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def versions(images: dict[str, str]) -> str:
@@ -64,18 +70,81 @@ class UpdateOps(BackupOps):
         await self._remember(found)
 
     async def update(self, workload_id: str, images: dict[str, str]) -> dict[str, Any]:
-        current = self.workload(workload_id)
-        if current.state != WorkloadState.RUNNING:
-            raise RuntimeError(tr("Only a running application can be updated."))
+        current = self.running(workload_id)
         try:
             target = updates.updated(current, images)
         except ValueError as exc:
             raise RuntimeError(str(exc)) from exc
+
+        async def failed(reason: str) -> None:
+            await self._failed(current.id, images, reason)
+
+        result = await self.change(
+            current,
+            target,
+            done=tr("Updated: {versions}.", versions=versions(images)),
+            not_on_copy=lambda reason: tr(
+                "The new version did not work on a copy of the data, so nothing was changed: {reason}",
+                reason=reason,
+            ),
+            not_for_real=lambda reason: tr(
+                "The update failed on the real application; it runs the old version again: {error}",
+                error=reason,
+            ),
+            failed=failed,
+        )
+        await self._installed(current.id, images)
+        return result
+
+    async def configure(self, current: Workload, target: Workload) -> dict[str, Any]:
+        """Switch to new settings, on the same careful path as an update."""
+
+        async def failed(_reason: str) -> None:
+            return None
+
+        return await self.change(
+            current,
+            target,
+            done=tr("The new settings are in use."),
+            not_on_copy=lambda reason: tr(
+                "With these settings it did not work on a copy of the data, so nothing was changed: {reason}",
+                reason=reason,
+            ),
+            not_for_real=lambda reason: tr(
+                "With these settings it failed for real; it runs as before: {error}",
+                error=reason,
+            ),
+            failed=failed,
+        )
+
+    def running(self, workload_id: str) -> Workload:
+        current = self.workload(workload_id)
+        if current.state != WorkloadState.RUNNING:
+            raise RuntimeError(tr("Only a running application can be changed like this."))
+        return current
+
+    async def change(
+        self,
+        current: Workload,
+        target: Workload,
+        *,
+        done: str,
+        not_on_copy: Callable[[str], str],
+        not_for_real: Callable[[str], str],
+        failed: Callable[[str], Awaitable[None]],
+    ) -> dict[str, Any]:
+        """Prove `target` on a copy of the data, switch to it, or go back to `current`."""
         side, _host = self.side(current.host_id or "")
         # Going back means these exact images, not whatever their tags point to later.
         current.pins = {**current.pins, **await updates.pins(current, side.runner)}
         await self._put(current)
-        target.pins = {k: v for k, v in current.pins.items() if k not in images}
+        # Services whose image stays keep running exactly the same bytes.
+        images = {s.name: s.image for s in current.services}
+        target.pins = {
+            s.name: current.pins[s.name]
+            for s in target.services
+            if s.name in current.pins and images.get(s.name) == s.image
+        }
         has_data = bool(data_volumes(current))
 
         proof: Backup | None = None
@@ -86,13 +155,8 @@ class UpdateOps(BackupOps):
             outcome = await self._try_without_data(target, side)
         if not outcome.ok:
             reason = explain(outcome)
-            await self._failed(current.id, images, reason)
-            raise RuntimeError(
-                tr(
-                    "The new version did not work on a copy of the data, so nothing was changed: {reason}",
-                    reason=reason,
-                )
-            )
+            await failed(reason)
+            raise RuntimeError(not_on_copy(reason))
 
         final: Backup | None = None
         if has_data:
@@ -101,23 +165,17 @@ class UpdateOps(BackupOps):
         try:
             await self._switch(current, target)
         except Exception as exc:
-            log.warning("update of %s failed, going back: %s", current.id, exc)
+            log.warning("changing %s failed, going back: %s", current.id, exc)
             await self._go_back(target, current, final)
             reason = str(exc)[:300]
-            await self._failed(current.id, images, reason)
-            raise RuntimeError(
-                tr(
-                    "The update failed on the real application; it runs the old version again: {error}",
-                    error=reason,
-                )
-            ) from exc
+            await failed(reason)
+            raise RuntimeError(not_for_real(reason)) from exc
         target.pins = {**target.pins, **await updates.pins(target, side.runner)}
-        done = tr("Updated: {versions}.", versions=versions(images))
         target.state = WorkloadState.RUNNING
         target.message = done
+        target.i18n.pop("message", None)
         target.remember_texts("message")
         await self._put(target)
-        await self._installed(current.id, images)
         if proof is not None:
             # The one made right before switching is newer; one copy of before is enough.
             await self.delete(proof.id)
@@ -128,6 +186,34 @@ class UpdateOps(BackupOps):
         await self.write(
             {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
         )
+
+    async def run_command(self, workload_id: str, command: list[str], service: str) -> str:
+        """One maintenance command in a one-off container beside the service."""
+        w = self.running(workload_id)
+        found = next((s for s in w.services if s.name == service), None)
+        if found is None:
+            raise RuntimeError(tr("The application has no service {service}.", service=service))
+        side, _host = self.side(w.host_id or "")
+        name = f"{w.id}-action-{uuid.uuid4().hex[:8]}"
+        argv = one_off_args(w, found, command, name)
+        try:
+            result = await side.runner.run(argv, check=False, timeout=900)
+        finally:
+            # A command that hung or was interrupted must not stay behind with the data.
+            await side.runner.run(["podman", "rm", "-f", "--ignore", name], check=False)
+        output = _ANSI.sub("", f"{result.stdout}\n{result.stderr}").strip()
+        for value in self._hidden(w):
+            output = output.replace(value, "[secret]")
+        output = output[-OUTPUT_CHARS:]
+        if result.code != 0:
+            raise RuntimeError(
+                tr(
+                    "The command failed with code {code}: {output}",
+                    code=result.code,
+                    output=output[-600:] or "–",
+                )
+            )
+        return output
 
     async def _try_without_data(self, target: Workload, side: Side) -> trials.Outcome:
         sandbox = target.model_copy(deep=True)

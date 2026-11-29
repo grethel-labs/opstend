@@ -39,6 +39,21 @@ Checks prove that the software answers and stays up. They do not prove that ever
 feature works, that the first account was created, or that the settings are the ones
 you want. Try a new application in a sandbox and sign in before you rely on it.
 
+## Commands and settings
+
+An adapter can name **commands**: maintenance tasks the software's documentation offers,
+such as rebuilding an index. On the application's page each command shows exactly what
+runs; approving it starts a container with the service's image, data, settings and
+network and the same restrictions as the application, runs the command once, keeps the
+output with the job and removes the container. Commands are not run in the build's
+sandbox, so read them before you approve an adapter.
+
+**Settings** you chose when installing can be changed later. The change is first tried on
+a copy of the data, like an [update](app-updates.md); if it fails, the application stays
+as it is. Passwords OpsTend generated cannot be changed (a database keeps the password
+its data was created with), and values composed from your settings are recomposed. Some
+software reads a password only at its first start; then change it in the software.
+
 ## Safety rules
 
 The project's files, the logs and the model's answer are all treated as untrusted.
@@ -82,6 +97,7 @@ container files.
 - Adapters use published container images.
 - Documentation on other web sites is not read; paste what matters.
 - One build runs at a time.
-- Adapters mark which data [backups](backups.md) keep and how far
-  [updates](app-updates.md) go. They do not yet describe control actions. See the
+- Adapters mark which data [backups](backups.md) keep, how far
+  [updates](app-updates.md) go and which commands the software offers. Commands that need
+  input are not supported. See the
   [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).

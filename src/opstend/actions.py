@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shlex
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Protocol
@@ -49,7 +50,28 @@ BACKUP_ACTIONS = (
     "workload.restore",
     "workload.delete_backup",
     "workload.update",
+    "workload.configure",
+    "workload.run_action",
 )
+
+
+def adapter_of(store: Store, workload_id: str) -> Any:
+    """The adapter an application was installed from, drafted ones included."""
+    from opstend.workloads.catalog import Adapter, load_builtin
+
+    doc = store.get("workload", workload_id) or {}
+    name = str(doc.get("adapter"))
+    if drafted := store.get("adapter", name):
+        return Adapter.model_validate(drafted)
+    return load_builtin().get(name)
+
+
+def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
+    adapter = adapter_of(store, p["workload"])
+    found = next((a for a in adapter.actions if a.id == p["command"]), None) if adapter else None
+    if found is None:
+        raise JobError(tr("This application has no such command."))
+    return dict(found.model_dump())
 
 
 def _backup_time(store: Store, p: dict[str, Any]) -> datetime:
@@ -211,6 +233,23 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 ),
             ),
         ),
+        "workload.run_action": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Run in {workload} ({service}): {command}",
+                workload=w(p),
+                service=control_action(store, p)["service"],
+                command=shlex.join(control_action(store, p)["command"]),
+            ),
+        ),
+        "workload.configure": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Change settings of {workload}: {names}. First tried on a copy of its data",
+                workload=w(p),
+                names=", ".join(sorted([*p["settings"], *p["secrets"]])),
+            ),
+        ),
         "workload.delete_backup": (
             Category.BACKUP,
             lambda p: tr(
@@ -357,6 +396,15 @@ def _backup_facts(p: dict[str, Any], s: Store) -> Any:
 FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "adapter.build": _build_facts,
     "workload.restore": _backup_facts,
+    # What is approved is the command itself: a changed adapter needs a new preview.
+    "workload.run_action": lambda p, s: [
+        control_action(s, p),
+        (s.get("workload", p["workload"]) or {}).get("services"),
+    ],
+    "workload.configure": lambda p, s: {
+        k: (s.get("workload", p["workload"]) or {}).get(k)
+        for k in ("services", "settings", "secrets", "host_id")
+    },
     "workload.update": lambda p, s: {
         k: (s.get("workload", p["workload"]) or {}).get(k)
         for k in ("services", "host_id", "environment")
@@ -1016,9 +1064,21 @@ class LiveBackend:
         )
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
+        from opstend.workloads import configure
+
         ops = self.backup_ops()
         if action == "workload.update":
             return dict(await ops.update(p["workload"], p["images"]))
+        if action == "workload.run_action":
+            spec = control_action(self.store, p)
+            output = await ops.run_command(p["workload"], spec["command"], spec["service"])
+            return {"output": output}
+        if action == "workload.configure":
+            current = ops.running(p["workload"])
+            target = configure.reconfigured(
+                current, adapter_of(self.store, current.id), p["settings"], p["secrets"]
+            )
+            return dict(await ops.configure(current, target))
         if action == "workload.backup":
             record = await ops.backup(p["workload"], p.get("kind") or "manual")
             return {"backup": record.id, "bytes": record.bytes, "downtime_s": record.downtime_s}

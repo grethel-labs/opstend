@@ -1,0 +1,67 @@
+import { useState } from "react";
+import { api, type Job } from "../api";
+import { Card } from "./ui";
+import { Icon } from "./Icon";
+import { useT } from "../lib";
+
+export type SettingSpec = {
+  name: string; label: string; type: "string" | "number" | "boolean" | "secret" | "select"; help: string; options: string[];
+  required: boolean; default: unknown; generate?: boolean; template?: string | null;
+};
+export type ActionSpec = { id: string; label: string; help: string; service: string; command: string[] };
+
+/** Change what a person set when installing. Generated and composed secrets are not shown. */
+export function AppSettings({ workload, specs, values, onStart }: {
+  workload: string; specs: SettingSpec[]; values: Record<string, unknown>; onStart: (create: () => Promise<Job>) => void;
+}) {
+  const t = useT();
+  const editable = specs.filter((s) => !s.template && !(s.type === "secret" && s.generate));
+  const [changed, setChanged] = useState<Record<string, unknown>>({});
+  const [secrets, setSecrets] = useState<Record<string, string>>({});
+  if (editable.length === 0) return null;
+  const value = (s: SettingSpec) => (s.name in changed ? changed[s.name] : (values[s.name] ?? s.default ?? ""));
+  const isOn = (v: unknown) => v === true || v === "true";
+  const dirty = Object.keys(changed).length > 0 || Object.values(secrets).some(Boolean);
+  const set = (name: string, v: unknown) => setChanged({ ...changed, [name]: v });
+  return (
+    <Card title={t("Settings")} sub={t("Changes are first tried on a copy of the data. If they fail, the application stays as it is.")}>
+      <form className="grid" onSubmit={(e) => { e.preventDefault(); onStart(() => api.post<Job>(`/api/workloads/${workload}/settings`, { settings: changed, secrets: Object.fromEntries(Object.entries(secrets).filter(([, v]) => v)) })); }}>
+        <div className="grid cols-2">
+          {editable.map((s) => (
+            <label key={s.name} className="lbl">{s.label}
+              {s.help && <span className="help">{s.help}</span>}
+              {s.type === "secret" ? (
+                <><input className="field" type="password" autoComplete="new-password" name={`change-${s.name}`} placeholder={t("unchanged")} value={secrets[s.name] ?? ""} onChange={(e) => setSecrets({ ...secrets, [s.name]: e.target.value })} />
+                  <span className="help">{t("Some software reads a password only at its first start; then change it in the software itself.")}</span></>
+              ) : s.type === "boolean" ? (
+                <input type="checkbox" name={`change-${s.name}`} checked={isOn(value(s))} onChange={(e) => set(s.name, e.target.checked)} />
+              ) : s.type === "select" ? (
+                <select className="field" name={`change-${s.name}`} value={String(value(s))} onChange={(e) => set(s.name, e.target.value)}>{s.options.map((o) => <option key={o}>{o}</option>)}</select>
+              ) : (
+                <input className="field" name={`change-${s.name}`} value={String(value(s))} onChange={(e) => set(s.name, e.target.value)} />
+              )}
+            </label>
+          ))}
+        </div>
+        <div className="row"><button className="btn" disabled={!dirty}>{t("Apply changes")}</button></div>
+      </form>
+    </Card>
+  );
+}
+
+/** Maintenance commands of the software, each shown in full before it runs. */
+export function AppCommands({ actions, onAction }: { actions: ActionSpec[]; onAction: (action: string, extra?: Record<string, unknown>) => void }) {
+  const t = useT();
+  if (actions.length === 0) return null;
+  return (
+    <Card title={t("Commands")} flush>
+      {actions.map((a) => (
+        <div key={a.id} className="item small">
+          <div className="row between"><b>{a.label}</b><button className="btn small" onClick={() => onAction("command", { command: a.id })}><Icon name="play" size={14} />{t("Run")}</button></div>
+          {a.help && <span className="muted">{a.help}</span>}
+          <code className="mono muted" style={{ overflowWrap: "anywhere" }}>{a.service}: {a.command.join(" ")}</code>
+        </div>
+      ))}
+    </Card>
+  );
+}
