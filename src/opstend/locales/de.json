@@ -1781,5 +1781,8 @@
  "Zorec uses {name}.": "Zorec nutzt {name}.",
  "Zorec works without a model.": "Zorec arbeitet ohne Modell.",
  "{kind} at {server}": "{kind} auf {server}",
- "Identity": "Identität"
+ "Identity": "Identität",
+ "Consoles and screens need a real host, so the online demo has none.": "Konsolen und Bildschirme brauchen einen echten Host; die Online-Demo hat deshalb keine.",
+ "No server runs here and nothing really changes. Click around, preview jobs and approve them.": "Hier läuft kein Server und nichts ändert sich wirklich. Klick dich durch, sieh dir Aufträge an und gib sie frei.",
+ "Online demo with example data.": "Online-Demo mit Beispieldaten."
 }

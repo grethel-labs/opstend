@@ -5,6 +5,9 @@ VMs and containers run as one system with one simple app that watches, repairs, 
 secures what runs on them, and asks you only when a person should decide. Software arrives
 through adapters, and runs sealed in.
 
+**[▶ Online-Demo / online demo](https://grethel-labs.github.io/opstend/demo/)** – click through
+the whole app with example data; nothing to install, no AI, nothing really changes.
+
 **[What OpsTend is](concept.md)** · **[Was OpsTend ist (deutsch)](de/konzept.md)** – the idea,
 and honestly how far each part is today.
 

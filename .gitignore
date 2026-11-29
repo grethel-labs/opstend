@@ -22,3 +22,4 @@ src/opstend/api/static/
 # built documentation
 docs/guide/
 site/
+dist-online-demo/

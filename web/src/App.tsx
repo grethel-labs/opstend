@@ -1,3 +1,4 @@
+import { asset, ONLINE_DEMO } from "./mode";
 import { useEffect, useMemo, useState } from "react";
 import { api, offline, onLive, setCsrf, type Device, type Guest, type Host, type Session } from "./api";
 import { Icon } from "./components/Icon";
@@ -124,7 +125,7 @@ function Shell() {
     <div className="shell">
       <nav className={`nav${menu ? " open" : ""}`} aria-label={t("Main navigation")}>
         <a className="brand" href={href("/")}>
-          <img src="/brand/opstend-dark.svg" alt="" />
+          <img src={asset("brand/opstend-dark.svg")} alt="" />
           <span><b>OpsTend</b><small>by Grethel Labs</small></span>
         </a>
         {nav.map((n) => (
@@ -152,6 +153,14 @@ function Shell() {
         <main className="content" id="main">
           {session.removed && <div className="banner warn">{t("This machine was removed from its cluster. What you see here no longer changes. Reinstall it to use it again.")}</div>}
           {offline && <div className="banner warn">{t("Offline: you are seeing the last loaded state.")}</div>}
+          {ONLINE_DEMO && (
+            <div className="banner info" role="note" data-zorec="online-demo">
+              <span>
+                <b>{t("Online demo with example data.")}</b> {t("No server runs here and nothing really changes. Click around, preview jobs and approve them.")}{" "}
+                <a href="../" rel="noreferrer">{t("Documentation")}</a>
+              </span>
+            </div>
+          )}
           {page}
         </main>
       </div>

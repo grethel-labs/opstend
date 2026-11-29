@@ -1,3 +1,4 @@
+import { asset } from "../mode";
 import { useState } from "react";
 import { api, ApiError } from "../api";
 import { useT } from "../lib";
@@ -25,7 +26,7 @@ export function Login({ onDone, removed }: { onDone: () => void; removed?: boole
   return (
     <main style={{ display: "grid", placeItems: "center", minHeight: "100%", padding: 16 }}>
       <form className="card" style={{ width: "min(400px, 100%)", padding: 24, display: "grid", gap: 14 }} onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <div className="row"><img src="/brand/opstend.svg" alt="" width={40} /><h1 style={{ fontSize: "1.4rem" }}>OpsTend</h1></div>
+        <div className="row"><img src={asset("brand/opstend.svg")} alt="" width={40} /><h1 style={{ fontSize: "1.4rem" }}>OpsTend</h1></div>
         {removed && <div className="banner warn">{t("This machine was removed from its cluster. What you see here no longer changes. Reinstall it to use it again.")}</div>}
         <p className="muted">{t("Sign in.")}</p>
         <label className="lbl">{t("User name")}<input className="field" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} /></label>

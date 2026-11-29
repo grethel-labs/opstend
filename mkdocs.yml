@@ -45,6 +45,7 @@ validation:
 
 nav:
   - Home: index.md
+  - Demo ausprobieren: https://grethel-labs.github.io/opstend/demo/
   - What OpsTend is: concept.md
   - Was OpsTend ist: de/konzept.md
   - Zielbild: de/zielbild.md
