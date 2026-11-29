@@ -28,3 +28,21 @@ def test_reading_os_release_keeps_version(tmp_path):
     )
     out = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True).stdout  # noqa: S607
     assert out == "latest|node1|Debian 13"
+
+
+def test_platforms_without_a_standalone_python_use_the_distributions():
+    """Regression: the install on 32-bit x86 failed on every release."""
+    text = INSTALLER.read_text()
+    fallback = text.split('if ! retry "$PREFIX/bin/uv" python install -q 3.13; then')[1]
+    assert "sys.version_info < (3, 12)" in fallback.split("\nfi\n")[0]
+    assert 'venv -q --python "$PYTHON"' in text and "python3-dev" in text
+
+
+def test_releases_do_not_wait_for_the_slow_architecture_tests():
+    """Regression: hours of emulation held back every following release."""
+    import yaml
+
+    workflows = INSTALLER.parent.parent / ".github/workflows"
+    release = yaml.safe_load((workflows / "release.yml").read_text())["jobs"]
+    assert not any("qemu" in str(job).lower() for job in release.values())
+    assert "gh workflow run architectures.yml" in str(release["architectures"])

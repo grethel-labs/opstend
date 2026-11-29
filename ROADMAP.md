@@ -72,7 +72,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Drafting from a repository (rule-based analyzer, validator, hardened Podman) | partly | unit + browser tests; no model writes adapters yet |
 | Zorec (rules, Claude, local models) | done | unit + browser tests (rules); model providers contract-only |
 | Web app (PWA, de/en, light/dark, phone) | done | 23 browser tests (desktop and phone) |
-| Release pipeline (versioning, Sigstore, provenance, multi-arch install tests) | done | v0.2.0 released; QEMU installs fixed for 386 (32-bit userland) and riscv64/s390x (source builds) |
+| Release pipeline (versioning, Sigstore, provenance, multi-arch install tests) | done | installs on armv7, ppc64le, s390x, riscv64 under QEMU passed. **Correction:** 386 failed on every release up to 0.7.1 (no standalone Python for it); since then the installer uses the distribution's Python there, tested in a 32-bit container |
 | Applications: catalog, sandboxes, drafted adapters, isolated networks, devices | done | unit + browser tests; **live**: whoami, Uptime Kuma, Mosquitto on the lab cluster – reachable on the LAN, no internet from their network, unprivileged host UIDs, back after reboot |
 | Consoles (host, container) with `@zorec`, VM screens (noVNC) | done | browser tests (demo); **live** across nodes and with Proxmox VNC |
 | Zorec AI settings, permissions, model search, large context, UI actions | done | unit + browser tests; **live** with Qwen3.6-35B-A3B and Gemma 4 26B |
