@@ -1658,5 +1658,8 @@
  "{node_name} is down": "{node_name} ist ausgefallen",
  "It has not reported since {node_last_seen:%H:%M}; its roles have moved. If it will not return, remove it under Cluster and roles": "Er meldet sich seit {node_last_seen:%H:%M} nicht; seine Rollen sind umgezogen. Kommt er nicht zurück, entferne ihn unter Cluster und Rollen",
  "It was removed from the fleet and cannot stop its copy. Make sure it is switched off or wiped": "Er wurde aus der Flotte entfernt und kann seine Kopie nicht stoppen. Stelle sicher, dass er aus oder neu aufgesetzt ist",
- "Its OpsTend is too old to stop its copy by itself. Make sure it is switched off": "Sein OpsTend ist zu alt, um die Kopie selbst zu stoppen. Stelle sicher, dass er ausgeschaltet ist"
+ "Its OpsTend is too old to stop its copy by itself. Make sure it is switched off": "Sein OpsTend ist zu alt, um die Kopie selbst zu stoppen. Stelle sicher, dass er ausgeschaltet ist",
+ "Password for clients": "Passwort für Clients",
+ "Sensors and apps sign in with it.": "Damit melden sich Sensoren und Apps an.",
+ "User name for clients": "Benutzername für Clients"
 }

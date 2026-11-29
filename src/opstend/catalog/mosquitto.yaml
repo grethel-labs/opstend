@@ -1,6 +1,6 @@
 id: mosquitto
 name: Mosquitto MQTT
-version: "1.0.0"
+version: "1.1.0"
 description: MQTT broker for sensors and home automation.
 category: iot
 homepage: https://mosquitto.org
@@ -12,13 +12,24 @@ services:
     health: {kind: tcp, port: 1883}
     memory_mb: 64
     read_only: true
+    # The password file is made at every start, with the broker's own tool, in memory.
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077 && mosquitto_passwd -b -c /tmp/passwords "$MQTT_USER" "$MQTT_PASSWORD" &&
+        chown mosquitto:mosquitto /tmp/passwords &&
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
 settings:
+  - {name: username, label: User name for clients, type: string, default: mqtt, required: true, env: MQTT_USER}
+  - {name: password, label: Password for clients, type: secret, required: true, env: MQTT_PASSWORD, help: Sensors and apps sign in with it.}
   - {name: allow_anonymous, label: Allow clients without a password, type: boolean, default: false}
 files:
   - service: broker
     path: /mosquitto/config/mosquitto.conf
     content: |
       listener 1883
+      password_file /tmp/passwords
       allow_anonymous {allow_anonymous}
       persistence true
       persistence_location /mosquitto/data/
