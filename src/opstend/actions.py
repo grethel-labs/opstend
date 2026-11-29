@@ -515,17 +515,18 @@ class DemoBackend:
                     g["host_id"] = p["host"]
                     g["id"] = f"{p['host']}:podman:{g['native_id']}"
                     s.put("guest", g["id"], g)
-            doc.update(
-                state="running",
-                host_id=p["host"],
-                address=p.get("address") or None,
-                message=tr(
-                    "Moved. Stopping took {stop} s; {restart} s later it passed its checks on the new host.",
-                    stop=1.1,
-                    restart=2.4,
-                ),
+            from opstend.workloads.models import Workload
+
+            moved = Workload.model_validate(
+                {**doc, "host_id": p["host"], "address": p.get("address") or None}
             )
-            s.put("workload", doc["id"], doc)
+            moved.message = tr(
+                "Moved. Stopping took {stop} s; {restart} s later it passed its checks on the new host.",
+                stop=1.1,
+                restart=2.4,
+            )
+            moved.remember_texts("message")
+            s.put("workload", doc["id"], {**moved.model_dump(mode="json"), "state": "running"})
             return {"stop_s": 1.1, "restart_s": 2.4}
         if action == "workload.test":
             await self._wait(2)
@@ -712,6 +713,9 @@ class LiveBackend:
         wl = Workload.model_validate(doc)
         manager.restore_checks(wl, self._adapters())
         doc["tests"] = wl.tests
+        # A new action replaces the last message, including its translation template.
+        doc["message"] = ""
+        doc["i18n"] = {k: v for k, v in (doc.get("i18n") or {}).items() if k != "message"}
         host_id = p.get("host") or wl.host_id
         if not host_id or host_id not in self.linux:
             raise RuntimeError(tr("No managed Linux host for this workload"))
@@ -786,17 +790,18 @@ class LiveBackend:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
         before = doc["state"]
-        await self._save_workload({**doc, "state": "moving", "message": ""})
+        await self._save_workload({**doc, "state": "moving"})
         try:
             stats = await moving.move(
                 wl, moved, source, target, devices, peers, self.vault, self.pull
             )
         except Exception as exc:
-            await self._save_workload({**doc, "state": before, "message": str(exc)[:500]})
+            failed = Workload.model_validate({**doc, "state": before})
+            failed.message = exc.args[0] if exc.args and isinstance(exc.args[0], str) else str(exc)
+            failed.remember_texts("message")
+            await self._save_workload(failed.model_dump(mode="json"))
             raise
-        done = moved.model_dump(mode="json")
-        done["state"] = before
-        done["message"] = (
+        moved.message = (
             tr(
                 "Moved. Stopping took {stop} s; {restart} s later it passed its checks on the new host.",
                 stop=stats["stop_s"],
@@ -805,7 +810,8 @@ class LiveBackend:
             if "restart_s" in stats
             else tr("Moved while stopped.")
         )
-        await self._save_workload(done)
+        moved.remember_texts("message")
+        await self._save_workload({**moved.model_dump(mode="json"), "state": before})
         return stats
 
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:

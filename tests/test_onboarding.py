@@ -309,3 +309,24 @@ async def test_the_drift_check_leaves_a_running_move_alone():
     node = Node(id="b", name="b", address="10.0.0.2", state=NodeState.HEALTHY)
     site = manager.SiteVpn(lambda: doc, save, None, None, lambda _n: R(), lambda: [node])
     assert await site.enforce() == [] and calls == []
+
+
+def test_moving_an_application_reports_in_the_readers_language(client):
+    plan = client.get("/api/workloads/mqtt-broker/move-targets").json()
+    target = next(t for t in plan["targets"] if t["fits"])
+    bad = client.post(
+        "/api/workloads/mqtt-broker/actions",
+        json={"action": "move", "host": target["host_id"], "address": "8.8.8.8/24"},
+    )
+    assert bad.status_code == 422
+    job = client.post(
+        "/api/workloads/mqtt-broker/actions",
+        json={"action": "move", "host": target["host_id"], "address": "10.20.10.60/24"},
+    ).json()
+    assert approve_and_wait(client, job) == "succeeded"
+    moved = client.get("/api/workloads/mqtt-broker", headers={"accept-language": "de"}).json()
+    assert moved["workload"]["host_id"] == target["host_id"]
+    assert moved["workload"]["message"].startswith("Umgezogen.")
+    # Managed addresses are not offered as new hosts.
+    task = wait_task(client, client.post("/api/onboarding/scan", json={}).json()["id"])
+    assert all(c["address"] != "10.20.10.60" or c["managed"] for c in task["result"]["candidates"])

@@ -36,6 +36,30 @@ const shots = [
     await p.waitForTimeout(800);
   }, false],
   ["cluster", "/cluster", 1200, null, false],
+  ["add-host", "/infra/add", 1200, async (p) => {
+    await p.getByRole("button", { name: /In meinem Netz/ }).click();
+    await p.getByTestId("candidates").getByText("raspi-keller").waitFor();
+    await p.waitForTimeout(800);
+  }, false],
+  // Adds an external host to the demo first, so the VPN page has something to show.
+  ["vpn", "/infra/add", 1200, async (p) => {
+    await p.getByRole("button", { name: /Externer Host/ }).click();
+    await p.locator('input[name="external-address"]').fill("10.20.10.57");
+    await p.getByRole("button", { name: "Weiter" }).click();
+    await p.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+    await p.locator('input[name="ssh-password"]').fill("one-time-password");
+    await p.getByRole("button", { name: "Host hinzufügen" }).click();
+    await p.getByRole("link", { name: "VPN anzeigen" }).click({ timeout: 30_000 });
+    await p.waitForTimeout(1500);
+  }, false],
+  ["move", "/apps/mqtt-broker", 2500, async (p) => {
+    await p.getByRole("button", { name: "Auf anderen Host umziehen" }).click();
+    const dialog = p.getByTestId("move-dialog");
+    await dialog.locator('input[name="move-host"]:not([disabled])').first().check();
+    await dialog.locator('input[name="fixed-address"]').fill("10.20.10.60/24");
+    await p.waitForTimeout(500);
+  }, false],
+  ["proxmox-clusters", "/infra/clusters", 1500, null, false],
 ];
 for (const [scheme, suffix] of [["light", ""], ["dark", "-dark"]]) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: scheme, locale: "de-DE" });

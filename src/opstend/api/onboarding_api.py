@@ -77,6 +77,13 @@ def routes(
         for d in rt.fleet().devices():
             if d.address:
                 out[d.address] = d.name
+        # Addresses OpsTend itself placed on a host are not new hosts either.
+        for w in rt.store.list("workload"):
+            if w.get("address") and w.get("state") != "removed":
+                out[w["address"].split("/")[0]] = w["name"]
+        vpn = rt.load_vpn()
+        if vpn and vpn.vip:
+            out[vpn.vip.split("/")[0]] = "VPN"
         return out
 
     def networks() -> list[str]:

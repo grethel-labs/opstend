@@ -39,6 +39,27 @@
   <kbd>Ollama · llama.cpp · vLLM</kbd> <kbd>Claude · OpenAI · Gemini</kbd>
 </p>
 
+## Add hosts, move services, survive failures
+
+- **Hosts → +** searches your network. Confirm a fingerprint, log in once, done – for Linux
+  and Proxmox VE. **External hosts** get a WireGuard tunnel; OpsTend creates the VPN service
+  on the best-placed node when there is none yet.
+- **Move applications** to another host while they run. The data is copied first, the service
+  stops only for the last changes, and a failure puts it back where it was.
+- **Proxmox HA:** join standalone nodes into one cluster in the app and see, for every guest,
+  what it still needs to fail over.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/add-host.png" alt="Network search for new hosts" /><br /><sub><b>Network search:</b> pick a host, confirm its fingerprint, log in once.</sub></td>
+    <td width="50%"><img src="docs/screenshots/vpn.png" alt="Site VPN with connected external host" /><br /><sub><b>Site VPN:</b> external hosts, handshakes, and moving the VPN service.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/move.png" alt="Moving an application to another host" /><br /><sub><b>Move</b> an application, optionally with a fixed address that moves along.</sub></td>
+    <td><img src="docs/screenshots/proxmox-clusters.png" alt="Proxmox cluster overview" /><br /><sub><b>Proxmox clusters:</b> quorum, nodes and highly available guests.</sub></td>
+  </tr>
+</table>
+
 ## Why OpsTend?
 
 - **Decisions first, not dashboards.** The start page shows what needs you: incidents, pending approvals and what OpsTend is fixing right now. Every change is a job with a plain-language preview, approval (or your policy), execution, readback and rollback.

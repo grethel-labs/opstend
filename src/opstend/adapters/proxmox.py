@@ -154,11 +154,20 @@ class Proxmox:
 
     # -- inventory -------------------------------------------------------
 
+    async def _node_addresses(self) -> dict[str, str]:
+        """Each node's own address; the one OpsTend talks to answers for all of them."""
+        try:
+            status = await self.get("/cluster/status")
+        except (ProxmoxError, httpx.HTTPError):
+            return {}
+        return {s["name"]: s["ip"] for s in status if s.get("type") == "node" and s.get("ip")}
+
     async def inventory(self) -> Inventory:
         inv = Inventory()
         resources = await self.get("/cluster/resources")
         nodes = [r for r in resources if r.get("type") == "node"]
         storages = [r for r in resources if r.get("type") == "storage"]
+        addresses = await self._node_addresses()
         for n in nodes:
             node = n["node"]
             disk_total = sum(
@@ -177,7 +186,7 @@ class Proxmox:
                     id=f"pve:{self.cluster}:node:{node}",
                     name=node,
                     platform=Platform.PROXMOX,
-                    address=urlparse(self.url).hostname or self.url,
+                    address=addresses.get(node) or urlparse(self.url).hostname or self.url,
                     cluster=self.cluster,
                     health=Health.OK if online else Health.CRITICAL,
                     capacity=Resources(

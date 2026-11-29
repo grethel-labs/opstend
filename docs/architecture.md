@@ -42,6 +42,14 @@ with a pinned host key (Linux).
 - **Rollouts** (`cluster/rollout.py`): waves with canary, dependency order (leaves
   before core devices), quorum safety and a health gate; failures pause and roll back.
 
+## Moving services
+
+The **VPN hub** (`vpn/manager.py`) and **applications** (`workloads/move.py`) move as jobs.
+Both prepare the new host first, switch in one short step and go back on failure. A
+replicated, expiring marker keeps the VPN's own repair loop out of a running move.
+Application data travels directly between the two nodes (`/cluster/volume/*`), as a tar
+stream with container user IDs, translated into the target's user namespace.
+
 ## Integrations
 
 | Adapter | Reads | Acts |

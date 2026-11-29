@@ -15,9 +15,70 @@ version for rollback. Options: `--version X`, `--join <token>`, `--demo`,
 
 Open `https://<host>:8443`. The first visit creates the admin account.
 
-## Connect systems
+## Add hosts in the web app
 
-Edit `/etc/opstend/opstend.yaml` (see `packaging/opstend.example.yaml`) and put each
+**Hosts → +** is the normal way. Two choices:
+
+- **In my network:** OpsTend searches the private networks it knows. Pick a result, confirm
+  the fingerprint it shows (compare it with the host's console), enter a login once.
+  - *Linux:* OpsTend installs itself over SSH and joins the node to the cluster.
+  - *Proxmox VE:* enter the root password once. OpsTend creates the role `OpsTend`, the
+    user `opstend@pve` and an API token, and keeps only the token (encrypted).
+- **External host** (a VPS, a server at another site): OpsTend first looks for its VPN
+  service. If there is none, it creates one on the best-placed node (wired, fast link,
+  free capacity; the reasons are shown) and then connects the new host to it.
+
+Passwords and private keys are used for that one task. They are never stored. You can
+also copy a one-line command and run it on the host yourself.
+
+### The site VPN
+
+Plain **WireGuard** in the kernel. One *hub* node serves it, with a virtual address in
+your LAN and its key in the vault. If your router has no port forward and the external
+host has a public address, your side dials out, so nothing changes on the router.
+
+| Option | Why not (for this job) |
+| --- | --- |
+| Tailscale | needs Tailscale's coordination service and an account |
+| Headscale / NetBird | self-hosted, but need a coordination server (NetBird also an identity provider and relays) that must be reachable from outside and kept highly available |
+| Nebula | needs a publicly reachable lighthouse and its own certificate authority |
+| **WireGuard** | one small kernel interface per host, no extra service; OpsTend already manages the keys, addresses and failover that the others add a server for |
+
+WireGuard alone has no NAT hole punching: one side needs a reachable address or a port
+forward. If both sides are behind NAT, use a VPS as the hub or one of the options above.
+
+The hub can be **moved** under **Network → VPN** (tunnels stay up). If its node fails,
+the cluster moves it by itself. External nodes never vote in the cluster.
+
+## Move applications
+
+On an application's page choose **Move to another host**. OpsTend prepares the new host
+and copies the data while the application runs, stops it only for the last changes,
+starts it on the new host and runs its checks. If any step fails, it runs on the old
+host again. The old volumes stay there as a safety copy.
+
+- Give a LAN application a **fixed address** to keep the same address across moves.
+- The interruption is the time the application needs to stop and start. An application
+  that ignores the stop signal is ended after 30 s; it usually keeps answering until then.
+- This is not memory live-migration: open connections are dropped. For VMs without any
+  interruption use Proxmox migration.
+- Both hosts must run OpsTend, and applications with direct paths to other applications
+  cannot be moved.
+
+## Proxmox high availability
+
+**Hosts → Proxmox clusters** shows quorum, votes and protected guests. Select two or more
+added standalone nodes and join them into one cluster: OpsTend checks versions, names,
+clocks and that joining nodes are empty, creates the cluster, joins the nodes and keeps
+one connection with all members as fallbacks. Each guest page has a **High availability**
+card that says what is missing before you can turn it on:
+
+- **3 votes** (three nodes, or two plus a QDevice – set up the QDevice with `pvecm qdevice`),
+- the guest's disks on **shared storage** or on **ZFS with replication**.
+
+## Connect systems by file
+
+The web app is enough for most setups. For configuration management you can instead edit `/etc/opstend/opstend.yaml` (see `packaging/opstend.example.yaml`) and put each
 secret in its own file under `/etc/opstend/secrets/` with mode 0600:
 
 - **Proxmox:** create a user `opstend@pve` and an API token; grant `PVEAuditor` for

@@ -459,3 +459,27 @@ async def test_reads_move_on_when_a_member_hangs_but_changes_are_not_repeated():
     assert seen == [("POST", "a")]
     assert await pve.get("/cluster/status") == []
     assert seen[1:] == [("GET", "a"), ("GET", "b")]
+
+
+async def test_every_cluster_node_has_its_own_address():
+    """Regression (found in the lab): all nodes showed the address OpsTend connects to."""
+    import httpx
+
+    from opstend.adapters.proxmox import Proxmox
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/cluster/resources"):
+            data = [{"type": "node", "node": n, "status": "offline"} for n in ("a", "b")]
+        elif path.endswith("/cluster/status"):
+            data = [
+                {"type": "node", "name": "a", "ip": "10.0.0.1"},
+                {"type": "node", "name": "b", "ip": "10.0.0.2"},
+            ]
+        else:
+            data = []
+        return httpx.Response(200, json={"data": data})
+
+    pve = Proxmox("https://10.0.0.1:8006", "u@pve!t", "s", transport=httpx.MockTransport(handler))
+    inv = await pve.inventory()
+    assert [h.address for h in inv.hosts] == ["10.0.0.1", "10.0.0.2"]
