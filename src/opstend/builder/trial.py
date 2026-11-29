@@ -48,6 +48,21 @@ class _Throwaway:
         return self.values[secret_id]
 
 
+def seal(w: Workload) -> Workload:
+    """A sandbox that nothing can reach and that reaches nothing."""
+    w.environment = Environment.SANDBOX
+    w.expires_at = datetime.now(UTC) + timedelta(hours=2)
+    w.devices = []
+    w.connections = []
+    w.address = None
+    w.network = NetworkPolicy(egress=Egress.NONE)
+    for service in w.services:
+        for port in service.ports:
+            port.exposure = Exposure.INTERNAL
+            port.hostname = None
+    return Workload.model_validate(w.model_dump())
+
+
 def trial_workload(adapter: Adapter, trial_id: str) -> tuple[Workload, dict[str, str]]:
     """The sandbox workload for a draft, and its throwaway secrets by id."""
     # What only a person could know is replaced by a random value for the trial.
@@ -59,17 +74,7 @@ def trial_workload(adapter: Adapter, trial_id: str) -> tuple[Workload, dict[str,
     values = secret_values(adapter, {}, stand_ins)
     ids = {name: f"trial-{trial_id}-{name}" for name in values}
     w = adapter.instantiate(trial_id, f"{adapter.name} (trial)", {}, ids)
-    w.environment = Environment.SANDBOX
-    w.expires_at = datetime.now(UTC) + timedelta(hours=2)
-    w.devices = []
-    w.connections = []
-    w.address = None
-    w.network = NetworkPolicy(egress=Egress.NONE)
-    for service in w.services:
-        for port in service.ports:
-            port.exposure = Exposure.INTERNAL
-            port.hostname = None
-    return Workload.model_validate(w.model_dump()), {ids[n]: v for n, v in values.items()}
+    return seal(w), {ids[n]: v for n, v in values.items()}
 
 
 async def _states(w: Workload, runner: Runner) -> list[dict[str, Any]]:
@@ -125,6 +130,51 @@ def _unstable(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> list
     ]
 
 
+async def observe(
+    w: Workload, runner: Runner, hidden: list[str], settle: float = SETTLE_SECONDS
+) -> Outcome:
+    """Check running containers, wait, and check again. `hidden` values never leave in logs."""
+    outcome = Outcome()
+    outcome.checks = await manager.smoke_tests(w, runner)
+    passed = all(c["ok"] for c in outcome.checks)
+    before = await _states(w, runner)
+    if passed:
+        # It has to stay up, not merely answer once.
+        await asyncio.sleep(settle)
+    after = await _states(w, runner)
+    outcome.containers = after
+    failing = _unstable(before, after)
+    if passed and not failing:
+        outcome.checks = await manager.smoke_tests(w, runner)
+        passed = all(c["ok"] for c in outcome.checks)
+    outcome.ok = passed and not failing
+    if failing:
+        outcome.error = tr(
+            "Not stable: {containers} stopped or restarted.",
+            containers=", ".join(n.removeprefix(f"{w.id}-") for n in failing),
+        )
+    elif not passed:
+        outcome.error = tr(
+            "{count} check(s) failed", count=sum(not c["ok"] for c in outcome.checks)
+        )
+    outcome.logs = await _logs(w, runner, hidden)
+    return outcome
+
+
+async def failed(w: Workload, runner: Runner, hidden: list[str], error: str) -> Outcome:
+    """What there is to report when the sandbox did not even start."""
+    outcome = Outcome(error=error[:1500])
+    outcome.containers = await _states(w, runner)
+    outcome.logs = await _logs(w, runner, hidden)
+    return outcome
+
+
+async def discard(w: Workload, runner: Runner) -> None:
+    """Remove a sandbox and its data, also while being cancelled."""
+    with contextlib.suppress(Exception):
+        await asyncio.shield(manager.remove(w, runner, purge=True))
+
+
 async def run(
     w: Workload,
     secrets: dict[str, str],
@@ -132,44 +182,17 @@ async def run(
     settle: float = SETTLE_SECONDS,
 ) -> Outcome:
     """Deploy, check, wait, check again. Removes everything afterwards."""
-    outcome = Outcome()
+    hidden = list(secrets.values())
     try:
         plan = podman_plan(w, "127.0.0.1", [])
         try:
             await manager.execute(plan, runner, _Throwaway(secrets))  # type: ignore[arg-type]
         except Exception as exc:
-            outcome.error = str(exc)[:1500]
-            outcome.containers = await _states(w, runner)
-            outcome.logs = await _logs(w, runner, list(secrets.values()))
-            return outcome
-        outcome.checks = await manager.smoke_tests(w, runner)
-        passed = all(c["ok"] for c in outcome.checks)
-        before = await _states(w, runner)
-        if passed:
-            # It has to stay up, not merely answer once.
-            await asyncio.sleep(settle)
-        after = await _states(w, runner)
-        outcome.containers = after
-        failing = _unstable(before, after)
-        if passed and not failing:
-            outcome.checks = await manager.smoke_tests(w, runner)
-            passed = all(c["ok"] for c in outcome.checks)
-        outcome.ok = passed and not failing
-        if failing:
-            outcome.error = tr(
-                "Not stable: {containers} stopped or restarted.",
-                containers=", ".join(n.removeprefix(f"{w.id}-") for n in failing),
-            )
-        elif not passed:
-            outcome.error = tr(
-                "{count} check(s) failed", count=sum(not c["ok"] for c in outcome.checks)
-            )
-        outcome.logs = await _logs(w, runner, list(secrets.values()))
-        return outcome
+            return await failed(w, runner, hidden, str(exc))
+        return await observe(w, runner, hidden, settle)
     finally:
         # Also when the build is cancelled: nothing of a trial stays behind.
-        with contextlib.suppress(Exception):
-            await asyncio.shield(manager.remove(w, runner, purge=True))
+        await discard(w, runner)
 
 
 def report(outcome: Outcome) -> str:

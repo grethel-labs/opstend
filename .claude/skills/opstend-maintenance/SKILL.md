@@ -15,7 +15,7 @@ src/opstend/            Python package (one name everywhere)
   network/              unified graph, insights, excaliplant PlantUML
   security/ updates/ selfmanage/ deploy/ zorec/
   onboarding/ vpn/ proxmox/   add hosts, site WireGuard, Proxmox clusters and HA
-  workloads/            catalog, isolated Podman plans, moving between hosts, image registry
+  workloads/            catalog, isolated Podman plans, moving, backups, image registry
   builder/              adapters a model writes: sources, draft rules, sealed trial, loop
   api/                  FastAPI app, auth; api/static is the built web app (not in git)
   actions.py            every job action + demo and live backends

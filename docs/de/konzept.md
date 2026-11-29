@@ -57,11 +57,12 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Ausgefallene Knoten geben ihre Rollen an gesunde ab; der VPN-Dienst zieht selbst um.
 - Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster (gegen aufgezeichnete Ausgaben getestet).
 - OpsTend aktualisiert sich selbst in Wellen, mit Signaturprüfung und automatischem Zurückrollen.
+- Anwendungen werden jede Nacht auf einen anderen Host gesichert, bei kleinen Datenmengen mit höchstens wenigen Sekunden Unterbrechung. Das neueste Backup stellt OpsTend zum Beweis in einer abgeschotteten Sandbox wieder her; jede Anwendung lässt sich auf jedes Backup zurücksetzen.
 
 **Noch nicht**
 
 - Anwendungen auf neue Versionen aktualisieren (in der Sandbox testen, umschalten, zurückrollen).
-- Geplante Backups der Anwendungen mit Wiederherstellungstests. Heute gibt es nur das manuelle Backup eines Proxmox-Gasts.
+- Backups auf Speicher außerhalb der Flotte und Backups, die nur Änderungen speichern.
 - Eine Anwendung anderswo starten, wenn ihr Host ausfällt.
 - Hosts automatisch neu starten und öffentliche Zugänge automatisch zurücknehmen.
 
@@ -79,7 +80,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 **Noch nicht**
 
-- Adapter, die auch Updates, Backup und Wiederherstellung, Steuerbefehle und Anpassungen mitbringen. Backup-Pfade werden erfasst, aber noch nicht benutzt.
+- Adapter, die auch Updates, Steuerbefehle und Anpassungen mitbringen. Backups erfassen bereits die Daten-Volumes, die ein Adapter dafür markiert.
 - Software, die erst aus Quellcode gebaut werden muss; Adapter nutzen veröffentlichte Container-Images.
 - Dokumentation auf anderen Webseiten lesen; das Wichtige fügst du in den Bau ein.
 

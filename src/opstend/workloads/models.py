@@ -35,6 +35,9 @@ class WorkloadState(StrEnum):
     DRAFT = "draft"
     DEPLOYING = "deploying"
     MOVING = "moving"
+    BACKING_UP = "backing-up"  # stopped for a moment so that the copy is consistent
+    RESTORING = "restoring"
+    UPDATING = "updating"
     TESTING = "testing"
     RUNNING = "running"
     STOPPED = "stopped"
@@ -96,6 +99,15 @@ class Resources(Model):
     storage_gb: int = 5
 
 
+class BackupPolicy(Model):
+    """When OpsTend backs an application up on its own, and how long it keeps that."""
+
+    enabled: bool = True
+    every_hours: int = Field(default=24, ge=1, le=24 * 31)
+    keep: int = Field(default=3, ge=1, le=60)  # scheduled backups kept
+    test_every_days: int = Field(default=7, ge=0, le=365)  # 0: no restore tests
+
+
 class Workload(Localized):
     id: str
     name: str
@@ -111,6 +123,7 @@ class Workload(Localized):
     secrets: dict[str, str] = Field(default_factory=dict)  # env name -> secret id
     files: list[dict[str, str]] = Field(default_factory=list)  # service, path, content
     resources: Resources = Field(default_factory=Resources)
+    backup: BackupPolicy = Field(default_factory=BackupPolicy)
     devices: list[DeviceRequest] = Field(default_factory=list)
     network: NetworkPolicy = Field(default_factory=NetworkPolicy)
     connections: list[Connection] = Field(default_factory=list)

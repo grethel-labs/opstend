@@ -82,5 +82,6 @@ container files.
 - Adapters use published container images.
 - Documentation on other web sites is not read; paste what matters.
 - One build runs at a time.
-- Adapters do not yet describe updates, backup and restore, or control actions. See the
+- Adapters mark which data [backups](backups.md) keep. They do not yet describe updates
+  or control actions. See the
   [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).

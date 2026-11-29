@@ -103,7 +103,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/workloads/{workload_id}` | viewer | One application with its containers, checks, jobs and isolation |
 | `POST /api/workloads/preview` | operator | What installing would do: chosen host, other candidates with reasons, isolation and every step |
 | `GET /api/workloads/{workload_id}/move-targets` | viewer | Hosts the application can move to, with free resources or the reason why not |
-| `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `test`, `remove`, `promote` (sandbox to production), `sandbox` or `move` (with `host` and optional fixed `address`) |
+| `GET /api/workloads/{workload_id}/backups` | viewer | The application's backups, newest first, what is backed up and where the next one would be kept |
+| `PUT /api/workloads/{workload_id}/backup-policy` | operator | How often the application is backed up, how many are kept and how often one is test-restored |
+| `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup` |
 | `PUT /api/workloads/{workload_id}/network` | operator | Change an application's network rules and paths; returns the job that applies them |
 | `GET /api/adapter-builds` | viewer | Adapters being written by a model, and which model would write the next one |
 | `POST /api/adapter-builds` | operator | Read the project and prepare a build |
@@ -719,10 +721,42 @@ Role: **viewer**.
 | --- | --- | --- | --- |
 | `workload_id` | path | string | yes |
 
+### `GET /api/workloads/{workload_id}/backups`
+
+The application's backups, newest first, what is backed up and where the next one
+would be kept.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `PUT /api/workloads/{workload_id}/backup-policy`
+
+How often the application is backed up, how many are kept and how often one is
+test-restored.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+Body (`BackupPolicy`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `true` |  |
+| `every_hours` | integer | `24` |  |
+| `keep` | integer | `3` |  |
+| `test_every_days` | integer | `7` |  |
+
 ### `POST /api/workloads/{workload_id}/actions`
 
 Preview `start`, `stop`, `restart`, `test`, `remove`, `promote` (sandbox to production),
-`sandbox` or `move` (with `host` and optional fixed `address`).
+`sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a
+`backup` id: `restore`, `verify_backup` and `delete_backup`.
 
 Role: **operator**.
 
@@ -737,6 +771,7 @@ Body (`WorkloadAction`):
 | `action` | string | **required** |  |
 | `purge` | boolean | `false` |  |
 | `hours` | integer | `4` |  |
+| `backup` | string |  |  |
 | `host` | string |  |  |
 | `address` | string |  |  |
 

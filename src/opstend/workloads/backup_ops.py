@@ -1,0 +1,352 @@
+"""Carry out backup jobs on real hosts: choose where, record, keep, test, restore."""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from opstend.core.models import Host, Node, NodeState, Platform
+from opstend.core.store import Store
+from opstend.i18n import tr
+from opstend.secrets import Vault
+from opstend.workloads import backups, manager
+from opstend.workloads.backups import KIND, Backup, BackupKind, RestoreTest
+from opstend.workloads.models import Workload, WorkloadState
+from opstend.workloads.move import Pull, Side
+from opstend.workloads.plan import container_names, match_devices, podman_plan
+
+log = logging.getLogger("opstend.backups")
+
+Write = Callable[[dict[str, Any]], Awaitable[Any]]
+
+
+def storage_node(store: Store, w: Workload) -> Node | None:
+    """The node that should keep the backups: another host when there is one.
+
+    The same node as last time is preferred, then one at the same site, so that
+    backups stay together and do not cross a VPN without need.
+    """
+    nodes = [Node.model_validate(d) for d in store.list("node")]
+    hosts = {d["id"]: d for d in store.list("host")}
+    usable = [
+        n
+        for n in nodes
+        if n.host_id
+        and n.state == NodeState.HEALTHY
+        and hosts.get(n.host_id, {}).get("platform") == Platform.LINUX
+    ]
+    own = next((n for n in usable if n.host_id == w.host_id), None)
+    others = [n for n in usable if n.host_id != w.host_id]
+    if not others:
+        return own
+    earlier = sorted(
+        (d for d in store.list(KIND) if d.get("workload_id") == w.id and d["state"] == "complete"),
+        key=lambda d: d["created_at"],
+        reverse=True,
+    )
+    last = earlier[0]["node_id"] if earlier else None
+    site = own.site if own else "default"
+    return sorted(
+        others,
+        key=lambda n: (n.id != last, n.labels.get("external") == "yes", n.site != site, n.name),
+    )[0]
+
+
+_TROUBLE = re.compile(r"(?i)panic|fatal|error|corrupt|denied|could not|cannot|failed")
+
+
+def telling_line(logs: dict[str, str]) -> tuple[str, str] | None:
+    """The line that most likely says why. Logs come in start order: what others depend
+    on is first, so its complaint is the cause and theirs are consequences.
+    """
+    for service, text in logs.items():
+        found = [line for line in text.splitlines() if _TROUBLE.search(line)]
+        if found:
+            return service, found[-1].strip()[:200]
+    for service, text in logs.items():
+        if lines := text.strip().splitlines():
+            return service, lines[-1][:200]
+    return None
+
+
+class BackupOps:
+    def __init__(
+        self,
+        *,
+        store: Store,
+        write: Write,
+        vault: Vault,
+        pull: Pull,
+        side: Callable[[str], tuple[Side, Host]],
+        restore_checks: Callable[[Workload], None],
+    ) -> None:
+        self.store = store
+        self.write = write
+        self.vault = vault
+        self.pull = pull
+        self.side = side
+        self.restore_checks = restore_checks
+
+    # -- records ----------------------------------------------------------
+
+    def records(self, workload_id: str) -> list[Backup]:
+        found = [
+            Backup.model_validate(d)
+            for d in self.store.list(KIND)
+            if d.get("workload_id") == workload_id
+        ]
+        return sorted(found, key=lambda b: b.created_at, reverse=True)
+
+    def record(self, backup_id: str) -> Backup:
+        doc = self.store.get(KIND, backup_id)
+        if doc is None:
+            raise RuntimeError(tr("This backup no longer exists."))
+        return Backup.model_validate(doc)
+
+    async def save(self, record: Backup) -> None:
+        record.remember_texts("error")
+        await self.write(
+            {"op": "put", "kind": KIND, "id": record.id, "data": record.model_dump(mode="json")}
+        )
+
+    def workload(self, workload_id: str) -> Workload:
+        doc = self.store.get("workload", workload_id)
+        if doc is None:
+            raise RuntimeError(tr("The application no longer exists."))
+        w = Workload.model_validate(doc)
+        self.restore_checks(w)
+        return w
+
+    async def _state(self, workload_id: str, state: str, message: str = "") -> None:
+        doc = dict(self.store.get("workload", workload_id) or {})
+        if not doc:
+            return
+        w = Workload.model_validate(doc)
+        w.state = WorkloadState(state)
+        w.message = message
+        w.i18n.pop("message", None)
+        w.remember_texts("message")
+        await self.write(
+            {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
+        )
+
+    def storage(self, record: Backup) -> Side:
+        """The node keeping a backup; it must be reachable to read or delete it."""
+        node = self.store.get("node", record.node_id)
+        if node is None or node.get("state") != NodeState.HEALTHY:
+            name = (node or {}).get("name", record.node_id)
+            raise RuntimeError(tr("{node}, which keeps this backup, is not reachable.", node=name))
+        return self.side(record.stored_on)[0]
+
+    # -- jobs -------------------------------------------------------------
+
+    async def backup(self, workload_id: str, kind: str = BackupKind.MANUAL) -> Backup:
+        w = self.workload(workload_id)
+        if w.state not in (WorkloadState.RUNNING, WorkloadState.STOPPED, WorkloadState.FAILED):
+            raise RuntimeError(tr("{name} cannot be backed up right now.", name=w.name))
+        source = self.side(w.host_id or "")[0]
+        node = storage_node(self.store, w)
+        if node is None or not node.host_id:
+            raise RuntimeError(tr("No healthy node can keep the backup."))
+        storage = self.side(node.host_id)[0]
+        record = Backup(
+            workload_id=w.id,
+            name=w.name,
+            kind=BackupKind(kind),
+            host_id=source.host_id,
+            stored_on=storage.host_id,
+            node_id=storage.node_id,
+            workload=w.model_dump(mode="json"),
+        )
+        await self.save(record)
+        before = WorkloadState(w.state)
+        # While it is stopped for the copy, the health watch must not "repair" it.
+        await self._state(w.id, WorkloadState.BACKING_UP, w.message)
+        try:
+            await backups.create(w, record, source, storage, self.pull)
+        except BaseException as exc:
+            record.state = "failed"
+            record.error = _reason(exc)
+            await self.save(record)
+            raise
+        finally:
+            await self._state(w.id, before, w.message)
+        await self.save(record)
+        await self.prune(w)
+        return record
+
+    async def prune(self, w: Workload) -> None:
+        for old in backups.expired(self.records(w.id), w.backup.keep):
+            try:
+                await self.delete(old.id)
+            except RuntimeError as exc:  # its node is away; the next backup tries again
+                log.info("backup %s stays for now: %s", old.id, exc)
+
+    async def delete(self, backup_id: str) -> None:
+        record = self.record(backup_id)
+        if record.state != "failed":
+            await backups.delete(record, self.storage(record).runner)
+        await self.write({"op": "delete", "kind": KIND, "id": record.id})
+
+    async def verify(self, backup_id: str) -> RestoreTest:
+        record = self.record(backup_id)
+        if record.state != "complete":
+            raise RuntimeError(tr("This backup is not complete."))
+        w = self.workload(record.workload_id)
+        side = self.side(w.host_id or "")[0]
+        snapshot = record.snapshot()
+        self.restore_checks(snapshot)
+        storage = self.storage(record)
+        # Recorded before anything runs, so that a new leader knows what to remove.
+        record.sandbox = backups.rehearsal(record, snapshot, side.host_id).model_dump(mode="json")
+        await self.save(record)
+        outcome = await backups.rehearse(record, snapshot, side, storage, self.pull, self.vault)
+        record.sandbox = None
+        if not outcome.ok:
+            log.warning(
+                "restore test of %s failed: %s\n%s",
+                record.id,
+                outcome.error,
+                "\n".join(f"--- {n}\n{text}" for n, text in outcome.logs.items()),
+            )
+        detail = outcome.error
+        if not outcome.ok and (cause := telling_line(outcome.logs)):
+            detail = tr(
+                "{problem} Log of {service}: {line}",
+                problem=outcome.error,
+                service=cause[0],
+                line=cause[1],
+            )
+        test = RestoreTest(ok=outcome.ok, detail=detail, host_id=side.host_id)
+        record.restore_test = test
+        test.remember_texts("detail")
+        await self.save(record)
+        if not outcome.ok:
+            raise RuntimeError(
+                tr("The backup could not be restored: {reason}", reason=detail or "–")
+            )
+        return test
+
+    async def restore(self, backup_id: str) -> dict[str, Any]:
+        """Put the application back to the backup: its data, and the version it had then."""
+        record = self.record(backup_id)
+        if record.state != "complete":
+            raise RuntimeError(tr("This backup is not complete."))
+        current = self.workload(record.workload_id)
+        if current.state == WorkloadState.REMOVED:
+            raise RuntimeError(tr("The application no longer exists."))
+        storage = self.storage(record)
+        # What is there now is saved first: restoring must not be a one-way street.
+        safety = await self.backup(current.id, BackupKind.BEFORE_RESTORE)
+        target = restored(current, record)
+        await self._state(current.id, WorkloadState.RESTORING)
+        try:
+            await self._replace(current, target, record, storage)
+        except Exception as exc:
+            log.warning("restore of %s failed, going back: %s", current.id, exc)
+            try:
+                await self._replace(target, current, safety, self.storage(safety))
+            except Exception as again:
+                message = tr(
+                    "Restoring failed, and so did going back. The data before the attempt is in the backup of {when:%Y-%m-%d %H:%M}.",
+                    when=safety.created_at,
+                )
+                await self._state(current.id, WorkloadState.FAILED, message)
+                raise RuntimeError(message) from again
+            await self._state(current.id, current.state)
+            raise RuntimeError(
+                tr(
+                    "Restoring failed; the application runs as before: {error}",
+                    error=str(exc)[:300],
+                )
+            ) from exc
+        done = tr("Restored to the backup of {when:%Y-%m-%d %H:%M}.", when=record.created_at)
+        target.state = WorkloadState.RUNNING
+        target.message = done
+        target.remember_texts("message")
+        await self.write(
+            {
+                "op": "put",
+                "kind": "workload",
+                "id": target.id,
+                "data": target.model_dump(mode="json"),
+            }
+        )
+        return {"safety_backup": safety.id}
+
+    async def recover(self, busy: set[str]) -> None:
+        """End what no job works on any more. `busy` names what running jobs touch."""
+        for doc in self.store.list(KIND):
+            if doc.get("sandbox") and f"workload/{doc['workload_id']}" not in busy:
+                record = Backup.model_validate(doc)
+                sandbox = Workload.model_validate(record.sandbox)
+                try:
+                    runner = self.side(sandbox.host_id or "")[0].runner
+                    await manager.remove(sandbox, runner, purge=True)
+                except Exception:
+                    log.warning("could not remove the sandbox of %s", record.id, exc_info=True)
+                    continue
+                record.sandbox = None
+                await self.save(record)
+        for doc in self.store.list(KIND):
+            if doc["state"] != "running" or f"workload/{doc['workload_id']}" in busy:
+                continue
+            record = Backup.model_validate(doc)
+            record.state = "failed"
+            record.error = tr("The backup was interrupted.")
+            try:
+                await backups.delete(record, self.storage(record).runner)
+            except Exception:
+                log.warning("could not remove the partial backup %s", record.id, exc_info=True)
+            await self.save(record)
+        for doc in self.store.list("workload"):
+            if f"workload/{doc['id']}" in busy:
+                continue
+            if doc.get("state") == WorkloadState.BACKING_UP:
+                # The copy may have left it stopped.
+                w = self.workload(doc["id"])
+                runner = self.side(w.host_id or "")[0].runner
+                for name in container_names(w):
+                    await runner.run(["podman", "start", name], check=False, timeout=300)
+                await self._state(w.id, WorkloadState.RUNNING)
+            elif doc.get("state") == WorkloadState.RESTORING:
+                await self._state(
+                    doc["id"],
+                    WorkloadState.FAILED,
+                    tr("Restoring was interrupted. Restore a backup again."),
+                )
+
+    async def _replace(
+        self, current: Workload, target: Workload, record: Backup, storage: Side
+    ) -> None:
+        """Swap the containers for those of `target` and fill their volumes from `record`."""
+        side, host = self.side(target.host_id or "")
+        devices, missing = match_devices(target.devices, host.devices, target.id)
+        if missing:
+            raise RuntimeError("; ".join(missing))
+        peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        await manager.remove(current, side.runner, purge=False)
+        plan = podman_plan(target, target.bind(host.address), devices, peers, start=False)
+        await manager.execute(plan, side.runner, self.vault)
+        if target.address:
+            from opstend.workloads.move import _address
+
+            await _address(side.runner, "add", target.address)
+        await backups.restore(record, target, side, storage, self.pull)
+
+
+def restored(current: Workload, record: Backup) -> Workload:
+    """The application as it was in the backup, in its present place."""
+    then = record.snapshot()
+    data = then.model_dump()
+    for key in ("host_id", "address", "network", "connections", "devices", "backup", "created_at"):
+        data[key] = current.model_dump()[key]
+    data.update(state=WorkloadState.RUNNING, message="", i18n=current.i18n, tests=then.tests)
+    return Workload.model_validate(data)
+
+
+def _reason(exc: BaseException) -> str:
+    first = exc.args[0] if exc.args else None
+    return first if isinstance(first, str) else str(exc)[:300]

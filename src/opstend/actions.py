@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any, Protocol
 
 from opstend.adapters.base import Compute, GuestAction
@@ -40,6 +41,21 @@ POWER: dict[str, Callable[[str], str]] = {
     "suspend": lambda g: tr("Pause {guest}", guest=g),
     "resume": lambda g: tr("Resume {guest}", guest=g),
 }
+
+
+BACKUP_ACTIONS = (
+    "workload.backup",
+    "workload.verify_backup",
+    "workload.restore",
+    "workload.delete_backup",
+)
+
+
+def _backup_time(store: Store, p: dict[str, Any]) -> datetime:
+    doc = store.get("backup", str(p.get("backup")))
+    if doc is None:
+        raise JobError(tr("This backup no longer exists."))
+    return datetime.fromisoformat(doc["created_at"])
 
 
 def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]], str]]]:
@@ -163,9 +179,33 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
             ),
         ),
-        "backup.run": (
+        "workload.backup": (
             Category.BACKUP,
-            lambda p: tr("Back up {target}", target=p["target"]),
+            lambda p: tr("Back up {workload} (it stops for a moment)", workload=w(p)),
+        ),
+        "workload.verify_backup": (
+            Category.BACKUP,
+            lambda p: tr(
+                "Test restoring {workload} from the backup of {when:%Y-%m-%d %H:%M} in a sealed sandbox",
+                workload=w(p),
+                when=_backup_time(store, p),
+            ),
+        ),
+        "workload.restore": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; today's data is backed up first",
+                workload=w(p),
+                when=_backup_time(store, p),
+            ),
+        ),
+        "workload.delete_backup": (
+            Category.BACKUP,
+            lambda p: tr(
+                "Delete the backup of {workload} from {when:%Y-%m-%d %H:%M}",
+                workload=w(p),
+                when=_backup_time(store, p),
+            ),
         ),
         "cluster.replace_node": (
             Category.RESCHEDULE,
@@ -295,8 +335,17 @@ async def mark_tested(
         )
 
 
+def _backup_facts(p: dict[str, Any], s: Store) -> Any:
+    """A restore replaces data: it must still mean the backup and application it showed."""
+    record = s.get("backup", str(p.get("backup"))) or {}
+    doc = s.get("workload", p["workload"]) or {}
+    return [record.get("state"), doc.get("host_id"), doc.get("services"), doc.get("environment")]
+
+
 FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "adapter.build": _build_facts,
+    "workload.restore": _backup_facts,
+    "workload.delete_backup": _backup_facts,
     "workload.deploy": lambda p, s: {
         k: v
         for k, v in (s.get("workload", p["workload"]) or {}).items()
@@ -333,7 +382,6 @@ def _unavailable(action: str) -> Callable[[dict[str, Any]], str]:
 # keeps this list honest; ROADMAP.md names what is missing.
 NOT_YET_LIVE = frozenset(
     {
-        "backup.run",
         "deploy.apply",
         "host.bridge_vlan_aware",
         "host.reboot",
@@ -499,6 +547,8 @@ class DemoBackend:
                 if u["target"] == p["device"]:
                     s.delete("update", u["id"])
             return {}
+        if action in BACKUP_ACTIONS:
+            return await self._backup(action, p)
         if action.startswith("workload."):
             result = await self._workload(action, p)
 
@@ -556,6 +606,12 @@ class DemoBackend:
                 )
             return {}
         return {}
+
+    async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
+        from opstend.demo.backups import carry_out
+
+        await self._wait(3)
+        return carry_out(self.store, action, p)
 
     async def _workload(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         s = self.store
@@ -757,6 +813,8 @@ class LiveBackend:
             guest, adapter = self._guest(p["guest"])
             await adapter.migrate(guest, p["host"].rsplit(":", 1)[-1])
             return {"before": guest.host_id}
+        if action in BACKUP_ACTIONS:
+            return await self._backup(action, p)
         if action.startswith("workload."):
             result = await self._workload(action, p)
             await mark_tested(self.store, p["workload"], self.write)
@@ -912,24 +970,52 @@ class LiveBackend:
         )
         return {"redeployed": redeployed}
 
-    async def _move(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
+    def _side(self, host_id: str) -> tuple[Any, Any]:
+        """A host that runs OpsTend itself: where data can be copied from and to."""
         from opstend.core.models import Host
+        from opstend.workloads.move import Side
+
+        node = next((n for n in self.store.list("node") if n.get("host_id") == host_id), None)
+        if node is None or host_id not in self.linux:
+            raise RuntimeError(
+                tr("This needs hosts that run OpsTend themselves (add them as hosts).")
+            )
+        host = Host.model_validate(self.store.get("host", host_id))
+        return Side(host_id, node["id"], host.address, self.linux[host_id].runner), host
+
+    def backup_ops(self) -> Any:
+        from opstend.workloads import manager
+        from opstend.workloads.backup_ops import BackupOps
+
+        return BackupOps(
+            store=self.store,
+            write=self.write,
+            vault=self.vault,
+            pull=self.pull,
+            side=self._side,
+            restore_checks=lambda w: manager.restore_checks(w, self._adapters()),
+        )
+
+    async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
+        ops = self.backup_ops()
+        if action == "workload.backup":
+            record = await ops.backup(p["workload"], p.get("kind") or "manual")
+            return {"backup": record.id, "bytes": record.bytes, "downtime_s": record.downtime_s}
+        if action == "workload.verify_backup":
+            await ops.verify(p["backup"])
+            return {"backup": p["backup"]}
+        if action == "workload.restore":
+            return await ops.restore(p["backup"])
+        await ops.delete(p["backup"])
+        return {}
+
+    async def _move(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import move as moving
         from opstend.workloads.models import Workload
         from opstend.workloads.plan import match_devices
 
-        sides = []
-        for host_id in (wl.host_id, p["host"]):
-            node = next((n for n in self.store.list("node") if n.get("host_id") == host_id), None)
-            if node is None or host_id not in self.linux:
-                raise RuntimeError(
-                    tr("Moving needs hosts that run OpsTend themselves (add them as hosts).")
-                )
-            host = Host.model_validate(self.store.get("host", host_id))
-            sides.append(
-                (moving.Side(host_id, node["id"], host.address, self.linux[host_id].runner), host)
-            )
-        (source, _), (target, target_host) = sides
+        source, _ = self._side(wl.host_id)
+        target, target_host = self._side(p["host"])
         moved = Workload.model_validate(
             {
                 **doc,

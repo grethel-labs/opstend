@@ -66,6 +66,7 @@ nav:
       - Command line: reference/cli.md
   - Run it:
       - Adding any software: adapters.md
+      - Backups: backups.md
       - Operations: operations.md
       - Security: security.md
       - Architecture: architecture.md

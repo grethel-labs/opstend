@@ -116,7 +116,8 @@ def _reconciler(policy: Policy):
         "cluster.replace_node",
         "publication.withdraw",
         "host.patch",
-        "backup.run",
+        "workload.backup",
+        "workload.verify_backup",
     ):
 
         async def ok(params, ctx):
@@ -125,6 +126,15 @@ def _reconciler(policy: Policy):
         reg.register(FunctionAction(name, "x", describe=lambda p, n=name: n, execute=ok))
     engine = Engine(Store(), AuditLog(), reg)
     return Reconciler(Governor(policy), engine), engine
+
+
+def _with_data(name):
+    return {
+        "id": name,
+        "name": name,
+        "state": "running",
+        "services": [{"name": "app", "volumes": [{"name": "data", "path": "/data"}]}],
+    }
 
 
 @pytest.fixture
@@ -158,7 +168,7 @@ async def test_reconciler_end_to_end(monday_night):
                 id="u", target="host/a", kind="package", current="1", available="2", security=True
             )
         ],
-        backup_targets={"guest/medien": timedelta(days=1)},
+        workloads=[_with_data("medien")],
         publications={"medien": "pub-medien"},
     )
     proposals = rec.propose(obs, monday_night)

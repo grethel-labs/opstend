@@ -1,0 +1,74 @@
+"""Backups in the demo: the records are real, nothing is copied."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from opstend.core.models import NodeState
+from opstend.core.store import Store
+from opstend.i18n import tr
+from opstend.workloads.backups import (
+    KIND,
+    Backup,
+    BackupKind,
+    RestoreTest,
+    VolumeCopy,
+    data_volumes,
+)
+from opstend.workloads.models import Workload
+
+
+def make(store: Store, w: Workload, kind: str, age: timedelta = timedelta(0)) -> Backup:
+    node = next(
+        (
+            n
+            for n in store.list("node")
+            if n.get("host_id") != w.host_id and n.get("state") == NodeState.HEALTHY
+        ),
+        None,
+    )
+    volumes = [
+        VolumeCopy(volume=full, name=name, files=214 + 37 * index, bytes=18_400_000 * (index + 1))
+        for index, (full, (name, _)) in enumerate(sorted(data_volumes(w).items()))
+    ]
+    if not volumes:
+        raise RuntimeError(tr("This application has no data to back up."))
+    record = Backup(
+        id=uuid.uuid4().hex[:12],
+        workload_id=w.id,
+        name=w.name,
+        kind=BackupKind(kind),
+        state="complete",
+        created_at=datetime.now(UTC) - age,
+        host_id=w.host_id or "",
+        stored_on=str((node or {}).get("host_id") or w.host_id or ""),
+        node_id=str((node or {}).get("id") or ""),
+        volumes=volumes,
+        workload=w.model_dump(mode="json"),
+        downtime_s=1.4,
+    )
+    store.put(KIND, record.id, record.model_dump(mode="json"))
+    return record
+
+
+def carry_out(store: Store, action: str, p: dict[str, Any]) -> dict[str, Any]:
+    w = Workload.model_validate(store.get("workload", p["workload"]))
+    if action == "workload.backup":
+        return {"backup": make(store, w, p.get("kind") or "manual").id}
+    doc = store.get(KIND, p["backup"])
+    if doc is None:
+        raise RuntimeError(tr("This backup no longer exists."))
+    record = Backup.model_validate(doc)
+    if action == "workload.delete_backup":
+        store.delete(KIND, record.id)
+    elif action == "workload.verify_backup":
+        record.restore_test = RestoreTest(ok=True, host_id=record.host_id)
+        store.put(KIND, record.id, record.model_dump(mode="json"))
+    else:
+        make(store, w, BackupKind.BEFORE_RESTORE)
+        w.message = tr("Restored to the backup of {when:%Y-%m-%d %H:%M}.", when=record.created_at)
+        w.remember_texts("message")
+        store.put("workload", w.id, w.model_dump(mode="json"))
+    return {"backup": record.id}

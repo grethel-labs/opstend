@@ -430,7 +430,6 @@ WORDS = {
 }
 # What the actions that only run in the demo would do (see actions.NOT_YET_LIVE).
 DEMO_ONLY = {
-    "backup.run": "run a scheduled backup",
     "deploy.apply": "deploy an analyzed repository directly (use the application catalog)",
     "host.bridge_vlan_aware": "make a Linux bridge VLAN-aware",
     "host.reboot": "reboot a host",

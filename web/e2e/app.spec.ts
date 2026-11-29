@@ -87,6 +87,19 @@ test("a model builds an adapter, a person approves it", async ({ page }, info) =
   await expect(page.getByRole("link", { name: "Installieren" })).toBeVisible();
 });
 
+test("an application is backed up and shows that its backup restores", async ({ page }) => {
+  await page.goto("/#/apps/kuma");
+  const card = page.locator("section, .card", { has: page.getByRole("button", { name: "Jetzt sichern" }) }).first();
+  await expect(card.getByText("Wiederherstellung getestet").first()).toBeVisible();
+  await expect(card.getByText("jede Nacht").first()).toBeAttached();
+  await page.getByRole("button", { name: "Jetzt sichern" }).click();
+  await expect(page.getByRole("dialog")).toContainText("sichern");
+  await page.getByRole("button", { name: "Freigeben und ausführen" }).click();
+  await expect(page.locator(".pill", { hasText: "Erledigt" }).first()).toBeVisible({ timeout: 20_000 });
+  await page.goto("/#/apps/kuma");
+  await expect(page.getByText("Von Hand").first()).toBeVisible();
+});
+
 test("an application is installed into a sandbox with isolation preview", async ({ page }) => {
   await page.goto("/#/apps?tab=catalog");
   await page.locator(".app-card", { hasText: "Whoami" }).getByRole("link", { name: "Installieren" }).click();

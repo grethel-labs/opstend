@@ -37,6 +37,7 @@ OPSTEND_COMMANDS = (
     "vpn-keygen",
     "service-address",
     "isolate",
+    "backup-delete",
 )
 
 # Arguments that would turn an allowed program into a general shell or editor.
@@ -186,11 +187,12 @@ class Agent:
         writer: asyncio.StreamWriter,
     ) -> None:
         """Stream a workload volume out of or into this host (`opstend volume-*`)."""
-        from opstend.workloads.transfer import VOLUME
+        from opstend.workloads.transfer import BACKUP, VOLUME
 
         direction, volume = req.get("direction"), str(req.get("volume", ""))
         size = int(req.get("options", 0))
-        if direction not in ("export", "import") or not VOLUME.fullmatch(volume):
+        known = VOLUME.fullmatch(volume) or BACKUP.fullmatch(volume)
+        if direction not in ("export", "import") or not known:
             raise PermissionError("invalid volume copy request")
         if not 0 < size <= MAX_ANSWER:
             raise ValueError("invalid options size")

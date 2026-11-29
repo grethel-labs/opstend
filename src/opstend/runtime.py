@@ -13,6 +13,7 @@ import ssl
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +65,10 @@ from opstend.zorec.settings import AISettings, Capability
 log = logging.getLogger("opstend")
 
 UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
+# Actions that only copy and check data: they run beside the other jobs.
+DATA_ACTIONS = ("workload.backup", "workload.verify_backup")
+MAX_COPIES = 2
+MAX_PERSONAL = 4
 
 
 def local_resources() -> tuple[Resources, Usage]:
@@ -174,7 +179,6 @@ class Runtime:
         self._policy_raw: str | None = None
         self.governor = Governor(Policy())
         self.reconciler = Reconciler(self.governor, self.engine)
-        self.incidents: list[Incident] = []
         self.probes: dict[str, list[ProbeResult]] = {}
         self._ai_raw: str | None = None
         self._ai = AISettings()
@@ -186,6 +190,8 @@ class Runtime:
         self.screens = Screens()
         self.tasks = Tasks(self.publish)
         self._restarts: dict[str, dict[str, int]] = {}  # workload -> container restart counts
+        # job id -> (lane, what it touches, task)
+        self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
         self._vpn_down_since: float | None = None
         self._vpn_enforced = 0.0
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
@@ -512,10 +518,11 @@ class Runtime:
         if self.identity is not None:
             await self._cluster_setup()
         self._tasks.append(asyncio.create_task(self.raft.run()))
-        self._tasks.append(asyncio.create_task(self._loop(self._run_jobs, 1.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self.dispatch, 1.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._reconcile, 20.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._membership, 10.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self._recover_backups, 60.0)))
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(
@@ -642,12 +649,15 @@ class Runtime:
         export_options: dict[str, Any],
         import_options: dict[str, Any],
     ) -> dict[str, Any]:
-        """Copy a volume from node `source` onto this machine."""
+        """Copy a volume from node `source` onto this machine. `volume` is what is read there;
+        `into` in the import options names where it goes here, if that differs (backups).
+        """
         from opstend.workloads.stream import export_stream, import_stream
 
+        into = str(import_options.get("into") or volume)
         if source == self.config.node.id:
             chunks = export_stream(volume, export_options)
-            return await import_stream(volume, import_options, chunks)
+            return await import_stream(into, import_options, chunks)
         peers = json.loads(self.store.meta("peers") or "{}")
         if source not in peers or self.identity is None:
             raise RuntimeError(f"no cluster address for {source}")
@@ -661,7 +671,7 @@ class Runtime:
             ) as resp,
         ):
             resp.raise_for_status()
-            return await import_stream(volume, import_options, resp.aiter_bytes())
+            return await import_stream(into, import_options, resp.aiter_bytes())
 
     async def pull_volume(
         self,
@@ -914,7 +924,7 @@ class Runtime:
             server.should_exit = True
             server.force_exit = True
             await asyncio.sleep(0.2)
-        for task in self._tasks:
+        for task in [*self._tasks, *(item[2] for item in self._active.values())]:
             task.cancel()
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(asyncio.gather(*self._tasks, return_exceptions=True), 5)
@@ -940,8 +950,56 @@ class Runtime:
                 log.exception("background task %s failed", fn.__name__)
             await asyncio.sleep(every)
 
-    async def _run_jobs(self) -> None:
-        await self.engine.run_due()
+    def _touches(self, job: Job) -> frozenset[str]:
+        """What a job works on. Two jobs that share anything never run at the same time."""
+        found = {job.target}
+        for step in job.steps:
+            if workload := step.params.get("workload"):
+                found.add(f"workload/{workload}")
+            if service := step.params.get("service"):
+                doc = self.store.get("service", str(service)) or {}
+                if doc.get("workload_id"):  # repairing a service of an application
+                    found.add(f"workload/{doc['workload_id']}")
+        return frozenset(found)
+
+    def _busy(self) -> set[str]:
+        return {item for _lane, touched, _task in self._active.values() for item in touched}
+
+    async def dispatch(self) -> None:
+        """Start every due job that may run now; this is the only place jobs are started.
+
+        What a person approved runs at once. Automatic jobs run one after another.
+        Copying data takes long and holds up nothing, so backups run beside the rest.
+        """
+        if self.raft.role != Role.LEADER:
+            return
+        for job in reversed(self.engine.due()):  # the oldest first
+            if job.id in self._active:
+                continue
+            touched = self._touches(job)
+            if touched & self._busy():
+                continue
+            if all(step.action in DATA_ACTIONS for step in job.steps):
+                lane, limit = "copy", MAX_COPIES
+            elif job.approved_by == "policy":
+                lane, limit = "automatic", 1
+            else:
+                lane, limit = "person", MAX_PERSONAL
+            if sum(item[0] == lane for item in self._active.values()) >= limit:
+                continue
+            task = asyncio.create_task(self.engine.run(job.id))
+            self._active[job.id] = (lane, touched, task)
+            task.add_done_callback(partial(self._job_done, job.id))
+
+    def _job_done(self, job_id: str, task: asyncio.Task[Any]) -> None:
+        self._active.pop(job_id, None)
+        if not task.cancelled() and task.exception() is not None:
+            log.warning("job %s ended with an error: %s", job_id, task.exception())
+
+    async def _recover_backups(self) -> None:
+        """Tidy up after a node that stopped in the middle of a backup or restore."""
+        if isinstance(self.backend, actions.LiveBackend):
+            await self.backend.backup_ops().recover(self._busy())
 
     async def _reconcile(self) -> None:
         _ = self.policy  # pick up policy changes committed by other nodes
@@ -957,14 +1015,46 @@ class Runtime:
             updates=fleet.updates(),
             publications={p.service_id: p.id for p in fleet.publications()},
             workloads=self.store.list("workload"),
+            backups=self.store.list("backup"),
             names={
                 **{h.id: h.name for h in fleet.hosts()},
                 **{s.id: s.name for s in fleet.services()},
                 **{d.id: d.name for d in fleet.devices()},
+                **{w["id"]: w["name"] for w in self.store.list("workload")},
             },
         )
-        self.incidents = await self.reconciler.act(self.reconciler.propose(obs))
+        await self._publish_incidents(await self.reconciler.act(self.reconciler.propose(obs)))
         self.publish({"type": "incidents"})
+
+    @property
+    def incidents(self) -> list[dict[str, Any]]:
+        """What self-management is dealing with; every node can show it."""
+        return list(json.loads(self.store.meta("incidents") or "[]"))
+
+    async def _publish_incidents(self, found: list[Incident]) -> None:
+        """Kept in the replicated store: only the leader works these out, but people open
+        the app on any node.
+        """
+        since = {item["id"]: item["since"] for item in self.incidents}
+        items = []
+        for incident in found:
+            texts = i18n.capture({"title": incident.title, "detail": incident.detail})
+            items.append(
+                {
+                    "id": incident.id,
+                    "target": incident.target,
+                    "title": str(incident.title),
+                    "detail": str(incident.detail),
+                    "severity": str(incident.severity),
+                    "state": incident.state,
+                    "job_id": incident.job_id,
+                    "since": since.get(incident.id, incident.since.isoformat()),
+                    "i18n": texts,
+                }
+            )
+        value = json.dumps(items, sort_keys=True)
+        if value != (self.store.meta("incidents") or "[]"):
+            await self.write({"op": "meta", "key": "incidents", "value": value})
 
     async def _membership(self) -> None:
         """Mark silent nodes suspect or down and re-plan roles when membership changes."""

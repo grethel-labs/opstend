@@ -8,7 +8,7 @@ Every cycle the reconciler turns observations into proposals:
 * a known exploited vulnerability is reachable from outside -> withdraw the
   exposure (quarantine) and patch urgently,
 * security updates are pending -> patch in the next maintenance window,
-* a backup is older than its target -> run it.
+* an application's backup is due or untested -> run it (see selfmanage.backups).
 
 The governor decides per proposal whether it runs now, waits for the window,
 waits for approval or is only recorded. Each outcome is visible as an incident
@@ -19,25 +19,16 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 from opstend.core.jobs import Engine, Job, JobError, Step
 from opstend.core.models import Finding, Node, NodeState, Service, Severity, Update
 from opstend.core.policy import Category, Governor, Verdict
 from opstend.i18n import tr
+from opstend.selfmanage import backups
 from opstend.selfmanage.health import ProbeResult
-
-
-@dataclass
-class Proposal:
-    category: Category
-    target: str
-    title: str
-    reason: str
-    steps: list[Step]
-    urgent: bool = False
-    key: str = ""
+from opstend.selfmanage.proposal import Proposal
 
 
 @dataclass
@@ -59,8 +50,7 @@ class Observations:
     nodes: list[Node] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
     updates: list[Update] = field(default_factory=list)
-    last_backup: dict[str, datetime] = field(default_factory=dict)
-    backup_targets: dict[str, timedelta] = field(default_factory=dict)
+    backups: list[dict[str, Any]] = field(default_factory=list)
     publications: dict[str, str] = field(default_factory=dict)  # service id -> publication id
     names: dict[str, str] = field(default_factory=dict)  # object id -> display name
     workloads: list[dict[str, Any]] = field(default_factory=list)
@@ -202,21 +192,9 @@ class Reconciler:
                         key=f"sandbox:{wl['id']}",
                     )
                 )
-        for target, max_age in obs.backup_targets.items():
-            last = obs.last_backup.get(target)
-            if last is None or now - last > max_age:
-                out.append(
-                    Proposal(
-                        Category.BACKUP,
-                        target,
-                        tr("Back up {obs_name_target}", obs_name_target=obs.name(target)),
-                        tr("no backup yet")
-                        if last is None
-                        else tr("last backup {last:%Y-%m-%d %H:%M}", last=last),
-                        [Step(action="backup.run", params={"target": target})],
-                        key=f"backup:{target}",
-                    )
-                )
+        out += backups.propose(
+            obs.workloads, obs.backups, now, self.governor.policy.window.timezone, obs.name
+        )
         return out
 
     async def act(self, proposals: list[Proposal], now: datetime | None = None) -> list[Incident]:
@@ -232,7 +210,10 @@ class Reconciler:
         return incidents
 
     async def _act_on(self, p: Proposal, now: datetime) -> Incident:
-        decision = self.governor.decide(p.category, p.target, urgent=p.urgent, now=now)
+        if not p.steps:  # something only a person can sort out
+            return _incident(p, p.key or p.target, tr("Needs you."), "needs_operator")
+        budget = p.budget or p.target
+        decision = self.governor.decide(p.category, budget, urgent=p.urgent, now=now)
         verdict = Verdict(decision.verdict)
         if verdict == Verdict.BLOCKED:
             return _incident(p, p.key or p.target, decision.reason, "needs_operator")
@@ -249,7 +230,7 @@ class Reconciler:
         state = "waiting"
         if verdict == Verdict.RUN:
             job = await self.engine.preview(job, auto_approve=True)
-            self.governor.spend(p.category, p.target, now)
+            self.governor.spend(p.category, budget, now)
             state = "handling"
         elif verdict == Verdict.WAIT_WINDOW:
             job.not_before = self.governor.policy.window.next_open(now)[0]

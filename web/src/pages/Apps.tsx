@@ -3,6 +3,7 @@ import { api, type Guest, type Job, type Service } from "../api";
 import { Diagram } from "../components/Diagram";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { Icon } from "../components/Icon";
+import { Backups } from "../components/Backups";
 import { MoveDialog } from "../components/MoveDialog";
 import { Card, Dialog, Empty, HealthPill, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
 import { go, href, useCan, useData, useRoute, useT, when, useLang } from "../lib";
@@ -31,7 +32,7 @@ type Line = { ok: boolean; text: string };
 type Candidate = { host_id: string; name: string; fits: boolean; reasons: string[]; free_cpu: number; free_memory_mb: number; devices: string[] };
 type Preview = { workload: Workload; candidates: Candidate[]; host: string | null; isolation: Line[]; steps: string[]; problems: string[] };
 
-const STATE: Record<string, string> = { moving: "verifying", running: "ok", testing: "scheduled", deploying: "verifying", failed: "failed", stopped: "stopped", draft: "previewed", expired: "unknown" };
+const STATE: Record<string, string> = { "backing-up": "verifying", restoring: "verifying", updating: "verifying", moving: "verifying", running: "ok", testing: "scheduled", deploying: "verifying", failed: "failed", stopped: "stopped", draft: "previewed", expired: "unknown" };
 
 function Glyph({ name }: { name: string }) {
   return <span className="glyph" aria-hidden="true">{name.slice(0, 2)}</span>;
@@ -455,6 +456,7 @@ export function WorkloadDetail({ id }: { id: string }) {
           <button className="btn danger" onClick={() => act("remove", { purge: sandbox })}>{t("Remove")}</button>
         </div>
       )}
+      {!sandbox && <Backups workload={w.id} canAct={canAct} onAction={act} />}
       <div className={consoleTarget ? "halves" : "grid"}>
         <div className="grid">
             <Card title={t("Checks")} flush>
