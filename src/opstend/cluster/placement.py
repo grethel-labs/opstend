@@ -8,6 +8,8 @@ decision so the UI can show why a role runs where it does.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 
 from opstend.core.models import Node, NodeState, Trust, trust_of
@@ -49,6 +51,18 @@ ROLES: tuple[RoleSpec, ...] = (
         description="Zorec assistant with optional local model",
     ),
 )
+
+
+def inputs(nodes: list[Node]) -> str:
+    """A fingerprint of everything a plan depends on. A plan is made again when this
+    differs, whoever noticed the change first.
+    """
+    facts = [
+        [n.id, str(n.state), n.site, sorted(n.labels.items()), n.capacity.cpu_cores,
+         n.capacity.memory_mb, n.capacity.gpu]
+        for n in sorted(nodes, key=lambda n: n.id)
+    ]  # fmt: skip
+    return hashlib.sha256(json.dumps(facts).encode()).hexdigest()
 
 
 def may_vote(node: Node) -> bool:
