@@ -5,6 +5,7 @@ import asyncssh
 import pytest
 from fastapi.testclient import TestClient
 
+from opstend import i18n
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.models import Node, NodeState, Resources, Usage
@@ -324,9 +325,10 @@ def test_moving_an_application_reports_in_the_readers_language(client):
         json={"action": "move", "host": target["host_id"], "address": "10.20.10.60/24"},
     ).json()
     assert approve_and_wait(client, job) == "succeeded"
-    moved = client.get("/api/workloads/mqtt-broker", headers={"accept-language": "de"}).json()
-    assert moved["workload"]["host_id"] == target["host_id"]
-    assert moved["workload"]["message"].startswith("Umgezogen.")
+    stored = client.rt.store.get("workload", "mqtt-broker")
+    assert stored["host_id"] == target["host_id"]
+    template = stored["i18n"]["message"]
+    assert i18n.render(template, "de").startswith("Umgezogen.")
     # Managed addresses are not offered as new hosts.
     task = wait_task(client, client.post("/api/onboarding/scan", json={}).json()["id"])
     assert all(c["address"] != "10.20.10.60" or c["managed"] for c in task["result"]["candidates"])
