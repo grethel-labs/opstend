@@ -76,9 +76,8 @@ def secret_placeholders(adapter: Adapter) -> dict[str, str]:
 def preview(
     w: Workload, adapter: Adapter, hosts: list[Host], workloads: list[Workload]
 ) -> dict[str, Any]:
-    ranked = candidates(
-        w, hosts, [], reservations([x for x in workloads if x.id != w.id]), adapter.architectures
-    )
+    others = [x for x in workloads if x.id != w.id]
+    ranked = candidates(w, hosts, [], reservations(others), adapter.architectures, others)
     host = next((c for c in ranked if c.host_id == w.host_id), None) or next(
         (c for c in ranked if c.fits), None
     )

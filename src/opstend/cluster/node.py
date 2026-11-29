@@ -479,6 +479,11 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         )
         if isinstance(body.get("host_id"), str) and body["host_id"].startswith("linux:"):
             node["host_id"] = body["host_id"][:128]
+        # A node says what it can do now; an older version says nothing.
+        features = body.get("features")
+        node["features"] = (
+            [str(f)[:32] for f in features[:16]] if isinstance(features, list) else []
+        )
         if isinstance(body.get("cert_expires"), str):
             node["cert_expires"] = body["cert_expires"][:40]
         if node.get("state") == "joining":

@@ -24,7 +24,18 @@ class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=False, use_enum_values=True)
 
 
-class Localized(Model):
+class Stored(Model):
+    """An object the cluster keeps in its replicated store.
+
+    A newer version may have added fields. A node that is behind (during a rolling
+    update, or after it was away) must still read the object, so unknown fields are
+    ignored here. What people, files and models send in stays strict (`Model`).
+    """
+
+    model_config = ConfigDict(extra="ignore", frozen=False, use_enum_values=True)
+
+
+class Localized(Stored):
     """A stored object whose texts can be rendered in each reader's language."""
 
     i18n: dict[str, Any] = Field(default_factory=dict)
@@ -51,7 +62,7 @@ class Health(StrEnum):
     MAINTENANCE = "maintenance"
 
 
-class Observed(Model):
+class Observed(Stored):
     """When and from where a fact was read. Stale facts are shown as stale."""
 
     source: str
@@ -63,14 +74,14 @@ class Observed(Model):
         return (now - self.observed_at).total_seconds() > self.max_age_s
 
 
-class Resources(Model):
+class Resources(Stored):
     cpu_cores: float = 0
     memory_mb: int = 0
     disk_gb: int = 0
     gpu: int = 0
 
 
-class Usage(Model):
+class Usage(Stored):
     cpu_pct: float | None = None
     memory_mb: int | None = None
     disk_gb: int | None = None
@@ -88,7 +99,7 @@ class NodeState(StrEnum):
     LEFT = "left"
 
 
-class Node(Model):
+class Node(Stored):
     """A machine running the OpsTend agent."""
 
     id: str
@@ -104,6 +115,8 @@ class Node(Model):
     last_seen: datetime = Field(default_factory=utcnow)
     host_id: str | None = None
     cert_expires: datetime | None = None
+    # What this node's version can do that others rely on, e.g. "fence".
+    features: list[str] = Field(default_factory=list)
 
 
 # --- Compute ---------------------------------------------------------------
@@ -115,7 +128,7 @@ class Platform(StrEnum):
     UNIFI = "unifi"
 
 
-class HostDevice(Model):
+class HostDevice(Stored):
     """A device a workload can be given: GPU, USB, display output, serial port, audio."""
 
     id: str
@@ -128,7 +141,7 @@ class HostDevice(Model):
     in_use_by: str | None = None
 
 
-class Host(Model):
+class Host(Stored):
     """A managed system: a Proxmox node, a Linux server or a UniFi console."""
 
     id: str
@@ -161,7 +174,7 @@ class GuestState(StrEnum):
     UNKNOWN = "unknown"
 
 
-class Nic(Model):
+class Nic(Stored):
     name: str
     mac: str | None = None
     bridge: str | None = None
@@ -170,13 +183,13 @@ class Nic(Model):
     firewall: bool = False
 
 
-class Snapshot(Model):
+class Snapshot(Stored):
     name: str
     created_at: datetime | None = None
     description: str = ""
 
 
-class Guest(Model):
+class Guest(Stored):
     """A VM, LXC or container. The same actions apply on every platform."""
 
     id: str
@@ -206,13 +219,13 @@ class DeviceKind(StrEnum):
     OTHER = "other"
 
 
-class Lldp(Model):
+class Lldp(Stored):
     chassis: str
     port: str
     name: str | None = None
 
 
-class Port(Model):
+class Port(Stored):
     index: int
     name: str
     up: bool = False
@@ -230,7 +243,7 @@ class Port(Model):
     is_uplink: bool = False
 
 
-class Device(Model):
+class Device(Stored):
     """A network device such as a gateway, switch or access point."""
 
     id: str
@@ -250,7 +263,7 @@ class Device(Model):
     observed: Observed | None = None
 
 
-class Network(Model):
+class Network(Stored):
     id: str
     name: str
     vlan: int | None = None
@@ -263,7 +276,7 @@ class Network(Model):
     source: str = "unifi"
 
 
-class Client(Model):
+class Client(Stored):
     mac: str
     name: str | None = None
     ip: str | None = None
@@ -282,7 +295,7 @@ class RuleAction(StrEnum):
     DROP = "drop"
 
 
-class FirewallRule(Model):
+class FirewallRule(Stored):
     id: str
     name: str
     action: RuleAction
@@ -295,7 +308,7 @@ class FirewallRule(Model):
     source: str = "unifi"
 
 
-class Tunnel(Model):
+class Tunnel(Stored):
     id: str
     name: str
     kind: str = "wireguard"
@@ -306,7 +319,7 @@ class Tunnel(Model):
     handshake_at: datetime | None = None
 
 
-class Publication(Model):
+class Publication(Stored):
     """A service made reachable from another network, usually via HTTPS."""
 
     id: str
@@ -377,7 +390,7 @@ class Finding(Localized):
     recommendation: str | None = None
 
 
-class Update(Model):
+class Update(Stored):
     """An available update for any target: OS, Proxmox, firmware, app or OpsTend."""
 
     id: str

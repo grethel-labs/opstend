@@ -14,7 +14,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Idea | Today | What is missing |
 | --- | --- | --- |
 | [One fleet, across sites](docs/concept.md#fleet) | ✅ works | UniFi is connected through the configuration file and tested only against recorded data. Linux is the only managed operating system; Windows and macOS machines are not managed. Rights per site (who may operate which location). Limiting what a node at another site may write to the cluster. Today every member is trusted with the cluster's data. |
-| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Reading release notes and security advisories of applications. Backups to storage outside the fleet, and backups that only keep what changed. Starting an application elsewhere when its host dies. Rebooting hosts and withdrawing public access automatically. |
+| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Reading release notes and security advisories of applications. Backups to storage outside the fleet, and backups that only keep what changed. Rebooting hosts and withdrawing public access automatically. |
 | [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Software that has to be built from source; adapters use published container images. Reading documentation on other web sites; paste what matters into the build. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
 | [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Passkeys or a second factor for signing in. Notifications on the phone for incidents and pending decisions. |
@@ -38,8 +38,8 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 3. ~~Retire machines~~: done (see below). Open from it: **limit what non-voting nodes may
    write** (today a broken-into member could change cluster data, jobs included), and
    replacing the data key after a machine is lost.
-4. **Resilience:** start applications on another host from their backup when a host dies;
-   memory-free moves of applications with paths between them.
+4. ~~Resilience~~: applications start elsewhere when their host fails (see below). Open
+   from it: moving or recovering applications that have paths between them together.
 5. **Acceptance on real hardware:** Proxmox 9, two Linux servers (amd64, arm64), a UniFi
    gateway, switch and access point; record every action's result here.
 6. **UniFi** in the web app, then live port VLANs and firewall rules; public access
@@ -65,6 +65,8 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Self-management: reconciler, policy, budgets | done | unit + API tests. **Correction:** until 2026-11-29 this row said "done" while applications were checked only in the demo, and quarantine and backup triggers had no live action |
 | Commands of the software and changing settings | done | unit tests; **live**: two commands from an AI-built adapter ran in one-off containers against its database; a changed setting was proven on a data copy and took effect |
 | Application updates: found by tag and digest, tried on a data copy in a sealed sandbox, switched, rolled back with data and exact images | done | unit + API tests; **live**: Miniflux 2.2.3 → 2.3.5 (schema 99 → 135, data kept, 80 s); Postgres 19 failed in the sandbox with its own error quoted, running containers untouched |
+| Starting applications elsewhere when a host fails; fencing the returning host | done | unit tests; **live**, a VM powered off: VPN hub moved after about 75 s; after 10 minutes an application started elsewhere from its backup (data as of the backup), one without data without loss; when the VM returned it removed its old copies and kept the volume. Found and fixed in that test: a host with the port already taken was chosen; a failed attempt showed the application as running; the returning node, one build behind, could not read a new stored field and did not fence |
+| Mixed versions | done | unit tests; stored objects now tolerate newer fields. **Correction:** releases before this one refuse unknown fields, so nodes on them can fail while the cluster is updated; update all nodes soon after each other |
 | Removing machines, certificate checks per request | done | unit tests + **three real processes**: a removed node with its still-valid certificate is refused on five endpoints of both others and learns it was removed; **live**: a stale lab node removed |
 | Certificate renewal, CA key on all voters | done | three real processes + **live** forced renewal. **Correction:** until 2026-11-29 node certificates (90 days) were never renewed, so every cluster would have stopped 90 days after setup, and only the first node could add nodes. **Upgrade every node before its certificate ends** (`openssl x509 -enddate -noout -in /var/lib/opstend/cluster/node.crt`) |
 | Application backups: nightly to another host, restore tests in a sealed sandbox, restore with a safety backup first, retention | done | unit + API tests; **live** with Miniflux + Postgres (67 MB): stopped 0.8 s; a feed added later was gone after restoring; a backup with one file removed failed its test with the cause quoted and "needs you"; a scheduled backup and its restore test ran without anyone |

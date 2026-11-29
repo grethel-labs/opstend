@@ -20,7 +20,7 @@ from typing import Any
 
 from pydantic import Field, field_validator
 
-from opstend.core.models import Localized, Model, utcnow
+from opstend.core.models import Localized, Stored, utcnow
 from opstend.deploy.spec import Exposure, ServiceSpec
 
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
@@ -54,7 +54,7 @@ class DeviceKind(StrEnum):
     AUDIO = "audio"
 
 
-class DeviceRequest(Model):
+class DeviceRequest(Stored):
     kind: DeviceKind
     selector: str = ""  # vendor:product for USB, "nvidia"/"intel"/"amd" for GPU, path otherwise
     optional: bool = False
@@ -67,7 +67,7 @@ class Egress(StrEnum):
     INTERNET = "internet"
 
 
-class NetworkPolicy(Model):
+class NetworkPolicy(Stored):
     egress: Egress = Egress.NONE
     egress_hosts: list[str] = Field(default_factory=list)
     # Reach devices in the local network (never the host itself). Off unless asked for.
@@ -84,7 +84,7 @@ class NetworkPolicy(Model):
         return value
 
 
-class Connection(Model):
+class Connection(Stored):
     """An explicit path: services of this workload may reach `service:port` of another."""
 
     to_workload: str
@@ -93,10 +93,18 @@ class Connection(Model):
     reason: str = ""
 
 
-class Resources(Model):
+class Resources(Stored):
     cpus: float = 1.0
     memory_mb: int = 512
     storage_gb: int = 5
+
+
+class RecoveryPolicy(StrEnum):
+    """What happens when the application's host is gone."""
+
+    ASK = "ask"  # offer to start it elsewhere from a backup
+    AUTOMATIC = "automatic"
+    OFF = "off"
 
 
 class UpdatePolicy(StrEnum):
@@ -105,7 +113,7 @@ class UpdatePolicy(StrEnum):
     OFF = "off"
 
 
-class BackupPolicy(Model):
+class BackupPolicy(Stored):
     """When OpsTend backs an application up on its own, and how long it keeps that."""
 
     enabled: bool = True
@@ -131,6 +139,12 @@ class Workload(Localized):
     resources: Resources = Field(default_factory=Resources)
     backup: BackupPolicy = Field(default_factory=BackupPolicy)
     updates: UpdatePolicy = UpdatePolicy.AUTOMATIC
+    recovery: RecoveryPolicy = RecoveryPolicy.ASK
+    # Hosts it was started elsewhere from while they were away. Each of them stops its
+    # old copy when it comes back, and then leaves this list.
+    abandoned_on: list[str] = Field(default_factory=list)
+    # Hosts where starting it after a host failure did not work, with the reason.
+    recovery_failed: dict[str, str] = Field(default_factory=dict)
     # The exact images running, per service ("registry/name@sha256:…"). Set after a
     # deployment, so that repairs and rollbacks run the same bytes, not what a tag
     # points to by then.

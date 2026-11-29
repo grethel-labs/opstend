@@ -18,7 +18,7 @@ from opstend.workloads.backups import (
     VolumeCopy,
     data_volumes,
 )
-from opstend.workloads.models import Workload
+from opstend.workloads.models import Workload, WorkloadState
 
 
 def make(store: Store, w: Workload, kind: str, age: timedelta = timedelta(0)) -> Backup:
@@ -88,6 +88,14 @@ def carry_out(store: Store, action: str, p: dict[str, Any]) -> dict[str, Any]:
         return {"output": "Demo: the command is not run.\ndone"}
     if action == "workload.configure":
         return _configure(store, w, p)
+    if action == "workload.recover":
+        old = w.host_id or ""
+        w.host_id, w.state = p["host"], WorkloadState.RUNNING
+        w.abandoned_on = [old]
+        w.message = tr("Moved while stopped.")
+        w.remember_texts("message")
+        store.put("workload", w.id, w.model_dump(mode="json"))
+        return {"from": old, "to": p["host"]}
     if action == "workload.backup":
         return {"backup": make(store, w, p.get("kind") or "manual").id}
     doc = store.get(KIND, p["backup"])

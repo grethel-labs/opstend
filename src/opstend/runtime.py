@@ -55,6 +55,7 @@ from opstend.vpn.manager import (
     rank_hubs,
     status_on,
 )
+from opstend.workloads import fence
 from opstend.workloads import updates as app_versions
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.models import Workload
@@ -68,6 +69,8 @@ from opstend.zorec.settings import AISettings, Capability
 log = logging.getLogger("opstend")
 
 UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
+# What this version does that the rest of the cluster relies on.
+FEATURES = ["fence"]
 # Actions that only copy and check data: they run beside the other jobs.
 DATA_ACTIONS = ("workload.backup", "workload.verify_backup")
 MAX_COPIES = 2
@@ -543,6 +546,9 @@ class Runtime:
             self._tasks.append(
                 asyncio.create_task(self._loop(self._watch_workloads, 30.0, leader_only=False))
             )
+            self._tasks.append(
+                asyncio.create_task(self._loop(self._fence, 15.0, leader_only=False))
+            )
             self._tasks.append(asyncio.create_task(self._loop(self._scan, 6 * 3600.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._model_search, 1800.0)))
             if self.config.discovery_subnets:
@@ -621,6 +627,7 @@ class Runtime:
                             "version": __version__,
                             "usage": local_resources()[1].model_dump(),
                             "host_id": next(iter(self.own_hosts()), None),
+                            "features": FEATURES,
                             "cert_expires": certificates.expires(self.identity).isoformat()
                             if self.identity is not None
                             else None,
@@ -1090,6 +1097,14 @@ class Runtime:
         await certificates.fetch_ca_key(self)
         await certificates.renew_if_due(self, self.config.cluster.renew_within_days)
 
+    async def _fence(self) -> None:
+        """On every node: stop old copies of applications that now run elsewhere."""
+        if self.removed or not self.raft.leader_id:
+            return  # without the cluster's current word nothing is removed
+        for host_id in self.own_hosts():
+            if host_id in self.machines:
+                await fence.fence(self.store, self.write, host_id, self.machines[host_id].runner)
+
     async def _recover_backups(self) -> None:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
         if isinstance(self.backend, actions.LiveBackend):
@@ -1111,6 +1126,8 @@ class Runtime:
             workloads=self.store.list("workload"),
             backups=self.store.list("backup"),
             app_updates=self.store.list("app_update"),
+            hosts=fleet.hosts(),
+            roles=json.loads(self.store.meta("placement") or "{}").get("assignments"),
             names={
                 **{h.id: h.name for h in fleet.hosts()},
                 **{s.id: s.name for s in fleet.services()},
@@ -1159,6 +1176,7 @@ class Runtime:
         for node in nodes:
             if node.id == self.config.node.id:
                 node.last_seen, node.version = now, __version__
+                node.features = FEATURES
                 node.capacity, node.usage = local_resources()
                 if self.identity is not None:
                     node.cert_expires = certificates.expires(self.identity)

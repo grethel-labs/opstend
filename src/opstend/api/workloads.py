@@ -6,12 +6,13 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from opstend.core.jobs import Job, Step
-from opstend.core.models import Host, NodeState, Platform
+from opstend.core.models import Host, NodeState, Platform, utcnow
 from opstend.deploy import analyzer
 from opstend.i18n import tr, translate
+from opstend.selfmanage import recovery
 from opstend.workloads import configure, manager
 from opstend.workloads.address import lan_address
 from opstend.workloads.backup_ops import storage_node
@@ -28,6 +29,7 @@ from opstend.workloads.models import (
     Connection,
     Environment,
     NetworkPolicy,
+    RecoveryPolicy,
     UpdatePolicy,
     Workload,
     WorkloadState,
@@ -59,6 +61,16 @@ class WorkloadAction(BaseModel):
 class NewSettings(BaseModel):
     settings: dict[str, Any] = Field(default_factory=dict)
     secrets: dict[str, str] = Field(default_factory=dict)  # setting name -> value (write-only)
+
+
+class NewBackupPolicy(BackupPolicy):
+    """As sent by a person: a mistyped field is an error, not silently a default."""
+
+    model_config = ConfigDict(extra="forbid", use_enum_values=True)
+
+
+class RecoveryRule(BaseModel):
+    recovery: RecoveryPolicy
 
 
 class UpdateRule(BaseModel):
@@ -97,6 +109,14 @@ def routes(
 
     def hosts() -> list[Host]:
         return rt.fleet().hosts()
+
+    def silent_hosts() -> set[str]:
+        """Hosts whose nodes are all down."""
+        by_host: dict[str, list[str]] = {}
+        for n in rt.fleet().nodes():
+            if n.host_id:
+                by_host.setdefault(n.host_id, []).append(n.state)
+        return {h for h, states in by_host.items() if all(s == NodeState.DOWN for s in states)}
 
     def get(workload_id: str) -> Workload:
         doc = rt.store.get("workload", workload_id)
@@ -176,10 +196,13 @@ def routes(
     async def list_workloads(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
         """Installed applications with their host and what isolates them."""
         names = {h.id: h.name for h in hosts()}
+        down = silent_hosts()
         return [
             {
                 **translated_checks(dump(w)),
                 "host_name": names.get(w.host_id or ""),
+                # What it said last no longer holds while nobody hears from its host.
+                "host_down": w.host_id in down,
                 "isolation": isolation_summary(w),
             }
             for w in workloads()
@@ -193,6 +216,7 @@ def routes(
         guests = [g for g in rt.fleet().guests() if f"opstend.workload={w.id}" in g.tags]
         shown = translated_checks(dump(w))
         found = rt.adapters().get(w.adapter or "")
+        shown["host_down"] = w.host_id in silent_hosts()
         return {
             "workload": shown,
             "isolation": isolation_summary(w),
@@ -299,12 +323,14 @@ def routes(
     def targets(w: Workload) -> list[dict[str, Any]]:
         found = rt.adapters().get(w.adapter or "")
         managed = {n.host_id: n for n in rt.fleet().nodes() if n.host_id}
+        others = [x for x in workloads() if x.id != w.id]
         ranked = candidates(
             w,
             hosts(),
             [],
-            reservations([x for x in workloads() if x.id != w.id]),
+            reservations(others),
             found.architectures if found else None,
+            others,
         )
         out = []
         linux = {h.id for h in hosts() if h.platform == Platform.LINUX}
@@ -448,6 +474,48 @@ def routes(
             ),
         )
 
+    @app.get("/api/workloads/{workload_id}/recovery")
+    async def recovery_options(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
+        """Whether the application's host is gone, and from which backups it could start where."""
+        w = get(workload_id)
+        nodes = rt.fleet().nodes()
+        names = {h.id: h.name for h in hosts()}
+        records = [Backup.model_validate(d) for d in rt.store.list("backup")]
+        found = rt.adapters().get(w.adapter or "")
+        targets = recovery.places(
+            w, hosts(), nodes, workloads(), found.architectures if found else None
+        )
+        return {
+            "policy": w.recovery,
+            "keeps_data": bool(data_volumes(w)),
+            "warning": recovery.cannot_stop_itself(w.host_id or "", nodes),
+            "host_gone": bool(w.host_id)
+            and recovery.host_gone(w.host_id or "", nodes, hosts(), utcnow()),
+            "backups": [
+                {"id": b.id, "created_at": b.created_at.isoformat(), "tested": bool(b.restore_test)}
+                for b in recovery.usable_backups(w, records, nodes)
+            ],
+            "hosts": [{"id": h, "name": names.get(h, h)} for h in targets],
+        }
+
+    @app.put("/api/workloads/{workload_id}/recovery-policy")
+    async def change_recovery_policy(
+        workload_id: str, body: RecoveryRule, s: Any = Depends(operator)
+    ) -> dict[str, str]:
+        """When the host is gone: `ask` (offer another host), `automatic` or `off`."""
+        w = get(workload_id)
+        w.recovery = body.recovery
+        await rt.write(
+            {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
+        )
+        rt.audit.record(
+            s.user,
+            "workload.recovery_policy",
+            f"workload/{w.id}",
+            detail={"recovery": body.recovery},
+        )
+        return {"recovery": w.recovery}
+
     @app.get("/api/app-updates")
     async def all_app_updates(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
         """Newer versions of installed applications."""
@@ -491,13 +559,13 @@ def routes(
 
     @app.put("/api/workloads/{workload_id}/backup-policy")
     async def change_backup_policy(
-        workload_id: str, body: BackupPolicy, s: Any = Depends(operator)
+        workload_id: str, body: NewBackupPolicy, s: Any = Depends(operator)
     ) -> dict[str, Any]:
         """How often the application is backed up, how many are kept and how often one is
         test-restored.
         """
         w = get(workload_id)
-        w.backup = body
+        w.backup = BackupPolicy.model_validate(body.model_dump())
         await rt.write(
             {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
         )
@@ -510,7 +578,8 @@ def routes(
         `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a
         `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images`
         (service to new image, as offered by `/updates`), or `command` with the id of one of the
-        adapter's actions.
+        adapter's actions, or `recover` with `backup` and `host` when the application's host is
+        gone.
         """
         w = get(workload_id)
         target = f"workload/{w.id}"
@@ -523,7 +592,13 @@ def routes(
             )
         if body.action == "move":
             problems = move_blockers(w)
-            choice = next((t for t in targets(w) if t["host_id"] == body.host), None)
+            try:
+                moved_to = lan_address(body.address) if body.address else None
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            # With a new fixed address the ports are its own.
+            wanted_there = w.model_copy(update={"address": moved_to})
+            choice = next((t for t in targets(wanted_there) if t["host_id"] == body.host), None)
             if choice is None:
                 problems.append(tr("Choose another host."))
             elif not choice["fits"]:
@@ -546,6 +621,30 @@ def routes(
                 s.user,
                 reason=tr(
                     "Data is copied while the service runs; it stops only for the last changes. If anything fails, it runs on the old host again."
+                ),
+            )
+        if body.action == "recover":
+            options = await recovery_options(w.id, s)
+            if not options["host_gone"]:
+                raise HTTPException(409, tr("Its host answers. Move the application instead."))
+            wanted = body.backup or ""
+            allowed = [b["id"] for b in options["backups"]] if data_volumes(w) else [""]
+            if wanted not in allowed:
+                raise HTTPException(409, tr("This backup cannot be used right now."))
+            if body.host not in [h["id"] for h in options["hosts"]]:
+                raise HTTPException(409, tr("Choose another host."))
+            return await job(
+                "",
+                target,
+                [
+                    Step(
+                        action="workload.recover",
+                        params={"workload": w.id, "backup": wanted, "host": body.host},
+                    )
+                ],
+                s.user,
+                reason=tr(
+                    "What changed after this backup is missing. If the old host returns, it stops its copy and keeps its data."
                 ),
             )
         if body.action == "command":

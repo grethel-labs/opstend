@@ -107,12 +107,14 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/workloads/{workload_id}/move-targets` | viewer | Hosts the application can move to, with free resources or the reason why not |
 | `GET /api/workloads/{workload_id}/backups` | viewer | The application's backups, newest first, what is backed up and where the next one would be kept |
 | `POST /api/workloads/{workload_id}/settings` | operator | Change settings of an installed application |
+| `GET /api/workloads/{workload_id}/recovery` | viewer | Whether the application's host is gone, and from which backups it could start where |
+| `PUT /api/workloads/{workload_id}/recovery-policy` | operator | When the host is gone: `ask` (offer another host), `automatic` or `off` |
 | `GET /api/app-updates` | viewer | Newer versions of installed applications |
 | `GET /api/workloads/{workload_id}/updates` | viewer | Newer versions of one application, and when OpsTend last looked |
 | `POST /api/workloads/{workload_id}/check-updates` | operator | Look for newer versions now |
 | `PUT /api/workloads/{workload_id}/update-policy` | operator | `automatic` (fixes install themselves, newer versions ask), `ask` or `off` |
 | `PUT /api/workloads/{workload_id}/backup-policy` | operator | How often the application is backed up, how many are kept and how often one is test-restored |
-| `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images` (service to new image, as offered by `/updates`), or `command` with the id of one of the adapter's actions |
+| `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images` (service to new image, as offered by `/updates`), or `command` with the id of one of the adapter's actions, or `recover` with `backup` and `host` when the application's host is gone |
 | `PUT /api/workloads/{workload_id}/network` | operator | Change an application's network rules and paths; returns the job that applies them |
 | `GET /api/adapter-builds` | viewer | Adapters being written by a model, and which model would write the next one |
 | `POST /api/adapter-builds` | operator | Read the project and prepare a build |
@@ -778,6 +780,32 @@ Body (`NewSettings`):
 | `settings` | object |  |  |
 | `secrets` | map to string |  |  |
 
+### `GET /api/workloads/{workload_id}/recovery`
+
+Whether the application's host is gone, and from which backups it could start where.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `PUT /api/workloads/{workload_id}/recovery-policy`
+
+When the host is gone: `ask` (offer another host), `automatic` or `off`.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+Body (`RecoveryRule`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `recovery` | RecoveryPolicy | **required** |  |
+
 ### `GET /api/app-updates`
 
 Newer versions of installed applications.
@@ -831,7 +859,7 @@ Role: **operator**.
 | --- | --- | --- | --- |
 | `workload_id` | path | string | yes |
 
-Body (`BackupPolicy`):
+Body (`NewBackupPolicy`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -846,7 +874,8 @@ Preview `start`, `stop`, `restart`, `test`, `remove`, `promote` (sandbox to prod
 `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a
 `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images`
 (service to new image, as offered by `/updates`), or `command` with the id of one of the
-adapter's actions.
+adapter's actions, or `recover` with `backup` and `host` when the application's host is
+gone.
 
 Role: **operator**.
 

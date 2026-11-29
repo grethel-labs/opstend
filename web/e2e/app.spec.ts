@@ -87,6 +87,15 @@ test("a model builds an adapter, a person approves it", async ({ page }, info) =
   await expect(page.getByRole("link", { name: "Installieren" })).toBeVisible();
 });
 
+test("an application says what happens when its host is gone", async ({ page }) => {
+  await page.goto("/#/apps/kuma");
+  const choice = page.locator('select[name="recovery-policy"]');
+  await expect(choice).toHaveValue("ask");
+  await choice.selectOption("automatic");
+  await expect(choice).toHaveValue("automatic");
+  await choice.selectOption("ask");
+});
+
 test("removing a node shows what it means before anything happens", async ({ page }) => {
   await page.goto("/#/cluster");
   await page.getByRole("row", { name: /nuc-c|edge-01|pve-01/ }).first().getByRole("button", { name: "Entfernen" }).click();

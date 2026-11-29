@@ -144,12 +144,49 @@ class Candidate:
     score: float = 0
 
 
+# What every managed host already listens on: SSH, OpsTend's web app and cluster port.
+TAKEN_PORTS = {(22, "tcp"): "SSH", (8443, "tcp"): "OpsTend", (47471, "tcp"): "OpsTend"}
+
+
+def published(w: Workload) -> list[tuple[int, str]]:
+    return [
+        (p.container, p.protocol)
+        for s in w.services
+        for p in s.ports
+        if p.exposure in (Exposure.LAN, Exposure.PUBLIC)
+    ]
+
+
+def port_conflicts(w: Workload, host: Host, others: list[Workload]) -> list[str]:
+    """Ports the application would publish that something on this host already uses.
+    An application with its own fixed address has its own ports.
+    """
+    here = w.bind(host.address)
+    out = []
+    for port, protocol in published(w):
+        if here == host.address and (port, protocol) in TAKEN_PORTS:
+            out.append(
+                tr("port {port} is used by {name}", port=port, name=TAKEN_PORTS[(port, protocol)])
+            )
+        for other in others:
+            if (
+                other.id != w.id
+                and other.host_id == host.id
+                and other.state not in ("removed", "expired", "draft")
+                and other.bind(host.address) == here
+                and (port, protocol) in published(other)
+            ):
+                out.append(tr("port {port} is used by {name}", port=port, name=other.name))
+    return out
+
+
 def candidates(
     workload: Workload,
     hosts: list[Host],
     guests: list[Guest],
     reserved: dict[str, tuple[float, int]],
     architectures: list[str] | None = None,
+    others: list[Workload] | None = None,
 ) -> list[Candidate]:
     """Hosts that can run the workload as Podman containers, best first."""
     out: list[Candidate] = []
@@ -171,6 +208,7 @@ def candidates(
             reasons.append(tr("the host is not healthy"))
         chosen, missing = match_devices(workload.devices, h.devices, workload.id)
         reasons += missing
+        reasons += port_conflicts(workload, h, others or [])
         fits = not reasons
         score = (free_mem / max(workload.resources.memory_mb, 1)) + free_cpu + len(chosen) * 10
         out.append(

@@ -21,7 +21,7 @@ from enum import StrEnum
 from pydantic import Field
 
 from opstend.adapters.runner import Runner
-from opstend.core.models import Localized, Model, utcnow
+from opstend.core.models import Localized, Stored, utcnow
 from opstend.workloads.models import Workload
 from opstend.workloads.registry import Registry, RegistryError, image_parts, parse_version
 
@@ -42,7 +42,7 @@ class UpdateKind(StrEnum):
 FIXES = (UpdateKind.REBUILD, UpdateKind.PATCH)
 
 
-class ImageUpdate(Model):
+class ImageUpdate(Stored):
     service: str
     current: str
     candidate: str

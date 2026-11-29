@@ -52,10 +52,10 @@ pillars:
         - OpsTend updates itself in waves, with signature check and automatic rollback.
         - Applications are backed up every night to another host, with a stop of a few seconds at most for small data; OpsTend restores the newest backup in a sealed sandbox to prove it works, and can put an application back to any backup.
         - Applications update themselves - rebuilt images and fix releases in the maintenance window, newer versions after asking. Each version must first work on a copy of the data; if it fails for real, data and the exact old version come back. Tested live, including a database migration.
+        - When a host is gone for 10 minutes, its applications can start on another host from their backups, after asking or by itself. A host that returns stops its old copy and keeps its data. Tested by powering off a machine.
       missing:
         - Reading release notes and security advisories of applications.
         - Backups to storage outside the fleet, and backups that only keep what changed.
-        - Starting an application elsewhere when its host dies.
         - Rebooting hosts and withdrawing public access automatically.
     de:
       title: Server und Anwendungen warten sich selbst
@@ -67,10 +67,10 @@ pillars:
         - OpsTend aktualisiert sich selbst in Wellen, mit Signaturprüfung und automatischem Zurückrollen.
         - Anwendungen werden jede Nacht auf einen anderen Host gesichert, bei kleinen Datenmengen mit höchstens wenigen Sekunden Unterbrechung. Das neueste Backup stellt OpsTend zum Beweis in einer abgeschotteten Sandbox wieder her; jede Anwendung lässt sich auf jedes Backup zurücksetzen.
         - Anwendungen aktualisieren sich selbst - neu gebaute Images und Fehlerkorrekturen im Wartungsfenster, neuere Versionen nach Rückfrage. Jede Version muss zuerst an einer Datenkopie laufen; scheitert sie im Betrieb, kommen Daten und exakt die alte Version zurück. Auf echten Systemen erprobt, einschließlich einer Datenbankmigration.
+        - Ist ein Host 10 Minuten weg, starten seine Anwendungen aus ihren Backups auf einem anderen Host, nach Rückfrage oder von selbst. Kommt der Host zurück, stoppt er seine alte Kopie und behält ihre Daten. Durch Ausschalten eines Rechners erprobt.
       missing:
         - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
         - Backups auf Speicher außerhalb der Flotte und Backups, die nur Änderungen speichern.
-        - Eine Anwendung anderswo starten, wenn ihr Host ausfällt.
         - Hosts automatisch neu starten und öffentliche Zugänge automatisch zurücknehmen.
 
   - id: adapters
