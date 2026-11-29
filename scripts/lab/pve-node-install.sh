@@ -18,6 +18,9 @@ dpkg --configure -a >/dev/null
 echo 'manage_etc_hosts: false' > /etc/cloud/cloud.cfg.d/99-opstend-hosts.cfg
 sed -i "/[[:space:]]$NAME\([[:space:]]\|$\)/d" /etc/hosts
 echo "$IP $NAME.lab.internal $NAME" >> /etc/hosts
+# The VM's user data wins over cloud.cfg.d, so also fix the template cloud-init renders.
+TMPL=/etc/cloud/templates/hosts.debian.tmpl
+[ -f "$TMPL" ] && sed -i "s/^127\.0\.1\.1 .*/$IP $NAME.lab.internal $NAME/" "$TMPL"
 
 if ! uname -r | grep -q pve; then
   [ -f "$KEYRING" ] || curl -fsSL -o "$KEYRING" https://enterprise.proxmox.com/debian/proxmox-archive-keyring-trixie.gpg
