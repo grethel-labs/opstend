@@ -249,13 +249,18 @@ def test_a_joined_node_never_restarts_as_its_own_single_voter(tmp_path):
     assert "node-a" in _json.loads(rt.store.meta("peers"))
 
 
-async def test_a_node_that_reported_before_the_planner_looked_still_gets_its_roles():
+async def test_a_node_that_reported_before_the_planner_looked_still_gets_its_roles(monkeypatch):
     """A heartbeat can turn a joining node healthy before the membership round sees it.
     Planning then must still notice the new member.
     """
+    from opstend import runtime
     from opstend.config import Config
-    from opstend.core.models import Node, NodeState
+    from opstend.core.models import Node, NodeState, Resources, Usage
     from opstend.runtime import Runtime
+
+    # The membership round reports this machine; its load must not decide the test.
+    free = (Resources(cpu_cores=4, memory_mb=8000), Usage(cpu_pct=5, memory_mb=1000))
+    monkeypatch.setattr(runtime, "local_resources", lambda: free)
 
     rt = Runtime(Config(), demo=True)
     written = []
