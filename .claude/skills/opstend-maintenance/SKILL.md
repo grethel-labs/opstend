@@ -34,8 +34,9 @@ uv sync                                   # Python env
 (cd web && npm ci && npm run build)       # web app into src/opstend/api/static
 uv run opstend demo                       # http://127.0.0.1:8080 with example data
 (cd web && npm run dev)                   # live-reload UI against the demo on :8080
-uv run pytest                             # unit tests (fast)
-uv run pytest -m cluster tests/integration   # three real nodes, leader failover (~60 s)
+uv run pytest                             # unit tests, in parallel (-n 0 to debug one)
+uv run pytest -m cluster -n 3 tests/integration   # three real nodes, leader failover (~50 s)
+(cd web && npm run lint)                   # oxlint: real mistakes fail
 (cd web && npm run test:e2e -- --trace off)  # browser tests, desktop + phone
 uv run ruff check src tests && uv run ruff format --check src tests && uv run mypy
 ```

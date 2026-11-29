@@ -12,7 +12,26 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Jobs run side by side, and tests run in parallel inside them. Keep it that way: a
+# pull request should be judged in about two minutes. Nothing is skipped to get there.
 jobs:
+  lint:
+    name: Lint, types, reference
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - run: uv run ruff check src tests
+      - run: uv run ruff format --check src tests
+      - run: uv run mypy
+      - name: Reference documentation matches the code
+        run: uv run python scripts/docs_reference.py --check
+
   python:
     name: Python ${{ matrix.python }}
     runs-on: ubuntu-24.04
@@ -27,13 +46,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
-      - run: uv run ruff check src tests
-      - run: uv run ruff format --check src tests
-      - run: uv run mypy
-      - run: uv run pytest
-      - name: Reference documentation matches the code
-        if: matrix.python == '3.13' # argparse formats help differently in 3.12
-        run: uv run python scripts/docs_reference.py --check
+      - run: uv run pytest # spread over all cores (pyproject: -n auto)
 
   cluster:
     name: Cluster failover (3 processes)
@@ -46,7 +59,8 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync --locked
-      - run: uv run pytest -m cluster tests/integration -v
+      # The tests mostly wait for real processes, so all of them run at once.
+      - run: uv run pytest -m cluster -n 3 tests/integration -v --durations=5
 
   web:
     name: Web app
@@ -65,6 +79,9 @@ jobs:
           python-version: "3.13"
       - run: npm ci
         working-directory: web
+      - name: Lint (oxlint)
+        run: npm run lint
+        working-directory: web
       - run: npm run build
         working-directory: web
       - name: Generated documentation matches the code
@@ -74,7 +91,7 @@ jobs:
         run: |
           node web/scripts/docs/ui-guide.mjs --text-only
           uv run --no-project --with mkdocs-material==9.8.2 --with mkdocs==1.6.1 mkdocs build --strict
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps --only-shell chromium
         working-directory: web
       - run: uv sync --locked
       - name: End-to-end tests against the demo
@@ -166,7 +183,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [python, cluster, web, package, install, installer-lint]
+    needs: [lint, python, cluster, web, package, install, installer-lint]
     runs-on: ubuntu-24.04
     steps:
       - name: All required jobs succeeded

@@ -10,7 +10,8 @@
     "icons": "node scripts/icons.mjs",
     "docs": "node scripts/docs/zorec.mjs",
     "docs:check": "node scripts/docs/zorec.mjs --check",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "lint": "oxlint src e2e scripts --deny-warnings"
   },
   "dependencies": {
     "@grethel-labs/excaliplant": "1.15.0",
@@ -26,6 +27,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
+    "oxlint": "1.95.0",
     "typescript": "7.0.2",
     "vite": "8.3.8"
   }

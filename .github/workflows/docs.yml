@@ -34,17 +34,20 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps --only-shell chromium
         working-directory: web
       - run: uv sync --locked
-      - name: Annotated user guide
-        run: node web/scripts/docs/ui-guide.mjs
-      - name: README screenshots
+      # Both take pictures from their own demo, so they run at the same time.
+      - name: Annotated user guide and README screenshots
         run: |
+          node web/scripts/docs/ui-guide.mjs > /tmp/guide.log 2>&1 &
+          guide=$!
           uv run opstend demo --listen 127.0.0.1:8080 --demo-delay 0.2 > /tmp/demo.log 2>&1 &
-          for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/api/session >/dev/null && break; sleep 1; done
+          demo=$!
+          for _ in $(seq 1 60); do curl -fs http://127.0.0.1:8080/api/session >/dev/null && break; sleep 1; done
           node web/scripts/screenshots.mjs
-          kill %1
+          kill "$demo"
+          wait "$guide" || { cat /tmp/guide.log; exit 1; }
       - name: Build the site
         run: uv run --no-project --with mkdocs-material==9.8.2 --with mkdocs==1.6.1 mkdocs build --strict
         env:

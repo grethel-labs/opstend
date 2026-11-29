@@ -73,6 +73,7 @@ log = logging.getLogger("opstend")
 UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 # What this version does that the rest of the cluster relies on.
 FEATURES = ["fence"]
+SOON_SECONDS = 2.0  # when a background task could not run yet
 TICKET_SECONDS = 600  # how long a granted volume copy may take to start
 # Actions that only copy and check data: they run beside the other jobs.
 DATA_ACTIONS = ("workload.backup", "workload.verify_backup")
@@ -535,7 +536,7 @@ class Runtime:
         if self.identity is not None:
             await self._cluster_setup()
             self._tasks.append(
-                asyncio.create_task(self._loop(self._certificates, 60.0, leader_only=False))
+                asyncio.create_task(self._loop(self._certificates, 10.0, leader_only=False))
             )
         self._tasks.append(asyncio.create_task(self.raft.run()))
         self._tasks.append(asyncio.create_task(self._loop(self.dispatch, 1.0)))
@@ -1023,14 +1024,18 @@ class Runtime:
         # Background work renders texts in English; stored templates translate on read.
         i18n.current.set(i18n.DEFAULT)
         while True:
+            ran = False
             try:
                 if self.raft.role == Role.LEADER or (
                     not leader_only and (self.raft.leader_id or self.identity is None)
                 ):
+                    ran = True
                     await fn()
             except Exception:
                 log.exception("background task %s failed", fn.__name__)
-            await asyncio.sleep(every)
+            # Without a leader (or the lead) nothing ran: look again soon, so that the
+            # first round does not wait for a whole interval after an election.
+            await asyncio.sleep(every if ran else min(every, SOON_SECONDS))
 
     def _touches(self, job: Job) -> frozenset[str]:
         """What a job works on. Two jobs that share anything never run at the same time."""
