@@ -2,6 +2,8 @@
 Description=OpsTend VPN (WireGuard interface, virtual address and routes)
 After=network-online.target
 Wants=network-online.target
+# Fixed workload addresses must exist before their containers are started again.
+Before=podman-restart.service
 
 [Service]
 Type=oneshot

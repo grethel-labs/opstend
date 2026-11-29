@@ -242,3 +242,17 @@ test("a guest shows whether it can fail over and turns HA on as a job", async ({
   await page.getByRole("button", { name: "Aktivieren" }).click();
   await expect(page.getByRole("dialog")).toContainText("hochverfügbar machen");
 });
+
+test("a running application moves to another host with a fixed address", async ({ page }) => {
+  await page.goto("/#/apps/mqtt-broker");
+  await page.getByRole("button", { name: "Auf anderen Host umziehen" }).click();
+  const dialog = page.getByTestId("move-dialog");
+  await expect(dialog).toContainText("Feste Adresse");
+  await dialog.locator('input[name="move-host"]:not([disabled])').first().check();
+  await dialog.locator('input[name="fixed-address"]').fill("10.20.10.60/24");
+  await page.getByRole("button", { name: "Vorschau erstellen" }).click();
+  await expect(page.getByRole("dialog")).toContainText("auf");
+  await expect(page.getByRole("dialog")).toContainText("kurze Unterbrechung");
+  await page.getByRole("button", { name: "Freigeben und ausführen" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+});

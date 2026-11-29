@@ -34,6 +34,7 @@ class Environment(StrEnum):
 class WorkloadState(StrEnum):
     DRAFT = "draft"
     DEPLOYING = "deploying"
+    MOVING = "moving"
     TESTING = "testing"
     RUNNING = "running"
     STOPPED = "stopped"
@@ -101,6 +102,8 @@ class Workload(Localized):
     environment: Environment = Environment.PRODUCTION
     state: WorkloadState = WorkloadState.DRAFT
     host_id: str | None = None
+    # A fixed LAN address ("192.168.1.50/24") that moves with the workload.
+    address: str | None = None
     services: list[ServiceSpec] = Field(default_factory=list)
     settings: dict[str, Any] = Field(default_factory=dict)
     secrets: dict[str, str] = Field(default_factory=dict)  # env name -> secret id
@@ -122,6 +125,19 @@ class Workload(Localized):
         if not ID.fullmatch(value):
             raise ValueError("ids use lowercase letters, digits and dashes")
         return value
+
+    @field_validator("address")
+    @classmethod
+    def _address(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        from opstend.workloads.address import lan_address
+
+        return lan_address(value)
+
+    def bind(self, host_address: str) -> str:
+        """Where published ports listen: the workload's own address, or the host's."""
+        return self.address.split("/")[0] if self.address else host_address
 
     @property
     def network_name(self) -> str:
@@ -150,6 +166,7 @@ def sandbox_from(source: Workload, hours: int = 4) -> Workload:
         state=WorkloadState.DRAFT,
         expires_at=datetime.now(UTC) + timedelta(hours=hours),
         sandbox_of=source.id,
+        address=None,
         network=NetworkPolicy(egress=Egress.NONE).model_dump(),
         connections=[],
         tests=[{k: v for k, v in t.items() if k not in ("ok", "detail")} for t in source.tests],

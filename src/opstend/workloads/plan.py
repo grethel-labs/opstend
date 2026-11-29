@@ -14,6 +14,7 @@ lists the host agent executes:
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -205,6 +206,7 @@ class Command:
     stdin_secret: str | None = None  # secret id whose value goes to stdin
     stdin_text: str | None = None  # non-secret stdin (config files)
     undo: list[str] | None = None
+    undo_stdin: str | None = None
     check: bool = True
 
 
@@ -329,10 +331,45 @@ def startup_order(services: list[ServiceSpec]) -> list[ServiceSpec]:
     return done
 
 
+def address_request(action: str, address: str) -> str:
+    return json.dumps({"action": action, "address": address})
+
+
+def container_names(w: Workload) -> list[str]:
+    """Every container of a workload, in the order they have to be started."""
+    names = [f"{w.id}-egress"] if Egress(w.network.egress) == Egress.ALLOWLIST else []
+    names += [w.container(s.name) for s in startup_order(w.services)]
+    if Egress(w.network.egress) != Egress.INTERNET:
+        names += [
+            f"{w.id}-in-{p.container}"
+            for s in w.services
+            for p in s.ports
+            if p.exposure in (Exposure.LAN, Exposure.PUBLIC) and p.protocol == "tcp"
+        ]
+    return names
+
+
+def volume_owners(w: Workload) -> dict[str, str]:
+    """Each data volume and the container whose user namespace its files follow."""
+    out: dict[str, str] = {}
+    for s in startup_order(w.services):
+        for v in s.volumes:
+            out.setdefault(f"opstend-{w.id}-{v.name}", w.container(s.name))
+    return out
+
+
 def podman_plan(
-    w: Workload, bind: str, devices: list[HostDevice], peers: dict[str, Workload] | None = None
+    w: Workload,
+    bind: str,
+    devices: list[HostDevice],
+    peers: dict[str, Workload] | None = None,
+    start: bool = True,
 ) -> list[Command]:
-    """Commands that create the workload. Each command lists how to undo it."""
+    """Commands that create the workload. Each command lists how to undo it.
+
+    With ``start=False`` containers are only created (to prepare a move), and the
+    workload's fixed address is left where it is.
+    """
     peers = peers or {}
     plan: list[Command] = [
         Command(
@@ -341,6 +378,16 @@ def podman_plan(
             check=True,
         )
     ]
+    if w.address and start:
+        plan.append(
+            Command(
+                [OPSTEND, "service-address"],
+                tr("Take over the fixed address {address}", address=w.address),
+                stdin_text=address_request("add", w.address),
+                undo=[OPSTEND, "service-address"],
+                undo_stdin=address_request("remove", w.address),
+            )
+        )
     internal = Egress(w.network.egress) != Egress.INTERNET
     net = ["podman", "network", "create", "--label", f"opstend.workload={w.id}"]
     # Internal networks have no route out; bridge networks are isolated from each other.
@@ -565,6 +612,10 @@ def podman_plan(
                     check=False,
                 )
             )
+    if not start:
+        for command in plan:
+            if command.argv[:3] == ["podman", "run", "--detach"]:
+                command.argv = ["podman", "create", *command.argv[3:]]
     return plan
 
 
@@ -618,6 +669,15 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
             Command(
                 ["podman", "secret", "rm", f"opstend-{w.id}-{env.lower()}"],
                 tr("Remove secret {name}", name=env),
+                check=False,
+            )
+        )
+    if w.address:
+        plan.append(
+            Command(
+                [OPSTEND, "service-address"],
+                tr("Release the fixed address {address}", address=w.address),
+                stdin_text=address_request("remove", w.address),
                 check=False,
             )
         )

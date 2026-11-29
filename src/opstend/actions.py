@@ -201,6 +201,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 else tr("Remove {workload}; keep its data", workload=w(p))
             ),
         ),
+        "workload.move": (
+            Category.RESCHEDULE,
+            lambda p: tr(
+                "Move {workload} to {host} (short interruption)",
+                workload=w(p),
+                host=_name(store, "host", p["host"]),
+            ),
+        ),
         "workload.promote": (
             Category.DEPLOY,
             lambda p: tr("Take {workload} from the sandbox into operation", workload=w(p)),
@@ -497,6 +505,24 @@ class DemoBackend:
                     g["state"] = "stopped" if p["action"] == "stop" else "running"
                     s.put("guest", g["id"], g)
             return {}
+        if action == "workload.move":
+            doc["state"] = "moving"
+            s.put("workload", doc["id"], doc)
+            await self._wait(4)
+            for g in s.list("guest"):
+                if f"opstend.workload={doc['id']}" in g.get("tags", []):
+                    s.delete("guest", g["id"])
+                    g["host_id"] = p["host"]
+                    g["id"] = f"{p['host']}:podman:{g['native_id']}"
+                    s.put("guest", g["id"], g)
+            doc.update(
+                state="running",
+                host_id=p["host"],
+                address=p.get("address") or None,
+                message=tr("Moved with an interruption of {s} s.", s=2.4),
+            )
+            s.put("workload", doc["id"], doc)
+            return {"downtime_s": 2.4}
         if action == "workload.test":
             await self._wait(2)
             doc["tests"] = [{**t, "ok": True, "detail": "200"} for t in doc.get("tests", [])]
@@ -561,6 +587,7 @@ class LiveBackend:
         self.write: Any = None  # set by the runtime: replicated write
         self.vault: Any = None  # set by the runtime: secret store
         self.vpn: Any = None  # set by the runtime: () -> SiteVpn
+        self.pull: Any = None  # set by the runtime: copy a volume between nodes
 
     def _guest(self, gid: str) -> tuple[Guest, Compute]:
         doc = self.store.get("guest", gid)
@@ -686,7 +713,7 @@ class LiveBackend:
             doc.update(state="deploying", host_id=host_id)
             await self._save_workload(doc)
             try:
-                plan = podman_plan(wl, host.address, devices, peers)
+                plan = podman_plan(wl, wl.bind(host.address), devices, peers)
                 await manager.execute(plan, runner, self.vault)
                 doc["tests"] = await manager.smoke_tests(wl, runner)
             except Exception as exc:
@@ -702,6 +729,8 @@ class LiveBackend:
             if failed:
                 raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
             return {}
+        if action == "workload.move":
+            return await self._move(wl, doc, p)
         names = [wl.container(s.name) for s in wl.services]
         if action == "workload.power":
             await runner.run(["podman", p["action"], *names], timeout=300)
@@ -713,6 +742,50 @@ class LiveBackend:
             doc["state"] = "removed"
         await self._save_workload(doc)
         return {}
+
+    async def _move(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
+        from opstend.core.models import Host
+        from opstend.workloads import move as moving
+        from opstend.workloads.models import Workload
+        from opstend.workloads.plan import match_devices
+
+        sides = []
+        for host_id in (wl.host_id, p["host"]):
+            node = next((n for n in self.store.list("node") if n.get("host_id") == host_id), None)
+            if node is None or host_id not in self.linux:
+                raise RuntimeError(
+                    tr("Moving needs hosts that run OpsTend themselves (add them as hosts).")
+                )
+            host = Host.model_validate(self.store.get("host", host_id))
+            sides.append(
+                (moving.Side(host_id, node["id"], host.address, self.linux[host_id].runner), host)
+            )
+        (source, _), (target, target_host) = sides
+        moved = Workload.model_validate(
+            {**doc, "host_id": target.host_id, "address": p.get("address") or None}
+        )
+        devices, missing = match_devices(moved.devices, target_host.devices, moved.id)
+        if missing:
+            raise RuntimeError("; ".join(missing))
+        peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        before = doc["state"]
+        await self._save_workload({**doc, "state": "moving", "message": ""})
+        try:
+            stats = await moving.move(
+                wl, moved, source, target, devices, peers, self.vault, self.pull
+            )
+        except Exception as exc:
+            await self._save_workload({**doc, "state": before, "message": str(exc)[:500]})
+            raise
+        done = moved.model_dump(mode="json")
+        done["state"] = before
+        done["message"] = (
+            tr("Moved with an interruption of {s} s.", s=stats["downtime_s"])
+            if "downtime_s" in stats
+            else tr("Moved while stopped.")
+        )
+        await self._save_workload(done)
+        return stats
 
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
         if action == "guest.power":

@@ -403,7 +403,8 @@ def apply(cfg: SystemConfig) -> list[str]:
     if cfg.role == Role.OFF:
         down(previous)
         CONFIG.unlink(missing_ok=True)
-        _service(False)
+        if not Path("/etc/opstend/addresses.json").exists():  # the boot unit also restores those
+            _service(False)
         return ["VPN removed"]
     ensure_tools()
     if previous:

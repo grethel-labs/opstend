@@ -3,6 +3,7 @@ import { api, type Guest, type Job, type Service } from "../api";
 import { Diagram } from "../components/Diagram";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { Icon } from "../components/Icon";
+import { MoveDialog } from "../components/MoveDialog";
 import { Card, Dialog, Empty, HealthPill, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
 import { go, href, useCan, useData, useRoute, useT, when, useLang } from "../lib";
 
@@ -24,13 +25,13 @@ type Workload = {
   id: string; name: string; adapter: string | null; environment: "production" | "sandbox"; state: string; host_id: string | null;
   services: Svc[]; settings: Record<string, unknown>; secrets: Record<string, string>; resources: { cpus: number; memory_mb: number; storage_gb: number };
   devices: DeviceReq[]; network: Network; connections: Connection[]; expires_at: string | null; sandbox_of: string | null;
-  tests: Test[]; created_by: string; message: string; host_name?: string; isolation?: Line[];
+  tests: Test[]; created_by: string; message: string; address: string | null; host_name?: string; isolation?: Line[];
 };
 type Line = { ok: boolean; text: string };
 type Candidate = { host_id: string; name: string; fits: boolean; reasons: string[]; free_cpu: number; free_memory_mb: number; devices: string[] };
 type Preview = { workload: Workload; candidates: Candidate[]; host: string | null; isolation: Line[]; steps: string[]; problems: string[] };
 
-const STATE: Record<string, string> = { running: "ok", testing: "scheduled", deploying: "verifying", failed: "failed", stopped: "stopped", draft: "previewed", expired: "unknown" };
+const STATE: Record<string, string> = { moving: "verifying", running: "ok", testing: "scheduled", deploying: "verifying", failed: "failed", stopped: "stopped", draft: "previewed", expired: "unknown" };
 
 function Glyph({ name }: { name: string }) {
   return <span className="glyph" aria-hidden="true">{name.slice(0, 2)}</span>;
@@ -407,6 +408,7 @@ export function WorkloadDetail({ id }: { id: string }) {
   const flow = useJobFlow();
   const { data } = useData<Detail>(`/api/workloads/${id}`);
   const [editNet, setEditNet] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [net, setNet] = useState<Network | null>(null);
   const [conns, setConns] = useState<Connection[]>([]);
   if (!data) return <Loading />;
@@ -440,6 +442,7 @@ export function WorkloadDetail({ id }: { id: string }) {
             : <button className="btn" onClick={() => act("stop")}><Icon name="stop" />{t("Stop")}</button>}
           <button className="btn" onClick={() => act("restart")}><Icon name="refresh" />{t("Restart")}</button>
           <button className="btn" onClick={() => act("test")}><Icon name="check" />{t("Run checks")}</button>
+          {!sandbox && ["running", "stopped"].includes(w.state) && <button className="btn" onClick={() => setMoving(true)} data-zorec="move"><Icon name="server" />{t("Move to another host")}</button>}
           {!sandbox && <button className="btn" onClick={() => act("sandbox")}><Icon name="copy" />{t("Test a change in a sandbox")}</button>}
           <button className="btn danger" onClick={() => act("remove", { purge: sandbox })}>{t("Remove")}</button>
         </div>
@@ -468,7 +471,7 @@ export function WorkloadDetail({ id }: { id: string }) {
           <Card title={t("Isolation and paths")} action={canAct && <button className="btn small" onClick={() => { setNet(w.network); setConns(w.connections); setEditNet(true); }}>{t("Change")}</button>}>
             <Diagram source={isolationSource(w, { internet: t("Internet"), lan: t("Local network"), you: t("You"), proxy: t("Outbound proxy") })} ratio={2.2} label={t("Network of {name}", { name: w.name })} />
             <div style={{ marginTop: 12 }}><Checklist lines={data.isolation} /></div>
-            {lanPorts.length > 0 && data.host && <p className="small">{t("Open in the local network:")} {lanPorts.map((p) => <a key={p} href={`http://${data.host!.address}:${p}`} target="_blank" rel="noreferrer" style={{ marginRight: 8 }}>{data.host!.address}:{p}</a>)}</p>}
+            {lanPorts.length > 0 && data.host && <p className="small">{t("Open in the local network:")} {lanPorts.map((p) => { const at = w.address?.split("/")[0] ?? data.host!.address; return <a key={p} href={`http://${at}:${p}`} target="_blank" rel="noreferrer" style={{ marginRight: 8 }}>{at}:{p}</a>; })}</p>}
           </Card>
           <Card title={t("Containers")} flush>
             {data.guests.length === 0 ? <Empty>{t("Not deployed yet.")}</Empty> : data.guests.map((g) => (
@@ -491,6 +494,7 @@ export function WorkloadDetail({ id }: { id: string }) {
           <button className="btn primary" onClick={() => { setEditNet(false); flow.start(() => api.put<Job>(`/api/workloads/${w.id}/network`, { network: net, connections: conns })); }}>{t("Create preview")}</button></>}>
         {net && <NetworkEditor network={net} setNetwork={setNet} connections={conns} setConnections={setConns} self={w.id} />}
       </Dialog>
+      <MoveDialog workload={w.id} name={w.name} open={moving} onClose={() => setMoving(false)} onStart={flow.start} />
       {flow.dialog}
     </>
   );

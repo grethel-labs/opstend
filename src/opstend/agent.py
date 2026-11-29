@@ -30,7 +30,13 @@ SOCKET = Path("/run/opstend/agent.sock")
 MAX_REQUEST = 1024 * 1024
 MAX_ANSWER = 64 * 1024 * 1024
 # Fixed `opstend` subcommands that run as root; their input is validated there.
-OPSTEND_COMMANDS = ("prepare-containers", "vpn-apply", "vpn-status", "vpn-keygen")
+OPSTEND_COMMANDS = (
+    "prepare-containers",
+    "vpn-apply",
+    "vpn-status",
+    "vpn-keygen",
+    "service-address",
+)
 
 # Arguments that would turn an allowed program into a general shell or editor.
 DENIED_ARGS = {
@@ -126,6 +132,10 @@ class Agent:
                 log.info("agent console %s closed", req.get("target"))
                 writer.close()
                 return
+            if req.get("op") == "volume":
+                await self._volume(req, reader, writer)
+                writer.close()
+                return
             argv = req["argv"]
             check(argv)
             env = {
@@ -162,6 +172,70 @@ class Agent:
         writer.write(json.dumps(out).encode() + b"\n")
         await writer.drain()
         writer.close()
+
+    def volume_command(self, direction: str, volume: str) -> list[str]:
+        from opstend.workloads.plan import OPSTEND
+
+        return [OPSTEND, f"volume-{direction}", volume]
+
+    async def _volume(
+        self,
+        req: dict[str, Any],
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        """Stream a workload volume out of or into this host (`opstend volume-*`)."""
+        from opstend.workloads.transfer import VOLUME
+
+        direction, volume = req.get("direction"), str(req.get("volume", ""))
+        size = int(req.get("options", 0))
+        if direction not in ("export", "import") or not VOLUME.fullmatch(volume):
+            raise PermissionError("invalid volume copy request")
+        if not 0 < size <= MAX_ANSWER:
+            raise ValueError("invalid options size")
+        options = await reader.readexactly(size)
+        log.info("agent volume %s %s started", direction, volume)
+        proc = await asyncio.create_subprocess_exec(
+            *self.volume_command(direction, volume),
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        if proc.stdin is None or proc.stdout is None or proc.stderr is None:
+            raise RuntimeError("no pipes to the volume process")
+        errors = asyncio.create_task(proc.stderr.read())
+        try:
+            proc.stdin.write(options)
+            if direction == "export":
+                proc.stdin.close()
+                while chunk := await proc.stdout.read(256 * 1024):
+                    writer.write(chunk)
+                    await writer.drain()
+                code = await proc.wait()
+                if code:  # the stream has no manifest then, so the receiver rejects it
+                    log.warning("volume export failed: %s", (await errors).decode()[-500:])
+            else:
+                answer = asyncio.create_task(proc.stdout.read())
+                try:
+                    while chunk := await reader.read(256 * 1024):
+                        proc.stdin.write(chunk)
+                        await proc.stdin.drain()
+                    proc.stdin.close()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # the import stopped; its error follows
+                code = await proc.wait()
+                if code:
+                    text = (await errors).decode(errors="replace").strip().splitlines()
+                    reply = {"error": (text[-1] if text else f"import exited with {code}")[:500]}
+                else:
+                    reply = json.loads(await answer)
+                writer.write(json.dumps(reply).encode() + b"\n")
+                await writer.drain()
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+        log.info("agent volume %s %s -> %s", direction, volume, proc.returncode)
 
     async def serve(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

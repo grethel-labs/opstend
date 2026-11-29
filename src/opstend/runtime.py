@@ -154,6 +154,7 @@ class Runtime:
             self.backend.vpn = self.vpn
         if isinstance(self.backend, actions.LiveBackend):
             self.backend.node_update = self._node_update
+            self.backend.pull = self.pull_volume
             self.backend.write = self.write
             self.backend.vault = self.vault
             self.backend.vpn = self.vpn
@@ -530,6 +531,65 @@ class Runtime:
             }
         )
         return issued.token
+
+    # -- moving workload data between nodes --------------------------------
+
+    async def pull_volume_here(
+        self,
+        volume: str,
+        source: str,
+        export_options: dict[str, Any],
+        import_options: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Copy a volume from node `source` onto this machine."""
+        from opstend.workloads.stream import export_stream, import_stream
+
+        if source == self.config.node.id:
+            chunks = export_stream(volume, export_options)
+            return await import_stream(volume, import_options, chunks)
+        peers = json.loads(self.store.meta("peers") or "{}")
+        if source not in peers or self.identity is None:
+            raise RuntimeError(f"no cluster address for {source}")
+        timeout = httpx.Timeout(30, read=600, write=600)
+        async with (
+            httpx.AsyncClient(verify=self.identity.client_context(), timeout=timeout) as client,
+            client.stream(
+                "POST",
+                f"{peers[source]}/cluster/volume/export",
+                json={"volume": volume, "options": export_options},
+            ) as resp,
+        ):
+            resp.raise_for_status()
+            return await import_stream(volume, import_options, resp.aiter_bytes())
+
+    async def pull_volume(
+        self,
+        target: str,
+        volume: str,
+        source: str,
+        export_options: dict[str, Any],
+        import_options: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Ask node `target` to copy a volume from node `source`; data goes directly."""
+        if target == self.config.node.id:
+            return await self.pull_volume_here(volume, source, export_options, import_options)
+        peers = json.loads(self.store.meta("peers") or "{}")
+        if target not in peers or self.identity is None:
+            raise RuntimeError(f"no cluster address for {target}")
+        async with httpx.AsyncClient(verify=self.identity.client_context(), timeout=7200) as c:
+            resp = await c.post(
+                f"{peers[target]}/cluster/volume/pull",
+                json={
+                    "volume": volume,
+                    "source": source,
+                    "export": export_options,
+                    "import": import_options,
+                },
+            )
+        if resp.status_code != 200:
+            raise RuntimeError(str(resp.json().get("detail", resp.status_code))[:500])
+        result: dict[str, Any] = resp.json()
+        return result
 
     # -- adding hosts, integrations and the site VPN -----------------------
 

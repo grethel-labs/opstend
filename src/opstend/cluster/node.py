@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from opstend.cluster.consensus import NotLeader, SnapshotRequest, VoteRequest
@@ -324,6 +325,33 @@ def cluster_app(rt: Runtime) -> FastAPI:
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from exc
         return {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
+
+    @app.post("/cluster/volume/export")
+    async def volume_export(body: dict[str, Any]) -> StreamingResponse:
+        """Another member copies a workload volume from this machine."""
+        from opstend.workloads.stream import export_stream
+
+        if not rt.own_hosts():
+            raise HTTPException(403, "this node does not manage its machine")
+        return StreamingResponse(
+            export_stream(str(body.get("volume", "")), dict(body.get("options") or {})),
+            media_type="application/x-tar",
+        )
+
+    @app.post("/cluster/volume/pull")
+    async def volume_pull(body: dict[str, Any]) -> dict[str, Any]:
+        """The leader asks this node to copy a volume here from another member."""
+        if not rt.own_hosts():
+            raise HTTPException(403, "this node does not manage its machine")
+        try:
+            return await rt.pull_volume_here(
+                str(body.get("volume", "")),
+                str(body.get("source", "")),
+                dict(body.get("export") or {}),
+                dict(body.get("import") or {}),
+            )
+        except (RuntimeError, ConnectionError, OSError, httpx.HTTPError) as exc:
+            raise HTTPException(502, str(exc)[:500]) from exc
 
     from opstend.api import console_api
 

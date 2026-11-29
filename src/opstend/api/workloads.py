@@ -9,10 +9,11 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from opstend.core.jobs import Job, Step
-from opstend.core.models import Host
+from opstend.core.models import Host, NodeState
 from opstend.deploy import analyzer
 from opstend.i18n import tr, translate
 from opstend.workloads import manager
+from opstend.workloads.address import lan_address
 from opstend.workloads.catalog import AdapterStatus, adapter_from_spec, localized
 from opstend.workloads.models import (
     Connection,
@@ -23,7 +24,7 @@ from opstend.workloads.models import (
     promote,
     sandbox_from,
 )
-from opstend.workloads.plan import isolation_summary
+from opstend.workloads.plan import candidates, isolation_summary, reservations
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -33,6 +34,8 @@ class WorkloadAction(BaseModel):
     action: str
     purge: bool = False
     hours: int = Field(default=4, ge=1, le=72)
+    host: str | None = None  # move: the new host
+    address: str | None = Field(default=None, max_length=18)  # move: fixed LAN address
 
 
 class NetworkChange(BaseModel):
@@ -222,6 +225,64 @@ def routes(
             reason=", ".join(x["text"] for x in info["isolation"][:3]),
         )
 
+    def move_blockers(w: Workload) -> list[str]:
+        """Reasons this workload cannot be moved at all."""
+        out = []
+        if w.state not in (WorkloadState.RUNNING, WorkloadState.STOPPED, WorkloadState.TESTING):
+            out.append(tr("Only running or stopped workloads can be moved."))
+        if w.connections or any(
+            c.to_workload == w.id
+            for x in workloads()
+            if x.state != WorkloadState.REMOVED
+            for c in x.connections
+        ):
+            out.append(
+                tr(
+                    "It has direct paths to other workloads, which only work on the same host. Remove them first."
+                )
+            )
+        return out
+
+    def targets(w: Workload) -> list[dict[str, Any]]:
+        found = rt.adapters().get(w.adapter or "")
+        managed = {n.host_id: n for n in rt.fleet().nodes() if n.host_id}
+        ranked = candidates(
+            w,
+            hosts(),
+            [],
+            reservations([x for x in workloads() if x.id != w.id]),
+            found.architectures if found else None,
+        )
+        out = []
+        for c in ranked:
+            if c.host_id == w.host_id:
+                continue
+            reasons = list(c.reasons)
+            node = managed.get(c.host_id)
+            if node is None:
+                reasons.append(tr("OpsTend does not run on this host"))
+            elif node.state != NodeState.HEALTHY:
+                reasons.append(tr("the host is not healthy"))
+            elif node.labels.get("external") == "yes":
+                reasons.append(tr("external hosts are not part of the local network"))
+            out.append({**c.__dict__, "fits": not reasons, "reasons": reasons})
+        return out
+
+    @app.get("/api/workloads/{workload_id}/move-targets")
+    async def move_targets(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
+        w = get(workload_id)
+        host = next((h for h in hosts() if h.id == w.host_id), None)
+        suggestion = w.address
+        if not suggestion and host:
+            suggestion = f"{host.address.rsplit('.', 1)[0]}.x/24"
+        return {
+            "blockers": move_blockers(w),
+            "targets": targets(w),
+            "address": w.address,
+            "address_hint": suggestion,
+            "lan": w.exposure() != "internal",
+        }
+
     @app.post("/api/workloads/{workload_id}/actions")
     async def act(workload_id: str, body: WorkloadAction, s: Any = Depends(operator)) -> Any:
         w = get(workload_id)
@@ -232,6 +293,33 @@ def routes(
                 target,
                 [Step(action="workload.power", params={"workload": w.id, "action": body.action})],
                 s.user,
+            )
+        if body.action == "move":
+            problems = move_blockers(w)
+            choice = next((t for t in targets(w) if t["host_id"] == body.host), None)
+            if choice is None:
+                problems.append(tr("Choose another host."))
+            elif not choice["fits"]:
+                problems.append(f"{choice['name']}: {', '.join(choice['reasons'])}")
+            try:
+                address = lan_address(body.address) if body.address else ""
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            if problems:
+                raise HTTPException(409, " ".join(problems))
+            return await job(
+                "",
+                target,
+                [
+                    Step(
+                        action="workload.move",
+                        params={"workload": w.id, "host": body.host, "address": address},
+                    )
+                ],
+                s.user,
+                reason=tr(
+                    "Data is copied while the service runs; it stops only for the last changes. If anything fails, it runs on the old host again."
+                ),
             )
         if body.action == "test":
             return await job(

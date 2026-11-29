@@ -4,6 +4,7 @@ description="OpsTend VPN"
 
 depend() {
   need net
+  before podman
 }
 
 start() {
