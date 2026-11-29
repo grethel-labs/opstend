@@ -546,7 +546,7 @@ def build_app(rt: Runtime) -> FastAPI:
         return sorted(
             (
                 {
-                    **{k: v for k, v in t.items() if k != "hash"},
+                    **{k: v for k, v in t.items() if k not in ("hash", "nonce")},
                     "expired": t.get("expires") is not None and now >= t["expires"],
                 }
                 for t in rt.store.list("api_token")
@@ -566,13 +566,13 @@ def build_app(rt: Runtime) -> FastAPI:
                 TOKEN_KEY, secrets.token_urlsafe(32), label="API token key", owner="api"
             )
             await rt.write({"op": "put", "kind": "secret", "id": TOKEN_KEY, "data": sealed})
-        value, token_id, digest = new_api_token(rt.vault.reveal(TOKEN_KEY))
+        value, token_id, nonce = new_api_token(rt.vault.reveal(TOKEN_KEY))
         now = time.time()
         record = {
             "id": token_id,
             "name": body.name,
             "role": body.role,
-            "hash": digest,
+            "nonce": nonce,
             "created_by": s.user,
             "created_at": now,
             "expires": now + body.days * 86400 if body.days else None,

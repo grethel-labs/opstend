@@ -249,11 +249,10 @@ class Agent:
         )
         service = pwd.getpwnam(self.user)
         # The socket belongs to the service user and nobody else may open it. The
-        # directory stays root's, so the service cannot replace the socket; its group
-        # may only pass through.
+        # directory stays root's, so the service cannot replace the socket. Its mode
+        # (the service's group may pass through) is set by systemd or OpenRC.
         if os.geteuid() == 0:
             os.chown(self.path.parent, 0, service.pw_gid)
-            os.chmod(self.path.parent, 0o710)  # noqa: S103 - the group may only pass through
             os.chown(self.path, service.pw_uid, service.pw_gid)
         os.chmod(self.path, 0o600)
         log.info("agent listening on %s", self.path)
