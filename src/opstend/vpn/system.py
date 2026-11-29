@@ -462,8 +462,7 @@ def apply(cfg: SystemConfig) -> list[str]:
     if cfg.role == Role.OFF:
         down(previous)
         CONFIG.unlink(missing_ok=True)
-        if not Path("/etc/opstend/addresses.json").exists():  # the boot unit also restores those
-            _service(False)
+        # The boot unit stays: it also restores fixed addresses and the workload firewall.
         return ["VPN removed"]
     ensure_tools()
     if previous:

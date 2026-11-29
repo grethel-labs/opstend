@@ -17,6 +17,7 @@ devices:
   - {kind: usb, selector: "", optional: true, reason: Zigbee or Z-Wave stick}
 network:
   egress: internet
+  lan: true # watches or controls devices in your network
 tests:
   - {name: Onboarding page answers, service: core, port: 8123, path: /, expect_status: [200, 302]}
 backup_paths: [/config]

@@ -29,6 +29,7 @@ from opstend.workloads.models import (
     Workload,
 )
 
+PROXY_FILES = 4096
 EGRESS_PROXY_IMAGE = "docker.io/ubuntu/squid:6.6-24.04_edge"
 OPSTEND = "/opt/opstend/current/bin/opstend"  # the agent runs host preparation through it
 # Low ports inside a container without NET_BIND_SERVICE (namespaced sysctl, no capability).
@@ -215,6 +216,8 @@ def _squid_config(hosts: list[str]) -> str:
     return "\n".join(
         [
             "http_port 3128",
+            # Squid sizes its tables by this limit; a container's default is huge.
+            f"max_filedescriptors {PROXY_FILES}",
             f"acl allowed dstdomain {acl}",
             "acl SSL_ports port 443",
             "acl CONNECT method CONNECT",
@@ -358,6 +361,17 @@ def volume_owners(w: Workload) -> dict[str, str]:
     return out
 
 
+def _isolate_first(plan: list[Command]) -> list[Command]:
+    """Create every network and close it off before the first container starts."""
+    start = 1  # after preparing the host
+    networks = [c for c in plan[start:] if c.argv[:3] == ["podman", "network", "create"]]
+    others = [c for c in plan[start:] if c.argv[:3] != ["podman", "network", "create"]]
+    isolate = Command(
+        [OPSTEND, "isolate"], tr("Close the new networks off from this host and your network")
+    )
+    return [*plan[:start], *networks, isolate, *others]
+
+
 def podman_plan(
     w: Workload,
     bind: str,
@@ -390,6 +404,8 @@ def podman_plan(
         )
     internal = Egress(w.network.egress) != Egress.INTERNET
     net = ["podman", "network", "create", "--label", f"opstend.workload={w.id}"]
+    if w.network.lan and not internal:
+        net += ["--label", "opstend.lan=yes"]
     # Internal networks have no route out; bridge networks are isolated from each other.
     net += ["--internal"] if internal else ["--opt", "isolate=true"]
     plan.append(
@@ -429,6 +445,7 @@ def podman_plan(
                     UNPRIVILEGED_PORTS,
                     "--cap-add=SETUID,SETGID",
                     "--security-opt=no-new-privileges",
+                    f"--ulimit=nofile={PROXY_FILES}:{PROXY_FILES}",
                     "--memory=128m",
                     "--restart=always",
                     "--secret",
@@ -442,9 +459,27 @@ def podman_plan(
                 undo=["podman", "rm", "-f", f"{w.id}-egress"],
             )
         )
+        out_net = f"{w.network_name}-out"
         plan.append(
             Command(
-                ["podman", "network", "connect", "podman", f"{w.id}-egress"],
+                [
+                    "podman",
+                    "network",
+                    "create",
+                    "--label",
+                    f"opstend.workload={w.id}",
+                    "--opt",
+                    "isolate=true",
+                    out_net,
+                ],
+                tr("Create the proxy's way out"),
+                undo=["podman", "network", "rm", "-f", out_net],
+                check=False,
+            )
+        )
+        plan.append(
+            Command(
+                ["podman", "network", "connect", out_net, f"{w.id}-egress"],
                 tr("Let only the proxy reach the internet"),
                 check=False,
             )
@@ -612,6 +647,7 @@ def podman_plan(
                     check=False,
                 )
             )
+    plan = _isolate_first(plan)
     if not start:
         for command in plan:
             if command.argv[:3] == ["podman", "run", "--detach"]:
@@ -659,11 +695,19 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
         )
     plan.append(
         Command(
+            ["podman", "network", "rm", "-f", f"{w.network_name}-out"],
+            tr("Remove the proxy's way out"),
+            check=False,
+        )
+    )
+    plan.append(
+        Command(
             ["podman", "network", "rm", "-f", w.network_name],
             tr("Remove the isolated network"),
             check=False,
         )
     )
+    plan.append(Command([OPSTEND, "isolate"], tr("Update the host firewall"), check=False))
     for env in w.secrets:
         plan.append(
             Command(
@@ -697,7 +741,16 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
 def isolation_summary(w: Workload) -> list[dict[str, Any]]:
     """Plain statements the UI shows before deployment."""
     egress = Egress(w.network.egress)
+    lan = w.network.lan and egress == Egress.INTERNET
     lines = [
+        {
+            "ok": not lan,
+            "text": tr(
+                "May reach devices in your local network. This host's own services stay closed."
+            )
+            if lan
+            else tr("Cannot reach this host or your local network, even if it is taken over."),
+        },
         {"ok": True, "text": tr("Runs in its own network; other workloads cannot reach it.")},
         {
             "ok": egress == Egress.NONE,

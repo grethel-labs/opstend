@@ -112,6 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("vpn-status", help="show VPN peers and handshakes as JSON (root)")
     sub.add_parser("vpn-keygen", help="create this host's VPN key and print the public key (root)")
 
+    sub.add_parser("isolate", help="rebuild the firewall around workload networks (root)")
     sub.add_parser(
         "service-address", help="add or release a workload's fixed address (JSON on stdin, root)"
     )
@@ -162,6 +163,11 @@ def main(argv: list[str] | None = None) -> int:
         return _self_update(args)
     if args.command.startswith("vpn-"):
         return _vpn(args.command)
+    if args.command == "isolate":
+        from opstend.workloads import isolation
+
+        print(isolation.apply())
+        return 0
     if args.command == "service-address":
         from opstend.workloads import address
 
@@ -211,7 +217,10 @@ def _vpn(command: str) -> int:
         wanted = system.SystemConfig.model_validate_json(sys.stdin.read(256 * 1024))
         print("; ".join(system.apply(wanted)))
     elif command == "vpn-up":
-        from opstend.workloads import address
+        from opstend.workloads import address, isolation
+
+        # First of all: containers must never run without their firewall.
+        print(isolation.apply())
 
         stored = system.read_config()
         if stored is not None:

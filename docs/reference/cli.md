@@ -6,12 +6,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,service-address,volume-export,volume-import,setup-code,plan,apply,fingerprint,check-config} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,volume-export,volume-import,setup-code,plan,apply,fingerprint,check-config} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,service-address,volume-export,volume-import,setup-code,plan,apply,fingerprint,check-config}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,volume-export,volume-import,setup-code,plan,apply,fingerprint,check-config}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -21,6 +21,7 @@ positional arguments:
     vpn-up              bring up the stored VPN configuration (root, used at boot)
     vpn-status          show VPN peers and handshakes as JSON (root)
     vpn-keygen          create this host's VPN key and print the public key (root)
+    isolate             rebuild the firewall around workload networks (root)
     service-address     add or release a workload's fixed address (JSON on stdin, root)
     volume-export       write a workload volume as a stream (root)
     volume-import       read a workload volume as a stream (root)
@@ -129,6 +130,15 @@ options:
 
 ```text
 usage: opstend vpn-keygen [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend isolate`
+
+```text
+usage: opstend isolate [-h]
 
 options:
   -h, --help  show this help message and exit

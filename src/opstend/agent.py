@@ -36,6 +36,7 @@ OPSTEND_COMMANDS = (
     "vpn-status",
     "vpn-keygen",
     "service-address",
+    "isolate",
 )
 
 # Arguments that would turn an allowed program into a general shell or editor.
@@ -253,13 +254,29 @@ class Agent:
         os.chmod(self.path.parent, 0o750)  # noqa: S103 - group is the service user only
         os.chmod(self.path, 0o660)
         log.info("agent listening on %s", self.path)
-        watch = asyncio.create_task(self._vpn_watchdog()) if os.geteuid() == 0 else None
+        watchers = (
+            [asyncio.create_task(w()) for w in (self._vpn_watchdog, self._isolation_watchdog)]
+            if os.geteuid() == 0
+            else []
+        )
         async with server:
             try:
                 await server.serve_forever()
             finally:
-                if watch:
-                    watch.cancel()
+                for watcher in watchers:
+                    watcher.cancel()
+
+    async def _isolation_watchdog(self) -> None:
+        """Put the workload firewall back if something removed it (a reload, a flush)."""
+        from opstend.workloads import isolation
+
+        while True:
+            try:
+                if await asyncio.to_thread(isolation.repair):
+                    log.warning("the workload firewall was missing and is restored")
+            except Exception:
+                log.exception("could not check the workload firewall")
+            await asyncio.sleep(30)
 
     async def _vpn_watchdog(self) -> None:
         """On external hosts: keep the VPN pointed at a live endpoint (see vpn.system)."""
