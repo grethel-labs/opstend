@@ -66,7 +66,7 @@ from opstend.vpn.manager import (
     rank_hubs,
     status_on,
 )
-from opstend.workloads import fence
+from opstend.workloads import fence, outside
 from opstend.workloads import updates as app_versions
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.models import Workload
@@ -86,7 +86,7 @@ RELEASE_CHECK = timedelta(hours=6)
 SOON_SECONDS = 2.0  # when a background task could not run yet
 TICKET_SECONDS = 600  # how long a granted volume copy may take to start
 # Actions that only copy and check data: they run beside the other jobs.
-DATA_ACTIONS = ("workload.backup", "workload.verify_backup")
+DATA_ACTIONS = ("workload.backup", "workload.verify_backup", "workload.offsite_push")
 MAX_COPIES = 2
 MAX_PERSONAL = 4
 
@@ -1401,6 +1401,12 @@ class Runtime:
                 **self.probes,
             },
             nodes=fleet.nodes(),
+            copy_to_outside=(
+                outside.describe(stored["target"]),
+                {n.id for n in fleet.nodes() if outside.may_copy(n)},
+            )
+            if (stored := outside.settings(self.store))
+            else None,
             findings=fleet.findings(),
             updates=fleet.updates(),
             publications={p.service_id: p.id for p in fleet.publications()},

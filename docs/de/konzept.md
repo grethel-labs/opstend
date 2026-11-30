@@ -59,6 +59,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Ausgefallene Knoten geben ihre Rollen an gesunde ab; der VPN-Dienst zieht selbst um.
 - Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster. Mit echten Debian-Sicherheitsupdates erprobt.
 - OpsTend aktualisiert sich selbst aus der App, einen Controller nach dem anderen und den führenden zuletzt, mit Signaturprüfung und Zurückgehen, wenn die neue Version nicht antwortet. Auf Lab-Maschinen mit zwei veröffentlichten Releases erprobt.
+- Das neueste Backup jeder Anwendung wird verschlüsselt in einen Speicher außer Haus kopiert (S3 oder SFTP), übertragen wird nur Geändertes, und es lässt sich zurückholen. Mit S3 und SFTP auf Lab-Maschinen erprobt.
 - OpsTend sichert seinen eigenen Stand auf jeden Knoten, verschlüsselt für einen Wiederherstellungscode, den nur du hast. Mit einem verbliebenen Controller arbeitet es weiter; ohne einen wird es auf einer neuen Maschine wiederhergestellt. Anwendungen, deren Daten weg sind, startet es nie leer. Beide Wege auf Lab-Maschinen erprobt.
 - Anwendungen werden jede Nacht auf einen anderen Host gesichert, bei kleinen Datenmengen mit höchstens wenigen Sekunden Unterbrechung. Das neueste Backup stellt OpsTend zum Beweis in einer abgeschotteten Sandbox wieder her; jede Anwendung lässt sich auf jedes Backup zurücksetzen.
 - Anwendungen aktualisieren sich selbst - neu gebaute Images und Fehlerkorrekturen im Wartungsfenster, neuere Versionen nach Rückfrage. Jede Version muss zuerst an einer Datenkopie laufen; scheitert sie im Betrieb, kommen Daten und exakt die alte Version zurück. Auf echten Systemen erprobt, einschließlich einer Datenbankmigration.
@@ -68,7 +69,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 - Host-Updates sind nur unter Debian erprobt, andere Distributionen gegen aufgezeichnete Ausgaben. Ein fehlgeschlagenes Host-Update wird nicht zurückgerollt.
 - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
-- Backups auf Speicher außerhalb der Flotte und Backups, die nur Änderungen speichern.
+- Auf deinen eigenen Rechnern ist jedes Backup eine volle Kopie; nur die Kopien außer Haus speichern bloß Änderungen.
 - Hosts automatisch neu starten und öffentliche Zugänge automatisch zurücknehmen.
 
 <a id="adapters"></a>

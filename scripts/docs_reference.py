@@ -80,6 +80,7 @@ GROUPS = [
     ("Accounts", ("/api/users",)),
     ("System services", ("/api/system-services",)),
     ("Disaster recovery", ("/api/disaster",)),
+    ("Backups outside the fleet", ("/api/offsite",)),
     ("Overview and events", ("/api/overview", "/api/events", "/api/stream")),
     ("Adding hosts", ("/api/onboarding", "/api/integrations")),
     ("Cluster", ("/api/cluster",)),

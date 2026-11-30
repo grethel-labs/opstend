@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
@@ -36,7 +37,11 @@ def propose(
     now: datetime,
     timezone: str,
     name: Callable[[str], str],
+    copy_to_outside: tuple[str, set[str]] | None = None,
 ) -> list[Proposal]:
+    """`copy_to_outside`: with storage outside set up, where it is and which nodes may
+    copy backups there.
+    """
     out: list[Proposal] = []
     backups = [Backup.model_validate(d) for d in records]
     for doc in workloads:
@@ -56,7 +61,52 @@ def propose(
             continue
         out += _due(w, mine, now, timezone, name)
         out += _tests(w, mine, now, name)
+        if copy_to_outside is not None:
+            out += _outside(w, mine, now, name, *copy_to_outside)
     return out
+
+
+def _outside(
+    w: Workload,
+    mine: list[Backup],
+    now: datetime,
+    name: Callable[[str], str],
+    where: str,
+    nodes: set[str],
+) -> list[Proposal]:
+    """The newest backup belongs outside the fleet, once per storage."""
+    newest = next((b for b in mine if b.state == "complete" and b.node_id in nodes), None)
+    if newest is None:
+        return []
+    last = newest.outside or {}
+    if last.get("to") != where:
+        last = {}
+    if last.get("state") == "copied":
+        return []
+    if last.get("state") == "failed" and now - datetime.fromisoformat(last["at"]) < RETRY:
+        return [
+            Proposal(
+                Category.BACKUP,
+                f"workload/{w.id}",
+                tr("The backup of {name} is not outside the fleet", name=name(w.id)),
+                str(last.get("error", ""))[:300],
+                [],
+                key=f"offsite:{w.id}",
+            )
+        ]
+    copy_key = f"offsite:{newest.id}:{hashlib.sha256(where.encode()).hexdigest()[:8]}"
+    return [
+        Proposal(
+            Category.BACKUP,
+            f"workload/{w.id}",
+            tr("Copy the backup of {name} outside the fleet", name=name(w.id)),
+            tr("so that it survives the loss of your machines"),
+            [Step(action="workload.offsite_push", params={"workload": w.id, "backup": newest.id})],
+            key=copy_key,
+            # Its own budget: the pause after another copy must not hold up this one.
+            budget=copy_key,
+        )
+    ]
 
 
 def _due(

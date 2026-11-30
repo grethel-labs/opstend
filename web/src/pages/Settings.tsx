@@ -7,6 +7,7 @@ import { AiSettings } from "./AiSettings";
 import { ApiAccess } from "./ApiAccess";
 import { Integrations } from "./Integrations";
 import { Notifications } from "./Notifications";
+import { Offsite } from "./Offsite";
 import { OwnBackup } from "./OwnBackup";
 import { ChangePassword, SignInSecurity } from "./SignInSecurity";
 import { Users } from "./Users";
@@ -85,7 +86,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
         {saved && <span className="pill ok">{saved}</span>}
       </div>
       <div className="tabs" role="tablist">
-        {([["automation", t("Automation")], ["ai", t("Zorec & AI")], ["connections", t("Connections")], ["api", t("API access")], ["notifications", t("Notifications")], ["users", t("Accounts")], ["signin", t("Sign-in security")], ["recovery", t("OpsTend backup")], ["general", t("Appearance and language")]] as const).map(([id, label]) => (
+        {([["automation", t("Automation")], ["ai", t("Zorec & AI")], ["connections", t("Connections")], ["api", t("API access")], ["notifications", t("Notifications")], ["users", t("Accounts")], ["signin", t("Sign-in security")], ["recovery", t("OpsTend backup")], ["offsite", t("Off-site")], ["general", t("Appearance and language")]] as const).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => go(`/settings?tab=${id}`)}>{label}</button>
         ))}
       </div>
@@ -95,6 +96,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
       {tab === "signin" && <><ChangePassword /><SignInSecurity /></>}
       {tab === "users" && <Users />}
       {tab === "recovery" && <OwnBackup />}
+      {tab === "offsite" && <Offsite />}
       {tab === "notifications" && <Notifications />}
       {tab === "automation" && <>
       <div className="preset-grid three" data-zorec="automation-presets">

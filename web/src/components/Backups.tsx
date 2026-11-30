@@ -9,6 +9,7 @@ type Backup = {
   id: string; kind: "manual" | "scheduled" | "before-update" | "before-restore"; state: "running" | "complete" | "failed";
   created_at: string; bytes: number; stored_name: string; same_host: boolean; downtime_s: number; error: string;
   restore_test: { at: string; ok: boolean; detail: string } | null; versions: Record<string, string | null>;
+ outside?: { state: string; error?: string } | null;
 };
 type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; backups: Backup[] };
 
@@ -73,6 +74,8 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
                   : <span className="pill plain">{t("Not tested yet")}</span>}
               </div>
               <span className="muted">{b.state === "complete" ? t("{size} on {host}", { size: size(b.bytes), host: b.stored_name }) : b.error}{b.same_host ? ` · ${t("same machine")}` : ""}{b.state === "complete" && b.downtime_s ? ` · ${t("stopped for {seconds} s", { seconds: b.downtime_s })}` : ""}</span>
+              {b.outside?.state === "copied" && <span className="muted">{t("Also outside the fleet")}</span>}
+              {b.outside?.state === "failed" && <span>{t("Not outside the fleet: {error}", { error: b.outside.error ?? "" })}</span>}
               {b.restore_test && !b.restore_test.ok && <span>{b.restore_test.detail}</span>}
               {canAct && b.state !== "running" && (
                 <div className="row">

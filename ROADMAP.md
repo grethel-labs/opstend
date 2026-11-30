@@ -14,7 +14,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Idea | Today | What is missing |
 | --- | --- | --- |
 | [One fleet, across sites](docs/concept.md#fleet) | ✅ works | UniFi is connected through the configuration file and tested only against recorded data. Linux is the only managed operating system; Windows and macOS machines are not managed. Rights per site (who may operate which location). Network equipment other than UniFi. |
-| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Host updates were tested on Debian only; other distributions against recorded output. A failed host update is not rolled back. Reading release notes and security advisories of applications. Backups to storage outside the fleet, and backups that only keep what changed. Rebooting hosts and withdrawing public access automatically. |
+| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Host updates were tested on Debian only; other distributions against recorded output. A failed host update is not rolled back. Reading release notes and security advisories of applications. On your own machines every backup is a full copy; only the copies outside the fleet keep what changed. Rebooting hosts and withdrawing public access automatically. |
 | [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Software that has to be built from source; adapters use published container images. Reading documentation on other web sites; paste what matters into the build. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
 | [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Rights per site - a role counts for the whole fleet. Passkeys. Approving straight from a notification, e-mail and Web Push of the installed app. |
@@ -45,8 +45,8 @@ open until there is some.
    in stage 2.
 3. **Replacing the data key.** ~~Managed nodes keep no copy of the cluster's data and no
    data key; controllers are chosen in the app~~ – built, see below.
-4. **Backups outside the fleet:** an encrypted copy of application backups on storage
-   elsewhere.
+4. ~~Backups outside the fleet: an encrypted copy of application backups on storage
+   elsewhere~~ – built, see below.
 
 ### Stage 2 – acceptance
 
@@ -108,6 +108,8 @@ open until there is some.
 | Managed (external) nodes only carry out; volume copies need a ticket; only public keys of API tokens are stored | done | attack tests that failed before; **live**: 24 attempts with the external node's certificate against three controllers refused; backup and restore test across nodes and on the external node; the external node removed, wiped and added again |
 | Managed nodes hold only a view | done | unit tests; **three real processes** whose managed node's database files are searched for the leader's password hash and token keys; **live** on 2026-11-30: a node with a full copy (14 secrets, accounts, jobs, data key) kept only 4 node entries, its host and its app after updating; every secret value, hash and key searched for in all its files was gone; installing, checking and removing an app on it worked; 24 attacks with its certificate refused; quorum recovery reached it |
 | Choosing controllers in the app | done | unit and browser tests; **live** on 2026-11-30: the leading node excluded - another led 12 s later; allowed again, three voters within 14 s |
+| Backups outside the fleet (restic; S3 or SFTP) | done | unit tests, browser test; **live** on 2026-11-30 against Garage (S3) and an SSH server on a VM outside the fleet: all six applications with data copied by themselves; a wrong host key refused; no readable data on the server; a backup deleted locally was brought back from S3 and restored, the database as before. Found and fixed live: copies in parallel failed on the repository lock; the pause after one copy held up the next one; a change of storage did not copy again |
+| Actions that nobody carries out | done | **Correction:** until 2026-11-30 an application action missing from the live code was reported as done although nothing happened; found live while building the off-site copies, now an error, and a test checks that every action is handled |
 | Trust chosen apart from location (managed or fully trusted); setups checked by tests | done | scenario tests; **live**: an external node added as fully trusted got a vote and the CA key 40 s after a local voter stopped, a change committed through the VPN; added again as managed it holds no CA key |
 | System services and applications in their own colours; online demo; write your own adapter | done | unit and browser tests; the published demo clicked through |
 | Automation rules apply to waiting jobs | done | unit test; **live** on 2026-11-30: found with real Debian security updates; after the fix, the waiting update ran as soon as the window was open. **Correction:** until then a job the rules had scheduled for the maintenance window kept that time and ran whatever had changed since - also with the kill switch on |

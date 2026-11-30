@@ -8,11 +8,11 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from opstend.builder import trial as trials
-from opstend.core.models import Host, Node, NodeState, Platform
+from opstend.core.models import Host, Node, NodeState, Platform, utcnow
 from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import backups, manager
+from opstend.workloads import backups, manager, outside
 from opstend.workloads.backups import KIND, Backup, BackupKind, RestoreTest
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.move import Pull, Side
@@ -27,7 +27,8 @@ def storage_node(store: Store, w: Workload) -> Node | None:
     """The node that should keep the backups: another host when there is one.
 
     The same node as last time is preferred, then one at the same site, so that
-    backups stay together and do not cross a VPN without need.
+    backups stay together and do not cross a VPN without need. With storage outside
+    the fleet, your own machines come first: only they copy backups out.
     """
     nodes = [Node.model_validate(d) for d in store.list("node")]
     hosts = {d["id"]: d for d in store.list("host")}
@@ -49,9 +50,16 @@ def storage_node(store: Store, w: Workload) -> Node | None:
     )
     last = earlier[0]["node_id"] if earlier else None
     site = own.site if own else "default"
+    copying = outside.settings(store) is not None
     return sorted(
         others,
-        key=lambda n: (n.id != last, n.labels.get("external") == "yes", n.site != site, n.name),
+        key=lambda n: (
+            copying and not outside.may_copy(n),
+            n.id != last,
+            n.labels.get("external") == "yes",
+            n.site != site,
+            n.name,
+        ),
     )[0]
 
 
@@ -243,6 +251,94 @@ class BackupOps:
                 tr("The backup could not be restored: {reason}", reason=detail or "–")
             )
         return test
+
+    # -- outside the fleet --------------------------------------------------
+
+    def _outside(self) -> tuple[dict[str, Any], dict[str, str]]:
+        stored = outside.settings(self.store)
+        if stored is None:
+            raise RuntimeError(tr("No storage outside the fleet is set up."))
+        return stored, outside.reveal(self.vault, stored)
+
+    async def push_outside(self, backup_id: str) -> dict[str, Any]:
+        """Copy a backup to the storage outside the fleet, from the node keeping it."""
+        record = self.record(backup_id)
+        if record.state != "complete":
+            raise RuntimeError(tr("This backup is not complete."))
+        stored, values = self._outside()
+        node = self.store.get("node", record.node_id)
+        if not outside.may_copy(Node.model_validate(node) if node else None):
+            raise RuntimeError(
+                tr(
+                    "This backup is kept on a managed machine, which is not given the "
+                    "storage's credentials."
+                )
+            )
+        runner = self.storage(record).runner
+        body = outside.request(
+            "push",
+            stored["target"],
+            values,
+            workload=record.workload_id,
+            backup=record.id,
+            record=record.model_dump(mode="json", exclude={"sandbox", "outside"}),
+        )
+        try:
+            done = await outside.call(runner, body)
+        except Exception as exc:
+            record.outside = {
+                "state": "failed",
+                "at": utcnow().isoformat(),
+                "to": outside.describe(stored["target"]),
+                "error": _reason(exc),
+            }
+            await self.save(record)
+            raise
+        record.outside = {
+            "state": "copied",
+            "at": utcnow().isoformat(),
+            "to": outside.describe(stored["target"]),
+            "snapshot": done["snapshot"],
+            "added_bytes": done.get("added_bytes", 0),
+        }
+        await self.save(record)
+        tidy = outside.request(
+            "forget", stored["target"], values, workload=record.workload_id, keep=stored["keep"]
+        )
+        try:
+            await outside.call(runner, tidy)
+        except RuntimeError as exc:  # the copy is there; thinning out can wait
+            log.warning("old copies of %s stay for now: %s", record.workload_id, exc)
+        return {"snapshot": done["snapshot"], "added_bytes": done.get("added_bytes", 0)}
+
+    async def fetch_outside(self, workload_id: str, snapshot: str, node_id: str) -> dict[str, Any]:
+        """Bring a copy from outside back to a node, so that it can be restored."""
+        stored, values = self._outside()
+        doc = self.store.get("node", node_id)
+        node = Node.model_validate(doc) if doc else None
+        if node is None or not node.host_id or not outside.may_copy(node):
+            raise RuntimeError(tr("Choose one of your own machines to bring the copy to."))
+        side = self.side(node.host_id)[0]
+        found = await outside.call(
+            side.runner, outside.request("fetch", stored["target"], values, snapshot=snapshot)
+        )
+        if found.get("workload") != workload_id:
+            raise RuntimeError(tr("This copy belongs to another application."))
+        known = self.store.get(KIND, str(found.get("backup")))
+        # What the cluster remembers wins over what travelled with the files.
+        record = Backup.model_validate(known or found.get("record") or {})
+        if record.id != found.get("backup") or record.workload_id != workload_id:
+            raise RuntimeError(tr("The record that came with this copy does not match it."))
+        record.state, record.node_id, record.stored_on = "complete", node.id, node.host_id
+        record.sandbox = record.restore_test = None
+        record.outside = {
+            "state": "copied",
+            "at": utcnow().isoformat(),
+            "to": outside.describe(stored["target"]),
+            "snapshot": found["snapshot"],
+        }
+        await self.save(record)
+        return {"backup": record.id}
 
     async def restore(self, backup_id: str) -> dict[str, Any]:
         """Put the application back to the backup: its data, and the version it had then."""

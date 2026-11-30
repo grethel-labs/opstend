@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,backup-delete,volume-export,volume-import,second-factor-off,recovery,setup-code,plan,apply,fingerprint,check-config} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,plan,apply,fingerprint,check-config} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,backup-delete,volume-export,volume-import,second-factor-off,recovery,setup-code,plan,apply,fingerprint,check-config}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,plan,apply,fingerprint,check-config}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -25,6 +25,8 @@ positional arguments:
     isolate             rebuild the firewall around workload networks (root)
     service-address     add or release a workload's fixed address (JSON on stdin, root)
     backup-delete       delete one backup from this host (JSON on stdin, root)
+    offsite             copy backups to storage outside the fleet and back (JSON on
+                        stdin, root)
     volume-export       write a workload volume as a stream (root)
     volume-import       read a workload volume as a stream (root)
     second-factor-off   turn off a person's second factor when phone and recovery codes
@@ -165,6 +167,15 @@ options:
 
 ```text
 usage: opstend backup-delete [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend offsite`
+
+```text
+usage: opstend offsite [-h]
 
 options:
   -h, --help  show this help message and exit
