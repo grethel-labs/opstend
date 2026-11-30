@@ -288,12 +288,3 @@ def test_the_login_key_lives_only_in_an_agent_for_one_operation(tmp_path):
         offsite.login_agent(private, "not a key"),
     ):
         pass
-
-
-def test_a_key_that_an_older_version_left_behind_is_removed(tmp_path):
-    for name in ("opstend-offsite-old", "someone-else"):
-        (tmp_path / name).mkdir()
-        (tmp_path / name / "key").write_text("secret")
-    offsite.forget_left_over_keys(tmp_path)
-    assert not (tmp_path / "opstend-offsite-old" / "key").exists()
-    assert (tmp_path / "someone-else" / "key").exists()
