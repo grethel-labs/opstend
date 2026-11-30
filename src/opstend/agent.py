@@ -60,11 +60,16 @@ def check(argv: list[str]) -> None:
     if not argv or not all(isinstance(a, str) for a in argv):
         raise PermissionError("argv must be a list of strings")
     prog = os.path.basename(argv[0])
-    if prog == "opstend" and argv[1:2] == ["self-update"] and len(argv) <= 4:
-        if len(argv) == 4 and (
-            argv[2] != "--version" or not re.fullmatch(r"[0-9][0-9a-z.-]{0,31}", argv[3])
+    if prog == "opstend" and argv[1:2] == ["self-update"]:
+        rest = argv[2:]
+        if rest[-1:] == ["--background"]:
+            rest = rest[:-1]
+        if rest and not (
+            len(rest) == 2
+            and rest[0] == "--version"
+            and re.fullmatch(r"[0-9][0-9a-z.-]{0,31}", rest[1])
         ):
-            raise PermissionError("self-update accepts only --version <version>")
+            raise PermissionError("self-update accepts only --version <version> [--background]")
         return
     if prog == "opstend" and len(argv) == 2 and argv[1] in OPSTEND_COMMANDS:
         return

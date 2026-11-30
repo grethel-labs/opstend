@@ -573,6 +573,9 @@ CONFIG_DOCS = {
     "ZorecConfig.context_tokens": "The model's context window",
     "ZorecConfig.local": "Data stays in your network (default true for ollama)",
     "AgentConfig.consoles": "Administrators may open root consoles on this host",
+    "Config.updates": "Looking for new OpsTend releases",
+    "UpdatesConfig.check": "Ask GitHub every six hours for a newer release",
+    "UpdatesConfig.channel": "stable, or preview to be offered pre-releases too",
 }
 
 

@@ -132,6 +132,8 @@ class Node(Stored):
     cert_expires: datetime | None = None
     # The newest copy of OpsTend's state this node holds (see disaster.copies).
     recovery_copy: str | None = None
+    # How the last update of OpsTend on this node went (see updates.selfupdate).
+    update_result: dict[str, Any] | None = None
     # What this node's version can do that others rely on, e.g. "fence".
     features: list[str] = Field(default_factory=list)
 

@@ -49,6 +49,7 @@ from opstend.core.models import Node, Trust, Usage
 from opstend.disaster import copies as state_copies
 from opstend.disaster.copies import NAME
 from opstend.i18n import tr
+from opstend.updates import selfupdate
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -352,6 +353,18 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
         return {**answer, "signature": ca.sign_answer(body.csr.encode(), answer)}
 
 
+def _update_result(found: Any) -> dict[str, Any] | None:
+    """What a node says about its last update, cut to what is expected."""
+    if not isinstance(found, dict):
+        return None
+    return {
+        "version": str(found.get("version", ""))[:32],
+        "ok": found.get("ok") is True,
+        "message": _one_line(found.get("message", ""))[:500],
+        "at": str(found.get("at", ""))[:40],
+    }
+
+
 def _proof_ok(body: JoinRequest, token: dict[str, Any]) -> bool:
     import hmac
 
@@ -465,8 +478,10 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         from opstend.agent import AgentRunner
 
         version = str(body.get("version", ""))
-        result = await AgentRunner(timeout=900).run(
-            ["/opt/opstend/current/bin/opstend", "self-update", "--version", version], check=False
+        # In the background: the update restarts the very service that is answering.
+        result = await AgentRunner(timeout=90).run(
+            [selfupdate.COMMAND, "self-update", "--version", version, "--background"],
+            check=False,
         )
         return {"code": result.code, "output": (result.stdout + result.stderr)[-2000:]}
 
@@ -612,6 +627,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         node["features"] = (
             [str(f)[:32] for f in features[:16]] if isinstance(features, list) else []
         )
+        node["update_result"] = _update_result(body.get("update_result"))
         have = body.get("recovery_copy")
         node["recovery_copy"] = have if isinstance(have, str) and NAME.fullmatch(have) else None
         if isinstance(body.get("cert_expires"), str):

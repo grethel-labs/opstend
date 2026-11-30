@@ -67,6 +67,7 @@ zorec:
 | `integrations` | Integrations |  | Systems connected by file (usually added in the web app instead) |
 | `zorec` | ZorecConfig |  | A first model for Zorec; afterwards managed in Settings → AI |
 | `agent` | AgentConfig |  | The privileged host agent |
+| `updates` | UpdatesConfig |  | Looking for new OpsTend releases |
 | `discovery_subnets` | list of string |  | Extra private networks to search, such as 192.168.2.0/24 |
 
 ## AgentConfig
@@ -147,6 +148,13 @@ zorec:
 | `unifi_site` | string | `"default"` | Site name in the UniFi controller |
 | `unifi_os` | boolean | `true` | True for UniFi OS consoles |
 | `cert_file` | string |  | Pinned certificate (PEM) |
+
+## UpdatesConfig
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `check` | boolean | `true` | Ask GitHub every six hours for a newer release |
+| `channel` | `stable` \\| `preview` | `"stable"` | stable, or preview to be offered pre-releases too |
 
 ## ZorecConfig
 

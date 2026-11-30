@@ -30,6 +30,7 @@ from pydantic import Field
 from opstend.core.audit import AuditLog
 from opstend.core.models import Localized, utcnow
 from opstend.core.store import Store
+from opstend.i18n import tr
 
 
 class JobState(StrEnum):
@@ -44,6 +45,10 @@ class JobState(StrEnum):
     REJECTED = "rejected"
     CANCELLED = "cancelled"
 
+
+# Steps that may be run again after the node running them stopped: each first looks
+# at what is already so. Updating OpsTend ends with the leader restarting itself.
+RESUMABLE = frozenset({"opstend.self_update"})
 
 TERMINAL = {
     JobState.SUCCEEDED,
@@ -246,7 +251,7 @@ class Engine:
             raise JobError("approval refers to a different preview")
         if current != job.fingerprint:
             job.state = JobState.REJECTED
-            job.message = "The target changed after the preview. Create a new preview."
+            job.message = tr("The target changed after the preview. Create a new preview.")
             await self._save(job)
             self.audit.record(actor, "job.stale", job.target, "refused", job.id)
             raise JobError(job.message)
@@ -277,6 +282,33 @@ class Engine:
         self.audit.record("opstend", "job.withdraw", job.target, job_id=job.id)
         return job
 
+    async def adopt(self, job_id: str) -> Job:
+        """Deal with a job whose runner is gone (the leader stopped or lost the lead)."""
+        async with self._locks.setdefault(job_id, asyncio.Lock()):
+            job = self.get(job_id)
+            if job.state in (JobState.RUNNING, JobState.VERIFYING):
+                await self._abandoned(job)
+            return job
+
+    async def _abandoned(self, job: Job) -> None:
+        open_steps = [s for s in job.steps if s.state != StepState.DONE]
+        if all(s.action in RESUMABLE for s in open_steps):
+            for step in open_steps:
+                step.state = StepState.PENDING
+            job.state = JobState.SCHEDULED
+            job.not_before = None  # it was under way; no waiting for another window
+            job.message = tr("The node that ran this job stopped. The new leader carries on.")
+        else:
+            for step in open_steps:
+                running = step.state == StepState.RUNNING
+                step.state = StepState.FAILED if running else StepState.SKIPPED
+            job.state = JobState.FAILED
+            job.message = tr(
+                "The node that ran this job stopped before it finished. Check the target."
+            )
+        await self._save(job)
+        self.audit.record("opstend", "job.adopt", job.target, job_id=job.id)
+
     async def run(self, job_id: str) -> Job:
         lock = self._locks.setdefault(job_id, asyncio.Lock())
         async with lock:
@@ -292,10 +324,10 @@ class Engine:
             completed: list[tuple[Step, dict[str, Any]]] = []
             ctx = Context(job=job, store=self.store, log=lambda m: None)
             for step in job.steps:
+                if step.state == StepState.DONE:  # carried on after a change of leader
+                    continue
                 if self._term() != job.term or not self._is_leader():
-                    job.state = JobState.FAILED
-                    job.message = "Leadership changed during the job. The new leader reconciles it."
-                    await self._save(job)
+                    await self._abandoned(job)
                     return job
                 action = self.registry.get(step.action)
                 step.state = StepState.RUNNING
@@ -329,7 +361,7 @@ class Engine:
                     return job
                 step.finished_at = datetime.now(UTC)
             job.state = JobState.SUCCEEDED
-            job.message = "Done and confirmed by readback."
+            job.message = tr("Done and confirmed by readback.")
             await self._save(job)
             self.audit.record("opstend", "job.succeeded", job.target, job_id=job.id)
             return job
@@ -350,9 +382,9 @@ class Engine:
                 step.state = StepState.SKIPPED
         job.state = JobState.ROLLED_BACK if completed and rolled else JobState.FAILED
         job.message = (
-            "A step failed. Completed steps were rolled back."
+            tr("A step failed. Completed steps were rolled back.")
             if job.state == JobState.ROLLED_BACK
-            else "A step failed. Check the target; manual follow-up may be needed."
+            else tr("A step failed. Check the target; manual follow-up may be needed.")
         )
         await self._save(job)
         self.audit.record("opstend", "job." + job.state, job.target, "failed", job.id)

@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import socket
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -96,6 +97,11 @@ class AgentConfig(Strict):
     consoles: bool = True  # administrators may open root consoles on this host
 
 
+class UpdatesConfig(Strict):
+    check: bool = True  # ask GitHub for new OpsTend releases
+    channel: Literal["stable", "preview"] = "stable"
+
+
 class Config(Strict):
     node: NodeConfig = Field(default_factory=NodeConfig)
     data_dir: str = "/var/lib/opstend"
@@ -104,6 +110,7 @@ class Config(Strict):
     integrations: Integrations = Field(default_factory=Integrations)
     zorec: ZorecConfig = Field(default_factory=ZorecConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
+    updates: UpdatesConfig = Field(default_factory=UpdatesConfig)
     discovery_subnets: list[str] = Field(default_factory=list)
 
     @classmethod

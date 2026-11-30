@@ -9,22 +9,31 @@ The release pipeline publishes the wheel, `SHA256SUMS` and a Sigstore bundle for
    identity (fails closed), then the wheel's SHA-256,
 3. installs the wheel into a fresh environment `releases/<version>`,
 4. switches the `current` link atomically and restarts the service,
-5. waits for the health check, otherwise switches back and restarts again.
+5. waits until the new version answers, otherwise switches back and restarts again,
+6. restarts the host agent, so that it runs the new version too.
+
+The result is written to `update-result.json`, which the node reports to the leader.
+From the web app an update runs in the background (`--background`): it restarts the
+very service that asked for it.
 
 Across the fleet the rollout planner orders the nodes, so voters update one at
-a time and the control plane keeps its majority.
+a time, the leader last, and the control plane keeps its majority.
 """
 
 from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import os
+import platform
 import re
 import shutil
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +43,10 @@ REPO = "grethel-labs/opstend"
 IDENTITY = f"https://github.com/{REPO}/.github/workflows/release.yml@refs/heads/main"
 ISSUER = "https://token.actions.githubusercontent.com"
 MAX_WHEEL = 64 * 1024 * 1024
+COMMAND = "/opt/opstend/current/bin/opstend"
+RESULT = "update-result.json"
+UNIT = "opstend-self-update"
+SYSTEMD = Path("/run/systemd/system")
 
 
 class UpdateError(RuntimeError):
@@ -184,15 +197,87 @@ class Layout:
                 shutil.rmtree(self.releases / old)
 
 
-def restart_service() -> None:
-    if Path("/run/systemd/system").is_dir():
-        subprocess.run(["systemctl", "restart", "opstend.service"], check=True)  # noqa: S607
+def restart_service(name: str = "opstend") -> None:
+    if SYSTEMD.is_dir():
+        subprocess.run(["systemctl", "restart", f"{name}.service"], check=True)  # noqa: S607
     else:
-        subprocess.run(["rc-service", "opstend", "restart"], check=True)  # noqa: S607
+        subprocess.run(["rc-service", name, "restart"], check=True)  # noqa: S607
 
 
-def healthy(url: str, timeout: float = 90.0, cert: Path = Path("/etc/opstend/tls.crt")) -> bool:
-    """Wait until the local web app answers, trusting exactly this node's certificate."""
+def install_units(release: Path, units: Path = Path("/etc/systemd/system")) -> None:
+    """The service definitions of this release, as the installer puts them there. A
+    unit changed to run the demo stays that way.
+    """
+    if not SYSTEMD.is_dir():
+        return
+    changed = False
+    for source in sorted(release.glob("lib/python3*/site-packages/opstend/service/systemd")):
+        for name in ("opstend.service", "opstend-agent.service"):
+            target = units / name
+            if not (source / name).is_file() or not target.is_file():
+                continue
+            text = (source / name).read_text()
+            if "serve --demo --config" in target.read_text():
+                text = text.replace("serve --config", "serve --demo --config")
+            if text != target.read_text():
+                target.write_text(text)
+                changed = True
+    if changed:
+        subprocess.run(["systemctl", "daemon-reload"], check=True)  # noqa: S607
+
+
+def read_result(root: Path = Path("/opt/opstend")) -> dict[str, Any] | None:
+    """How the last update on this machine went."""
+    try:
+        found = json.loads((root / RESULT).read_text())
+    except (OSError, ValueError):
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def write_result(root: Path, version: str, ok: bool, message: str = "") -> None:
+    record = {
+        "version": version,
+        "ok": ok,
+        "message": message[:500],
+        "at": datetime.now(UTC).isoformat(),
+    }
+    path = root / RESULT
+    part = path.with_suffix(".part")
+    part.write_text(json.dumps(record))
+    part.chmod(0o644)  # the unprivileged service reads it
+    part.replace(path)
+
+
+def start_in_background(version: str, run: Any = subprocess.run) -> str:
+    """Run the update on its own, apart from the service and the agent it restarts."""
+    command = [COMMAND, "self-update", "--version", version]
+    if SYSTEMD.is_dir():
+        run(["systemctl", "reset-failed", f"{UNIT}.service"], check=False, capture_output=True)
+        started = run(
+            ["systemd-run", "--collect", "--quiet", f"--unit={UNIT}", *command],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if started.returncode != 0:
+            if "already" in started.stderr:
+                return "an update is running already"
+            raise UpdateError(f"could not start the update: {started.stderr.strip()[:300]}")
+    else:
+        with open("/var/log/opstend-self-update.log", "ab") as log:
+            subprocess.Popen(
+                command, start_new_session=True, stdin=subprocess.DEVNULL, stdout=log, stderr=log
+            )
+    return "update started"
+
+
+def healthy(
+    url: str, timeout: float = 90.0, cert: Path = Path("/etc/opstend/tls.crt"), version: str = ""
+) -> bool:
+    """Wait until the local web app answers (with `version`, if given), trusting
+    exactly this node's certificate.
+    """
     verify: Any = True
     if cert.exists():
         import ssl
@@ -204,9 +289,12 @@ def healthy(url: str, timeout: float = 90.0, cert: Path = Path("/etc/opstend/tls
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            if httpx.get(url, verify=verify, timeout=3).status_code == 200:
+            answer = httpx.get(url, verify=verify, timeout=3)
+            if answer.status_code == 200 and (
+                not version or answer.json().get("version") == version
+            ):
                 return True
-        except httpx.HTTPError:
+        except (httpx.HTTPError, ValueError):
             pass
         time.sleep(2)
     return False
@@ -233,6 +321,18 @@ class SelfUpdater:
         rel = pick_release(resp.json(), channel)
         return rel if rel and newer(rel.version, self.current) else None
 
+    def find(self, version: str) -> Release | None:
+        """Exactly this release, if it is newer than what runs. Naming a version
+        includes previews.
+        """
+        parse_version(version)
+        resp = self.client.get(f"https://api.github.com/repos/{REPO}/releases/tags/v{version}")
+        if resp.status_code == 404:
+            return None
+        resp.raise_for_status()
+        rel = pick_release([resp.json()], "preview")
+        return rel if rel and newer(rel.version, self.current) else None
+
     def _get(self, url: str, limit: int) -> bytes:
         with self.client.stream("GET", url) as resp:
             resp.raise_for_status()
@@ -257,10 +357,21 @@ class SelfUpdater:
         if dest.exists():
             shutil.rmtree(dest)
         uv = str(self.layout.root / "bin" / "uv")
-        env = {**os.environ, "UV_PYTHON_INSTALL_DIR": str(self.layout.root / "python")}
-        subprocess.run([uv, "venv", "-q", "--python", "3.13", str(dest)], check=True, env=env)
+        env = {
+            **os.environ,
+            "UV_PYTHON_INSTALL_DIR": str(self.layout.root / "python"),
+            "UV_CACHE_DIR": str(self.layout.root / "cache"),
+        }
+        # The same interpreter as now: on some architectures none can be downloaded.
+        python = str(getattr(sys, "_base_executable", "") or "3.13")
+        subprocess.run([uv, "venv", "-q", "--python", python, str(dest)], check=True, env=env)
+        extra = (
+            ["--extra-index-url", "https://www.piwheels.org/simple"]
+            if platform.machine().startswith("armv7")
+            else []
+        )
         subprocess.run(
-            [uv, "pip", "install", "-q", f"{path}[signing]"],
+            [uv, "pip", "install", "-q", *extra, f"{path}[signing]"],
             check=True,
             env={**env, "VIRTUAL_ENV": str(dest)},
         )
@@ -271,16 +382,29 @@ class SelfUpdater:
 
     def apply(self, rel: Release, health_url: str) -> str:
         """Install, switch, restart and confirm. Returns the active version afterwards."""
-        self.stage(rel)
-        previous = self.layout.switch(rel.version)
-        restart_service()
-        if healthy(health_url):
-            self.layout.prune()
-            if self.layout.root == Path("/opt/opstend"):
-                with contextlib.suppress(OSError):  # the update itself is done
-                    self.layout.link_command()
-            return rel.version
-        if previous:
-            self.layout.switch(previous)
+        os.umask(0o022)  # the unprivileged service must be able to read the release
+        installed = self.layout.root == Path("/opt/opstend")
+        try:
+            dest = self.stage(rel)
+            previous = self.layout.switch(rel.version)
+            if installed:
+                install_units(dest)
             restart_service()
-        raise UpdateError(f"{rel.version} did not become healthy; returned to {previous}")
+            if not healthy(health_url, version=rel.version):
+                if previous:
+                    self.layout.switch(previous)
+                    if installed:
+                        install_units(self.layout.releases / previous)
+                    restart_service()
+                raise UpdateError(f"{rel.version} did not become healthy; returned to {previous}")
+        except Exception as exc:
+            write_result(self.layout.root, rel.version, False, str(exc))
+            raise
+        write_result(self.layout.root, rel.version, True)
+        self.layout.prune()
+        if installed:
+            with contextlib.suppress(OSError):  # the update itself is done
+                self.layout.link_command()
+        # Last: it may end whatever started this update.
+        restart_service("opstend-agent")
+        return rel.version

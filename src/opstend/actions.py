@@ -979,12 +979,7 @@ class LiveBackend:
             await mark_tested(self.store, p["workload"], self.write)
             return result
         if action == "opstend.self_update":
-            if self.node_update is None:
-                raise RuntimeError("cluster transport is not ready")
-            result = await self.node_update(p["node"], p["version"])
-            if result.get("code") != 0:
-                raise RuntimeError(result.get("output", "self-update failed")[-300:])
-            return result
+            return await self._self_update(p["node"], p["version"])
         if action == "service.restart":
             svc = self.store.get("service", p["service"]) or {}
             if svc.get("workload_id"):
@@ -1026,6 +1021,58 @@ class LiveBackend:
                 )
             return {}
         raise RuntimeError(tr("{action} is not available on live systems yet", action=action))
+
+    update_every = 5.0  # how often to look whether a node runs the new version
+    update_patience = 1200.0  # seconds one node may take
+
+    async def _self_update(self, node_id: str, version: str) -> dict[str, Any]:
+        """Start the update on one node, then wait until it reports the new version or
+        that it went back. Safe to run again: a new leader does after updating itself.
+        """
+        node = self.store.get("node", node_id)
+        if node is None:
+            raise RuntimeError(tr("This node is not part of the cluster any more."))
+        name = node.get("name", node_id)
+        if node.get("version") == version:
+            return {"already": True}
+        if "self-update" not in node.get("features", []):
+            raise RuntimeError(
+                tr(
+                    "OpsTend on {name} is too old to update itself from the app. Update it "
+                    "once with the installer.",
+                    name=name,
+                )
+            )
+        if self.node_update is None:
+            raise RuntimeError("cluster transport is not ready")
+        before = (node.get("update_result") or {}).get("at", "")
+        started = await self.node_update(node_id, version)
+        if started.get("code") != 0:
+            raise RuntimeError(str(started.get("output", "self-update failed"))[-300:])
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.update_patience
+        while loop.time() < deadline:
+            await asyncio.sleep(self.update_every)
+            node = self.store.get("node", node_id) or {}
+            if node.get("version") == version and node.get("state") == "healthy":
+                return {"updated": True}
+            told = node.get("update_result") or {}
+            if told.get("version") == version and told.get("at", "") > before and not told["ok"]:
+                raise RuntimeError(
+                    tr(
+                        "{name} could not be updated: {reason}",
+                        name=name,
+                        reason=str(told.get("message", ""))[:300],
+                    )
+                )
+        raise RuntimeError(
+            tr(
+                "{name} did not report version {version} in time. Look at its log: "
+                "journalctl -u opstend-self-update.",
+                name=name,
+                version=version,
+            )
+        )
 
     def _adapters(self) -> dict[str, Any]:
         from opstend.workloads.catalog import Adapter, load_builtin
@@ -1246,6 +1293,9 @@ class LiveBackend:
         return stats
 
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
+        if action == "opstend.self_update":
+            node = self.store.get("node", p["node"]) or {}
+            return bool(node.get("version") == p["version"])
         if action == "guest.power":
             guest, adapter = self._guest(p["guest"])
             state = getattr(adapter, "state", None)
