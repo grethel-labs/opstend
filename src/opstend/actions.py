@@ -15,6 +15,8 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Protocol
 
+import httpx
+
 from opstend.adapters.base import Compute, GuestAction
 from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError
 from opstend.core.models import Guest, GuestKind, GuestState, Health
@@ -1052,6 +1054,7 @@ class LiveBackend:
 
     update_every = 5.0  # how often to look whether a node runs the new version
     update_patience = 1200.0  # seconds one node may take
+    ask_patience = 180.0  # seconds to keep asking a node that cannot answer just now
 
     async def _self_update(self, node_id: str, version: str) -> dict[str, Any]:
         """Start the update on one node, then wait until it reports the new version or
@@ -1074,10 +1077,29 @@ class LiveBackend:
         if self.node_update is None:
             raise RuntimeError("cluster transport is not ready")
         before = (node.get("update_result") or {}).get("at", "")
-        started = await self.node_update(node_id, version)
+        loop = asyncio.get_running_loop()
+        asking_until = loop.time() + self.ask_patience
+        while True:
+            try:
+                started = await self.node_update(node_id, version)
+                break
+            except (httpx.HTTPError, OSError) as exc:
+                # It may be restarting, into this very version: a new leader asks again
+                # about an update that is under way.
+                if loop.time() >= asking_until:
+                    raise RuntimeError(
+                        tr(
+                            "{name} did not answer the request to update: {reason}",
+                            name=name,
+                            reason=str(exc)[:200],
+                        )
+                    ) from exc
+            await asyncio.sleep(self.update_every)
+            node = self.store.get("node", node_id) or {}
+            if node.get("version") == version and node.get("state") == "healthy":
+                return {"updated": True}
         if started.get("code") != 0:
             raise RuntimeError(str(started.get("output", "self-update failed"))[-300:])
-        loop = asyncio.get_running_loop()
         deadline = loop.time() + self.update_patience
         while loop.time() < deadline:
             await asyncio.sleep(self.update_every)
