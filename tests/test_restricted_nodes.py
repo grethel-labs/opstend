@@ -371,7 +371,9 @@ def test_a_view_holds_only_what_the_node_needs():
     assert set(view["docs"]["host"]) == {"linux:far"}
     assert set(view["docs"]["workload"]) == {"mine", "moved"}, "also what it has to stop"
     assert set(view["docs"]["adapter"]) == {"drafted", "other"}
-    assert set(view["docs"]["service"]) == {"wl-mine", "wl-moved"}
+    assert set(view["docs"]["service"]) == {"wl-mine", "wl-moved", "wl-gone"}, (
+        "also the entry of an app that is gone, so the node can remove it"
+    )
     assert (
         "usage" in view["docs"]["node"]["node-far"]
         and "usage" not in view["docs"]["node"]["node-a"]
@@ -484,3 +486,35 @@ def test_the_choice_says_how_many_could_decide_afterwards():
         assert done["possible"] == before["possible"]
         assert back["possible"] == before["possible"] + 1
         assert bool(back["warnings"]) is (back["possible"] < 3)
+
+
+async def test_a_node_on_a_view_removes_the_entry_of_a_removed_app(monkeypatch):
+    """Regression (found in the lab): a removed app on a managed node kept showing as
+    healthy, because its entry was not in the node's view and nobody else removes it.
+    """
+    from opstend.cluster import views
+    from opstend.core.store import Store
+
+    leader = Store()
+    leader.put(
+        "node",
+        "node-far",
+        {"id": "node-far", "name": "far", "host_id": "linux:far", "labels": {"external": "yes"}},
+    )
+    leader.put("workload", "gone", {"id": "gone", "host_id": "linux:far", "state": "removed"})
+    leader.put(
+        "service",
+        "wl-gone",
+        {"id": "wl-gone", "workload_id": "gone", "host_id": "linux:far", "name": "gone"},
+    )
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    rt.store.restore(views.view_for(leader, "node-far"))
+    monkeypatch.setattr(rt, "own_hosts", lambda: ["linux:far"])
+    written = []
+
+    async def write(command):
+        written.append(command)
+
+    monkeypatch.setattr(rt, "write", write)
+    await rt._watch_workloads()
+    assert written == [{"op": "delete", "kind": "service", "id": "wl-gone"}]
