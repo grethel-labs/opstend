@@ -16,6 +16,7 @@ import logging
 import os
 import pwd
 import re
+import shutil
 import socket
 import struct
 from dataclasses import dataclass
@@ -87,6 +88,28 @@ def check(argv: list[str]) -> None:
         raise PermissionError("sshd may only print its configuration")
     if prog == "cat" and not all(a.startswith(READABLE) for a in argv[1:]):
         raise PermissionError("cat may only read system facts")
+
+
+NEEDRESTART = Path("/etc/needrestart/conf.d/opstend.conf")
+KEEP_RUNNING = """# Written by OpsTend. needrestart (Ubuntu, Debian) restarts services right after
+# a package update, while apt is still running. Restarting OpsTend then cuts off the
+# update it is carrying out; restarting its agent would stop apt halfway.
+$nrconf{override_rc}{qr(^opstend(-agent)?\\.service$)} = 0;
+"""
+
+
+def keep_running_through_updates(path: Path = NEEDRESTART) -> None:
+    """Also before needrestart is installed: the update that brings it counts too."""
+    if path == NEEDRESTART and not shutil.which("apt-get"):
+        return
+    try:
+        if path.exists() and path.read_text() == KEEP_RUNNING:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(KEEP_RUNNING)
+        path.chmod(0o644)
+    except OSError as exc:
+        log.warning("could not tell needrestart to leave OpsTend running: %s", exc)
 
 
 def peer_uid(sock: socket.socket) -> int:
@@ -266,6 +289,8 @@ class Agent:
             os.chown(made, service.pw_uid, service.pw_gid)
         os.chmod(made, 0o600)
         os.replace(made, self.path)
+        if os.geteuid() == 0:
+            keep_running_through_updates()
         log.info("agent listening on %s", self.path)
         watchers = (
             [asyncio.create_task(w()) for w in (self._vpn_watchdog, self._isolation_watchdog)]

@@ -9,9 +9,13 @@ inventory and updates for apt, dnf/yum, zypper, apk and pacman.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import platform as pyplatform
 import re
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -31,6 +35,8 @@ from opstend.core.models import (
     Update,
     Usage,
 )
+
+log = logging.getLogger("opstend.linux")
 
 ARCH_ALIASES = {
     "x86_64": "amd64",
@@ -77,6 +83,14 @@ def package_manager_for(os_release: dict[str, str]) -> str:
     return "unknown"
 
 
+class UpdatesUnknown(RuntimeError):
+    """Nobody can tell which updates there are; `why` as in `Host.update_problem`."""
+
+    def __init__(self, why: str) -> None:
+        super().__init__(why)
+        self.why = why
+
+
 # --- update parsers ---------------------------------------------------------
 
 
@@ -114,11 +128,19 @@ def parse_dnf_check_update(text: str, security: set[str]) -> list[dict[str, Any]
 
 
 def parse_dnf_security(text: str) -> set[str]:
+    """`dnf updateinfo list --security`. dnf 4 writes "ID Important/Sec. package",
+    dnf 5 (Fedora 41 and later) "ID security Important package issued".
+    """
     names = set()
     for line in text.splitlines():
         parts = line.split()
         if len(parts) >= 3 and "/Sec" in parts[1]:
-            names.add(re.sub(r"-[^-]+-[^-]+$", "", parts[2]))
+            package = parts[2]
+        elif len(parts) >= 4 and parts[1] == "security":
+            package = parts[3]
+        else:
+            continue
+        names.add(re.sub(r"-[^-]+-[^-]+$", "", package))
     return names
 
 
@@ -186,6 +208,21 @@ def parse_installed(manager: str, text: str) -> list[tuple[str, str]]:
                 pkgs.append((parts[0], parts[1]))
     return pkgs
 
+
+# Fetch the package lists; without this, "no updates" may only mean that nobody looked.
+# Not every distribution does it by itself. checkupdates syncs a copy of its own, since
+# syncing pacman's without upgrading would invite partial upgrades.
+REFRESH = {
+    "apt": ["apt-get", "-q", "-o", "APT::Update::Error-Mode=any", "update"],
+    "dnf": ["dnf", "-q", "--refresh", "makecache"],
+    "zypper": ["zypper", "-n", "-q", "refresh"],
+    "apk": ["apk", "update", "-q"],
+    "pacman": ["checkupdates"],
+}
+REFRESH_EVERY = 6 * 3600.0
+RETRY_AFTER = 3600.0
+STALE_AFTER = 24 * 3600.0  # a failure is only worth telling when the lists are this old
+ZYPPER_LOCKED = 7  # somebody else is using the package manager right now
 
 UPGRADE = {
     "apt": [
@@ -287,6 +324,12 @@ class Linux:
         self.runner = runner or Runner()
         self.site = site
         self.facts = HostFacts()
+        self.clock: Callable[[], float] = time.monotonic
+        self._refresh_due = 0.0
+        self._refreshed_at: float | None = None
+        self._refresh_failed = False
+        self._refreshing: asyncio.Task[None] | None = None
+        self._listed: list[dict[str, Any]] = []
 
     async def _out(self, argv: list[str], check: bool = True) -> str:
         return (await self.runner.run(argv, check=check)).stdout
@@ -363,7 +406,17 @@ class Linux:
         if f.libvirt:
             for name, _state in parse_virsh_list(await self._out(["virsh", "list", "--all"])):
                 inv.guests.append(await self._vm(name))
-        for upd in await self.updates():
+        found: list[dict[str, Any]] = []
+        try:
+            found = await self.updates()
+        except UpdatesUnknown as exc:
+            inv.hosts[-1].update_problem = exc.why
+        except (CommandError, OSError) as exc:  # the rest of the report still counts
+            log.warning("could not list the updates of %s: %s", f.hostname, exc)
+            inv.hosts[-1].update_problem = "list"
+        else:
+            inv.hosts[-1].update_problem = self._lists_problem()
+        for upd in found:
             inv.updates.append(
                 Update(
                     id=f"{self.host_id}:{upd['name']}",
@@ -448,7 +501,60 @@ class Linux:
 
     # -- packages --------------------------------------------------------
 
+    def _fetching(self) -> bool:
+        return self._refreshing is not None and not self._refreshing.done()
+
+    def _keep_lists_fresh(self) -> None:
+        """Start fetching the package lists when that is due, without waiting for it.
+        Only on this machine itself, where the agent may do it.
+        """
+        command = REFRESH.get(self.facts.manager)
+        if (
+            command is None
+            or self.runner.ssh
+            or self._fetching()
+            or self.clock() < self._refresh_due
+        ):
+            return
+        self._refreshing = asyncio.create_task(self._refresh(command))
+
+    async def _refresh(self, command: list[str]) -> None:
+        try:
+            result = await self.runner.run(command, check=False, timeout=900)
+            # checkupdates says 2 when there is nothing to upgrade.
+            ok = result.code == 0 or (command == ["checkupdates"] and result.code == 2)
+            why = result.stderr.strip()[-300:]
+        except (CommandError, OSError) as exc:
+            ok, why = False, str(exc)
+        self._refresh_failed = not ok
+        if ok:
+            self._refreshed_at = self.clock()
+        else:
+            log.warning("could not fetch the package lists: %s", why)
+        self._refresh_due = self.clock() + (REFRESH_EVERY if ok else RETRY_AFTER)
+
+    def _lists_problem(self) -> str:
+        """A single failure, such as a busy package manager, is no news."""
+        recent = self._refreshed_at is not None and self.clock() - self._refreshed_at < STALE_AFTER
+        return "refresh" if self._refresh_failed and not recent else ""
+
     async def updates(self) -> list[dict[str, Any]]:
+        """The waiting updates. Package managers dislike two calls at once (zypper
+        refuses), so the lists are fetched after looking, and while that runs the last
+        answer stands.
+        """
+        if self._fetching():
+            return list(self._listed)
+        try:
+            self._listed = await self._list_updates()
+        except CommandError as exc:
+            if not (self.facts.manager == "zypper" and exc.code == ZYPPER_LOCKED):
+                raise
+        finally:
+            self._keep_lists_fresh()
+        return list(self._listed)
+
+    async def _list_updates(self) -> list[dict[str, Any]]:
         m = self.facts.manager
         if m == "apt":
             return parse_apt_simulate(await self._out(["apt-get", "-s", "-q", "upgrade"]))
@@ -463,7 +569,14 @@ class Linux:
         if m == "apk":
             return parse_apk_upgradable(await self._out(["apk", "-u", "list"]))
         if m == "pacman":
-            return parse_checkupdates(await self._out(["checkupdates"], check=False))
+            res = await self.runner.run(["checkupdates", "--nosync"], check=False)
+            if res.code == 127:
+                raise UpdatesUnknown("tools")
+            if res.code not in (0, 2):
+                if self._refreshed_at is None and not self._refresh_failed:
+                    return []  # the first copy of the lists is still on its way
+                raise UpdatesUnknown("list")
+            return parse_checkupdates(res.stdout)
         return []
 
     async def installed(self) -> tuple[str, list[tuple[str, str]]]:
@@ -481,6 +594,8 @@ class Linux:
         if not steps:
             raise Unsupported(f"Linux ({m})", "package upgrades")
         env = {"DEBIAN_FRONTEND": "noninteractive"} if m == "apt" else {}
+        if self._refreshing is not None and not self._refreshing.done():
+            await asyncio.shield(self._refreshing)  # one package manager call at a time
         for argv in steps:
             await self.runner.run(argv, timeout=3600, env=env)
 

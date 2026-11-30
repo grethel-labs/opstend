@@ -55,7 +55,7 @@ project's single source of truth, and it only counts what runs on real systems.
 
 - Every node checks its applications every 30 seconds; after three failures OpsTend restarts them, or deploys them again when parts are gone.
 - Failed nodes lose their roles to healthy ones; the VPN service moves by itself.
-- Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window. Tested with real Debian security updates.
+- Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window. Updates are looked up and installed on Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine and Arch, tested with real updates on lab machines.
 - OpsTend updates itself from the app, one controller at a time with the leading one last, with signature check and going back when the new version does not answer. Tested on lab machines with two published releases.
 - The newest backup of every application is copied to storage outside the fleet (S3 or SFTP), encrypted, sending only what changed, and can be brought back. Tested with S3 and SFTP on lab machines.
 - OpsTend saves its own state, encrypted for a recovery code only you hold, to every node. With one controller left it carries on; with none, it is restored onto a new machine. Applications whose data is gone are never started empty. Both ways tested on lab machines.
@@ -65,7 +65,8 @@ project's single source of truth, and it only counts what runs on real systems.
 
 **Not yet**
 
-- Host updates were tested on Debian only; other distributions against recorded output. A failed host update is not rolled back.
+- On Alpine, Arch and openSUSE OpsTend cannot tell security updates from others, so it installs nothing there by itself; start those updates under Updates.
+- A failed host update is not rolled back.
 - Reading release notes and security advisories of applications.
 - On your own machines every backup is a full copy; only the copies outside the fleet keep what changed.
 - Rebooting hosts and withdrawing public access automatically.

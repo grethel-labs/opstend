@@ -28,6 +28,9 @@ from opstend.i18n import tr
 class Backend(Protocol):
     async def call(self, action: str, params: dict[str, Any]) -> dict[str, Any]: ...
     async def verify(self, action: str, params: dict[str, Any], result: dict[str, Any]) -> bool: ...
+
+    reversible: frozenset[str]  # the actions that `undo` can really take back
+
     async def undo(self, action: str, params: dict[str, Any], result: dict[str, Any]) -> None: ...
 
 
@@ -598,7 +601,7 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
                 describe=describe,
                 execute=execute,
                 check=check,
-                undo=undo,
+                undo=undo if action in backend.reversible else None,
                 facts=FACTS.get(action),
             )
 
@@ -890,6 +893,8 @@ class DemoBackend:
         if action == "publication.withdraw":
             return self.store.get("publication", p["publication"]) is None
         return True
+
+    reversible = frozenset({"guest.power", "publication.withdraw"})
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
         if action == "guest.power" and result.get("before"):
@@ -1367,6 +1372,8 @@ class LiveBackend:
             }[p["action"]]
             return str(await state(guest)) == want
         return True
+
+    reversible = frozenset({"adapter.build", "vpn.access", "unifi.port_profile"})
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
         if action == "adapter.build":

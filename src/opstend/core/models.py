@@ -180,6 +180,10 @@ class Host(Stored):
     observed: Observed | None = None
     tags: list[str] = Field(default_factory=list)
     devices: list[HostDevice] = Field(default_factory=list)
+    # Why the list of updates may be incomplete: "tools" (a program for looking is not
+    # installed), "refresh" (the package lists cannot be fetched) or "list" (the package
+    # manager failed). Empty when the list can be trusted.
+    update_problem: str = ""
 
 
 class GuestKind(StrEnum):

@@ -393,10 +393,14 @@ class Engine:
     async def _rollback(
         self, job: Job, completed: builtins.list[tuple[Step, dict[str, Any]]], ctx: Context
     ) -> None:
-        rolled = True
+        rolled, kept = True, False
         for step, result in reversed(completed):
             try:
-                await self.registry.get(step.action).rollback(step.params, ctx, result)
+                action = self.registry.get(step.action)
+                if not getattr(action, "reversible", True):
+                    kept = True  # it stays done, and is not called anything else
+                    continue
+                await action.rollback(step.params, ctx, result)
                 step.state = StepState.ROLLED_BACK
             except Exception as exc:
                 rolled = False
@@ -404,12 +408,15 @@ class Engine:
         for step in job.steps:
             if step.state == StepState.PENDING:
                 step.state = StepState.SKIPPED
-        job.state = JobState.ROLLED_BACK if completed and rolled else JobState.FAILED
-        job.message = (
-            tr("A step failed. Completed steps were rolled back.")
-            if job.state == JobState.ROLLED_BACK
-            else tr("A step failed. Check the target; manual follow-up may be needed.")
-        )
+        job.state = JobState.ROLLED_BACK if completed and rolled and not kept else JobState.FAILED
+        if job.state == JobState.ROLLED_BACK:
+            job.message = tr("A step failed. Completed steps were rolled back.")
+        elif kept:
+            job.message = tr(
+                "A step failed. What the completed steps changed stays in place. Check the target."
+            )
+        else:
+            job.message = tr("A step failed. Check the target; manual follow-up may be needed.")
         await self._save(job)
         self.audit.record("opstend", "job." + job.state, job.target, "failed", job.id)
 
@@ -455,6 +462,11 @@ class FunctionAction:
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
         return True if self._check is None else await self._check(params, ctx, result)
+
+    @property
+    def reversible(self) -> bool:
+        """Whether there is a way back. Without one, a rollback leaves the step done."""
+        return self._undo is not None
 
     async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
         if self._undo is not None:

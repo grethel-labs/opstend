@@ -14,7 +14,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Idea | Today | What is missing |
 | --- | --- | --- |
 | [One fleet, across sites](docs/concept.md#fleet) | ✅ works | UniFi is connected through the configuration file and tested only against recorded data. For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser. Rights per site (who may operate which location). Network equipment other than UniFi. |
-| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Host updates were tested on Debian only; other distributions against recorded output. A failed host update is not rolled back. Reading release notes and security advisories of applications. On your own machines every backup is a full copy; only the copies outside the fleet keep what changed. Rebooting hosts and withdrawing public access automatically. |
+| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | On Alpine, Arch and openSUSE OpsTend cannot tell security updates from others, so it installs nothing there by itself; start those updates under Updates. A failed host update is not rolled back. Reading release notes and security advisories of applications. On your own machines every backup is a full copy; only the copies outside the fleet keep what changed. Rebooting hosts and withdrawing public access automatically. |
 | [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Software that has to be built from source; adapters use published container images. Reading documentation on other web sites; paste what matters into the build. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
 | [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Rights per site - a role counts for the whole fleet. Passkeys. Approving straight from a notification, e-mail and Web Push of the installed app. |
@@ -41,8 +41,7 @@ open until there is some.
 
 1. ~~OpsTend's own backup, and a way back when controllers are lost~~ – built, see below.
 2. ~~Self-maintenance in the lab: OpsTend's own update through signed releases and real
-   security updates of hosts~~ – done on Debian, see below. Other distributions follow
-   in stage 2.
+   security updates of hosts~~ – done, see below.
 3. ~~Managed nodes keep no copy of the cluster's data and no data key; controllers are
    chosen in the app; replacing the data key~~ – built, see below.
 4. ~~Backups outside the fleet: an encrypted copy of application backups on storage
@@ -50,8 +49,9 @@ open until there is some.
 
 ### Stage 2 – acceptance
 
-5. Long-running operation, slow and broken links between sites, updates from older
-   versions, more of the [setups](docs/reference/scenarios.md) on virtual machines.
+5. ~~Slow and broken links between sites, updates from older versions, host updates on
+   other distributions~~ – done, see below. Open: long-running operation and more of the
+   [setups](docs/reference/scenarios.md) on virtual machines.
 6. An own security review.
 
 ### Stage 3 – platform
@@ -110,6 +110,8 @@ open until there is some.
 | Choosing controllers in the app | done | unit and browser tests; **live** on 2026-11-30: the leading node excluded - another led 12 s later; allowed again, three voters within 14 s |
 | Replacing the data key for stored secrets | done | unit tests, browser test; **three controllers and a managed node as real processes**; **live** on 2026-11-30: replaced with one controller stopped (switched after 3 s; it fetched the key when it returned and dropped the old one); all 14 secrets unchanged, the old key opens none of them; the managed node got no key; a new recovery copy followed within a minute and opens with the code; an app restarted and its backup passed a test restore; a second replacement started on a follower took 10 s |
 | Slow and broken links between places | done | unit tests; **live** on 2026-11-30 with shaped network cards: **found and fixed**: a controller back after an outage never caught up at 2 Mbit/s (every message had 1 s; the 0.9 MB state was sent again and again, 12 MB in 90 s, and the stuck node called an election every few seconds); afterwards caught up at 1 Mbit/s within 10 s with no election; external node at 1 Mbit/s, +300 ms, 3 % loss: install and a 15 MB backup; link cut 4 min mid-backup: app kept running, backup finished |
+| Updates from older versions | done | **live** on 2026-11-30: 0.2.0 to 0.26.1 with the installer; a three-node cluster from 0.22.0 to 0.26.0 through the app, apps and a backup made before kept working. **Found and fixed**: the job failed although all nodes were updated, because a new leader asked a restarting node again; repeated from 0.26.0 to 0.26.2: succeeded |
+| Updates of Linux machines on seven distributions | done | unit tests; **live** on 2026-11-30 on Ubuntu 24.04, AlmaLinux 10.3, Fedora 43, openSUSE Tumbleweed, Alpine 3.22 and Arch in one cluster (Debian before): counts matched each package manager and all were installed through the app. **Found and fixed**: package lists were never fetched (46 waiting updates on Alpine shown as none; always none on Arch without checkupdates); no security update recognised with dnf 5 (Fedora: 0 instead of 99); Ubuntu's needrestart restarted OpsTend in the middle of its update; a failed rollout called installed updates rolled back |
 | Backups outside the fleet (restic; S3 or SFTP) | done | unit tests, browser test; **live** on 2026-11-30 against Garage (S3) and an SSH server on a VM outside the fleet: all six applications with data copied by themselves; a wrong host key refused; no readable data on the server; a backup deleted locally was brought back from S3 and restored, the database as before. Found and fixed live: copies in parallel failed on the repository lock; the pause after one copy held up the next one; a change of storage did not copy again |
 | Actions that nobody carries out | done | **Correction:** until 2026-11-30 an application action missing from the live code was reported as done although nothing happened; found live while building the off-site copies, now an error, and a test checks that every action is handled |
 | Trust chosen apart from location (managed or fully trusted); setups checked by tests | done | scenario tests; **live**: an external node added as fully trusted got a vote and the CA key 40 s after a local voter stopped, a change committed through the VPN; added again as managed it holds no CA key |
