@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from opstend.core.models import Node, NodeState, Trust, trust_of
@@ -127,6 +128,10 @@ class Planner:
                 return False
             return free_cpu[node.id] >= role.cpu and free_mem[node.id] >= role.memory_mb
 
+        def big_enough(node: Node, role: RoleSpec) -> bool:
+            """Whether the machine could hold the role at all, whatever it does now."""
+            return node.capacity.cpu_cores >= role.cpu and node.capacity.memory_mb >= role.memory_mb
+
         def take(node: Node, role: RoleSpec) -> None:
             free_cpu[node.id] -= role.cpu
             free_mem[node.id] -= role.memory_mb
@@ -143,11 +148,16 @@ class Planner:
                 -free_cpu[node.id],
             )
 
-        def pick(role: RoleSpec, count: int, pool: list[Node]) -> list[str]:
+        def pick(
+            role: RoleSpec,
+            count: int,
+            pool: list[Node],
+            can: Callable[[Node, RoleSpec], bool] = fits,
+        ) -> list[str]:
             chosen: list[str] = []
             for _ in range(count):
                 candidates = [
-                    n for n in pool if fits(n, role) and (not role.spread or n.id not in chosen)
+                    n for n in pool if can(n, role) and (not role.spread or n.id not in chosen)
                 ]
                 if not candidates:
                     break
@@ -168,7 +178,10 @@ class Planner:
                 members = [n for n in nodes if NodeState(n.state) != NodeState.LEFT and may_vote(n)]
                 want = voter_count(len(members))
                 pool = [n for n in eligible if may_vote(n)]
-                chosen = pick(role, want, pool)
+                # A vote is small, and a plan is not made again when load drops: a busy
+                # moment must not leave the cluster without failover. Among equals the
+                # machines with more room still come first.
+                chosen = pick(role, want, pool, big_enough)
                 member_ids = {n.id for n in members}
                 for kept in current.get(role.name, []):
                     if len(chosen) >= want:

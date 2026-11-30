@@ -296,3 +296,31 @@ async def test_a_node_that_reported_before_the_planner_looked_still_gets_its_rol
     rt.store.put("node", "node-c", changed)
     await rt._membership()
     assert [c for c in written if c.get("key") == "placement"]
+
+
+def test_a_busy_machine_still_gets_its_vote():
+    """Load changes by the minute and does not cause a new plan: a node that happens to
+    be busy when the plan is made must not stay without a vote, or the cluster stays
+    without failover.
+    """
+    from opstend.cluster import placement
+    from opstend.core.models import Node, NodeState, Resources, Usage
+
+    nodes = [
+        Node(
+            id=f"node-{i}",
+            name=f"n{i}",
+            address="x",
+            state=NodeState.HEALTHY,
+            capacity=Resources(cpu_cores=4, memory_mb=4000),
+            usage=Usage(cpu_pct=100, memory_mb=3900),
+        )
+        for i in range(3)
+    ]
+    plan = placement.Planner().plan(nodes, {})
+    assert sorted(plan.assignments["controller"]) == ["node-0", "node-1", "node-2"], plan
+    # A machine too small for the role at all still does not get it.
+    tiny = nodes[2].model_copy(update={"capacity": Resources(cpu_cores=1, memory_mb=128)})
+    assert (
+        "node-2" not in placement.Planner().plan([*nodes[:2], tiny], {}).assignments["controller"]
+    )
