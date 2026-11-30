@@ -118,6 +118,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Preview, approval (by you or your policy), execution, check and rollback for every change, with a tamper-evident log.
 - Automation rules with budgets, pauses, maintenance windows and a kill switch.
 - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose.
+- Other AI programs connect over the Model Context Protocol, current and earlier versions, to look, ask Zorec and prepare jobs; they cannot approve one or see a secret.
 - Signing in can require a second factor from an authenticator app, with recovery codes.
 - Your phone hears about problems and waiting decisions, through ntfy or a webhook.
 - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.

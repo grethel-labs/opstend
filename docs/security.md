@@ -19,6 +19,7 @@
 | Application → host and network | A host firewall (`opstend isolate`) closes every workload network: towards its own host only DNS; no private networks (LAN, VPNs, other applications) unless a person allows “May reach devices in your local network” for it, and then still not its own host. It is set before the first container starts, restored at boot before containers return and by the agent if removed. Containers also run in their own user namespace with all capabilities dropped. |
 | Releases → nodes | Sigstore signature of SHA256SUMS bound to the release workflow identity; checksum of the wheel; fail closed; automatic rollback when the new version is unhealthy |
 | Model → actions | Model output is data; actions are checked against the registry and need the same approval as any job |
+| Other AI programs → OpsTend ([MCP](mcp.md)) | A separate AI access that works only on `/mcp`; at most the operator role; no tool approves a job or touches a secret, and the approving routes refuse AI sessions; foreign browser origins refused; every call audited |
 
 ## Machines at another site
 

@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import sys
+from pathlib import Path
 
 import httpx
 
@@ -30,6 +31,7 @@ def _serve(args: argparse.Namespace, demo: bool) -> int:
     ssl = {}
     if args.tls_cert and args.tls_key:
         ssl = {"ssl_certfile": args.tls_cert, "ssl_keyfile": args.tls_key}
+        rt.web_certificate = Path(args.tls_cert)
     server = uvicorn.Server(
         uvicorn.Config(
             build_app(rt),
@@ -167,6 +169,15 @@ def build_parser() -> argparse.ArgumentParser:
     code = sub.add_parser("setup-code", help="show the code that sets up a new installation (root)")
     code.add_argument("--config", default="/etc/opstend/opstend.yaml")
 
+    cert = sub.add_parser(
+        "web-certificate",
+        help="show the web app's certificate, or make a new one for this machine's addresses",
+    )
+    cert.add_argument("--renew", action="store_true", help="replace it (root)")
+    cert.add_argument("--address", action="append", default=[], help="a further name or address")
+    cert.add_argument("--folder", default="/etc/opstend")
+    cert.add_argument("--config", default="/etc/opstend/opstend.yaml")
+
     from opstend.declare.cli import add_commands
 
     add_commands(sub)
@@ -195,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
         return _check(args)
     if args.command == "setup-code":
         return _setup_code(args)
+    if args.command == "web-certificate":
+        return _web_certificate(args)
     if args.command == "recovery":
         return disaster_cli.run(args)
     if args.command == "second-factor-off":
@@ -241,6 +254,27 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     parser.print_help()
     return 2
+
+
+def _web_certificate(args: argparse.Namespace) -> int:
+    from opstend import webtls
+    from opstend.config import Config
+
+    folder = Path(args.folder)
+    try:
+        if args.renew:
+            configured = Config.load(args.config).node.address
+            webtls.write(folder, [*webtls.own_addresses(configured), *args.address])
+        pem = (folder / "tls.crt").read_bytes()
+    except PermissionError:
+        print("Run this with sudo.", file=sys.stderr)
+        return 1
+    print("names:       " + ", ".join(webtls.names(pem)))
+    print("fingerprint: " + webtls.fingerprint(pem))
+    if args.renew:
+        print("Restart OpsTend to use it: sudo systemctl restart opstend")
+        print("Browsers and programs that trusted the old one must trust this one.")
+    return 0
 
 
 def _setup_code(args: argparse.Namespace) -> int:
