@@ -41,3 +41,28 @@ OpsTend too old to stop it. It asks instead and says why.
   works again once both run on the same host.
 - Nothing starts elsewhere without a backup if it keeps data. A single-host
   installation has nowhere to recover to.
+
+## Slow or broken links between places
+
+A slow link makes things take longer; it should not make them fail.
+
+- Messages between nodes get time according to their size, down to about 256 kbit/s.
+  While data from the leader is still arriving, a node calls no election.
+- A node that stops answering is shown as *suspect* after about half a minute and as
+  *down* after about 90 seconds. It can look *suspect* for a moment while a large
+  transfer fills its link. Applications start elsewhere only after the ten minutes above.
+- Backups copy the data while the application keeps running, then stop it briefly to
+  copy what changed. If the link breaks during the long first copy, the application
+  stays up and the backup waits or fails.
+- **Limit:** if the link to a node breaks during the few seconds its application is
+  stopped for the final copy, the application can stay stopped until the link is back.
+- A [managed node](security.md) receives what it needs to know every two seconds: a few
+  kilobytes, more with many applications. On a metered link that can reach hundreds of
+  megabytes a day.
+
+Tested on virtual machines of the lab on 30 November 2026 by slowing their network
+cards: a controller that had been away caught up over 1 Mbit/s within 10 seconds. An
+external node at 1 Mbit/s with 300 ms added delay and 3 % loss installed an application
+and backed up 15 MB (4 minutes; the application was stopped for 12 seconds). With the
+link cut for 4 minutes in the middle of a backup, the application kept running and the
+backup finished after the link returned. Real internet links were not tested.
