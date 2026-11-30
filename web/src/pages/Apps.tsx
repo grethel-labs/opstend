@@ -516,7 +516,8 @@ export function WorkloadDetail({ id }: { id: string }) {
           <button className="btn primary" onClick={() => { setEditNet(false); flow.start(() => api.put<Job>(`/api/workloads/${w.id}/network`, { network: net, connections: conns })); }}>{t("Create preview")}</button></>}>
         {net && <NetworkEditor network={net} setNetwork={setNet} connections={conns} setConnections={setConns} self={w.id} />}
       </Dialog>
-      <MoveDialog workload={w.id} name={w.name} open={moving} onClose={() => setMoving(false)} onStart={flow.start} />
+      {/* Only while open: a closed dialog would keep its "loading" text on the page. */}
+      {moving && <MoveDialog workload={w.id} name={w.name} open onClose={() => setMoving(false)} onStart={flow.start} />}
       {flow.dialog}
     </>
   );

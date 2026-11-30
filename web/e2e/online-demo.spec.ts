@@ -17,6 +17,7 @@ async function settled(page: Page) {
 
 const PAGES = [
   "/", "/infra", "/infra?tab=guests", "/apps", "/apps?tab=catalog", "/apps?tab=sandboxes", "/apps?tab=system", "/apps/new",
+  "/apps/mqtt-broker",
   "/network", "/network/topology", "/network/devices", "/network/clients", "/network/networks", "/network/path", "/network/vpn",
   "/security", "/updates", "/jobs", "/cluster", "/settings", "/settings?tab=notifications", "/settings?tab=users",
   "/settings?tab=signin", "/settings?tab=ai", "/settings?tab=api", "/settings?tab=connections", "/settings?tab=general",
