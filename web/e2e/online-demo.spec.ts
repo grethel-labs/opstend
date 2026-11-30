@@ -6,9 +6,13 @@ import { expect, test, type Page } from "@playwright/test";
 
 const misses = (page: Page) => page.evaluate(() => (window as unknown as { demoMisses: string[] }).demoMisses);
 
+// A page that never gets its data stays "loading". Slow CI machines need more than the
+// usual five seconds; the message then says which page and what it was missing.
 async function settled(page: Page) {
   await expect(page.locator("main#main")).toBeVisible();
-  await expect(page.locator("main#main").getByText("Lädt …")).toHaveCount(0);
+  const loading = page.locator("main#main").getByText("Lädt …");
+  await loading.first().waitFor({ state: "detached", timeout: 15_000 }).catch(() => undefined);
+  expect(await loading.count(), `${page.url()} still loads; not recorded: ${JSON.stringify(await misses(page))}`).toBe(0);
 }
 
 const PAGES = [
