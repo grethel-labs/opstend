@@ -84,7 +84,6 @@ test("an application is drafted from a repository without AI", async ({ page }) 
 });
 
 test("a model builds an adapter, a person approves it", async ({ page }, info) => {
-  // Both projects share one demo server, so each builds under its own name.
   const name = `Messstation ${info.project.name}`;
   await page.goto("/#/apps/new");
   await page.getByText("Füge die Installationsanleitung ein").click();
@@ -101,9 +100,7 @@ test("a model builds an adapter, a person approves it", async ({ page }, info) =
   await expect(page.getByRole("link", { name: "Installieren" })).toBeVisible();
 });
 
-test("a second factor is set up with a code from an authenticator app", async ({ page }, info) => {
-  // The demo has one account for every test; set it up once, in one project.
-  test.skip(info.project.name !== "desktop", "one shared demo account");
+test("a second factor is set up with a code from an authenticator app", async ({ page }) => {
   await page.goto("/#/settings?tab=signin");
   await page.getByLabel("Dein Passwort").fill("demo has no password");
   await page.getByRole("button", { name: "Einrichten" }).click();
