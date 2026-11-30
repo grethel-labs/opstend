@@ -59,11 +59,12 @@ def view_for(store: Store, node_id: str) -> dict[str, Any]:
         docs["workload"] = workloads
         wanted = {w.get("adapter") for w in workloads.values()}
         docs["adapter"] = {a["id"]: a for a in store.list("adapter") if a["id"] in wanted}
+        # All of its machine's services, also those of applications that are gone: the
+        # node removes the entries it no longer watches.
         docs["service"] = {
             s["id"]: s
             for s in store.list("service")
-            if (s.get("workload_id") in workloads)
-            or (s.get("host_id") == host and not s.get("workload_id"))
+            if s.get("host_id") == host or s.get("workload_id") in workloads
         }
     meta = {key: value for key in SHARED_META if (value := store.meta(key)) is not None}
     return {"docs": {k: v for k, v in docs.items() if v}, "meta": meta}
