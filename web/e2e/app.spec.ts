@@ -391,6 +391,10 @@ test("two new Proxmox nodes are joined into an HA cluster", async ({ page }) => 
     await page.goto("/#/infra");
     await page.getByRole("link", { name: "Host hinzufügen" }).click();
     await page.getByRole("button", { name: /In meinem Netz/ }).click();
+    // Wait for the search to finish, as a person would: results appear above the form
+    // below and move it. A button that moves while it is pressed gets no click (Firefox).
+    await expect(page.getByTestId("candidates")).toContainText("nuc-c");
+    await expect(page.getByRole("button", { name: "Erneut suchen" })).toBeEnabled();
     await page.getByText("Der Host steht nicht in der Liste").click();
     await page.locator('input[name="manual-address"]').fill(address);
     await page.locator("select").last().selectOption("proxmox");
