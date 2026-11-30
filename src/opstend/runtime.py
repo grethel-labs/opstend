@@ -1518,11 +1518,11 @@ class Runtime:
         stored = json.loads(self.store.meta("placement") or "{}")
         current = stored.get("assignments", {})
         members = self.fleet().nodes()
-        basis = placement.inputs(members)
+        basis = placement.inputs(members, self.raft.leader_id or "")
         # Compared with what the last plan was made from, not with what this round saw
         # change: a heartbeat may have changed a node before this round looked.
         if not current or stored.get("basis") != basis:
-            plan = placement.Planner().plan(members, current)
+            plan = placement.Planner().plan(members, current, self.raft.leader_id or "")
             value = json.dumps({**plan.as_dict(), "basis": basis})
             await self.write({"op": "meta", "key": "placement", "value": value})
             current = plan.assignments
