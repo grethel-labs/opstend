@@ -85,6 +85,7 @@ UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 FEATURES = ["fence", releases.FEATURE, views.FEATURE, datakey.FEATURE]
 RELEASE_CHECK = timedelta(hours=6)
 SOON_SECONDS = 2.0  # when a background task could not run yet
+VIEW_TIMEOUT = 5.0  # for a view to arrive, plus time for its size
 TICKET_SECONDS = 600  # how long a granted volume copy may take to start
 # Actions that only copy and check data: they run beside the other jobs.
 DATA_ACTIONS = ("workload.backup", "workload.verify_backup", "workload.offsite_push")
@@ -228,6 +229,7 @@ class Runtime:
         self._vpn_down_since: float | None = None
         self._vpn_enforced = 0.0
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
+        self._views_under_way: dict[str, asyncio.Task[None]] = {}
         self._tasks: list[asyncio.Task[Any]] = []
         self.started_at = datetime.now(UTC)
         self.engine.on_change(
@@ -1058,8 +1060,13 @@ class Runtime:
             server.should_exit = True
             server.force_exit = True
             await asyncio.sleep(0.2)
-        for task in [*self._tasks, *(item[2] for item in self._active.values())]:
+        for task in [
+            *self._tasks,
+            *(item[2] for item in self._active.values()),
+            *self._views_under_way.values(),
+        ]:
             task.cancel()
+        self.raft.close()
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(asyncio.gather(*self._tasks, return_exceptions=True), 5)
         # A running build removes its sandbox when it is cancelled.
@@ -1324,8 +1331,15 @@ class Runtime:
         if not isinstance(self.raft.transport, HttpTransport):
             return
         voters = list(self.raft.voters)
-        wanted = [d for d in self.store.list("node") if views.lives_from_views(d, voters)]
-        await asyncio.gather(*(self._send_view(d["id"], voters) for d in wanted))
+        sending = []
+        for node in self.store.list("node"):
+            before = self._views_under_way.get(node["id"])
+            if views.lives_from_views(node, voters) and (before is None or before.done()):
+                task = asyncio.create_task(self._send_view(node["id"], voters))
+                self._views_under_way[node["id"]] = task
+                sending.append(task)
+        if sending:  # one behind a slow link goes on by itself; the others do not wait
+            await asyncio.wait(sending, timeout=VIEW_TIMEOUT)
 
     async def _send_view(self, node_id: str, voters: list[str]) -> None:
         assert isinstance(self.raft.transport, HttpTransport)  # noqa: S101 - checked above
@@ -1338,8 +1352,13 @@ class Runtime:
             views.view_for(self.store, node_id),
             self.raft.history,
         )
+        # A larger view gets more time, so that it also arrives over a slow link.
+        size = len(json.dumps(request.data))
         try:
-            await asyncio.wait_for(self.raft.transport.view(node_id, request), 5)
+            await asyncio.wait_for(
+                self.raft.transport.view(node_id, request),
+                VIEW_TIMEOUT + size / self.raft.config.slowest,
+            )
         except (TimeoutError, httpx.HTTPError, OSError) as exc:
             log.debug("no view reached %s: %s", node_id, exc)
 

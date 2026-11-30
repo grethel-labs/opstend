@@ -1,3 +1,4 @@
+import asyncio
 import random
 
 import pytest
@@ -329,3 +330,114 @@ async def test_a_leader_that_gives_up_its_vote_steps_down_and_another_takes_over
     await new[0].propose({"op": "put", "kind": "k", "id": "after", "data": {}})
     await run(clock, net, 2)
     assert stores[old.id].get("k", "after") == {}, "it still hears everything"
+
+
+# -- slow links ------------------------------------------------------------
+
+
+def slow_link(net, to: str, seconds: float, calls: list[str]):
+    """Make large messages to `to` take `seconds` of real time, from every sender."""
+    for node_id, node in net.nodes.items():
+        quick = node.transport
+
+        class Slow:
+            def __init__(self, inner, sender):
+                self.inner, self.sender = inner, sender
+
+            async def vote(self, peer, req):
+                return await self.inner.vote(peer, req)
+
+            async def append(self, peer, req):
+                return await self.inner.append(peer, req)
+
+            async def snapshot(self, peer, req):
+                if peer == to:
+                    calls.append(self.sender)
+                    await asyncio.sleep(seconds)
+                return await self.inner.snapshot(peer, req)
+
+        node.transport = Slow(quick, node_id)
+
+
+def put(key: str, value: str) -> dict:
+    return {"op": "put", "kind": "k", "id": key, "data": {"v": value}}
+
+
+async def behind(clock, net):
+    """One follower misses so much that only the whole state brings it up to date."""
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    away = next(i for i in net.nodes if i != leader.id)
+    net.down.add(away)
+    for n in range(30):
+        await leader.propose(put(f"k{n}", "x" * 200))
+    assert leader.snap_index > net.nodes[away].last_index
+    return leader, away
+
+
+async def test_a_large_state_arrives_over_a_slow_link_and_nobody_else_waits_for_it():
+    clock, net, stores = cluster(snapshot_every=10)
+    for node in net.nodes.values():
+        node.config.rpc_timeout = 0.05
+        node.config.bulk = 500
+        node.config.slowest = 20_000  # bytes per second: plenty of time for this state
+    leader, away = await behind(clock, net)
+    calls: list[str] = []
+    slow_link(net, away, 0.3, calls)  # six times the deadline of a small message
+    net.down.clear()
+    clock.t += 0.5
+    await leader.tick()  # sends the state and does not wait for it
+    started = asyncio.get_running_loop().time()
+    await leader.propose(put("meanwhile", "y"))
+    assert asyncio.get_running_loop().time() - started < 0.2
+    for _ in range(4):  # further heartbeats do not send it a second time
+        clock.t += 0.5
+        await leader.tick()
+    await asyncio.sleep(0.4)
+    assert calls == [leader.id]
+    assert net.nodes[away].snap_index > 0
+    for _ in range(3):
+        clock.t += 0.5
+        await leader.tick()
+    assert stores[away].get("k", "meanwhile") == {"v": "y"}
+    assert stores[away].dump() == stores[leader.id].dump()
+
+
+async def test_arriving_data_keeps_a_follower_from_calling_an_election():
+    clock, net, _ = cluster()
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    follower = next(n for n in net.nodes.values() if n is not leader)
+    term = follower.term
+    for _ in range(20):  # no heartbeat for ten seconds, but its data keeps coming
+        clock.t += 0.5
+        follower.receiving(leader.id)
+        await follower.tick()
+    assert (follower.role, follower.term) == (Role.FOLLOWER, term)
+    other = next(n for n in net.nodes.values() if n not in (leader, follower))
+    net.down.add(leader.id)
+    for _ in range(20):  # data from somebody else does not count
+        clock.t += 0.5
+        follower.receiving(other.id)
+        await follower.tick()
+        await other.tick()
+    assert follower.term > term
+
+
+async def test_one_message_carries_a_limited_part_of_the_log():
+    clock, net, stores = cluster()
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    away = next(i for i, n in net.nodes.items() if n is not leader)
+    net.down.add(away)
+    for n in range(20):
+        await leader.propose(put(f"k{n}", "x" * 1000))
+    leader.config.max_batch_bytes = 5000
+    entries, size = leader._batch(leader.next_index[away])
+    assert 1 <= len(entries) <= 5 and size <= 5000
+    leader.config.max_batch_bytes = 10  # one entry always goes, however large
+    assert len(leader._batch(leader.next_index[away])[0]) == 1
+    leader.config.max_batch_bytes = 5000
+    net.down.clear()
+    await run(clock, net, 10)
+    assert stores[away].dump() == stores[leader.id].dump()

@@ -24,7 +24,7 @@ import random
 import sqlite3
 import threading
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -117,6 +117,11 @@ class NotLeader(RuntimeError):
     def __init__(self, leader: str | None) -> None:
         super().__init__(f"not the leader; leader is {leader or 'unknown'}")
         self.leader = leader
+
+
+def _size(value: Any) -> int:
+    """About how many bytes this takes on the wire."""
+    return len(json.dumps(value, separators=(",", ":"), default=str))
 
 
 def _scrub(db: sqlite3.Connection) -> None:
@@ -213,6 +218,13 @@ class RaftConfig:
     # that is reported to people. It changes nothing about elections.
     silent_after: float = 12.0
     max_batch: int = 256
+    # One message carries at most about this much of the log.
+    max_batch_bytes: int = 256 * 1024
+    # Links between sites may be slow. A message larger than `bulk` gets time to
+    # arrive at this many bytes per second (about 256 kbit/s) on top of `rpc_timeout`,
+    # and travels on its own, so that nobody else waits for it.
+    slowest: int = 32 * 1024
+    bulk: int = 16 * 1024
 
 
 @dataclass
@@ -250,6 +262,7 @@ class RaftNode:
         self._heard: dict[str, float] = {}  # when each voter last answered this leader
         self._led_at = self.clock()  # when a leader was last heard; a start counts
         self._lock = asyncio.Lock()
+        self._bulk: dict[str, asyncio.Task[None]] = {}  # large messages under way
         for entry in self.log:
             if entry.command.get("op") == "voters":
                 self.voters = list(entry.command["voters"])
@@ -317,6 +330,7 @@ class RaftNode:
             return
         self.role = role
         if role != Role.LEADER:
+            self._stop_bulk()
             for p in self._pending:
                 if not p.future.done():
                     p.future.set_exception(NotLeader(self.leader_id))
@@ -474,36 +488,87 @@ class RaftNode:
                 await self._set_role(Role.FOLLOWER)
 
     async def _send(self, peer: str, term: int) -> None:
+        under_way = self._bulk.get(peer)
+        if under_way is not None and not under_way.done():
+            return  # the peer knows this node is there while that arrives, see `receiving`
         nxt = self.next_index.get(peer, self.last_index + 1)
         if nxt <= self.snap_index:
-            req_s = SnapshotRequest(
-                term,
-                self.id,
-                self.snap_index,
-                self.snap_term,
-                list(self.voters),
-                self.machine.dump(),
-                self.history,
+            # The state as it is now, named by the position it includes.
+            upto = self.last_applied
+            state = self.machine.dump()
+            whole = SnapshotRequest(
+                term, self.id, upto, self.term_at(upto), list(self.voters), state, self.history
             )
-            resp = await self._call(self.transport.snapshot(peer, req_s))
-            if resp is None or self.role != Role.LEADER:
-                return
-            self._heard[peer] = self.clock()
-            if resp.history > self.history:
-                await self._hear_of(resp.history)
-            elif resp.success:
-                self.match_index[peer] = self.snap_index
-                self.next_index[peer] = self.snap_index + 1
-            elif resp.term > self.term and resp.history == self.history:
-                await self._step_down(resp.term)
+            await self._deliver_by_size(peer, _size(state), self._send_snapshot(peer, whole))
             return
+        entries, size = self._batch(nxt)
         prev = nxt - 1
-        entries = self.entries_from(nxt)[: self.config.max_batch]
         req = AppendRequest(
             term, self.id, prev, self.term_at(prev), entries, self.commit_index, self.history
         )
-        resp = await self._call(self.transport.append(peer, req))
-        if resp is None or self.role != Role.LEADER or self.term != term:
+        await self._deliver_by_size(peer, size, self._send_entries(peer, req, nxt, size))
+
+    def _batch(self, start: int) -> tuple[list[Entry], int]:
+        """The next entries for a peer, and about how large they are."""
+        chosen: list[Entry] = []
+        size = 0
+        for entry in self.entries_from(start)[: self.config.max_batch]:
+            more = _size(entry.command)
+            if chosen and size + more > self.config.max_batch_bytes:
+                break
+            chosen.append(entry)
+            size += more
+        return chosen, size
+
+    def _time_for(self, size: int) -> float:
+        if size <= self.config.bulk:
+            return self.config.rpc_timeout
+        return self.config.rpc_timeout + size / self.config.slowest
+
+    async def _deliver_by_size(
+        self, peer: str, size: int, delivery: Coroutine[Any, Any, None]
+    ) -> None:
+        """Small messages are waited for. A large one goes on its own: heartbeats to the
+        others and new decisions do not wait for a slow link.
+        """
+        if size <= self.config.bulk:
+            await delivery
+            return
+
+        async def alone() -> None:
+            await delivery
+            if self.role == Role.LEADER:
+                self._advance_commit()
+                self._apply()
+
+        self._bulk[peer] = asyncio.create_task(alone())
+
+    def close(self) -> None:
+        """Give up what is still on its way."""
+        self._stop_bulk()
+
+    def _stop_bulk(self) -> None:
+        for task in self._bulk.values():
+            if task is not asyncio.current_task():
+                task.cancel()
+        self._bulk.clear()
+
+    async def _send_snapshot(self, peer: str, req: SnapshotRequest) -> None:
+        resp = await self._call(self.transport.snapshot(peer, req), self._time_for(_size(req.data)))
+        if resp is None or self.role != Role.LEADER or self.term != req.term:
+            return
+        self._heard[peer] = self.clock()
+        if resp.history > self.history:
+            await self._hear_of(resp.history)
+        elif resp.success:
+            self.match_index[peer] = req.index
+            self.next_index[peer] = req.index + 1
+        elif resp.term > self.term and resp.history == self.history:
+            await self._step_down(resp.term)
+
+    async def _send_entries(self, peer: str, req: AppendRequest, nxt: int, size: int) -> None:
+        resp = await self._call(self.transport.append(peer, req), self._time_for(size))
+        if resp is None or self.role != Role.LEADER or self.term != req.term:
             return
         self._heard[peer] = self.clock()
         if resp.history > self.history:
@@ -523,6 +588,16 @@ class RaftNode:
             self.next_index[peer] = self.match_index[peer] + 1
         else:
             self.next_index[peer] = max(1, min(nxt - 1, resp.match_index + 1))
+
+    def receiving(self, sender: str) -> None:
+        """Part of a message from `sender` has arrived, more is coming: over a slow
+        link, a large one takes longer than an election timeout. No election while the
+        leader is evidently there.
+        """
+        if self.role != Role.LEADER and sender in self.voters and not self.outdated:
+            if self.leader_id in (None, sender):
+                self._led_at = self.clock()
+                self._deadline = self._new_deadline()
 
     def _voters_agreed(self) -> bool:
         """Whether the newest change of voters is committed."""
@@ -708,9 +783,9 @@ class RaftNode:
 
     # -- utilities -------------------------------------------------------
 
-    async def _call(self, coro: Awaitable[Any]) -> Any:
+    async def _call(self, coro: Awaitable[Any], timeout: float | None = None) -> Any:
         try:
-            return await asyncio.wait_for(coro, self.config.rpc_timeout)
+            return await asyncio.wait_for(coro, timeout or self.config.rpc_timeout)
         except (TimeoutError, OSError, ConnectionError):
             return None
         except Exception:
