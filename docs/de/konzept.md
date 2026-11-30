@@ -101,7 +101,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Jede Anwendung läuft in Containern mit eigenem Benutzer-Namensraum, ohne Privilegien, mit Ressourcengrenzen und eigenem Netz.
 - Eine Firewall auf dem Host schließt dieses Netz - zum eigenen Host nur DNS; ohne deine Erlaubnis kein Zugriff auf dein lokales Netz, VPNs oder andere Anwendungen, und nie auf den eigenen Host.
 - Ausgehender Zugriff lässt sich auf benannte Ziele beschränken; Geräte wie GPU oder USB brauchen deine Freigabe.
-- Rechner an anderen Standorten erreichen über OpsTends VPN nur OpsTend, solange du nicht mehr erlaubst. Geheimnisse sind verschlüsselt; die Web-App läuft ohne root.
+- Rechner an anderen Standorten erreichen über OpsTends VPN nur OpsTend, solange du nicht mehr erlaubst. Geheimnisse sind verschlüsselt, und ihr Schlüssel lässt sich ersetzen; die Web-App läuft ohne root.
 
 **Noch nicht**
 

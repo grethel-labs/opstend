@@ -10,6 +10,7 @@ import logging
 import os
 import random
 import secrets
+import shutil
 import ssl
 import time
 from collections.abc import Awaitable, Callable, Iterator
@@ -25,7 +26,7 @@ import uvicorn
 from opstend import __version__, actions, i18n, notify, setup
 from opstend.adapters.runner import Runner
 from opstend.builder.service import MIN_CONTEXT, Builder
-from opstend.cluster import certificates, discovery, placement, retire, views
+from opstend.cluster import certificates, datakey, discovery, placement, retire, views
 from opstend.cluster.consensus import (
     NotLeader,
     RaftConfig,
@@ -35,7 +36,7 @@ from opstend.cluster.consensus import (
     ViewRequest,
 )
 from opstend.cluster.enrollment import ClusterCA
-from opstend.cluster.node import Identity, cluster_app
+from opstend.cluster.node import STALE_KEY, Identity, cluster_app
 from opstend.cluster.peers import REMOVED, Connections
 from opstend.cluster.remote import Machines
 from opstend.cluster.transport import HttpTransport, LocalTransport
@@ -44,7 +45,7 @@ from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, Step
 from opstend.core.models import Node, NodeState, Resources, Trust, Usage, trust_of
 from opstend.core.policy import DISRUPTIVE, Autonomy, Category, Governor, Policy, Verdict
-from opstend.core.store import Store
+from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
 from opstend.i18n import tr
 from opstend.integrations import Integrations
@@ -81,7 +82,7 @@ log = logging.getLogger("opstend")
 
 UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 # What this version does that the rest of the cluster relies on.
-FEATURES = ["fence", releases.FEATURE, views.FEATURE]
+FEATURES = ["fence", releases.FEATURE, views.FEATURE, datakey.FEATURE]
 RELEASE_CHECK = timedelta(hours=6)
 SOON_SECONDS = 2.0  # when a background task could not run yet
 TICKET_SECONDS = 600  # how long a granted volume copy may take to start
@@ -138,8 +139,8 @@ class Runtime:
             setup.apply_node_name(data, config)
         self.store = Store(":memory:" if demo else data / "state.db")
         self.identity: Identity | None = None if demo else Identity(data)
-        self.data_key = DataKey.generate() if demo else _data_key(data)
-        self.vault = Vault(self.store, self.data_key)
+        main = None if demo else data / "cluster" / "data.key"
+        self.vault = Vault(self.store, DataKey.generate() if demo else _data_key(data), main)
         self.catalog = load_builtin()
         self.audit = AuditLog(":memory:" if demo else data / "audit.db")
         joined = self.identity.membership() if self.identity is not None else {}
@@ -527,6 +528,8 @@ class Runtime:
             self._refused(reason)
             if reason != REMOVED:
                 raise PermissionError(reason)  # final: asking again changes nothing
+        if resp.status_code == 409 and resp.json().get("detail") == STALE_KEY:
+            raise StaleKey(STALE_KEY)  # asking again with the same seal changes nothing
         if resp.status_code != 200:
             raise NotLeader(leader)
         data = resp.json()
@@ -570,6 +573,10 @@ class Runtime:
             if self.config.updates.check:
                 self._tasks.append(asyncio.create_task(self._loop(self._watch_releases, 600.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._adopt_jobs, 5.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self._advance_data_key, 2.0)))
+        self._tasks.append(
+            asyncio.create_task(self._loop(self._follow_data_key, 3.0, leader_only=False))
+        )
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
@@ -618,8 +625,7 @@ class Runtime:
             if token_file.exists():
                 data = await self.identity.join(token_file.read_text().strip(), cfg.node.id, info)
                 self.raft.voters = list(data["voters"])
-                self.data_key = _data_key(self.data_dir)
-                self.vault.key = self.data_key
+                self.vault.reset(_data_key(self.data_dir), self.identity.path("data.key"))
                 self.store.set_meta("peers", json.dumps(data["peers"]))
                 with contextlib.suppress(OSError):  # /etc is read-only for the service
                     token_file.unlink()
@@ -678,6 +684,7 @@ class Runtime:
                             "host_id": next(iter(self.own_hosts()), None),
                             "features": FEATURES,
                             "update_result": selfupdate.read_result(),
+                            "data_keys": sorted(self.vault.ring),
                             "recovery_copy": next(
                                 iter(reversed(state_copies.local_names(self))), None
                             ),
@@ -1343,8 +1350,8 @@ class Runtime:
         if self.identity is None or not self.identity.path("data.key").exists():
             return
         self.identity.path("data.key").unlink()
-        self.data_key = DataKey.generate()  # opens nothing; never written
-        self.vault.key = self.data_key
+        shutil.rmtree(self.identity.path("keys"), ignore_errors=True)
+        self.vault.reset(DataKey.generate())  # opens nothing; never written
         for copy in (self.store, self.raft.storage):
             copy.scrub()
         log.info("this node now keeps only what it needs; its copy of the cluster's data is gone")
@@ -1385,6 +1392,25 @@ class Runtime:
             labels["voter"] = "no"
         doc["labels"] = labels
         await self.write({"op": "put", "kind": "node", "id": node_id, "data": doc})
+
+    @property
+    def data_key(self) -> DataKey:
+        """The key stored secrets are sealed with now (see cluster.datakey)."""
+        return self.vault.key
+
+    async def _advance_data_key(self) -> None:
+        await datakey.advance(self)
+
+    async def _follow_data_key(self) -> None:
+        if self.keeps_data_key():
+            await datakey.follow(self)
+
+    def keeps_data_key(self) -> bool:
+        """Nodes that live from views never hold a key to the secrets."""
+        if self.identity is None:
+            return True  # the demo and a single process
+        membership = self.identity.membership()
+        return not (membership.get("view_only") or self.restricted)
 
     async def _recover_backups(self) -> None:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
@@ -1464,6 +1490,7 @@ class Runtime:
                 node.last_seen, node.version = now, __version__
                 node.features = FEATURES
                 node.update_result = selfupdate.read_result()
+                node.data_keys = sorted(self.vault.ring)
                 node.capacity, node.usage = local_resources()
                 if self.identity is not None:
                     node.cert_expires = certificates.expires(self.identity)

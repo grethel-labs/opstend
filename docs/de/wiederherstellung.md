@@ -34,6 +34,11 @@ vor: zu jedem Wiederherstellungscode ein eigenes Schlüsselpaar (X25519), der In
 AES-256-GCM. Der Cluster kennt nur den öffentlichen Teil. Er kann also Kopien schreiben,
 die ohne den Code niemand öffnet, auch kein gekaperter Knoten.
 
+Eine Kopie enthält jeden Datenschlüssel, der bei ihrer Erstellung in Gebrauch war. Nach
+dem [Ersetzen des Datenschlüssels](../security.md#replacing-the-data-key) wird sofort eine
+neue Kopie erstellt. Ältere Kopien öffnen sich weiter mit demselben Code und enthalten,
+was damals gespeichert war.
+
 ## Ein Controller ist übrig
 
 Mit drei Controllern arbeitet OpsTend weiter, wenn einer ausfällt. Sind zwei weg, kann
@@ -52,6 +57,10 @@ sudo systemctl start opstend
   Zeitpunkt warten. Gerade laufende Aufträge werden als fehlgeschlagen markiert.
 - Änderungen, die nur die verlorenen Controller angenommen hatten, sind weg.
 - Der Befehl verweigert sich, solange ein anderer Controller noch antwortet.
+- Er verweigert sich auch, wenn diesem Knoten der Schlüssel zu gespeicherten
+  Geheimnissen fehlt. Das passiert nur einem Controller, der beim [Ersetzen des
+  Datenschlüssels](../security.md#replacing-the-data-key) nicht da war. Führe den Befehl
+  auf einem anderen überlebenden Controller aus oder stelle aus einer Kopie wieder her.
 - Kommen die anderen später zurück, macht OpsTend sie wieder zu Controllern.
 
 ## Kein Controller ist übrig

@@ -134,6 +134,8 @@ class Node(Stored):
     recovery_copy: str | None = None
     # How the last update of OpsTend on this node went (see updates.selfupdate).
     update_result: dict[str, Any] | None = None
+    # Names of the data keys this node holds (see cluster.datakey); no key itself.
+    data_keys: list[str] = Field(default_factory=list)
     # What this node's version can do that others rely on, e.g. "fence".
     features: list[str] = Field(default_factory=list)
 

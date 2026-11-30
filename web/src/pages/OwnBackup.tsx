@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Copy } from "../components/Copy";
 import { Icon } from "../components/Icon";
@@ -110,6 +110,8 @@ export function OwnBackup() {
         </Card>
       )}
 
+      <DataKeyCard />
+
       <Card title={t("When something is lost")}>
         <div className="stack small">
           <p>{t("Most controllers are gone, but one still runs: on it, give up the others. Nothing is lost.")}</p>
@@ -132,5 +134,62 @@ export function OwnBackup() {
         </Dialog>
       )}
     </>
+  );
+}
+
+type KeyState = { id: string; secrets: number; rotated_at: string | null; rotating: boolean; waiting_for: string[]; blockers: string[] };
+
+/** The key every stored secret is sealed with, and replacing it. */
+function DataKeyCard() {
+  const t = useT();
+  const lang = useLang();
+  const { data, reload } = useData<KeyState>("/api/data-key", ["tick"]);
+  const [asking, setAsking] = useState(false);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  // The steps happen within seconds and are not all announced: look again meanwhile.
+  useEffect(() => {
+    if (!data?.rotating) return;
+    const timer = window.setInterval(reload, 2000);
+    return () => window.clearInterval(timer);
+  }, [data?.rotating, reload]);
+  if (!data) return null;
+  const replace = async () => {
+    setError(null);
+    try {
+      await api.post("/api/data-key/replace", { your_password: password });
+      setPassword("");
+      setAsking(false);
+      reload();
+    } catch (e) {
+      setError(String((e as Error).message));
+    }
+  };
+  const close = () => { setAsking(false); setPassword(""); setError(null); };
+  return (
+    <Card title={t("Key for stored secrets")} sub={t("Passwords and keys that OpsTend stores are encrypted with one key. Every machine that keeps the cluster's data has it.")}>
+      <div className="stack">
+        {data.rotating
+          ? <div className="banner info small" role="status"><span className="spinner" /> {data.waiting_for.length
+              ? t("Replacing the key. Waiting for {names}.", { names: data.waiting_for.join(", ") })
+              : t("Replacing the key …")}</div>
+          : <div>{data.rotated_at ? t("Last replaced {when}.", { when: when(data.rotated_at, lang) }) : t("Never replaced so far.")}</div>}
+        <div className="muted small">{t("Stored secrets: {count}. Key: {id}", { count: data.secrets, id: data.id })}</div>
+        {data.blockers.map((b) => <div key={b} className="banner warn small">{b}</div>)}
+        <div><button className="btn" disabled={data.rotating || data.blockers.length > 0} onClick={() => setAsking(true)}>{t("Replace the key")}</button></div>
+      </div>
+      {asking && (
+        <Dialog open onClose={close} title={t("Replace the key")}
+          footer={<><button className="btn" onClick={close}>{t("Cancel")}</button>
+            <button className="btn primary" disabled={!password} onClick={replace}>{t("Replace")}</button></>}>
+          <div className="stack">
+            {error && <div className="banner warn small">{error}</div>}
+            <p className="small">{t("Do this after removing a machine you no longer trust. All stored secrets are encrypted with a new key, without interrupting your applications.")}</p>
+            <div className="banner warn small">{t("It does not make secret again what somebody may already have read. Change those passwords themselves.")}</div>
+            <label className="lbl">{t("Your password")}<input className="field" type="password" name="key-password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+          </div>
+        </Dialog>
+      )}
+    </Card>
   );
 }

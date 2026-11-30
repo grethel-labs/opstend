@@ -122,7 +122,8 @@ Stand dieser Stufe:
    Datenschlüssel. Sie bekommen nur, was ihr eigener Auftrag braucht. Ein Einbruch dort
    bleibt so dort.
 3. **Umgesetzt:** In der App festlegen, welche Knoten Controller sein dürfen.
-4. **Als Nächstes:** den Datenschlüssel ersetzen können.
+4. **Umgesetzt:** Der Datenschlüssel für gespeicherte Geheimnisse lässt sich ersetzen
+   ([Sicherheit](../security.md#replacing-the-data-key)).
 
 ## Reihenfolge
 

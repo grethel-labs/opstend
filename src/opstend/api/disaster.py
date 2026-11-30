@@ -12,6 +12,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 
 from opstend.api.auth import Session, Sessions, check_password
 from opstend.api.users import Confirmed
+from opstend.cluster import datakey
 from opstend.core.models import utcnow
 from opstend.disaster import archive, copies
 from opstend.i18n import tr
@@ -43,6 +44,29 @@ def routes(
             return await copies.make_anywhere(rt)
         except (RuntimeError, httpx.HTTPError) as exc:
             raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/data-key", tags=["Disaster recovery"])
+    async def key_state(_: Session = Depends(admin)) -> dict[str, Any]:
+        """The key stored secrets are sealed with: when it was last replaced, and whether
+        it is being replaced right now.
+        """
+        return datakey.overview(rt)
+
+    @app.post("/api/data-key/replace", tags=["Disaster recovery"])
+    async def replace_key(
+        body: Confirmed, request: Request, s: Session = Depends(interactive)
+    ) -> dict[str, Any]:
+        """Replace the data key: all stored secrets are sealed with a new one. Do this
+        after removing a machine you no longer trust. It does not make passwords secret
+        again that somebody may already have read; change those.
+        """
+        confirm(request, s, body.your_password)
+        try:
+            await datakey.start(rt, s.user)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        rt.audit.record(s.user, "datakey.replace", "cluster")
+        return datakey.overview(rt)
 
     @app.get("/api/disaster", tags=["Disaster recovery"])
     async def state(_: Session = Depends(admin)) -> dict[str, Any]:

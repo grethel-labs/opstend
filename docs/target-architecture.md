@@ -104,7 +104,8 @@ default. People work on a controller; a managed node's web app only points there
 2. **Done:** they keep no copy of the cluster's data and no data key, and receive only
    what their own work needs, so a break-in there stays there.
 3. **Done:** choose in the app which nodes may be controllers.
-4. **Next:** replace the data key.
+4. **Done:** the data key for stored secrets can be replaced
+   ([security](security.md#replacing-the-data-key)).
 
 ## Order
 

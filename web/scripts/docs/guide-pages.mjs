@@ -202,6 +202,7 @@ export const views = [
     marks: [
       { find: text("OpsTend's own backup"), de: "Konten, Einstellungen, Apps und Geheimnisse, verschlüsselt gesichert.", en: "Accounts, settings, apps and secrets, saved encrypted." },
       { find: button("Create recovery code"), de: "Der Code erscheint **nur einmal**. Lege ihn in deinen Passwortmanager; ohne ihn öffnet niemand eine Kopie.", en: "The code appears **only once**. Put it into your password manager; nobody opens a copy without it." },
+      { find: text("Key for stored secrets"), de: "Den Schlüssel für alle gespeicherten Geheimnisse ersetzen, etwa nach dem Entfernen eines Rechners.", en: "Replace the key for all stored secrets, for example after removing a machine." },
       { find: text("When something is lost"), de: "Die zwei Befehle für den Ernstfall.", en: "The two commands for the day it matters." },
     ],
   },

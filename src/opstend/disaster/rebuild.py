@@ -26,7 +26,7 @@ from opstend.cluster.node import Identity
 from opstend.core.jobs import Job, JobState
 from opstend.core.store import Store
 from opstend.i18n import tr
-from opstend.secrets import DataKey
+from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.setup import NODE_FILE, NODE_NAME
 
 TERM_JUMP = 1_000_000
@@ -146,6 +146,9 @@ def restore(
     identity._write("ca.key", ca.key_pem(), secret=True)
     identity._write("node.key", key_pem(key), secret=True)
     DataKey(base64.b64decode(payload["data_key"])).save(identity.path("data.key"))
+    for text in payload.get("more_keys", []):
+        more = DataKey(base64.b64decode(text))
+        more.save(identity.path("keys") / more.id)
     mine = f"https://{address}:{cluster_port}"
     peers = {**json.loads(store.meta("peers") or "{}"), me: mine}
     store.set_meta("peers", json.dumps(peers))
@@ -196,6 +199,22 @@ def state_of(data_dir: Path) -> tuple[Store, RaftStorage, int, int, list[str]]:
     return store, raft, term, index, voters
 
 
+def _without_key(data_dir: Path, store: Store) -> int:
+    """How many stored secrets no key on this node opens."""
+    vault = Vault(
+        store,
+        DataKey(Identity(data_dir).path("data.key").read_bytes()),
+        Identity(data_dir).path("data.key"),
+    )
+    count = 0
+    for doc in store.list("secret"):
+        try:
+            vault.open(doc["id"], doc["sealed"])
+        except MissingKey:
+            count += 1
+    return count
+
+
 def recover_quorum(data_dir: Path, me: str) -> dict[str, Any]:
     """Make this surviving voter the only one. The others rejoin by themselves if they
     ever come back; until then they count for nothing.
@@ -210,6 +229,11 @@ def recover_quorum(data_dir: Path, me: str) -> dict[str, Any]:
                            + ", ".join(sorted(voters)))  # fmt: skip
     if store.get("node", me) is None:
         raise RebuildError("this node does not know itself; use a copy of the state instead")
+    if unreadable := _without_key(data_dir, store):
+        raise RebuildError(
+            f"this node does not hold the key for {unreadable} stored secrets (the data "
+            "key was being replaced); run this on another controller, or restore a copy"
+        )
     gone = set(voters) - {me}
     _set_lost(store, gone)
     interrupted, _ = _end_jobs(store, from_copy=False)

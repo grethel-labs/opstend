@@ -17,6 +17,12 @@ from typing import Any
 
 from pydantic import BaseModel
 
+DATA_KEY_META = "datakey"  # which key secrets are sealed with (see secrets)
+
+
+class StaleKey(ValueError):
+    """A secret sealed with a key that was replaced."""
+
 
 class ConflictError(RuntimeError):
     """The document changed since the caller read it."""
@@ -157,7 +163,11 @@ class Store:
         """Apply one committed log command. Must be deterministic."""
         op = command.get("op")
         if op == "put":
+            if command["kind"] == "secret":
+                self._sealed_with_the_current_key(command["data"])
             return self.put(command["kind"], command["id"], command["data"])
+        if op == "rekey":
+            return self.rekey(command.get("secrets", {}), command.get("meta"))
         if op == "delete":
             return self.delete(command["kind"], command["id"])
         if op == "replace":
@@ -171,6 +181,43 @@ class Store:
         if op == "noop":
             return None
         raise ValueError(f"unknown store command {op!r}")
+
+    def _sealed_with_the_current_key(self, data: dict[str, Any]) -> None:
+        """Once the data key was replaced, nothing sealed with another one is taken: a
+        node that had not heard of the change yet could not bring the old key back.
+        """
+        current = json.loads(self.meta(DATA_KEY_META) or "{}").get("current")
+        if current and (data.get("sealed") or {}).get("kid") != current:
+            raise StaleKey("sealed with an earlier key; save it again")
+
+    def rekey(self, secrets: dict[str, Any], meta: str | None) -> int:
+        """Seal secrets anew, and with `meta` switch the current key, in one step. A
+        secret changed or removed since it was read keeps what it has now.
+        """
+        done = 0
+        with self.transaction() as db:
+            for doc_id, change in secrets.items():
+                row = db.execute(
+                    "SELECT data FROM docs WHERE kind='secret' AND id=?", (doc_id,)
+                ).fetchone()
+                if row is None:
+                    continue
+                doc = json.loads(row[0])
+                if doc.get("sealed") != change["from"]:
+                    continue
+                doc["sealed"] = change["sealed"]
+                db.execute(
+                    "UPDATE docs SET data=?, version=version+1 WHERE kind='secret' AND id=?",
+                    (json.dumps(doc, sort_keys=True, separators=(",", ":")), doc_id),
+                )
+                done += 1
+            if meta is not None:
+                db.execute(
+                    "INSERT INTO meta(key,value) VALUES(?,?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (DATA_KEY_META, meta),
+                )
+        return done
 
     def dump(self) -> dict[str, Any]:
         with self._lock:

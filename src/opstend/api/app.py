@@ -47,6 +47,7 @@ from opstend.cluster.placement import ROLES
 from opstend.core.jobs import Job, JobError, JobState, Step
 from opstend.core.models import GuestKind, Platform
 from opstend.core.policy import Policy
+from opstend.core.store import StaleKey
 from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
 from opstend.i18n import tr
@@ -233,6 +234,13 @@ def build_app(rt: Runtime) -> FastAPI:
         # Raised with a sentence written for people, e.g. for something not possible yet.
         reason = exc.args[0] if exc.args else ""
         return JSONResponse({"detail": i18n.localize(reason)}, status_code=409)
+
+    @app.exception_handler(StaleKey)
+    async def key_replaced(_request: Request, _exc: StaleKey) -> JSONResponse:
+        return JSONResponse(
+            {"detail": tr("The key for stored secrets was just replaced. Please try again.")},
+            status_code=409,
+        )
 
     @app.exception_handler(NotLeader)
     async def leadership_changing(_request: Request, _exc: NotLeader) -> JSONResponse:

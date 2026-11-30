@@ -26,7 +26,7 @@ from pydantic import BaseModel, ValidationError
 from starlette.responses import JSONResponse
 
 from opstend import i18n
-from opstend.cluster import certificates, reports, views
+from opstend.cluster import certificates, datakey, reports, views
 from opstend.cluster.consensus import NotLeader, Role, SnapshotRequest, ViewRequest, VoteRequest
 from opstend.cluster.enrollment import (
     ClusterCA,
@@ -46,9 +46,11 @@ from opstend.cluster.peers import (
 )
 from opstend.cluster.transport import decode, decode_append, encode
 from opstend.core.models import Node, Trust, Usage
+from opstend.core.store import StaleKey
 from opstend.disaster import copies as state_copies
 from opstend.disaster.copies import NAME
 from opstend.i18n import tr
+from opstend.secrets import KEY_ID, seal_for
 from opstend.updates import selfupdate
 
 if TYPE_CHECKING:
@@ -342,8 +344,6 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
         from cryptography import x509
         from cryptography.hazmat.primitives import serialization
 
-        from opstend.secrets import seal_for
-
         node_key = (
             x509.load_pem_x509_certificate(cert)
             .public_key()
@@ -360,8 +360,11 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
         if views.lives_from_views(joining, list(rt.raft.voters)):
             answer["view_only"] = True
         else:
-            answer["data_key"] = seal_for(node_key, rt.data_key.key)
+            answer["data_key"] = seal_for(node_key, rt.vault.key.key)
         return {**answer, "signature": ca.sign_answer(body.csr.encode(), answer)}
+
+
+STALE_KEY = "stale data key"
 
 
 def _update_result(found: Any) -> dict[str, Any] | None:
@@ -457,6 +460,21 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         speaks_for_itself(request, asked.leader)
         return encode(await rt.raft.handle_snapshot(asked))
 
+    @app.post("/cluster/certificate/data-key")
+    async def data_key(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        """A member that keeps the cluster's data asks for a key it lacks (see
+        datakey); it is encrypted so that only that node can read it.
+        """
+        peer = caller(request)
+        found = rt.store.get("node", peer.node_id)
+        if found is None or not datakey.keeps_keys(Node.model_validate(found), rt.raft.voters):
+            raise HTTPException(403, "only nodes that keep the cluster's data hold its key")
+        key = rt.vault.ring.get(str(body.get("kid", "")))
+        if key is None:
+            raise HTTPException(404, "this node does not hold that key")
+        rt.audit.record(peer.node_id, "node.data_key", f"node/{peer.node_id}")
+        return {"sealed": seal_for(peer.public_key_pem, key.key)}
+
     @app.post("/cluster/view")
     async def view(body: dict[str, Any], request: Request) -> dict[str, Any]:
         """The leader tells a node that only carries out what it may know (see views).
@@ -497,6 +515,8 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             result = await rt.raft.propose(body)
         except NotLeader as exc:
             raise HTTPException(421, f"leader is {exc.leader}") from exc
+        except StaleKey as exc:
+            raise HTTPException(409, STALE_KEY) from exc
         return {"result": result, "index": rt.raft.commit_index}
 
     @app.post("/cluster/self-update")
@@ -655,6 +675,12 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             [str(f)[:32] for f in features[:16]] if isinstance(features, list) else []
         )
         node["update_result"] = _update_result(body.get("update_result"))
+        held = body.get("data_keys")
+        node["data_keys"] = (
+            [k for k in held[:16] if isinstance(k, str) and KEY_ID.fullmatch(k)]
+            if isinstance(held, list)
+            else []
+        )
         have = body.get("recovery_copy")
         node["recovery_copy"] = have if isinstance(have, str) and NAME.fullmatch(have) else None
         if isinstance(body.get("cert_expires"), str):

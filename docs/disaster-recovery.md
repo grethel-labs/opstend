@@ -34,6 +34,10 @@ a new key pair per recovery code (X25519), AES-256-GCM for the content. The clus
 holds the public half only, so it can write copies that nobody can open without the code,
 not even a node that was broken into.
 
+A copy holds every data key that was in use when it was made. After [replacing the data
+key](security.md#replacing-the-data-key), a new copy is made right away. Older copies
+still open with the same recovery code and contain what was stored then.
+
 ## One controller is left
 
 With three controllers, OpsTend keeps working when one is lost. When two are gone, the
@@ -52,6 +56,10 @@ sudo systemctl start opstend
   Jobs that were running are marked as failed.
 - Changes that only the lost controllers had accepted are gone.
 - It refuses while another controller still answers.
+- It also refuses when this node does not hold the key for some stored secrets. That can
+  only happen to a controller that was away while the [data key was
+  replaced](security.md#replacing-the-data-key). Run it on another surviving controller,
+  or restore from a copy.
 - When it is back in charge, OpsTend makes the others voters again if they return.
 
 If the machines that kept the application backups are gone too, copies [outside the

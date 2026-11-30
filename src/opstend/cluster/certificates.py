@@ -48,7 +48,7 @@ def window(node_id: str, days: int | None = None) -> int:
     return RENEW_DAYS + hashlib.sha256(node_id.encode()).digest()[0] % SPREAD_DAYS
 
 
-def _key(identity: Identity) -> ec.EllipticCurvePrivateKey:
+def private_key(identity: Identity) -> ec.EllipticCurvePrivateKey:
     key = serialization.load_pem_private_key(identity.path("node.key").read_bytes(), password=None)
     if not isinstance(key, ec.EllipticCurvePrivateKey):
         raise EnrollmentError("the node key must be an EC key")
@@ -62,7 +62,7 @@ def request(identity: Identity, node_id: str) -> bytes:
     cert = x509.load_pem_x509_certificate(identity.path("node.crt").read_bytes())
     san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     names = [str(n.value) for n in san if str(n.value) != node_id]
-    return make_csr(_key(identity), node_id, names)
+    return make_csr(private_key(identity), node_id, names)
 
 
 def sign_renewal(ca: ClusterCA, csr_pem: bytes, peer: Peer) -> bytes:
@@ -132,7 +132,7 @@ async def renew_if_due(rt: Runtime, within_days: int | None = None) -> bool:
         renewed = str(answer["cert"]).encode()
     from opstend.cluster.node import check_issued
 
-    check_issued(identity.path("ca.crt").read_bytes(), renewed, _key(identity), node_id)
+    check_issued(identity.path("ca.crt").read_bytes(), renewed, private_key(identity), node_id)
     _write(identity.path("node.crt"), renewed)
     rt.reload_tls()
     log.info("renewed this node's certificate; it is valid until %s", expires(identity))
@@ -154,7 +154,7 @@ async def fetch_ca_key(rt: Runtime) -> bool:
     answer = await _ask(rt, "/cluster/certificate/ca-key", {})
     if answer is None:
         return False
-    key = open_sealed(_key(identity), answer["sealed"])
+    key = open_sealed(private_key(identity), answer["sealed"])
     # It must be the key of the CA this node already trusts.
     ClusterCA(identity.path("ca.crt").read_bytes(), key).check_pair()
     _write(identity.path("ca.key"), key)

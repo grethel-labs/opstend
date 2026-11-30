@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any
 
 from opstend import i18n
+from opstend.cluster import views
 from opstend.cluster.peers import REVOKED, now, revocations
 from opstend.core.models import NodeState
 from opstend.core.store import Store
@@ -93,11 +94,18 @@ def plan(store: Store, node_id: str, voters: list[str], leader: str | None) -> d
                 "OpsTend keeps running on it, cut off. Uninstall it or reinstall the machine before you use it elsewhere."
             )
         )
-    effects.append(
-        tr(
-            "It had a copy of the cluster's data. If it was stolen or broken into, change the passwords and keys stored in OpsTend."
+    if views.lives_from_views(node, voters):
+        effects.append(
+            tr(
+                "It kept no copy of the cluster's data. If it was stolen or broken into, change the passwords of the applications that ran on it."
+            )
         )
-    )
+    else:
+        effects.append(
+            tr(
+                "It had a copy of the cluster's data and the key to its secrets. If it was stolen or broken into, replace the data key (Settings, OpsTend backup) and change the passwords and keys stored in OpsTend."
+            )
+        )
     return {"blockers": blockers, "effects": effects}
 
 

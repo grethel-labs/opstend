@@ -35,7 +35,7 @@ uv sync                                   # Python env
 uv run opstend demo                       # http://127.0.0.1:8080 with example data
 (cd web && npm run dev)                   # live-reload UI against the demo on :8080
 uv run pytest                             # unit tests, in parallel (-n 0 to debug one)
-uv run pytest -m cluster -n 4 tests/integration   # three real nodes, leader failover (~50 s)
+uv run pytest -m cluster -n 5 tests/integration   # three real nodes, leader failover (~50 s)
 (cd web && npm run lint)                   # oxlint: real mistakes fail
 (cd web && npm run test:e2e -- --trace off)  # browser tests, desktop + phone (Chromium)
 # CI also runs them with E2E_BROWSER=firefox and E2E_BROWSER=webkit (Safari's engine)

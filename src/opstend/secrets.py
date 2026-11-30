@@ -2,9 +2,13 @@
 
 Workload passwords, API keys for AI providers and similar values are stored as
 AES-256-GCM ciphertext under kind ``secret``. The data key exists only on cluster
-nodes (``<data_dir>/cluster/data.key``, 0600). A joining node receives it encrypted
-to its own key pair (ECDH P-256 + HKDF + AES-GCM), so a party that relays the
-join exchange learns nothing.
+nodes that keep the cluster's data (``<data_dir>/cluster/data.key``, 0600). A joining
+node receives it encrypted to its own key pair (ECDH P-256 + HKDF + AES-GCM), so a
+party that relays the join exchange learns nothing.
+
+The key can be replaced (see ``cluster.datakey``). Each ciphertext names its key, and
+a node keeps older or announced keys beside the current one (``cluster/keys/``) for as
+long as something still needs them.
 
 Plain values never enter jobs, logs, the audit trail, Zorec context or API
 responses; jobs refer to secrets by id.
@@ -13,19 +17,39 @@ responses; jobs refer to secrets by id.
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
 import os
+import re
 import secrets as pysecrets
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from opstend.core.store import DATA_KEY_META
+from opstend.i18n import tr
+
 INFO = b"opstend data key v1"
+# Replicated meta: {"current": id, "next": id | null, "rotated_at": …, "by": …}.
+# Absent until the key was replaced for the first time.
+META = DATA_KEY_META
+KEY_ID = re.compile(r"[0-9a-f]{16}")
+
+
+def key_id(key: bytes) -> str:
+    """A name for a key that tells nothing about it."""
+    return hashlib.sha256(b"opstend data key id" + key).hexdigest()[:16]
+
+
+class MissingKey(RuntimeError):
+    """This node does not (yet) have the key a secret was sealed with."""
 
 
 def _b64(data: bytes) -> str:
@@ -55,16 +79,25 @@ class DataKey:
             fh.write(key.key)
         return key
 
+    @property
+    def id(self) -> str:
+        return key_id(self.key)
+
     def save(self, path: Path) -> None:
+        """Replace the file in one step: there is never half a key on disk."""
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        part = path.with_name(f".{path.name}.part")
+        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "wb") as fh:
             fh.write(self.key)
+            fh.flush()
+            os.fsync(fh.fileno())
+        part.replace(path)
 
     def encrypt(self, value: str, context: str) -> dict[str, str]:
         nonce = pysecrets.token_bytes(12)
         ct = AESGCM(self.key).encrypt(nonce, value.encode(), context.encode())
-        return {"nonce": _b64(nonce), "ct": _b64(ct)}
+        return {"nonce": _b64(nonce), "ct": _b64(ct), "kid": self.id}
 
     def decrypt(self, sealed: dict[str, str], context: str) -> str:
         return (
@@ -111,11 +144,69 @@ def open_sealed(private_key: ec.EllipticCurvePrivateKey, sealed: dict[str, str])
 
 
 class Vault:
-    """Secrets by id. Values are encrypted with the data key and bound to their id."""
+    """Secrets by id. Values are encrypted with the data key and bound to their id.
 
-    def __init__(self, store: Any, key: DataKey) -> None:
+    `main` is the file of the key in use (``data.key``); other keys live in ``keys/``
+    beside it. Without it (the demo, tests) keys stay in memory.
+    """
+
+    def __init__(self, store: Any, key: DataKey, main: Path | None = None) -> None:
         self.store = store
-        self.key = key
+        self.reset(key, main)
+
+    def reset(self, key: DataKey, main: Path | None = None) -> None:
+        """Start over with exactly this key, and any further ones kept beside `main`."""
+        self.main = main
+        self._own = key
+        self.ring: dict[str, DataKey] = {key.id: key}
+        folder = self._folder
+        if folder is not None and folder.is_dir():
+            for path in folder.iterdir():
+                if KEY_ID.fullmatch(path.name):
+                    found = DataKey(path.read_bytes())
+                    if found.id == path.name:
+                        self.ring[found.id] = found
+
+    @property
+    def _folder(self) -> Path | None:
+        return None if self.main is None else self.main.with_name("keys")
+
+    def state(self) -> dict[str, Any]:
+        return dict(json.loads(self.store.meta(META) or "{}"))
+
+    @property
+    def key(self) -> DataKey:
+        """The key new secrets are sealed with: the cluster's current one, once this
+        node has it.
+        """
+        return self.ring.get(str(self.state().get("current", "")), self._own)
+
+    def add(self, key: DataKey) -> None:
+        """Keep another key, on disk before it is used anywhere."""
+        if self._folder is not None:
+            key.save(self._folder / key.id)
+        self.ring[key.id] = key
+
+    def use(self, kid: str) -> None:
+        """Make `kid` the key in `data.key`; the previous one stays beside it."""
+        chosen = self.ring[kid]
+        if chosen.id == self._own.id:
+            return
+        if self._folder is not None:
+            self._own.save(self._folder / self._own.id)
+        if self.main is not None:
+            chosen.save(self.main)
+        self._own = chosen
+        if self._folder is not None:  # now in data.key; no second copy
+            (self._folder / chosen.id).unlink(missing_ok=True)
+
+    def forget(self, kid: str) -> None:
+        """Drop a key nothing needs any more. Never the one in `data.key`."""
+        if kid == self._own.id:
+            return
+        self.ring.pop(kid, None)
+        if self._folder is not None:
+            (self._folder / kid).unlink(missing_ok=True)
 
     def seal(self, secret_id: str, value: str, label: str, owner: str) -> dict[str, Any]:
         """Build the replicated document; the caller writes it through Raft."""
@@ -129,11 +220,24 @@ class Vault:
             "sealed": self.key.encrypt(value, f"secret:{secret_id}"),
         }
 
+    def open(self, secret_id: str, sealed: dict[str, str]) -> str:
+        kid = sealed.get("kid")
+        # What was sealed before keys had names is tried with every key.
+        wanted = [self.ring[kid]] if kid in self.ring else ([] if kid else list(self.ring.values()))
+        for key in wanted:
+            try:
+                return key.decrypt(sealed, f"secret:{secret_id}")
+            except InvalidTag:
+                continue
+        raise MissingKey(
+            tr("This node does not have the key for this secret. Try again in a moment.")
+        )
+
     def reveal(self, secret_id: str) -> str:
         doc = self.store.get("secret", secret_id)
         if doc is None:
             raise KeyError(f"secret {secret_id} not found")
-        return self.key.decrypt(doc["sealed"], f"secret:{secret_id}")
+        return self.open(secret_id, doc["sealed"])
 
     def describe(self) -> list[dict[str, Any]]:
         """Metadata only, never values."""

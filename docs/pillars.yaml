@@ -115,7 +115,7 @@ pillars:
         - Each application runs in containers with their own user namespace, without privileges, with resource limits and its own network.
         - A host firewall closes that network - towards its host only DNS; no access to your local network, VPNs or other applications unless you allow it, and never to its own host.
         - Outbound access can be limited to named hosts; devices such as GPUs or USB need your approval.
-        - Machines at other sites reach only OpsTend through its VPN unless you allow more. Secrets are encrypted; the web app runs without root.
+        - Machines at other sites reach only OpsTend through its VPN unless you allow more. Secrets are encrypted, and their key can be replaced; the web app runs without root.
       missing:
         - VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them.
         - A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM.
@@ -126,7 +126,7 @@ pillars:
         - Jede Anwendung läuft in Containern mit eigenem Benutzer-Namensraum, ohne Privilegien, mit Ressourcengrenzen und eigenem Netz.
         - Eine Firewall auf dem Host schließt dieses Netz - zum eigenen Host nur DNS; ohne deine Erlaubnis kein Zugriff auf dein lokales Netz, VPNs oder andere Anwendungen, und nie auf den eigenen Host.
         - Ausgehender Zugriff lässt sich auf benannte Ziele beschränken; Geräte wie GPU oder USB brauchen deine Freigabe.
-        - Rechner an anderen Standorten erreichen über OpsTends VPN nur OpsTend, solange du nicht mehr erlaubst. Geheimnisse sind verschlüsselt; die Web-App läuft ohne root.
+        - Rechner an anderen Standorten erreichen über OpsTends VPN nur OpsTend, solange du nicht mehr erlaubst. Geheimnisse sind verschlüsselt, und ihr Schlüssel lässt sich ersetzen; die Web-App läuft ohne root.
       missing:
         - VMs und Container, die du selbst in Proxmox oder libvirt anlegst, nutzen deine Netze so, wie du sie eingerichtet hast.
         - Eine Kernel-Lücke, die aus einem Container ausbricht, überwindet auch diese Grenze; Software, der du gar nicht traust, gehört in eine VM.
