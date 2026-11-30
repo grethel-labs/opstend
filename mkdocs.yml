@@ -77,6 +77,8 @@ nav:
       - Security: security.md
   - Betrieb / operate:
       - Adapters built with AI: adapters.md
+      - Disaster recovery: disaster-recovery.md
+      - Wiederherstellung nach Ausfall: de/wiederherstellung.md
       - Backups: backups.md
       - Application updates: app-updates.md
       - When a host fails: resilience.md

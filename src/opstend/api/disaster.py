@@ -3,20 +3,23 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 
 from opstend.api.auth import Session, Sessions, check_password
 from opstend.api.users import Confirmed
-from opstend.cluster.consensus import Role
 from opstend.core.models import utcnow
 from opstend.disaster import archive, copies
 from opstend.i18n import tr
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
+
+log = logging.getLogger("opstend.disaster")
 
 
 def routes(
@@ -36,13 +39,9 @@ def routes(
             raise HTTPException(403, tr("Wrong password"))
 
     async def make() -> dict[str, Any]:
-        if rt.raft.role != Role.LEADER and not rt.demo:
-            raise HTTPException(
-                409, tr("Open this page on the node that currently leads the cluster.")
-            )
         try:
-            return await copies.make(rt)
-        except RuntimeError as exc:
+            return await copies.make_anywhere(rt)
+        except (RuntimeError, httpx.HTTPError) as exc:
             raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/disaster", tags=["Disaster recovery"])
@@ -59,15 +58,16 @@ def routes(
         one; older copies still need the old code.
         """
         confirm(request, s, body.your_password)
-        if rt.raft.role != Role.LEADER and not rt.demo:
-            raise HTTPException(
-                409, tr("Open this page on the node that currently leads the cluster.")
-            )
         code, public = archive.new_kit()
         value = json.dumps({"public": public, "created_at": utcnow().isoformat()})
         await rt.write({"op": "meta", "key": copies.KIT, "value": value})
-        await make()
         rt.audit.record(s.user, "disaster.kit", "cluster")
+        # The code must reach the person whatever happens now: the leader saves a copy
+        # by itself within a minute if this first one fails.
+        try:
+            await copies.make_anywhere(rt)
+        except (RuntimeError, httpx.HTTPError) as exc:
+            log.warning("the first copy with the new kit comes later: %s", exc)
         return {"code": code}
 
     @app.post("/api/disaster/copy", tags=["Disaster recovery"])

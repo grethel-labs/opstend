@@ -17,6 +17,12 @@ Upgrade every node before then. `sudo openssl x509 -enddate -noout -in
 `cluster.renew_within_days: 90` on a node, wait two minutes, then remove the line and
 restart.
 
+## OpsTend's own backup
+
+Set it up right after the installation: **Settings → OpsTend backup**. Without it, losing
+most controllers means setting everything up again. See
+[disaster recovery](disaster-recovery.md).
+
 ## Install
 
 ```sh
@@ -186,7 +192,7 @@ the other one (use another name on the first-start screen or `--name`).
 OpsTend checks for signed releases. Security patches for hosts install in the
 maintenance window; everything else (OpsTend, Proxmox, firmware) runs as one
 coordinated rollout you start under **Updates**. On a single node you can run
-`sudo /opt/opstend/current/bin/opstend self-update`.
+`sudo opstend self-update`.
 
 ## Troubleshooting
 
@@ -195,4 +201,4 @@ coordinated rollout you start under **Updates**. On a single node you can run
 | Web app not reachable | `systemctl status opstend`, `journalctl -u opstend` |
 | Actions fail with "not allowed through the agent" | the command is not on the allowlist – by design |
 | Node stays "suspect" | the node can reach the leader's cluster port (47471/tcp, mutual TLS)? |
-| No leader | at least a majority of voters must be up; see **Cluster und Rollen** |
+| No leader, or "too many controllers cannot be reached" | a majority of controllers must be up; if they are gone for good, see [disaster recovery](disaster-recovery.md) |

@@ -1514,7 +1514,6 @@
  "Restore failed": "Wiederherstellung fehlgeschlagen",
  "Restore test": "Wiederherstellungstest",
  "Restore tested": "Wiederherstellung getestet",
- "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; today's data is backed up first": "{workload} auf das Backup vom {when:%d.%m.%Y %H:%M} zurücksetzen; die heutigen Daten werden vorher gesichert",
  "Restored to the backup of {when:%Y-%m-%d %H:%M}.": "Auf das Backup vom {when:%d.%m.%Y %H:%M} zurückgesetzt.",
  "Restoring failed, and so did going back. The data before the attempt is in the backup of {when:%Y-%m-%d %H:%M}.": "Das Wiederherstellen ist gescheitert, der Rückweg auch. Die Daten von vorher stehen im Backup vom {when:%d.%m.%Y %H:%M}.",
  "Restoring failed; the application runs as before: {error}": "Wiederherstellen fehlgeschlagen; die Anwendung läuft wie vorher: {error}",
@@ -1827,7 +1826,6 @@
  "None yet": "Noch keine",
  "Older": "Älter",
  "Only administrators can manage OpsTend's own backup.": "Das Backup von OpsTend verwalten nur Administratoren.",
- "Open this page on the node that currently leads the cluster.": "Öffne diese Seite auf dem Knoten, der den Cluster gerade führt.",
  "OpsTend backup": "OpsTend-Backup",
  "OpsTend itself has no backup yet: if the controllers are lost, it cannot be restored.": "OpsTend selbst hat noch kein Backup: Gehen die Controller verloren, lässt es sich nicht wiederherstellen.",
  "OpsTend's own backup": "Backup von OpsTend selbst",
@@ -1852,5 +1850,7 @@
  "Interrupted by a recovery of the cluster. Check the system.": "Durch eine Wiederherstellung des Clusters unterbrochen. Prüfe das System.",
  "Cancelled by a restore from a copy: it may have run since. Plan it again.": "Beim Wiederherstellen aus einer Kopie abgebrochen: Er kann seitdem gelaufen sein. Plane ihn neu.",
  "Restoring failed: {error}": "Wiederherstellen fehlgeschlagen: {error}",
- "The data of this application is not on its host any more ({names}). Nothing is started with empty data. Restore it from a backup.": "Die Daten dieser Anwendung sind nicht mehr auf ihrem Host ({names}). Mit leeren Daten wird nichts gestartet. Stelle sie aus einem Backup wieder her."
+ "The data of this application is not on its host any more ({names}). Nothing is started with empty data. Restore it from a backup.": "Die Daten dieser Anwendung sind nicht mehr auf ihrem Host ({names}). Mit leeren Daten wird nichts gestartet. Stelle sie aus einem Backup wieder her.",
+ "The leading node could not save a copy just now. Try again.": "Der führende Knoten konnte gerade keine Kopie speichern. Versuche es noch einmal.",
+ "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first": "{workload} auf das Backup vom {when:%d.%m.%Y %H:%M} zurücksetzen; vorhandene Daten werden vorher gesichert"
 }

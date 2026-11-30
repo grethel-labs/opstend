@@ -18,8 +18,10 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from opstend.cluster.consensus import Role
 from opstend.cluster.enrollment import ClusterCA
 from opstend.disaster import archive
+from opstend.i18n import tr
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -146,17 +148,39 @@ async def make(rt: Runtime) -> dict[str, Any]:
     return record
 
 
+async def _ask_leader(rt: Runtime, path: str, timeout: float = 60) -> httpx.Response | None:
+    leader = rt.raft.leader_id
+    peers = json.loads(rt.store.meta("peers") or "{}")
+    if rt.identity is None or leader == rt.config.node.id or leader not in peers:
+        return None
+    async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=timeout) as client:
+        return await client.post(f"{peers[leader]}{path}", json={})
+
+
+async def make_anywhere(rt: Runtime) -> dict[str, Any]:
+    """Save now, from whichever node a person is looking at: the leader writes the copy."""
+    if rt.demo or rt.raft.role == Role.LEADER:
+        return await make(rt)
+    response = await _ask_leader(rt, "/cluster/recovery/make")
+    if response is None or response.status_code != 200:
+        raise RuntimeError(tr("The leading node could not save a copy just now. Try again."))
+    record = dict(response.json())
+    for _ in range(50):  # until this node knows of it, so that it can be downloaded here
+        if latest(rt).get("name") == record["name"]:
+            await fetch(rt)
+            break
+        await asyncio.sleep(0.1)
+    return record
+
+
 async def fetch(rt: Runtime) -> None:
     """On every node: get the newest copy from the leader, if it is not here yet."""
     wanted = latest(rt).get("name")
-    leader = rt.raft.leader_id
-    if not wanted or wanted in local_names(rt) or not leader or rt.identity is None:
+    if not wanted or wanted in local_names(rt):
         return
-    peers = json.loads(rt.store.meta("peers") or "{}")
-    if leader == rt.config.node.id or leader not in peers:
+    response = await _ask_leader(rt, "/cluster/recovery/copy", timeout=120)
+    if response is None:
         return
-    async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=120) as client:
-        response = await client.post(f"{peers[leader]}/cluster/recovery/copy", json={})
     if response.status_code != 200:
         log.warning("could not fetch the newest copy of the state: %s", response.status_code)
         return

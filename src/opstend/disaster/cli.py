@@ -13,6 +13,7 @@ import socket
 import sys
 from pathlib import Path
 
+from opstend.cluster.enrollment import EnrollmentError
 from opstend.config import Config
 from opstend.disaster import archive, rebuild
 
@@ -85,7 +86,7 @@ def _give_back(data: Path, owner: os.stat_result) -> None:
 def run(args: argparse.Namespace) -> int:
     try:
         return _run(args)
-    except (archive.ArchiveError, rebuild.RebuildError, OSError) as exc:
+    except (archive.ArchiveError, rebuild.RebuildError, EnrollmentError, OSError) as exc:
         print(f"opstend recovery: {exc}", file=sys.stderr)
         return 1
 

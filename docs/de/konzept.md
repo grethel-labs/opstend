@@ -58,14 +58,15 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 - Jeder Knoten prüft seine Anwendungen alle 30 Sekunden; nach drei Fehlschlägen startet OpsTend sie neu oder rollt sie neu aus, wenn Teile fehlen.
 - Ausgefallene Knoten geben ihre Rollen an gesunde ab; der VPN-Dienst zieht selbst um.
-- Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster (gegen aufgezeichnete Ausgaben getestet).
-- OpsTend aktualisiert sich selbst in Wellen, mit Signaturprüfung und automatischem Zurückrollen.
+- Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird.
+- OpsTend sichert seinen eigenen Stand auf jeden Knoten, verschlüsselt für einen Wiederherstellungscode, den nur du hast. Mit einem verbliebenen Controller arbeitet es weiter; ohne einen wird es auf einer neuen Maschine wiederhergestellt. Anwendungen, deren Daten weg sind, startet es nie leer. Beide Wege auf Lab-Maschinen erprobt.
 - Anwendungen werden jede Nacht auf einen anderen Host gesichert, bei kleinen Datenmengen mit höchstens wenigen Sekunden Unterbrechung. Das neueste Backup stellt OpsTend zum Beweis in einer abgeschotteten Sandbox wieder her; jede Anwendung lässt sich auf jedes Backup zurücksetzen.
 - Anwendungen aktualisieren sich selbst - neu gebaute Images und Fehlerkorrekturen im Wartungsfenster, neuere Versionen nach Rückfrage. Jede Version muss zuerst an einer Datenkopie laufen; scheitert sie im Betrieb, kommen Daten und exakt die alte Version zurück. Auf echten Systemen erprobt, einschließlich einer Datenbankmigration.
 - Ist ein Host 10 Minuten weg, starten seine Anwendungen aus ihren Backups auf einem anderen Host, nach Rückfrage oder von selbst. Kommt der Host zurück, stoppt er seine alte Kopie und behält ihre Daten. Durch Ausschalten eines Rechners erprobt.
 
 **Noch nicht**
 
+- Sicherheitsupdates auf Hosts einspielen und OpsTend selbst aktualisieren (signierte Releases, in Wellen, mit Zurückrollen) sind gebaut, aber noch nie auf echten Maschinen gelaufen.
 - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
 - Backups auf Speicher außerhalb der Flotte und Backups, die nur Änderungen speichern.
 - Hosts automatisch neu starten und öffentliche Zugänge automatisch zurücknehmen.

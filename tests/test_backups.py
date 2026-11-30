@@ -404,6 +404,19 @@ async def test_data_that_is_gone_can_be_restored_without_a_safety_backup(monkeyp
     assert at(log, f"copy backup:notes/{BID}/opstend-notes-db node-b->node-a") >= 0
 
 
+async def test_a_failed_restore_onto_nothing_leaves_nothing_that_looks_like_data(monkeypatch):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    store, record = lab()
+    source, storage = sides(log, fail="volume exists")
+    ops = operations(log, store, source, storage, puller(log, fail_on=1))
+    with pytest.raises(RuntimeError, match="Restoring failed"):
+        await ops.restore(record.id)
+    assert at(log, "podman volume rm -f opstend-notes-db") > at(log, "podman volume create")
+    assert store.get("workload", "notes")["state"] == "failed"
+
+
 async def test_a_failed_restore_goes_back_to_todays_data(monkeypatch):
     sleep = asyncio.sleep
     monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))

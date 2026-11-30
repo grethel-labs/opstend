@@ -265,7 +265,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "workload.restore": (
             Category.DEPLOY,
             lambda p: tr(
-                "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; today's data is backed up first",
+                "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first",
                 workload=w(p),
                 when=_backup_time(store, p),
             ),

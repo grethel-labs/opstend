@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from opstend.api.app import build_app
 from opstend.cluster.consensus import Entry, RaftStorage
-from opstend.cluster.enrollment import ClusterCA
+from opstend.cluster.enrollment import ClusterCA, EnrollmentError
 from opstend.cluster.node import Identity
 from opstend.config import Config
 from opstend.core.store import Store
@@ -139,7 +139,7 @@ def test_restoring_onto_a_new_machine_takes_a_lost_controllers_place(tmp_path):
         "it may have run since the copy was made"
     )
     assert json.loads((tmp_path / "node.json").read_text())["name"] == "b"
-    with pytest.raises(rebuild.RebuildError, match="fresh"):
+    with pytest.raises(rebuild.RebuildError, match="already in use"):
         rebuild.restore(tmp_path, a_payload(ca), address="x", cluster_port=1)
     with pytest.raises(rebuild.RebuildError, match="take the name of one of"):
         rebuild.restore(
@@ -258,3 +258,24 @@ def test_a_surviving_voter_keeps_jobs_that_wait_for_their_time(tmp_path):
     assert rebuild._end_jobs(store, from_copy=False) == (1, 0)
     assert store.get("job", "j3")["state"] == "scheduled"
     assert store.get("job", "j1")["message"]
+
+
+def test_a_fresh_installation_that_nobody_set_up_can_be_restored_onto(tmp_path):
+    """Regression (found in the lab): a new installation creates an empty cluster as soon
+    as it starts, and restore refused it.
+    """
+    ca = ClusterCA.create("home")
+    Identity(tmp_path).bootstrap("opstend", "node-new", ["10.0.0.50"])
+    fresh = Store(tmp_path / "state.db")
+    fresh.put("node", "node-new", {"id": "node-new", "name": "new"})
+    (tmp_path / "setup-code").write_text("ABCD")
+    broken = {**a_payload(ca), "ca_key": ClusterCA.create("other").key_pem().decode()}
+    with pytest.raises(EnrollmentError, match="does not belong"):
+        rebuild.restore(tmp_path, broken, address="10.0.0.50", cluster_port=1, take_over="a")
+    assert (tmp_path / "setup-code").exists(), "a bad copy changes nothing"
+    done = rebuild.restore(
+        tmp_path, a_payload(ca), address="10.0.0.50", cluster_port=47471, take_over="a"
+    )
+    assert done["node"] == "a" and not (tmp_path / "setup-code").exists()
+    assert Identity(tmp_path).path("ca.crt").read_bytes() == ca.cert_pem
+    assert rebuild.state_of(tmp_path)[0].get("node", "node-new") is None

@@ -27,7 +27,7 @@ from starlette.responses import JSONResponse
 
 from opstend import i18n
 from opstend.cluster import certificates, reports
-from opstend.cluster.consensus import NotLeader, SnapshotRequest, VoteRequest
+from opstend.cluster.consensus import NotLeader, Role, SnapshotRequest, VoteRequest
 from opstend.cluster.enrollment import (
     ClusterCA,
     EnrollmentError,
@@ -497,6 +497,18 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from exc
         return {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
+
+    @app.post("/cluster/recovery/make")
+    async def recovery_make() -> dict[str, Any]:
+        """A person on another node asked to save OpsTend's state now. Not open to nodes
+        that only carry out (see peers).
+        """
+        if rt.raft.role != Role.LEADER:
+            raise HTTPException(421, "not the leader")
+        try:
+            return await state_copies.make(rt)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.post("/cluster/recovery/copy")
     async def recovery_copy(body: dict[str, Any]) -> Response:

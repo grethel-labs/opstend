@@ -41,6 +41,15 @@ backup.
 the application as they were in the backup. If that fails, OpsTend returns to today's
 data and version. The place (host, address, network rules, devices) stays as it is now.
 
+If all of an application's data is gone from its host (a replaced disk, a rebuilt
+machine), there is nothing left to save first, and the restore goes ahead without it.
+OpsTend never creates missing data volumes anew: a repair or redeploy stops and asks you
+to restore, because an application with empty data would look healthy and would be
+backed up over the good backups.
+
+These are backups of your applications. OpsTend's own state has [its own
+copies](disaster-recovery.md).
+
 ## Where the files are
 
 On the host that keeps them, under `/var/lib/opstend-backups/<application>/<backup>/`,

@@ -267,6 +267,9 @@ class BackupOps:
             await self._replace(current, target, record, storage)
         except Exception as exc:
             if safety is None:
+                # Nothing was there before. Half-filled volumes must not stay: they
+                # would pass for the application's data (see backups.data_is_gone).
+                await manager.remove(target, side.runner, purge=True)
                 message = tr("Restoring failed: {error}", error=str(exc)[:300])
                 await self._state(current.id, WorkloadState.FAILED, message)
                 raise RuntimeError(message) from exc

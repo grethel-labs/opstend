@@ -69,6 +69,10 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `PUT /api/users/{user_id}` | admin (web app only) | Change someone's role, give them a new password or remove their second factor (for a lost phone) |
 | `POST /api/users/{user_id}/remove` | admin (web app only) | Remove an account |
 | `PUT /api/account/password` | signed-in person (web app only) | Change your own password |
+| `GET /api/disaster` | admin | Whether OpsTend's own state is saved, and which nodes hold a current copy |
+| `POST /api/disaster/kit` | admin (web app only) | Create a recovery kit |
+| `GET /api/disaster/copy` | admin (web app only) | The newest copy of the state, encrypted for the recovery code |
+| `POST /api/disaster/copy` | admin (web app only) | Save OpsTend's state now |
 | `GET /api/tokens` | admin | The API tokens, without their secrets |
 | `POST /api/tokens` | admin (web app only) | Create an API token |
 | `DELETE /api/tokens/{token_id}` | admin (web app only) | Revoke an API token at once, on every node |
@@ -413,6 +417,41 @@ Every slot the system needs and what fills it: built in, run by OpsTend, externa
 not set up, or not possible yet.
 
 Role: **viewer**.
+
+## Disaster recovery
+
+### `GET /api/disaster`
+
+Whether OpsTend's own state is saved, and which nodes hold a current copy.
+
+Role: **admin**.
+
+### `POST /api/disaster/kit`
+
+Create a recovery kit. The **recovery code is in this answer only**: without
+it, copies of the state cannot be opened by anybody. A new kit replaces the old
+one; older copies still need the old code.
+
+Role: **admin (web app only)**.
+
+Body (`Confirmed`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+
+### `GET /api/disaster/copy`
+
+The newest copy of the state, encrypted for the recovery code. Keep it with
+the code in a safe place outside the fleet.
+
+Role: **admin (web app only)**.
+
+### `POST /api/disaster/copy`
+
+Save OpsTend's state now.
+
+Role: **admin (web app only)**.
 
 ## Overview and events
 

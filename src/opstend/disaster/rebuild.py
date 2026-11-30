@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import json
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -89,6 +90,22 @@ def _new_history(
     return history
 
 
+def _unused(data_dir: Path) -> bool:
+    """A fresh installation: it made a cluster of its own when it started, but nobody has
+    set it up - no account, no other node.
+    """
+    store = state_of(data_dir)[0]
+    return not store.list("user") and len(store.list("node")) <= 1
+
+
+def _forget(data_dir: Path) -> None:
+    """Remove the empty cluster of an unused installation."""
+    shutil.rmtree(data_dir / "cluster")
+    for name in ("state.db", "raft.db", "setup-code"):
+        for suffix in ("", "-wal", "-shm"):
+            (data_dir / f"{name}{suffix}").unlink(missing_ok=True)
+
+
 def restore(
     data_dir: Path,
     payload: dict[str, Any],
@@ -97,11 +114,12 @@ def restore(
     cluster_port: int,
     take_over: str = "",
 ) -> dict[str, Any]:
-    """Write a controller's identity and state into a fresh data directory."""
+    """Write a controller's identity and state into a fresh or unused data directory."""
     identity = Identity(data_dir)
-    if identity.exists:
+    if identity.exists and not _unused(data_dir):
         raise RebuildError(
-            "this machine already belongs to a cluster; restore onto a fresh installation"
+            "this machine is already in use; restore onto a fresh installation that "
+            "nobody has set up"
         )
     docs = payload["state"]["docs"]
     nodes = docs.get("node", {})
@@ -116,10 +134,12 @@ def restore(
     if not NODE_NAME.fullmatch(name):
         raise RebuildError(f"{name!r} cannot be used as a node name")
 
-    store = Store(data_dir / "state.db")
-    store.restore(payload["state"])
     ca = ClusterCA(payload["ca_certificate"].encode(), payload["ca_key"].encode())
     ca.check_pair()
+    if identity.exists:  # only now: the copy is usable
+        _forget(data_dir)
+    store = Store(data_dir / "state.db")
+    store.restore(payload["state"])
     key = new_key()
     identity.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     identity._write("ca.crt", ca.cert_pem)

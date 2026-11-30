@@ -199,3 +199,34 @@ async def test_repair_never_starts_an_application_with_empty_data(monkeypatch):
         await backend.call("service.restart", {"service": service["id"]})
     ran = [" ".join(argv) for argv in podman.calls]
     assert not any(c.startswith(("podman run", "podman volume create")) for c in ran)
+
+
+@pytest.mark.parametrize(
+    ("podman", "dns", "installed"),
+    [
+        (False, False, ["podman", "aardvark-dns"]),
+        (True, False, ["aardvark-dns"]),  # hosts prepared before this was fixed
+        (True, True, []),
+    ],
+)
+def test_a_prepared_host_can_resolve_container_names(monkeypatch, podman, dns, installed):
+    """Regression (found in the lab): on a fresh Debian only podman itself was installed,
+    so an application could not find its own database.
+    """
+    from opstend.workloads import hostprep
+
+    ran = []
+    monkeypatch.setattr(
+        hostprep.shutil,
+        "which",
+        lambda name: (
+            f"/usr/bin/{name}" if name == "apt-get" or (name == "podman" and podman) else None
+        ),
+    )
+    monkeypatch.setattr(hostprep, "has_container_dns", lambda: dns)
+    monkeypatch.setattr(hostprep, "_run", ran.append)
+    hostprep.ensure_podman()
+    if not installed:
+        assert ran == []
+    else:
+        assert ran[-1] == ["apt-get", "install", "-y", "--no-install-recommends", *installed]
