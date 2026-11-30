@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import logging
 import os
 import sys
+
+import httpx
 
 from opstend import __version__
 from opstend.disaster import cli as disaster_cli
@@ -47,22 +50,46 @@ def _serve(args: argparse.Namespace, demo: bool) -> int:
 
 def _self_update(args: argparse.Namespace) -> int:
     from opstend import __version__
-    from opstend.updates.selfupdate import Layout, SelfUpdater, UpdateError
+    from opstend.config import Config
+    from opstend.updates import selfupdate
 
-    updater = SelfUpdater(Layout(), __version__)
-    rel = updater.check(args.channel)
-    if args.version and (rel is None or rel.version != args.version):
-        print(f"version {args.version} is not available as a newer signed release")
+    if args.background:
+        if not args.version:
+            print("--background needs --version")
+            return 2
+        try:
+            print(selfupdate.start_in_background(args.version))
+        except selfupdate.UpdateError as exc:
+            print(f"update failed: {exc}")
+            return 1
+        return 0
+    layout = selfupdate.Layout()
+    updater = selfupdate.SelfUpdater(layout, __version__)
+
+    def failed(message: str) -> int:
+        print(f"update failed: {message}")
+        if args.version and not args.check:  # the node that asked waits for an answer
+            with contextlib.suppress(OSError):
+                selfupdate.write_result(layout.root, args.version, False, message)
         return 1
+
+    try:
+        rel = updater.find(args.version) if args.version else updater.check(args.channel)
+    except (httpx.HTTPError, ValueError) as exc:
+        return failed(f"could not read the releases: {exc}")
     if rel is None:
+        if args.version:
+            return failed(f"version {args.version} is not available as a newer signed release")
         print(f"opstend {__version__} is up to date")
         return 0
     if args.check:
         print(f"update available: {__version__} -> {rel.version}")
         return 0
+    port = Config.load("/etc/opstend/opstend.yaml").listen.web.rpartition(":")[2]
+    health_url = args.health_url or f"https://127.0.0.1:{port}/api/session"
     try:
-        print(f"updated to {updater.apply(rel, args.health_url)}")
-    except UpdateError as exc:
+        print(f"updated to {updater.apply(rel, health_url)}")
+    except Exception as exc:  # apply wrote the result already
         print(f"update failed: {exc}")
         return 1
     return 0
@@ -102,7 +129,10 @@ def build_parser() -> argparse.ArgumentParser:
     upd.add_argument("--check", action="store_true", help="only report whether an update exists")
     upd.add_argument("--version", help="install exactly this version")
     upd.add_argument("--channel", default="stable", choices=["stable", "preview"])
-    upd.add_argument("--health-url", default="https://127.0.0.1:8443/api/session")
+    upd.add_argument("--health-url", help="default: the local web app")
+    upd.add_argument(
+        "--background", action="store_true", help="start it apart from the running service"
+    )
 
     sub.add_parser(
         "prepare-containers", help="install Podman and user namespaces for workloads (root)"

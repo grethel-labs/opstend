@@ -83,3 +83,138 @@ def test_agent_allows_only_plain_self_update():
     ):
         with pytest.raises(PermissionError):
             check(bad)
+
+
+def updater(tmp_path, healthy_after, monkeypatch, ran):
+    from opstend.updates import selfupdate
+
+    layout = Layout(tmp_path)
+    for v in ("0.1.0", "0.2.0"):
+        (layout.releases / v).mkdir(parents=True)
+    layout.switch("0.1.0")
+    up = selfupdate.SelfUpdater(layout, "0.1.0")
+    monkeypatch.setattr(up, "stage", lambda rel: layout.releases / rel.version)
+    monkeypatch.setattr(selfupdate, "restart_service", lambda name="opstend": ran.append(name))
+    monkeypatch.setattr(selfupdate, "healthy", lambda url, version="": healthy_after == version)
+    return up, layout
+
+
+def release(version):
+    return pick_release([rel(f"v{version}")])
+
+
+def test_an_update_restarts_the_agent_too_and_says_how_it_went(tmp_path, monkeypatch):
+    from opstend.updates.selfupdate import read_result
+
+    ran: list = []
+    up, _ = updater(tmp_path, "0.2.0", monkeypatch, ran)
+    assert up.apply(release("0.2.0"), "https://x") == "0.2.0"
+    assert ran == ["opstend", "opstend-agent"], "the agent last: it may have started this"
+    result = read_result(tmp_path)
+    assert result["ok"] and result["version"] == "0.2.0"
+    assert (tmp_path / "update-result.json").stat().st_mode & 0o777 == 0o644
+
+
+def test_a_release_that_does_not_answer_is_taken_back_and_reported(tmp_path, monkeypatch):
+    from opstend.updates.selfupdate import read_result
+
+    ran: list = []
+    up, layout = updater(tmp_path, "something else", monkeypatch, ran)
+    with pytest.raises(UpdateError, match=r"returned to 0\.1\.0"):
+        up.apply(release("0.2.0"), "https://x")
+    assert layout.active_version() == "0.1.0" and ran == ["opstend", "opstend"]
+    assert read_result(tmp_path)["ok"] is False
+
+
+def test_from_the_web_app_the_update_runs_apart_from_what_it_restarts(monkeypatch, tmp_path):
+    from opstend.updates import selfupdate
+
+    monkeypatch.setattr(selfupdate, "SYSTEMD", tmp_path)
+    ran = []
+
+    def run(argv, **kw):
+        ran.append(argv)
+        return type("R", (), {"returncode": 0, "stderr": ""})()
+
+    assert selfupdate.start_in_background("0.2.0", run) == "update started"
+    assert ran[-1][:4] == ["systemd-run", "--collect", "--quiet", "--unit=opstend-self-update"]
+    assert ran[-1][-3:] == ["self-update", "--version", "0.2.0"], "without --background"
+    check([selfupdate.COMMAND, "self-update", "--version", "0.2.0", "--background"])
+    for bad in (["--background", "--channel"], ["--version", "0.2.0", "--health-url"]):
+        with pytest.raises(PermissionError):
+            check([selfupdate.COMMAND, "self-update", *bad])
+
+
+def test_new_releases_are_offered_to_the_nodes_that_lag_behind():
+    import json
+
+    import httpx
+
+    from opstend.core.models import Node
+    from opstend.updates import releases
+
+    def answer(request):
+        return httpx.Response(200, json=[rel("v0.3.0"), rel("v0.4.0-rc.1", prerelease=True)])
+
+    record = releases.look(client=httpx.Client(transport=httpx.MockTransport(answer)))
+    assert record["latest"] == "0.3.0" and not record["error"]
+    nodes = [Node(id=f"node-{v}", name=v, address="x", version=v) for v in ("0.2.0", "0.3.0", "")]
+    offered = releases.offers(json.dumps(record), nodes)
+    assert [(u.target, u.current, u.available) for u in offered] == [
+        ("node-0.2.0", "0.2.0", "0.3.0")
+    ]
+    assert releases.offers(None, nodes) == []
+
+    def broken(request):
+        raise httpx.ConnectError("no network")
+
+    failed = releases.look(client=httpx.Client(transport=httpx.MockTransport(broken)))
+    assert failed["latest"] == "" and "ConnectError" in failed["error"]
+
+
+async def test_the_update_step_waits_for_the_version_or_the_reason(monkeypatch):
+    from opstend import actions
+    from opstend.core.store import Store
+
+    store = Store()
+    node = {
+        "id": "node-b",
+        "name": "b",
+        "version": "0.1.0",
+        "state": "healthy",
+        "features": ["self-update"],
+    }
+    store.put("node", "node-b", node)
+    backend = actions.LiveBackend(store, {}, {}, {})
+    backend.update_every, backend.update_patience = 0.001, 0.2
+    params = {"node": "node-b", "version": "0.2.0"}
+    reports: list = [{"version": "0.2.0"}]
+
+    async def start(node_id, version):
+        store.put("node", node_id, {**node, **reports.pop(0)})
+        return {"code": 0}
+
+    backend.node_update = start
+    assert await backend.call("opstend.self_update", params) == {"updated": True}
+    assert await backend.verify("opstend.self_update", params, {})
+    assert await backend.call("opstend.self_update", params) == {"already": True}
+    store.put("node", "node-b", node)
+    reports.append(
+        {
+            "update_result": {
+                "version": "0.2.0",
+                "ok": False,
+                "at": "2030",
+                "message": "0.2.0 did not become healthy",
+            }
+        }
+    )
+    with pytest.raises(RuntimeError, match="did not become healthy"):
+        await backend.call("opstend.self_update", params)
+    store.put("node", "node-b", {**node, "features": ["fence"]})
+    with pytest.raises(RuntimeError, match="too old"):
+        await backend.call("opstend.self_update", params)
+    store.put("node", "node-b", node)
+    reports.append({})
+    with pytest.raises(RuntimeError, match="in time"):
+        await backend.call("opstend.self_update", params)

@@ -23,6 +23,7 @@ from typing import Protocol
 from pydantic import Field
 
 from opstend.core.models import Model, utcnow
+from opstend.i18n import tr
 
 
 class TargetKind(StrEnum):
@@ -93,6 +94,7 @@ class Constraints:
     voters_total: int = 1
     max_parallel: int = 3
     canary: bool = True
+    last: str | None = None  # updated alone at the end: the leading node's OpsTend
 
 
 def _closure(targets: dict[str, Target]) -> dict[str, set[str]]:
@@ -111,6 +113,20 @@ def _closure(targets: dict[str, Target]) -> dict[str, set[str]]:
     return out
 
 
+def _stops(target: Target) -> bool:
+    """Whether the system is away for a moment while it is updated."""
+    return target.reboot or target.kind == TargetKind.OPSTEND
+
+
+def _last_alone(waves: list[Wave], last: str | None) -> list[Wave]:
+    if not last or not any(last in w.targets for w in waves):
+        return waves
+    kept = [(w, [t for t in w.targets if t != last]) for w in waves]
+    ordered = [Wave(index=0, targets=t, reason=w.reason) for w, t in kept if t]
+    ordered.append(Wave(index=0, targets=[last], reason=tr("the leading node last")))
+    return [w.model_copy(update={"index": i}) for i, w in enumerate(ordered)]
+
+
 def plan(targets: list[Target], constraints: Constraints) -> list[Wave]:
     by_id = {t.id: t for t in targets}
     if len(by_id) != len(targets):
@@ -127,7 +143,7 @@ def plan(targets: list[Target], constraints: Constraints) -> list[Wave]:
     voter_slack = max(0, constraints.voters_total - quorum)
     if (
         voter_slack == 0
-        and any(t.voter and t.reboot for t in targets)
+        and any(t.voter and t.reboot and t.kind != TargetKind.OPSTEND for t in targets)
         and constraints.voters_total > 1
     ):
         raise PlanError("voters cannot be updated without losing quorum")
@@ -149,7 +165,9 @@ def plan(targets: list[Target], constraints: Constraints) -> list[Wave]:
         )
         if candidates:
             first = candidates[0]
-            waves.append(Wave(index=0, targets=[first], reason="canary: lowest risk target first"))
+            waves.append(
+                Wave(index=0, targets=[first], reason=tr("canary: lowest risk target first"))
+            )
             remaining.discard(first)
 
     while remaining:
@@ -160,8 +178,11 @@ def plan(targets: list[Target], constraints: Constraints) -> list[Wave]:
             t = by_id[tid]
             if len(wave) >= constraints.max_parallel:
                 break
-            if t.voter and t.reboot:
-                if voters_out >= max(voter_slack, 1 if constraints.voters_total == 1 else 0):
+            if t.voter and _stops(t):
+                # OpsTend restarts in seconds: one voter at a time is safe even when
+                # the others are only just enough.
+                brief = t.kind == TargetKind.OPSTEND or constraints.voters_total == 1
+                if voters_out >= max(voter_slack, 1 if brief else 0):
                     continue
             kind = TargetKind(t.kind)
             is_core = kind in (TargetKind.UNIFI_SWITCH, TargetKind.UNIFI_GATEWAY)
@@ -172,20 +193,25 @@ def plan(targets: list[Target], constraints: Constraints) -> list[Wave]:
             if any(tid in upstream[o] or o in upstream[tid] for o in wave):
                 continue
             wave.append(tid)
-            voters_out += int(t.voter and t.reboot)
+            voters_out += int(t.voter and _stops(t))
             core_in_wave = core_in_wave or is_core
         if not wave:
             raise PlanError("no target can be updated safely; check dependencies")
         names = ", ".join(by_id[t].name for t in wave)
         if core_in_wave:
-            reason = f"network core alone: {names}"
+            reason = tr("network core alone: {names}", names=names)
         elif any(by_id[t].voter for t in wave):
-            reason = f"keeps quorum ({quorum} of {constraints.voters_total} voters up): {names}"
+            reason = tr(
+                "keeps quorum ({quorum} of {total} voters up): {names}",
+                quorum=quorum,
+                total=constraints.voters_total,
+                names=names,
+            )
         else:
-            reason = f"independent targets: {names}"
+            reason = tr("independent targets: {names}", names=names)
         waves.append(Wave(index=len(waves), targets=wave, reason=reason))
         remaining -= set(wave)
-    return waves
+    return _last_alone(waves, constraints.last)
 
 
 class Updater(Protocol):

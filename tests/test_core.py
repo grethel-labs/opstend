@@ -231,3 +231,39 @@ def test_secret_files_must_stay_private(tmp_path):
     with pytest.raises(PermissionError):
         read_secret(str(f))
     assert os.getgid() == f.stat().st_gid
+
+
+async def test_a_new_leader_carries_on_only_what_is_safe_to_run_again():
+    state: dict = {}
+    engine, _ = _engine(state)
+
+    async def update(params, ctx):
+        return {}
+
+    engine.registry.register(
+        FunctionAction("opstend.self_update", "upgrade", describe=lambda p: "u", execute=update)
+    )
+    ids = []
+    for second in ("opstend.self_update", "c"):
+        job = await engine.preview(
+            Job(
+                title="t",
+                category="upgrade",
+                target=second,
+                steps=[Step(action="a"), Step(action=second)],
+            ),
+            auto_approve=True,
+        )
+        # The leader stopped while the second step ran.
+        job.state = JobState.RUNNING
+        job.steps[0].state, job.steps[1].state = StepState.DONE, StepState.RUNNING
+        await engine._save(job)
+        ids.append(job.id)
+    resumed, abandoned = [await engine.adopt(i) for i in ids]
+    assert resumed.state == JobState.SCHEDULED and resumed.not_before is None
+    assert [s.state for s in resumed.steps] == [StepState.DONE, StepState.PENDING]
+    done = await engine.run(resumed.id)
+    assert done.state == JobState.SUCCEEDED and "a" not in state, "done steps stay done"
+    assert abandoned.state == JobState.FAILED and "Check the target" in abandoned.message
+    assert [s.state for s in abandoned.steps] == [StepState.DONE, StepState.FAILED]
+    assert (await engine.adopt(ids[1])).state == JobState.FAILED, "only once"

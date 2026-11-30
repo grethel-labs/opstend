@@ -34,7 +34,7 @@ from opstend.cluster.remote import Machines
 from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
 from opstend.core.audit import AuditLog
-from opstend.core.jobs import ActionRegistry, Engine, Job, Step
+from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, Step
 from opstend.core.models import Node, NodeState, Resources, Trust, Usage, trust_of
 from opstend.core.policy import Category, Governor, Policy, Verdict
 from opstend.core.store import Store
@@ -46,6 +46,7 @@ from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
 from opstend.state import Fleet
+from opstend.updates import releases, selfupdate
 from opstend.vpn.manager import DOC as VPN_DOC
 from opstend.vpn.manager import (
     SiteVpn,
@@ -73,7 +74,8 @@ log = logging.getLogger("opstend")
 
 UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 # What this version does that the rest of the cluster relies on.
-FEATURES = ["fence"]
+FEATURES = ["fence", releases.FEATURE]
+RELEASE_CHECK = timedelta(hours=6)
 SOON_SECONDS = 2.0  # when a background task could not run yet
 TICKET_SECONDS = 600  # how long a granted volume copy may take to start
 # Actions that only copy and check data: they run beside the other jobs.
@@ -549,6 +551,9 @@ class Runtime:
             self._tasks.append(
                 asyncio.create_task(self._loop(self._fetch_state, 60.0, leader_only=False))
             )
+            if self.config.updates.check:
+                self._tasks.append(asyncio.create_task(self._loop(self._watch_releases, 600.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self._adopt_jobs, 5.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._notify, 30.0)))
@@ -648,6 +653,7 @@ class Runtime:
                             "usage": local_resources()[1].model_dump(),
                             "host_id": next(iter(self.own_hosts()), None),
                             "features": FEATURES,
+                            "update_result": selfupdate.read_result(),
                             "recovery_copy": next(
                                 iter(reversed(state_copies.local_names(self))), None
                             ),
@@ -665,7 +671,8 @@ class Runtime:
         peers = json.loads(self.store.meta("peers") or "{}")
         if node_id not in peers or self.identity is None:
             raise RuntimeError(f"no cluster address for {node_id}")
-        async with httpx.AsyncClient(verify=self.identity.client_context(), timeout=960) as c:
+        # The node only starts the update and answers; the job waits for the version.
+        async with httpx.AsyncClient(verify=self.identity.client_context(), timeout=120) as c:
             resp = await c.post(f"{peers[node_id]}/cluster/self-update", json={"version": version})
         resp.raise_for_status()
         result: dict[str, Any] = resp.json()
@@ -1227,6 +1234,30 @@ class Runtime:
             value = json.dumps(remembered, sort_keys=True)
             await self.write({"op": "meta", "key": notify.SENT, "value": value})
 
+    async def check_releases(self) -> dict[str, Any]:
+        """Ask now which OpsTend release is the newest."""
+        record = await asyncio.to_thread(releases.look, self.config.updates.channel)
+        value = json.dumps(record, sort_keys=True)
+        await self.write({"op": "meta", "key": releases.META, "value": value})
+        return record
+
+    async def _watch_releases(self) -> None:
+        last = releases.known(self.store.meta(releases.META)).get("checked_at")
+        if not last or datetime.now(UTC) - datetime.fromisoformat(last) >= RELEASE_CHECK:
+            await self.check_releases()
+
+    async def _adopt_jobs(self) -> None:
+        """Jobs the previous leader was running when it stopped: carry on where that is
+        safe, and say so plainly where it is not.
+        """
+        for job in self.engine.list(open_only=True):
+            if (
+                job.state in (JobState.RUNNING, JobState.VERIFYING)
+                and job.term < self.raft.term
+                and job.id not in self._active
+            ):
+                await self.engine.adopt(job.id)
+
     async def _recover_backups(self) -> None:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
         if isinstance(self.backend, actions.LiveBackend):
@@ -1298,6 +1329,7 @@ class Runtime:
             if node.id == self.config.node.id:
                 node.last_seen, node.version = now, __version__
                 node.features = FEATURES
+                node.update_result = selfupdate.read_result()
                 node.capacity, node.usage = local_resources()
                 if self.identity is not None:
                     node.cert_expires = certificates.expires(self.identity)

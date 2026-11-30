@@ -1,19 +1,21 @@
+import { useState } from "react";
 import { api, type Job } from "../api";
 import { AllAppVersions } from "../components/AppVersions";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading, useJobFlow } from "../components/ui";
-import { useCan, useData, useLang, useT } from "../lib";
+import { useCan, useData, useLang, useT, when } from "../lib";
 
 type Update = { id: string; target: string; kind: string; current: string; available: string; security: boolean; reboot: boolean; notes: string };
 type Wave = { index: number; targets: string[]; reason: string };
-type Data = { updates: Update[]; waves: Wave[]; names: Record<string, string>; plan_error: string | null; next_window: string; window: { days: string[]; start: string; duration_minutes: number; timezone: string } };
+type Own = { latest?: string; checked_at?: string; error?: string; versions: Record<string, string>; checking: boolean };
+type Data = { opstend?: Own; updates: Update[]; waves: Wave[]; names: Record<string, string>; plan_error: string | null; next_window: string; window: { days: string[]; start: string; duration_minutes: number; timezone: string } };
 
 export function Updates() {
   const t = useT();
   const lang = useLang();
   const canAct = useCan("operator");
   const flow = useJobFlow();
-  const { data } = useData<Data>("/api/updates");
+  const { data, reload } = useData<Data>("/api/updates");
   if (!data) return <Loading />;
   const groups: Record<string, Update[]> = {};
   data.updates.forEach((u) => (groups[u.target] ??= []).push(u));
@@ -27,6 +29,7 @@ export function Updates() {
         </div>
         <div className="small muted">{t("Next maintenance window")}: <b>{new Date(data.next_window).toLocaleString(lang, { weekday: "long", hour: "2-digit", minute: "2-digit" })}</b></div>
       </div>
+      {data.opstend && (data.opstend.checking || data.opstend.latest) && <OwnReleases own={data.opstend} canAct={canAct} reload={reload} />}
       <AllAppVersions />
       <div className="grid split">
         <Card title={t("Available")} flush>
@@ -36,7 +39,7 @@ export function Updates() {
               <div className="row between"><b>{data.names[target] ?? target}</b><span className="muted small">{kind[ups[0].kind] ?? ups[0].kind}</span></div>
               {ups.map((u) => (
                 <div key={u.id} className="row small">
-                  <span style={{ minWidth: 160 }}>{u.notes || u.id}</span>
+                  <span style={{ minWidth: 160 }}>{u.notes || (u.kind === "opstend" ? "OpsTend" : u.id)}</span>
                   <span className="mono muted">{u.current} → {u.available}</span>
                   {u.security && <span className="pill bad plain">{t("Security")}</span>}
                   {u.reboot && <span className="pill warn plain">{t("Reboot")}</span>}
@@ -65,5 +68,35 @@ export function Updates() {
       </div>
       {flow.dialog}
     </>
+  );
+}
+
+/** The newest OpsTend release, and what each node runs. */
+function OwnReleases({ own, canAct, reload }: { own: Own; canAct: boolean; reload: () => void }) {
+  const t = useT();
+  const lang = useLang();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const check = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/api/updates/check");
+      reload();
+    } catch (e) {
+      setError(String((e as Error).message));
+    }
+    setBusy(false);
+  };
+  const failed = error ?? (own.error ? t("The releases could not be read: {error}", { error: own.error }) : null);
+  return (
+    <Card title="OpsTend" sub={own.checked_at ? t("Looked for a new release {when}.", { when: when(own.checked_at, lang) }) : t("Not looked for a new release yet.")}
+      action={canAct && own.checking ? <button className="btn small" disabled={busy} onClick={check}><Icon name="refresh" size={14} />{t("Check now")}</button> : undefined}>
+      <div className="stack">
+        {failed && <div className="banner warn small">{failed}</div>}
+        {own.latest && <div>{t("Newest release: {version}", { version: own.latest })}</div>}
+        <div className="row small muted">{Object.entries(own.versions).map(([name, version]) => <span key={name}>{name}: <span className="mono">{version || "–"}</span></span>)}</div>
+      </div>
+    </Card>
   );
 }

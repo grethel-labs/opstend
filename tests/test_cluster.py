@@ -324,3 +324,18 @@ def test_a_busy_machine_still_gets_its_vote():
     assert (
         "node-2" not in placement.Planner().plan([*nodes[:2], tiny], {}).assignments["controller"]
     )
+
+
+def test_opstend_updates_one_voter_at_a_time_and_the_leader_last():
+    nodes = [
+        Target(id=f"node-{n}", name=n, kind=TargetKind.OPSTEND, voter=n != "ext", reboot=False)
+        for n in ("a", "b", "c", "ext")
+    ]
+    waves = plan(nodes, Constraints(voters_total=3, last="node-a"))
+    assert waves[0].targets == ["node-ext"], "a node without a vote goes first"
+    assert waves[-1].targets == ["node-a"]
+    for w in waves:
+        assert sum(t != "node-ext" for t in w.targets) <= 1, "never two voters at once"
+    assert [w.index for w in waves] == list(range(len(waves)))
+    two = plan(nodes[:2], Constraints(voters_total=2, last="node-b"))
+    assert [w.targets for w in two] == [["node-a"], ["node-b"]], "brief, one by one"

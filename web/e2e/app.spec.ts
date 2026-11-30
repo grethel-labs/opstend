@@ -244,7 +244,7 @@ test("theme toggles to dark and the app stays readable", async ({ page }) => {
 test("updates are planned in waves that keep quorum", async ({ page }) => {
   await page.goto("/#/updates");
   await expect(page.getByRole("heading", { name: "Abgestimmter Rollout" })).toBeVisible();
-  await expect(page.locator(".steps li").first()).toContainText(/canary/i);
+  await expect(page.locator(".steps li").first()).toContainText("Vorhut");
 });
 
 test("Zorec opens pages and draws a network path in the side panel", async ({ page }) => {

@@ -189,10 +189,32 @@ the other one (use another name on the first-start screen or `--name`).
 
 ## Updates
 
-OpsTend checks for signed releases. Security patches for hosts install in the
-maintenance window; everything else (OpsTend, Proxmox, firmware) runs as one
-coordinated rollout you start under **Updates**. On a single node you can run
-`sudo opstend self-update`.
+Security patches for hosts install in the maintenance window. Everything else (OpsTend,
+Proxmox, firmware) runs as one coordinated rollout that you start under **Updates**.
+
+### Updating OpsTend
+
+The leading node asks GitHub every six hours whether there is a newer release, or when
+you choose **Check now**. To switch that off, set `updates.check: false`;
+`updates.channel: preview` also offers pre-releases (see
+[configuration](reference/config.md)).
+
+A rollout updates one controller at a time: nodes without a vote first, the leading
+node last. On each node OpsTend
+
+1. checks the Sigstore signature of the release against OpsTend's release workflow, and
+   the package against the signed checksum;
+2. installs it beside the running version, switches, and restarts;
+3. waits until the new version answers, otherwise switches back;
+4. restarts the host agent, and reports how it went.
+
+The rollout waits for each node to report the new version. If one cannot be updated, it
+stops and shows why; that node runs the old version. When the leading node restarts, the
+new leader carries the rollout on. On a node itself, `sudo opstend self-update` does the
+same, and `journalctl -u opstend-self-update` shows what an update from the app did.
+
+**Versions up to 0.21 could not update themselves from the app.** Update each node once
+by running the installer again (see [Install](#install)).
 
 ## Troubleshooting
 

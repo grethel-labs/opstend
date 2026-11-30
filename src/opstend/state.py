@@ -29,6 +29,7 @@ from opstend.core.models import (
 )
 from opstend.core.store import Store
 from opstend.network import analysis, graph
+from opstend.updates import releases
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -69,7 +70,8 @@ class Fleet:
         return self._all("finding", Finding)
 
     def updates(self) -> list[Update]:
-        return self._all("update", Update)
+        found = self._all("update", Update)
+        return found + releases.offers(self.store.meta(releases.META), self.nodes())
 
     def tunnels(self) -> list[Tunnel]:
         return self._all("tunnel", Tunnel)

@@ -52,6 +52,7 @@ from opstend.i18n import tr
 from opstend.network import graph as netgraph
 from opstend.network import plantuml
 from opstend.runtime import Runtime
+from opstend.updates import releases
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
 
@@ -986,6 +987,8 @@ def build_app(rt: Runtime) -> FastAPI:
                         id=tid,
                         name=f"OpsTend {nodes[tid].name}",
                         kind=rollout.TargetKind.OPSTEND,
+                        site=nodes[tid].site,
+                        voter=tid in rt.raft.voters,
                         current=ups[0].current,
                         available=ups[0].available,
                         reboot=False,
@@ -1006,18 +1009,24 @@ def build_app(rt: Runtime) -> FastAPI:
                 actions[tid] = "app.update"
         return targets, actions
 
+    def constraints() -> rollout.Constraints:
+        voters = len(rt.raft.voters)
+        return rollout.Constraints(voters_total=voters if voters > 1 else 3, last=rt.raft.leader_id)
+
+    @app.post("/api/updates/check")
+    async def check_updates(_: Session = Depends(operator)) -> dict[str, Any]:
+        """Ask now whether there is a newer OpsTend release."""
+        if rt.demo:
+            raise HTTPException(409, tr("The demo does not ask for releases."))
+        return await rt.check_releases()
+
     @app.get("/api/updates")
     async def updates(_: Session = Depends(viewer)) -> dict[str, Any]:
         """Available updates and the coordinated rollout plan in waves."""
         f = rt.fleet()
         targets, _actions = rollout_targets(None)
         try:
-            waves = rollout.plan(
-                targets,
-                rollout.Constraints(
-                    voters_total=len(rt.raft.voters) if len(rt.raft.voters) > 1 else 3
-                ),
-            )
+            waves = rollout.plan(targets, constraints())
             plan_error = None
         except rollout.PlanError as exc:
             waves, plan_error = [], str(exc)
@@ -1030,6 +1039,11 @@ def build_app(rt: Runtime) -> FastAPI:
             "plan_error": plan_error,
             "window": dump(rt.policy.window),
             "next_window": rt.policy.window.next_open()[0].isoformat(),
+            "opstend": {
+                **releases.known(rt.store.meta(releases.META)),
+                "versions": {n.name: n.version for n in f.nodes()},
+                "checking": rt.config.updates.check and not rt.demo,
+            },
         }
 
     @app.post("/api/rollouts")
@@ -1037,7 +1051,7 @@ def build_app(rt: Runtime) -> FastAPI:
         """Preview a rollout job for all or the given update targets."""
         targets, actions_for = rollout_targets(body.targets)
         try:
-            waves = rollout.plan(targets, rollout.Constraints(voters_total=3))
+            waves = rollout.plan(targets, constraints())
         except rollout.PlanError as exc:
             raise HTTPException(409, str(exc)) from exc
         names = {tg.id: tg.name for tg in targets}

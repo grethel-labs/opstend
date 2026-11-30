@@ -86,6 +86,7 @@ options:
 ```text
 usage: opstend self-update [-h] [--check] [--version VERSION]
                            [--channel {stable,preview}] [--health-url HEALTH_URL]
+                           [--background]
 
 options:
   -h, --help            show this help message and exit
@@ -93,6 +94,8 @@ options:
   --version VERSION     install exactly this version
   --channel {stable,preview}
   --health-url HEALTH_URL
+                        default: the local web app
+  --background          start it apart from the running service
 ```
 
 ## `opstend prepare-containers`
