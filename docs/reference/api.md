@@ -102,6 +102,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/events` | viewer | The audit log, newest first (at most 500), optionally for one `target` |
 | `GET /api/stream` | viewer | Live events as server-sent events (`job`, `onboarding`, `event`, `tick`) |
 | `GET /api/cluster` | viewer | Cluster state: Raft, nodes, which node runs which role and why, and discovered systems |
+| `GET /api/cluster/nodes/{node_id}/controller` | admin | What allowing or excluding this node as a controller would mean |
+| `PUT /api/cluster/nodes/{node_id}/controller` | admin (web app only) | Allow or exclude a node as a controller |
 | `GET /api/cluster/nodes/{node_id}/removal` | admin | What stands in the way of removing a node, and what removing it would do |
 | `POST /api/cluster/nodes/{node_id}/remove` | admin | Previews removing a node from the cluster |
 | `POST /api/cluster/tokens` | admin | A one-time connection code for a new node, valid for 30 minutes |
@@ -627,6 +629,34 @@ Role: **admin**.
 Cluster state: Raft, nodes, which node runs which role and why, and discovered systems.
 
 Role: **viewer**.
+
+### `GET /api/cluster/nodes/{node_id}/controller`
+
+What allowing or excluding this node as a controller would mean.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `node_id` | path | string | yes |
+| `may` | query | boolean | yes |
+
+### `PUT /api/cluster/nodes/{node_id}/controller`
+
+Allow or exclude a node as a controller. OpsTend changes who votes by itself,
+one node at a time.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `node_id` | path | string | yes |
+
+Body (`ControllerChoice`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `may` | boolean | **required** |  |
 
 ### `GET /api/cluster/nodes/{node_id}/removal`
 

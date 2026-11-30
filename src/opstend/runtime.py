@@ -1350,6 +1350,42 @@ class Runtime:
         log.info("this node now keeps only what it needs; its copy of the cluster's data is gone")
         self.audit.record("opstend", "node.view_only", f"node/{self.config.node.id}")
 
+    def controller_choice(self, node_id: str, may: bool) -> list[str]:
+        """What stands in the way of allowing or excluding a node as a controller."""
+        nodes = {n.id: n for n in self.fleet().nodes()}
+        node = nodes[node_id]
+        if may and trust_of(node.labels) == Trust.MANAGED:
+            return [
+                tr(
+                    "{name} is only managed. To let it decide, remove it and add it again "
+                    "as fully trusted.",
+                    name=node.name,
+                )
+            ]
+        others = [
+            n
+            for n in nodes.values()
+            if n.id != node_id and n.state == NodeState.HEALTHY and placement.may_vote(n)
+        ]
+        if not may and not others:
+            return [tr("No other healthy node could take over the deciding.")]
+        return []
+
+    async def set_controller(self, node_id: str, may: bool) -> None:
+        """Allow or exclude a node as a controller; the planner does the rest, one
+        voter at a time.
+        """
+        doc = self.store.get("node", node_id)
+        if doc is None:
+            raise RuntimeError(tr("This node is not part of the cluster any more."))
+        labels = dict(doc.get("labels", {}))
+        if may:
+            labels.pop("voter", None)
+        else:
+            labels["voter"] = "no"
+        doc["labels"] = labels
+        await self.write({"op": "put", "kind": "node", "id": node_id, "data": doc})
+
     async def _recover_backups(self) -> None:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
         if isinstance(self.backend, actions.LiveBackend):
@@ -1494,10 +1530,14 @@ class Runtime:
         want = set(desired)
         peers = json.loads(self.store.meta("peers") or "{}")
         add = sorted(n for n in want - voters if n in peers)
-        remove = sorted(n for n in voters - want if n != self.config.node.id)
+        # Others first; the leader gives up its own vote last, and only once someone
+        # else who is meant to have one does.
+        remove = sorted(voters - want, key=lambda n: (n == self.config.node.id, n))
         if add:
             await self.raft.change_voters(sorted(voters | {add[0]}))
         elif remove and len(voters) > 1:
+            if remove[0] == self.config.node.id and not (voters & want):
+                return
             await self.raft.change_voters(sorted(voters - {remove[0]}))
         else:
             return

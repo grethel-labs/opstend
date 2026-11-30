@@ -114,7 +114,10 @@ async function record(lang) {
   for (const id of ids(lists["/api/jobs"])) await read(`/api/jobs/${id}`);
   for (const id of ids(lists["/api/catalog"])) await read(`/api/catalog/${id}`);
   for (const id of ids(lists["/api/adapter-builds"])) await read(`/api/adapter-builds/${id}`);
-  for (const node of lists["/api/cluster"]?.nodes ?? []) await read(`/api/cluster/nodes/${enc(node.id)}/removal`);
+  for (const node of lists["/api/cluster"]?.nodes ?? []) {
+    await read(`/api/cluster/nodes/${enc(node.id)}/removal`);
+    for (const may of [true, false]) await read(`/api/cluster/nodes/${enc(node.id)}/controller?may=${may}`);
+  }
   for (const id of ids(lists["/api/workloads"])) {
     for (const part of ["", "/backups", "/recovery", "/updates", "/move-targets"]) await read(`/api/workloads/${id}${part}`);
   }

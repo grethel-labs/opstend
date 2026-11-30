@@ -39,6 +39,11 @@ updates, backups and applications as every other machine, but only carries out:
   the machine that uses it.
 - Its web app shows only where to sign in. API tokens do not work there.
 
+Under **Cluster and roles → May decide** you choose which of your fully trusted nodes may
+be controllers. An excluded node loses its vote, one node at a time, also when it leads
+right now. It stays a full member with the cluster's data; to take that away too, add it
+again as managed.
+
 ### What a managed machine holds
 
 A managed machine is not part of the cluster's consensus. It keeps **no copy of the

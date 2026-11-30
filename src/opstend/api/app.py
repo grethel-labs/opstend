@@ -38,7 +38,7 @@ from opstend.api.auth import (
     parse_api_token,
 )
 from opstend.builder import sources
-from opstend.cluster import rollout
+from opstend.cluster import placement, rollout
 from opstend.cluster.consensus import NotLeader
 from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
@@ -146,6 +146,10 @@ class JobIn(BaseModel):
     target: str = Field(max_length=200)
     reason: str = Field(default="", max_length=500)
     steps: list[StepIn] = Field(min_length=1, max_length=20)
+
+
+class ControllerChoice(BaseModel):
+    may: bool
 
 
 class RolloutRequest(BaseModel):
@@ -1203,6 +1207,43 @@ def build_app(rt: Runtime) -> FastAPI:
             "roles": [{"name": r.name, "description": r.description} for r in ROLES],
             "candidates": rt.store.list("candidate"),
         }
+
+    def controller_view(node_id: str, may: bool) -> dict[str, Any]:
+        if rt.store.get("node", node_id) is None:
+            raise HTTPException(404, tr("Unknown node"))
+        blockers = rt.controller_choice(node_id, may)
+        others = [n for n in rt.fleet().nodes() if n.id != node_id and placement.may_vote(n)]
+        possible = len(others) + (1 if may and not blockers else 0)
+        warnings = []
+        if possible < 3:
+            warnings.append(
+                tr(
+                    "With fewer than three possible controllers, only one decides: if it "
+                    "fails, nothing can be changed until it is back."
+                )
+            )
+        return {"blockers": blockers, "warnings": warnings, "possible": possible}
+
+    @app.get("/api/cluster/nodes/{node_id}/controller")
+    async def controller_effects(
+        node_id: str, may: bool, _: Session = Depends(admin)
+    ) -> dict[str, Any]:
+        """What allowing or excluding this node as a controller would mean."""
+        return controller_view(node_id, may)
+
+    @app.put("/api/cluster/nodes/{node_id}/controller")
+    async def set_controller(
+        node_id: str, body: ControllerChoice, s: Session = Depends(interactive)
+    ) -> dict[str, Any]:
+        """Allow or exclude a node as a controller. OpsTend changes who votes by itself,
+        one node at a time.
+        """
+        found = controller_view(node_id, body.may)
+        if found["blockers"]:
+            raise HTTPException(409, found["blockers"][0])
+        await rt.set_controller(node_id, body.may)
+        rt.audit.record(s.user, "cluster.controller", f"node/{node_id}", detail={"may": body.may})
+        return found
 
     @app.get("/api/cluster/nodes/{node_id}/removal")
     async def removal(node_id: str, _: Session = Depends(admin)) -> dict[str, Any]:

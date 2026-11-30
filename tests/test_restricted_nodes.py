@@ -7,6 +7,7 @@ import copy
 import pytest
 from fastapi.testclient import TestClient
 
+from opstend.api.app import build_app
 from opstend.cluster import node as cluster_node
 from opstend.cluster.consensus import Role as RaftRole
 from opstend.cluster.enrollment import ClusterCA, make_csr, new_key
@@ -438,3 +439,48 @@ def test_a_node_that_had_everything_keeps_only_the_view(tmp_path):
     Identity(tmp_path)._save_membership(["a"], {}, founder=False, view_only=True)
     Runtime(Config.model_validate({"data_dir": str(tmp_path)}))
     assert not (tmp_path / "cluster" / "data.key").exists()
+
+
+async def test_which_nodes_may_decide_can_be_chosen():
+    from opstend.cluster import placement
+    from opstend.core.models import NodeState
+    from opstend.runtime import Runtime
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    doc = rt.store.get("node", "node-edge-01")
+    doc["labels"] = {**doc.get("labels", {}), "external": "yes"}
+    rt.store.put("node", "node-edge-01", doc)
+    assert "only managed" in rt.controller_choice("node-edge-01", True)[0]
+    mine = next(n for n in rt.fleet().nodes() if placement.may_vote(n))
+    assert rt.controller_choice(mine.id, False) == []
+
+    async def write(command):
+        rt.store.apply(command)
+
+    rt.write = write
+    await rt.set_controller(mine.id, False)
+    after = Node.model_validate(rt.store.get("node", mine.id))
+    assert after.labels["voter"] == "no" and not placement.may_vote(after)
+    assert after.state == NodeState(mine.state), "nothing else changes"
+    for n in rt.fleet().nodes():
+        if placement.may_vote(n):
+            if not rt.controller_choice(n.id, False):
+                await rt.set_controller(n.id, False)
+    left = [n for n in rt.fleet().nodes() if placement.may_vote(n)]
+    assert len(left) == 1 and "take over" in rt.controller_choice(left[0].id, False)[0]
+    await rt.set_controller(mine.id, True)
+    assert "voter" not in rt.store.get("node", mine.id)["labels"]
+
+
+def test_the_choice_says_how_many_could_decide_afterwards():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as web:
+        web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
+        nodes = web.get("/api/cluster").json()["nodes"]
+        first = next(n["id"] for n in nodes if n["labels"].get("external") != "yes")
+        before = web.get(f"/api/cluster/nodes/{first}/controller?may=false").json()
+        done = web.put(f"/api/cluster/nodes/{first}/controller", json={"may": False}).json()
+        back = web.get(f"/api/cluster/nodes/{first}/controller?may=true").json()
+        assert done["possible"] == before["possible"]
+        assert back["possible"] == before["possible"] + 1
+        assert bool(back["warnings"]) is (back["possible"] < 3)

@@ -121,12 +121,12 @@ Stand dieser Stufe:
 2. **Umgesetzt:** Sie behalten weder eine Kopie der Cluster-Daten noch den
    Datenschlüssel. Sie bekommen nur, was ihr eigener Auftrag braucht. Ein Einbruch dort
    bleibt so dort.
-3. **Als Nächstes:** In der App festlegen, welche Knoten Controller sein dürfen; den
-   Datenschlüssel ersetzen können.
+3. **Umgesetzt:** In der App festlegen, welche Knoten Controller sein dürfen.
+4. **Als Nächstes:** den Datenschlüssel ersetzen können.
 
 ## Reihenfolge
 
-1. ~~Verwaltete Knoten ohne Datenkopie und Schlüssel~~ (umgesetzt); Controller wählbar.
+1. ~~Verwaltete Knoten ohne Datenkopie und Schlüssel; Controller wählbar~~ (umgesetzt).
 2. Schnittstelle für Netzwerk-Module: UniFi umziehen, Linux-Router als zweites Modul.
 3. Verbünde und Konnektoren, auch über Hosts.
 4. Steckplätze im Adapter-Format; als Erstes Identität (OpsTend-Anmeldung per OIDC mit
