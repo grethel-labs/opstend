@@ -60,12 +60,18 @@ class HttpTransport:
         self,
         peers: dict[str, str],
         ctx: ssl.SSLContext | None,
-        timeout: float = 1.0,
+        timeout: float = 5.0,
         refused: Callable[[str], None] | None = None,
     ) -> None:
         self.peers = peers
         self.refused = refused
-        self.client = httpx.AsyncClient(verify=ctx if ctx else True, timeout=timeout, cert=None)
+        # `timeout` is for reaching a peer. How long a message may take depends on its
+        # size, which only the caller knows; every caller sets its own deadline.
+        self.client = httpx.AsyncClient(
+            verify=ctx if ctx else True,
+            timeout=httpx.Timeout(None, connect=timeout),
+            cert=None,
+        )
 
     async def _post(self, peer: str, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
         base = self.peers.get(peer)

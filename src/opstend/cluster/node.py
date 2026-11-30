@@ -448,15 +448,32 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         speaks_for_itself(request, asked.candidate)
         return encode(await rt.raft.handle_vote(asked))
 
+    async def arriving(request: Request) -> dict[str, Any]:
+        """The body of a message that may be large. While it arrives over a slow link,
+        the consensus hears that its sender is there (see `RaftNode.receiving`).
+        """
+        sender = caller(request).node_id
+        parts = []
+        async for part in request.stream():
+            parts.append(part)
+            rt.raft.receiving(sender)
+        try:
+            body = json.loads(b"".join(parts))
+        except ValueError as exc:
+            raise HTTPException(400, "not a message") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(400, "not a message")
+        return body
+
     @app.post("/cluster/raft/append")
-    async def append(body: dict[str, Any], request: Request) -> dict[str, Any]:
-        asked = decode_append(body)
+    async def append(request: Request) -> dict[str, Any]:
+        asked = decode_append(await arriving(request))
         speaks_for_itself(request, asked.leader)
         return encode(await rt.raft.handle_append(asked))
 
     @app.post("/cluster/raft/snapshot")
-    async def snapshot(body: dict[str, Any], request: Request) -> dict[str, Any]:
-        asked = decode(SnapshotRequest, body)
+    async def snapshot(request: Request) -> dict[str, Any]:
+        asked = decode(SnapshotRequest, await arriving(request))
         speaks_for_itself(request, asked.leader)
         return encode(await rt.raft.handle_snapshot(asked))
 
