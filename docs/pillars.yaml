@@ -52,13 +52,14 @@ pillars:
       works:
         - Every node checks its applications every 30 seconds; after three failures OpsTend restarts them, or deploys them again when parts are gone.
         - Failed nodes lose their roles to healthy ones; the VPN service moves by itself.
-        - Security scans of Linux hosts, ranked by what is actively exploited.
+        - Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window. Tested with real Debian security updates.
+        - OpsTend updates itself from the app, one controller at a time with the leading one last, with signature check and going back when the new version does not answer. Tested on lab machines with two published releases.
         - OpsTend saves its own state, encrypted for a recovery code only you hold, to every node. With one controller left it carries on; with none, it is restored onto a new machine. Applications whose data is gone are never started empty. Both ways tested on lab machines.
         - Applications are backed up every night to another host, with a stop of a few seconds at most for small data; OpsTend restores the newest backup in a sealed sandbox to prove it works, and can put an application back to any backup.
         - Applications update themselves - rebuilt images and fix releases in the maintenance window, newer versions after asking. Each version must first work on a copy of the data; if it fails for real, data and the exact old version come back. Tested live, including a database migration.
         - When a host is gone for 10 minutes, its applications can start on another host from their backups, after asking or by itself. A host that returns stops its old copy and keeps its data. Tested by powering off a machine.
       missing:
-        - Installing security updates on hosts and updating OpsTend itself (signed releases, in waves, with rollback) are built but have not yet run on real machines.
+        - Host updates were tested on Debian only; other distributions against recorded output. A failed host update is not rolled back.
         - Reading release notes and security advisories of applications.
         - Backups to storage outside the fleet, and backups that only keep what changed.
         - Rebooting hosts and withdrawing public access automatically.
@@ -68,13 +69,14 @@ pillars:
       works:
         - Jeder Knoten prüft seine Anwendungen alle 30 Sekunden; nach drei Fehlschlägen startet OpsTend sie neu oder rollt sie neu aus, wenn Teile fehlen.
         - Ausgefallene Knoten geben ihre Rollen an gesunde ab; der VPN-Dienst zieht selbst um.
-        - Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird.
+        - Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster. Mit echten Debian-Sicherheitsupdates erprobt.
+        - OpsTend aktualisiert sich selbst aus der App, einen Controller nach dem anderen und den führenden zuletzt, mit Signaturprüfung und Zurückgehen, wenn die neue Version nicht antwortet. Auf Lab-Maschinen mit zwei veröffentlichten Releases erprobt.
         - OpsTend sichert seinen eigenen Stand auf jeden Knoten, verschlüsselt für einen Wiederherstellungscode, den nur du hast. Mit einem verbliebenen Controller arbeitet es weiter; ohne einen wird es auf einer neuen Maschine wiederhergestellt. Anwendungen, deren Daten weg sind, startet es nie leer. Beide Wege auf Lab-Maschinen erprobt.
         - Anwendungen werden jede Nacht auf einen anderen Host gesichert, bei kleinen Datenmengen mit höchstens wenigen Sekunden Unterbrechung. Das neueste Backup stellt OpsTend zum Beweis in einer abgeschotteten Sandbox wieder her; jede Anwendung lässt sich auf jedes Backup zurücksetzen.
         - Anwendungen aktualisieren sich selbst - neu gebaute Images und Fehlerkorrekturen im Wartungsfenster, neuere Versionen nach Rückfrage. Jede Version muss zuerst an einer Datenkopie laufen; scheitert sie im Betrieb, kommen Daten und exakt die alte Version zurück. Auf echten Systemen erprobt, einschließlich einer Datenbankmigration.
         - Ist ein Host 10 Minuten weg, starten seine Anwendungen aus ihren Backups auf einem anderen Host, nach Rückfrage oder von selbst. Kommt der Host zurück, stoppt er seine alte Kopie und behält ihre Daten. Durch Ausschalten eines Rechners erprobt.
       missing:
-        - Sicherheitsupdates auf Hosts einspielen und OpsTend selbst aktualisieren (signierte Releases, in Wellen, mit Zurückrollen) sind gebaut, aber noch nie auf echten Maschinen gelaufen.
+        - Host-Updates sind nur unter Debian erprobt, andere Distributionen gegen aufgezeichnete Ausgaben. Ein fehlgeschlagenes Host-Update wird nicht zurückgerollt.
         - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
         - Backups auf Speicher außerhalb der Flotte und Backups, die nur Änderungen speichern.
         - Hosts automatisch neu starten und öffentliche Zugänge automatisch zurücknehmen.
