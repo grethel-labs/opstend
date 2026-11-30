@@ -174,7 +174,7 @@ def routes(
     def guest_of(guest_id: str) -> Guest:
         doc = rt.store.get("guest", guest_id)
         if doc is None:
-            raise HTTPException(404, tr("Guest not found"))
+            raise HTTPException(404, tr("VM or container not found"))
         return Guest.model_validate(doc)
 
     @app.get("/api/proxmox/guests/{guest_id:path}/ha")
@@ -187,7 +187,7 @@ def routes(
         if adapter is None:
             return {
                 "available": False,
-                "reason": tr("Only Proxmox guests can be made highly available."),
+                "reason": tr("Only Proxmox VMs and containers can be made highly available."),
             }
         overview = await adapter.cluster_overview()
         if not overview["corosync"]:

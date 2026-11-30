@@ -133,11 +133,26 @@ Stand dieser Stufe:
    Gruppen, Notfall-Konto bleibt), dann OpenBao, Zugangs-Vermittler, Modell-Dienst.
 5. FreeIPA und authentik als von OpsTend betriebene Dienste.
 
+## OpenBao: entschieden, noch nicht gebaut
+
+**Entsiegeln.** OpenBao startet nach jedem Neustart versiegelt. Es gibt beide Wege:
+
+- **Automatisch** (Voreinstellung): OpsTend entsiegelt selbst. Bequem, aber wer einen
+  Controller übernimmt, kann dann auch OpenBao öffnen.
+- **Manuell:** Eine Person entsiegelt. Sicherer, und trotzdem leicht zu bedienen:
+  Nachricht aufs Handy, eine Seite „Entsiegeln“ zum Einfügen oder Scannen des Schlüssels
+  (OpsTend reicht ihn nur weiter und speichert ihn nicht), wahlweise ein Schlüssel oder
+  zum Beispiel 2 von 3 Teilen mit sichtbarem Zwischenstand, dazu die Anwendungen, die
+  warten.
+
+**Berechtigungen je Node, in der Weboberfläche.** Von selbst bekommt ein Node nur, was
+die Anwendungen darauf brauchen; das zieht beim Verschieben mit. Alles Weitere gibt eine
+Person frei, je Node und Bereich zum Lesen oder zum Lesen und Ändern, bei externen Nodes
+mit Warnung. Je Node ist zu sehen, was er darf und warum; Freigaben und Zugriffe werden
+protokolliert. Entziehen sperrt künftige Zugriffe. Was schon gelesen wurde, kann der
+Node behalten, deshalb fordert OpsTend dann dazu auf, das Geheimnis zu ändern.
+
 ## Noch zu entscheiden
 
-- **OpenBao nach einem Neustart:** Es startet versiegelt. Entweder entsiegelt OpsTend
-  selbst (bequem; wer OpsTend übernimmt, hat dann auch OpenBao) oder eine Person tut es
-  (sicherer; nach jedem Neustart nötig). Vorschlag: beides anbieten, voreingestellt
-  automatisch, und die Folgen dabei nennen.
 - **FreeIPA** braucht in der Praxis eine eigene VM. Dafür muss OpsTend VMs als
   Laufzeit für Dienste beherrschen; das gehört zu Schritt 5.

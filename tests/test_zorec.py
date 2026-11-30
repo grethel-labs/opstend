@@ -1,5 +1,6 @@
 import json
 import re
+from pathlib import Path
 
 import httpx
 import pytest
@@ -405,3 +406,24 @@ def test_every_answer_state_has_a_face():
     source = (root / "src/opstend/zorec/assistant.py").read_text()
     states = set(re.findall(r'state="([a-z-]+)"', source))
     assert states and states <= gestures
+
+
+def test_every_page_zorec_opens_exists_in_the_app():
+    """Regression: "show me the hosts" answered with a link to a page the app does not
+    have, so the start page appeared instead.
+    """
+    from opstend.zorec import assistant
+
+    app = (Path(__file__).resolve().parent.parent / "web/src/App.tsx").read_text()
+    exact = set(re.findall(r'p === "(/[^"]*)"', app))
+    starts = set(re.findall(r'p\.startsWith\("(/[^"]*)"\)', app))
+    named = {target for _, target, _ in assistant.NAV_TARGETS}
+    named |= set(re.findall(r"#/[a-z/-]*", assistant.PAGES))
+    for target in named:
+        path = target.removeprefix("#")
+        assert path in exact or any(path.startswith(s) for s in starts), target
+    for word in ("hosts", "container", "gäste", "systeme", "vms"):
+        found = next(
+            (t for keys, t, _ in assistant.NAV_TARGETS if any(k in word for k in keys)), None
+        )
+        assert found == "#/infra", word

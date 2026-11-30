@@ -41,7 +41,7 @@ project's single source of truth, and it only counts what runs on real systems.
 **Not yet**
 
 - UniFi is connected through the configuration file and tested only against recorded data.
-- Linux is the only managed operating system; Windows and macOS machines are not managed.
+- For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser.
 - Rights per site (who may operate which location).
 - Network equipment other than UniFi.
 

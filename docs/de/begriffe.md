@@ -8,7 +8,7 @@
 | --- | --- |
 | **Knoten** | Ein Rechner, auf dem OpsTend läuft und der zum Cluster gehört |
 | **Host** | Ein verwaltetes System: ein Knoten, ein Proxmox-Knoten oder ein anderes Gerät |
-| **Gast** | Eine VM, ein LXC oder ein Container auf einem Host |
+| **VMs und Container** | Was auf einem Host läuft: virtuelle Maschinen, LXC und Container (bei Proxmox „Gäste“ genannt). Nicht dasselbe wie ein Dienst: Der ist die Software darin. |
 | **Cluster** | Alle Knoten zusammen; sie teilen sich Daten und Aufgaben |
 | **Controller (Voter)** | Knoten mit Stimme: Sie halten die Daten, entscheiden gemeinsam und wählen einen **Leader**. Die Mehrheit muss erreichbar sein |
 | **Mitglied** | Eigener Rechner ohne Stimme im Heimnetz |

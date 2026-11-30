@@ -77,7 +77,7 @@ export function HostDetail({ id }: { id: string }) {
       <InsightList items={data.insights} />
       <div className="grid split">
         <div className="grid">
-          <h2>{t("Guests and containers")}</h2>
+          <h2>{t("VMs and containers")}</h2>
           <GuestTable guests={data.guests} />
         </div>
         <div className="grid">
@@ -134,7 +134,7 @@ export function GuestDetail({ id }: { id: string }) {
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow"><a href={href("/infra?tab=guests")}>{t("Guests")}</a> · <a href={href(`/hosts/${encodeURIComponent(h.id)}`)}>{h.name}</a></div>
+          <div className="eyebrow"><a href={href("/infra?tab=guests")}>{t("VMs and containers")}</a> · <a href={href(`/hosts/${encodeURIComponent(h.id)}`)}>{h.name}</a></div>
           <h1>{g.name}</h1>
           <p className="muted">{kind} · {g.image ?? `#${g.native_id}`} {g.uptime_s ? `· ${t("up for")} ${Math.round(g.uptime_s / 86400)} ${t("days")}` : ""}</p>
         </div>
@@ -209,7 +209,7 @@ export function GuestDetail({ id }: { id: string }) {
       </div>
 
       <Dialog open={dlg !== null} onClose={() => setDlg(null)}
-        title={dlg === "snapshot" ? t("Create snapshot") : dlg === "clone" ? t("Create new guest") : t("Move to another host")}
+        title={dlg === "snapshot" ? t("Create snapshot") : dlg === "clone" ? t("Create a new VM or container") : t("Move to another host")}
         footer={<>
           <button className="btn" onClick={() => setDlg(null)}>{t("Cancel")}</button>
           <button className="btn primary" disabled={!value} onClick={() => {

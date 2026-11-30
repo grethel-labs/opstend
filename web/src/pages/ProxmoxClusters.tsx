@@ -35,7 +35,7 @@ export function ProxmoxClusters() {
       {data.length === 0 && <Card><Empty>{t("Add Proxmox nodes with the + button first.")}</Empty></Card>}
       <div className="grid cols-2">
         {data.map((c) => (
-          <Card key={c.id} title={c.corosync ? t("Cluster {name}", { name: c.corosync }) : c.name} sub={c.corosync ? `${t("{n} votes", { n: c.votes })}${c.guests !== undefined ? ` · ${c.guests} ${t("Guests")}` : ""}` : t("Standalone node")}
+          <Card key={c.id} title={c.corosync ? t("Cluster {name}", { name: c.corosync }) : c.name} sub={c.corosync ? `${t("{n} votes", { n: c.votes })}${c.guests !== undefined ? ` · ${c.guests} ${t("VMs and containers")}` : ""}` : t("Standalone node")}
             action={c.corosync && (c.votes >= 3 ? <span className="pill ok">{t("HA ready")}</span> : <span className="pill warn">{t("HA needs 3 votes")}</span>)}>
             {c.error && <div className="banner warn small">{c.error}</div>}
             <div className="chips">
@@ -44,9 +44,9 @@ export function ProxmoxClusters() {
             </div>
             {c.corosync && (
               <div style={{ marginTop: 12 }}>
-                <b className="small">{t("Highly available guests")}</b>
+                <b className="small">{t("Highly available VMs and containers")}</b>
                 {c.manager && <div className="small muted">{t("HA manager: {name}", { name: c.manager })}</div>}
-                {!c.resources?.length && <p className="small muted">{t("No guest is highly available yet. Turn it on from a guest's page.")}</p>}
+                {!c.resources?.length && <p className="small muted">{t("No VM or container is highly available yet. Turn it on from its page.")}</p>}
                 {c.resources?.map((r) => (
                   <div key={r.sid} className="row between small"><span className="mono">{r.sid} · {r.node ?? "–"}</span><span className={`pill ${r.state === "started" ? "ok" : r.state === "error" || r.state === "fence" ? "bad" : "warn"}`}>{r.state ?? r.requested}</span></div>
                 ))}
@@ -92,7 +92,7 @@ function JoinWizard({ nodes, onClose }: { nodes: Cluster[]; onClose: () => void 
   }
 
   return (
-    <Card title={t("Join into an HA cluster")} sub={t("Choose at least two single nodes. The first one keeps its guests; the others must be empty.")} action={<button className="btn small ghost" onClick={onClose}>{t("Close")}</button>}>
+    <Card title={t("Join into an HA cluster")} sub={t("Choose at least two single nodes. The first one keeps its VMs and containers; the others must be empty.")} action={<button className="btn small ghost" onClick={onClose}>{t("Close")}</button>}>
       {taskId ? (
         <>
           {task ? <TaskSteps task={task} /> : <Loading />}
@@ -102,7 +102,7 @@ function JoinWizard({ nodes, onClose }: { nodes: Cluster[]; onClose: () => void 
         <div className="stack">
           <div className="row" style={{ alignItems: "flex-end" }}>
             <label className="lbl">{t("Cluster name")}<input className="field" name="cluster-name" value={name} onChange={(e) => { setName(e.target.value); setChecks(null); }} maxLength={15} /></label>
-            <label className="lbl">{t("First node (keeps its guests)")}
+            <label className="lbl">{t("First node (keeps its VMs and containers)")}
               <select className="field" name="founder" value={founder} onChange={(e) => { setFounder(e.target.value); setChecks(null); }}>
                 {nodes.filter((n) => chosen.includes(n.id)).map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
               </select>

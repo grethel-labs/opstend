@@ -58,7 +58,7 @@ def catalog() -> dict[str, Any]:
     """What works without AI, and what each permission adds (rendered per request)."""
     return {
         "baseline": [
-            tr("Inventory of hosts, guests, containers and the network"),
+            tr("Inventory of hosts, VMs, containers and the network"),
             tr("Security scans, prioritization and hardening checks"),
             tr("Updates in maintenance windows and coordinated rollouts"),
             tr("Self-healing and failover within the automation policy"),

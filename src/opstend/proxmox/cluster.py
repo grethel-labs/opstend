@@ -92,10 +92,10 @@ def preflight(founder: Member, others: list[Member], name: str) -> Preflight:
     busy = [m for m in others if m.guests]
     out.add(
         not busy,
-        tr("Only the first node may have guests; joining nodes must be empty.")
+        tr("Only the first node may have VMs or containers; joining nodes must be empty.")
         if not busy
         else tr(
-            "These joining nodes still have guests: {names}. Move or back them up first, or make one of them the first node.",
+            "These joining nodes still have VMs or containers: {names}. Move or back them up first, or make one of them the first node.",
             names=", ".join(f"{m.name} ({m.guests})" for m in busy),
         ),
     )

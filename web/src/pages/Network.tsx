@@ -66,7 +66,7 @@ function NetOverview({ data }: { data: NetworkData }) {
         <Kpi label={t("Insights")} value={data.insights.length} hint={t("across all systems")} />
       </div>
       <Card title={t("What OpsTend finds in the network")}
-        sub={t("Joins switch ports, VLANs, Proxmox bridges, guests and firewall – more than any single system sees.")} flush>
+        sub={t("Joins switch ports, VLANs, Proxmox bridges, VMs, containers and firewall – more than any single system sees.")} flush>
         {data.insights.length === 0 && <Empty>{t("Nothing unusual.")}</Empty>}
         {data.insights.map((i) => (
           <div key={i.id} className={`item sev-stripe ${i.severity}`} data-zorec={`insight-${i.id}`}>
@@ -110,7 +110,7 @@ function TopologyView() {
       <Card title={t("Placement and connections")}
         sub={t("Click an element. The map keeps a fixed aspect ratio and lays itself out to fit.")}
         action={<div className="row">
-          {[["physical", t("Cabling")], ["network", t("Networks and guests")], ["access", t("VPN and access")]].map(([k, label]) => (
+          {[["physical", t("Cabling")], ["network", t("Networks, VMs and containers")], ["access", t("VPN and access")]].map(([k, label]) => (
             <label key={k} className="chk"><input type="checkbox" checked={layers.includes(k)} onChange={() => toggle(k)} />{label}</label>
           ))}
           <label className="chk"><input type="checkbox" checked={clients} onChange={() => setClients((c) => !c)} />Clients</label>
@@ -119,7 +119,7 @@ function TopologyView() {
         <Topology layers={layers.length ? layers : ["physical"]} clients={clients} focus={params.get("focus") ?? undefined} onSelect={setSelected} />
       </Card>
       <Card title={selected ? selected.name : t("Selection")}>
-        {!selected && <p className="muted">{t("Select a device, host or guest on the map. Red elements have an insight, dashed lines are slow or faulty.")}</p>}
+        {!selected && <p className="muted">{t("Select a device, host, VM or container on the map. Red elements have an insight, dashed lines are slow or faulty.")}</p>}
         {selected && (
           <div className="stack">
             <span className="pill plain">{selected.kind}</span>

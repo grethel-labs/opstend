@@ -43,7 +43,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 **Noch nicht**
 
 - UniFi wird über die Konfigurationsdatei angebunden und ist nur gegen aufgezeichnete Daten getestet.
-- Verwaltet wird nur Linux; Windows- und macOS-Rechner nicht.
+- Vorerst verwaltet OpsTend nur Linux. Windows- und macOS-Rechner werden nicht verwaltet; von ihnen aus bedienst du OpsTend im Browser.
 - Rechte je Standort (wer welchen Standort bedienen darf).
 - Netzwerktechnik außer UniFi.
 

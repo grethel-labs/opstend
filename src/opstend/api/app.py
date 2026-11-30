@@ -770,7 +770,7 @@ def build_app(rt: Runtime) -> FastAPI:
         f = rt.fleet()
         g = next((x for x in f.guests() if x.id == guest_id), None)
         if g is None:
-            raise HTTPException(404, "guest not found")
+            raise HTTPException(404, tr("VM or container not found"))
         h = next((x for x in f.hosts() if x.id == g.host_id), None)
         return {
             "guest": dump(g),
