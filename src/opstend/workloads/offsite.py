@@ -11,6 +11,7 @@ repository is an S3 bucket or a directory reached over SFTP with a pinned host k
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -18,7 +19,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -27,6 +29,7 @@ from opstend.workloads import hostprep, transfer
 
 OPERATIONS = ("check", "push", "list", "fetch", "forget")
 HOST_TAG = "opstend"  # restic's "host": the same everywhere, so any node continues
+AGENT = "agent.sock"
 RECORD = "opstend-backup.json"  # the backup's record, travelling with its files
 TIMEOUT = 6 * 3600
 LOCK_WAIT = "30m"
@@ -71,8 +74,9 @@ def _port(value: Any, default: int) -> int:
 def repository(
     target: dict[str, Any], secrets: dict[str, str], private: Path
 ) -> tuple[str, dict[str, str], list[str]]:
-    """The repository restic is given, its environment and extra options. Writes the
-    SSH key and the pinned host key into `private`, a directory only root can read.
+    """The repository restic is given, its environment and extra options. For SFTP the
+    pinned host key goes into `private`, and ssh takes its login key from the agent
+    listening there (see `login_agent`): the key itself is never written anywhere.
     """
     env = {"RESTIC_PASSWORD": str(secrets.get("password", ""))}
     if not env["RESTIC_PASSWORD"]:
@@ -100,12 +104,10 @@ def repository(
         known = private / "known_hosts"
         named = host if port == 22 else f"[{host}]:{port}"
         known.write_text(f"{named} {hostkey}\n")
-        key = private / "key"
-        key.write_text(str(secrets.get("ssh_key", "")).strip() + "\n")
-        key.chmod(0o600)
         arguments = (
-            f"-i {key} -o UserKnownHostsFile={known} -o StrictHostKeyChecking=yes "
-            "-o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=20"
+            f"-o IdentityAgent={private / AGENT} -o IdentityFile=none "
+            f"-o UserKnownHostsFile={known} -o StrictHostKeyChecking=yes "
+            "-o BatchMode=yes -o ConnectTimeout=20"
         )
         address = f"[{host}]" if ":" in host else host
         slash = "/" if path.startswith("/") else ""
@@ -115,6 +117,53 @@ def repository(
             ["-o", f"sftp.args={arguments}"],
         )
     raise OffsiteError("a repository is S3 or SFTP")
+
+
+@contextlib.contextmanager
+def login_agent(
+    private: Path, key: str, start: Callable[..., Any] = subprocess.Popen
+) -> Iterator[None]:
+    """An ssh-agent of its own that holds the login key in memory for one operation.
+    The key reaches it on standard input.
+    """
+    socket = private / AGENT
+    agent = start(
+        ["ssh-agent", "-D", "-a", str(socket)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        for _ in range(100):
+            if socket.exists():
+                break
+            time.sleep(0.05)
+        added = subprocess.run(
+            ["ssh-add", "-t", str(TIMEOUT), "-"],  # noqa: S607
+            input=key.strip() + "\n",
+            env={"SSH_AUTH_SOCK": str(socket), "PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if added.returncode != 0:
+            raise OffsiteError(
+                "the SSH key could not be read; it must be a private key without a passphrase"
+            )
+        yield
+    finally:
+        agent.terminate()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            agent.wait(10)
+
+
+def forget_left_over_keys(temporary: Path | None = None) -> None:
+    """0.25.0 wrote the login key to a temporary file; a run cut short left it there."""
+    folder = temporary or Path(tempfile.gettempdir())
+    for left in folder.glob("opstend-offsite-*/key"):
+        with contextlib.suppress(OSError):
+            left.unlink()
 
 
 def ensure_restic() -> None:
@@ -261,31 +310,42 @@ def forget(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     return {"kept": restic.snapshots(f"app={workload}")}
 
 
-def handle(request: dict[str, Any], run: Callable[..., Any] = subprocess.run) -> dict[str, Any]:
+def handle(
+    request: dict[str, Any],
+    run: Callable[..., Any] = subprocess.run,
+    agent: Callable[[Path, str], contextlib.AbstractContextManager[None]] = login_agent,
+) -> dict[str, Any]:
     operation = request.get("op")
     if operation not in OPERATIONS:
         raise OffsiteError("unknown operation")
     with tempfile.TemporaryDirectory(prefix="opstend-offsite-") as folder:
-        repo, env, options = repository(
-            dict(request.get("target") or {}), dict(request.get("secrets") or {}), Path(folder)
-        )
-        restic = Restic(repo, env, options, run)
-        if operation == "check":
-            created = restic.open_or_create()
-            return {"created": created, "copies": len(restic.snapshots())}
-        if operation == "push":
-            return push(restic, request)
-        if operation == "list":
-            return {"copies": restic.snapshots()}
-        if operation == "fetch":
-            return fetch(restic, request)
-        return forget(restic, request)
+        target = dict(request.get("target") or {})
+        secrets = dict(request.get("secrets") or {})
+        repo, env, options = repository(target, secrets, Path(folder))
+        sftp = target.get("kind") == "sftp"
+        key = str(secrets.get("ssh_key", ""))
+        with agent(Path(folder), key) if sftp else contextlib.nullcontext():
+            return _operate(Restic(repo, env, options, run), operation, request)
+
+
+def _operate(restic: Restic, operation: str, request: dict[str, Any]) -> dict[str, Any]:
+    if operation == "check":
+        created = restic.open_or_create()
+        return {"created": created, "copies": len(restic.snapshots())}
+    if operation == "push":
+        return push(restic, request)
+    if operation == "list":
+        return {"copies": restic.snapshots()}
+    if operation == "fetch":
+        return fetch(restic, request)
+    return forget(restic, request)
 
 
 def cli() -> int:
     """`opstend offsite`: one request as a line of JSON on stdin."""
     try:
         request = json.loads(sys.stdin.readline())
+        forget_left_over_keys()
         ensure_restic()
         answer = handle(request)
     except (OffsiteError, ValueError, OSError, subprocess.TimeoutExpired) as exc:

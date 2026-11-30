@@ -37,7 +37,8 @@ def test_repositories_are_built_from_checked_parts(tmp_path):
     repo, env, options = offsite.repository(SFTP, SECRETS, tmp_path)
     assert repo == "sftp://backup@10.1.2.3:2222//srv/opstend"
     assert (tmp_path / "known_hosts").read_text() == f"[10.1.2.3]:2222 {SFTP['host_key']}\n"
-    assert (tmp_path / "key").stat().st_mode & 0o777 == 0o600
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["known_hosts"], "no key on disk"
+    assert f"IdentityAgent={tmp_path / offsite.AGENT}" in options[1]
     assert "StrictHostKeyChecking=yes" in options[1] and "BatchMode=yes" in options[1]
     for bad in (
         {**SFTP, "user": "x -oProxyCommand=sh"},
@@ -257,3 +258,42 @@ async def test_settings_are_tried_before_they_are_kept_and_secrets_sealed():
     )
     assert again["password"] is None
     assert outside.reveal(vault, outside.settings(store))["secret_key"] == "SECRET-VALUE"
+
+
+def test_the_login_key_lives_only_in_an_agent_for_one_operation(tmp_path):
+    """The real ssh-agent and ssh-add: the key arrives on stdin and is never a file."""
+    import shutil
+    import subprocess
+
+    if not shutil.which("ssh-agent") or not shutil.which("ssh-keygen"):
+        pytest.skip("needs the OpenSSH client")
+    made = tmp_path / "made"
+    keygen = [shutil.which("ssh-keygen"), "-q", "-t", "ed25519", "-N", "", "-f", str(made)]
+    subprocess.run(keygen, check=True)
+    key = made.read_text()
+    made.unlink()
+    private = tmp_path / "private"
+    private.mkdir()
+    env = {"SSH_AUTH_SOCK": str(private / offsite.AGENT)}
+    listing = [shutil.which("ssh-add"), "-l"]
+    with offsite.login_agent(private, key):
+        held = subprocess.run(listing, env=env, capture_output=True, text=True, check=False)
+        assert "ED25519" in held.stdout
+        files = [p for p in private.rglob("*") if p.is_file()]
+        assert not files, "nothing written"
+    after = subprocess.run(listing, env=env, capture_output=True, text=True, check=False)
+    assert after.returncode != 0, "gone with the operation"
+    with (
+        pytest.raises(offsite.OffsiteError, match="without a passphrase"),
+        offsite.login_agent(private, "not a key"),
+    ):
+        pass
+
+
+def test_a_key_that_an_older_version_left_behind_is_removed(tmp_path):
+    for name in ("opstend-offsite-old", "someone-else"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "key").write_text("secret")
+    offsite.forget_left_over_keys(tmp_path)
+    assert not (tmp_path / "opstend-offsite-old" / "key").exists()
+    assert (tmp_path / "someone-else" / "key").exists()
