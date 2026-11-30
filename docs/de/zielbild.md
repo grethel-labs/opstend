@@ -118,14 +118,15 @@ Stand dieser Stufe:
 
 1. **Umgesetzt:** Verwaltete Knoten können nichts mehr entscheiden und nur noch über sich
    selbst berichten ([Sicherheit](../security.md)).
-2. **Als Nächstes:** Sie behalten weder eine Kopie der Cluster-Daten noch den
-   Datenschlüssel. Sie bekommen nur, was ihr eigener Auftrag braucht. Erst dann bleibt ein
-   Einbruch dort wirklich draußen.
-3. Danach: In der App festlegen, welche Knoten Controller sein dürfen.
+2. **Umgesetzt:** Sie behalten weder eine Kopie der Cluster-Daten noch den
+   Datenschlüssel. Sie bekommen nur, was ihr eigener Auftrag braucht. Ein Einbruch dort
+   bleibt so dort.
+3. **Als Nächstes:** In der App festlegen, welche Knoten Controller sein dürfen; den
+   Datenschlüssel ersetzen können.
 
 ## Reihenfolge
 
-1. Verwaltete Knoten ohne Datenkopie und Schlüssel; Controller wählbar.
+1. ~~Verwaltete Knoten ohne Datenkopie und Schlüssel~~ (umgesetzt); Controller wählbar.
 2. Schnittstelle für Netzwerk-Module: UniFi umziehen, Linux-Router als zweites Modul.
 3. Verbünde und Konnektoren, auch über Hosts.
 4. Steckplätze im Adapter-Format; als Erstes Identität (OpsTend-Anmeldung per OIDC mit

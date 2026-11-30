@@ -89,6 +89,18 @@ class SnapshotRequest:
     history: int = 0
 
 
+@dataclass
+class ViewRequest:
+    """For a node that is not part of the consensus: what it may know, from the leader."""
+
+    term: int
+    leader: str
+    index: int  # the leader's committed position this view includes
+    voters: list[str]
+    data: dict[str, Any]
+    history: int = 0
+
+
 class Transport(Protocol):
     async def vote(self, peer: str, req: VoteRequest) -> VoteResponse | None: ...
     async def append(self, peer: str, req: AppendRequest) -> AppendResponse | None: ...
@@ -105,6 +117,12 @@ class NotLeader(RuntimeError):
     def __init__(self, leader: str | None) -> None:
         super().__init__(f"not the leader; leader is {leader or 'unknown'}")
         self.leader = leader
+
+
+def _scrub(db: sqlite3.Connection) -> None:
+    db.execute("PRAGMA secure_delete=ON")
+    db.execute("VACUUM")
+    db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
 
 class RaftStorage:
@@ -156,6 +174,11 @@ class RaftStorage:
             self._db.execute("INSERT OR REPLACE INTO kv VALUES('history', ?)", (str(history),))
             self._db.execute("INSERT OR REPLACE INTO kv VALUES('heard_of', ?)", (str(heard_of),))
             self._db.execute("COMMIT")
+
+    def scrub(self) -> None:
+        """Rewrite the file so that deleted entries do not linger in it."""
+        with self._lock:
+            _scrub(self._db)
 
     def clear_log(self) -> None:
         """Forget every entry; used only when a recovery starts a new history."""
@@ -621,6 +644,43 @@ class RaftNode:
         this node has heard of; a newer one learns that this node is still behind it.
         """
         return self.known_history if history < self.known_history else self.history
+
+    async def handle_view(self, req: ViewRequest) -> AppendResponse:
+        """Replace everything with what the leader says this node may know. Only a node
+        without a vote does this; the same rules about histories apply as to snapshots.
+        """
+        async with self._lock:
+            if self.id in self.voters and self.id in req.voters:
+                return AppendResponse(self.term, False, 0, self.known_history)
+            takes_over = req.history > self.history
+            if req.history < self.known_history or (
+                takes_over and not self._may_follow(req.leader)
+            ):
+                return AppendResponse(self.term, False, 0, self._answer_to(req.history))
+            if not takes_over and req.term < self.term:
+                return AppendResponse(self.term, False, self.last_index, self.history)
+            if takes_over:
+                self.history = self.heard_of = req.history
+                self.storage.save_history(self.history, self.heard_of)
+            if takes_over or req.term != self.term:
+                self.term, self.voted_for = req.term, None
+                self.storage.save_state(self.term, None)
+            await self._set_role(Role.FOLLOWER)
+            self.leader_id = req.leader
+            self._led_at = self.clock()
+            changed = req.data != self.machine.dump() or list(req.voters) != self.voters
+            self.voters = list(req.voters)
+            self.log = []
+            self.snap_index, self.snap_term = req.index, req.term
+            self.commit_index = self.last_applied = req.index
+            if changed:  # kept for a restart; a view that says nothing new is not written
+                self.machine.restore(req.data)
+                self.storage.clear_log()
+                self.storage.compact(
+                    req.index,
+                    {"index": req.index, "term": req.term, "voters": req.voters, "data": req.data},
+                )
+            return AppendResponse(self.term, True, req.index, self.history)
 
     # -- membership ------------------------------------------------------
 

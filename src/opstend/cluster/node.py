@@ -26,8 +26,8 @@ from pydantic import BaseModel, ValidationError
 from starlette.responses import JSONResponse
 
 from opstend import i18n
-from opstend.cluster import certificates, reports
-from opstend.cluster.consensus import NotLeader, Role, SnapshotRequest, VoteRequest
+from opstend.cluster import certificates, reports, views
+from opstend.cluster.consensus import NotLeader, Role, SnapshotRequest, ViewRequest, VoteRequest
 from opstend.cluster.enrollment import (
     ClusterCA,
     EnrollmentError,
@@ -83,8 +83,10 @@ class Identity:
             return {}
         return data
 
-    def _save_membership(self, voters: list[str], peers: dict[str, str], founder: bool) -> None:
-        body = {"voters": voters, "peers": peers, "founder": founder}
+    def _save_membership(
+        self, voters: list[str], peers: dict[str, str], founder: bool, view_only: bool = False
+    ) -> None:
+        body = {"voters": voters, "peers": peers, "founder": founder, "view_only": view_only}
         self._write("membership.json", json.dumps(body).encode(), secret=True)
 
     def bootstrap(self, cluster_name: str, node_id: str, addresses: list[str]) -> ClusterCA:
@@ -158,7 +160,12 @@ class Identity:
         check_answer(ca_pem, csr, data)
         check_issued(ca_pem, data["cert"].encode(), key, node_id)
         self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self._save_membership(list(data["voters"]), dict(data["peers"]), founder=False)
+        self._save_membership(
+            list(data["voters"]),
+            dict(data["peers"]),
+            founder=False,
+            view_only=bool(data.get("view_only")),
+        )
         self._write("ca.crt", ca_pem)
         self._write("node.key", key_pem(key), secret=True)
         if data.get("data_key"):
@@ -321,6 +328,7 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
                     "site": str(info.get("site", "default"))[:64],
                     "labels": labels,
                     "capacity": info.get("capacity") or {},
+                    "features": [str(f)[:32] for f in list(info.get("features") or [])[:16]],
                 }
             ).model_dump(mode="json")
         except ValidationError as exc:
@@ -348,8 +356,11 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
             "peers": peers,
             "voters": list(rt.raft.voters),
             "node_id": node_id,
-            "data_key": seal_for(node_key, rt.data_key.key),
         }
+        if views.lives_from_views(joining, list(rt.raft.voters)):
+            answer["view_only"] = True
+        else:
+            answer["data_key"] = seal_for(node_key, rt.data_key.key)
         return {**answer, "signature": ca.sign_answer(body.csr.encode(), answer)}
 
 
@@ -445,6 +456,22 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         asked = decode(SnapshotRequest, body)
         speaks_for_itself(request, asked.leader)
         return encode(await rt.raft.handle_snapshot(asked))
+
+    @app.post("/cluster/view")
+    async def view(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        """The leader tells a node that only carries out what it may know (see views).
+        Like the consensus messages, only a controller or a fully trusted node may send it.
+        """
+        asked = decode(ViewRequest, body)
+        speaks_for_itself(request, asked.leader)
+        told_at_join = bool(rt.identity and rt.identity.membership().get("view_only"))
+        if not (told_at_join or rt.restricted):
+            # Whoever is trusted keeps the data; nobody takes it away with a view.
+            raise HTTPException(409, "this node is part of the consensus")
+        answer = await rt.raft.handle_view(asked)
+        if answer.success:
+            rt.keep_only_the_view()
+        return encode(answer)
 
     @app.post("/cluster/propose")
     async def propose(body: dict[str, Any], request: Request) -> dict[str, Any]:

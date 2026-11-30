@@ -194,6 +194,13 @@ class Store:
             for key, value in snapshot.get("meta", {}).items():
                 db.execute("INSERT INTO meta(key,value) VALUES(?,?)", (key, value))
 
+    def scrub(self) -> None:
+        """Rewrite the file so that deleted documents do not linger in it."""
+        with self._lock:
+            self._db.execute("PRAGMA secure_delete=ON")
+            self._db.execute("VACUUM")
+            self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
     def close(self) -> None:
         with self._lock:
             self._db.close()

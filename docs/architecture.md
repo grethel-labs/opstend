@@ -15,7 +15,8 @@ with a pinned host key (Linux).
 ## State and jobs
 
 - **Replicated state** (`core/store.py`): a versioned document store on SQLite. Every
-  node keeps a full copy. Writes are Raft log entries; followers forward writes to
+  member of the consensus keeps a full copy; managed nodes get only a view
+  (`cluster/views.py`). Writes are Raft log entries; followers and managed nodes forward writes to
   the leader over mutual TLS.
 - **Jobs** (`core/jobs.py`): every change. Preview with a fingerprint of the facts it
   depends on → approval (person or policy) → run on the leader, fenced by the Raft

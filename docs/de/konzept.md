@@ -34,7 +34,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 **Das geht heute**
 
 - Linux-Rechner (jede Distribution und Architektur) und Proxmox VE kommen per Netzsuche, mit einer Anmeldung, aus einer Datei (`opstend apply`) oder über die API dazu.
-- Eine Maschine an einem anderen Standort führt nur aus - sie bekommt dieselben Updates, Backups und Anwendungen, kann aber über die anderen nichts entscheiden.
+- Eine Maschine an einem anderen Standort führt nur aus - sie bekommt dieselben Updates, Backups und Anwendungen, kann über die anderen nichts entscheiden und hat weder die Daten des Clusters noch den Schlüssel zu seinen Geheimnissen.
 - Rechner an anderen Orten verbinden sich über OpsTends eigenes WireGuard (umziehbar, mit selbstständiger Ausfallübernahme), deinen eigenen VPN-Server oder ein VPN, in dem sie schon sind.
 - Mehrere Knoten teilen sich die Arbeit; der Cluster übersteht den Ausfall seines Leaders. Proxmox-Knoten lassen sich zu einem HA-Cluster verbinden.
 - Rechner lassen sich entfernen; ihr Zertifikat wird danach abgewiesen. Zertifikate erneuern sich selbst.
@@ -45,7 +45,6 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - UniFi wird über die Konfigurationsdatei angebunden und ist nur gegen aufgezeichnete Daten getestet.
 - Verwaltet wird nur Linux; Windows- und macOS-Rechner nicht.
 - Rechte je Standort (wer welchen Standort bedienen darf).
-- Eine Maschine an einem anderen Standort behält noch eine Kopie der Cluster-Daten und den Schlüssel zu den Geheimnissen darin.
 - Netzwerktechnik außer UniFi.
 
 <a id="self-maintenance"></a>

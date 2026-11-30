@@ -25,8 +25,15 @@ import uvicorn
 from opstend import __version__, actions, i18n, notify, setup
 from opstend.adapters.runner import Runner
 from opstend.builder.service import MIN_CONTEXT, Builder
-from opstend.cluster import certificates, discovery, placement, retire
-from opstend.cluster.consensus import NotLeader, RaftConfig, RaftNode, RaftStorage, Role
+from opstend.cluster import certificates, discovery, placement, retire, views
+from opstend.cluster.consensus import (
+    NotLeader,
+    RaftConfig,
+    RaftNode,
+    RaftStorage,
+    Role,
+    ViewRequest,
+)
 from opstend.cluster.enrollment import ClusterCA
 from opstend.cluster.node import Identity, cluster_app
 from opstend.cluster.peers import REMOVED, Connections
@@ -74,7 +81,7 @@ log = logging.getLogger("opstend")
 
 UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 # What this version does that the rest of the cluster relies on.
-FEATURES = ["fence", releases.FEATURE]
+FEATURES = ["fence", releases.FEATURE, views.FEATURE]
 RELEASE_CHECK = timedelta(hours=6)
 SOON_SECONDS = 2.0  # when a background task could not run yet
 TICKET_SECONDS = 600  # how long a granted volume copy may take to start
@@ -82,6 +89,16 @@ TICKET_SECONDS = 600  # how long a granted volume copy may take to start
 DATA_ACTIONS = ("workload.backup", "workload.verify_backup")
 MAX_COPIES = 2
 MAX_PERSONAL = 4
+
+
+def _data_key(data: Path) -> DataKey:
+    """The key to the stored secrets. A member that was not given one (it only carries
+    out) gets a throwaway that opens nothing; a new cluster makes its own.
+    """
+    path = data / "cluster" / "data.key"
+    if not path.exists() and Identity(data).membership().get("founder") is False:
+        return DataKey.generate()
+    return DataKey.load_or_create(path)
 
 
 def local_resources() -> tuple[Resources, Usage]:
@@ -121,9 +138,7 @@ class Runtime:
             setup.apply_node_name(data, config)
         self.store = Store(":memory:" if demo else data / "state.db")
         self.identity: Identity | None = None if demo else Identity(data)
-        self.data_key = (
-            DataKey.generate() if demo else DataKey.load_or_create(data / "cluster" / "data.key")
-        )
+        self.data_key = DataKey.generate() if demo else _data_key(data)
         self.vault = Vault(self.store, self.data_key)
         self.catalog = load_builtin()
         self.audit = AuditLog(":memory:" if demo else data / "audit.db")
@@ -247,6 +262,7 @@ class Runtime:
             "labels": cfg.node.labels,
             "capacity": local_resources()[0].model_dump(),
             "version": __version__,
+            "features": FEATURES,
             "cluster_port": int(cfg.listen.cluster.rpartition(":")[2]),
             "addresses": [cfg.node.address],
         }
@@ -554,6 +570,8 @@ class Runtime:
             if self.config.updates.check:
                 self._tasks.append(asyncio.create_task(self._loop(self._watch_releases, 600.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._adopt_jobs, 5.0)))
+        if not self.demo:
+            self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._notify, 30.0)))
@@ -600,7 +618,7 @@ class Runtime:
             if token_file.exists():
                 data = await self.identity.join(token_file.read_text().strip(), cfg.node.id, info)
                 self.raft.voters = list(data["voters"])
-                self.data_key = DataKey(self.identity.path("data.key").read_bytes())
+                self.data_key = _data_key(self.data_dir)
                 self.vault.key = self.data_key
                 self.store.set_meta("peers", json.dumps(data["peers"]))
                 with contextlib.suppress(OSError):  # /etc is read-only for the service
@@ -643,7 +661,13 @@ class Runtime:
                 }
                 if isinstance(self.raft.transport, HttpTransport):
                     self.raft.transport.peers = peers
-                self.raft.learners = [p for p in peers if p not in self.raft.voters]
+                # Nodes that live from views are not part of the consensus.
+                self.raft.learners = [
+                    p
+                    for p in peers
+                    if p not in self.raft.voters
+                    and not views.lives_from_views(self.store.get("node", p), self.raft.voters)
+                ]
                 if self.raft.role != Role.LEADER and self.raft.leader_id:
                     await self._forward(
                         "/cluster/heartbeat",
@@ -1287,6 +1311,44 @@ class Runtime:
                 and job.id not in self._active
             ):
                 await self.engine.adopt(job.id)
+
+    async def _send_views(self) -> None:
+        """Tell the nodes that only carry out what they may know."""
+        if not isinstance(self.raft.transport, HttpTransport):
+            return
+        voters = list(self.raft.voters)
+        wanted = [d for d in self.store.list("node") if views.lives_from_views(d, voters)]
+        await asyncio.gather(*(self._send_view(d["id"], voters) for d in wanted))
+
+    async def _send_view(self, node_id: str, voters: list[str]) -> None:
+        assert isinstance(self.raft.transport, HttpTransport)  # noqa: S101 - checked above
+        index = self.raft.commit_index  # taken first: the view includes at least this
+        request = ViewRequest(
+            self.raft.term,
+            self.config.node.id,
+            index,
+            voters,
+            views.view_for(self.store, node_id),
+            self.raft.history,
+        )
+        try:
+            await asyncio.wait_for(self.raft.transport.view(node_id, request), 5)
+        except (TimeoutError, httpx.HTTPError, OSError) as exc:
+            log.debug("no view reached %s: %s", node_id, exc)
+
+    def keep_only_the_view(self) -> None:
+        """This node lives from views now. A copy of the cluster's data and the key to
+        its secrets, left from before, go - once.
+        """
+        if self.identity is None or not self.identity.path("data.key").exists():
+            return
+        self.identity.path("data.key").unlink()
+        self.data_key = DataKey.generate()  # opens nothing; never written
+        self.vault.key = self.data_key
+        for copy in (self.store, self.raft.storage):
+            copy.scrub()
+        log.info("this node now keeps only what it needs; its copy of the cluster's data is gone")
+        self.audit.record("opstend", "node.view_only", f"node/{self.config.node.id}")
 
     async def _recover_backups(self) -> None:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
