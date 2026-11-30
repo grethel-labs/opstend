@@ -20,16 +20,34 @@ const onlineDemo = {
   timeout: 180_000,
 };
 
+const app = { testIgnore: /(mobile|guide|online-demo)\.spec\.ts/ };
+const phone = { testMatch: /mobile\.spec\.ts/ };
+const viewport = { width: 1440, height: 900 };
+
+const chromium = [
+  { name: "desktop", use: { ...devices["Desktop Chrome"], viewport }, ...app },
+  { name: "guide", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 }, baseURL: `http://127.0.0.1:${guidePort}` }, testMatch: /guide\.spec\.ts/ },
+  { name: "phone", use: { ...devices["Pixel 7"] }, ...phone },
+  { name: "online-demo", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${onlinePort}/` }, testMatch: /online-demo\.spec\.ts/ },
+];
+
+// The app itself is also tested in Firefox and in WebKit, the engine of Safari, each
+// with a demo of its own: E2E_BROWSER=firefox or webkit. The generated guide and online
+// demo are built and checked with Chromium only. Firefox cannot emulate a phone.
+const others = {
+  firefox: [{ name: "firefox", use: { ...devices["Desktop Firefox"], viewport }, ...app }],
+  webkit: [
+    { name: "safari", use: { ...devices["Desktop Safari"], viewport }, ...app },
+    { name: "iphone", use: { ...devices["iPhone 15"] }, ...phone },
+  ],
+};
+const other = others[process.env.E2E_BROWSER as keyof typeof others];
+
 export default defineConfig({
   testDir: "e2e",
   timeout: 45_000,
   retries: process.env.CI ? 1 : 0,
   use: { baseURL: `http://127.0.0.1:${port}`, locale: "de-DE", trace: "off" },
-  projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } }, testIgnore: /(mobile|guide|online-demo)\.spec\.ts/ },
-    { name: "guide", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 }, baseURL: `http://127.0.0.1:${guidePort}` }, testMatch: /guide\.spec\.ts/ },
-    { name: "phone", use: { ...devices["Pixel 7"] }, testMatch: /mobile\.spec\.ts/ },
-    { name: "online-demo", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, baseURL: `http://127.0.0.1:${onlinePort}/` }, testMatch: /online-demo\.spec\.ts/ },
-  ],
-  webServer: [demo(port), demo(guidePort), onlineDemo],
+  projects: other ?? chromium,
+  webServer: other ? [demo(port)] : [demo(port), demo(guidePort), onlineDemo],
 });

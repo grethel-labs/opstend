@@ -38,7 +38,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Rechner an anderen Orten verbinden sich über OpsTends eigenes WireGuard (umziehbar, mit selbstständiger Ausfallübernahme), deinen eigenen VPN-Server oder ein VPN, in dem sie schon sind.
 - Mehrere Knoten teilen sich die Arbeit; der Cluster übersteht den Ausfall seines Leaders. Proxmox-Knoten lassen sich zu einem HA-Cluster verbinden.
 - Rechner lassen sich entfernen; ihr Zertifikat wird danach abgewiesen. Zertifikate erneuern sich selbst.
-- Eine Web-App für Handy und Desktop, auf Deutsch und Englisch.
+- Eine Web-App für Handy und Desktop, auf Deutsch und Englisch. Ihre Browser-Tests laufen in Chromium, Firefox und Safaris Browser-Engine (unter Linux, nicht auf echten Macs, iPhones oder Windows-PCs).
 
 **Noch nicht**
 
