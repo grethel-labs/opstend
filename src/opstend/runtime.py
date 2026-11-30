@@ -36,7 +36,7 @@ from opstend.config import Config, read_secret
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, Step
 from opstend.core.models import Node, NodeState, Resources, Trust, Usage, trust_of
-from opstend.core.policy import Category, Governor, Policy, Verdict
+from opstend.core.policy import DISRUPTIVE, Autonomy, Category, Governor, Policy, Verdict
 from opstend.core.store import Store
 from opstend.disaster import copies as state_copies
 from opstend.i18n import tr
@@ -1082,7 +1082,10 @@ class Runtime:
         """
         if self.raft.role != Role.LEADER:
             return
+        await self._follow_policy()
         for job in reversed(self.engine.due()):  # the oldest first
+            if self.policy.kill_switch and job.approved_by == "policy":
+                continue
             if job.id in self._active:
                 continue
             touched = self._touches(job)
@@ -1099,6 +1102,33 @@ class Runtime:
             task = asyncio.create_task(self.engine.run(job.id))
             self._active[job.id] = (lane, touched, task)
             task.add_done_callback(partial(self._job_done, job.id))
+
+    async def _follow_policy(self) -> None:
+        """Jobs the policy approved wait under the policy as it is **now**, not as it was
+        when they were made: the kill switch pauses them, a category no longer automatic
+        asks a person, and a moved maintenance window moves them.
+        """
+        policy = self.policy
+        now = datetime.now(UTC)
+        for job in self.engine.list(open_only=True):
+            if job.state != JobState.SCHEDULED or job.approved_by != "policy":
+                continue
+            if job.id in self._active or job.category not in Category:
+                continue
+            level = policy.autonomy.get(Category(job.category), Autonomy.PROPOSE)
+            if Autonomy(level) != Autonomy.AUTO:
+                await self.engine.ask_again(
+                    job.id, tr("The automation rules changed: this needs your approval now.")
+                )
+                continue
+            not_before, message = job.not_before, ""
+            if Category(job.category) in DISRUPTIVE and not job.urgent:
+                open_now = policy.window.is_open(now)
+                not_before = None if open_now else policy.window.next_open(now)[0]
+            if policy.kill_switch:
+                message = tr("Paused: the kill switch is on.")
+            if not_before != job.not_before or message != job.message:
+                await self.engine.retime(job.id, not_before, message)
 
     def _job_done(self, job_id: str, task: asyncio.Task[Any]) -> None:
         self._active.pop(job_id, None)

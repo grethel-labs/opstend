@@ -111,6 +111,10 @@ Disruptive work waits for the maintenance window unless a known exploited issue 
 reachable from outside. Each target has a retry budget and cooldown; when they are
 used up OpsTend stops and asks. The kill switch pauses all automatic changes.
 
+Jobs that the rules approved and that still wait are judged by the rules as they are when
+they would start: the kill switch holds them, a category no longer automatic asks you,
+and a moved maintenance window moves them. What you approved yourself runs as approved.
+
 ## OpsTend's own backup and recovery
 
 Copies of OpsTend's state hold everything needed to control the fleet, so they exist only

@@ -296,6 +296,7 @@ class Reconciler:
             reason=p.reason,
             steps=p.steps,
             idempotency_key=p.key or None,
+            urgent=p.urgent,
         )
         state = "waiting"
         if verdict == Verdict.RUN:

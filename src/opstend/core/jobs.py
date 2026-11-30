@@ -96,6 +96,8 @@ class Job(Localized):
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
     not_before: datetime | None = None
+    # Does not wait for the maintenance window (an acute risk).
+    urgent: bool = False
     message: str = ""
     zorec_summary: str | None = None
 
@@ -280,6 +282,28 @@ class Engine:
         job.message = reason
         await self._save(job)
         self.audit.record("opstend", "job.withdraw", job.target, job_id=job.id)
+        return job
+
+    async def ask_again(self, job_id: str, reason: str) -> Job:
+        """A job the policy approved, which the policy no longer allows by itself: a
+        person decides.
+        """
+        job = self.get(job_id)
+        if job.state != JobState.SCHEDULED or job.approved_by != "policy":
+            return job
+        job.state, job.approved_by, job.not_before = JobState.AWAITING_APPROVAL, None, None
+        job.message = reason
+        await self._save(job)
+        self.audit.record("opstend", "job.ask", job.target, job_id=job.id)
+        return job
+
+    async def retime(self, job_id: str, not_before: datetime | None, message: str = "") -> Job:
+        """When a waiting job may start, and why it waits."""
+        job = self.get(job_id)
+        if job.state != JobState.SCHEDULED:
+            return job
+        job.not_before, job.message = not_before, message
+        await self._save(job)
         return job
 
     async def adopt(self, job_id: str) -> Job:
