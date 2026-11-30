@@ -14,7 +14,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Idea | Today | What is missing |
 | --- | --- | --- |
 | [One fleet, across sites](docs/concept.md#fleet) | ✅ works | UniFi is connected through the configuration file and tested only against recorded data. Linux is the only managed operating system; Windows and macOS machines are not managed. Rights per site (who may operate which location). A machine at another site still keeps a copy of the cluster's data and the key to its secrets. Network equipment other than UniFi. |
-| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Reading release notes and security advisories of applications. Backups to storage outside the fleet, and backups that only keep what changed. Rebooting hosts and withdrawing public access automatically. |
+| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Installing security updates on hosts and updating OpsTend itself (signed releases, in waves, with rollback) are built but have not yet run on real machines. Reading release notes and security advisories of applications. Backups to storage outside the fleet, and backups that only keep what changed. Rebooting hosts and withdrawing public access automatically. |
 | [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Software that has to be built from source; adapters use published container images. Reading documentation on other web sites; paste what matters into the build. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
 | [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Rights per site - a role counts for the whole fleet. Passkeys. Approving straight from a notification, e-mail and Web Push of the installed app. |
@@ -33,26 +33,55 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 ## Next, in this order
 
 Where this leads is described in the [target architecture](docs/target-architecture.md)
-(German: [Zielbild](docs/de/zielbild.md)).
+(German: [Zielbild](docs/de/zielbild.md)). Real hardware is not available yet: every
+stage is tested on virtual machines of the lab, and acceptance on real hardware stays
+open until there is some.
 
-1. **Managed nodes, stage 2:** an external node keeps no copy of the cluster's data and no
-   data key; then choose in the app which nodes may be controllers. Stage 1 (external
-   nodes decide nothing) is built, see below. Also open: replacing the data key.
-2. **Network modules:** a common interface; UniFi moves onto it; a Linux router as the
-   second module, testable in the lab; later OpenWrt, OPNsense, MikroTik and read-only
-   SNMP/LLDP. Then live changes, and public access (publications) as jobs, so exposed
-   vulnerable services can be withdrawn automatically.
-3. **Applications that belong together:** groups that are backed up, moved and recovered
-   together, and connectors that are reconfigured when a target moves, also across hosts.
-4. **Services in slots** (built in, run by OpsTend, or external): first identity (OIDC
-   sign-in with groups, the local emergency account stays), then OpenBao, the credential
-   broker for AI, and the AI model service installed without AI.
-5. **FreeIPA and authentik** as services run by OpsTend; needs VMs as a runtime.
-6. **Acceptance on real hardware:** Proxmox 9, two Linux servers (amd64, arm64), a UniFi
-   gateway, switch and access point; record every action's result here.
-7. **Fleet comfort:** rights per site; passkeys (they need the web app under a domain
-   name, not a bare IP address); QDevice and ZFS replication for Proxmox; adoption by
-   pairing code; e-mail and Web Push.
+### Stage 1 – trustworthy
+
+1. ~~OpsTend's own backup, and a way back when controllers are lost~~ – built, see below.
+2. **Self-maintenance in the lab:** a real update of OpsTend through signed releases,
+   in waves, including the machine at another site; and real security updates of hosts.
+   Neither has run on a real machine yet.
+3. **Managed nodes, stage 2:** an external node keeps no copy of the cluster's data and no
+   data key; then choose in the app which nodes may be controllers. Also: replacing the
+   data key. Stage 1 (external nodes decide nothing) is built, see below.
+4. **Backups outside the fleet:** an encrypted copy of application backups on storage
+   elsewhere.
+
+### Stage 2 – acceptance
+
+5. Long-running operation, slow and broken links between sites, updates from older
+   versions, more of the [setups](docs/reference/scenarios.md) on virtual machines.
+6. An own security review.
+
+### Stage 3 – platform
+
+7. **Storage service** (its own repository): a replicated pool over the spare space of
+   the nodes, connectors to NAS and cloud storage, shared and block storage.
+8. **Services in slots** (built in, run by OpsTend, or external): first identity (OIDC or
+   LDAP sign-in with groups, for OpsTend and applications; the local emergency account
+   stays), then OpenBao (unsealing by itself or by a person), the credential broker for
+   AI, and the AI model service installed without AI.
+9. **FreeIPA and authentik** as services run by OpsTend (needs VMs as a runtime);
+   certificates, DNS, time and public entry as slots.
+
+### Stage 4 – networks and comfort
+
+10. **Network modules:** a common interface; UniFi moves onto it; a Linux router as the
+    second module, testable in the lab; later OpenWrt, OPNsense, MikroTik and read-only
+    SNMP/LLDP. Then live changes, and public access (publications) as jobs, so exposed
+    vulnerable services can be withdrawn automatically.
+11. **Applications that belong together:** groups that are backed up, moved and recovered
+    together, and connectors that are reconfigured when a target moves, also across hosts.
+12. **The rest:** the actions that only run in the demo; release notes and advisories of
+    applications; incremental backups; rights per site; passkeys (they need the web app
+    under a domain name); approving from a notification, e-mail and Web Push; a pairing
+    code; QDevice and ZFS replication; building software from source; reading
+    documentation on the web; adapter fields without effect; German versions of the pages
+    on operation and security.
+13. **Acceptance on real hardware:** Proxmox 9, two Linux servers (amd64, arm64), a
+    UniFi gateway, switch and access point; record every action's result here.
 
 ## Built
 
@@ -61,7 +90,8 @@ Where this leads is described in the [target architecture](docs/target-architect
 | Job engine (preview, approval, fencing, readback, rollback), audit chain, policy | done | unit tests |
 | Raft control state, placement, voter changes, learners, join tokens, mTLS | done | unit tests + **three real processes**: join, replication, leader failure and re-election (`pytest -m cluster`) |
 | Coordinated rollout planner and runner | done | unit tests |
-| OpsTend self-update (Sigstore, atomic switch, health gate, rollback) | done | unit tests; first real run with the first signed release |
+| OpsTend self-update (Sigstore, atomic switch, health gate, rollback) | partly | unit tests only. **Correction:** until 2026-11-30 this row said "done"; an update through a signed release has never run on a real machine (the lab is installed from a local build) |
+| OpsTend's own backup and disaster recovery | done | unit tests, browser test; **live** on 2026-11-30: two of three controllers switched off, the last one recovered; the others switched on again never led, took over and became controllers again within 40 s. All three lost: restored on a new VM from a copy held by the node at another site; sign-in, the VPN and that node came back by themselves; applications without data were not started, and came back with their data from backups. **Corrections found live:** the command `opstend` was not on the path, so the documented `sudo opstend …` commands failed; a repair or redeploy created missing data volumes anew and would have started an application empty (and later backed that up); on Debian, Podman was installed without `aardvark-dns`, so on a fresh host applications with a database could not start (the lab hosts had it from the lab's own setup) |
 | Proxmox adapter | done | contract-tested |
 | Linux adapter (apt, dnf, zypper, apk, pacman; systemd, OpenRC; Podman, libvirt) | done | contract-tested; installer runs on 6 distributions × amd64/arm64 in CI and on armv7, ppc64le, s390x, riscv64, 386 under QEMU |
 | UniFi adapter | done | contract-tested |

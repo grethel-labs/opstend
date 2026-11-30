@@ -107,6 +107,30 @@ def data_volumes(w: Workload) -> dict[str, tuple[str, str]]:
     return out
 
 
+async def missing_data(w: Workload, runner: Runner, volumes: list[str] | None = None) -> list[str]:
+    """Which of the application's volumes are not on this host (any more), by the
+    adapter's names. `volumes` limits the question to these full names.
+    """
+    named = {f"opstend-{w.id}-{v.name}": v.name for s in w.services for v in s.volumes}
+    gone = []
+    for full in volumes if volumes is not None else sorted(named):
+        found = await runner.run(["podman", "volume", "exists", full], check=False)
+        if found.code != 0:
+            gone.append(named.get(full, full))
+    return gone
+
+
+def data_is_gone(names: list[str]) -> str:
+    """Why nothing is started when volumes are missing: creating them again would give
+    the application empty data, which would look healthy and be backed up over the good.
+    """
+    return tr(
+        "The data of this application is not on its host any more ({names}). Nothing is "
+        "started with empty data. Restore it from a backup.",
+        names=", ".join(names),
+    )
+
+
 async def _stop(runner: Runner, names: list[str]) -> None:
     # Entry points first, so nothing new arrives while the services stop.
     for name in reversed(names):

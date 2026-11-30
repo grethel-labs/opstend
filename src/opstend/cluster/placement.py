@@ -70,7 +70,11 @@ def may_vote(node: Node) -> bool:
     """Whether the planner may give this node the cluster's control state. A managed
     node never gets it; a node at another site only if a person said it is trusted.
     """
-    return node.labels.get("voter", "yes") != "no" and trust_of(node.labels) == Trust.MEMBER
+    return (
+        node.labels.get("voter", "yes") != "no"
+        and node.labels.get("lost") != "yes"  # given up in a recovery and not back yet
+        and trust_of(node.labels) == Trust.MEMBER
+    )
 
 
 def voter_count(nodes: int) -> int:

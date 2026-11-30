@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import ssl
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
 
@@ -34,13 +34,24 @@ def client_context(ca: Path, cert: Path, key: Path) -> ssl.SSLContext:
 
 
 def encode(obj: Any) -> dict[str, Any]:
-    return asdict(obj)
+    data = asdict(obj)
+    # A cluster that never needed recovery sends what older versions understand, so
+    # that nodes can be updated one after the other.
+    if data.get("history") == 0:
+        del data["history"]
+    return data
+
+
+def decode[T](kind: type[T], data: dict[str, Any]) -> T:
+    """Build a message; fields a newer version added are left out."""
+    known = {f.name for f in fields(kind)}  # type: ignore[arg-type]
+    return kind(**{k: v for k, v in data.items() if k in known})
 
 
 def decode_append(data: dict[str, Any]) -> AppendRequest:
-    data = dict(data)
-    data["entries"] = [Entry(**e) for e in data.get("entries", [])]
-    return AppendRequest(**data)
+    request = decode(AppendRequest, data)
+    request.entries = [Entry(**e) for e in data.get("entries", [])]
+    return request
 
 
 class HttpTransport:
@@ -69,15 +80,15 @@ class HttpTransport:
 
     async def vote(self, peer: str, req: VoteRequest) -> VoteResponse | None:
         data = await self._post(peer, "/cluster/raft/vote", encode(req))
-        return VoteResponse(**data) if data else None
+        return decode(VoteResponse, data) if data else None
 
     async def append(self, peer: str, req: AppendRequest) -> AppendResponse | None:
         data = await self._post(peer, "/cluster/raft/append", encode(req))
-        return AppendResponse(**data) if data else None
+        return decode(AppendResponse, data) if data else None
 
     async def snapshot(self, peer: str, req: SnapshotRequest) -> AppendResponse | None:
         data = await self._post(peer, "/cluster/raft/snapshot", encode(req))
-        return AppendResponse(**data) if data else None
+        return decode(AppendResponse, data) if data else None
 
 
 class LocalTransport:

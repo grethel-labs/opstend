@@ -135,6 +135,21 @@ test("an account for another person is added and removed", async ({ page }) => {
   await expect(row).toHaveCount(0);
 });
 
+test("OpsTend's own backup is set up with a recovery code that is shown once", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("OpsTend selbst hat noch kein Backup")).toBeVisible();
+  await page.getByRole("link", { name: "Einrichten", exact: true }).click();
+  await page.getByRole("button", { name: "Wiederherstellungscode erzeugen" }).click();
+  await page.getByRole("dialog").locator('[name="account-password"]').fill("the demo asks for none");
+  await page.getByRole("dialog").getByRole("button", { name: "Erzeugen" }).click();
+  await expect(page.getByTestId("copy-value").first()).toHaveText(/^([0-9A-HJKMNP-TV-Z]{4}-){13}[0-9A-HJKMNP-TV-Z]{4}$/);
+  await page.getByRole("button", { name: "Ich habe den Code gesichert" }).click();
+  await expect(page.getByRole("cell", { name: "Aktuell" }).first()).toBeVisible();
+  await page.goto("/#/");
+  await expect(page.getByRole("heading", { name: "Betrieb" })).toBeVisible();
+  await expect(page.getByText("OpsTend selbst hat noch kein Backup")).toHaveCount(0);
+});
+
 test("system services and applications are told apart", async ({ page }) => {
   await page.goto("/#/apps");
   await expect(page.locator("tr.role-system", { hasText: "ntfy" })).toContainText("Systemdienst");

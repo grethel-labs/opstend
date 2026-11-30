@@ -265,7 +265,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "workload.restore": (
             Category.DEPLOY,
             lambda p: tr(
-                "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; today's data is backed up first",
+                "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first",
                 workload=w(p),
                 when=_backup_time(store, p),
             ),
@@ -1039,6 +1039,7 @@ class LiveBackend:
     async def _workload(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.core.models import Host
         from opstend.workloads import manager
+        from opstend.workloads.backups import data_is_gone, missing_data
         from opstend.workloads.models import Workload
         from opstend.workloads.plan import match_devices, podman_plan
 
@@ -1061,6 +1062,10 @@ class LiveBackend:
             if missing:
                 raise RuntimeError("; ".join(missing))
             peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+            # An application that had data here must find it again; see data_is_gone.
+            if doc.get("has_data") and doc.get("host_id") == host_id:
+                if gone := await missing_data(wl, runner):
+                    raise RuntimeError(data_is_gone(gone))
             doc.update(state="deploying", host_id=host_id)
             await self._save_workload(doc)
             try:
@@ -1074,6 +1079,7 @@ class LiveBackend:
             from opstend.workloads import updates
 
             doc["pins"] = {**wl.pins, **await updates.pins(wl, runner)}
+            doc["has_data"] = any(s.volumes for s in wl.services)
             failed = [t for t in doc["tests"] if not t["ok"]]
             if failed:
                 doc["state"] = "failed"
@@ -1094,6 +1100,8 @@ class LiveBackend:
         elif action == "workload.remove":
             await manager.remove(wl, runner, bool(p.get("purge")))
             doc["state"] = "removed"
+            if p.get("purge"):
+                doc["has_data"] = False
         await self._save_workload(doc)
         return {}
 
@@ -1101,6 +1109,7 @@ class LiveBackend:
         """Restart an application; deploy it again if containers are gone. Then check it."""
         from opstend.core.models import Host
         from opstend.workloads import manager
+        from opstend.workloads.backups import data_is_gone, missing_data
         from opstend.workloads.models import Workload
         from opstend.workloads.plan import container_names, match_devices, podman_plan
 
@@ -1116,6 +1125,8 @@ class LiveBackend:
         result = await runner.run(["podman", "restart", *names], check=False, timeout=300)
         redeployed = result.code != 0
         if redeployed:
+            if gone := await missing_data(wl, runner):
+                raise RuntimeError(data_is_gone(gone))
             host = Host.model_validate(self.store.get("host", wl.host_id))
             devices, missing = match_devices(wl.devices, host.devices, wl.id)
             if missing:

@@ -22,6 +22,7 @@ from opstend.adapters.base import Capability
 from opstend.api import account as account_api
 from opstend.api import builds as builds_api
 from opstend.api import console_api, onboarding_api, proxmox_api, zorec_api
+from opstend.api import disaster as disaster_api
 from opstend.api import notifications as notifications_api
 from opstend.api import users as users_api
 from opstend.api import workloads as workloads_api
@@ -229,6 +230,16 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.exception_handler(NotLeader)
     async def leadership_changing(_request: Request, _exc: NotLeader) -> JSONResponse:
+        if not rt.raft.has_quorum:
+            return JSONResponse(
+                {
+                    "detail": tr(
+                        "Too many controllers cannot be reached, so nothing can be changed. "
+                        "If they do not come back, see Settings, OpsTend backup."
+                    )
+                },
+                status_code=503,
+            )
         return JSONResponse(
             {"detail": tr("The cluster is electing a new leader. Try again in a few seconds.")},
             status_code=503,
@@ -547,7 +558,9 @@ def build_app(rt: Runtime) -> FastAPI:
     def interactive(request: Request) -> Session:
         """Tokens are managed by a signed-in person, never by another token."""
         if bearer_value(request) is not None:
-            raise HTTPException(403, tr("API tokens can only be managed in the web app."))
+            raise HTTPException(
+                403, tr("This can only be done in the web app, not with an API token.")
+            )
         return admin(request)
 
     interactive.required_role = "admin (web app only)"  # type: ignore[attr-defined]
@@ -562,6 +575,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     account_api.routes(app, rt, sessions, person)
     users_api.routes(app, rt, sessions, interactive, person)
+    disaster_api.routes(app, rt, sessions, admin, interactive)
 
     @app.get("/api/tokens", tags=["API tokens"])
     async def list_tokens(_: Session = Depends(admin)) -> list[dict[str, Any]]:

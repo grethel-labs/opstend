@@ -1,0 +1,222 @@
+"""Keeping copies of OpsTend's state on the nodes.
+
+The leader writes a new copy when something was decided since the last one, and at
+least once a day. Every node, those at other sites too, fetches the newest one: it
+cannot read it, and if one place is lost, a copy is somewhere else.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import httpx
+
+from opstend.cluster.consensus import Role
+from opstend.cluster.enrollment import ClusterCA
+from opstend.disaster import archive
+from opstend.i18n import tr
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+
+log = logging.getLogger("opstend.disaster")
+
+KIT = "disaster.kit"  # meta: {"public": …, "created_at": …}
+LATEST = "disaster.latest"  # meta: {"name": …, "created": …, "fingerprint": …, "kit": …}
+KEEP = 7
+SOONEST = timedelta(minutes=10)  # not more often than this, however much changes
+LONGEST = timedelta(hours=24)
+NAME = re.compile(r"opstend-state-\d{8}T\d{6}Z\.opr")
+
+
+def _meta(rt: Runtime, key: str) -> dict[str, Any]:
+    return dict(json.loads(rt.store.meta(key) or "{}"))
+
+
+def kit(rt: Runtime) -> dict[str, Any]:
+    return _meta(rt, KIT)
+
+
+def latest(rt: Runtime) -> dict[str, Any]:
+    return _meta(rt, LATEST)
+
+
+def folder(rt: Runtime) -> Path:
+    return rt.data_dir / "recovery"
+
+
+def local_names(rt: Runtime) -> list[str]:
+    """The copies on this node, newest last."""
+    if rt.demo:
+        return sorted(rt.demo_copies)
+    try:
+        return sorted(p.name for p in folder(rt).iterdir() if NAME.fullmatch(p.name))
+    except OSError:
+        return []
+
+
+def read(rt: Runtime, name: str) -> bytes:
+    if rt.demo:
+        return rt.demo_copies[name]
+    if not NAME.fullmatch(name):
+        raise FileNotFoundError(name)
+    return (folder(rt) / name).read_bytes()
+
+
+def keep(rt: Runtime, name: str, blob: bytes) -> None:
+    if not NAME.fullmatch(name):
+        raise ValueError(f"unexpected name {name!r}")
+    if rt.demo:
+        rt.demo_copies[name] = blob
+    else:
+        target = folder(rt)
+        target.mkdir(mode=0o700, exist_ok=True)
+        part = target / f".{name}.part"
+        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(blob)
+        part.rename(target / name)  # never a half copy under a real name
+    for old in local_names(rt)[:-KEEP]:
+        if rt.demo:
+            rt.demo_copies.pop(old, None)
+        else:
+            (folder(rt) / old).unlink(missing_ok=True)
+
+
+def _authority(rt: Runtime) -> tuple[bytes, bytes]:
+    if rt.demo:
+        ca = ClusterCA.create("demo")
+        return ca.cert_pem, ca.key_pem()
+    if rt.identity is None or not rt.identity.path("ca.key").exists():
+        raise RuntimeError("this node does not hold the cluster's certificate authority yet")
+    return rt.identity.path("ca.crt").read_bytes(), rt.identity.path("ca.key").read_bytes()
+
+
+def due(rt: Runtime, now: datetime | None = None) -> bool:
+    chosen = kit(rt)
+    if not chosen:
+        return False
+    last = latest(rt)
+    if not last or (last.get("kit"), last.get("history", 0)) != (chosen["public"], rt.raft.history):
+        return True
+    age = (now or datetime.now(UTC)) - datetime.fromisoformat(last["created"])
+    if age >= LONGEST:
+        return True
+    return age >= SOONEST and last["fingerprint"] != archive.fingerprint(rt.store.dump())
+
+
+async def make(rt: Runtime) -> dict[str, Any]:
+    """On the leader: write a copy now and tell the others its name."""
+    chosen = kit(rt)
+    if not chosen:
+        raise RuntimeError("create a recovery kit first")
+    dump = rt.store.dump()
+    dump["meta"].pop(LATEST, None)
+    certificate, ca_key = _authority(rt)
+    found = archive.payload(
+        dump,
+        cluster=rt.config.cluster.name,
+        version=rt.version,
+        term=rt.raft.term,
+        index=rt.raft.last_index,
+        history=rt.raft.history,
+        voters=list(rt.raft.voters),
+        ca_certificate=certificate,
+        ca_key=ca_key,
+        data_key=rt.data_key.key,
+    )
+    blob = await asyncio.to_thread(archive.seal, found, chosen["public"])
+    stamp = datetime.fromisoformat(found["created"]).strftime("%Y%m%dT%H%M%SZ")
+    name = f"opstend-state-{stamp}.opr"
+    keep(rt, name, blob)
+    record = {
+        "name": name,
+        "created": found["created"],
+        "bytes": len(blob),
+        "kit": chosen["public"],
+        "history": rt.raft.history,  # after a recovery a new copy is due at once
+        "fingerprint": archive.fingerprint(rt.store.dump()),
+    }
+    await rt.write({"op": "meta", "key": LATEST, "value": json.dumps(record)})
+    return record
+
+
+async def _ask_leader(rt: Runtime, path: str, timeout: float = 60) -> httpx.Response | None:
+    leader = rt.raft.leader_id
+    peers = json.loads(rt.store.meta("peers") or "{}")
+    if rt.identity is None or leader == rt.config.node.id or leader not in peers:
+        return None
+    async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=timeout) as client:
+        return await client.post(f"{peers[leader]}{path}", json={})
+
+
+async def make_anywhere(rt: Runtime) -> dict[str, Any]:
+    """Save now, from whichever node a person is looking at: the leader writes the copy."""
+    if rt.demo or rt.raft.role == Role.LEADER:
+        return await make(rt)
+    response = await _ask_leader(rt, "/cluster/recovery/make")
+    if response is None or response.status_code != 200:
+        raise RuntimeError(tr("The leading node could not save a copy just now. Try again."))
+    record = dict(response.json())
+    for _ in range(50):  # until this node knows of it, so that it can be downloaded here
+        if latest(rt).get("name") == record["name"]:
+            await fetch(rt)
+            break
+        await asyncio.sleep(0.1)
+    return record
+
+
+async def fetch(rt: Runtime) -> None:
+    """On every node: get the newest copy from the leader, if it is not here yet."""
+    wanted = latest(rt).get("name")
+    if not wanted or wanted in local_names(rt):
+        return
+    response = await _ask_leader(rt, "/cluster/recovery/copy", timeout=120)
+    if response is None:
+        return
+    if response.status_code != 200:
+        log.warning("could not fetch the newest copy of the state: %s", response.status_code)
+        return
+    name = response.headers.get("x-opstend-name", "")
+    archive.facts(response.content)  # only keep what is a copy
+    keep(rt, name, response.content)
+
+
+def overview(rt: Runtime) -> dict[str, Any]:
+    """What a person needs to know: is there a kit, and where are copies."""
+    chosen, last = kit(rt), latest(rt)
+    nodes = []
+    for node in rt.store.list("node"):
+        have = node.get("recovery_copy")
+        # The simulation has no heartbeats: its healthy nodes have fetched the copy.
+        if node["id"] == rt.config.node.id or (rt.demo and node.get("state") == "healthy"):
+            names = local_names(rt)
+            have = names[-1] if names else None
+        nodes.append(
+            {
+                "id": node["id"],
+                "name": node.get("name", node["id"]),
+                "site": node.get("site", "default"),
+                "external": node.get("labels", {}).get("external") == "yes",
+                "copy": have,
+                "current": bool(have) and have == last.get("name"),
+            }
+        )
+    current = [n for n in nodes if n["current"]]
+    age = datetime.now(UTC) - datetime.fromisoformat(last["created"]) if last else None
+    return {
+        # A copy is made at least daily; an older one means that saving does not work.
+        "stale": bool(chosen) and (age is None or age > LONGEST + timedelta(hours=2)),
+        "kit": {"created_at": chosen["created_at"]} if chosen else None,
+        "latest": {k: last[k] for k in ("name", "created", "bytes")} if last else None,
+        "nodes": nodes,
+        "places_with_current_copy": len({n["site"] for n in current}),
+        "ready": bool(chosen) and bool(current),
+    }

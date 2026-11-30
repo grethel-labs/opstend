@@ -193,6 +193,19 @@ export const views = [
     ],
   },
   {
+    id: "own-backup", area: "settings", url: "/#/settings?tab=recovery",
+    title: { de: "OpsTend selbst sichern", en: "Back up OpsTend itself" },
+    intro: {
+      de: "Einmal einrichten, gleich nach der Installation: Damit kommt OpsTend zurück, wenn zu viele Controller verloren sind. Alles Weitere: [Wiederherstellung](../../de/wiederherstellung.md).",
+      en: "Set it up once, right after the installation: it brings OpsTend back when too many controllers are lost. More: [disaster recovery](../../disaster-recovery.md).",
+    },
+    marks: [
+      { find: text("OpsTend's own backup"), de: "Konten, Einstellungen, Apps und Geheimnisse, verschlüsselt gesichert.", en: "Accounts, settings, apps and secrets, saved encrypted." },
+      { find: button("Create recovery code"), de: "Der Code erscheint **nur einmal**. Lege ihn in deinen Passwortmanager; ohne ihn öffnet niemand eine Kopie.", en: "The code appears **only once**. Put it into your password manager; nobody opens a copy without it." },
+      { find: text("When something is lost"), de: "Die zwei Befehle für den Ernstfall.", en: "The two commands for the day it matters." },
+    ],
+  },
+  {
     id: "ai", area: "settings", url: "/#/settings?tab=ai",
     title: { de: "Zorec und KI", en: "Zorec and AI" },
     intro: { de: "Modelle, Berechtigungen, Befehlsausführung und die automatische Modellsuche.", en: "Models, permissions, running commands and the automatic model search." },

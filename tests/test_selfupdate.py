@@ -56,6 +56,24 @@ def test_layout_switch_is_atomic_and_prunes(tmp_path: Path):
     assert sorted(p.name for p in layout.releases.iterdir()) == ["0.3.0", "0.4.0"]
 
 
+def test_the_command_is_found_by_sudo_on_every_distribution(tmp_path: Path):
+    layout = Layout(tmp_path / "opt")
+    debian = tmp_path / "debian"
+    debian.write_text('Defaults\tsecure_path="/usr/local/sbin:/usr/local/bin:/usr/bin"\n')
+    redhat = tmp_path / "redhat"
+    redhat.write_text("Defaults    secure_path = /sbin:/bin:/usr/sbin:/usr/bin\n")
+    for sudoers, where in ((debian, "local/bin"), (redhat, "sbin"), (tmp_path / "no", "local/bin")):
+        bins = tmp_path / f"{sudoers.name}-root" / "usr"
+        layout.link_command(sudoers, bins)
+        layout.link_command(sudoers, bins)  # again: nothing changes
+        assert (bins / where / "opstend").readlink() == layout.current / "bin" / "opstend"
+    own = tmp_path / "own" / "usr" / "local/bin" / "opstend"
+    own.parent.mkdir(parents=True)
+    own.write_text("someone else's")
+    layout.link_command(tmp_path / "no", tmp_path / "own" / "usr")
+    assert own.read_text() == "someone else's", "a file that is not our link stays"
+
+
 def test_agent_allows_only_plain_self_update():
     check(["/opt/opstend/current/bin/opstend", "self-update", "--version", "0.3.1"])
     for bad in (

@@ -111,6 +111,18 @@ Disruptive work waits for the maintenance window unless a known exploited issue 
 reachable from outside. Each target has a retry budget and cooldown; when they are
 used up OpsTend stops and asks. The kill switch pauses all automatic changes.
 
+## OpsTend's own backup and recovery
+
+Copies of OpsTend's state hold everything needed to control the fleet, so they exist only
+encrypted. Only the recovery code opens them; the cluster keeps the public half of its
+key pair. Creating a code needs the administrator's password, and API tokens cannot
+create one or download a copy. Recovering needs root on a node.
+
+After a recovery, messages from before it are refused, so a controller that was given up
+cannot take the cluster back (see [disaster recovery](disaster-recovery.md)). A node
+that receives a newer history takes it over only from a controller it knows. On the
+cluster port, a node may ask for votes or send data only under its own name.
+
 ## Reporting
 
 Please report vulnerabilities privately through GitHub security advisories of

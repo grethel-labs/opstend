@@ -389,6 +389,34 @@ async def test_restoring_saves_today_first_and_brings_back_the_old_version(monke
     assert created < at(log, f"copy backup:notes/{BID}/opstend-notes-db node-b->node-a")
 
 
+async def test_data_that_is_gone_can_be_restored_without_a_safety_backup(monkeypatch):
+    """A replaced disk or a rebuilt host: there is nothing left to save first."""
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    store, record = lab()
+    source, storage = sides(log, fail="volume exists")
+    ops = operations(log, store, source, storage, puller(log))
+    assert await ops.restore(record.id) == {"safety_backup": ""}
+    assert [d["id"] for d in store.list("backup")] == [record.id]
+    restored = store.get("workload", "notes")
+    assert restored["state"] == "running" and restored["has_data"]
+    assert at(log, f"copy backup:notes/{BID}/opstend-notes-db node-b->node-a") >= 0
+
+
+async def test_a_failed_restore_onto_nothing_leaves_nothing_that_looks_like_data(monkeypatch):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    store, record = lab()
+    source, storage = sides(log, fail="volume exists")
+    ops = operations(log, store, source, storage, puller(log, fail_on=1))
+    with pytest.raises(RuntimeError, match="Restoring failed"):
+        await ops.restore(record.id)
+    assert at(log, "podman volume rm -f opstend-notes-db") > at(log, "podman volume create")
+    assert store.get("workload", "notes")["state"] == "failed"
+
+
 async def test_a_failed_restore_goes_back_to_todays_data(monkeypatch):
     sleep = asyncio.sleep
     monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))

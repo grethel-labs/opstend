@@ -18,12 +18,21 @@ USER = "containers"
 # 2^31 .. 2^32-1: far above regular users; --userns=auto carves per-container slices from it.
 RANGE = (2147483647, 2147483648)
 
+# Podman and the name service for its networks. Without aardvark-dns the containers of
+# one application cannot find each other by name - and some distributions only
+# recommend it, so it is asked for by name.
+PACKAGES = ["podman", "aardvark-dns"]
 INSTALL = [
-    ("apt-get", ["apt-get", "install", "-y", "--no-install-recommends", "podman"]),
-    ("dnf", ["dnf", "install", "-y", "podman"]),
-    ("zypper", ["zypper", "--non-interactive", "install", "podman"]),
-    ("apk", ["apk", "add", "--no-cache", "podman"]),
-    ("pacman", ["pacman", "-S", "--noconfirm", "--needed", "podman"]),
+    ("apt-get", ["apt-get", "install", "-y", "--no-install-recommends"]),
+    ("dnf", ["dnf", "install", "-y"]),
+    ("zypper", ["zypper", "--non-interactive", "install"]),
+    ("apk", ["apk", "add", "--no-cache"]),
+    ("pacman", ["pacman", "-S", "--noconfirm", "--needed"]),
+]
+# Where distributions put it.
+DNS_PATHS = [
+    Path(p) / "aardvark-dns"
+    for p in ("/usr/lib/podman", "/usr/libexec/podman", "/usr/local/lib/podman", "/usr/bin")
 ]
 
 
@@ -32,16 +41,22 @@ def _run(argv: list[str]) -> None:
     subprocess.run(argv, check=True, env=env, stdout=subprocess.DEVNULL)
 
 
+def has_container_dns() -> bool:
+    return any(path.exists() for path in DNS_PATHS) or bool(shutil.which("aardvark-dns"))
+
+
 def ensure_podman() -> str:
-    if shutil.which("podman"):
+    present = bool(shutil.which("podman"))
+    if present and has_container_dns():
         return "podman present"
+    wanted = ["aardvark-dns"] if present else PACKAGES
     for tool, argv in INSTALL:
         if shutil.which(tool):
             if tool == "apt-get":
                 _run(["apt-get", "update", "-q"])
-            _run(argv)
-            return "podman installed"
-    raise RuntimeError("no supported package manager found to install podman")
+            _run([*argv, *wanted])
+            return f"{' and '.join(wanted)} installed"
+    raise RuntimeError(f"no supported package manager found to install {' and '.join(wanted)}")
 
 
 def ensure_user() -> str:

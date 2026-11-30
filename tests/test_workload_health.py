@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from opstend.adapters.runner import Result, Runner
 from opstend.config import Config
 from opstend.core.models import Host, Platform, Resources
@@ -163,3 +165,68 @@ async def test_repair_restarts_or_deploys_again_when_containers_are_gone(monkeyp
         assert any(c.startswith("podman restart who-web") for c in ran)
         assert any(c.startswith("podman run") for c in ran) is redeployed
         assert store.get("service", "wl-who")["checks"] == []
+
+
+async def test_repair_never_starts_an_application_with_empty_data(monkeypatch):
+    """Regression: containers and volumes gone (a rebuilt host) led to a redeploy with
+    new, empty volumes - healthy to look at, and backed up over the good backups.
+    """
+    from opstend import actions
+    from opstend.core.store import Store
+
+    w = load_builtin()["uptime-kuma"].instantiate("mon", "Monitor", {}, {})
+    w.host_id, w.state = "linux:a", WorkloadState.RUNNING
+    store = Store()
+    store.put("workload", w.id, w.model_dump(mode="json"))
+    store.put("host", "linux:a", Host(id="linux:a", name="a", platform=Platform.LINUX,
+                                      address="10.0.0.2", capacity=Resources()))  # fmt: skip
+    service = health.record(w, health.Check(ProbeResult.UNHEALTHY, "x"), None).model_dump(
+        mode="json"
+    )
+    store.put("service", service["id"], service)
+
+    class Wiped(Podman):
+        async def run(self, argv, **kw):
+            if argv[:3] == ["podman", "volume", "exists"]:
+                self.calls.append(argv)
+                return Result(argv, 1, "", "")
+            return await super().run(argv, **kw)
+
+    podman = Wiped(w, missing=["mon-kuma"])
+    machine = type("M", (), {"runner": podman})()
+    backend = actions.LiveBackend(store, {}, {}, {"linux:a": machine})
+    with pytest.raises(RuntimeError, match="Restore it from a backup"):
+        await backend.call("service.restart", {"service": service["id"]})
+    ran = [" ".join(argv) for argv in podman.calls]
+    assert not any(c.startswith(("podman run", "podman volume create")) for c in ran)
+
+
+@pytest.mark.parametrize(
+    ("podman", "dns", "installed"),
+    [
+        (False, False, ["podman", "aardvark-dns"]),
+        (True, False, ["aardvark-dns"]),  # hosts prepared before this was fixed
+        (True, True, []),
+    ],
+)
+def test_a_prepared_host_can_resolve_container_names(monkeypatch, podman, dns, installed):
+    """Regression (found in the lab): on a fresh Debian only podman itself was installed,
+    so an application could not find its own database.
+    """
+    from opstend.workloads import hostprep
+
+    ran = []
+    monkeypatch.setattr(
+        hostprep.shutil,
+        "which",
+        lambda name: (
+            f"/usr/bin/{name}" if name == "apt-get" or (name == "podman" and podman) else None
+        ),
+    )
+    monkeypatch.setattr(hostprep, "has_container_dns", lambda: dns)
+    monkeypatch.setattr(hostprep, "_run", ran.append)
+    hostprep.ensure_podman()
+    if not installed:
+        assert ran == []
+    else:
+        assert ran[-1] == ["apt-get", "install", "-y", "--no-install-recommends", *installed]
