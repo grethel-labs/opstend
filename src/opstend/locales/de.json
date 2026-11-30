@@ -1958,5 +1958,11 @@
  "Replacing the key …": "Schlüssel wird ersetzt …",
  "Replacing the key. Waiting for {names}.": "Schlüssel wird ersetzt. Warte auf {names}.",
  "Stored secrets: {count}. Key: {id}": "Gespeicherte Geheimnisse: {count}. Schlüssel: {id}",
- "{name} did not answer the request to update: {reason}": "{name} hat auf die Bitte um das Update nicht geantwortet: {reason}"
+ "{name} did not answer the request to update: {reason}": "{name} hat auf die Bitte um das Update nicht geantwortet: {reason}",
+ "A program for looking for updates is missing. On Arch Linux, install pacman-contrib and fakeroot.": "Ein Programm zum Suchen nach Updates fehlt. Installiere unter Arch Linux pacman-contrib und fakeroot.",
+ "No updates found.": "Keine Updates gefunden.",
+ "The package lists cannot be fetched. Check the network and the package sources of this machine.": "Die Paketlisten lassen sich nicht laden. Prüfe das Netz und die Paketquellen dieses Rechners.",
+ "The package manager did not answer. Look at its log on this machine.": "Die Paketverwaltung hat nicht geantwortet. Sieh in ihr Protokoll auf diesem Rechner.",
+ "Updates may be missing for these systems:": "Bei diesen Systemen können Updates fehlen:",
+ "A step failed. What the completed steps changed stays in place. Check the target.": "Ein Schritt ist fehlgeschlagen. Was die erledigten Schritte geändert haben, bleibt bestehen. Prüfe das Ziel."
 }

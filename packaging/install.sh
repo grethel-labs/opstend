@@ -111,6 +111,8 @@ pkg_install() {
   REFRESHED=yes
 }
 need curl || pkg_install curl
+# Arch cannot say which updates wait without these (checkupdates and what it needs).
+if need pacman && ! { need checkupdates && need fakeroot; }; then pkg_install pacman-contrib fakeroot; fi
 need tar || pkg_install tar
 need gzip || pkg_install gzip
 need sha256sum || pkg_install coreutils

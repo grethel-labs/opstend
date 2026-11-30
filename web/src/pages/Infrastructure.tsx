@@ -1,5 +1,6 @@
 import type { Guest, Host } from "../api";
 import { Icon } from "../components/Icon";
+import { updateProblem } from "../components/UpdateProblem";
 import { Card, Empty, HealthPill, Loading, Meter, Pill, Tabs } from "../components/ui";
 import { gb, go, pct, useCan, useData, useRoute, useT } from "../lib";
 
@@ -47,7 +48,10 @@ export function Infrastructure() {
                     <td className="hide-sm" style={{ minWidth: 120 }}><span className="num">{pct(h.usage.cpu_pct)}</span><Meter value={h.usage.cpu_pct} max={100} /></td>
                     <td className="hide-sm" style={{ minWidth: 140 }}><span className="num">{gb(h.usage.memory_mb)} / {gb(h.capacity.memory_mb)}</span><Meter value={h.usage.memory_mb} max={h.capacity.memory_mb} /></td>
                     <td className="num">{h.running} / {h.guests}</td>
-                    <td className="num">{h.updates ? <span className="pill warn plain">{h.updates}</span> : "–"}</td>
+                    <td className="num">
+                      {h.updates ? <span className="pill warn plain">{h.updates}</span> : !h.update_problem && "–"}
+                      {h.update_problem && <span className="sub" title={updateProblem(t, h)}>{t("Unknown")}</span>}
+                    </td>
                     <td><HealthPill health={h.health} />{h.stale && <span className="sub">{t("Data stale")}</span>}</td>
                   </tr>
                 ))}

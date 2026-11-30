@@ -193,6 +193,34 @@ the other one (use another name on the first-start screen or `--name`).
 Security patches for hosts install in the maintenance window. Everything else (OpsTend,
 Proxmox, firmware) runs as one coordinated rollout that you start under **Updates**.
 
+### Updates of Linux machines
+
+Each node fetches its machine's package lists every six hours (after a failure, every
+hour), then looks which updates wait. When it cannot tell, because the lists have not
+arrived for a day, the package manager fails or a needed program is missing, **Systems**
+and **Updates** say so instead of showing "no updates".
+
+| Distribution | Updates found and installed | Security updates recognised, so installed by themselves |
+| --- | --- | --- |
+| Debian, Ubuntu | yes | yes |
+| AlmaLinux and other RHEL relatives, Fedora | yes | yes |
+| openSUSE | yes | no |
+| Alpine | yes | no |
+| Arch (needs `pacman-contrib` and `fakeroot`; the installer brings them) | yes | no |
+
+Where security updates are not recognised, nothing is installed by itself: start the
+update under **Updates**.
+
+A package update is not rolled back. If a later step of the same rollout fails, the job
+says that what was installed stays. On Ubuntu and Debian, OpsTend tells `needrestart`
+not to restart it in the middle of an update
+(`/etc/needrestart/conf.d/opstend.conf`); updated system libraries reach OpsTend at its
+next restart.
+
+Tested on 30 November 2026 on virtual machines of the lab with Debian 13, Ubuntu 24.04,
+AlmaLinux 10.3, Fedora 43, openSUSE Tumbleweed, Alpine 3.22 and Arch: the numbers
+matched each package manager, and all waiting updates were installed through the app.
+
 ### Updating OpsTend
 
 The leading node asks GitHub every six hours whether there is a newer release, or when

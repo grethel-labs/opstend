@@ -65,3 +65,15 @@ async def test_the_web_app_waits_for_an_agent_that_is_restarting(tmp_path):
     runner.patience = 0.3
     with pytest.raises(FileNotFoundError):
         await runner._connect()
+
+
+def test_needrestart_is_told_to_leave_opstend_running(tmp_path):
+    from opstend.agent import KEEP_RUNNING, keep_running_through_updates
+
+    target = tmp_path / "conf.d" / "opstend.conf"
+    keep_running_through_updates(target)
+    assert target.read_text() == KEEP_RUNNING
+    assert r"qr(^opstend(-agent)?\.service$)} = 0;" in KEEP_RUNNING
+    before = target.stat().st_mtime_ns
+    keep_running_through_updates(target)  # nothing to do the second time
+    assert target.stat().st_mtime_ns == before

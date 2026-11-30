@@ -15,6 +15,13 @@
 #       own network: from there only UDP 51820 into the lab (like a router port forward);
 #       from the lab only SSH and UDP 51820 to it.
 #
+# Another distribution: its official cloud image and the checksum its makers publish
+# (SHA-256 or SHA-512), e.g. LAB_IMG_URL=https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+#   LAB_IMG_SHA=<from SHA256SUMS next to it>
+#
+# LAB_UPGRADE=0 keeps the packages as in the image (cloud-init upgrades them at first
+# boot otherwise), so that there are updates to test with.
+#
 # Settings via environment: LAB_NAME (opstend-lab), LAB_IP (11, first host part),
 # LAB_VMID (9401), LAB_COUNT (3), LAB_BRIDGE (vmbr9400),
 # LAB_NET (10.94.0), LAB_UPLINK (vmbr0), LAB_STORAGE (local-lvm), LAB_MEM (6144),
@@ -35,8 +42,9 @@ KEY="${LAB_KEY:-}"
 EXT_BRIDGE="${LAB_EXT_BRIDGE:-vmbr9500}"
 EXT_NET="${LAB_EXT_NET:-10.95.0}"
 IMG_DIR=/var/lib/vz/template/opstend-lab
-IMG="$IMG_DIR/debian-13-genericcloud-amd64.qcow2"
-IMG_URL="https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
+IMG_URL="${LAB_IMG_URL:-https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2}"
+IMG_SHA="${LAB_IMG_SHA:-}"
+IMG="$IMG_DIR/$(basename "$IMG_URL" | sed 's/\.img$/.qcow2/')"
 
 say() { printf 'lab: %s\n' "$*"; }
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
@@ -86,7 +94,11 @@ NFT
 
 image() {
   mkdir -p "$IMG_DIR"
-  [ -f "$IMG" ] || curl -fsSL -o "$IMG" "$IMG_URL"
+  [ -f "$IMG" ] || { curl -fsSL -o "$IMG.part" "$IMG_URL" && mv "$IMG.part" "$IMG"; }
+  [ -n "$IMG_SHA" ] || return 0
+  case "${#IMG_SHA}" in 64) sum=sha256sum ;; 128) sum=sha512sum ;; *) echo "LAB_IMG_SHA is no SHA-256 or SHA-512"; exit 1 ;; esac
+  [ "$($sum < "$IMG" | cut -d' ' -f1)" = "$IMG_SHA" ] || { rm -f "$IMG"; echo "the image does not match its checksum; removed it"; exit 1; }
+  say "image matches its published checksum"
 }
 
 ext_bridge_up() {
@@ -117,6 +129,7 @@ vm_up() {
     qm set "$id" --ide2 "$STORAGE:cloudinit" --boot order=scsi0 \
       --ipconfig0 "ip=$ip/24,gw=$NET.1" --nameserver 9.9.9.9 --ciuser opstend \
       --sshkeys "$KEY" >/dev/null
+    [ "${LAB_UPGRADE:-1}" = 1 ] || qm set "$id" --ciupgrade 0 >/dev/null
     qm start "$id"
     say "started $NAME-$n ($id) at $ip"
     i=$((i + 1))

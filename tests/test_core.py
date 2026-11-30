@@ -267,3 +267,49 @@ async def test_a_new_leader_carries_on_only_what_is_safe_to_run_again():
     assert abandoned.state == JobState.FAILED and "Check the target" in abandoned.message
     assert [s.state for s in abandoned.steps] == [StepState.DONE, StepState.FAILED]
     assert (await engine.adopt(ids[1])).state == JobState.FAILED, "only once"
+
+
+async def test_what_cannot_be_taken_back_is_not_called_rolled_back():
+    """Seen in the lab: five hosts had their packages updated, the sixth step failed,
+    and the job said the completed steps were rolled back. Nothing had been.
+    """
+    state: dict = {}
+    engine, _ = _engine(state, fail="c")
+
+    async def install(params, ctx):
+        return {}
+
+    engine.registry.register(
+        FunctionAction("install", "power", describe=lambda p: "install", execute=install)
+    )
+    job = await engine.preview(
+        Job(
+            title="t",
+            category="power",
+            target="g1",
+            steps=[Step(action="install"), Step(action="a"), Step(action="c")],
+        ),
+        auto_approve=True,
+    )
+    done = await engine.run(job.id)
+    assert done.state == JobState.FAILED
+    assert [s.state for s in done.steps] == [
+        StepState.DONE,
+        StepState.ROLLED_BACK,
+        StepState.FAILED,
+    ]
+    assert "stays in place" in done.message
+
+
+def test_only_actions_with_a_way_back_claim_one():
+    from opstend import actions
+
+    registry = ActionRegistry()
+    store = Store()
+    actions.register(registry, store, actions.LiveBackend(store, {}, {}, {}))
+    assert not registry.get("host.patch").reversible
+    assert registry.get("vpn.access").reversible
+    import inspect
+
+    undo = inspect.getsource(actions.LiveBackend.undo)
+    assert all(f'"{name}"' in undo for name in actions.LiveBackend.reversible)

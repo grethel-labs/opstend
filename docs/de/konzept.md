@@ -57,7 +57,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 - Jeder Knoten prüft seine Anwendungen alle 30 Sekunden; nach drei Fehlschlägen startet OpsTend sie neu oder rollt sie neu aus, wenn Teile fehlen.
 - Ausgefallene Knoten geben ihre Rollen an gesunde ab; der VPN-Dienst zieht selbst um.
-- Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster. Mit echten Debian-Sicherheitsupdates erprobt.
+- Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster. Updates werden unter Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine und Arch gefunden und installiert, mit echten Updates auf Lab-Maschinen erprobt.
 - OpsTend aktualisiert sich selbst aus der App, einen Controller nach dem anderen und den führenden zuletzt, mit Signaturprüfung und Zurückgehen, wenn die neue Version nicht antwortet. Auf Lab-Maschinen mit zwei veröffentlichten Releases erprobt.
 - Das neueste Backup jeder Anwendung wird verschlüsselt in einen Speicher außer Haus kopiert (S3 oder SFTP), übertragen wird nur Geändertes, und es lässt sich zurückholen. Mit S3 und SFTP auf Lab-Maschinen erprobt.
 - OpsTend sichert seinen eigenen Stand auf jeden Knoten, verschlüsselt für einen Wiederherstellungscode, den nur du hast. Mit einem verbliebenen Controller arbeitet es weiter; ohne einen wird es auf einer neuen Maschine wiederhergestellt. Anwendungen, deren Daten weg sind, startet es nie leer. Beide Wege auf Lab-Maschinen erprobt.
@@ -67,7 +67,8 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 **Noch nicht**
 
-- Host-Updates sind nur unter Debian erprobt, andere Distributionen gegen aufgezeichnete Ausgaben. Ein fehlgeschlagenes Host-Update wird nicht zurückgerollt.
+- Unter Alpine, Arch und openSUSE erkennt OpsTend Sicherheitsupdates nicht als solche und installiert dort nichts von selbst; starte diese Updates unter Updates.
+- Ein fehlgeschlagenes Host-Update wird nicht zurückgerollt.
 - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
 - Auf deinen eigenen Rechnern ist jedes Backup eine volle Kopie; nur die Kopien außer Haus speichern bloß Änderungen.
 - Hosts automatisch neu starten und öffentliche Zugänge automatisch zurücknehmen.

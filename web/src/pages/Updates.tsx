@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { api, type Job } from "../api";
+import { api, type Host, type Job } from "../api";
 import { AllAppVersions } from "../components/AppVersions";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading, useJobFlow } from "../components/ui";
+import { updateProblem } from "../components/UpdateProblem";
 import { useCan, useData, useLang, useT, when } from "../lib";
 
 type Update = { id: string; target: string; kind: string; current: string; available: string; security: boolean; reboot: boolean; notes: string };
@@ -16,7 +17,9 @@ export function Updates() {
   const canAct = useCan("operator");
   const flow = useJobFlow();
   const { data, reload } = useData<Data>("/api/updates");
+  const { data: hosts } = useData<Host[]>("/api/hosts");
   if (!data) return <Loading />;
+  const unsure = (hosts ?? []).filter((h) => h.update_problem);
   const groups: Record<string, Update[]> = {};
   data.updates.forEach((u) => (groups[u.target] ??= []).push(u));
   const kind: Record<string, string> = { package: t("Packages"), firmware: "Firmware", opstend: "OpsTend", app: t("Application") };
@@ -31,9 +34,17 @@ export function Updates() {
       </div>
       {data.opstend && (data.opstend.checking || data.opstend.latest) && <OwnReleases own={data.opstend} canAct={canAct} reload={reload} />}
       <AllAppVersions />
+      {unsure.length > 0 && (
+        <div className="banner warn">
+          <div>
+            <b>{t("Updates may be missing for these systems:")}</b>
+            {unsure.map((h) => <div key={h.id}><a href={`#/hosts/${encodeURIComponent(h.id)}`}>{h.name}</a>: {updateProblem(t, h)}</div>)}
+          </div>
+        </div>
+      )}
       <div className="grid split">
         <Card title={t("Available")} flush>
-          {data.updates.length === 0 && <Empty>{t("Everything is up to date.")}</Empty>}
+          {data.updates.length === 0 && <Empty>{unsure.length ? t("No updates found.") : t("Everything is up to date.")}</Empty>}
           {Object.entries(groups).map(([target, ups]) => (
             <div key={target} className="item">
               <div className="row between"><b>{data.names[target] ?? target}</b><span className="muted small">{kind[ups[0].kind] ?? ups[0].kind}</span></div>
