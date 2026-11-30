@@ -158,14 +158,6 @@ def login_agent(
             agent.wait(10)
 
 
-def forget_left_over_keys(temporary: Path | None = None) -> None:
-    """0.25.0 wrote the login key to a temporary file; a run cut short left it there."""
-    folder = temporary or Path(tempfile.gettempdir())
-    for left in folder.glob("opstend-offsite-*/key"):
-        with contextlib.suppress(OSError):
-            left.unlink()
-
-
 def ensure_restic() -> None:
     if shutil.which("restic"):
         return
@@ -345,7 +337,6 @@ def cli() -> int:
     """`opstend offsite`: one request as a line of JSON on stdin."""
     try:
         request = json.loads(sys.stdin.readline())
-        forget_left_over_keys()
         ensure_restic()
         answer = handle(request)
     except (OffsiteError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
