@@ -1,6 +1,7 @@
 import hashlib
 from pathlib import Path
 
+import httpx
 import pytest
 
 from opstend.agent import check
@@ -217,4 +218,55 @@ async def test_the_update_step_waits_for_the_version_or_the_reason(monkeypatch):
     store.put("node", "node-b", node)
     reports.append({})
     with pytest.raises(RuntimeError, match="in time"):
+        await backend.call("opstend.self_update", params)
+
+
+async def test_a_node_that_cannot_answer_just_now_is_asked_again():
+    """A new leader asks again about the update of the old one, which may be restarting
+    into the new version at that very moment. Seen in the lab: one 500 failed the job.
+    """
+    from opstend import actions
+    from opstend.core.store import Store
+
+    store = Store()
+    node = {
+        "id": "node-b",
+        "name": "b",
+        "version": "0.1.0",
+        "state": "healthy",
+        "features": ["self-update"],
+    }
+    store.put("node", "node-b", node)
+    backend = actions.LiveBackend(store, {}, {}, {})
+    backend.update_every, backend.update_patience, backend.ask_patience = 0.001, 0.2, 0.2
+    params = {"node": "node-b", "version": "0.2.0"}
+    asked: list[int] = []
+
+    async def restarting(node_id, version):
+        asked.append(1)
+        if len(asked) < 3:
+            raise httpx.ConnectError("refused")
+        store.put("node", "node-b", {**node, "version": "0.2.0"})
+        return {"code": 0}
+
+    backend.node_update = restarting
+    assert await backend.call("opstend.self_update", params) == {"updated": True}
+    assert len(asked) == 3
+
+    store.put("node", "node-b", node)
+
+    async def updated_meanwhile(node_id, version):
+        store.put("node", "node-b", {**node, "version": "0.2.0"})
+        raise httpx.ReadError("gone")
+
+    backend.node_update = updated_meanwhile
+    assert await backend.call("opstend.self_update", params) == {"updated": True}
+
+    store.put("node", "node-b", node)
+
+    async def never(node_id, version):
+        raise httpx.ConnectError("refused")
+
+    backend.node_update = never
+    with pytest.raises(RuntimeError, match="did not answer"):
         await backend.call("opstend.self_update", params)

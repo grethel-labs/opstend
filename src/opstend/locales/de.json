@@ -1957,5 +1957,6 @@
  "Replace the key": "Schlüssel ersetzen",
  "Replacing the key …": "Schlüssel wird ersetzt …",
  "Replacing the key. Waiting for {names}.": "Schlüssel wird ersetzt. Warte auf {names}.",
- "Stored secrets: {count}. Key: {id}": "Gespeicherte Geheimnisse: {count}. Schlüssel: {id}"
+ "Stored secrets: {count}. Key: {id}": "Gespeicherte Geheimnisse: {count}. Schlüssel: {id}",
+ "{name} did not answer the request to update: {reason}": "{name} hat auf die Bitte um das Update nicht geantwortet: {reason}"
 }

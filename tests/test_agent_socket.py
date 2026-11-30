@@ -1,0 +1,67 @@
+"""The agent's socket while the agent starts or restarts, as during an update."""
+
+import asyncio
+import contextlib
+import getpass
+import os
+import stat
+
+import pytest
+
+from opstend.agent import Agent, AgentRunner
+
+
+async def test_the_socket_is_the_services_from_the_first_moment(tmp_path, monkeypatch):
+    path = tmp_path / "agent.sock"
+    seen: list[int] = []
+    real = os.replace
+
+    def watch(source, target):
+        seen.append(stat.S_IMODE(os.stat(source).st_mode))
+        assert not os.path.exists(target)  # nobody could have found it earlier
+        real(source, target)
+
+    monkeypatch.setattr(os, "replace", watch)
+    monkeypatch.setattr(os, "geteuid", lambda: 1000)
+    agent = Agent(path=path, user=getpass.getuser())
+    serving = asyncio.create_task(agent.serve())
+    try:
+        for _ in range(100):
+            if path.exists():
+                break
+            await asyncio.sleep(0.01)
+        assert seen == [0o600]
+        reader, writer = await asyncio.open_unix_connection(str(path))  # it answers
+        writer.write(b"{}\n")
+        await reader.read()
+        writer.close()
+        await writer.wait_closed()
+    finally:
+        serving.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await serving
+
+
+async def test_the_web_app_waits_for_an_agent_that_is_restarting(tmp_path):
+    path = tmp_path / "agent.sock"
+    runner = AgentRunner(path)
+
+    async def answer(reader, writer):
+        writer.close()
+
+    async def start_late():
+        await asyncio.sleep(0.4)
+        return await asyncio.start_unix_server(answer, path=str(path))
+
+    late = asyncio.create_task(start_late())
+    _, writer = await runner._connect()
+    writer.close()
+    await writer.wait_closed()
+    server = await late
+    server.close()
+    await server.wait_closed()
+
+    runner = AgentRunner(tmp_path / "nothing.sock")
+    runner.patience = 0.3
+    with pytest.raises(FileNotFoundError):
+        await runner._connect()

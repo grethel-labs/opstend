@@ -250,8 +250,12 @@ class Agent:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if self.path.exists():
             self.path.unlink()
+        # The socket is made under another name and moved into place once it is the
+        # service's: nobody ever finds one it may not open yet.
+        made = self.path.with_name(f".{self.path.name}.new")
+        made.unlink(missing_ok=True)
         server = await asyncio.start_unix_server(
-            self.handle, path=str(self.path), limit=MAX_REQUEST + 1024
+            self.handle, path=str(made), limit=MAX_REQUEST + 1024
         )
         service = pwd.getpwnam(self.user)
         # The socket belongs to the service user and nobody else may open it. The
@@ -259,8 +263,9 @@ class Agent:
         # (the service's group may pass through) is set by systemd or OpenRC.
         if os.geteuid() == 0:
             os.chown(self.path.parent, 0, service.pw_gid)
-            os.chown(self.path, service.pw_uid, service.pw_gid)
-        os.chmod(self.path, 0o600)
+            os.chown(made, service.pw_uid, service.pw_gid)
+        os.chmod(made, 0o600)
+        os.replace(made, self.path)
         log.info("agent listening on %s", self.path)
         watchers = (
             [asyncio.create_task(w()) for w in (self._vpn_watchdog, self._isolation_watchdog)]
@@ -306,9 +311,27 @@ class Agent:
 class AgentRunner(Runner):
     """Runner used by the unprivileged service: forwards commands to the agent."""
 
+    patience = 10.0  # seconds to wait for an agent that is restarting
+
     def __init__(self, path: Path = SOCKET, timeout: float = 120.0) -> None:
         super().__init__(timeout=timeout)
         self.path = path
+
+    async def _connect(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        """Open the agent's socket. While it restarts, as during an update, it is not
+        there for a moment; nothing has been sent yet, so trying again is safe.
+        """
+        loop = asyncio.get_running_loop()
+        until = loop.time() + self.patience
+        while True:
+            try:
+                # Answers carry whole command outputs (up to the runner's limit,
+                # JSON-escaped).
+                return await asyncio.open_unix_connection(str(self.path), limit=MAX_ANSWER)
+            except (FileNotFoundError, ConnectionRefusedError, PermissionError):
+                if loop.time() >= until:
+                    raise
+            await asyncio.sleep(0.2)
 
     async def run(
         self,
@@ -319,8 +342,7 @@ class AgentRunner(Runner):
         timeout: float | None = None,
         env: dict[str, str] | None = None,
     ) -> Result:
-        # Answers carry whole command outputs (up to the runner's limit, JSON-escaped).
-        reader, writer = await asyncio.open_unix_connection(str(self.path), limit=MAX_ANSWER)
+        reader, writer = await self._connect()
         writer.write(
             json.dumps(
                 {
