@@ -52,7 +52,7 @@ export function App() {
   );
 }
 
-type Overview = FleetState;
+type Overview = FleetState & { cluster?: { quorum?: boolean } };
 
 function Shell() {
   const t = useT();
@@ -60,7 +60,12 @@ function Shell() {
   const route = useRoute();
   const [menu, setMenu] = useState(false);
   const [theme, setTheme] = useState<Theme>(storedTheme());
-  const { data: ov } = useData<Overview>("/api/overview");
+  const { data: ov, reload: reloadOverview } = useData<Overview>("/api/overview");
+  // Without a majority nothing is announced any more, so look again now and then.
+  useEffect(() => {
+    const timer = window.setInterval(reloadOverview, 15_000);
+    return () => window.clearInterval(timer);
+  }, [reloadOverview]);
   const [live, setLive] = useState(true);
 
   useEffect(() => setMenu(false), [route.path]);
@@ -154,6 +159,13 @@ function Shell() {
         </header>
         <main className="content" id="main">
           {session.removed && <div className="banner warn">{t("This machine was removed from its cluster. What you see here no longer changes. Reinstall it to use it again.")}</div>}
+          {ov?.cluster?.quorum === false && (
+            <div className="banner warn" role="alert">
+              <Icon name="alert" />
+              <span>{t("Too many controllers cannot be reached: nothing can be changed, and what you see may be out of date.")}</span>
+              <a className="btn small" href={href("/settings?tab=recovery")}>{t("What to do")}</a>
+            </div>
+          )}
           {offline && <div className="banner warn">{t("Offline: you are seeing the last loaded state.")}</div>}
           {ONLINE_DEMO && (
             <div className="banner info" role="note" data-zorec="online-demo">

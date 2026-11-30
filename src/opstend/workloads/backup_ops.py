@@ -253,13 +253,23 @@ class BackupOps:
         if current.state == WorkloadState.REMOVED:
             raise RuntimeError(tr("The application no longer exists."))
         storage = self.storage(record)
-        # What is there now is saved first: restoring must not be a one-way street.
-        safety = await self.backup(current.id, BackupKind.BEFORE_RESTORE)
+        # What is there now is saved first: restoring must not be a one-way street. If
+        # all of it is gone (a replaced disk, a rebuilt host), there is nothing to save.
+        side = self.side(current.host_id or "")[0]
+        kept = list(backups.data_volumes(current))
+        nothing_left = bool(kept) and len(
+            await backups.missing_data(current, side.runner, kept)
+        ) == len(kept)
+        safety = None if nothing_left else await self.backup(current.id, BackupKind.BEFORE_RESTORE)
         target = restored(current, record)
         await self._state(current.id, WorkloadState.RESTORING)
         try:
             await self._replace(current, target, record, storage)
         except Exception as exc:
+            if safety is None:
+                message = tr("Restoring failed: {error}", error=str(exc)[:300])
+                await self._state(current.id, WorkloadState.FAILED, message)
+                raise RuntimeError(message) from exc
             log.warning("restore of %s failed, going back: %s", current.id, exc)
             try:
                 await self._replace(target, current, safety, self.storage(safety))
@@ -279,6 +289,7 @@ class BackupOps:
             ) from exc
         done = tr("Restored to the backup of {when:%Y-%m-%d %H:%M}.", when=record.created_at)
         target.state = WorkloadState.RUNNING
+        target.has_data = True
         target.message = done
         target.remember_texts("message")
         await self.write(
@@ -289,7 +300,7 @@ class BackupOps:
                 "data": target.model_dump(mode="json"),
             }
         )
-        return {"safety_backup": safety.id}
+        return {"safety_backup": safety.id if safety else ""}
 
     async def recover(self, busy: set[str]) -> None:
         """End what no job works on any more. `busy` names what running jobs touch."""
@@ -459,6 +470,7 @@ def restored(current: Workload, record: Backup) -> Workload:
         "recovery",
         "abandoned_on",
         "created_at",
+        "has_data",
     ):
         data[key] = current.model_dump()[key]
     data.update(state=WorkloadState.RUNNING, message="", i18n=current.i18n, tests=then.tests)

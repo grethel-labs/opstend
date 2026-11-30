@@ -153,6 +153,7 @@ jobs:
           docker run --rm -v "$PWD:/src:ro" "${{ matrix.image }}" sh -c '
             set -e
             sh /src/packaging/install.sh --wheel /src/dist/opstend-*-py3-none-any.whl --no-service
+            opstend --version
             (/opt/opstend/current/bin/opstend demo --listen 127.0.0.1:8099 >/tmp/demo.log 2>&1 &)
             for i in $(seq 1 30); do
               /opt/opstend/current/bin/python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(\"http://127.0.0.1:8099/api/session\").status==200 else 1)" 2>/dev/null && exit 0

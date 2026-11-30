@@ -2,6 +2,7 @@ import { asset } from "../mode";
 import { api, type AuditEntry, type Insight, type Job, type Service } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Kpi, Loading, Meter, Pill, useJobFlow } from "../components/ui";
+import type { OwnBackupState } from "./OwnBackup";
 import { clock, gb, go, href, useCan, useData, useLang, useSession, useT } from "../lib";
 
 type Incident = { id: string; target: string; title: string; detail: string; severity: string; state: string; job_id: string | null };
@@ -11,7 +12,7 @@ type Overview = {
   capacity: { cpu_cores: number; memory_mb: number; memory_used_mb: number; disk_gb: number; disk_used_gb: number; measured: number };
   sites: { name: string; hosts: number; ok: number; workloads: number; stale: number }[];
   insights: Insight[]; activity: AuditEntry[];
-  cluster: { role: string; term: number; leader: string | null; voters: string[]; nodes: number };
+  cluster: { role: string; term: number; leader: string | null; voters: string[]; nodes: number; quorum?: boolean };
 };
 
 export function Operations() {
@@ -20,6 +21,7 @@ export function Operations() {
   const { session } = useSession();
   const canAct = useCan("operator");
   const { data } = useData<Overview>("/api/overview");
+  const own = useData<OwnBackupState>(useCan("admin") ? "/api/disaster" : null, ["tick"]).data;
   const flow = useJobFlow();
   if (!data) return <Loading />;
   const c = data.counts;
@@ -37,6 +39,15 @@ export function Operations() {
           <a className="btn" href={href("/network/topology")}><Icon name="map" />{t("Open topology")}</a>
         </div>
       </div>
+
+      {/* Without a majority this node may show an older state; do not judge from it. */}
+      {own && data.cluster.quorum !== false && (!own.kit || own.stale) && (
+        <div className="banner warn" role="status">
+          <Icon name="alert" />
+          <span>{own.kit ? t("OpsTend's own backup is out of date.") : t("OpsTend itself has no backup yet: if the controllers are lost, it cannot be restored.")}</span>
+          <a className="btn small" href={href("/settings?tab=recovery")}>{own.kit ? t("Look at it") : t("Set it up")}</a>
+        </div>
+      )}
 
       <div className="grid cols-2">
         <Card title={<span className="row"><Icon name="alert" />{t("Incidents")}</span>} action={<span className="pill plain">{incidents.length + data.unhealthy.length}</span>} flush>

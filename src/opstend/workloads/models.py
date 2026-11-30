@@ -149,6 +149,9 @@ class Workload(Localized):
     # deployment, so that repairs and rollbacks run the same bytes, not what a tag
     # points to by then.
     pins: dict[str, str] = Field(default_factory=dict)
+    # Set once its volumes exist on its host: from then on they are never created again
+    # by a repair or redeploy.
+    has_data: bool = False
     devices: list[DeviceRequest] = Field(default_factory=list)
     network: NetworkPolicy = Field(default_factory=NetworkPolicy)
     connections: list[Connection] = Field(default_factory=list)

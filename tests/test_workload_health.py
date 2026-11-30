@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from opstend.adapters.runner import Result, Runner
 from opstend.config import Config
 from opstend.core.models import Host, Platform, Resources
@@ -163,3 +165,37 @@ async def test_repair_restarts_or_deploys_again_when_containers_are_gone(monkeyp
         assert any(c.startswith("podman restart who-web") for c in ran)
         assert any(c.startswith("podman run") for c in ran) is redeployed
         assert store.get("service", "wl-who")["checks"] == []
+
+
+async def test_repair_never_starts_an_application_with_empty_data(monkeypatch):
+    """Regression: containers and volumes gone (a rebuilt host) led to a redeploy with
+    new, empty volumes - healthy to look at, and backed up over the good backups.
+    """
+    from opstend import actions
+    from opstend.core.store import Store
+
+    w = load_builtin()["uptime-kuma"].instantiate("mon", "Monitor", {}, {})
+    w.host_id, w.state = "linux:a", WorkloadState.RUNNING
+    store = Store()
+    store.put("workload", w.id, w.model_dump(mode="json"))
+    store.put("host", "linux:a", Host(id="linux:a", name="a", platform=Platform.LINUX,
+                                      address="10.0.0.2", capacity=Resources()))  # fmt: skip
+    service = health.record(w, health.Check(ProbeResult.UNHEALTHY, "x"), None).model_dump(
+        mode="json"
+    )
+    store.put("service", service["id"], service)
+
+    class Wiped(Podman):
+        async def run(self, argv, **kw):
+            if argv[:3] == ["podman", "volume", "exists"]:
+                self.calls.append(argv)
+                return Result(argv, 1, "", "")
+            return await super().run(argv, **kw)
+
+    podman = Wiped(w, missing=["mon-kuma"])
+    machine = type("M", (), {"runner": podman})()
+    backend = actions.LiveBackend(store, {}, {}, {"linux:a": machine})
+    with pytest.raises(RuntimeError, match="Restore it from a backup"):
+        await backend.call("service.restart", {"service": service["id"]})
+    ran = [" ".join(argv) for argv in podman.calls]
+    assert not any(c.startswith(("podman run", "podman volume create")) for c in ran)

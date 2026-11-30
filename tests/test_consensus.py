@@ -166,3 +166,145 @@ async def test_a_single_voter_leads_at_once_and_grown_clusters_keep_normal_timeo
     await node.tick()
     assert node.role == Role.LEADER, "no election timeout for a single voter"
     assert node.config.election_min >= RaftConfig().heartbeat * 3
+
+
+async def test_a_lost_majority_is_reported_not_hidden():
+    clock, net, _ = cluster()
+    await run(clock, net, 5)
+    assert all(n.has_quorum for n in net.nodes.values())
+    leader = leaders(net)[0]
+    net.down.add(next(p for p in leader.peers))
+    await run(clock, net, 20)
+    assert leader.has_quorum, "two of three are enough"
+    net.down |= set(leader.peers)
+    await run(clock, net, 20)
+    assert not leader.has_quorum and not leader.status()["quorum"]
+    net.down.clear()
+    await run(clock, net, 8)
+    assert all(n.has_quorum for n in net.nodes.values())
+
+
+# --- histories: what keeps a given-up voter from taking the cluster back ------------------
+
+
+def recovered(net, stores, me="n0"):
+    """What `opstend recovery quorum` does to the one voter that carries on."""
+    from opstend.disaster import rebuild
+
+    old = net.nodes[me]
+    rebuild._new_history(old.storage, stores[me], me, old.term, old.last_index, old.history)
+    node = RaftNode(
+        me,
+        [me],
+        net.for_node(me),
+        stores[me],
+        storage=old.storage,
+        clock=old.clock,
+        rng=random.Random(9),
+        learners=[i for i in net.nodes if i != me],
+    )
+    net.nodes[me] = node
+    return node
+
+
+async def three_then_two_lost():
+    clock, net, stores = cluster()
+    await run(clock, net, 5)
+    await leaders(net)[0].propose({"op": "put", "kind": "k", "id": "before", "data": {}})
+    await run(clock, net, 1)
+    net.down |= {"n1", "n2"}
+    survivor = recovered(net, stores)
+    await run(clock, net, 2)
+    await survivor.propose({"op": "put", "kind": "k", "id": "after", "data": {}})
+    return clock, net, stores, survivor
+
+
+async def test_given_up_voters_that_return_follow_the_recovered_cluster():
+    clock, net, stores, survivor = await three_then_two_lost()
+    net.down.clear()
+    # The worst case: a returning node campaigns twice before the survivor says anything.
+    # The first try would teach it the survivor's term, the second would then outbid it.
+    for _ in range(2):
+        clock.t += 5
+        await net.nodes["n1"].tick()
+        assert net.nodes["n1"].role != Role.LEADER
+    assert survivor.role == Role.LEADER, "not even disturbed"
+    seen = set()
+    for _ in range(100):  # watch every step: never a second leader, not even for a moment
+        await run(clock, net, 0.1)
+        seen |= {n.id for n in leaders(net)}
+    assert seen == {"n0"}
+    for node_id in ("n1", "n2"):
+        node = net.nodes[node_id]
+        assert node.history == survivor.history and not node.outdated, node_id
+        assert node.voters == ["n0"], node_id
+        assert stores[node_id].get("k", "after") == {}, node_id
+    await survivor.propose({"op": "put", "kind": "k", "id": "later", "data": {}})
+    await run(clock, net, 1)
+    assert stores["n2"].get("k", "later") == {}
+
+
+async def test_given_up_voters_that_met_alone_lose_what_they_did_on_their_own():
+    """If they cannot reach the survivor, the two are a majority of the old cluster and
+    nothing can stop them. Once they reach it, the recovered history wins.
+    """
+    clock, net, stores, _ = await three_then_two_lost()
+    net.down.clear()
+    for other in ("n1", "n2"):
+        net.cut.add(frozenset(("n0", other)))
+    await run(clock, net, 8)
+    old = next(n for n in leaders(net) if n.id != "n0")
+    await old.propose({"op": "put", "kind": "k", "id": "split", "data": {}})
+    net.cut.clear()
+    await run(clock, net, 8)
+    assert [n.id for n in leaders(net)] == ["n0"]
+    for node_id in net.nodes:
+        assert stores[node_id].get("k", "after") == {}, node_id
+        assert stores[node_id].get("k", "split") is None, node_id
+
+
+async def test_an_old_voter_that_heard_of_the_recovery_stops_the_others():
+    clock, net, _, survivor = await three_then_two_lost()
+    # Only n1 comes back and hears of the new history, then the survivor is gone.
+    net.down = {"n2"}
+    net.cut.add(frozenset(("n0", "n1")))
+    request = await _vote_from(net, "n1", survivor)
+    assert not request.granted and request.history == survivor.history
+    assert net.nodes["n1"].outdated
+    net.down = {"n0"}
+    net.cut.clear()
+    await run(clock, net, 10)
+    assert leaders(net) == [], "n1 and n2 would be a majority of the old cluster"
+    assert net.nodes["n2"].outdated, "n1 passes on what it heard"
+
+
+async def _vote_from(net, old_id, survivor):
+    """The old node asks the survivor for a vote, and takes in the answer."""
+    from opstend.cluster.consensus import VoteRequest
+
+    node = net.nodes[old_id]
+    answer = await survivor.handle_vote(
+        VoteRequest(node.term + 1, old_id, node.last_index, 1, node.history)
+    )
+    await node._hear_of(answer.history)
+    return answer
+
+
+async def test_a_voter_takes_a_newer_history_only_from_a_voter():
+    from opstend.cluster.consensus import AppendRequest
+
+    clock, net, _ = cluster()
+    await run(clock, net, 5)
+    follower = next(n for n in net.nodes.values() if n.role == Role.FOLLOWER)
+    answer = await follower.handle_append(AppendRequest(99, "stranger", 0, 0, [], 0, history=5))
+    assert not answer.success and not follower.outdated and follower.term < 99
+
+
+def test_messages_stay_readable_between_versions():
+    from opstend.cluster.consensus import VoteRequest
+    from opstend.cluster.transport import decode, encode
+
+    plain = encode(VoteRequest(3, "a", 10, 2))
+    assert "history" not in plain, "an older version would not know the field"
+    assert encode(VoteRequest(3, "a", 10, 2, history=7))["history"] == 7
+    assert decode(VoteRequest, {**plain, "from_the_future": 1}) == VoteRequest(3, "a", 10, 2)

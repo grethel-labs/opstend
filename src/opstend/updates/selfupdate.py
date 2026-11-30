@@ -17,6 +17,7 @@ a time and the control plane keeps its majority.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -141,6 +142,25 @@ class Layout:
         except OSError:
             return None
 
+    def link_command(self, sudoers: Path = Path("/etc/sudoers"), bins: Path = Path("/usr")) -> None:
+        """The command `opstend` on the path, as the installer sets it up; installations
+        from before it did get it with their next update.
+        """
+        try:
+            rules = [
+                line
+                for line in sudoers.read_text().splitlines()
+                if line.startswith("Defaults") and "secure_path" in line
+            ]
+        except OSError:
+            rules = []
+        narrow = bool(rules) and not any("/usr/local/bin" in line for line in rules)
+        link = bins / ("sbin" if narrow else "local/bin") / "opstend"
+        if link.is_symlink() or not link.exists():
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.unlink(missing_ok=True)
+            link.symlink_to(self.current / "bin" / "opstend")
+
     def switch(self, version: str) -> str | None:
         """Point `current` at a release atomically. Returns the previous version."""
         target = self.releases / version
@@ -256,6 +276,9 @@ class SelfUpdater:
         restart_service()
         if healthy(health_url):
             self.layout.prune()
+            if self.layout.root == Path("/opt/opstend"):
+                with contextlib.suppress(OSError):  # the update itself is done
+                    self.layout.link_command()
             return rel.version
         if previous:
             self.layout.switch(previous)

@@ -9,6 +9,7 @@ import os
 import sys
 
 from opstend import __version__
+from opstend.disaster import cli as disaster_cli
 
 RESTART_EXIT = 75
 
@@ -128,6 +129,8 @@ def build_parser() -> argparse.ArgumentParser:
     off.add_argument("user")
     off.add_argument("--config", default="/etc/opstend/opstend.yaml")
 
+    disaster_cli.add_parser(sub)
+
     code = sub.add_parser("setup-code", help="show the code that sets up a new installation (root)")
     code.add_argument("--config", default="/etc/opstend/opstend.yaml")
 
@@ -159,6 +162,8 @@ def main(argv: list[str] | None = None) -> int:
         return _check(args)
     if args.command == "setup-code":
         return _setup_code(args)
+    if args.command == "recovery":
+        return disaster_cli.run(args)
     if args.command == "second-factor-off":
         return _second_factor_off(args)
     if args.command in ("plan", "apply"):

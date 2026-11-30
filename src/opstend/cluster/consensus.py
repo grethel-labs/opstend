@@ -8,6 +8,12 @@ the committed log. With one voter the cluster still works, without failover.
 The implementation follows the Raft paper (leader election, log replication,
 commitment of current-term entries, snapshots for lagging followers). Time is
 injected, so tests drive elections and partitions deterministically.
+
+One thing is added for disaster recovery. When a person gives up lost voters, or
+restores a copy, a new **history** starts (a higher number). The voters that were
+given up do not know that, and among themselves they may still be a majority of the
+old cluster. So every message carries its history: older ones are refused, and a node
+that hears of a newer one stops voting and takes that history over, data and all.
 """
 
 from __future__ import annotations
@@ -43,12 +49,14 @@ class VoteRequest:
     candidate: str
     last_index: int
     last_term: int
+    history: int = 0
 
 
 @dataclass
 class VoteResponse:
     term: int
     granted: bool
+    history: int = 0  # the newest history the answering node has heard of
 
 
 @dataclass
@@ -59,6 +67,7 @@ class AppendRequest:
     prev_term: int
     entries: list[Entry]
     commit: int
+    history: int = 0
 
 
 @dataclass
@@ -66,6 +75,7 @@ class AppendResponse:
     term: int
     success: bool
     match_index: int = 0
+    history: int = 0
 
 
 @dataclass
@@ -76,6 +86,7 @@ class SnapshotRequest:
     last_term: int
     voters: list[str]
     data: dict[str, Any]
+    history: int = 0
 
 
 class Transport(Protocol):
@@ -133,6 +144,24 @@ class RaftStorage:
             )
             self._db.execute("COMMIT")
 
+    def histories(self) -> tuple[int, int]:
+        """The history this node is part of, and the newest one it has heard of."""
+        with self._lock:
+            kv = dict(self._db.execute("SELECT k, v FROM kv").fetchall())
+        return int(kv.get("history", 0)), int(kv.get("heard_of", 0))
+
+    def save_history(self, history: int, heard_of: int) -> None:
+        with self._lock:
+            self._db.execute("BEGIN")
+            self._db.execute("INSERT OR REPLACE INTO kv VALUES('history', ?)", (str(history),))
+            self._db.execute("INSERT OR REPLACE INTO kv VALUES('heard_of', ?)", (str(heard_of),))
+            self._db.execute("COMMIT")
+
+    def clear_log(self) -> None:
+        """Forget every entry; used only when a recovery starts a new history."""
+        with self._lock:
+            self._db.execute("DELETE FROM log")
+
     def compact(self, upto: int, snapshot: dict[str, Any]) -> None:
         with self._lock:
             self._db.execute("BEGIN")
@@ -157,6 +186,9 @@ class RaftConfig:
     heartbeat: float = 0.4
     rpc_timeout: float = 1.0
     snapshot_every: int = 1000
+    # How long a voter may be silent before it no longer counts towards the majority
+    # that is reported to people. It changes nothing about elections.
+    silent_after: float = 12.0
     max_batch: int = 256
 
 
@@ -175,6 +207,7 @@ class RaftNode:
 
     def __post_init__(self) -> None:
         self.term, self.voted_for, entries, snap = self.storage.load()
+        self.history, self.heard_of = self.storage.histories()
         self.snap_index = int(snap.get("index", 0))
         self.snap_term = int(snap.get("term", 0))
         if snap.get("voters"):
@@ -191,6 +224,8 @@ class RaftNode:
         self._pending: list[_Pending] = []
         self._deadline = self._new_deadline()
         self._next_heartbeat = 0.0
+        self._heard: dict[str, float] = {}  # when each voter last answered this leader
+        self._led_at = self.clock()  # when a leader was last heard; a start counts
         self._lock = asyncio.Lock()
         for entry in self.log:
             if entry.command.get("op") == "voters":
@@ -211,6 +246,32 @@ class RaftNode:
 
     def entries_from(self, index: int) -> list[Entry]:
         return self.log[index - self.snap_index - 1 :]
+
+    def _lately(self, node: str) -> bool:
+        return self.clock() - self._heard.get(node, float("-inf")) <= self.config.silent_after
+
+    @property
+    def has_quorum(self) -> bool:
+        """Whether changes can be agreed on, as far as this node can tell: a leader
+        still hears a majority, or a follower heard a leader lately (an ordinary
+        election is over long before). Without that, what this node shows may be out
+        of date.
+        """
+        if self.role == Role.LEADER:
+            mine = 1 if self.id in self.voters else 0
+            return mine + sum(1 for p in self.peers if self._lately(p)) >= self.quorum
+        return self.clock() - self._led_at <= self.config.silent_after
+
+    @property
+    def known_history(self) -> int:
+        return max(self.history, self.heard_of)
+
+    @property
+    def outdated(self) -> bool:
+        """A newer history exists that this node has not taken over yet: it neither
+        votes nor stands for election until it has.
+        """
+        return self.heard_of > self.history
 
     @property
     def targets(self) -> list[str]:
@@ -242,6 +303,21 @@ class RaftNode:
             if asyncio.iscoroutine(result):
                 await result
 
+    async def _hear_of(self, history: int) -> None:
+        """Somebody is in a newer history: what this node leads or wants to lead is over."""
+        if history > self.known_history:
+            self.heard_of = history
+            self.storage.save_history(self.history, self.heard_of)
+        self.leader_id = None
+        await self._set_role(Role.FOLLOWER)
+        self._deadline = self._new_deadline()
+
+    def _may_follow(self, leader: str) -> bool:
+        """Whether to take over a newer history from this sender. A voter takes it only
+        from one it knows as a voter: recovery is run on one, or takes over its name.
+        """
+        return self.id not in self.voters or leader in self.voters
+
     async def _step_down(self, term: int) -> None:
         if term > self.term:
             self.term = term
@@ -257,6 +333,8 @@ class RaftNode:
         if self.role == Role.LEADER:
             if now >= self._next_heartbeat:
                 await self._replicate()
+        elif self.outdated:
+            return
         elif self.id in self.voters and (now >= self._deadline or self.voters == [self.id]):
             # A single voter has nobody to wait for; everyone else waits for the timeout.
             await self._elect()
@@ -277,14 +355,22 @@ class RaftNode:
             await self._set_role(Role.CANDIDATE)
             self._deadline = self._new_deadline()
             term = self.term
-            req = VoteRequest(term, self.id, self.last_index, self.term_at(self.last_index))
+            req = VoteRequest(
+                term, self.id, self.last_index, self.term_at(self.last_index), self.history
+            )
         votes = 1
-        results = await asyncio.gather(
-            *(self._call(self.transport.vote(p, req)) for p in self.peers)
-        )
-        for resp in results:
-            if resp is None:
+        asked = list(self.peers)
+        results = await asyncio.gather(*(self._call(self.transport.vote(p, req)) for p in asked))
+        # Every answer is looked at before counting: one voter that knows a newer
+        # history ends the election, even if the others would grant it.
+        newest = max((r.history for r in results if r is not None), default=0)
+        if newest > self.history:
+            await self._hear_of(newest)
+            return
+        for peer, resp in zip(asked, results, strict=True):
+            if resp is None or resp.history < self.history:
                 continue
+            self._heard[peer] = self.clock()
             if resp.term > self.term:
                 await self._step_down(resp.term)
                 return
@@ -305,6 +391,10 @@ class RaftNode:
 
     async def handle_vote(self, req: VoteRequest) -> VoteResponse:
         async with self._lock:
+            if req.history != self.history or self.outdated:
+                if req.history > self.known_history:
+                    await self._hear_of(req.history)
+                return VoteResponse(self.term, False, self.known_history)
             if req.term > self.term:
                 await self._step_down(req.term)
             up_to_date = (req.last_term, req.last_index) >= (
@@ -321,7 +411,7 @@ class RaftNode:
                 self.voted_for = req.candidate
                 self.storage.save_state(self.term, req.candidate)
                 self._deadline = self._new_deadline()
-            return VoteResponse(self.term, grant)
+            return VoteResponse(self.term, grant, self.history)
 
     # -- replication -----------------------------------------------------
 
@@ -365,19 +455,37 @@ class RaftNode:
                 self.snap_term,
                 list(self.voters),
                 self.machine.dump(),
+                self.history,
             )
             resp = await self._call(self.transport.snapshot(peer, req_s))
-            if resp and resp.success:
+            if resp is None or self.role != Role.LEADER:
+                return
+            self._heard[peer] = self.clock()
+            if resp.history > self.history:
+                await self._hear_of(resp.history)
+            elif resp.success:
                 self.match_index[peer] = self.snap_index
                 self.next_index[peer] = self.snap_index + 1
-            elif resp and resp.term > self.term:
+            elif resp.term > self.term and resp.history == self.history:
                 await self._step_down(resp.term)
             return
         prev = nxt - 1
         entries = self.entries_from(nxt)[: self.config.max_batch]
-        req = AppendRequest(term, self.id, prev, self.term_at(prev), entries, self.commit_index)
+        req = AppendRequest(
+            term, self.id, prev, self.term_at(prev), entries, self.commit_index, self.history
+        )
         resp = await self._call(self.transport.append(peer, req))
         if resp is None or self.role != Role.LEADER or self.term != term:
+            return
+        self._heard[peer] = self.clock()
+        if resp.history > self.history:
+            await self._hear_of(resp.history)
+            return
+        if resp.history < self.history:
+            # It is still in an older history: it needs the whole state, not entries.
+            self.match_index[peer] = 0
+            # A recovery always leaves a snapshot, so this makes the next step send it.
+            self.next_index[peer] = 1
             return
         if resp.term > self.term:
             await self._step_down(resp.term)
@@ -434,16 +542,23 @@ class RaftNode:
 
     async def handle_append(self, req: AppendRequest) -> AppendResponse:
         async with self._lock:
+            if req.history != self.history or self.outdated:
+                if req.history > self.known_history and self._may_follow(req.leader):
+                    await self._hear_of(req.history)
+                # "Older history" makes a newer leader send its whole state.
+                return AppendResponse(self.term, False, 0, self._answer_to(req.history))
             if req.term < self.term:
-                return AppendResponse(self.term, False, self.last_index)
+                return AppendResponse(self.term, False, self.last_index, self.history)
             if req.term > self.term or self.role != Role.FOLLOWER:
                 await self._step_down(req.term)
             self.leader_id = req.leader
+            self._led_at = self.clock()
             self._deadline = self._new_deadline()
             if req.prev_index > self.last_index:
-                return AppendResponse(self.term, False, self.last_index)
+                return AppendResponse(self.term, False, self.last_index, self.history)
             if req.prev_index >= self.snap_index and self.term_at(req.prev_index) != req.prev_term:
-                return AppendResponse(self.term, False, max(self.snap_index, req.prev_index - 1))
+                back = max(self.snap_index, req.prev_index - 1)
+                return AppendResponse(self.term, False, back, self.history)
             index = req.prev_index
             for n, entry in enumerate(req.entries):
                 index = req.prev_index + 1 + n
@@ -463,16 +578,32 @@ class RaftNode:
             if req.commit > self.commit_index:
                 self.commit_index = min(req.commit, match)
                 self._apply()
-            return AppendResponse(self.term, True, match)
+            return AppendResponse(self.term, True, match, self.history)
 
     async def handle_snapshot(self, req: SnapshotRequest) -> AppendResponse:
         async with self._lock:
-            if req.term < self.term:
-                return AppendResponse(self.term, False, self.last_index)
-            await self._step_down(req.term)
+            takes_over = req.history > self.history
+            if req.history < self.known_history or (
+                takes_over and not self._may_follow(req.leader)
+            ):
+                return AppendResponse(self.term, False, 0, self._answer_to(req.history))
+            if takes_over:
+                # Whatever this node has belongs to a history that was given up.
+                self.history = self.heard_of = req.history
+                self.storage.save_history(self.history, self.heard_of)
+                self.term, self.voted_for = req.term, None
+                self.storage.save_state(self.term, None)
+                self.storage.clear_log()
+                await self._set_role(Role.FOLLOWER)
+                self._deadline = self._new_deadline()
+            elif req.term < self.term:
+                return AppendResponse(self.term, False, self.last_index, self.history)
+            else:
+                await self._step_down(req.term)
             self.leader_id = req.leader
-            if req.index <= self.commit_index:
-                return AppendResponse(self.term, True, self.commit_index)
+            self._led_at = self.clock()
+            if not takes_over and req.index <= self.commit_index:
+                return AppendResponse(self.term, True, self.commit_index, self.history)
             self.machine.restore(req.data)
             self.voters = list(req.voters)
             self.log = []
@@ -483,7 +614,13 @@ class RaftNode:
                 {"index": req.index, "term": req.last_term, "voters": req.voters, "data": req.data},
             )
             self.storage.append(req.index + 1, [])
-            return AppendResponse(self.term, True, req.index)
+            return AppendResponse(self.term, True, req.index, self.history)
+
+    def _answer_to(self, history: int) -> int:
+        """What to report to a refused sender: an older sender learns the newest history
+        this node has heard of; a newer one learns that this node is still behind it.
+        """
+        return self.known_history if history < self.known_history else self.history
 
     # -- membership ------------------------------------------------------
 
@@ -514,6 +651,7 @@ class RaftNode:
             "term": self.term,
             "leader": self.leader_id,
             "voters": self.voters,
+            "quorum": self.has_quorum,
             "commit_index": self.commit_index,
             "last_index": self.last_index,
         }

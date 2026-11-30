@@ -15,13 +15,12 @@ import hashlib
 import json
 import logging
 import ssl
-from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ValidationError
 from starlette.responses import JSONResponse
@@ -45,8 +44,10 @@ from opstend.cluster.peers import (
     is_revoked,
     restricted,
 )
-from opstend.cluster.transport import decode_append
+from opstend.cluster.transport import decode, decode_append, encode
 from opstend.core.models import Node, Trust, Usage
+from opstend.disaster import copies as state_copies
+from opstend.disaster.copies import NAME
 from opstend.i18n import tr
 
 if TYPE_CHECKING:
@@ -410,17 +411,27 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         rt.audit.record("cluster", "node.ca_key", f"node/{peer.node_id}")
         return {"sealed": sealed}
 
+    def speaks_for_itself(request: Request, named: str) -> None:
+        if caller(request).node_id != named:
+            raise HTTPException(403, "a node speaks only for itself")
+
     @app.post("/cluster/raft/vote")
-    async def vote(body: dict[str, Any]) -> dict[str, Any]:
-        return asdict(await rt.raft.handle_vote(VoteRequest(**body)))
+    async def vote(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        asked = decode(VoteRequest, body)
+        speaks_for_itself(request, asked.candidate)
+        return encode(await rt.raft.handle_vote(asked))
 
     @app.post("/cluster/raft/append")
-    async def append(body: dict[str, Any]) -> dict[str, Any]:
-        return asdict(await rt.raft.handle_append(decode_append(body)))
+    async def append(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        asked = decode_append(body)
+        speaks_for_itself(request, asked.leader)
+        return encode(await rt.raft.handle_append(asked))
 
     @app.post("/cluster/raft/snapshot")
-    async def snapshot(body: dict[str, Any]) -> dict[str, Any]:
-        return asdict(await rt.raft.handle_snapshot(SnapshotRequest(**body)))
+    async def snapshot(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        asked = decode(SnapshotRequest, body)
+        speaks_for_itself(request, asked.leader)
+        return encode(await rt.raft.handle_snapshot(asked))
 
     @app.post("/cluster/propose")
     async def propose(body: dict[str, Any], request: Request) -> dict[str, Any]:
@@ -486,6 +497,20 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from exc
         return {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
+
+    @app.post("/cluster/recovery/copy")
+    async def recovery_copy(body: dict[str, Any]) -> Response:
+        """The newest copy of the cluster's state. Only the recovery code opens it, so any
+        member may keep one, also a node at another site.
+        """
+        names = state_copies.local_names(rt)
+        if not names:
+            raise HTTPException(404, "no copy yet")
+        return Response(
+            state_copies.read(rt, names[-1]),
+            media_type="application/octet-stream",
+            headers={"x-opstend-name": names[-1]},
+        )
 
     @app.post("/cluster/volume/grant")
     async def volume_grant(body: dict[str, Any], request: Request) -> dict[str, str]:
@@ -575,8 +600,14 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         node["features"] = (
             [str(f)[:32] for f in features[:16]] if isinstance(features, list) else []
         )
+        have = body.get("recovery_copy")
+        node["recovery_copy"] = have if isinstance(have, str) and NAME.fullmatch(have) else None
         if isinstance(body.get("cert_expires"), str):
             node["cert_expires"] = body["cert_expires"][:40]
+        if node.get("labels", {}).get("lost") == "yes":
+            # Back after a recovery gave up on it: it counts again.
+            node["labels"] = {k: v for k, v in node["labels"].items() if k != "lost"}
+            node["state"] = "healthy"
         if node.get("state") == "joining":
             node["state"] = "healthy"
         await rt.write({"op": "put", "kind": "node", "id": node["id"], "data": node})

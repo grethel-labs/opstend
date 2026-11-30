@@ -38,6 +38,7 @@ from opstend.core.jobs import ActionRegistry, Engine, Job, Step
 from opstend.core.models import Node, NodeState, Resources, Trust, Usage, trust_of
 from opstend.core.policy import Category, Governor, Policy, Verdict
 from opstend.core.store import Store
+from opstend.disaster import copies as state_copies
 from opstend.i18n import tr
 from opstend.integrations import Integrations
 from opstend.secrets import DataKey, Vault
@@ -150,6 +151,7 @@ class Runtime:
         # Set by the server: stops it so the service manager starts it again.
         self.restart_hook: Callable[[], None] | None = None
         self.restart_requested = False
+        self.demo_copies: dict[str, bytes] = {}  # the demo writes no files
         self.removed = False  # the cluster told this node that it was removed
         self._exports: dict[str, tuple[str, str, float]] = {}  # ticket -> volume, node, until
         if demo:
@@ -542,6 +544,11 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self.dispatch, 1.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._reconcile, 20.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._membership, 10.0)))
+        if not self.demo:
+            self._tasks.append(asyncio.create_task(self._loop(self._save_state, 60.0)))
+            self._tasks.append(
+                asyncio.create_task(self._loop(self._fetch_state, 60.0, leader_only=False))
+            )
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._notify, 30.0)))
@@ -641,6 +648,9 @@ class Runtime:
                             "usage": local_resources()[1].model_dump(),
                             "host_id": next(iter(self.own_hosts()), None),
                             "features": FEATURES,
+                            "recovery_copy": next(
+                                iter(reversed(state_copies.local_names(self))), None
+                            ),
                             "cert_expires": certificates.expires(self.identity).isoformat()
                             if self.identity is not None
                             else None,
@@ -1034,6 +1044,8 @@ class Runtime:
                 ):
                     ran = True
                     await fn()
+            except NotLeader:  # nothing can be saved just now; the next round tries again
+                log.warning("background task %s could not save: no majority", fn.__name__)
             except Exception:
                 log.exception("background task %s failed", fn.__name__)
             # Without a leader (or the lead) nothing ran: look again soon, so that the
@@ -1161,6 +1173,14 @@ class Runtime:
     async def _certificates(self) -> None:
         await certificates.fetch_ca_key(self)
         await certificates.renew_if_due(self, self.config.cluster.renew_within_days)
+
+    async def _save_state(self) -> None:
+        """On the leader: a new encrypted copy of OpsTend's state when one is due."""
+        if state_copies.due(self):
+            await state_copies.make(self)
+
+    async def _fetch_state(self) -> None:
+        await state_copies.fetch(self)
 
     async def _fence(self) -> None:
         """On every node: stop old copies of applications that now run elsewhere."""

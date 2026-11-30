@@ -197,6 +197,17 @@ if [ -f "$TMP/${WHEEL:-}" ]; then
 fi
 PREV="$(readlink "$PREFIX/current" 2>/dev/null || true)"
 ln -sfn "$REL" "$PREFIX/current.new" && mv -T "$PREFIX/current.new" "$PREFIX/current"
+# The command `opstend`, always the active release. Some distributions let sudo look
+# only into the system folders; there it goes into one of those.
+BINDIR=/usr/local/bin
+if grep -qs '^Defaults.*secure_path' /etc/sudoers &&
+  ! grep -s '^Defaults.*secure_path' /etc/sudoers | grep -q '/usr/local/bin'; then
+  BINDIR=/usr/sbin
+fi
+if [ -L "$BINDIR/opstend" ] || [ ! -e "$BINDIR/opstend" ]; then
+  mkdir -p "$BINDIR"
+  ln -sfn "$PREFIX/current/bin/opstend" "$BINDIR/opstend"
+fi
 
 if [ "$SERVICE" = "no" ]; then
   "$REL/bin/opstend" --version

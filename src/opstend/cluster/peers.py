@@ -86,6 +86,7 @@ RESTRICTED_MAY = (
     "/cluster/certificate/renew",  # its own, for the same key
     "/cluster/certificate/ca-key",  # refused to anyone without a vote
     "/cluster/volume/export",  # only with a ticket from the leader
+    "/cluster/recovery/copy",  # encrypted for the person's recovery code only
 )
 
 
