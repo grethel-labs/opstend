@@ -232,6 +232,7 @@ def test_a_copy_is_made_when_something_was_decided_and_daily():
         "name": "opstend-state-20260101T000000Z.opr",
         "created": now.isoformat(),
         "kit": public,
+        "key": rt.vault.key.id,
         "fingerprint": archive.fingerprint(rt.store.dump()),
     }
     rt.store.set_meta(copies.LATEST, json.dumps(record))

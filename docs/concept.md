@@ -99,7 +99,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Each application runs in containers with their own user namespace, without privileges, with resource limits and its own network.
 - A host firewall closes that network - towards its host only DNS; no access to your local network, VPNs or other applications unless you allow it, and never to its own host.
 - Outbound access can be limited to named hosts; devices such as GPUs or USB need your approval.
-- Machines at other sites reach only OpsTend through its VPN unless you allow more. Secrets are encrypted; the web app runs without root.
+- Machines at other sites reach only OpsTend through its VPN unless you allow more. Secrets are encrypted, and their key can be replaced; the web app runs without root.
 
 **Not yet**
 

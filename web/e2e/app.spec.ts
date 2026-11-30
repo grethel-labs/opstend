@@ -147,6 +147,18 @@ test("OpsTend's own backup is set up with a recovery code that is shown once", a
   await expect(page.getByText("OpsTend selbst hat noch kein Backup")).toHaveCount(0);
 });
 
+test("the key for stored secrets is replaced, with what that does not do", async ({ page }) => {
+  await page.goto("/#/settings?tab=recovery");
+  const card = page.locator("section", { has: page.getByRole("heading", { name: "Schlüssel für gespeicherte Geheimnisse" }) });
+  const before = await card.getByText(/Schlüssel: [0-9a-f]{8}/).innerText();
+  await card.getByRole("button", { name: "Schlüssel ersetzen" }).click();
+  await expect(page.getByRole("dialog")).toContainText("nicht wieder geheim");
+  await page.locator('[name="key-password"]').fill("the demo asks for none");
+  await page.getByRole("dialog").getByRole("button", { name: "Ersetzen", exact: true }).click();
+  await expect(card).toContainText("Zuletzt ersetzt", { timeout: 20_000 });
+  await expect(card.getByText(/Schlüssel: [0-9a-f]{8}/)).not.toHaveText(before);
+});
+
 test("storage outside the fleet is set up, with an honest warning until then", async ({ page }) => {
   await page.goto("/#/settings?tab=offsite");
   await expect(page.getByText("Backups liegen nur auf deinen eigenen Rechnern.")).toBeVisible();

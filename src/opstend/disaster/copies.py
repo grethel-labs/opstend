@@ -104,7 +104,8 @@ def due(rt: Runtime, now: datetime | None = None) -> bool:
     if not chosen:
         return False
     last = latest(rt)
-    if not last or (last.get("kit"), last.get("history", 0)) != (chosen["public"], rt.raft.history):
+    made_with = (last.get("kit"), last.get("history", 0), last.get("key")) if last else None
+    if made_with != (chosen["public"], rt.raft.history, rt.vault.key.id):
         return True
     age = (now or datetime.now(UTC)) - datetime.fromisoformat(last["created"])
     if age >= LONGEST:
@@ -130,7 +131,9 @@ async def make(rt: Runtime) -> dict[str, Any]:
         voters=list(rt.raft.voters),
         ca_certificate=certificate,
         ca_key=ca_key,
-        data_key=rt.data_key.key,
+        data_key=rt.vault.key.key,
+        # Others still in use: announced, or a secret not yet sealed anew.
+        more_keys=[k.key for kid, k in sorted(rt.vault.ring.items()) if kid != rt.vault.key.id],
     )
     blob = await asyncio.to_thread(archive.seal, found, chosen["public"])
     stamp = datetime.fromisoformat(found["created"]).strftime("%Y%m%dT%H%M%SZ")
@@ -141,7 +144,9 @@ async def make(rt: Runtime) -> dict[str, Any]:
         "created": found["created"],
         "bytes": len(blob),
         "kit": chosen["public"],
-        "history": rt.raft.history,  # after a recovery a new copy is due at once
+        # After a recovery or a new data key, a new copy is due at once.
+        "history": rt.raft.history,
+        "key": rt.vault.key.id,
         "fingerprint": archive.fingerprint(rt.store.dump()),
     }
     await rt.write({"op": "meta", "key": LATEST, "value": json.dumps(record)})

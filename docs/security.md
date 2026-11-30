@@ -63,8 +63,8 @@ are stored on that machine as the application's own secrets.
 
 **Machines added before this** had a full copy. As soon as they run this version, they
 delete it, including the key, and rewrite their database files. What was on the disk
-before may still be recoverable from it. If you ever doubted such a machine, remove it
-and change the secrets you had stored. OpsTend cannot replace its own data key yet.
+before may still be recoverable from it. If you ever doubted such a machine, remove it,
+[replace the data key](#replacing-the-data-key) and change the secrets you had stored.
 
 Whoever breaks into a managed machine can read what its own applications hold, and can
 report false things about itself. They cannot read or change anything else through
@@ -129,6 +129,28 @@ credentials. They are never stored in the replicated state, jobs, logs or Zorec 
 Join tokens are the exception: the one-time secret is replicated so any voter can
 verify the proof; it expires after 30 minutes and is deleted on use.
 
+## Replacing the data key
+
+Stored secrets are encrypted with one **data key** that every node keeping the cluster's
+data holds. Replace it under **Settings → OpsTend backup** (it needs your password; API
+tokens cannot), for example after removing a machine you no longer trust.
+
+1. The leader makes the new key. Each node that keeps the data fetches it, encrypted
+   for its own certificate; managed machines never get one.
+2. Once every reachable controller has it, and at least a majority, all secrets are
+   encrypted anew and the current key changes, in one step. A secret saved at that very
+   moment is not overwritten; it follows right after.
+3. From then on nothing encrypted with an earlier key is accepted. Each node removes the
+   old key once nothing in its copy needs it. A node that was away fetches the new key
+   when it returns.
+
+Your applications keep running; nothing needs to be restarted. A new [copy of OpsTend's
+state](disaster-recovery.md) is made right away. Older copies still open with the
+recovery code and hold the old key.
+
+**What this does not do:** it does not make a password secret again that somebody may
+already have read, for example from a stolen disk. Change those passwords themselves.
+
 ## Automation limits
 
 Disruptive work waits for the maintenance window unless a known exploited issue is
@@ -176,10 +198,10 @@ stands in the way (applications still running on a healthy machine, the VPN serv
 too few voters left) and what will be lost. Approving it refuses the machine's
 certificate from then on and forgets its applications, backups and inventory.
 
-What it already had, it keeps: **every node, voting or not, holds a copy of the cluster's
-data and the key to the stored secrets.** If a machine was stolen or broken into,
-change the passwords, tokens and keys you stored in OpsTend. OpsTend cannot yet
-replace its data key.
+What it already had, it keeps. A **managed** machine had no copy of the cluster's data
+and no key. A **controller or member** had both: if it was stolen or broken into,
+[replace the data key](#replacing-the-data-key) **and** change the passwords, tokens and
+keys you stored in OpsTend.
 
 ### Known limit: any member may write cluster data
 

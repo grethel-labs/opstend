@@ -69,6 +69,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `PUT /api/users/{user_id}` | admin (web app only) | Change someone's role, give them a new password or remove their second factor (for a lost phone) |
 | `POST /api/users/{user_id}/remove` | admin (web app only) | Remove an account |
 | `PUT /api/account/password` | signed-in person (web app only) | Change your own password |
+| `GET /api/data-key` | admin | The key stored secrets are sealed with: when it was last replaced, and whether it is being replaced right now |
+| `POST /api/data-key/replace` | admin (web app only) | Replace the data key: all stored secrets are sealed with a new one |
 | `GET /api/disaster` | admin | Whether OpsTend's own state is saved, and which nodes hold a current copy |
 | `POST /api/disaster/kit` | admin (web app only) | Create a recovery kit |
 | `GET /api/disaster/copy` | admin (web app only) | The newest copy of the state, encrypted for the recovery code |
@@ -427,6 +429,27 @@ not set up, or not possible yet.
 Role: **viewer**.
 
 ## Disaster recovery
+
+### `GET /api/data-key`
+
+The key stored secrets are sealed with: when it was last replaced, and whether
+it is being replaced right now.
+
+Role: **admin**.
+
+### `POST /api/data-key/replace`
+
+Replace the data key: all stored secrets are sealed with a new one. Do this
+after removing a machine you no longer trust. It does not make passwords secret
+again that somebody may already have read; change those.
+
+Role: **admin (web app only)**.
+
+Body (`Confirmed`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
 
 ### `GET /api/disaster`
 

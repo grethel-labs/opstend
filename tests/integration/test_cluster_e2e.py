@@ -25,6 +25,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+from opstend import second_factor
+
 pytestmark = pytest.mark.cluster
 
 
@@ -534,6 +536,91 @@ def test_a_node_at_another_site_keeps_no_copy_of_the_cluster(tmp_path):
         far.wait()
         until(lambda: (n := listed()) and n["last_seen"] > before, 60)
         assert not (data / "cluster" / "data.key").exists()
+    finally:
+        for n in nodes:
+            n.stop()
+
+
+def test_the_data_key_is_replaced_while_a_controller_is_away(tmp_path):
+    """The stored second factor stays readable everywhere: on the controllers that were
+    there and on the one that was away; the node at another site never gets a key.
+    """
+    password = "correct horse battery"
+    a = Node(tmp_path, "a")
+    nodes = [a]
+    try:
+        a.wait()
+        a.login()
+        until(lambda: a.cluster()["raft"]["role"] == "leader", 20)
+        others = {}
+        for name, labels in (("b", {}), ("c", {}), ("far", {"external": "yes"})):
+            token = a.client.post("/api/cluster/tokens").json()["token"]
+            others[name] = Node(tmp_path, name, token, labels=labels)
+            nodes.append(others[name])
+        b, c, far = others["b"], others["c"], others["far"]
+        for n in (b, c, far):
+            n.wait()
+        until(lambda: len(a.cluster()["raft"]["voters"]) == 3)
+        started = a.client.post("/api/account/second-factor", json={"password": password})
+        key = started.json()["key"]
+        confirmed = a.client.post(
+            "/api/account/second-factor/confirm",
+            json={"code": second_factor.code_at(key, int(time.time() // 30) - 1)},
+        )
+        assert confirmed.status_code == 200, confirmed.text
+
+        def main_key(node):
+            return (node.dir / "data" / "cluster" / "data.key").read_bytes()
+
+        old = main_key(a)
+        until(lambda: main_key(c) == old, 20)
+        c.stop()
+        nodes.remove(c)
+        signed_in = a.client.post(
+            "/api/session",
+            json={
+                "username": "admin",
+                "password": password,
+                "code": second_factor.code_at(key, int(time.time() // 30)),
+            },
+        )
+        assert signed_in.status_code == 200, signed_in.text
+        a.client.headers["x-csrf-token"] = signed_in.json()["csrf"]
+        asked = a.client.post("/api/data-key/replace", json={"your_password": password})
+        assert asked.status_code == 200, asked.text
+
+        def replaced():
+            found = a.client.get("/api/data-key").json()
+            return not found["rotating"] and found["rotated_at"] and found
+
+        until(replaced, 90)
+        until(lambda: main_key(a) != old and main_key(b) == main_key(a), 30)
+        new = main_key(a)
+
+        c.start()
+        nodes.append(c)
+        c.client.cookies.clear()
+        c.client.headers.pop("x-csrf-token", None)
+        c.wait()
+        until(lambda: main_key(c) == new, 60)
+        # Every controller drops the old key once nothing needs it.
+        for n in (a, b, c):
+            until(lambda n=n: not list((n.dir / "data" / "cluster" / "keys").glob("*")), 30)
+        assert not (far.dir / "data" / "cluster" / "data.key").exists()
+        assert not (far.dir / "data" / "cluster" / "keys").exists()
+        # The node that was away reads the stored secret with the new key. A code works
+        # once, so wait for one that was not used yet.
+        step = int(time.time() // 30)
+        until(lambda: int(time.time() // 30) > step, 31, 0.5)
+        answer = c.client.post(
+            "/api/session",
+            json={
+                "username": "admin",
+                "password": password,
+                "code": second_factor.code_at(key, int(time.time() // 30)),
+            },
+        )
+        assert answer.status_code == 200, answer.text
     finally:
         for n in nodes:
             n.stop()

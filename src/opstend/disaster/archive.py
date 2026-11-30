@@ -170,6 +170,7 @@ def payload(
     ca_certificate: bytes,
     ca_key: bytes,
     data_key: bytes,
+    more_keys: list[bytes] | None = None,
 ) -> dict[str, Any]:
     return {
         "cluster": cluster,
@@ -183,6 +184,7 @@ def payload(
         "ca_certificate": ca_certificate.decode(),
         "ca_key": ca_key.decode(),
         "data_key": base64.b64encode(data_key).decode(),
+        "more_keys": [base64.b64encode(k).decode() for k in more_keys or []],
     }
 
 
