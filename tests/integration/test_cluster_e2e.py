@@ -423,7 +423,9 @@ def test_certificates_renew_the_ca_spreads_and_a_removed_node_is_locked_out(tmp_
             ).status_code
             == 200
         )
-        until(lambda: sorted(a.cluster()["raft"]["voters"]) == ["node-a", "node-b"], 60)
+        # c loses its vote. With two members left the planner may go on to one voter:
+        # two votes would stop everything when either machine is gone.
+        until(lambda: {"node-a"} <= set(a.cluster()["raft"]["voters"]) <= {"node-a", "node-b"}, 60)
         until(lambda: [n["id"] for n in a.cluster()["nodes"]].count("node-c") == 0, 60)
         for url in (leader_url, f"https://127.0.0.1:{b.cluster_port}"):
             for path, body in (
