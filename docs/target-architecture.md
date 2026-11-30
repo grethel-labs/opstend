@@ -101,13 +101,13 @@ default. People work on a controller; a managed node's web app only points there
 
 1. **Done:** managed nodes decide nothing and only report about themselves
    ([security](security.md)).
-2. **Next:** they keep no copy of the cluster's data and no data key, and receive only
-   what their own work needs. Only then does a break-in there stay there.
-3. Then: choose in the app which nodes may be controllers.
+2. **Done:** they keep no copy of the cluster's data and no data key, and receive only
+   what their own work needs, so a break-in there stays there.
+3. **Next:** choose in the app which nodes may be controllers; replace the data key.
 
 ## Order
 
-1. Managed nodes without a data copy and key; selectable controllers.
+1. ~~Managed nodes without a data copy and key~~ (done); selectable controllers.
 2. Network module interface: move UniFi, add the Linux router.
 3. Application groups and connectors, also across hosts.
 4. Slots in the adapter format; first identity (OIDC sign-in to OpsTend with groups, the

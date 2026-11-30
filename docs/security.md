@@ -39,12 +39,31 @@ updates, backups and applications as every other machine, but only carries out:
   the machine that uses it.
 - Its web app shows only where to sign in. API tokens do not work there.
 
-**What this does not protect yet:** an external machine still keeps a full copy of the
-cluster's data together with the key for the stored secrets. Whoever takes it over can
-read them, including keys and passwords for other systems, although they cannot change
-the cluster through OpsTend. If such a machine is broken into, remove it and replace
-the secrets you stored. Ending this copy is the next step; see the
-[roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
+### What a managed machine holds
+
+A managed machine is not part of the cluster's consensus. It keeps **no copy of the
+cluster's data and no key to the stored secrets**. The leader sends it a *view* every few
+seconds with only:
+
+- the names and addresses of the nodes, and which of them may decide;
+- its own machine, its own applications (and those moved away whose old copy it has to
+  stop), their adapters and health;
+- which certificates are no longer welcome, and the name of the newest copy of OpsTend's
+  state (it keeps that [copy](disaster-recovery.md), which it cannot read).
+
+It holds no accounts, no API tokens, no secrets, no automation rules, no jobs and
+nothing about other machines' applications. When a controller asks it to start or change
+an application, the command carries just the secrets that application needs, and they
+are stored on that machine as the application's own secrets.
+
+**Machines added before this** had a full copy. As soon as they run this version, they
+delete it, including the key, and rewrite their database files. What was on the disk
+before may still be recoverable from it. If you ever doubted such a machine, remove it
+and change the secrets you had stored. OpsTend cannot replace its own data key yet.
+
+Whoever breaks into a managed machine can read what its own applications hold, and can
+report false things about itself. They cannot read or change anything else through
+OpsTend.
 
 ## Signing in
 

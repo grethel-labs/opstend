@@ -20,6 +20,7 @@ from opstend.cluster.consensus import (
     AppendResponse,
     Entry,
     SnapshotRequest,
+    ViewRequest,
     VoteRequest,
     VoteResponse,
 )
@@ -88,6 +89,10 @@ class HttpTransport:
 
     async def snapshot(self, peer: str, req: SnapshotRequest) -> AppendResponse | None:
         data = await self._post(peer, "/cluster/raft/snapshot", encode(req))
+        return decode(AppendResponse, data) if data else None
+
+    async def view(self, peer: str, req: ViewRequest) -> AppendResponse | None:
+        data = await self._post(peer, "/cluster/view", encode(req))
         return decode(AppendResponse, data) if data else None
 
 

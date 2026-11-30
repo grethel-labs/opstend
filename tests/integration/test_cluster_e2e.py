@@ -11,6 +11,7 @@ import json
 import os
 import signal
 import socket
+import sqlite3
 import ssl
 import subprocess
 import sys
@@ -80,7 +81,7 @@ def tls(dir: Path) -> tuple[str, str]:
 
 
 class Node:
-    def __init__(self, root: Path, name: str, token: str | None = None):
+    def __init__(self, root: Path, name: str, token: str | None = None, labels: dict | None = None):
         self.dir = root / name
         self.dir.mkdir()
         self.web, self.cluster_port = free_port(), free_port()
@@ -92,7 +93,12 @@ class Node:
         (self.dir / "opstend.yaml").write_text(
             json.dumps(
                 {
-                    "node": {"id": f"node-{name}", "name": name, "address": "127.0.0.1"},
+                    "node": {
+                        "id": f"node-{name}",
+                        "name": name,
+                        "address": "127.0.0.1",
+                        "labels": labels or {},
+                    },
                     "data_dir": str(self.dir / "data"),
                     "listen": {
                         "web": f"127.0.0.1:{self.web}",
@@ -455,6 +461,79 @@ def test_certificates_renew_the_ca_spreads_and_a_removed_node_is_locked_out(tmp_
         until(lambda: c.client.get("/api/session").json().get("removed") is True, 60)
         policy["kill_switch"] = False
         assert a.client.put("/api/policy", json=policy).status_code == 200
+    finally:
+        for n in nodes:
+            n.stop()
+
+
+def test_a_node_at_another_site_keeps_no_copy_of_the_cluster(tmp_path):
+    """It carries out; it holds no accounts, no tokens, no secrets and no key to them."""
+    a = Node(tmp_path, "a")
+    nodes = [a]
+    try:
+        a.wait()
+        a.login()
+        until(lambda: a.cluster()["raft"]["role"] == "leader", 20)
+        made = a.client.post("/api/tokens", json={"name": "ci", "role": "admin", "days": 1})
+        assert made.status_code == 201, made.text
+        token = a.client.post("/api/cluster/tokens").json()["token"]
+        far = Node(tmp_path, "far", token, labels={"external": "yes"})
+        nodes.append(far)
+        far.wait()
+
+        def listed():
+            found = {n["id"]: n for n in a.cluster()["nodes"]}.get("node-far", {})
+            return found.get("state") == "healthy" and found
+
+        until(listed)
+        assert "node-far" not in a.cluster()["raft"]["voters"]
+        data = far.dir / "data"
+
+        def held():
+            with sqlite3.connect(f"file:{data / 'state.db'}?mode=ro", uri=True) as db:
+                kinds = {k for (k,) in db.execute("SELECT DISTINCT kind FROM docs")}
+                meta = {k for (k,) in db.execute("SELECT key FROM meta")}
+            return kinds and (kinds, meta)
+
+        kinds, meta = until(held, 30)
+        assert kinds <= {"node", "host", "workload", "adapter", "service"}, kinds
+        assert meta <= {"peers", "revoked_nodes", "site.name", "disaster.latest"}, meta
+        assert not (data / "cluster" / "data.key").exists()
+        assert not (data / "cluster" / "ca.key").exists()
+        with sqlite3.connect(f"file:{a.dir / 'data' / 'state.db'}?mode=ro", uri=True) as db:
+            rows = db.execute("SELECT data FROM docs WHERE kind IN ('user','token')").fetchall()
+        private = [
+            v
+            for (text,) in rows
+            for v in json.loads(text).values()
+            if isinstance(v, str) and len(v) > 30
+        ]
+        assert private, "the leader has password hashes and token keys to look for"
+        for file in data.glob("*.db*"):
+            raw = file.read_bytes()
+            for value in private:
+                assert value.encode() not in raw, (file.name, value[:12])
+        session = far.client.get("/api/session").json()
+        assert session["managed_by"], "its web app points to the controller"
+        assert far.client.get("/api/users").status_code in (401, 403)
+        # It hears of changes, and still works after a restart.
+        again = a.client.post("/api/cluster/tokens").json()["token"]
+        b = Node(tmp_path, "b", again)
+        nodes.append(b)
+        b.wait()
+
+        def knows_b():
+            with sqlite3.connect(f"file:{data / 'state.db'}?mode=ro", uri=True) as db:
+                return db.execute("SELECT 1 FROM docs WHERE kind='node' AND id='node-b'").fetchone()
+
+        until(knows_b, 40)
+        before = listed()["last_seen"]
+        far.stop()
+        far.start()
+        far.client.cookies.clear()
+        far.wait()
+        until(lambda: (n := listed()) and n["last_seen"] > before, 60)
+        assert not (data / "cluster" / "data.key").exists()
     finally:
         for n in nodes:
             n.stop()

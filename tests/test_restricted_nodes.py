@@ -337,3 +337,104 @@ def test_a_node_elsewhere_is_managed_unless_a_person_trusts_it():
         store.put("node", node.id, node)
     assert restricted(store, [], "node-a") and not restricted(store, [], "node-b")
     assert [placement.may_vote(Node.model_validate(d)) for d in store.list("node")] == [False, True]
+
+
+def test_a_view_holds_only_what_the_node_needs():
+    from opstend.cluster import views
+    from opstend.core.store import Store
+
+    store = Store()
+    for name, host, labels in (("a", "linux:a", {}), ("far", "linux:far", {"external": "yes"})):
+        store.put("node", f"node-{name}", {"id": f"node-{name}", "name": name, "host_id": host,
+                  "labels": labels, "usage": {"cpu_pct": 3}, "features": ["view"]})  # fmt: skip
+        store.put("host", host, {"id": host})
+    for wid, doc in {
+        "mine": {"host_id": "linux:far", "adapter": "drafted"},
+        "moved": {"host_id": "linux:a", "abandoned_on": ["linux:far"], "adapter": "other"},
+        "theirs": {"host_id": "linux:a", "adapter": "private", "secrets": {"K": "s1"}},
+        "gone": {"host_id": "linux:far", "adapter": "private", "state": "removed"},
+    }.items():
+        store.put("workload", wid, {"id": wid, **doc})
+        store.put("service", f"wl-{wid}", {"id": f"wl-{wid}", "workload_id": wid,
+                  "host_id": doc["host_id"]})  # fmt: skip
+    for adapter in ("drafted", "other", "private"):
+        store.put("adapter", adapter, {"id": adapter})
+    for kind in ("user", "api_token", "secret", "join_token", "job", "integration", "backup"):
+        store.put(kind, "x", {"id": "x", "private": True})
+    for key in ("policy", "disaster.kit", "notifications", "zorec.ai", "placement"):
+        store.set_meta(key, "{}")
+    store.set_meta("peers", "{}")
+
+    view = views.view_for(store, "node-far")
+    assert set(view["docs"]) == {"node", "host", "workload", "adapter", "service"}
+    assert set(view["docs"]["host"]) == {"linux:far"}
+    assert set(view["docs"]["workload"]) == {"mine", "moved"}, "also what it has to stop"
+    assert set(view["docs"]["adapter"]) == {"drafted", "other"}
+    assert set(view["docs"]["service"]) == {"wl-mine", "wl-moved"}
+    assert (
+        "usage" in view["docs"]["node"]["node-far"]
+        and "usage" not in view["docs"]["node"]["node-a"]
+    )
+    assert set(view["meta"]) == {"peers"}
+    voters = ["node-a"]
+    assert views.lives_from_views(view["docs"]["node"]["node-far"], voters)
+    assert not views.lives_from_views(view["docs"]["node"]["node-a"], voters)
+    trusted = {"id": "node-t", "labels": {"external": "yes", "trust": "member"},
+               "features": ["view"]}  # fmt: skip
+    old = {"id": "node-o", "labels": {"external": "yes"}, "features": []}
+    assert not views.lives_from_views(trusted, voters)
+    assert not views.lives_from_views(old, voters), "an older version still needs the log"
+
+
+async def test_views_follow_the_same_rules_about_histories():
+    from opstend.cluster.consensus import RaftNode, ViewRequest
+    from opstend.cluster.transport import LocalTransport
+    from opstend.core.store import Store
+
+    store = Store()
+    far = RaftNode("far", ["a"], LocalTransport(), store)
+    view = {"docs": {"node": {"far": {"id": "far"}}}, "meta": {}}
+    assert (await far.handle_view(ViewRequest(5, "a", 40, ["a"], view))).success
+    assert store.get("node", "far") and far.leader_id == "a" and far.commit_index == 40
+    assert far.has_quorum
+    # A new voter may lead before this node has heard that it has a vote.
+    assert (await far.handle_view(ViewRequest(6, "b", 41, ["b"], view))).success
+    assert far.voters == ["b"]
+    assert not (await far.handle_view(ViewRequest(5, "a", 99, ["a"], view))).success
+    newer = await far.handle_view(ViewRequest(2, "b", 3, ["b"], view, history=7))
+    assert newer.success and far.history == 7 and far.term == 2
+    refused = await far.handle_view(ViewRequest(50, "a", 99, ["a"], {"docs": {}}, history=0))
+    assert not refused.success and refused.history == 7 and store.get("node", "far")
+    # It is restored after a restart.
+    again = RaftNode("far", ["a"], LocalTransport(), Store(), storage=far.storage)
+    assert again.machine.get("node", "far") and again.history == 7 and again.voters == ["b"]
+
+
+def test_a_node_that_had_everything_keeps_only_the_view(tmp_path):
+    from opstend.cluster.node import Identity
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+    from opstend.secrets import DataKey
+
+    Identity(tmp_path).bootstrap("home", "node-far", ["127.0.0.1"])
+    DataKey.load_or_create(tmp_path / "cluster" / "data.key")
+    rt = Runtime(Config.model_validate({"data_dir": str(tmp_path)}))
+    sealed = rt.vault.seal("s1", "the-database-password", label="x", owner="y")
+    rt.store.put("secret", "s1", sealed)
+    rt.store.put("user", "anna", {"id": "anna", "password": "scrypt$marker-of-a-hash"})
+    rt.store.delete("user", "anna")
+    rt.store.delete("secret", "s1")  # what a view does: replaces the documents
+    rt.keep_only_the_view()
+    assert not (tmp_path / "cluster" / "data.key").exists()
+    rt.store.put("secret", "s1", sealed)
+    with pytest.raises(Exception):  # noqa: B017 - any: the key is gone
+        rt.vault.reveal("s1")
+    rt.store.delete("secret", "s1")
+    rt.store.scrub()
+    for file in tmp_path.glob("state.db*"):
+        assert b"marker-of-a-hash" not in file.read_bytes(), file.name
+    rt.keep_only_the_view()  # again: nothing to do
+    # After a restart it still has no key, and none is made up on disk.
+    Identity(tmp_path)._save_membership(["a"], {}, founder=False, view_only=True)
+    Runtime(Config.model_validate({"data_dir": str(tmp_path)}))
+    assert not (tmp_path / "cluster" / "data.key").exists()
