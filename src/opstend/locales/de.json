@@ -1873,5 +1873,7 @@
  "Looked for a new release {when}.": "Zuletzt nach einem neuen Release gesehen: {when}.",
  "Not looked for a new release yet.": "Noch nicht nach einem neuen Release gesehen.",
  "Check now": "Jetzt prüfen",
- "Newest release: {version}": "Neuestes Release: {version}"
+ "Newest release: {version}": "Neuestes Release: {version}",
+ "The automation rules changed: this needs your approval now.": "Die Automatisierungsregeln haben sich geändert: Das braucht jetzt deine Freigabe.",
+ "Paused: the kill switch is on.": "Angehalten: Der Notaus ist an."
 }

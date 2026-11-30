@@ -195,3 +195,85 @@ async def test_reconciler_escalates_after_budget(monday_night):
         rec.governor.spend("restart", "service/s", monday_night - timedelta(minutes=50 - i * 15))
     incidents = await rec.act(rec.propose(obs, monday_night), monday_night)
     assert incidents[0].state == "needs_operator"
+
+
+async def test_waiting_automatic_jobs_follow_the_policy_as_it_is_now(monkeypatch):
+    """Regression (found in the lab): a job the policy had scheduled ran at its old time,
+    whatever was changed since - even with the kill switch on.
+    """
+    from datetime import UTC, datetime, time
+
+    from opstend.cluster.consensus import Role
+    from opstend.config import Config
+    from opstend.core.jobs import FunctionAction, Job, JobState, Step
+    from opstend.core.policy import Autonomy, Category, Policy
+    from opstend.core.windows import DAYS, Window
+    from opstend.runtime import Runtime
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    rt.raft.role = Role.LEADER
+
+    async def put(command):
+        rt.store.apply(command)
+
+    rt.engine._writer = put
+    monkeypatch.setattr(rt, "write", put)
+    ran = []
+
+    async def patch(params, ctx):
+        ran.append(ctx.job.id)
+        return {}
+
+    rt.registry.register(
+        FunctionAction("test.patch", "patch", describe=lambda p: "x", execute=patch)
+    )
+    for job in rt.engine.list(open_only=True):
+        await rt.engine.withdraw(job.id, "not part of this test")
+    later = datetime.now(UTC).hour
+    closed = Window(
+        days=list(DAYS), start=time((later + 6) % 24, 0), duration_minutes=60, timezone="UTC"
+    )
+    opened = Window(
+        days=list(DAYS), start=time((later - 1) % 24, 0), duration_minutes=180, timezone="UTC"
+    )
+
+    async def policy(**changes):
+        base = Policy(autonomy={**Policy().autonomy, Category.PATCH: Autonomy.AUTO}, window=closed)
+        await rt.save_policy(base.model_copy(update=changes))
+
+    await policy()
+    job = Job(
+        title="t",
+        category="patch",
+        target="host/a",
+        steps=[Step(action="test.patch")],
+        not_before=closed.next_open()[0],
+    )
+    job = await rt.engine.preview(job, auto_approve=True)
+
+    async def look():
+        await rt.dispatch()
+        for _, _, task in list(rt._active.values()):
+            await task
+        return rt.engine.get(job.id)
+
+    assert (await look()).state == JobState.SCHEDULED and not ran
+    await policy(window=opened, kill_switch=True)
+    held = await look()
+    assert held.state == JobState.SCHEDULED and held.not_before is None and not ran
+    assert "kill switch" in held.message
+    await policy()  # the window closed again, the switch off
+    waiting = await look()
+    assert waiting.not_before == closed.next_open()[0] and not waiting.message and not ran
+    await policy(window=opened)
+    assert (await look()).state == JobState.SUCCEEDED and ran == [job.id], "moved: runs now"
+
+    second = await rt.engine.preview(
+        Job(title="t", category="patch", target="host/b", steps=[Step(action="test.patch")]),
+        auto_approve=True,
+    )
+    await policy(window=opened, autonomy={**Policy().autonomy, Category.PATCH: Autonomy.PROPOSE})
+    await rt.dispatch()
+    asked = rt.engine.get(second.id)
+    assert asked.state == JobState.AWAITING_APPROVAL and asked.approved_by is None
+    assert ran == [job.id]
