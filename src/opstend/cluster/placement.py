@@ -54,7 +54,7 @@ ROLES: tuple[RoleSpec, ...] = (
 )
 
 
-def inputs(nodes: list[Node]) -> str:
+def inputs(nodes: list[Node], leader: str = "") -> str:
     """A fingerprint of everything a plan depends on. A plan is made again when this
     differs, whoever noticed the change first.
     """
@@ -63,7 +63,7 @@ def inputs(nodes: list[Node]) -> str:
          n.capacity.memory_mb, n.capacity.gpu]
         for n in sorted(nodes, key=lambda n: n.id)
     ]  # fmt: skip
-    return hashlib.sha256(json.dumps(facts).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([leader, facts]).encode()).hexdigest()
 
 
 def may_vote(node: Node) -> bool:
@@ -110,7 +110,15 @@ class Planner:
         self.roles = roles
         self.headroom = headroom
 
-    def plan(self, nodes: list[Node], current: dict[str, list[str]] | None = None) -> Placement:
+    def plan(
+        self,
+        nodes: list[Node],
+        current: dict[str, list[str]] | None = None,
+        leader: str = "",
+    ) -> Placement:
+        """`leader` keeps its vote as long as it may have one: handing the lead over is
+        never a matter of which machine has a little more room just now.
+        """
         current = current or {}
         eligible = [
             n for n in nodes if NodeState(n.state) in (NodeState.HEALTHY, NodeState.JOINING)
@@ -144,6 +152,7 @@ class Planner:
             sites = {by_id[c].site for c in chosen}
             zones = {by_id[c].labels.get("zone") for c in chosen}
             return (
+                0 if role.replicas == "voters" and node.id == leader else 1,
                 0 if node.id in current.get(role.name, []) else 1,  # stickiness
                 1 if node.site in sites else 0,  # spread across sites
                 1 if node.labels.get("zone") in zones and node.labels.get("zone") else 0,

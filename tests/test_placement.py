@@ -103,3 +103,29 @@ def test_vpn_watchdog_resets_only_quiet_peers():
         dog.stale([{"public_key": "a", "received": 140}, {"public_key": "b", "received": 10}], 60)
         == []
     )
+
+
+def test_the_leader_keeps_its_vote_unless_it_may_not_have_one():
+    """Regression (found by CI): with one voter left to choose, free memory at that moment
+    could take the vote from the leading node, which then handed over for no reason.
+    """
+    from opstend.cluster.placement import Planner
+    from opstend.core.models import Node, NodeState, Resources, Usage
+
+    def node(name, used, **labels):
+        return Node(
+            id=name,
+            name=name,
+            address="x",
+            state=NodeState.HEALTHY,
+            labels=labels,
+            capacity=Resources(cpu_cores=4, memory_mb=8000),
+            usage=Usage(memory_mb=used),
+        )
+
+    nodes = [node("a", 6000), node("b", 100)]  # b has far more room
+    current = {"controller": ["a", "b"]}
+    assert Planner().plan(nodes, current, "a").assignments["controller"] == ["a"]
+    assert Planner().plan(nodes, current, "b").assignments["controller"] == ["b"]
+    excluded = [node("a", 6000, voter="no"), node("b", 100)]
+    assert Planner().plan(excluded, current, "a").assignments["controller"] == ["b"]
