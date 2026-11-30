@@ -591,7 +591,7 @@ async def save_proxmox(
     finally:
         await client.close()
     summary = tr(
-        "{hosts} hosts and {guests} guests",
+        "{hosts} hosts, {guests} VMs and containers",
         hosts=len(inventory.hosts),
         guests=len(inventory.guests),
     )
@@ -648,7 +648,9 @@ async def _demo_proxmox(rt: Runtime, body: ProxmoxHost, progress: Progress) -> d
     await progress.step(0, lambda: wait(body.fingerprint[:47] + "…"))
     await progress.step(1, lambda: wait(f"Proxmox VE 9.3.1, {tr('single node {name}', name=name)}"))
     await progress.step(2, lambda: wait("opstend@pve!opstend"))
-    await progress.step(3, lambda: wait(tr("{hosts} hosts and {guests} guests", hosts=1, guests=0)))
+    await progress.step(
+        3, lambda: wait(tr("{hosts} hosts, {guests} VMs and containers", hosts=1, guests=0))
+    )
     host = Host(
         id=f"pve:{name}:node:{name}",
         name=name,

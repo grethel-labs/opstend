@@ -122,7 +122,8 @@ which address is missing – for a mesh VPN usually a network route or routing p
 for your own WireGuard server a route to its client network. Who may reach what is then
 your VPN's job; OpsTend's firewall rules only apply to its own VPN.
 
-If OpsTend sees a VPN server among your guests (wg-easy, NetBird, Tailscale, Headscale …),
+If OpsTend sees a VPN server among your VMs and containers (wg-easy, NetBird, Tailscale,
+Headscale …),
 it points to it. The same choice exists in `opstend apply` (`vpn.type`).
 
 The hub can be **moved** under **Network → VPN** (tunnels stay up). If its node fails,
@@ -145,14 +146,14 @@ host again. The old volumes stay there as a safety copy.
 
 ## Proxmox high availability
 
-**Hosts → Proxmox clusters** shows quorum, votes and protected guests. Select two or more
+**Systems → Proxmox clusters** shows quorum, votes and protected VMs and containers. Select two or more
 added standalone nodes and join them into one cluster: OpsTend checks versions, names,
 clocks and that joining nodes are empty, creates the cluster, joins the nodes and keeps
-one connection with all members as fallbacks. Each guest page has a **High availability**
+one connection with all members as fallbacks. The page of each VM or container has a **High availability**
 card that says what is missing before you can turn it on:
 
 - **3 votes** (three nodes, or two plus a QDevice – set up the QDevice with `pvecm qdevice`),
-- the guest's disks on **shared storage** or on **ZFS with replication**.
+- its disks on **shared storage** or on **ZFS with replication**.
 
 ## Configuration as a file
 

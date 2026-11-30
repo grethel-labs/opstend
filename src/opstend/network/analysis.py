@@ -97,7 +97,7 @@ def vlan_mismatch(g: NetworkGraph) -> list[Insight]:
                         port_a_port=port.a_port,
                     ),
                     detail=tr(
-                        "The guest's NIC is tagged {vlan}{netname}. The switch port to {hname} carries native {port_native_vlan_or_1} and tagged {tagged}. The switch drops this guest's traffic.",
+                        "The network card of this VM or container is tagged {vlan}{netname}. The switch port to {hname} carries native {port_native_vlan_or_1} and tagged {tagged}. The switch drops its traffic.",
                         vlan=vlan,
                         netname=netname,
                         hname=hname,
@@ -136,7 +136,7 @@ def bridge_not_vlan_aware(g: NetworkGraph) -> list[Insight]:
                     code="bridge-not-vlan-aware",
                     severity=Severity.HIGH,
                     title=tr(
-                        "Bridge {bv_name} is not VLAN-aware but carries tagged guests",
+                        "Bridge {bv_name} is not VLAN-aware but carries tagged VMs or containers",
                         bv_name=bv.name,
                     ),
                     detail=tr(

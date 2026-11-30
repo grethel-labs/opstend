@@ -622,7 +622,7 @@ class DemoBackend:
     def _guest(self, gid: str) -> dict[str, Any]:
         doc = self.store.get("guest", gid)
         if doc is None:
-            raise RuntimeError(f"guest {gid} not found")
+            raise RuntimeError(tr("VM or container not found"))
         return doc
 
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
@@ -926,7 +926,7 @@ class LiveBackend:
     def _guest(self, gid: str) -> tuple[Guest, Compute]:
         doc = self.store.get("guest", gid)
         if doc is None:
-            raise RuntimeError(f"guest {gid} not found")
+            raise RuntimeError(tr("VM or container not found"))
         guest = Guest.model_validate(doc)
         for prefix, adapter in self.compute.items():
             if guest.host_id.startswith(prefix):
@@ -960,7 +960,9 @@ class LiveBackend:
         if action in ("pve.ha_enable", "pve.ha_disable"):
             guest, adapter = self._guest(p["guest"])
             if not hasattr(adapter, "ha_add"):
-                raise RuntimeError(tr("Only Proxmox guests can be made highly available."))
+                raise RuntimeError(
+                    tr("Only Proxmox VMs and containers can be made highly available.")
+                )
             change = getattr(adapter, "ha_add" if action == "pve.ha_enable" else "ha_remove")
             await change(guest)
             return {}
@@ -1011,7 +1013,7 @@ class LiveBackend:
             if svc.get("workload_id"):
                 return await self._repair_workload(svc)
             if not svc.get("guest_id"):
-                raise RuntimeError(tr("The service has no guest to restart"))
+                raise RuntimeError(tr("The service has no VM or container to restart"))
             guest, adapter = self._guest(svc["guest_id"])
             await adapter.power(guest, GuestAction.REBOOT)
             return {}

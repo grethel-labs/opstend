@@ -23,7 +23,7 @@ pillars:
         - One web app for phone and desktop, German and English.
       missing:
         - UniFi is connected through the configuration file and tested only against recorded data.
-        - Linux is the only managed operating system; Windows and macOS machines are not managed.
+        - For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser.
         - Rights per site (who may operate which location).
         - Network equipment other than UniFi.
     de:
@@ -38,7 +38,7 @@ pillars:
         - Eine Web-App für Handy und Desktop, auf Deutsch und Englisch.
       missing:
         - UniFi wird über die Konfigurationsdatei angebunden und ist nur gegen aufgezeichnete Daten getestet.
-        - Verwaltet wird nur Linux; Windows- und macOS-Rechner nicht.
+        - Vorerst verwaltet OpsTend nur Linux. Windows- und macOS-Rechner werden nicht verwaltet; von ihnen aus bedienst du OpsTend im Browser.
         - Rechte je Standort (wer welchen Standort bedienen darf).
         - Netzwerktechnik außer UniFi.
 

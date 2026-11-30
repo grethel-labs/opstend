@@ -21,7 +21,7 @@ export function Infrastructure() {
       <div className="page-head">
         <div>
           <div className="eyebrow">{site ?? t("All sites")}</div>
-          <h1>{t("Hosts and guests")}</h1>
+          <h1>{t("Systems")}</h1>
           <p className="muted">{t("Proxmox, Linux servers and their VMs, LXC and containers – with the same actions on every platform.")}</p>
         </div>
         <div className="row">
@@ -32,13 +32,13 @@ export function Infrastructure() {
       </div>
       <Tabs current={tab === "guests" ? "/infra?tab=guests" : "/infra"} items={[
         { path: "/infra", label: "Hosts", count: shownHosts.length },
-        { path: "/infra?tab=guests", label: t("Guests and containers"), count: shownGuests.filter((g) => !g.template).length },
+        { path: "/infra?tab=guests", label: t("VMs and containers"), count: shownGuests.filter((g) => !g.template).length },
       ]} />
       {tab === "guests" ? <GuestTable guests={shownGuests} /> : (
         <Card flush>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Host</th><th>{t("Platform")}</th><th className="hide-sm">CPU</th><th className="hide-sm">{t("Memory")}</th><th>{t("Guests")}</th><th>Updates</th><th>{t("State")}</th></tr></thead>
+              <thead><tr><th>Host</th><th>{t("Platform")}</th><th className="hide-sm">CPU</th><th className="hide-sm">{t("Memory")}</th><th>{t("VMs and containers")}</th><th>Updates</th><th>{t("State")}</th></tr></thead>
               <tbody>
                 {shownHosts.map((h) => (
                   <tr key={h.id} className="link" data-zorec={`host-${h.id}`} onClick={() => go(`/hosts/${encodeURIComponent(h.id)}`)}>
@@ -62,7 +62,7 @@ export function Infrastructure() {
 
 export function GuestTable({ guests }: { guests: Guest[] }) {
   const t = useT();
-  if (guests.length === 0) return <Card><Empty>{t("No guests.")}</Empty></Card>;
+  if (guests.length === 0) return <Card><Empty>{t("No VMs or containers.")}</Empty></Card>;
   const kind = { vm: "VM", lxc: "LXC", container: "Container" };
   return (
     <Card flush>

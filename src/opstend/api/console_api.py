@@ -374,7 +374,7 @@ def cluster_screen_routes(app: FastAPI, rt: Runtime) -> None:
     async def screen_open(body: dict[str, Any]) -> dict[str, Any]:
         found = _proxmox_for(rt, str(body.get("guest", "")))
         if found is None:
-            raise HTTPException(404, "no Proxmox access for this guest here")
+            raise HTTPException(404, "no Proxmox access for this VM or container here")
         guest, adapter = found
         info = await adapter.vnc(guest)
         return {

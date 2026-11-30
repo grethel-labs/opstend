@@ -77,7 +77,7 @@ export const views = [
   {
     id: "add-host", area: "start", url: "/#/infra/add",
     title: { de: "Host hinzufügen", en: "Add a host" },
-    intro: { de: "**Hosts und Gäste → Host hinzufügen** ist der normale Weg.", en: "**Hosts and guests → Add a host** is the usual way." },
+    intro: { de: "**Systeme → Host hinzufügen** ist der normale Weg.", en: "**Systems → Add a host** is the usual way." },
     marks: [
       { find: css('[data-zorec="add-lan"]'), de: "Netzsuche: findet Proxmox-, Linux- und wartende OpsTend-Geräte.", en: "Network search: finds Proxmox, Linux and waiting OpsTend machines." },
       { find: css('[data-zorec="add-external"]'), de: "Externer Host (z. B. VPS): wird über das VPN verbunden, das OpsTend findet oder einrichtet.", en: "External host (such as a VPS): connected through the VPN OpsTend finds or sets up." },
@@ -127,12 +127,12 @@ export const views = [
   },
   {
     id: "hosts", area: "daily", url: "/#/infra",
-    title: { de: "Hosts und Gäste", en: "Hosts and guests" },
+    title: { de: "Systeme", en: "Systems" },
     intro: { de: "Proxmox, Linux-Server, VMs, LXC und Container mit denselben Aktionen.", en: "Proxmox, Linux servers, VMs, LXC and containers with the same actions." },
     marks: [
       { find: css('a[data-zorec="add-host"]'), de: "Neuen Host hinzufügen.", en: "Add a new host." },
       { find: (page, t) => page.getByRole("link", { name: t("Proxmox clusters") }).first(), de: "Proxmox-Knoten zu einem HA-Cluster verbinden.", en: "Join Proxmox nodes into an HA cluster." },
-      { find: css(".content table"), de: "Auslastung, Gäste, Updates und Zustand jedes Hosts. Eine Zeile öffnet die Details.", en: "Load, guests, updates and state of every host. A row opens its details." },
+      { find: css(".content table"), de: "Auslastung, VMs und Container, Updates und Zustand jedes Hosts. Eine Zeile öffnet die Details.", en: "Load, VMs and containers, updates and state of every host. A row opens its details." },
     ],
   },
   {
@@ -154,7 +154,7 @@ export const views = [
     title: { de: "Proxmox-Cluster", en: "Proxmox clusters" },
     intro: { de: "Mehrere Proxmox-Knoten werden hier zu einem HA-Cluster.", en: "Turn several Proxmox nodes into one HA cluster here." },
     marks: [
-      { find: css(".content .card"), de: "Jeder Cluster mit Stimmen, Knoten und hochverfügbaren Gästen.", en: "Each cluster with its votes, nodes and highly available guests." },
+      { find: css(".content .card"), de: "Jeder Cluster mit Stimmen, Knoten und hochverfügbaren VMs und Containern.", en: "Each cluster with its votes, nodes and highly available VMs and containers." },
     ],
   },
   {

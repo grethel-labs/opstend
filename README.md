@@ -80,8 +80,8 @@ still missing: [What OpsTend is](docs/concept.md) · [Was OpsTend ist (deutsch)]
   on the best-placed node when there is none yet.
 - **Move applications** to another host while they run. The data is copied first, the service
   stops only for the last changes, and a failure puts it back where it was.
-- **Proxmox HA:** join standalone nodes into one cluster in the app and see, for every guest,
-  what it still needs to fail over.
+- **Proxmox HA:** join standalone nodes into one cluster in the app and see, for every VM and
+  container, what it still needs to fail over.
 
 <table>
   <tr>
@@ -90,7 +90,7 @@ still missing: [What OpsTend is](docs/concept.md) · [Was OpsTend ist (deutsch)]
   </tr>
   <tr>
     <td><img src="https://grethel-labs.github.io/opstend/screenshots/move.png" alt="Moving an application to another host" /><br /><sub><b>Move</b> an application, optionally with a fixed address that moves along.</sub></td>
-    <td><img src="https://grethel-labs.github.io/opstend/screenshots/proxmox-clusters.png" alt="Proxmox cluster overview" /><br /><sub><b>Proxmox clusters:</b> quorum, nodes and highly available guests.</sub></td>
+    <td><img src="https://grethel-labs.github.io/opstend/screenshots/proxmox-clusters.png" alt="Proxmox cluster overview" /><br /><sub><b>Proxmox clusters:</b> quorum, nodes and highly available VMs and containers.</sub></td>
   </tr>
 </table>
 
@@ -117,7 +117,7 @@ Each runs sealed in, with the devices and network access you allow – try it in
 
 - **Decisions first, not dashboards.** The start page shows what needs you: incidents, pending approvals and what OpsTend is fixing right now. Every change is a job with a plain-language preview, approval (or your policy), execution, readback and rollback.
 - **Proxmox and beyond.** Start, stop, snapshot, back up, clone and migrate VMs, LXC and containers with the same buttons on Proxmox VE, libvirt and Podman – on any Linux distribution and architecture.
-- **A network view that connects the dots.** UniFi ports, VLANs, PoE and Wi-Fi joined with Proxmox bridges, guest NICs, firewall rules and WireGuard. OpsTend finds what no single system sees – *a guest tagged VLAN 40 on a port that does not carry it* – and explains paths: *why can't my phone reach the media server?*
+- **A network view that connects the dots.** UniFi ports, VLANs, PoE and Wi-Fi joined with Proxmox bridges, the network cards of VMs and containers, firewall rules and WireGuard. OpsTend finds what no single system sees – *a VM tagged VLAN 40 on a port that does not carry it* – and explains paths: *why can't my phone reach the media server?*
 - **Applications in sealed boxes.** Each app gets its own network. A host firewall keeps it away from its host and your local network unless you allow it. Internet is off, limited to named hosts, or on – your choice; two apps talk only over a link you create. Containers run in their own user namespace: root inside is an unprivileged user on the host.
 - **Applications that update themselves safely.** New versions are first tried on a copy of the data; if one fails for real, data and the exact old version come back ([how](docs/app-updates.md)).
 - **A failed host is not the end.** Its applications can start on another host from their backups, after asking or by itself ([how, and its limits](docs/resilience.md)).

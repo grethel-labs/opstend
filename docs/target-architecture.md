@@ -116,8 +116,20 @@ default. People work on a controller; a managed node's web app only points there
 5. FreeIPA and authentik as services run by OpsTend. FreeIPA in practice needs its own
    VM, so VMs must become a runtime for services.
 
-## Open decision
+## OpenBao: decided, not yet built
 
-OpenBao starts sealed after every restart. Either OpsTend unseals it (convenient; whoever
-takes over OpsTend gets OpenBao too) or a person does (safer; needed after every
-restart). Proposal: offer both, default to automatic, and say what that means.
+**Unsealing.** OpenBao starts sealed after every restart. Both ways exist:
+
+- **Automatic** (default): OpsTend unseals it. Convenient, but whoever takes over a
+  controller can then open OpenBao too.
+- **Manual:** a person unseals it. Safer, and still easy: a message to the phone, one
+  page to paste or scan the key (OpsTend only passes it on and never keeps it), one key or
+  for example 2 of 3 shares with the progress shown, and the list of applications that
+  wait.
+
+**Permissions per node, in the web app.** By itself a node gets only what the
+applications on it need, and that moves with them. A person grants anything more, per
+node and area, to read or to read and change, with a warning for external nodes. Each
+node shows what it may do and why; grants and use are logged. Taking a grant away stops
+future access. What was already read may still be on the node, so OpsTend then asks to
+change the secret.

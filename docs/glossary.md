@@ -8,7 +8,7 @@
 | --- | --- |
 | **Node** | A machine that runs OpsTend and belongs to the cluster |
 | **Host** | A managed system: a node, a Proxmox node or another machine |
-| **Guest** | A VM, LXC or container on a host |
+| **VMs and containers** | What runs on a host: virtual machines, LXC and containers (Proxmox calls them guests). Not the same as a service, which is the software inside. |
 | **Cluster** | All nodes together; they share data and work |
 | **Controller (voter)** | A node with a vote: voters hold the data, decide together and elect a **leader**. A majority must be reachable |
 | **Member** | Your own machine at home without a vote |

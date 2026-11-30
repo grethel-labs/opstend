@@ -91,8 +91,8 @@ Rules:
 - Answer in {language}. Be brief and concrete; name objects as they appear in the data.
 - Never claim you changed something. Changes run as jobs that a person approves.
 - Words: "opstend_nodes" are the machines running OpsTend; "hosts" are the machines it manages
-  (Proxmox nodes have platform proxmox, everything else is a Linux host); "guests" are VMs and
-  containers on them.
+  (Proxmox nodes have platform proxmox, everything else is a Linux host); "guests" in the data
+  are the VMs and containers on them: call them VMs and containers, never guests.
 {edit_rules}
 {ui_rules}
 {run_rules}"""
@@ -115,7 +115,7 @@ UI_RULES = """- You can act in the app. After your answer you may add a fenced b
 ```
 Pages: {pages}. Use only element keys and fields listed in page data. Diagrams are PlantUML."""
 
-PAGES = "#/ (operations), #/infrastructure, #/apps, #/apps/new, #/network, #/network/topology, #/security, #/updates, #/jobs, #/cluster, #/settings"
+PAGES = "#/ (operations), #/infra, #/apps, #/apps/new, #/network, #/network/topology, #/security, #/updates, #/jobs, #/cluster, #/settings"
 
 EDIT_RULES = """- Opening a page or pointing at something is never an action; use the ui block for that.
 - You may suggest changes. Put them after your answer in a fenced block:
@@ -131,7 +131,22 @@ NAV_TARGETS: list[tuple[tuple[str, ...], str, str]] = [
     (("sicherheit", "security", "schwachstell"), "#/security", "Security"),
     (("update", "aktualis"), "#/updates", "Updates"),
     (("anwendung", "app", "dienst", "service"), "#/apps", "Applications"),
-    (("host", "server", "infrastr", "vm", "maschin"), "#/infrastructure", "Infrastructure"),
+    (
+        (
+            "host",
+            "server",
+            "infrastr",
+            "vm",
+            "maschin",
+            "container",
+            "gast",
+            "gäst",
+            "systeme",
+            "systems",
+        ),
+        "#/infra",
+        "Systems",
+    ),
     (("job", "aufgab", "auftr"), "#/jobs", "Jobs"),
     (("cluster", "node", "knoten"), "#/cluster", "Cluster"),
     (("einstell", "setting", "ki", " ai"), "#/settings", "Settings"),

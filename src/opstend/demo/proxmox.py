@@ -71,7 +71,7 @@ def preflight(name: str, ids: list[str]) -> dict[str, Any]:
         ),
         cluster.Check(True, tr("None of the nodes is in a cluster yet.")),
         cluster.Check(
-            True, tr("Only the first node may have guests; joining nodes must be empty.")
+            True, tr("Only the first node may have VMs or containers; joining nodes must be empty.")
         ),
         cluster.Check(
             len(ids) >= 3,
@@ -111,7 +111,7 @@ async def form_cluster(rt: Any, name: str, ids: list[str], progress: Progress) -
             tr(
                 "{n} nodes behind one connection: {summary}",
                 n=len(docs),
-                summary=tr("{hosts} hosts and {guests} guests", hosts=len(docs), guests=0),
+                summary=tr("{hosts} hosts, {guests} VMs and containers", hosts=len(docs), guests=0),
             )
         ),
     )
@@ -142,7 +142,7 @@ def guest_ha(rt: Any, guest: Guest) -> dict[str, Any]:
     if not guest.host_id.startswith("pve:home:"):
         return {
             "available": False,
-            "reason": tr("Only Proxmox guests can be made highly available."),
+            "reason": tr("Only Proxmox VMs and containers can be made highly available."),
         }
     protected = "opstend.ha" in guest.tags
     shared = guest.kind == "vm"

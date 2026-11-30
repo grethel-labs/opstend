@@ -84,7 +84,7 @@ function Shell() {
   const decisions = ov?.decisions.length ?? 0;
   const nav: { group?: string; path: string; icon: string; label: string; badge?: number }[] = [
     { path: "/", icon: "ops", label: t("Operations"), badge: decisions },
-    { group: t("Infrastructure"), path: "/infra", icon: "server", label: t("Hosts and guests") },
+    { group: t("Infrastructure"), path: "/infra", icon: "server", label: t("Systems") },
     { path: "/apps", icon: "box", label: t("Applications") },
     { path: "/network", icon: "network", label: t("Network") },
     { group: t("Care"), path: "/security", icon: "shield", label: t("Security") },
@@ -211,7 +211,7 @@ function Search() {
       <Icon name="search" size={16} />
       <label className="sr-only" htmlFor="global-search">{t("Search")}</label>
       <input id="global-search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setQ(""); if (e.key === "Enter" && hits[0]) { go(hits[0].to); setQ(""); } }}
-        placeholder={t("Search host, guest, device or address")} autoComplete="off" />
+        placeholder={t("Search host, VM, container, device or address")} autoComplete="off" />
       {hits.length > 0 && (
         <div className="search-results" role="listbox">
           {hits.map((h) => (
