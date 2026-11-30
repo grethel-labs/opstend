@@ -71,6 +71,8 @@ class Session:
     lang: str = "de"
     # The account's state at sign-in; a changed password or role ends older sessions.
     epoch: int = 0
+    # A model acts in this session: it may look and prepare, never approve.
+    ai: bool = False
 
 
 @dataclass

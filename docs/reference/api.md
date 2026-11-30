@@ -80,6 +80,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/offsite` | admin (web app only) | Stop copying backups outside |
 | `GET /api/offsite/copies` | admin | Every copy in the storage outside, newest first, asked there right now |
 | `POST /api/offsite/fetch` | operator | Bring a copy back to one of your machines, so it can be restored |
+| `GET /api/web-certificate` | viewer | This node's web certificate (it is public), and whether a program using the address of this request will accept its names |
 | `GET /api/tokens` | admin | The API tokens, without their secrets |
 | `POST /api/tokens` | admin (web app only) | Create an API token |
 | `DELETE /api/tokens/{token_id}` | admin (web app only) | Revoke an API token at once, on every node |
@@ -329,6 +330,13 @@ The translation catalog of one language, keyed by the English text.
 
 ## API tokens
 
+### `GET /api/web-certificate`
+
+This node's web certificate (it is public), and whether a program using the
+address of this request will accept its names.
+
+Role: **viewer**.
+
 ### `GET /api/tokens`
 
 The API tokens, without their secrets.
@@ -348,6 +356,7 @@ Body (`NewToken`):
 | `name` | string | **required** |  |
 | `role` | Role | `"operator"` |  |
 | `days` | integer | `90` | 0: does not expire |
+| `kind` | `api` \\| `ai` | `"api"` | `ai`: for an AI program. It works only on `/mcp`, cannot approve anything and has at most the operator role. |
 
 ### `DELETE /api/tokens/{token_id}`
 

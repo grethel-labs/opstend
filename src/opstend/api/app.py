@@ -9,16 +9,21 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.routing import Route
 
-from opstend import __version__, actions, i18n, system_services
+from opstend import __version__, actions, i18n, system_services, webtls
 from opstend import setup as first_start
 from opstend.adapters.base import Capability
+from opstend.ai_tools import bridge
+from opstend.ai_tools import http as mcp_http
+from opstend.ai_tools import server as mcp_server
 from opstend.api import account as account_api
 from opstend.api import builds as builds_api
 from opstend.api import console_api, onboarding_api, proxmox_api, zorec_api
@@ -86,6 +91,11 @@ class NewToken(BaseModel):
     name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$")
     role: Role = Role.OPERATOR
     days: int = Field(default=90, ge=0, le=730, description="0: does not expire")
+    kind: Literal["api", "ai"] = Field(
+        default="api",
+        description="`ai`: for an AI program. It works only on `/mcp`, cannot approve "
+        "anything and has at most the operator role.",
+    )
 
 
 class JoinExisting(BaseModel):
@@ -215,9 +225,10 @@ def build_app(rt: Runtime) -> FastAPI:
     sessions = Sessions()
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await rt.start()
-        yield
+        async with app.state.mcp.manager.run():
+            yield
         await rt.stop()
 
     app = FastAPI(
@@ -265,9 +276,13 @@ def build_app(rt: Runtime) -> FastAPI:
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         bearer = bearer_value(request)
+        # A tool call from inside this process (see ai_tools.bridge).
+        bridged: Session | None = request.scope.get(bridge.SESSION)
         # With a token the cookie is ignored completely, so there is nothing to forge:
         # browsers never add an Authorization header to another site's request.
-        session = None if bearer is not None else live_session(request.cookies.get(COOKIE))
+        session = bridged or (
+            None if bearer is not None else live_session(request.cookies.get(COOKIE))
+        )
         token = i18n.current.set(
             i18n.pick(request.headers.get("accept-language"), session.lang if session else None)
         )
@@ -281,6 +296,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 return JSONResponse({"detail": i18n.localize(text)}, 403)
             if (
                 bearer is None
+                and bridged is None
                 and request.url.path.startswith("/api/")
                 and request.method not in ("GET", "HEAD")
                 and request.url.path
@@ -314,7 +330,7 @@ def build_app(rt: Runtime) -> FastAPI:
         header = request.headers.get("authorization", "")
         return header[7:].strip() if header[:7].lower() == "bearer " else None
 
-    def token_session(request: Request, value: str) -> Session:
+    def token_session(request: Request, value: str, kind: str = "api") -> Session:
         parsed = parse_api_token(value)
         record = rt.store.get("api_token", parsed[0]) if parsed else None
         found = None
@@ -323,6 +339,13 @@ def build_app(rt: Runtime) -> FastAPI:
             if owner is None and rt.demo:
                 owner = {"role": Role.ADMIN}  # the demo account is not stored
             found = api_token_session(parsed[1], record, owner, time.time())
+        if found is not None and record is not None and record.get("kind", "api") != kind:
+            raise HTTPException(
+                401,
+                tr("This AI access works only over MCP, at /mcp.")
+                if kind == "api"
+                else tr("MCP needs an AI access, not an API token. Create one under API."),
+            )
         if found is None:
             address = request.client.host if request.client else "?"
             if not sessions.allow_login(f"token:{address}", limit=30):
@@ -349,6 +372,9 @@ def build_app(rt: Runtime) -> FastAPI:
         return None
 
     def current(request: Request) -> Session:
+        bridged: Session | None = request.scope.get(bridge.SESSION)
+        if bridged is not None:
+            return bridged
         bearer = bearer_value(request)
         if bearer is not None:
             return token_session(request, bearer)
@@ -360,7 +386,9 @@ def build_app(rt: Runtime) -> FastAPI:
     def role(minimum: Role) -> Callable[[Request], Session]:
         def check(request: Request) -> Session:
             s = current(request)
-            if RANK[s.role] < RANK[minimum]:
+            # Whatever role a model's session claims, nothing of an administrator.
+            most = min(s.role, Role.OPERATOR, key=RANK.__getitem__) if s.ai else s.role
+            if RANK[most] < RANK[minimum]:
                 raise HTTPException(403, tr("Your role does not allow this"))
             return s
 
@@ -368,6 +396,10 @@ def build_app(rt: Runtime) -> FastAPI:
         return check
 
     viewer, operator, admin = role(Role.VIEWER), role(Role.OPERATOR), role(Role.ADMIN)
+
+    def decided_by_a_person(s: Session) -> None:
+        if s.ai:
+            raise HTTPException(403, tr("An AI can prepare changes. A person approves them."))
 
     def session_json(s: Session) -> dict[str, Any]:
         return {
@@ -581,7 +613,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     def person(request: Request) -> Session:
         """Anyone signed in to the web app, whatever their role; never an API token."""
-        if bearer_value(request) is not None:
+        if bearer_value(request) is not None or bridge.SESSION in request.scope:
             raise HTTPException(403, tr("API tokens cannot change how a person signs in."))
         return current(request)
 
@@ -591,6 +623,27 @@ def build_app(rt: Runtime) -> FastAPI:
     users_api.routes(app, rt, sessions, interactive, person)
     disaster_api.routes(app, rt, sessions, admin, interactive)
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)
+
+    @app.get("/api/web-certificate", tags=["API tokens"])
+    async def web_certificate(request: Request, _: Session = Depends(viewer)) -> dict[str, Any]:
+        """This node's web certificate (it is public), and whether a program using the
+        address of this request will accept its names.
+        """
+        found = rt.web_certificate
+        try:
+            pem = found.read_bytes() if found is not None else b""
+        except OSError:
+            pem = b""
+        if not pem:
+            raise HTTPException(404, tr("This node does not serve its own certificate."))
+        address = urlsplit(f"//{request.headers.get('host', '')}").hostname or ""
+        return {
+            "pem": pem.decode(),
+            "fingerprint": webtls.fingerprint(pem),
+            "names": webtls.names(pem),
+            "address": address,
+            "covers": webtls.covers(pem, address),
+        }
 
     @app.get("/api/tokens", tags=["API tokens"])
     async def list_tokens(_: Session = Depends(admin)) -> list[dict[str, Any]]:
@@ -612,6 +665,8 @@ def build_app(rt: Runtime) -> FastAPI:
         """Create an API token. The token is in this answer only; it cannot be shown again."""
         if RANK[body.role] > RANK[s.role]:
             raise HTTPException(403, tr("Your role does not allow this"))
+        if body.kind == "ai" and body.role == Role.ADMIN:
+            raise HTTPException(422, tr("An AI access can read, or also prepare jobs."))
         if any(t["name"] == body.name for t in rt.store.list("api_token")):
             raise HTTPException(409, tr("There is already a token with this name."))
         value, token_id, public = new_api_token()
@@ -624,10 +679,14 @@ def build_app(rt: Runtime) -> FastAPI:
             "created_by": s.user,
             "created_at": now,
             "expires": now + body.days * 86400 if body.days else None,
+            "kind": body.kind,
         }
         await rt.write({"op": "put", "kind": "api_token", "id": token_id, "data": record})
         rt.audit.record(
-            s.user, "api_token.create", f"api_token/{body.name}", detail={"role": body.role}
+            s.user,
+            "api_token.create",
+            f"api_token/{body.name}",
+            detail={"role": body.role, "kind": body.kind},
         )
         return {"id": token_id, "name": body.name, "token": value, "expires": record["expires"]}
 
@@ -1151,6 +1210,7 @@ def build_app(rt: Runtime) -> FastAPI:
         """Approve a previewed job; it runs on the cluster leader. Send the `fingerprint` of the
         preview you saw: if the facts changed since, approval is refused.
         """
+        decided_by_a_person(s)
         if s.role != Role.ADMIN:
             try:
                 steps = rt.engine.get(job_id).steps
@@ -1168,6 +1228,7 @@ def build_app(rt: Runtime) -> FastAPI:
     @app.post("/api/jobs/{job_id}/reject")
     async def reject(job_id: str, body: Reject, s: Session = Depends(operator)) -> Any:
         """Reject a job that waits for approval."""
+        decided_by_a_person(s)
         try:
             return dump(await rt.engine.reject(job_id, s.user, body.reason))
         except JobError as exc:
@@ -1411,6 +1472,34 @@ def build_app(rt: Runtime) -> FastAPI:
     # -- web app -----------------------------------------------------------
 
     # Serve only files that exist in the built web app, by exact name.
+    def ai_access(request: Request) -> Session:
+        value = bearer_value(request)
+        try:
+            if value is None:
+                raise HTTPException(
+                    401, tr("MCP needs an AI access, not an API token. Create one under API.")
+                )
+            found = token_session(request, value, kind="ai")
+        except HTTPException as exc:
+            raise PermissionError(str(exc.detail)) from exc
+        found.ai, found.user = True, f"ai:{found.name}"
+        found.lang = i18n.pick(request.headers.get("accept-language"), "en")
+        return found
+
+    def no_ai_here(_request: Request) -> str | None:
+        if not rt.restricted:
+            return None
+        return str(
+            tr(
+                "This machine only carries out what OpsTend decides. Open OpsTend at {addresses}.",
+                addresses=", ".join(rt.controller_urls()),
+            )
+        )
+
+    mcp = mcp_http.Endpoint(app, ai_access, no_ai_here, mcp_server.audit_with(rt.audit.record))
+    app.state.mcp = mcp
+    app.router.routes.append(Route("/mcp", endpoint=mcp, methods=["GET", "POST", "DELETE"]))
+
     static_files = (
         {str(f.relative_to(STATIC)): f for f in STATIC.rglob("*") if f.is_file()}
         if STATIC.is_dir()

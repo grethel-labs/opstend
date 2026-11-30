@@ -1,0 +1,300 @@
+"""What an AI can do with OpsTend: one list, for Zorec and for other programs.
+
+Every tool is a route of the REST API, called with the rights of whoever the AI acts
+for. So the same checks, previews and audit records apply as in the web app; there is
+no second way in. Two rules hold by construction:
+
+* **No tool approves anything.** A tool that changes something only prepares a job,
+  which waits for a person.
+* **No tool takes or returns a secret.** Installing applications and changing their
+  settings stay in the web app, where a person types the passwords.
+
+Names and descriptions are for models, so they are in English and not translated.
+`tests/test_ai_tools.py` checks every entry against the API.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from opstend.api.auth import Role
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    title: str
+    description: str
+    method: str
+    path: str  # may hold {placeholders}, filled from the arguments
+    params: dict[str, dict[str, Any]] = field(default_factory=dict)  # JSON Schema
+    required: tuple[str, ...] = ()
+    role: Role = Role.VIEWER
+    changes: bool = False  # prepares a job
+    items: str | None = None  # the list in the answer that `search` and `limit` narrow
+    fixed: dict[str, Any] = field(default_factory=dict)  # always sent in the body
+
+    def input_schema(self) -> dict[str, Any]:
+        properties = dict(self.params)
+        if self.items is not None:
+            properties["search"] = {
+                "type": "string",
+                "description": "Only entries whose text contains this (not case sensitive).",
+            }
+            properties["limit"] = {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500,
+                "description": "At most this many entries (default 100).",
+            }
+        schema: dict[str, Any] = {
+            "type": "object",
+            "properties": properties,
+            "additionalProperties": False,
+        }
+        if self.required:
+            schema["required"] = list(self.required)
+        return schema
+
+
+def _text(description: str, **more: Any) -> dict[str, Any]:
+    return {"type": "string", "description": description, **more}
+
+
+def _id(what: str) -> dict[str, Any]:
+    return _text(f"The id of the {what}, as a list tool returns it.", minLength=1, maxLength=200)
+
+
+def _read(name: str, title: str, description: str, path: str, **more: Any) -> Tool:
+    return Tool(name, title, description, "GET", path, **more)
+
+
+def _one(name: str, title: str, description: str, path: str, what: str) -> Tool:
+    return _read(name, title, description, path, params={"id": _id(what)}, required=("id",))
+
+
+TOOLS: tuple[Tool, ...] = (
+    # -- looking -----------------------------------------------------------
+    _read(
+        "fleet_overview",
+        "Overview",
+        "The state of the whole fleet at a glance: counts, what needs attention and what "
+        "waits for a person's decision. Start here.",
+        "/api/overview",
+    ),
+    _read(
+        "list_systems",
+        "Systems",
+        "All managed machines (Linux servers, Proxmox nodes) with health, operating system, "
+        "load and the number of waiting updates.",
+        "/api/hosts",
+        items="",
+    ),
+    _one("get_system", "System", "One machine in detail.", "/api/hosts/{id}", "system"),
+    _read(
+        "list_vms_and_containers",
+        "VMs and containers",
+        "All virtual machines and containers with their state and the machine they run on.",
+        "/api/guests",
+        items="",
+    ),
+    _one(
+        "get_vm_or_container",
+        "VM or container",
+        "One virtual machine or container in detail.",
+        "/api/guests/{id}",
+        "VM or container",
+    ),
+    _read(
+        "list_services",
+        "Services",
+        "Services with their health and where they run.",
+        "/api/services",
+        items="",
+    ),
+    _read(
+        "list_applications",
+        "Applications",
+        "Applications OpsTend installed and looks after, with state and machine.",
+        "/api/workloads",
+        items="",
+    ),
+    _one(
+        "get_application",
+        "Application",
+        "One application in detail: services, ports, network rules and its commands.",
+        "/api/workloads/{id}",
+        "application",
+    ),
+    _one(
+        "list_application_backups",
+        "Backups of an application",
+        "The backups of one application, where they are kept and whether they were test restored.",
+        "/api/workloads/{id}/backups",
+        "application",
+    ),
+    _read(
+        "list_catalog",
+        "Application catalog",
+        "The software that can be installed.",
+        "/api/catalog",
+        items="",
+    ),
+    _read(
+        "network_overview",
+        "Network",
+        "Networks, network devices, clients, firewall rules and what stands out.",
+        "/api/network",
+    ),
+    _read(
+        "network_topology",
+        "Topology",
+        "How machines, devices and networks are connected.",
+        "/api/network/topology",
+    ),
+    Tool(
+        "explain_network_path",
+        "Network path",
+        "How one system reaches another through VLANs and the firewall, and what blocks it. "
+        "Changes nothing.",
+        "POST",
+        "/api/network/explain",
+        params={
+            "src": _text("Where from: a name or id of a system."),
+            "dst": _text("Where to: a name or id of a system."),
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        },
+        required=("src", "dst"),
+    ),
+    _read(
+        "security_findings",
+        "Security findings",
+        "Known weaknesses, ranked by what is actively exploited and reachable.",
+        "/api/security",
+    ),
+    _read("list_updates", "Updates", "Waiting updates and the rollout plan.", "/api/updates"),
+    _read(
+        "list_jobs",
+        "Jobs",
+        "Jobs: what was done, what runs and what waits for approval.",
+        "/api/jobs",
+        params={"open": {"type": "boolean", "description": "Only unfinished jobs."}},
+        items="",
+    ),
+    _one("get_job", "Job", "One job with its steps and history.", "/api/jobs/{id}", "job"),
+    _read(
+        "recent_events",
+        "Events",
+        "The latest entries of the audit log: who did what.",
+        "/api/events",
+    ),
+    _read(
+        "cluster_status",
+        "OpsTend cluster",
+        "The machines running OpsTend, which of them decide, and which one leads.",
+        "/api/cluster",
+    ),
+    # -- preparing changes: each result is a job that waits for a person ------
+    Tool(
+        "prepare_application_action",
+        "Prepare an application action",
+        "Prepare a job for an application. It does NOT run: a person approves it in OpsTend. "
+        "Actions: start, stop, restart, backup, test, remove, sandbox, move (needs `host`), "
+        "restore, verify_backup, delete_backup (need `backup`), recover (needs `backup` and "
+        "`host`), command (needs `command`, the id of one of the application's commands).",
+        "POST",
+        "/api/workloads/{id}/actions",
+        params={
+            "id": _id("application"),
+            "action": _text(
+                "What to do.",
+                enum=[
+                    "start",
+                    "stop",
+                    "restart",
+                    "backup",
+                    "test",
+                    "remove",
+                    "sandbox",
+                    "move",
+                    "restore",
+                    "verify_backup",
+                    "delete_backup",
+                    "recover",
+                    "command",
+                ],
+            ),
+            "backup": _text("The id of a backup.", maxLength=32),
+            "host": _text("The id of a machine to move to."),
+            "command": _text("The id of one of the application's commands.", maxLength=32),
+        },
+        required=("id", "action"),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
+    Tool(
+        "prepare_vm_or_container_action",
+        "Prepare a VM or container action",
+        "Prepare a job for a virtual machine or container. It does NOT run: a person "
+        'approves it. For `power`, set params to {"action": "start" | "stop" | '
+        '"reboot" | "shutdown"}.',
+        "POST",
+        "/api/guests/{id}/jobs",
+        params={
+            "id": _id("VM or container"),
+            "action": _text(
+                "What to do.", enum=["power", "snapshot", "backup", "clone", "migrate"]
+            ),
+            "params": {"type": "object", "description": "Details of the action."},
+        },
+        required=("id", "action"),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
+    Tool(
+        "prepare_update_rollout",
+        "Prepare updates",
+        "Prepare one coordinated update of the given targets (ids from list_updates), or of "
+        "everything. It does NOT run: a person approves it.",
+        "POST",
+        "/api/rollouts",
+        params={
+            "targets": {
+                "type": "array",
+                "items": {"type": "string"},
+                "maxItems": 200,
+                "description": "Which targets; leave out for all.",
+            }
+        },
+        role=Role.OPERATOR,
+        changes=True,
+    ),
+    Tool(
+        "prepare_network_fix",
+        "Prepare a network fix",
+        "Prepare the job that fixes a network insight that has an automatic fix. It does "
+        "NOT run: a person approves it.",
+        "POST",
+        "/api/network/insights/{id}/fix",
+        params={"id": _id("network insight")},
+        required=("id",),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
+    # -- the assistant --------------------------------------------------------
+    Tool(
+        "ask_zorec",
+        "Ask Zorec",
+        "Ask Zorec, OpsTend's own assistant, a question about this fleet in plain language. "
+        "It answers from the live state and may suggest jobs; it changes nothing.",
+        "POST",
+        "/api/zorec",
+        params={"question": _text("The question.", minLength=1, maxLength=2000)},
+        required=("question",),
+    ),
+)
+
+BY_NAME = {tool.name: tool for tool in TOOLS}
+# What Zorec itself gets: everything but asking itself.
+FOR_ZOREC = tuple(tool for tool in TOOLS if tool.name != "ask_zorec")

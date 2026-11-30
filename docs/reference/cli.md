@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,plan,apply,fingerprint,check-config} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,web-certificate,plan,apply,fingerprint,check-config} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,plan,apply,fingerprint,check-config}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,web-certificate,plan,apply,fingerprint,check-config}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -33,6 +33,8 @@ positional arguments:
                         are lost (root)
     recovery            bring OpsTend back after a disaster (root, service stopped)
     setup-code          show the code that sets up a new installation (root)
+    web-certificate     show the web app's certificate, or make a new one for this
+                        machine's addresses
     plan                show what `apply` would change
     apply               set up or change an OpsTend as described in a YAML file
     fingerprint         show the identity of a host before adding it
@@ -241,6 +243,20 @@ usage: opstend setup-code [-h] [--config CONFIG]
 
 options:
   -h, --help       show this help message and exit
+  --config CONFIG
+```
+
+## `opstend web-certificate`
+
+```text
+usage: opstend web-certificate [-h] [--renew] [--address ADDRESS] [--folder FOLDER]
+                               [--config CONFIG]
+
+options:
+  -h, --help         show this help message and exit
+  --renew            replace it (root)
+  --address ADDRESS  a further name or address
+  --folder FOLDER
   --config CONFIG
 ```
 

@@ -123,6 +123,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Die Anmeldung kann einen zweiten Faktor aus einer Authenticator-App verlangen, mit Wiederherstellungscodes.
 - Dein Handy erfährt von Störungen und offenen Entscheidungen, über ntfy oder einen Webhook.
 - Jede Person hat ein eigenes Konto (Betrachter, Bediener oder Administrator); Änderungen an einem Konto gelten sofort auf jedem Knoten.
+- Andere KI-Programme verbinden sich über das Model Context Protocol, in der aktuellen und den früheren Versionen. Sie können lesen, Zorec fragen und Aufträge vorbereiten; freigeben oder Geheimnisse sehen können sie nicht.
 
 **Noch nicht**
 

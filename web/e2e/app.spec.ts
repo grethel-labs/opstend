@@ -528,6 +528,25 @@ test("API tokens are shown once and can be revoked", async ({ page }) => {
   await expect(row).toHaveCount(0);
 });
 
+test("an AI program gets its own access, which cannot be an administrator", async ({ page }) => {
+  await page.goto("/#/settings?tab=api");
+  const rights = page.locator('select[name="token-role"]');
+  await rights.selectOption("admin");
+  await page.locator('select[name="token-kind"]').selectOption("ai");
+  await expect(rights.locator("option")).toHaveText(["Nur lesen", "Lesen und Änderungen vorbereiten (du gibst sie frei)"]);
+  await page.locator('input[name="token-name"]').fill("assistant");
+  await page.getByRole("button", { name: "Token erstellen" }).click();
+  const shown = page.getByTestId("new-token");
+  await expect(shown.getByTestId("copy-value").first()).toContainText("ot_");
+  await expect(shown).toContainText("claude mcp add --transport http opstend");
+  await expect(shown).toContainText("/mcp");
+  await page.getByRole("button", { name: "Ich habe es gespeichert" }).click();
+  const row = page.locator(".item", { hasText: "assistant" });
+  await expect(row).toContainText("KI-Zugang");
+  await row.getByRole("button", { name: "Widerrufen" }).click();
+  await expect(row).toHaveCount(0);
+});
+
 test("an external host can use your own VPN instead", async ({ page }) => {
   await page.goto("/#/infra/add");
   await page.getByRole("button", { name: /Externer Host/ }).click();

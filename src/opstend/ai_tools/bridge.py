@@ -1,0 +1,121 @@
+"""Carrying out a tool: the same REST request the web app would send, inside this
+process, as the person (or AI access) the model acts for.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from opstend.ai_tools.catalog import Tool
+from opstend.api.auth import Session
+
+# Where the REST layer finds who a bridged request acts for. Only code in this
+# process can put it into a request; nothing sent over the network can.
+SESSION = "opstend.ai_session"
+MAX_ANSWER = 60_000  # characters of one result: more would drown a model's context
+
+
+class _As:
+    def __init__(self, app: ASGIApp, session: Session) -> None:
+        self.app, self.session = app, session
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        await self.app({**scope, SESSION: self.session}, receive, send)
+
+
+class ToolError(Exception):
+    """Why a call did not work, in words the model can act on."""
+
+
+def request_for(tool: Tool, arguments: dict[str, Any]) -> tuple[str, dict[str, Any], Any]:
+    """The path, query and body of a call; refuses what the tool does not take."""
+    schema = tool.input_schema()
+    unknown = sorted(set(arguments) - set(schema["properties"]))
+    if unknown:
+        raise ToolError(f"unknown argument: {unknown[0]}")
+    missing = [name for name in tool.required if arguments.get(name) in (None, "")]
+    if missing:
+        raise ToolError(f"missing argument: {missing[0]}")
+    for name, value in arguments.items():
+        allowed = schema["properties"][name].get("enum")
+        if allowed and value not in allowed:
+            raise ToolError(f"{name} must be one of: {', '.join(allowed)}")
+    path, rest = tool.path, {}
+    for name, value in arguments.items():
+        if f"{{{name}}}" in path:
+            # An id may hold ":" but never leaves its place in the address.
+            text = str(value)
+            if "/" in text or text in (".", ".."):
+                raise ToolError(f"{name} is not an id")
+            path = path.replace(f"{{{name}}}", quote(text, safe=":@"))
+        elif name not in ("search", "limit"):
+            rest[name] = value
+    if tool.method == "GET":
+        query = {k: str(v).lower() if isinstance(v, bool) else v for k, v in rest.items()}
+        return path, query, None
+    return path, {}, {**rest, **tool.fixed}
+
+
+def narrow(tool: Tool, found: Any, arguments: dict[str, Any]) -> Any:
+    """Apply `search` and `limit` to the list in an answer."""
+    if tool.items is None:
+        return found
+    entries = found if tool.items == "" else found.get(tool.items)
+    if not isinstance(entries, list):
+        return found
+    wanted = str(arguments.get("search") or "").casefold()
+    if wanted:
+        entries = [
+            e
+            for e in entries
+            if wanted in json.dumps(e, default=str, ensure_ascii=False).casefold()
+        ]
+    limit = int(arguments.get("limit") or 100)
+    shown = entries[: max(1, min(limit, 500))]
+    result: Any = {"total": len(entries), "entries": shown}
+    return result if tool.items == "" else {**found, tool.items: result}
+
+
+def as_text(result: Any) -> str:
+    text = json.dumps(result, default=str, ensure_ascii=False, separators=(",", ":"))
+    if len(text) <= MAX_ANSWER:
+        return text
+    return (
+        text[:MAX_ANSWER]
+        + f"\n[cut: {len(text)} characters in all. Narrow it with search or limit, or look at "
+        "one entry.]"
+    )
+
+
+async def call(
+    app: ASGIApp,
+    session: Session,
+    tool: Tool,
+    arguments: dict[str, Any],
+    language: str = "en",
+) -> Any:
+    path, query, body = request_for(tool, arguments)
+    transport = httpx.ASGITransport(app=_As(app, session), raise_app_exceptions=False)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="https://opstend.internal", timeout=300
+    ) as client:
+        response = await client.request(
+            tool.method,
+            path,
+            params=query or None,
+            json=body,
+            headers={"accept-language": language},
+        )
+    try:
+        found = response.json()
+    except ValueError:
+        found = {"detail": response.text[:500]}
+    if response.status_code >= 400:
+        detail = found.get("detail") if isinstance(found, dict) else found
+        raise ToolError(f"{response.status_code}: {as_text(detail)}")
+    return narrow(tool, found, arguments)

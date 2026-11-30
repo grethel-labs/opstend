@@ -11,6 +11,7 @@ dependencies = [
     "cryptography>=44",
     "fastapi>=0.115",
     "httpx>=0.28",
+    "mcp>=2.3,<3",
     "pydantic>=2.9",
     "pyyaml>=6.0.2",
     "segno>=1.6",

@@ -230,6 +230,7 @@ class Runtime:
         self._vpn_enforced = 0.0
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
         self._views_under_way: dict[str, asyncio.Task[None]] = {}
+        self.web_certificate: Path | None = None  # set when the web app serves TLS
         self._tasks: list[asyncio.Task[Any]] = []
         self.started_at = datetime.now(UTC)
         self.engine.on_change(

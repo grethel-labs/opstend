@@ -142,6 +142,7 @@ pillars:
         - Preview, approval (by you or your policy), execution, check and rollback for every change, with a tamper-evident log.
         - Automation rules with budgets, pauses, maintenance windows and a kill switch.
         - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose.
+        - Other AI programs connect over the Model Context Protocol, current and earlier versions, to look, ask Zorec and prepare jobs; they cannot approve one or see a secret.
         - Signing in can require a second factor from an authenticator app, with recovery codes.
         - Your phone hears about problems and waiting decisions, through ntfy or a webhook.
         - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.
@@ -158,6 +159,7 @@ pillars:
         - Die Anmeldung kann einen zweiten Faktor aus einer Authenticator-App verlangen, mit Wiederherstellungscodes.
         - Dein Handy erfährt von Störungen und offenen Entscheidungen, über ntfy oder einen Webhook.
         - Jede Person hat ein eigenes Konto (Betrachter, Bediener oder Administrator); Änderungen an einem Konto gelten sofort auf jedem Knoten.
+        - Andere KI-Programme verbinden sich über das Model Context Protocol, in der aktuellen und den früheren Versionen. Sie können lesen, Zorec fragen und Aufträge vorbereiten; freigeben oder Geheimnisse sehen können sie nicht.
       missing:
         - Rechte je Standort - eine Rolle gilt für die ganze Flotte. Passkeys.
         - Direkt aus der Benachrichtigung freigeben, E-Mail und Web-Push der installierten App.
