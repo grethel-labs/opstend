@@ -50,6 +50,39 @@ backed up over the good backups.
 These are backups of your applications. OpsTend's own state has [its own
 copies](disaster-recovery.md).
 
+## Outside the fleet
+
+Backups on your own machines do not help when all of them are lost, burn or are stolen.
+Under **Settings → Off-site** OpsTend copies every application's newest backup to storage
+somewhere else, with [restic](https://restic.net):
+
+- **Encrypted before it leaves.** A new repository gets a password made by OpsTend and
+  shown once; keep it with your [recovery code](disaster-recovery.md). With it, restic
+  reads the copies even without OpsTend. OpsTend stores it like every secret.
+- **Only what is new is sent**, and identical data is stored once.
+- **S3** (AWS and compatible services such as Garage; give a region only if your provider
+  asks for one) or **SFTP**. For SFTP you enter the server's host key
+  (`/etc/ssh/ssh_host_ed25519_key.pub` on the server): OpsTend connects only to a server
+  with exactly that key.
+- **How long:** per application a number of daily, weekly and monthly copies (7, 4, 6 by
+  default), independent of what stays on your machines; the two newest always stay.
+- **Which machines:** only your own copy backups out. A [managed
+  machine](security.md#what-a-managed-machine-holds) never gets the storage's
+  credentials, so backups are kept on your own machines while storage outside is set up.
+
+Each copy is a job like any other, runs by itself under the *backup* rule, and a failed
+one is retried after six hours and shown under **Operations**.
+
+**Bring data back:** **Settings → Off-site → What is there → Look** lists every copy,
+also those OpsTend no longer lists. **Bring back** puts one on one of your machines;
+then **Restore** it on the application's page. If an application is gone, install it
+again first.
+
+**Safest setup:** give OpsTend a key that may write but not delete, and turn on object
+lock for the bucket. Then even somebody who takes over one of your machines cannot
+destroy older copies. Thinning out then fails (and says so in the log); let the storage
+expire old objects instead.
+
 ## Where the files are
 
 On the host that keeps them, under `/var/lib/opstend-backups/<application>/<backup>/`,
@@ -58,11 +91,13 @@ the container, so a backup can be restored on any host.
 
 ## Limits today
 
-- **Not encrypted at rest**, and only on hosts of your fleet. Whoever has root on the
-  keeping host can read them. Keep a copy elsewhere if losing the fleet would hurt.
-- Every backup is a full copy: three backups of 10 GB need 30 GB. OpsTend does not yet
-  check the free space before it starts; a backup that runs out fails and is removed.
-- With a single host, backups stay on that host and do not survive its loss.
+- On your own machines a backup is **not encrypted at rest**: whoever has root on the
+  keeping host can read it. Copies outside the fleet are encrypted.
+- On your machines every backup is a full copy: three backups of 10 GB need 30 GB (only
+  the copies outside are incremental). OpsTend does not yet check the free space before
+  it starts; a backup that runs out fails and is removed.
+- With a single host, backups stay on that host and do not survive its loss unless
+  they are copied outside.
 - Only data volumes the adapter marks are covered. Virtual machines and containers you
   manage in Proxmox have their own backup job there.
 - When a host fails, applications can [start elsewhere](resilience.md) from these backups.

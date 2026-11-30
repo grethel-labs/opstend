@@ -51,6 +51,8 @@ class Observations:
     services: list[Service] = field(default_factory=list)
     probes: dict[str, list[ProbeResult]] = field(default_factory=dict)  # newest last
     nodes: list[Node] = field(default_factory=list)
+    # With storage outside the fleet: where it is and which nodes may copy there.
+    copy_to_outside: tuple[str, set[str]] | None = None
     findings: list[Finding] = field(default_factory=list)
     updates: list[Update] = field(default_factory=list)
     backups: list[dict[str, Any]] = field(default_factory=list)
@@ -244,7 +246,12 @@ class Reconciler:
         out += recovery.propose(obs.workloads, obs.backups, obs.nodes, obs.hosts, now, obs.name)
         out += app_updates.propose(obs.workloads, obs.app_updates, obs.name)
         out += backups.propose(
-            obs.workloads, obs.backups, now, self.governor.policy.window.timezone, obs.name
+            obs.workloads,
+            obs.backups,
+            now,
+            self.governor.policy.window.timezone,
+            obs.name,
+            obs.copy_to_outside,
         )
         return out
 

@@ -73,6 +73,11 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/disaster/kit` | admin (web app only) | Create a recovery kit |
 | `GET /api/disaster/copy` | admin (web app only) | The newest copy of the state, encrypted for the recovery code |
 | `POST /api/disaster/copy` | admin (web app only) | Save OpsTend's state now |
+| `GET /api/offsite` | admin | Where backups are copied to, and whether each application's newest one is there |
+| `PUT /api/offsite` | admin (web app only) | Try the storage and remember it |
+| `DELETE /api/offsite` | admin (web app only) | Stop copying backups outside |
+| `GET /api/offsite/copies` | admin | Every copy in the storage outside, newest first, asked there right now |
+| `POST /api/offsite/fetch` | operator | Bring a copy back to one of your machines, so it can be restored |
 | `GET /api/tokens` | admin | The API tokens, without their secrets |
 | `POST /api/tokens` | admin (web app only) | Create an API token |
 | `DELETE /api/tokens/{token_id}` | admin (web app only) | Revoke an API token at once, on every node |
@@ -455,6 +460,59 @@ Role: **admin (web app only)**.
 Save OpsTend's state now.
 
 Role: **admin (web app only)**.
+
+## Backups outside the fleet
+
+### `GET /api/offsite`
+
+Where backups are copied to, and whether each application's newest one is there.
+
+Role: **admin**.
+
+### `PUT /api/offsite`
+
+Try the storage and remember it. For a new repository the answer holds the
+password OpsTend made, **once**: keep it with the recovery code.
+
+Role: **admin (web app only)**.
+
+Body (`SetUp`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+| `settings` | Settings | **required** |  |
+| `password` | string |  |  |
+| `access_key` | string |  |  |
+| `secret_key` | string |  |  |
+| `ssh_key` | string |  |  |
+
+### `DELETE /api/offsite`
+
+Stop copying backups outside. What is there stays there.
+
+Role: **admin (web app only)**.
+
+### `GET /api/offsite/copies`
+
+Every copy in the storage outside, newest first, asked there right now.
+
+Role: **admin**.
+
+### `POST /api/offsite/fetch`
+
+Bring a copy back to one of your machines, so it can be restored. Returns the
+job to approve.
+
+Role: **operator**.
+
+Body (`Fetch`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `workload` | string | **required** |  |
+| `snapshot` | string | **required** |  |
+| `node` | string |  |  |
 
 ## Overview and events
 

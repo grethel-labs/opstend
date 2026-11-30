@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from opstend.core.models import NodeState
+from opstend.core.models import NodeState, utcnow
 from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.workloads import configure, updates
@@ -98,12 +98,17 @@ def carry_out(store: Store, action: str, p: dict[str, Any]) -> dict[str, Any]:
         return {"from": old, "to": p["host"]}
     if action == "workload.backup":
         return {"backup": make(store, w, p.get("kind") or "manual").id}
+    if action == "workload.offsite_fetch":
+        return {"backup": p["snapshot"]}
     doc = store.get(KIND, p["backup"])
     if doc is None:
         raise RuntimeError(tr("This backup no longer exists."))
     record = Backup.model_validate(doc)
     if action == "workload.delete_backup":
         store.delete(KIND, record.id)
+    elif action == "workload.offsite_push":
+        record.outside = {"state": "copied", "at": utcnow().isoformat(), "snapshot": "0" * 64}
+        store.put(KIND, record.id, record.model_dump(mode="json"))
     elif action == "workload.verify_backup":
         record.restore_test = RestoreTest(ok=True, host_id=record.host_id)
         store.put(KIND, record.id, record.model_dump(mode="json"))

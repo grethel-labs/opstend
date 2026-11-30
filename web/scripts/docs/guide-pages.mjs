@@ -206,6 +206,19 @@ export const views = [
     ],
   },
   {
+    id: "offsite", area: "settings", url: "/#/settings?tab=offsite", steps: async (page, t) => button("Set up storage")(page, t).click(),
+    title: { de: "Backups außer Haus", en: "Backups outside the fleet" },
+    intro: {
+      de: "Eine verschlüsselte Kopie jedes neuesten Backups in S3 oder auf einem SFTP-Server anderswo. Alles Weitere: [Backups](../../backups.md#outside-the-fleet).",
+      en: "An encrypted copy of every newest backup in S3 or on an SFTP server elsewhere. More: [backups](../../backups.md#outside-the-fleet).",
+    },
+    marks: [
+      { find: (page, t) => page.getByRole("group", { name: t("Kind of storage") }), de: "S3-Speicher oder ein eigener Server per SFTP.", en: "S3 storage, or a server of yours over SFTP." },
+      { find: field("offsite-keep-daily"), de: "Wie viele tägliche, wöchentliche und monatliche Kopien bleiben.", en: "How many daily, weekly and monthly copies stay." },
+      { find: button("Check and save"), de: "OpsTend probiert den Speicher aus, bevor es ihn merkt. Ein neuer Speicher bekommt ein Passwort, das nur einmal erscheint.", en: "OpsTend tries the storage before it keeps it. A new repository gets a password that appears only once." },
+    ],
+  },
+  {
     id: "ai", area: "settings", url: "/#/settings?tab=ai",
     title: { de: "Zorec und KI", en: "Zorec and AI" },
     intro: { de: "Modelle, Berechtigungen, Befehlsausführung und die automatische Modellsuche.", en: "Models, permissions, running commands and the automatic model search." },

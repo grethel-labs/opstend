@@ -73,3 +73,45 @@ async def test_moving_roles_off_a_dead_node_is_confirmed(monkeypatch):
     assert await backend.call("cluster.replace_node", {"node": "node-b"}) == {}
     with pytest.raises(RuntimeError, match="still assigned"):
         await backend.call("cluster.replace_node", {"node": "node-a"})
+
+
+def test_every_action_on_an_application_is_carried_out_by_someone():
+    """Regression (found in the lab): an action missing from the list fell through the
+    live handler, which did nothing and reported success.
+    """
+    from opstend import actions
+    from opstend.core.store import Store
+
+    declared = {n for n in actions.descriptions(Store()) if n.startswith("workload.")}
+    handled = set(actions.BACKUP_ACTIONS) | set(actions.WORKLOAD_ACTIONS)
+    assert declared - set(actions.NOT_YET_LIVE) == handled
+
+
+async def test_copying_outside_reaches_the_storage_code_and_unknown_actions_fail(monkeypatch):
+    import pytest
+
+    from opstend import actions
+    from opstend.core.store import Store
+
+    called = []
+
+    class Ops:
+        def record(self, backup):
+            return type("B", (), {"workload_id": "notes"})()
+
+        async def push_outside(self, backup):
+            called.append(backup)
+            return {"snapshot": "x"}
+
+    backend = actions.LiveBackend(Store(), {}, {}, {})
+    monkeypatch.setattr(backend, "backup_ops", lambda: Ops())
+
+    async def tested(*a):
+        return None
+
+    monkeypatch.setattr(actions, "mark_tested", tested)
+    params = {"workload": "notes", "backup": "b1"}
+    assert await backend.call("workload.offsite_push", params) == {"snapshot": "x"}
+    assert called == ["b1"]
+    with pytest.raises(RuntimeError, match="nothing on this system"):
+        await backend.call("workload.something_new", {"workload": "notes"})

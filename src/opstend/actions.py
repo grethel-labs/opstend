@@ -53,6 +53,17 @@ BACKUP_ACTIONS = (
     "workload.configure",
     "workload.run_action",
     "workload.recover",
+    "workload.offsite_push",
+    "workload.offsite_fetch",
+)
+# The other actions on an application that real systems carry out. Anything else is an
+# error: an action nobody handles must never count as done.
+WORKLOAD_ACTIONS = (
+    "workload.deploy",
+    "workload.move",
+    "workload.power",
+    "workload.test",
+    "workload.remove",
 )
 
 
@@ -90,7 +101,8 @@ OWN_ENDPOINT = frozenset(
         "workload.delete_backup",
         "workload.deploy",
         "workload.move",
-        "workload.promote",
+        "workload.offsite_fetch",
+        "workload.offsite_push",
         "workload.recover",
         "workload.restore",
         "workload.run_action",
@@ -311,6 +323,22 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 )
             ),
         ),
+        "workload.offsite_push": (
+            Category.BACKUP,
+            lambda p: tr(
+                "Copy the backup of {workload} from {when:%Y-%m-%d %H:%M} to the storage outside",
+                workload=w(p),
+                when=_backup_time(store, p),
+            ),
+        ),
+        "workload.offsite_fetch": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Bring a copy of {workload} back from outside to {node}",
+                workload=w(p),
+                node=_name(store, "node", p["node"]),
+            ),
+        ),
         "workload.delete_backup": (
             Category.BACKUP,
             lambda p: tr(
@@ -368,10 +396,6 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 workload=w(p),
                 host=_name(store, "host", p["host"]),
             ),
-        ),
-        "workload.promote": (
-            Category.DEPLOY,
-            lambda p: tr("Take {workload} from the sandbox into operation", workload=w(p)),
         ),
         "pve.ha_enable": (
             Category.DEPLOY,
@@ -499,6 +523,8 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         for k in ("services", "host_id", "environment")
     },
     "workload.delete_backup": _backup_facts,
+    "workload.offsite_push": _backup_facts,
+    "workload.offsite_fetch": lambda p, s: [p.get("snapshot"), s.get("node", p["node"]) and True],
     "workload.deploy": lambda p, s: {
         k: v
         for k, v in (s.get("workload", p["workload"]) or {}).items()
@@ -1090,6 +1116,8 @@ class LiveBackend:
         from opstend.workloads.models import Workload
         from opstend.workloads.plan import match_devices, podman_plan
 
+        if action not in WORKLOAD_ACTIONS:
+            raise RuntimeError(f"nothing on this system carries out {action}")
         doc = self.store.get("workload", p["workload"])
         if doc is None:
             raise RuntimeError(f"workload {p['workload']} not found")
@@ -1245,6 +1273,10 @@ class LiveBackend:
             return {"backup": p["backup"]}
         if action == "workload.restore":
             return await ops.restore(p["backup"])
+        if action == "workload.offsite_push":
+            return dict(await ops.push_outside(p["backup"]))
+        if action == "workload.offsite_fetch":
+            return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"]))
         await ops.delete(p["backup"])
         return {}
 

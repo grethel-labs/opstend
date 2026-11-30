@@ -24,6 +24,7 @@ from opstend.api import builds as builds_api
 from opstend.api import console_api, onboarding_api, proxmox_api, zorec_api
 from opstend.api import disaster as disaster_api
 from opstend.api import notifications as notifications_api
+from opstend.api import offsite as offsite_api
 from opstend.api import users as users_api
 from opstend.api import workloads as workloads_api
 from opstend.api.auth import (
@@ -581,6 +582,7 @@ def build_app(rt: Runtime) -> FastAPI:
     account_api.routes(app, rt, sessions, person)
     users_api.routes(app, rt, sessions, interactive, person)
     disaster_api.routes(app, rt, sessions, admin, interactive)
+    offsite_api.routes(app, rt, sessions, admin, operator, interactive)
 
     @app.get("/api/tokens", tags=["API tokens"])
     async def list_tokens(_: Session = Depends(admin)) -> list[dict[str, Any]]:

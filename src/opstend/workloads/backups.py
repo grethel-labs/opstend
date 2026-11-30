@@ -83,6 +83,8 @@ class Backup(Localized):
     error: str = ""
     restore_test: RestoreTest | None = None
     sandbox: dict[str, Any] | None = None  # a restore test running on a host right now
+    # The copy outside the fleet: {"state": "copied"|"failed", "snapshot", "at", "error"}
+    outside: dict[str, Any] | None = None
 
     @property
     def bytes(self) -> int:

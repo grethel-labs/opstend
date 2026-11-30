@@ -38,6 +38,7 @@ OPSTEND_COMMANDS = (
     "service-address",
     "isolate",
     "backup-delete",
+    "offsite",
 )
 
 # Arguments that would turn an allowed program into a general shell or editor.

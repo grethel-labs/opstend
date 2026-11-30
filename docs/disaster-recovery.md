@@ -54,6 +54,9 @@ sudo systemctl start opstend
 - It refuses while another controller still answers.
 - When it is back in charge, OpsTend makes the others voters again if they return.
 
+If the machines that kept the application backups are gone too, copies [outside the
+fleet](backups.md#outside-the-fleet) bring the data back.
+
 ## No controller is left
 
 You need a copy and the recovery code. Take the newest `.opr` file from the folder

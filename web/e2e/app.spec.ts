@@ -150,6 +150,18 @@ test("OpsTend's own backup is set up with a recovery code that is shown once", a
   await expect(page.getByText("OpsTend selbst hat noch kein Backup")).toHaveCount(0);
 });
 
+test("storage outside the fleet is set up, with an honest warning until then", async ({ page }) => {
+  await page.goto("/#/settings?tab=offsite");
+  await expect(page.getByText("Backups liegen nur auf deinen eigenen Rechnern.")).toBeVisible();
+  await page.getByRole("button", { name: "Speicher einrichten" }).click();
+  await page.getByRole("button", { name: "SFTP" }).click();
+  await expect(page.locator('[name="offsite-host_key"]')).toBeVisible();
+  await page.locator('[name="offsite-host"]').fill("backup.example.com");
+  await page.locator('[name="account-password"]').fill("the demo asks for none");
+  await page.getByRole("button", { name: "Prüfen und speichern" }).click();
+  await expect(page.getByText("Die Demo verbindet sich mit keinem Speicher.")).toBeVisible();
+});
+
 test("system services and applications are told apart", async ({ page }) => {
   await page.goto("/#/apps");
   await expect(page.locator("tr.role-system", { hasText: "ntfy" })).toContainText("Systemdienst");
