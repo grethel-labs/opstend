@@ -56,7 +56,8 @@ project's single source of truth, and it only counts what runs on real systems.
 
 - Every node checks its applications every 30 seconds; after three failures OpsTend restarts them, or deploys them again when parts are gone.
 - Failed nodes lose their roles to healthy ones; the VPN service moves by itself.
-- Security scans of Linux hosts, ranked by what is actively exploited.
+- Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window. Tested with real Debian security updates.
+- OpsTend updates itself from the app, one controller at a time with the leading one last, with signature check and going back when the new version does not answer. Tested on lab machines with two published releases.
 - OpsTend saves its own state, encrypted for a recovery code only you hold, to every node. With one controller left it carries on; with none, it is restored onto a new machine. Applications whose data is gone are never started empty. Both ways tested on lab machines.
 - Applications are backed up every night to another host, with a stop of a few seconds at most for small data; OpsTend restores the newest backup in a sealed sandbox to prove it works, and can put an application back to any backup.
 - Applications update themselves - rebuilt images and fix releases in the maintenance window, newer versions after asking. Each version must first work on a copy of the data; if it fails for real, data and the exact old version come back. Tested live, including a database migration.
@@ -64,7 +65,7 @@ project's single source of truth, and it only counts what runs on real systems.
 
 **Not yet**
 
-- Installing security updates on hosts and updating OpsTend itself (signed releases, in waves, with rollback) are built but have not yet run on real machines.
+- Host updates were tested on Debian only; other distributions against recorded output. A failed host update is not rolled back.
 - Reading release notes and security advisories of applications.
 - Backups to storage outside the fleet, and backups that only keep what changed.
 - Rebooting hosts and withdrawing public access automatically.
