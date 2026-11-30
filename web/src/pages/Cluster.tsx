@@ -17,8 +17,9 @@ export function Cluster() {
   const t = useT();
   const lang = useLang();
   const isAdmin = useCan("admin");
-  const { data } = useData<Data>("/api/cluster");
+  const { data, reload } = useData<Data>("/api/cluster");
   const [removing, setRemoving] = useState<Node | null>(null);
+  const [choosing, setChoosing] = useState<Node | null>(null);
   if (!data) return <Loading />;
   const names = Object.fromEntries(data.nodes.map((n) => [n.id, n.name]));
   const a = data.placement.assignments ?? {};
@@ -39,7 +40,7 @@ export function Cluster() {
       </div>
       <Card title={t("Nodes")} flush>
         <div className="table-wrap"><table>
-          <thead><tr><th>{t("Node")}</th><th>{t("Roles")}</th><th className="hide-sm">{t("Architecture")}</th><th className="hide-sm">{t("Resources")}</th><th>Version</th><th>{t("State")}</th>{isAdmin && <th><span className="sr-only">{t("Remove")}</span></th>}</tr></thead>
+          <thead><tr><th>{t("Node")}</th><th>{t("Roles")}</th><th className="hide-sm">{t("Architecture")}</th><th className="hide-sm">{t("Resources")}</th><th>Version</th><th>{t("State")}</th><th>{t("May decide")}</th>{isAdmin && <th><span className="sr-only">{t("Remove")}</span></th>}</tr></thead>
           <tbody>{data.nodes.map((n) => (
             <tr key={n.id}>
               <td><b>{n.name}</b>{n.voter && <span className="pill info plain" style={{ marginLeft: 6 }}>Voter</span>}<span className="sub">{n.address} · {n.site}</span></td>
@@ -48,12 +49,20 @@ export function Cluster() {
               <td className="hide-sm num small">{n.capacity.cpu_cores} CPU · {gb(n.capacity.memory_mb)}</td>
               <td className="num">{n.version}</td>
               <td><Pill state={n.state} /><span className="sub">{when(n.last_seen, lang)}</span></td>
+              <td className="small">
+                {managed(n)
+                  ? <span className="muted">{t("No, only managed")}</span>
+                  : isAdmin
+                    ? <button className="btn small" onClick={() => setChoosing(n)} aria-label={t("May {name} be a controller?", { name: n.name })}>{n.labels.voter === "no" ? t("No") : t("Yes")}</button>
+                    : n.labels.voter === "no" ? t("No") : t("Yes")}
+              </td>
               {isAdmin && <td><button className="btn small ghost" onClick={() => setRemoving(n)}>{t("Remove")}</button></td>}
             </tr>
           ))}</tbody>
         </table></div>
       </Card>
       {removing && <RemoveNode node={removing} onClose={() => setRemoving(null)} />}
+      {choosing && <ChooseController node={choosing} onClose={() => setChoosing(null)} onDone={() => { setChoosing(null); reload(); }} />}
       <Card title={t("Role placement")} flush>
         {data.roles.map((r) => (
           <div key={r.name} className="item">
@@ -73,6 +82,39 @@ export function Cluster() {
         ))}
       </Card>
     </>
+  );
+}
+
+const managed = (n: Node) => (n.labels.trust ?? (n.labels.external === "yes" ? "managed" : "member")) === "managed";
+
+/** Allow or exclude a node as a controller; says what follows before anything changes. */
+function ChooseController({ node, onClose, onDone }: { node: Node; onClose: () => void; onDone: () => void }) {
+  const t = useT();
+  const may = node.labels.voter === "no";
+  const { data, error } = useData<{ blockers: string[]; warnings: string[] }>(`/api/cluster/nodes/${encodeURIComponent(node.id)}/controller?may=${may}`, []);
+  const [failed, setFailed] = useState<string | null>(null);
+  const apply = async () => {
+    try {
+      await api.put(`/api/cluster/nodes/${encodeURIComponent(node.id)}/controller`, { may });
+      onDone();
+    } catch (e) {
+      setFailed(String((e as Error).message));
+    }
+  };
+  return (
+    <Dialog open onClose={onClose} title={may ? t("Let {name} be a controller", { name: node.name }) : t("Never let {name} be a controller", { name: node.name })}
+      footer={<><button className="btn" onClick={onClose}>{t("Cancel")}</button>
+        <button className="btn primary" disabled={!data || data.blockers.length > 0} onClick={apply}>{t("Apply")}</button></>}>
+      <div className="stack">
+        {(error || failed) && <div className="banner warn small">{error || failed}</div>}
+        {!data && !error && <Loading />}
+        {data?.blockers.map((b) => <div key={b} className="banner warn small">{b}</div>)}
+        <p className="small">{may
+          ? t("OpsTend may then give it a vote. A controller holds the cluster's data and the key to its secrets.")
+          : t("It loses its vote, if it has one. It stays a full member and keeps the cluster's data.")}</p>
+        {data?.warnings.map((w) => <div key={w} className="banner warn small">{w}</div>)}
+      </div>
+    </Dialog>
   );
 }
 

@@ -177,6 +177,16 @@ test("notifications to the phone are set up and tested", async ({ page }) => {
   await expect(page.getByText("Testnachricht gesendet")).toBeVisible();
 });
 
+test("which nodes may decide is chosen with what it means", async ({ page }) => {
+  await page.goto("/#/cluster");
+  const row = page.getByRole("row", { name: /nuc-c/ });
+  await row.getByRole("button", { name: "Darf nuc-c Controller sein?" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("verliert seine Stimme");
+  await dialog.getByRole("button", { name: "Übernehmen" }).click();
+  await expect(row.getByRole("button", { name: "Darf nuc-c Controller sein?" })).toHaveText("Nein");
+});
+
 test("removing a node shows what it means before anything happens", async ({ page }) => {
   await page.goto("/#/cluster");
   await page.getByRole("row", { name: /nuc-c|edge-01|pve-01/ }).first().getByRole("button", { name: "Entfernen" }).click();

@@ -43,8 +43,8 @@ open until there is some.
 2. ~~Self-maintenance in the lab: OpsTend's own update through signed releases and real
    security updates of hosts~~ – done on Debian, see below. Other distributions follow
    in stage 2.
-3. **Controllers chosen in the app** and replacing the data key. ~~Managed nodes keep no
-   copy of the cluster's data and no data key~~ – built, see below.
+3. **Replacing the data key.** ~~Managed nodes keep no copy of the cluster's data and no
+   data key; controllers are chosen in the app~~ – built, see below.
 4. **Backups outside the fleet:** an encrypted copy of application backups on storage
    elsewhere.
 
@@ -107,6 +107,7 @@ open until there is some.
 | User accounts: viewer, operator, administrator; changes count on every node | done | unit tests, including a viewer account against every writing API route |
 | Managed (external) nodes only carry out; volume copies need a ticket; only public keys of API tokens are stored | done | attack tests that failed before; **live**: 24 attempts with the external node's certificate against three controllers refused; backup and restore test across nodes and on the external node; the external node removed, wiped and added again |
 | Managed nodes hold only a view | done | unit tests; **three real processes** whose managed node's database files are searched for the leader's password hash and token keys; **live** on 2026-11-30: a node with a full copy (14 secrets, accounts, jobs, data key) kept only 4 node entries, its host and its app after updating; every secret value, hash and key searched for in all its files was gone; installing, checking and removing an app on it worked; 24 attacks with its certificate refused; quorum recovery reached it |
+| Choosing controllers in the app | done | unit and browser tests; **live** on 2026-11-30: the leading node excluded - another led 12 s later; allowed again, three voters within 14 s |
 | Trust chosen apart from location (managed or fully trusted); setups checked by tests | done | scenario tests; **live**: an external node added as fully trusted got a vote and the CA key 40 s after a local voter stopped, a change committed through the VPN; added again as managed it holds no CA key |
 | System services and applications in their own colours; online demo; write your own adapter | done | unit and browser tests; the published demo clicked through |
 | Automation rules apply to waiting jobs | done | unit test; **live** on 2026-11-30: found with real Debian security updates; after the fix, the waiting update ran as soon as the window was open. **Correction:** until then a job the rules had scheduled for the maintenance window kept that time and ran whatever had changed since - also with the kill switch on |

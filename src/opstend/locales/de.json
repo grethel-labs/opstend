@@ -1875,5 +1875,19 @@
  "Check now": "Jetzt prüfen",
  "Newest release: {version}": "Neuestes Release: {version}",
  "The automation rules changed: this needs your approval now.": "Die Automatisierungsregeln haben sich geändert: Das braucht jetzt deine Freigabe.",
- "Paused: the kill switch is on.": "Angehalten: Der Notaus ist an."
+ "Paused: the kill switch is on.": "Angehalten: Der Notaus ist an.",
+ "{name} is only managed. To let it decide, remove it and add it again as fully trusted.": "{name} wird nur verwaltet. Soll es mitentscheiden, entferne es und füge es als voll vertraut neu hinzu.",
+ "No other healthy node could take over the deciding.": "Kein anderer gesunder Knoten könnte das Entscheiden übernehmen.",
+ "With fewer than three possible controllers, only one decides: if it fails, nothing can be changed until it is back.": "Mit weniger als drei möglichen Controllern entscheidet nur einer: Fällt er aus, lässt sich nichts ändern, bis er zurück ist.",
+ "May decide": "Darf entscheiden",
+ "No, only managed": "Nein, nur verwaltet",
+ "May {name} be a controller?": "Darf {name} Controller sein?",
+ "Let {name} be a controller": "{name} als Controller zulassen",
+ "Never let {name} be a controller": "{name} nie als Controller verwenden",
+ "OpsTend may then give it a vote. A controller holds the cluster's data and the key to its secrets.": "OpsTend kann ihm dann eine Stimme geben. Ein Controller hält die Daten des Clusters und den Schlüssel zu den Geheimnissen.",
+ "It loses its vote, if it has one. It stays a full member and keeps the cluster's data.": "Er verliert seine Stimme, falls er eine hat. Er bleibt vollwertiges Mitglied und behält die Daten des Clusters.",
+ "Apply": "Übernehmen",
+ "Yes": "Ja",
+ "No": "Nein",
+ "Unknown node": "Unbekannter Knoten"
 }

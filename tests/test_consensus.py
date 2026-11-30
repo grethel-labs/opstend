@@ -308,3 +308,24 @@ def test_messages_stay_readable_between_versions():
     assert "history" not in plain, "an older version would not know the field"
     assert encode(VoteRequest(3, "a", 10, 2, history=7))["history"] == 7
     assert decode(VoteRequest, {**plain, "from_the_future": 1}) == VoteRequest(3, "a", 10, 2)
+
+
+async def test_a_leader_that_gives_up_its_vote_steps_down_and_another_takes_over():
+    clock, net, stores = cluster(3)
+    await run(clock, net, 5)
+    old = leaders(net)[0]
+    old.learners = [old.id]
+    await old.change_voters([v for v in old.voters if v != old.id])
+    for node in net.nodes.values():
+        node.learners = [old.id] if node.id != old.id else []
+    await run(clock, net, 8)
+    new = leaders(net)
+    assert (
+        len(new) == 1
+        and new[0].id != old.id
+        and sorted(new[0].voters) == sorted(i for i in net.nodes if i != old.id)
+    )
+    assert old.role == Role.FOLLOWER and old.id not in old.voters
+    await new[0].propose({"op": "put", "kind": "k", "id": "after", "data": {}})
+    await run(clock, net, 2)
+    assert stores[old.id].get("k", "after") == {}, "it still hears everything"

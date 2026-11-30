@@ -467,6 +467,11 @@ class RaftNode:
         if self.role == Role.LEADER:
             self._advance_commit()
             self._apply()
+            if self.id not in self.voters and self._voters_agreed():
+                # The leader gave up its own vote: once that is agreed, it steps down
+                # and the remaining voters elect one of themselves.
+                self.leader_id = None
+                await self._set_role(Role.FOLLOWER)
 
     async def _send(self, peer: str, term: int) -> None:
         nxt = self.next_index.get(peer, self.last_index + 1)
@@ -518,6 +523,13 @@ class RaftNode:
             self.next_index[peer] = self.match_index[peer] + 1
         else:
             self.next_index[peer] = max(1, min(nxt - 1, resp.match_index + 1))
+
+    def _voters_agreed(self) -> bool:
+        """Whether the newest change of voters is committed."""
+        for position in range(len(self.log), 0, -1):
+            if self.log[position - 1].command.get("op") == "voters":
+                return self.snap_index + position <= self.commit_index
+        return True
 
     def _advance_commit(self) -> None:
         for n in range(self.last_index, self.commit_index, -1):
