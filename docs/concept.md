@@ -36,7 +36,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Machines elsewhere join through OpsTend's own WireGuard service (movable, fails over by itself), your own VPN server, or any VPN they are already in.
 - Several nodes share the work; the cluster survives the loss of its leader. Proxmox nodes can be joined into an HA cluster.
 - Machines can be removed; their certificate is refused from then on. Certificates renew themselves.
-- One web app for phone and desktop, German and English.
+- One web app for phone and desktop, German and English. Its browser tests run in Chromium, Firefox and Safari's engine (on Linux, not on real Macs, iPhones or Windows PCs).
 
 **Not yet**
 
