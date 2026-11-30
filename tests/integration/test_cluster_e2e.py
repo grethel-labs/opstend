@@ -6,6 +6,7 @@ between the nodes. Takes about a minute; run with `pytest -m cluster`.
 
 import datetime
 import ipaddress
+import itertools
 import json
 import os
 import signal
@@ -26,10 +27,22 @@ from cryptography.x509.oid import NameOID
 pytestmark = pytest.mark.cluster
 
 
+# Each test worker has ports of its own, below the range the system hands to outgoing
+# connections: a port found free here cannot be taken by another test before the node
+# binds it (that failed a release run with "address already in use").
+_WORKER = int(os.environ.get("PYTEST_XDIST_WORKER", "gw0").removeprefix("gw"))
+_PORTS = itertools.count(20000 + 500 * _WORKER)
+
+
 def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    for port in _PORTS:
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue  # something else on this machine uses it
+        return port
+    raise AssertionError("no free port")
 
 
 def tls(dir: Path) -> tuple[str, str]:
