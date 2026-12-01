@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ConfirmYourself } from "./Users";
 import { api } from "../api";
 import { Copy } from "../components/Copy";
 import { Icon } from "../components/Icon";
@@ -129,7 +130,7 @@ export function OwnBackup() {
           <div className="stack">
             {error && <div className="banner warn small">{error}</div>}
             {data.kit && <p className="small">{t("New copies are then opened with the new code. Older copies still need the old one.")}</p>}
-            <label className="lbl">{t("Your password")}<input className="field" type="password" name="account-password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+            <ConfirmYourself name="account-password" label={t("Your password")} value={password} onChange={setPassword} />
           </div>
         </Dialog>
       )}
@@ -186,7 +187,7 @@ function DataKeyCard() {
             {error && <div className="banner warn small">{error}</div>}
             <p className="small">{t("Do this after removing a machine you no longer trust. All stored secrets are encrypted with a new key, without interrupting your applications.")}</p>
             <div className="banner warn small">{t("It does not make secret again what somebody may already have read. Change those passwords themselves.")}</div>
-            <label className="lbl">{t("Your password")}<input className="field" type="password" name="key-password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+            <ConfirmYourself name="key-password" label={t("Your password")} value={password} onChange={setPassword} />
           </div>
         </Dialog>
       )}

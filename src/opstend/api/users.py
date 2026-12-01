@@ -16,7 +16,8 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend.api import account
-from opstend.api.auth import Role, Session, Sessions, check_password, hash_password
+from opstend.api.auth import Role, Session, Sessions, hash_password
+from opstend.api.confirm import confirm as confirm_identity
 from opstend.core.models import utcnow
 from opstend.i18n import tr
 
@@ -68,13 +69,7 @@ def routes(
     person: Callable[..., Any],
 ) -> None:
     def confirm(request: Request, acting: Session, password: str) -> None:
-        if rt.demo:
-            return
-        if not sessions.allow_login(f"account:{acting.user}"):
-            raise HTTPException(429, tr("Too many attempts. Wait five minutes."))
-        stored = rt.store.get("user", acting.user)
-        if not stored or not check_password(password, stored["password"]):
-            raise HTTPException(403, tr("Wrong password"))
+        confirm_identity(rt, sessions, acting, password)
 
     def users() -> list[dict[str, Any]]:
         return list(rt.store.list("user"))
@@ -86,7 +81,13 @@ def routes(
         return dict(found)
 
     def another_admin(user_id: str) -> bool:
-        return any(u["id"] != user_id and u["role"] == Role.ADMIN for u in users())
+        """A local administrator besides this one. Administrators from an identity
+        provider do not count: when it fails, the local one is the way back in.
+        """
+        return any(
+            u["id"] != user_id and u["role"] == Role.ADMIN and u.get("source") != "oidc"
+            for u in users()
+        )
 
     def shown(user: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -95,6 +96,7 @@ def routes(
             "role": user["role"],
             "second_factor": bool(user.get("second_factor")),
             "created_at": user.get("created_at"),
+            "source": user.get("source", "local"),
         }
 
     async def save(user: dict[str, Any]) -> None:
@@ -141,8 +143,19 @@ def routes(
         """
         confirm(request, s, body.your_password)
         user = get(user_id)
+        if user.get("source") == "oidc" and (body.role is not None or body.password):
+            raise HTTPException(
+                409,
+                tr(
+                    "This account's role follows its groups at the identity provider; it has no password here."
+                ),
+            )
         if body.role is not None and body.role != user["role"]:
-            if user["role"] == Role.ADMIN and not another_admin(user_id):
+            if (
+                user["role"] == Role.ADMIN
+                and user.get("source") != "oidc"
+                and not another_admin(user_id)
+            ):
                 raise HTTPException(409, tr("There must be at least one administrator."))
             user["role"] = body.role
         if body.password:
@@ -174,7 +187,11 @@ def routes(
         user = get(user_id)
         if user_id == s.user:
             raise HTTPException(409, tr("You cannot remove your own account."))
-        if user["role"] == Role.ADMIN and not another_admin(user_id):
+        if (
+            user["role"] == Role.ADMIN
+            and user.get("source") != "oidc"
+            and not another_admin(user_id)
+        ):
             raise HTTPException(409, tr("There must be at least one administrator."))
         await account.turn_off(rt, user_id)
         for token in rt.store.list("api_token"):

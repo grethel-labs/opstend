@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ConfirmYourself } from "./Users";
 import { api, type Job } from "../api";
 import { Copy } from "../components/Copy";
 import { Icon } from "../components/Icon";
@@ -137,7 +138,7 @@ function SetUpForm({ current, onCancel, onSaved }: { current: State["configured"
         ))}
       </div>
       {hidden("password", t("Password of an existing repository (empty: OpsTend makes one)"))}
-      <label className="lbl">{t("Your password")}<input className="field" type="password" name="account-password" autoComplete="current-password" value={mine} onChange={(e) => setMine(e.target.value)} /></label>
+      <ConfirmYourself name="account-password" label={t("Your password")} value={mine} onChange={setMine} />
       <div className="row">
         <button className="btn primary" disabled={busy || !mine}>{busy ? t("Trying the storage …") : t("Check and save")}</button>
         <button type="button" className="btn ghost" onClick={onCancel}>{t("Cancel")}</button>

@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING, Any
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 
-from opstend.api.auth import Session, Sessions, check_password
+from opstend.api.auth import Session, Sessions
+from opstend.api.confirm import confirm as confirm_identity
 from opstend.api.users import Confirmed
 from opstend.cluster import datakey
 from opstend.core.models import utcnow
@@ -31,13 +32,7 @@ def routes(
     interactive: Callable[..., Any],
 ) -> None:
     def confirm(request: Request, s: Session, password: str) -> None:
-        if rt.demo:
-            return
-        if not sessions.allow_login(f"account:{s.user}"):
-            raise HTTPException(429, tr("Too many attempts. Wait five minutes."))
-        stored = rt.store.get("user", s.user)
-        if not stored or not check_password(password, stored["password"]):
-            raise HTTPException(403, tr("Wrong password"))
+        confirm_identity(rt, sessions, s, password)
 
     async def make() -> dict[str, Any]:
         try:
