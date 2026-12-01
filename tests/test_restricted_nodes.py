@@ -518,3 +518,34 @@ async def test_a_node_on_a_view_removes_the_entry_of_a_removed_app(monkeypatch):
     monkeypatch.setattr(rt, "write", write)
     await rt._watch_workloads()
     assert written == [{"op": "delete", "kind": "service", "id": "wl-gone"}]
+
+
+def test_a_sender_that_goes_away_mid_message_is_no_error(cluster, caplog):
+    """Seen in the lab: a leader replaced during a large message gave up sending it, and
+    the receiver logged a traceback for it.
+    """
+    import asyncio
+
+    _, as_node, _ = cluster
+    client = as_node("node-nas")
+    app = client.app
+    sent: list = []
+    messages = iter([{"type": "http.request", "body": b'{"term":', "more_body": True},
+                     {"type": "http.disconnect"}])  # fmt: skip
+
+    async def receive():
+        return next(messages)
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+        "scheme": "https", "path": "/cluster/raft/append", "raw_path": b"/cluster/raft/append",
+        "query_string": b"", "root_path": "", "server": ("test", 443), "client": ("10.0.0.5", 1),
+        "headers": [(b"content-type", b"application/json")],
+    }  # fmt: skip
+    with caplog.at_level("ERROR"):
+        asyncio.run(app(scope, receive, send))
+    assert sent[0]["status"] == 400
+    assert not [r for r in caplog.records if r.levelname == "ERROR"]
