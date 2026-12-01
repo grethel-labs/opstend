@@ -76,6 +76,8 @@ nav:
       - Architecture today: architecture.md
       - Security: security.md
       - Threat model: threat-model.md
+      - What 1.0 promises: compatibility.md
+      - Was 1.0 verspricht: de/zusagen.md
   - Betrieb / operate:
       - Adapters built with AI: adapters.md
       - AI programs (MCP): mcp.md
