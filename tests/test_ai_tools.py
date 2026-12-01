@@ -260,6 +260,8 @@ def test_ids_cannot_leave_their_place_in_the_address():
     assert bridge.request_for(tool, {"id": "a?x=1#y"})[0] == "/api/workloads/a%3Fx%3D1%23y"
     with pytest.raises(bridge.ToolError, match="unknown argument"):
         bridge.request_for(tool, {"id": "a", "approve": True})
+    for elsewhere in ("//evil.example/api/x", "https://evil.example/api/x", "/api/../x", "/other"):
+        assert not bridge.OWN_PATH.fullmatch(elsewhere), elsewhere
 
 
 def test_zorec_answers_other_programs(client):

@@ -5,6 +5,7 @@ process, as the person (or AI access) the model acts for.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -17,6 +18,7 @@ from opstend.api.auth import Session
 # Where the REST layer finds who a bridged request acts for. Only code in this
 # process can put it into a request; nothing sent over the network can.
 SESSION = "opstend.ai_session"
+OWN_PATH = re.compile(r"/api(/(?!\.{1,2}(?:/|$))[A-Za-z0-9._~%:@!$&'()*+,;=-]+)+")
 MAX_ANSWER = 60_000  # characters of one result: more would drown a model's context
 
 
@@ -101,6 +103,10 @@ async def call(
     language: str = "en",
 ) -> Any:
     path, query, body = request_for(tool, arguments)
+    # Only OpsTend's own API, inside this process: the transport below never opens a
+    # network connection, and the path cannot name another host.
+    if not OWN_PATH.fullmatch(path):
+        raise ToolError("not a path of OpsTend's API")
     transport = httpx.ASGITransport(app=_As(app, session), raise_app_exceptions=False)
     async with httpx.AsyncClient(
         transport=transport, base_url="https://opstend.internal", timeout=300
