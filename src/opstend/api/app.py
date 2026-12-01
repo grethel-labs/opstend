@@ -22,6 +22,7 @@ from opstend import __version__, actions, i18n, system_services, webtls
 from opstend import setup as first_start
 from opstend.adapters.base import Capability
 from opstend.ai_tools import bridge
+from opstend.ai_tools import catalog as tools_catalog
 from opstend.ai_tools import http as mcp_http
 from opstend.ai_tools import server as mcp_server
 from opstend.api import account as account_api
@@ -62,6 +63,7 @@ from opstend.runtime import Runtime
 from opstend.updates import releases
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
+from opstend.zorec.toolbox import Toolbox
 
 log = logging.getLogger("opstend.api")
 
@@ -134,6 +136,11 @@ class Ask(BaseModel):
     page: dict[str, Any] | None = None
     mode: Mode = Mode.READ
     history: list[dict[str, str]] = Field(default_factory=list, max_length=40)
+
+
+class PrepareOffer(BaseModel):
+    tool: str = Field(max_length=60)
+    arguments: dict[str, Any] = Field(default_factory=dict)
 
 
 class Analyze(BaseModel):
@@ -1395,9 +1402,28 @@ def build_app(rt: Runtime) -> FastAPI:
         """
         mode = body.mode if RANK[s.role] >= RANK[Role.OPERATOR] else Mode.READ
         answer = await rt.zorec().ask(
-            body.question, page=body.page, mode=mode, lang=s.lang, history=body.history
+            body.question,
+            page=body.page,
+            mode=mode,
+            lang=s.lang,
+            history=body.history,
+            toolbox=Toolbox(app, s, rt.audit.record),
         )
         return dump(answer)
+
+    @app.post("/api/zorec/prepare")
+    async def zorec_prepare(body: PrepareOffer, s: Session = Depends(operator)) -> Any:
+        """The person pressed a button Zorec offered: prepare that tool's job, as the
+        person. It waits for approval like any job.
+        """
+        decided_by_a_person(s)
+        tool = tools_catalog.BY_NAME.get(body.tool)
+        if tool is None or not tool.changes:
+            raise HTTPException(422, "unknown tool")
+        try:
+            return await bridge.call(app, s, tool, body.arguments, s.lang)
+        except bridge.ToolError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.post("/api/deploy/analyze")
     async def analyze(body: Analyze, _: Session = Depends(operator)) -> dict[str, Any]:

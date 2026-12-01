@@ -141,7 +141,7 @@ pillars:
       works:
         - Preview, approval (by you or your policy), execution, check and rollback for every change, with a tamper-evident log.
         - Automation rules with budgets, pauses, maintenance windows and a kill switch.
-        - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose.
+        - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose. Models that can call tools look facts up themselves, through the same tools other AI programs get; every change is a button you press and then approve.
         - Other AI programs connect over the Model Context Protocol, current and earlier versions, to look, ask Zorec and prepare jobs; they cannot approve one or see a secret.
         - Signing in can require a second factor from an authenticator app, with recovery codes.
         - Your phone hears about problems and waiting decisions, through ntfy or a webhook.
@@ -155,7 +155,7 @@ pillars:
       works:
         - Vorschau, Freigabe (durch dich oder deine Richtlinie), Ausführung, Nachprüfung und Zurückrollen für jede Änderung, mit fälschungssicherem Protokoll.
         - Automatisierungsregeln mit Budgets, Pausen, Wartungsfenstern und Notaus.
-        - Zorec erklärt, zeigt, füllt aus und bereitet Aufträge vor, mit lokalen Modellen oder Cloud-Anbietern und mit Rechten, die du wählst.
+        - Zorec erklärt, zeigt, füllt aus und bereitet Aufträge vor, mit lokalen Modellen oder Cloud-Anbietern und mit Rechten, die du wählst. Modelle mit Toolcalling schlagen Fakten selbst nach, mit denselben Werkzeugen wie andere KI-Programme; jede Änderung ist ein Knopf, den du drückst und danach freigibst.
         - Die Anmeldung kann einen zweiten Faktor aus einer Authenticator-App verlangen, mit Wiederherstellungscodes.
         - Dein Handy erfährt von Störungen und offenen Entscheidungen, über ntfy oder einen Webhook.
         - Jede Person hat ein eigenes Konto (Betrachter, Bediener oder Administrator); Änderungen an einem Konto gelten sofort auf jedem Knoten.

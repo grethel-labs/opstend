@@ -12,7 +12,8 @@ type Ui = { kind: "navigate" | "highlight" | "fill" | "diagram"; target: string;
 type Answer = {
   text: string; source: "rules" | "model"; model: string | null; provider: string | null; seconds: number | null;
   links: { label: string; href: string }[];
-  actions: { title: string; action: string; params: Record<string, unknown> }[];
+  actions: { title: string; action: string; params: Record<string, unknown>; tool?: string }[];
+  used?: string[];
   ui: Ui[];
   commands?: Cmd[];
   state?: "" | "missing-data" | "limit" | "offline";
@@ -476,6 +477,15 @@ export function Zorec({ fleet }: { fleet: FleetState | null }) {
   }
 
   async function act(index: string, a: Answer["actions"][number]) {
+    if (a.tool) {
+      try {
+        const job = await api.post<Job>("/api/zorec/prepare", { tool: a.tool, arguments: a.params });
+        setLog((l) => l.map((m) => (m.id === index ? { ...m, jobs: [...(m.jobs ?? []), job.id] } : m)));
+      } catch (e) {
+        note(index, String((e as Error).message));
+      }
+      return;
+    }
     if (a.action === "rollout.plan") return go("/updates");
     if (a.action === "deploy.analyze") return go(`/apps/new?repo=${encodeURIComponent(String(a.params.repo ?? ""))}`);
     const target = String(a.params.guest ?? a.params.device ?? a.params.host ?? a.params.service ?? a.params.workload ?? "fleet");
@@ -559,6 +569,7 @@ export function Zorec({ fleet }: { fleet: FleetState | null }) {
               {m.role === "assistant" && m.answer && (
                 <div className="meta">
                   {m.answer.source === "model" ? <><Icon name="spark" size={12} />{m.answer.model}{m.answer.seconds != null && ` · ${m.answer.seconds} s`}</> : t("rule based")}
+                  {m.answer.used && m.answer.used.length > 0 && <span> · {t("looked up")}: {m.answer.used.map((u) => t(u)).join(", ")}</span>}
                 </div>
               )}
               <Text text={m.text} />

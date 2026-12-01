@@ -68,6 +68,24 @@ reads before approving. What that program does with its **other** tools is outsi
 OpsTend's control, so give it only what it needs, and read a prepared job before you
 approve it.
 
+## Zorec uses the same tools
+
+With a model that can call tools, Zorec looks facts up itself through this server,
+inside OpsTend, instead of receiving a copy of the fleet state with every question. Under
+each answer it names what it looked up. It never has more rights than the person asking,
+nor more than an operator.
+
+- A change is only offered as a **button**. Pressing it prepares the job in **your** name,
+  and it waits for your approval like any job.
+- Acting in the app (opening a page, pointing, filling a field, drawing) and proposing
+  shell commands are tools of Zorec's own; which commands run without a click is still
+  decided by your settings.
+
+This needs a model that supports tool calling, served over an OpenAI-compatible API,
+Ollama or the Claude API, with a context window of at least 16,000 tokens (set it in
+**Settings → Zorec & AI**). Otherwise, and for command-line subscriptions, Zorec works as
+before: a compact copy of the fleet state goes with the question.
+
 ## Tools
 
 Names, descriptions and input schemas come from the server (`tools/list`); the list
