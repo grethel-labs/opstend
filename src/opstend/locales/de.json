@@ -2237,5 +2237,18 @@
  "Reboot {name}": "{name} neu starten",
  "Rebooting it now would leave {left} of {needed} needed controllers. Wait until the others are healthy.": "Ein Neustart jetzt ließe {left} von {needed} nötigen Controllern übrig. Warte, bis die anderen gesund sind.",
  "This machine is not reached through a Proxmox connection.": "Dieser Rechner wird nicht über eine Proxmox-Anbindung erreicht.",
- "{text}. Not possible now: {reason}": "{text}. Gerade nicht möglich: {reason}"
+ "{text}. Not possible now: {reason}": "{text}. Gerade nicht möglich: {reason}",
+ "Allow again": "Wieder erlauben",
+ "Allow traffic from {source} to {target} on {router} again": "Verkehr von {source} nach {target} auf {router} wieder erlauben",
+ "Block traffic between networks": "Verkehr zwischen Netzen sperren",
+ "Block traffic from {source} to {target} on {router}": "Verkehr von {source} nach {target} auf {router} sperren",
+ "Choose two different networks of the same router.": "Wähle zwei verschiedene Netze desselben Routers.",
+ "If this machine routes between your networks, OpsTend shows them with their clients and can block traffic between them.": "Wenn dieser Rechner zwischen deinen Netzen routet, zeigt OpsTend sie mit ihren Clients und kann Verkehr zwischen ihnen sperren.",
+ "Linux router": "Linux-Router",
+ "On a Linux router OpsTend manages: a rule in OpsTend's own table, set as a job that can be rolled back.": "Auf einem Linux-Router, den OpsTend verwaltet: eine Regel in OpsTends eigener Tabelle, gesetzt als Auftrag, der sich zurückrollen lässt.",
+ "Only a Linux machine OpsTend manages can be a router.": "Nur ein Linux-Rechner, den OpsTend verwaltet, kann ein Router sein.",
+ "Only networks of a Linux router can be blocked from OpsTend yet.": "Bisher lassen sich nur Netze eines Linux-Routers aus OpsTend sperren.",
+ "OpsTend did not set this rule.": "Diese Regel hat nicht OpsTend gesetzt.",
+ "Router": "Router",
+ "This machine routes between networks": "Dieser Rechner routet zwischen Netzen"
 }

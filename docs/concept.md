@@ -37,13 +37,14 @@ project's single source of truth, and it only counts what runs on real systems.
 - Several nodes share the work; the cluster survives the loss of its leader. Proxmox nodes can be joined into an HA cluster.
 - Machines can be removed; their certificate is refused from then on. Certificates renew themselves.
 - One web app for phone and desktop, German and English. Its browser tests run in Chromium, Firefox and Safari's engine (on Linux, not on real Macs, iPhones or Windows PCs).
+- {'Network modules share one interface': 'a Linux machine that routes between networks shows its networks, VLANs and DHCP clients, and traffic between them is blocked or allowed again as a job.'}
 
 **Not yet**
 
 - UniFi is connected through the configuration file and tested only against recorded data.
 - For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser.
 - Rights per site (who may operate which location).
-- Network equipment other than UniFi.
+- Network equipment other than UniFi and Linux routers (OpenWrt, OPNsense, MikroTik).
 
 <a id="self-maintenance"></a>
 

@@ -393,6 +393,24 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 else tr("Move the secrets of applications back into OpsTend's own store")
             ),
         ),
+        "router.block": (
+            Category.NETWORK,
+            lambda p: tr(
+                "Block traffic from {source} to {target} on {router}",
+                source=p["source"],
+                target=p["target"],
+                router=_name(store, "host", p["host"]),
+            ),
+        ),
+        "router.unblock": (
+            Category.NETWORK,
+            lambda p: tr(
+                "Allow traffic from {source} to {target} on {router} again",
+                source=p["source"],
+                target=p["target"],
+                router=_name(store, "host", p["host"]),
+            ),
+        ),
         "cluster.remove_node": (
             Category.POWER,
             lambda p: tr(
@@ -697,6 +715,7 @@ class DemoBackend:
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # the demo has no OpenBao
+        self.router: Any = None  # the demo's routers are only its data
 
     async def _wait(self, factor: float = 1.0) -> None:
         await asyncio.sleep(self.delay * factor)
@@ -714,6 +733,16 @@ class DemoBackend:
             return await self.remove_node(p["node"])
         if action.startswith("secrets."):
             return dict(await self.secrets(action, p))
+        if action in ("router.block", "router.unblock"):
+            rid = f"router:{p['host']}:{p['source']}:{p['target']}"
+            if action == "router.block":
+                s.put("firewall", rid, {"id": rid, "name": f"{p['source']} → {p['target']}",
+                                        "action": "drop", "src": f"router:{p['host']}:{p['source']}",
+                                        "dst": f"router:{p['host']}:{p['target']}",
+                                        "source": "linux-router"})  # fmt: skip
+            else:
+                s.delete("firewall", rid)
+            return {}
         if action == "adapter.build":
             await self.builds.start(p["build"])
             return {}
@@ -1007,6 +1036,20 @@ class LiveBackend:
                         reason=str(exc),
                     )
                 ) from exc
+        self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
+
+    async def _router_rules(self, host_id: str) -> None:
+        """Show a router's rules as they are now, not only after the next inventory."""
+        from opstend.network.router import SOURCE, rules_of
+
+        current = {r.id: r for r in rules_of(host_id, await self.router(host_id)._blocks())}
+        for doc in self.store.list("firewall"):
+            if doc.get("source") == SOURCE and doc["id"].startswith(f"router:{host_id}:"):
+                if doc["id"] not in current:
+                    await self.write({"op": "delete", "kind": "firewall", "id": doc["id"]})
+        for rule in current.values():
+            data = rule.model_dump(mode="json")
+            await self.write({"op": "put", "kind": "firewall", "id": rule.id, "data": data})
 
     def _guest(self, gid: str) -> tuple[Guest, Compute]:
         doc = self.store.get("guest", gid)
@@ -1043,6 +1086,12 @@ class LiveBackend:
             return dict(await self.remove_node(p["node"]))
         if action.startswith("secrets."):
             return dict(await self.secrets(action, p))
+        if action in ("router.block", "router.unblock"):
+            router = self.router(p["host"])
+            change = router.block if action == "router.block" else router.unblock
+            before = await change(p["source"], p["target"])
+            await self._router_rules(p["host"])
+            return {"before": [b.model_dump() for b in before]}
         if action == "adapter.build":
             await self.builds.start(p["build"])
             return {}
@@ -1523,6 +1572,10 @@ class LiveBackend:
             return await self._back(p, result)
         if action.startswith("secrets."):
             return bool(await self.secrets("verify:" + action, p))
+        if action in ("router.block", "router.unblock"):
+            blocks = await self.router(p["host"])._blocks()
+            there = any(b.source == p["source"] and b.target == p["target"] for b in blocks)
+            return there == (action == "router.block")
         if action == "workload.close":
             doc = self.store.get("workload", p["workload"]) or {}
             return closeoff.is_closed(doc) and doc.get("state") in ("running", "testing")
@@ -1546,13 +1599,22 @@ class LiveBackend:
         return True
 
     reversible = frozenset(
-        {"adapter.build", "vpn.access", "unifi.port_profile", "workload.close", "secrets.move"}
-    )
+        {"adapter.build", "vpn.access", "unifi.port_profile", "workload.close", "secrets.move",
+         "router.block", "router.unblock"}
+    )  # fmt: skip
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
         if action == "secrets.move":
             back = "builtin" if p["to"] == "openbao" else "openbao"
             await self.secrets("secrets.move", {"to": back})
+            return
+        if action in ("router.block", "router.unblock") and "before" in result:
+            from opstend.network.router import Block
+
+            await self.router(p["host"]).set_blocks(
+                [Block.model_validate(b) for b in result["before"]]
+            )
+            await self._router_rules(p["host"])
             return
         if action == "workload.close" and "previous" in result:
             from opstend.workloads import manager

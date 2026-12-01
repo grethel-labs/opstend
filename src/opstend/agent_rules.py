@@ -33,6 +33,7 @@ READABLE = {
     "/proc/sys/kernel/random/boot_id",
     "/var/run/reboot-required",
     "/run/reboot-required",
+    "/var/lib/misc/dnsmasq.leases",  # the clients of a router (network.router)
 }
 NET_FACT = re.compile(r"/sys/class/net/[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,31}/[a-z_]{1,32}")
 
