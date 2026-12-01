@@ -23,7 +23,16 @@ from typing import Any
 import httpx
 import uvicorn
 
-from opstend import __version__, actions, approval_links, i18n, notify, setup, webpush
+from opstend import (
+    __version__,
+    actions,
+    approval_links,
+    i18n,
+    notify,
+    secretstore,
+    setup,
+    webpush,
+)
 from opstend.adapters.runner import Runner
 from opstend.builder.service import MIN_CONTEXT, Builder
 from opstend.cluster import certificates, datakey, discovery, placement, retire, views
@@ -43,7 +52,16 @@ from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, Step
-from opstend.core.models import Node, NodeState, Platform, Resources, Trust, Usage, trust_of
+from opstend.core.models import (
+    Node,
+    NodeState,
+    Platform,
+    Resources,
+    Severity,
+    Trust,
+    Usage,
+    trust_of,
+)
 from opstend.core.policy import DISRUPTIVE, Autonomy, Category, Governor, Policy, Verdict
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
@@ -144,6 +162,8 @@ class Runtime:
         self.identity: Identity | None = None if demo else Identity(data)
         main = None if demo else data / "cluster" / "data.key"
         self.vault = Vault(self.store, DataKey.generate() if demo else _data_key(data), main)
+        self.vault.outside = secretstore.router(self)
+        self.vault.nodes_ready = lambda: secretstore.nodes_ready(self)  # type: ignore[attr-defined]
         self.catalog = load_builtin()
         self.audit = AuditLog(":memory:" if demo else data / "audit.db")
         joined = self.identity.membership() if self.identity is not None else {}
@@ -208,6 +228,8 @@ class Runtime:
         self.builds = self._builder()
         self.backend.builds = self.builds
         self.backend.remove_node = self.remove_node
+        self.backend.secrets = self.secrets_action
+        self.backend.secret_access = lambda: secretstore.keep_nodes(self)
         if isinstance(self.backend, actions.DemoBackend):
             self.backend.vpn = self.vpn
         if isinstance(self.backend, actions.LiveBackend):
@@ -583,6 +605,7 @@ class Runtime:
             if self.config.updates.check:
                 self._tasks.append(asyncio.create_task(self._loop(self._watch_releases, 600.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._adopt_jobs, 5.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self._watch_secrets, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._advance_data_key, 2.0)))
         self._tasks.append(
             asyncio.create_task(self._loop(self._follow_data_key, 3.0, leader_only=False))
@@ -1499,6 +1522,27 @@ class Runtime:
         """The key stored secrets are sealed with now (see cluster.datakey)."""
         return self.vault.key
 
+    async def secrets_action(self, action: str, p: dict[str, Any]) -> Any:
+        """The jobs of the secrets slot (see secretstore), and their checks."""
+        if action == "secrets.initialize":
+            planned = secretstore.Settings.model_validate(p["settings"])
+            return await secretstore.initialize(self, planned)
+        if action == "secrets.move":
+            return await secretstore.move(self, p["to"])
+        if action == "verify:secrets.initialize":
+            bao = secretstore.client(self)
+            if bao is None:
+                return False
+            status = await asyncio.to_thread(bao.status)
+            return status.initialized and not status.sealed
+        if action == "verify:secrets.move":
+            return secretstore.where(self) in (p["to"], "none")
+        raise RuntimeError(f"unknown action {action}")
+
+    async def _watch_secrets(self) -> None:
+        await asyncio.to_thread(secretstore.watch_sync, self)
+        await secretstore.keep_nodes(self)
+
     async def _advance_data_key(self) -> None:
         await datakey.advance(self)
 
@@ -1554,7 +1598,25 @@ class Runtime:
                 **{w["id"]: w["name"] for w in self.store.list("workload")},
             },
         )
-        await self._publish_incidents(await self.reconciler.act(self.reconciler.propose(obs)))
+        found = await self.reconciler.act(self.reconciler.propose(obs))
+        if (apps := await asyncio.to_thread(secretstore.waits_for_a_person, self)) is not None:
+            found.append(
+                Incident(
+                    "openbao-sealed",
+                    "secrets/openbao",
+                    tr("OpenBao is sealed"),
+                    tr(
+                        "Until a person unseals it under Settings, Secrets, {count} applications "
+                        "cannot be installed, changed or moved; running ones keep running: "
+                        "{names}.",
+                        count=len(apps),
+                        names=", ".join(apps[:6]) or "-",
+                    ),
+                    Severity.HIGH,
+                    "needs_operator",
+                )
+            )
+        await self._publish_incidents(found)
         self.publish({"type": "incidents"})
 
     @property

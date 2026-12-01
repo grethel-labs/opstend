@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -572,11 +573,27 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             raise HTTPException(422, "argv must be a list of strings")
         stdin = body.get("stdin")
         timeout = min(float(body.get("timeout") or 120), 1800.0)
+        data = base64.b64decode(stdin) if isinstance(stdin, str) else None
+        if isinstance(body.get("stdin_openbao"), str):
+            # This node reads the secret with its own certificate; OpenBao lets it read
+            # only what the applications on its machine need, and what was granted.
+            from opstend import openbao, secretstore
+
+            try:
+                value = await asyncio.to_thread(
+                    secretstore.read_as_node, rt, str(body["stdin_openbao"])
+                )
+            except openbao.Unreachable as exc:
+                # Another site may not reach it; the leading node passes it on then.
+                raise HTTPException(503, f"OpenBao: {exc}") from exc
+            except (openbao.Unavailable, KeyError, OSError) as exc:
+                raise HTTPException(409, f"OpenBao: {exc}") from exc
+            data = value.encode()
         try:
             result = await AgentRunner(timeout=timeout).run(
                 argv,
                 check=False,
-                input_data=base64.b64decode(stdin) if isinstance(stdin, str) else None,
+                input_data=data,
                 env={str(k): str(v) for k, v in dict(body.get("env") or {}).items()},
             )
         except PermissionError as exc:

@@ -26,7 +26,7 @@ from opstend.cluster.node import Identity
 from opstend.core.jobs import Job, JobState
 from opstend.core.store import Store
 from opstend.i18n import tr
-from opstend.secrets import DataKey, MissingKey, Vault
+from opstend.secrets import DataKey, MissingKey, Vault, sealed_here
 from opstend.setup import NODE_FILE, NODE_NAME
 
 TERM_JUMP = 1_000_000
@@ -207,7 +207,7 @@ def _without_key(data_dir: Path, store: Store) -> int:
         Identity(data_dir).path("data.key"),
     )
     count = 0
-    for doc in store.list("secret"):
+    for doc in sealed_here(store):
         try:
             vault.open(doc["id"], doc["sealed"])
         except MissingKey:

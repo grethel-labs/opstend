@@ -1,0 +1,58 @@
+id: openbao
+name: OpenBao
+version: "1.0.0"
+description: Secrets store (the open fork of Vault) for the secrets of your applications.
+category: security
+homepage: https://openbao.org
+provides: [secrets]
+services:
+  - name: server
+    image: docker.io/openbao/openbao:2.7.2
+    ports: [{container: 8200, exposure: lan}]
+    volumes: [{name: data, path: /openbao/data, backup: true}]
+    health: {kind: tcp, port: 8200}
+    memory_mb: 256
+    read_only: true
+    user: "0"
+    # The TLS key arrives as a secret; it is written to memory only, then the server
+    # starts. OpsTend issues the certificate from the cluster's own authority.
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077 && mkdir -p /tmp/tls &&
+        printf '%s\n' "$TLS_CERT" > /tmp/tls/cert.pem &&
+        printf '%s\n' "$TLS_KEY" > /tmp/tls/key.pem &&
+        exec bao server -config=/openbao/config/opstend.hcl
+settings:
+  - {name: tls_cert, label: Server certificate (PEM), type: string, required: true, env: TLS_CERT, help: Issued by OpsTend when it sets OpenBao up.}
+  - {name: tls_key, label: Key of the server certificate (PEM), type: secret, required: true, env: TLS_KEY}
+files:
+  - service: server
+    path: /openbao/config/opstend.hcl
+    content: |
+      ui = false
+      storage "raft" {
+        path    = "/openbao/data"
+        node_id = "opstend"
+      }
+      api_addr     = "https://127.0.0.1:8200"
+      cluster_addr = "https://127.0.0.1:8201"
+      # Every use, by OpsTend and by nodes, is written down (values hashed).
+      audit "file" "file" {
+        options {
+          file_path = "/openbao/data/audit.log"
+        }
+      }
+      listener "tcp" {
+        address       = "0.0.0.0:8200"
+        tls_cert_file = "/tmp/tls/cert.pem"
+        tls_key_file  = "/tmp/tls/key.pem"
+        tls_min_version = "tls12"
+      }
+resources: {cpus: 0.5, memory_mb: 256, storage_gb: 1}
+network: {egress: none}
+tests:
+  - {name: Server accepts connections, service: server, port: 8200, path: tcp}
+backup_paths: [/openbao/data]
+architectures: [amd64, arm64]

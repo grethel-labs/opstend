@@ -95,6 +95,19 @@ def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
     return dict(found.model_dump())
 
 
+# Actions that take an application down and build it up again; they need its secrets.
+REBUILDS = frozenset(
+    {
+        "workload.close",
+        "workload.reopen",
+        "workload.deploy",
+        "workload.move",
+        "workload.update",
+        "workload.restore",
+        "workload.recover",
+        "workload.configure",
+    }
+)
 # Actions whose own endpoint checks what they may be given. Creating them as free-form
 # jobs would skip those checks, so `POST /api/jobs` refuses them.
 OWN_ENDPOINT = frozenset(
@@ -363,6 +376,23 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 name_store_node_p_node=_name(store, "node", p["node"]),
             ),
         ),
+        "secrets.initialize": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Set up OpenBao: {shares} unseal key shares, {threshold} needed; OpsTend gets "
+                "an AppRole of its own and gives the root token up",
+                shares=p.get("shares", 1),
+                threshold=p.get("threshold", 1),
+            ),
+        ),
+        "secrets.move": (
+            Category.DEPLOY,
+            lambda p: (
+                tr("Move the secrets of applications into OpenBao")
+                if p["to"] == "openbao"
+                else tr("Move the secrets of applications back into OpsTend's own store")
+            ),
+        ),
         "cluster.remove_node": (
             Category.POWER,
             lambda p: tr(
@@ -593,6 +623,10 @@ def not_live_because(action: str) -> str:
     )
 
 
+def _real_systems_only(_params: dict[str, Any]) -> str:
+    raise JobError(tr("The demo has no OpenBao; this works on real systems."))
+
+
 def _unavailable(action: str) -> Callable[[dict[str, Any]], str]:
     def describe(_params: dict[str, Any]) -> str:
         raise JobError(not_live_because(action))
@@ -617,6 +651,8 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
     for name, (category, describe) in descriptions(store).items():
         if isinstance(backend, LiveBackend) and name in NOT_YET_LIVE:
             describe = _unavailable(name)
+        if isinstance(backend, DemoBackend) and name.startswith("secrets."):
+            describe = _real_systems_only
 
         def make(
             action: str,
@@ -659,6 +695,8 @@ class DemoBackend:
         self.vpn: Any = None  # set by the runtime: () -> SiteVpn
         self.builds: Any = None  # set by the runtime: the adapter builder
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
+        self.secrets: Any = None  # set by the runtime: (action, params) -> result
+        self.secret_access: Any = None  # the demo has no OpenBao
 
     async def _wait(self, factor: float = 1.0) -> None:
         await asyncio.sleep(self.delay * factor)
@@ -674,6 +712,8 @@ class DemoBackend:
         s = self.store
         if action == "cluster.remove_node":
             return await self.remove_node(p["node"])
+        if action.startswith("secrets."):
+            return dict(await self.secrets(action, p))
         if action == "adapter.build":
             await self.builds.start(p["build"])
             return {}
@@ -945,6 +985,28 @@ class LiveBackend:
         self.pull: Any = None  # set by the runtime: copy a volume between nodes
         self.builds: Any = None  # set by the runtime: the adapter builder
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
+        self.secrets: Any = None  # set by the runtime: (action, params) -> result
+        self.secret_access: Any = None  # set by the runtime: () -> sync node access
+
+    async def _secrets_first(self, workload_id: str) -> None:
+        """Read every secret an application needs before anything of it is taken down:
+        when its secrets are in OpenBao and OpenBao cannot be reached or is sealed, the
+        job stops here, and the application keeps running as it was.
+        """
+        doc = self.store.get("workload", workload_id) or {}
+        for secret_id in set((doc.get("secrets") or {}).values()):
+            try:
+                await asyncio.to_thread(self.vault.check, str(secret_id))
+            except KeyError:
+                continue  # removed with the application; its own step says so
+            except RuntimeError as exc:  # OpenBao unreachable or sealed, a key missing
+                raise RuntimeError(
+                    tr(
+                        "The secrets of this application cannot be read, so nothing was "
+                        "changed and it keeps running: {reason}",
+                        reason=str(exc),
+                    )
+                ) from exc
 
     def _guest(self, gid: str) -> tuple[Guest, Compute]:
         doc = self.store.get("guest", gid)
@@ -972,8 +1034,15 @@ class LiveBackend:
         raise RuntimeError(tr("OpsTend roles are still assigned to {node}.", node=node_id))
 
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
+        if action in REBUILDS and p.get("workload"):
+            await self._secrets_first(p["workload"])
+            if self.secret_access is not None:
+                # The node the application goes to may read its secrets before it starts.
+                await self.secret_access()
         if action == "cluster.remove_node":
             return dict(await self.remove_node(p["node"]))
+        if action.startswith("secrets."):
+            return dict(await self.secrets(action, p))
         if action == "adapter.build":
             await self.builds.start(p["build"])
             return {}
@@ -1452,6 +1521,8 @@ class LiveBackend:
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
         if action == "host.reboot":
             return await self._back(p, result)
+        if action.startswith("secrets."):
+            return bool(await self.secrets("verify:" + action, p))
         if action == "workload.close":
             doc = self.store.get("workload", p["workload"]) or {}
             return closeoff.is_closed(doc) and doc.get("state") in ("running", "testing")
@@ -1474,13 +1545,20 @@ class LiveBackend:
             return str(await state(guest)) == want
         return True
 
-    reversible = frozenset({"adapter.build", "vpn.access", "unifi.port_profile", "workload.close"})
+    reversible = frozenset(
+        {"adapter.build", "vpn.access", "unifi.port_profile", "workload.close", "secrets.move"}
+    )
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
+        if action == "secrets.move":
+            back = "builtin" if p["to"] == "openbao" else "openbao"
+            await self.secrets("secrets.move", {"to": back})
+            return
         if action == "workload.close" and "previous" in result:
             from opstend.workloads import manager
             from opstend.workloads.models import Workload
 
+            await self._secrets_first(p["workload"])
             doc = self.store.get("workload", p["workload"]) or {}
             closeoff.reopen(doc, result["previous"])
             await self._save_workload(doc)

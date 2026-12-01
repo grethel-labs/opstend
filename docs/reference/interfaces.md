@@ -39,6 +39,7 @@ interface must update this page.
 | Notifications: webhooks | **Standard Webhooks** (HMAC-SHA256 over id, time and body; `webhook-id`, `webhook-timestamp`, `webhook-signature`) | verified against the specification's example |
 | Language models | **OpenAI Chat Completions** (also local servers), the **Anthropic Messages API** through the official SDK, **Ollama**'s chat API; tool calling in each | |
 | Model service | [grethel-labs/inference](https://github.com/grethel-labs/inference): OpenAI-compatible | |
+| Secrets of applications | the **OpenBao / HashiCorp Vault HTTP API**: KV version 2, AppRole, Shamir unseal; TLS with the server certificate pinned | [Secrets and OpenBao](../secrets.md) |
 | Backups outside the fleet | **restic** repositories on the **S3 API** or **SFTP** | encrypted before they leave |
 | Vulnerability data | **OSV** schema and API, **CISA KEV** feed, **FIRST EPSS** API; Trivy | |
 | Releases | GitHub Releases | |
@@ -48,5 +49,5 @@ interface must update this page.
 
 On the way to 1.0 (see the [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md)):
 sign-in with **OpenID Connect**, notifications by **e-mail (SMTP)** and **Web Push**
-(RFC 8030, 8291, 8292), secrets in **OpenBao** (Vault API). After 1.0: **WebAuthn**
+(RFC 8030, 8291, 8292). After 1.0: **WebAuthn**
 passkeys, **ACME** certificates, **SNMP** and **LLDP** for network devices.
