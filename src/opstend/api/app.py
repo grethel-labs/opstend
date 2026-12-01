@@ -416,7 +416,7 @@ def build_app(rt: Runtime) -> FastAPI:
             # Whatever role a model's session claims, nothing of an administrator.
             most = min(s.role, Role.OPERATOR, key=RANK.__getitem__) if s.ai else s.role
             if RANK[most] < RANK[minimum]:
-                raise HTTPException(403, tr("Your role does not allow this"))
+                raise HTTPException(403, tr("Your role does not allow this. Ask an administrator."))
             return s
 
         check.required_role = str(minimum)  # type: ignore[attr-defined]  # for the API docs
@@ -552,7 +552,7 @@ def build_app(rt: Runtime) -> FastAPI:
     def claim(request: Request, code: str) -> None:
         """Only someone with the setup code may set up a fresh installation."""
         if not rt.fresh():
-            raise HTTPException(409, tr("Setup is already done"))
+            raise HTTPException(409, tr("Setup is already done. Sign in instead."))
         if rt.demo:
             return
         address = request.client.host if request.client else "?"
@@ -703,7 +703,7 @@ def build_app(rt: Runtime) -> FastAPI:
     async def create_token(body: NewToken, s: Session = Depends(interactive)) -> dict[str, Any]:
         """Create an API token. The token is in this answer only; it cannot be shown again."""
         if RANK[body.role] > RANK[s.role]:
-            raise HTTPException(403, tr("Your role does not allow this"))
+            raise HTTPException(403, tr("Your role does not allow this. Ask an administrator."))
         if body.kind == "ai" and body.role == Role.ADMIN:
             raise HTTPException(422, tr("An AI access can read, or also prepare jobs."))
         if any(t["name"] == body.name for t in rt.store.list("api_token")):
@@ -844,7 +844,7 @@ def build_app(rt: Runtime) -> FastAPI:
         f = rt.fleet()
         h = next((x for x in f.hosts() if x.id == host_id), None)
         if h is None:
-            raise HTTPException(404, "host not found")
+            raise HTTPException(404, tr("Host not found"))
         return {
             "host": dump(h),
             "guests": dump([g for g in f.guests() if g.host_id == host_id]),

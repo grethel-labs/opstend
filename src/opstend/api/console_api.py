@@ -19,6 +19,7 @@ from urllib.parse import quote, urlparse
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 
 from opstend.console import DATA, EXIT, RESIZE, frame, open_agent_pty, read_frame
+from opstend.i18n import tr
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -328,7 +329,9 @@ def screen_routes(
         app).
         """
         if rt.demo:
-            raise HTTPException(409, "screens need a connected Proxmox host")
+            raise HTTPException(
+                409, tr("Screens need a connected Proxmox host. The demo has none.")
+            )
         try:
             data = await open_screen(rt, guest_id)
         except LookupError as exc:
