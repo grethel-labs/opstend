@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from starlette.routing import Route
 
 from opstend import __version__, actions, i18n, system_services, webtls
+from opstend import metrics as opstend_metrics
 from opstend import setup as first_start
 from opstend.adapters.base import Capability
 from opstend.ai_tools import bridge
@@ -333,6 +334,8 @@ def build_app(rt: Runtime) -> FastAPI:
         where to go. Nobody signs in on the most exposed machine.
         """
         path = request.url.path
+        if path == "/metrics":
+            return False
         if not path.startswith("/api/") or path.startswith("/api/i18n"):
             return True
         return request.method == "GET" and path in ("/api/session", "/api/cluster/ca")
@@ -1555,6 +1558,13 @@ def build_app(rt: Runtime) -> FastAPI:
     mcp = mcp_http.Endpoint(app, ai_access, no_ai_here, mcp_server.audit_with(rt.audit.record))
     app.state.mcp = mcp
     app.router.routes.append(Route("/mcp", endpoint=mcp, methods=["GET", "POST", "DELETE"]))
+
+    @app.get("/metrics", tags=["API tokens"], response_class=Response)
+    async def metrics(_: Session = Depends(viewer)) -> Response:
+        """The state of the fleet in the Prometheus text format. Read it with an API token
+        (read only is enough): `authorization: Bearer ot_…`.
+        """
+        return Response(opstend_metrics.render(rt), media_type=opstend_metrics.CONTENT_TYPE)
 
     static_files = (
         {str(f.relative_to(STATIC)): f for f in STATIC.rglob("*") if f.is_file()}
