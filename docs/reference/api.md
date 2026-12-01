@@ -124,7 +124,6 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/zorec` | viewer | Ask Zorec |
 | `POST /api/zorec/prepare` | operator | The person pressed a button Zorec offered: prepare that tool's job, as the person |
 | `POST /api/deploy/analyze` | operator | Read a repository (or the given files) and draft how to run it as an isolated application |
-| `POST /api/deploy` | operator | Preview the deployment of an analyzed application |
 | `GET /api/cluster/ca` |  | The cluster's CA certificate |
 | `POST /api/cluster/join` |  | Used by a joining node: redeem a one-time connection code for a node certificate |
 | `GET /api/catalog` | viewer | The application catalog: curated and drafted adapters |
@@ -138,6 +137,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/workloads` | operator | Install an application |
 | `GET /api/workloads/{workload_id}` | viewer | One application with its containers, checks, jobs and isolation |
 | `POST /api/workloads/preview` | operator | What installing would do: chosen host, other candidates with reasons, isolation and every step |
+| `POST /api/deploy` | operator | Deploy an analyzed application (see `/api/deploy/analyze`) |
 | `GET /api/workloads/{workload_id}/move-targets` | viewer | Hosts the application can move to, with free resources or the reason why not |
 | `GET /api/workloads/{workload_id}/backups` | viewer | The application's backups, newest first, what is backed up and where the next one would be kept |
 | `POST /api/workloads/{workload_id}/settings` | operator | Change settings of an installed application |
@@ -1008,20 +1008,6 @@ Body (`Analyze`):
 | `name` | string |  |  |
 | `files` | map to string |  |  |
 
-### `POST /api/deploy`
-
-Preview the deployment of an analyzed application.
-
-Role: **operator**.
-
-Body (`Deploy`):
-
-| Field | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `spec` | WorkloadSpec | **required** |  |
-| `host` | string | **required** |  |
-| `public_ok` | boolean | `false` |  |
-
 ### `GET /api/catalog`
 
 The application catalog: curated and drafted adapters.
@@ -1156,6 +1142,24 @@ Body (`InstallRequest`):
 | `sandbox_hours` | integer | `4` |  |
 | `host` | string |  |  |
 | `address` | string |  |  |
+
+### `POST /api/deploy`
+
+Deploy an analyzed application (see `/api/deploy/analyze`). Like every application
+that does not come from a reviewed adapter, it becomes a drafted adapter and runs in
+a sealed sandbox first; returns that previewed job.
+
+Role: **operator**.
+
+Body (`DeployFromSpec`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `spec` | WorkloadSpec | **required** |  |
+| `host` | string |  |  |
+| `public_ok` | boolean | `false` |  |
+| `settings` | object |  |  |
+| `secrets` | map to string |  |  |
 
 ### `GET /api/workloads/{workload_id}/move-targets`
 

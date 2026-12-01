@@ -18,7 +18,8 @@ function InsightList({ items }: { items: Insight[] }) {
         <div key={i.id} className={`item sev-stripe ${i.severity}`}>
           <span className="title">{i.title}</span>
           <span className="muted small">{i.detail}</span>
-          {i.fix && canAct && <div><button className="btn small" onClick={() => flow.start(() => api.post<Job>(`/api/network/insights/${i.id}/fix`))}>{i.fix.summary}</button></div>}
+          {i.fix?.unavailable && <span className="small"><b>{t("Not possible from OpsTend yet:")}</b> {i.fix.unavailable}</span>}
+          {i.fix && canAct && !i.fix.unavailable && <div><button className="btn small" onClick={() => flow.start(() => api.post<Job>(`/api/network/insights/${i.id}/fix`))}>{i.fix.summary}</button></div>}
         </div>
       ))}
       {flow.dialog}

@@ -146,7 +146,7 @@ export type Device = {
 
 export type Insight = {
   id: string; code: string; severity: "low" | "medium" | "high" | "critical"; title: string;
-  detail: string; objects: string[]; fix: { summary: string; action: string } | null; tags: string[];
+  detail: string; objects: string[]; fix: { summary: string; action: string; unavailable?: string } | null; tags: string[];
 };
 
 export type Finding = {

@@ -57,7 +57,7 @@ from opstend.core.models import GuestKind, Platform
 from opstend.core.policy import Policy
 from opstend.core.store import StaleKey
 from opstend.deploy import analyzer
-from opstend.deploy.spec import WorkloadSpec, validate
+from opstend.deploy.spec import validate
 from opstend.i18n import tr
 from opstend.network import graph as netgraph
 from opstend.network import plantuml
@@ -153,12 +153,6 @@ class Analyze(BaseModel):
     repo: str | None = None
     name: str | None = None
     files: dict[str, str] | None = None
-
-
-class Deploy(BaseModel):
-    spec: WorkloadSpec
-    host: str
-    public_ok: bool = False
 
 
 class StepIn(BaseModel):
@@ -414,6 +408,14 @@ def build_app(rt: Runtime) -> FastAPI:
         return check
 
     viewer, operator, admin = role(Role.VIEWER), role(Role.OPERATOR), role(Role.ADMIN)
+
+    def insight(i: Any) -> dict[str, Any]:
+        """An insight; a fix that real systems cannot carry out says so, and why."""
+        d: dict[str, Any] = i.as_dict()
+        fix = d.get("fix")
+        if fix and not rt.demo and fix.get("action") in actions.NOT_YET_LIVE:
+            d["fix"] = {**fix, "unavailable": actions.not_live_because(fix["action"])}
+        return d
 
     def decided_by_a_person(s: Session) -> None:
         if s.ai:
@@ -789,7 +791,7 @@ def build_app(rt: Runtime) -> FastAPI:
             },
             "capacity": cap,
             "sites": list(sites.values()),
-            "insights": [i.as_dict() for i in f.insights[:4]],
+            "insights": [insight(i) for i in f.insights[:4]],
             "activity": rt.audit.entries(limit=8),
             "cluster": {**rt.raft.status(), "nodes": len(f.nodes())},
         }
@@ -834,7 +836,7 @@ def build_app(rt: Runtime) -> FastAPI:
             "updates": dump([u for u in f.updates() if u.target == host_id]),
             "findings": dump([x for x in f.findings() if x.target == host_id]),
             "node": dump(next((n for n in f.nodes() if n.host_id == host_id), None)),
-            "insights": [i.as_dict() for i in f.insights if host_id in i.objects],
+            "insights": [insight(i) for i in f.insights if host_id in i.objects],
             "update_mode": dump(host_mode.describe(rt.store, h))
             if h.platform == Platform.LINUX
             else None,
@@ -892,7 +894,7 @@ def build_app(rt: Runtime) -> FastAPI:
             "capabilities": caps(g.kind, h.platform if h else ""),
             "service": dump(next((s for s in f.services() if s.guest_id == guest_id), None)),
             "jobs": dump([j for j in rt.engine.list() if j.target == guest_id][:10]),
-            "insights": [i.as_dict() for i in f.insights if guest_id in i.objects],
+            "insights": [insight(i) for i in f.insights if guest_id in i.objects],
         }
 
     @app.post("/api/guests/{guest_id:path}/jobs")
@@ -958,7 +960,7 @@ def build_app(rt: Runtime) -> FastAPI:
             "firewall": dump(f.firewall()),
             "tunnels": dump(f.tunnels()),
             "publications": dump(f.publications()),
-            "insights": [i.as_dict() for i in f.insights],
+            "insights": [insight(i) for i in f.insights],
         }
 
     @app.get("/api/system-services", tags=["System services"])
@@ -1043,7 +1045,7 @@ def build_app(rt: Runtime) -> FastAPI:
         findings = sorted(f.findings(), key=lambda x: (order[x.severity], -(x.epss or 0)))
         return {
             "findings": dump(findings),
-            "network": [i.as_dict() for i in f.insights if i.code == "segmentation-open"],
+            "network": [insight(i) for i in f.insights if i.code == "segmentation-open"],
         }
 
     def rollout_targets(only: list[str] | None) -> tuple[list[rollout.Target], dict[str, str]]:
@@ -1493,31 +1495,6 @@ def build_app(rt: Runtime) -> FastAPI:
             "suggested_host": best.id if best else None,
             "hosts": [{"id": h.id, "name": h.name, "os": h.os} for h in candidates],
         }
-
-    @app.post("/api/deploy")
-    async def deploy(body: Deploy, s: Session = Depends(operator)) -> Any:
-        """Preview the deployment of an analyzed application."""
-        problems = [v for v in validate(body.spec, allow_public=body.public_ok) if v.blocking]
-        if problems:
-            raise HTTPException(422, "; ".join(f"{v.service}: {v.message}" for v in problems))
-        job = await rt.engine.preview(
-            Job(
-                title="",
-                category="deploy",
-                target=f"workload/{body.spec.name}",
-                requested_by=s.user,
-                reason=body.spec.source or "",
-                steps=[
-                    Step(
-                        action="deploy.apply",
-                        params={"spec": body.spec.model_dump(mode="json"), "host": body.host},
-                    )
-                ],
-            )
-        )
-        job.title = job.steps[0].effect
-        await rt.engine._save(job)
-        return dump(job)
 
     web_routes(app, rt)
 

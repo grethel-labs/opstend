@@ -21,12 +21,11 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 
 **Only in the demo so far** (real systems refuse these in the preview):
 
-- `deploy.apply` – deploy an analyzed repository directly (use the application catalog)
-- `host.bridge_vlan_aware` – make a Linux bridge VLAN-aware
+- `host.bridge_vlan_aware` – make a Proxmox bridge VLAN-aware (not yet tried on a real host; the page says how to do it in Proxmox)
 - `host.reboot` – reboot a host
-- `publication.withdraw` – withdraw public access
-- `unifi.firewall_block` – add a UniFi firewall rule
-- `unifi.port_vlans` – change the VLANs of a UniFi port
+- `publication.withdraw` – withdraw a public entry (public entries come after 1.0; close an application off instead)
+- `unifi.firewall_block` – add a UniFi firewall rule (needs real UniFi hardware to test)
+- `unifi.port_vlans` – change the VLANs of a UniFi port (needs real UniFi hardware to test)
 
 <!-- /generated:status -->
 
@@ -48,7 +47,7 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
   roles, for OpsTend; the local emergency account stays.
 - [ ] **Secrets in OpenBao** as a slot: built in or external, unsealed by itself or by a
   person (easy manual mode), permissions per node issued in the app.
-- [ ] **No action that only works in the demo:** rebooting hosts and withdrawing public
+- [x] **No action that only works in the demo:** rebooting hosts and withdrawing public
   access live; what needs hardware the lab does not have (UniFi changes) is shown as not
   possible, with the reason.
 - [ ] **Network modules:** one interface; UniFi on it; a Linux router as the second
@@ -120,6 +119,7 @@ hardware.
 | Mixed versions | done | unit tests; stored objects now tolerate newer fields. **Correction:** releases before this one refuse unknown fields, so nodes on them can fail while the cluster is updated; update all nodes soon after each other |
 | Phone notifications (ntfy, webhook), outdated offers withdrawn | done | unit + browser tests; **live**: an ntfy server whose adapter the model wrote from pasted instructions received the test and, after two minutes, one message for four waiting items. Found live and fixed: offers whose reason was gone waited forever |
 | E-mail, Web Push and approving from the notification | done | unit tests incl. the example of RFC 8291 byte for byte and a VAPID token checked as RFC 8292 says; API tests of every way a link must not work; **live** on 2026-12-01: e-mail through a real mail server (a self-signed STARTTLS certificate refused with a clear message); the reboot of a machine at another site approved from the link in that e-mail in a browser without signing in - the machine rebooted, the same link refused afterwards; Web Push through Mozilla's real push service, received and decrypted as a browser does, a waiting reboot arrived with its link and was rejected through it on another node. Not tried: a phone's browser (needs a trusted certificate in the lab) |
+| No action that only works in the demo | done | unit and API tests. Rebooting machines and closing off applications are live (separate rows); deploying an analyzed repository through the API now drafts an adapter and starts it in a sandbox, like the catalog (**correction:** until 2026-12-01 it only worked in the demo, and the demo pretended to build images from source; now it says plainly that building is not offered). Making a Proxmox bridge VLAN-aware and changing UniFi devices are shown on real systems as not possible yet, with the reason and how to do it by hand; withdrawing a public entry belongs to public entries after 1.0 |
 | Second factor at sign-in (TOTP, recovery codes, emergency off by root) | done | unit tests incl. the RFC 6238 vectors, browser test; **live**: a code used on one node was refused on another, recovery codes worked once, root on a node turned it off |
 | User accounts: viewer, operator, administrator; changes count on every node | done | unit tests, including a viewer account against every writing API route |
 | Managed (external) nodes only carry out; volume copies need a ticket; only public keys of API tokens are stored | done | attack tests that failed before; **live**: 24 attempts with the external node's certificate against three controllers refused; backup and restore test across nodes and on the external node; the external node removed, wiped and added again |

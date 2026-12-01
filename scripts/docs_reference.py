@@ -670,12 +670,13 @@ WORDS = {
 }
 # What the actions that only run in the demo would do (see actions.NOT_YET_LIVE).
 DEMO_ONLY = {
-    "deploy.apply": "deploy an analyzed repository directly (use the application catalog)",
-    "host.bridge_vlan_aware": "make a Linux bridge VLAN-aware",
+    "host.bridge_vlan_aware": "make a Proxmox bridge VLAN-aware (not yet tried on a real host; "
+    "the page says how to do it in Proxmox)",
     "host.reboot": "reboot a host",
-    "publication.withdraw": "withdraw public access",
-    "unifi.firewall_block": "add a UniFi firewall rule",
-    "unifi.port_vlans": "change the VLANs of a UniFi port",
+    "publication.withdraw": "withdraw a public entry (public entries come after 1.0; close an "
+    "application off instead)",
+    "unifi.firewall_block": "add a UniFi firewall rule (needs real UniFi hardware to test)",
+    "unifi.port_vlans": "change the VLANs of a UniFi port (needs real UniFi hardware to test)",
 }
 
 

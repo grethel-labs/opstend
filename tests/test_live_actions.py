@@ -55,8 +55,9 @@ async def test_real_systems_refuse_them_before_anybody_approves():
         job = Job(
             title="t", category="power", target="x", steps=[Step(action=name, params=Params())]
         )
-        with pytest.raises(JobError, match="cannot do this on real systems yet"):
+        with pytest.raises(JobError) as refused:
             await engine.preview(job)
+        assert str(refused.value) == actions.not_live_because(name)
     assert not engine.list()
 
 
@@ -115,3 +116,44 @@ async def test_copying_outside_reaches_the_storage_code_and_unknown_actions_fail
     assert called == ["b1"]
     with pytest.raises(RuntimeError, match="nothing on this system"):
         await backend.call("workload.something_new", {"workload": "notes"})
+
+
+def test_a_fix_real_systems_cannot_do_says_why_instead_of_offering_a_button(monkeypatch):
+    """The 1.0 rule: no action only the demo can do is offered; it is shown as not
+    possible, with the reason and what to do instead.
+    """
+    from fastapi.testclient import TestClient
+
+    from opstend.api.app import build_app
+    from opstend.api.auth import hash_password
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as client:
+        client.headers["accept-language"] = "en"
+        client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+        demo = client.get("/api/network").json()["insights"]
+        fixes = [i["fix"] for i in demo if i["fix"]]
+        assert fixes and not any("unavailable" in f for f in fixes)
+        user = {"id": "ada", "name": "Ada", "role": "admin", "password": hash_password("pw" * 8)}
+        rt.store.put("user", "ada", user)
+        assert client.post(
+            "/api/session", json={"username": "ada", "password": "pw" * 8}
+        ).is_success
+        monkeypatch.setattr(rt, "demo", False)
+        monkeypatch.setattr(rt, "fresh", lambda: False)
+        live = client.get("/api/network").json()["insights"]
+        rt.demo = True
+    for i in live:
+        fix = i["fix"]
+        if fix and fix["action"] in actions.NOT_YET_LIVE:
+            # In the reader's language (German here), with what to do instead.
+            assert (
+                "OpsTend sieht die Änderung" in fix["unavailable"]
+                or "schotte" in fix["unavailable"]
+            )
+        elif fix:
+            assert "unavailable" not in fix
+    assert any(i["fix"] and "unavailable" in i["fix"] for i in live)
+    assert actions.not_live_because("nothing.real").startswith("OpsTend cannot do this")

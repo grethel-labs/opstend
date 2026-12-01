@@ -92,8 +92,23 @@ def test_deploy_analyze_and_validate(client):
     assert names == ["web", "db"]
     db = r["spec"]["services"][1]
     assert any(e["name"] == "POSTGRES_PASSWORD" and e["secret"] for e in db["env"])
-    job = client.post("/api/deploy", json={"spec": r["spec"], "host": r["suggested_host"]}).json()
-    assert job["state"] == "awaiting_approval"
+    # Building from source is not offered: said plainly, not pretended.
+    built = client.post("/api/deploy", json={"spec": r["spec"], "host": r["suggested_host"]})
+    assert built.status_code == 422 and "web" in built.json()["detail"]
+    # With published images it becomes a drafted adapter, first in a sandbox.
+    r["spec"]["services"][0] |= {"image": "docker.io/library/nginx:1.27", "build_context": None}
+    secrets = {
+        e["name"].lower(): "s3cret-value-long"
+        for sv in r["spec"]["services"]
+        for e in sv["env"]
+        if e["secret"]
+    }
+    body = {"spec": r["spec"], "host": r["suggested_host"], "secrets": secrets}
+    job = client.post("/api/deploy", json=body)
+    assert job.status_code == 200, job.text
+    assert job.json()["state"] == "awaiting_approval"
+    assert job.json()["steps"][0]["action"] == "workload.deploy"
+    assert job.json()["target"] == "workload/wetterstation-sbx"
 
 
 def test_policy_requires_admin_and_roundtrips(client):
