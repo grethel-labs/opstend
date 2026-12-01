@@ -23,6 +23,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ValidationError
+from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
 
 from opstend import i18n
@@ -454,9 +455,14 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         """
         sender = caller(request).node_id
         parts = []
-        async for part in request.stream():
-            parts.append(part)
-            rt.raft.receiving(sender)
+        try:
+            async for part in request.stream():
+                parts.append(part)
+                rt.raft.receiving(sender)
+        except ClientDisconnect as exc:
+            # The sender gave up, for example because a newer leader took over. Nothing
+            # is wrong here, and nobody waits for an answer.
+            raise HTTPException(400, "the sender went away") from exc
         try:
             body = json.loads(b"".join(parts))
         except ValueError as exc:
