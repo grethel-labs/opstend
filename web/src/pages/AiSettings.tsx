@@ -251,7 +251,7 @@ export function AiSettings() {
           {last && (
             <div data-zorec="ai-search-results">
               <div className="small muted">{t("Last search {time}: {reason}", { time: when(last.ran_at, lang), reason: t(last.reason) })}</div>
-              <div className="table-wrap"><table>
+              <div className="table-wrap" tabIndex={0}><table>
                 <thead><tr><th>{t("Model")}</th>{CASES.map((c) => <th key={c}>{t(caseLabel(c))}</th>)}<th>{t("Time")}</th><th /></tr></thead>
                 <tbody>{last.results.map((r) => (
                   <tr key={r.provider + r.model}>

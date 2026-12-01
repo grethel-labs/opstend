@@ -150,7 +150,7 @@ export function Apps() {
       )}
       {tab === "installed" && core.length > 0 && (
         <Card title={t("Core services")} sub={t("Run by OpsTend itself")} flush>
-          <div className="table-wrap"><table><tbody>{core.map((s) => (
+          <div className="table-wrap" tabIndex={0}><table><tbody>{core.map((s) => (
             <tr key={s.id} className="role-system"><td><b>{s.name}</b><span className="sub">{s.description}</span></td><td>{s.host_name ?? "–"}</td><td><HealthPill health={s.health} /></td></tr>
           ))}</tbody></table></div>
         </Card>
@@ -164,7 +164,7 @@ function WorkloadTable({ rows, empty, lang }: { rows: Workload[]; empty: string;
   if (rows.length === 0) return <Card><Empty>{empty}</Empty></Card>;
   return (
     <Card flush>
-      <div className="table-wrap"><table>
+      <div className="table-wrap" tabIndex={0}><table>
         <thead><tr><th>{t("Application")}</th><th>{t("Runs on")}</th><th className="hide-sm">{t("Network")}</th><th className="hide-sm">{t("Checks")}</th><th>{t("State")}</th></tr></thead>
         <tbody>{rows.map((w) => (
           <tr key={w.id} className={`link role-${w.role ?? "app"}`} data-zorec={`app-${w.id}`} onClick={() => go(`/apps/${w.id}`)}>
