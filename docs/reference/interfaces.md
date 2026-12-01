@@ -11,6 +11,8 @@ interface must update this page.
 | Web app and API | HTTPS (TLS 1.2 and 1.3), REST with JSON, described in **OpenAPI 3.1** at `/api/openapi.json` | [API reference](api.md) |
 | API tokens | **Bearer tokens** (RFC 6750) | the secret is an Ed25519 key; only its public half is stored |
 | Second factor | **TOTP** (RFC 6238), recovery codes | tested against the RFC's vectors |
+| Sign-in through your identity provider | **OpenID Connect** Authorization Code flow with **PKCE** (RFC 7636, S256), discovery, keys from **JWKS** (RFC 7517), asymmetric signatures only | groups map to roles; the local emergency account stays |
+| Approving from a notification | a link with an **HMAC-SHA256** signature, one job, one account, four hours, once | [notifications](../notifications.md#approving-from-the-notification) |
 | AI programs | **Model Context Protocol** 2026-07-28 and 2025-11-25 … 2024-11-05, Streamable HTTP | [MCP](../mcp.md) |
 | Monitoring | **Prometheus text exposition** 0.0.4 at `/metrics` | read with any API token |
 | Desired state | YAML described by **JSON Schema** 2020-12: [apply](apply.schema.json), [adapters](adapter.schema.json) | editors check files with it |
@@ -36,6 +38,8 @@ interface must update this page.
 | VMs on Linux | **libvirt** (`virsh`) | |
 | UniFi | the controller's **private API** (`/api/s/<site>`, cookie sign-in) | **Deviation.** Ubiquiti's official Network API (API key) does not yet offer what OpsTend reads (firewall, port profiles); moving reads to it is on the list for network modules. Tested against recorded data only |
 | Notifications: ntfy | the **ntfy publish API** (JSON), Bearer token | |
+| Notifications: e-mail | **SMTP** (RFC 5321) with **STARTTLS** (RFC 3207) or implicit **TLS** (RFC 8314), plain-text messages (RFC 5322) with `Auto-Submitted` (RFC 3834) | certificates checked |
+| Notifications: browsers | **Web Push** (RFC 8030), messages encrypted for the browser (**RFC 8291**, `aes128gcm` RFC 8188), the sender identified by **VAPID** (RFC 8292) | the RFC 8291 example reproduced byte for byte in the tests |
 | Notifications: webhooks | **Standard Webhooks** (HMAC-SHA256 over id, time and body; `webhook-id`, `webhook-timestamp`, `webhook-signature`) | verified against the specification's example |
 | Language models | **OpenAI Chat Completions** (also local servers), the **Anthropic Messages API** through the official SDK, **Ollama**'s chat API; tool calling in each | |
 | Model service | [grethel-labs/inference](https://github.com/grethel-labs/inference): OpenAI-compatible | |
@@ -47,7 +51,7 @@ interface must update this page.
 
 ## Not yet
 
-On the way to 1.0 (see the [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md)):
-sign-in with **OpenID Connect**, notifications by **e-mail (SMTP)** and **Web Push**
-(RFC 8030, 8291, 8292). After 1.0: **WebAuthn**
-passkeys, **ACME** certificates, **SNMP** and **LLDP** for network devices.
+After 1.0 (see the [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md)):
+**WebAuthn** passkeys, **ACME** certificates, **SNMP** and **LLDP** for network devices,
+and moving UniFi reads to Ubiquiti's official Network API once it covers what OpsTend
+reads and can be tested on real hardware.

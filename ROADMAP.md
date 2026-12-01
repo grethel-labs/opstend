@@ -43,7 +43,7 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
 
 ### Function
 
-- [ ] **Sign-in with your identity provider:** OpenID Connect with groups mapped to
+- [x] **Sign-in with your identity provider:** OpenID Connect with groups mapped to
   roles, for OpsTend; the local emergency account stays.
 - [x] **Secrets in OpenBao** as a slot: built in or external, unsealed by itself or by a
   person (easy manual mode), permissions per node issued in the app.
@@ -63,8 +63,8 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
   `docs/reference/interfaces.md`, and deviations fixed. Known today: webhooks without a
   signature (to follow Standard Webhooks), UniFi through its unofficial API where an
   official one exists, no metrics endpoint.
-- [ ] **Metrics in the Prometheus/OpenMetrics format** for nodes, jobs and applications.
-- [ ] **A software bill of materials (CycloneDX)** with every release.
+- [x] **Metrics in the Prometheus/OpenMetrics format** for nodes, jobs and applications.
+- [x] **A software bill of materials (CycloneDX)** with every release.
 
 ### Quality
 
