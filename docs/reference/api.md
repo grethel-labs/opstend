@@ -159,6 +159,12 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/notifications` | admin | Where messages about things that need a person are sent |
 | `PUT /api/notifications` | admin | Set up notifications: `kind` is `ntfy` (with `url` and `topic`) or `webhook` |
 | `POST /api/notifications/test` | admin | Send a test message to the saved channel |
+| `GET /api/push` | signed-in person (web app only) | The cluster's public VAPID key (`applicationServerKey`) and the endpoints of your browsers that receive notifications |
+| `POST /api/push/subscriptions` | signed-in person (web app only) | Receive notifications in this browser |
+| `POST /api/push/unsubscribe` | signed-in person (web app only) | Stop notifications in this browser |
+| `POST /api/push/test` | signed-in person (web app only) | Send a test message to each of your browsers |
+| `GET /api/approval-links/{token}` | anyone with a signed link | What a link from a notification would approve |
+| `POST /api/approval-links/{token}` | anyone with a signed link | Approve or reject the change of a link, once |
 | `GET /api/zorec/status` | viewer | Whether AI is on, which model answers and what Zorec may do |
 | `GET /api/zorec/settings` | admin | The AI settings (API keys are never returned), provider presets and the permission catalog |
 | `PUT /api/zorec/settings` | admin | Save the AI settings |
@@ -1592,6 +1598,20 @@ Body (`Policy`):
 | `kill_switch` | boolean | `false` |  |
 | `require_backup_before_disruptive` | boolean | `true` |  |
 
+### `POST /api/policy/preset`
+
+Apply an automation preset: `careful`, `balanced` or `full`.
+
+Role: **admin**.
+
+Body (`PresetChoice`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `preset` | string | **required** |  |
+
+## Notifications
+
 ### `GET /api/notifications`
 
 Where messages about things that need a person are sent.
@@ -1615,6 +1635,14 @@ Body (`NewChannel`):
 | `topic` | string |  |  |
 | `language` | string | `"de"` |  |
 | `app_url` | string |  |  |
+| `smtp_host` | string |  |  |
+| `smtp_port` | integer | `587` |  |
+| `smtp_security` | string | `"starttls"` |  |
+| `smtp_user` | string |  |  |
+| `mail_from` | string |  |  |
+| `mail_to` | string |  |  |
+| `approve_links` | boolean | `false` |  |
+| `approve_as` | string |  |  |
 | `token` | string |  |  |
 
 ### `POST /api/notifications/test`
@@ -1623,17 +1651,71 @@ Send a test message to the saved channel.
 
 Role: **admin**.
 
-### `POST /api/policy/preset`
+### `GET /api/push`
 
-Apply an automation preset: `careful`, `balanced` or `full`.
+The cluster's public VAPID key (`applicationServerKey`) and the endpoints of
+your browsers that receive notifications.
 
-Role: **admin**.
+Role: **signed-in person (web app only)**.
 
-Body (`PresetChoice`):
+### `POST /api/push/subscriptions`
+
+Receive notifications in this browser. Send what `PushManager.subscribe()`
+returned.
+
+Role: **signed-in person (web app only)**.
+
+Body (`PushSubscription`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `preset` | string | **required** |  |
+| `endpoint` | string | **required** |  |
+| `keys` | map to string | **required** |  |
+
+### `POST /api/push/unsubscribe`
+
+Stop notifications in this browser.
+
+Role: **signed-in person (web app only)**.
+
+Body (`PushSubscription`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `endpoint` | string | **required** |  |
+| `keys` | map to string | **required** |  |
+
+### `POST /api/push/test`
+
+Send a test message to each of your browsers.
+
+Role: **signed-in person (web app only)**.
+
+### `GET /api/approval-links/{token}`
+
+What a link from a notification would approve. Deciding is a POST.
+
+Role: **anyone with a signed link**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `token` | path | string | yes |
+
+### `POST /api/approval-links/{token}`
+
+Approve or reject the change of a link, once.
+
+Role: **anyone with a signed link**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `token` | path | string | yes |
+
+Body (`Decision`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `decision` | `approve` \\| `reject` | **required** |  |
 
 ## Security
 

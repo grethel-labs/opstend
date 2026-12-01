@@ -1,6 +1,8 @@
 # Notifications on your phone
 
-OpsTend can tell you when it needs you, so you do not have to keep the app open.
+OpsTend can tell you when it needs you, so you do not have to keep the app open: in
+your browser (Web Push), through ntfy, by e-mail or to a webhook of your own. A change
+that waits for approval can be approved right from the message.
 
 ## What is sent
 
@@ -36,13 +38,58 @@ Run it on another machine than the ones you worry about most, or use a public se
 An access token is stored encrypted and never shown again. It is removed when you
 change the server address.
 
+## In your browser (Web Push)
+
+Every person can turn notifications on for each of their browsers: **Settings →
+Notifications → Turn on in this browser**. No extra app is needed; on iPhone and iPad,
+add OpsTend to the home screen first (iOS 16.4 or newer).
+
+It follows the Web Push standards: the message is encrypted for that browser (RFC 8291),
+so the browser's push service (Google, Mozilla, Apple) cannot read it, and OpsTend
+identifies itself to it with a key of the cluster (VAPID, RFC 8292). The browser needs
+an HTTPS address it trusts: the self-signed certificate of a fresh install is not
+enough. Put a certificate your devices trust into `/etc/opstend/tls.crt` and
+`/etc/opstend/tls.key` (owner `root`, group `opstend`) and restart OpsTend. The leader needs to reach the push service
+on the internet.
+
+A browser that was unsubscribed or reset is forgotten at its next message. Up to ten
+browsers per person.
+
+## By e-mail
+
+Choose **E-mail** and enter the mail server, a sender and the recipients (separated by
+commas). Encryption: **STARTTLS** (port 587) or **TLS** (port 465), as RFC 8314
+recommends; the server's certificate is checked. **None** is only for a mail server on
+the same machine or your own network. The password is stored encrypted and removed when
+you change the server or user name. Messages are plain text with the header
+`Auto-Submitted: auto-generated`, so that no automatic replies come back.
+
+## Approving from the notification
+
+Turn on **Approve from the notification** and choose the account that links approve
+as. Then a change that waits for approval comes with a link:
+
+- the link opens a page that shows the change; **Approve** or **Reject** decides - just
+  opening it decides nothing, so mail filters and chat previews that look at links in
+  advance do no harm;
+- it works **once** and for **four hours**, only for that change as previewed: if the
+  facts changed, OpsTend asks you to decide in the app;
+- the account must still exist and be allowed to approve when the link is used;
+  changes that need an administrator (removing nodes, VPN access) are never approved
+  this way;
+- in a browser notification, the link approves as the person who turned it on;
+- turning the feature off makes every link sent so far invalid.
+
+Whoever holds the message can approve as that account. Send links only where only you
+read them: not to a public ntfy topic, not to a shared mailbox.
+
 ## With a webhook
 
 OpsTend sends `POST` with JSON to your address. Redirects are not followed.
 
 ```json
 {"type": "opstend.attention", "source": "opstend", "title": "…", "message": "…",
- "urgent": true, "link": "https://…/#/"}
+ "urgent": true, "link": "https://…/#/", "approve": "https://…/#/approve/…"}
 ```
 
 With a **signing secret** (the settings make one), every message is signed as the
@@ -68,8 +115,3 @@ scrape_configs:
     tls_config: {ca_file: opstend.crt}
     static_configs: [{targets: ["opstend.example:8443"]}]
 ```
-
-## Not supported yet
-
-Notifications from the installed web app itself (Web Push), e-mail, and approving from
-the notification.

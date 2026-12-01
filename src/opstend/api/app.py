@@ -314,6 +314,9 @@ def build_app(rt: Runtime) -> FastAPI:
                 and request.method not in ("GET", "HEAD")
                 and request.url.path
                 not in ("/api/session", "/api/setup", "/api/setup/join", "/api/cluster/join")
+                # Proven by the signed link itself; the body is JSON, which a form on
+                # another site cannot send.
+                and not request.url.path.startswith("/api/approval-links/")
             ):
                 if session is None or request.headers.get("x-csrf-token") != session.csrf:
                     return JSONResponse({"detail": "CSRF token missing or wrong"}, 403)
@@ -1525,7 +1528,9 @@ def build_app(rt: Runtime) -> FastAPI:
 
     workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files)
     builds_api.routes(app, rt, viewer, operator, dump, repo_files)
-    notifications_api.routes(app, rt, admin)
+    notifications_api.routes(
+        app, rt, admin, person, lambda key: sessions.allow_login(key, limit=30)
+    )
     zorec_api.routes(app, rt, viewer, admin, dump)
     onboarding_api.routes(app, rt, viewer, admin, dump)
     proxmox_api.routes(app, rt, viewer, operator, admin, dump)

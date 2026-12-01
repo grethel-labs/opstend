@@ -17,7 +17,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | On Alpine, Arch and openSUSE security updates cannot be told apart; Alpine and openSUSE therefore install all updates by themselves, Arch waits for you. Each machine can be set otherwise. A failed host update is not rolled back. Reading release notes and security advisories of applications. On your own machines every backup is a full copy; only the copies outside the fleet keep what changed. Rebooting hosts and withdrawing public access automatically. |
 | [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Software that has to be built from source; adapters use published container images. Reading documentation on other web sites; paste what matters into the build. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
-| [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Rights per site - a role counts for the whole fleet. Passkeys. Approving straight from a notification, e-mail and Web Push of the installed app. |
+| [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Rights per site - a role counts for the whole fleet. Passkeys. |
 
 **Only in the demo so far** (real systems refuse these in the preview):
 
@@ -53,7 +53,7 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
   possible, with the reason.
 - [ ] **Network modules:** one interface; UniFi on it; a Linux router as the second
   module, tested in the lab.
-- [ ] **Notifications by e-mail (SMTP) and Web Push**, next to ntfy and webhooks; a
+- [x] **Notifications by e-mail (SMTP) and Web Push**, next to ntfy and webhooks; a
   decision can be approved from the notification through a signed one-time link.
 - [x] Per machine: which updates install by themselves.
 - [x] OpsTend as an MCP server; Zorec calls tools; the model service in its own repository.
@@ -119,6 +119,7 @@ hardware.
 | Starting applications elsewhere when a host fails; fencing the returning host | done | unit tests; **live**, a VM powered off: VPN hub moved after about 75 s; after 10 minutes an application started elsewhere from its backup (data as of the backup), one without data without loss; when the VM returned it removed its old copies and kept the volume. Found and fixed in that test: a host with the port already taken was chosen; a failed attempt showed the application as running; the returning node, one build behind, could not read a new stored field and did not fence |
 | Mixed versions | done | unit tests; stored objects now tolerate newer fields. **Correction:** releases before this one refuse unknown fields, so nodes on them can fail while the cluster is updated; update all nodes soon after each other |
 | Phone notifications (ntfy, webhook), outdated offers withdrawn | done | unit + browser tests; **live**: an ntfy server whose adapter the model wrote from pasted instructions received the test and, after two minutes, one message for four waiting items. Found live and fixed: offers whose reason was gone waited forever |
+| E-mail, Web Push and approving from the notification | done | unit tests incl. the example of RFC 8291 byte for byte and a VAPID token checked as RFC 8292 says; API tests of every way a link must not work; **live** on 2026-12-01: e-mail through a real mail server (a self-signed STARTTLS certificate refused with a clear message); the reboot of a machine at another site approved from the link in that e-mail in a browser without signing in - the machine rebooted, the same link refused afterwards; Web Push through Mozilla's real push service, received and decrypted as a browser does, a waiting reboot arrived with its link and was rejected through it on another node. Not tried: a phone's browser (needs a trusted certificate in the lab) |
 | Second factor at sign-in (TOTP, recovery codes, emergency off by root) | done | unit tests incl. the RFC 6238 vectors, browser test; **live**: a code used on one node was refused on another, recovery codes worked once, root on a node turned it off |
 | User accounts: viewer, operator, administrator; changes count on every node | done | unit tests, including a viewer account against every writing API route |
 | Managed (external) nodes only carry out; volume copies need a ticket; only public keys of API tokens are stored | done | attack tests that failed before; **live**: 24 attempts with the external node's certificate against three controllers refused; backup and restore test across nodes and on the external node; the external node removed, wiped and added again |
