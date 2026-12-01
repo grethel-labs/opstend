@@ -5,6 +5,9 @@ An adapter is one YAML file that tells OpsTend how to run a piece of software.
 The guides show how to get one: [written by AI or by you](../guide/en/services.md)
 ([deutsch](../guide/de/services.md)). Every field is listed below; this page is
 generated from the code, and building it fails when a field has no explanation.
+A [JSON Schema](adapter.schema.json) (2020-12) of the format lets editors check a file;
+put `# yaml-language-server: $schema=https://raw.githubusercontent.com/grethel-labs/opstend/main/docs/reference/adapter.schema.json`
+in its first line.
 
 ## A complete example
 

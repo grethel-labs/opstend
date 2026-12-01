@@ -46,6 +46,15 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
+      - name: Prometheus's own checker, for /metrics
+        env:
+          PROMETHEUS: "3.16.0"
+          SHA256: 68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34
+        run: |
+          curl -fsSL -o /tmp/prometheus.tar.gz "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS}/prometheus-${PROMETHEUS}.linux-amd64.tar.gz"
+          echo "${SHA256}  /tmp/prometheus.tar.gz" | sha256sum --check -
+          tar -xzf /tmp/prometheus.tar.gz -C /tmp
+          echo "PROMTOOL=/tmp/prometheus-${PROMETHEUS}.linux-amd64/promtool" >> "$GITHUB_ENV"
       - run: uv run pytest # spread over all cores (pyproject: -n auto)
 
   cluster:

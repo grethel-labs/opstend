@@ -2014,5 +2014,9 @@
  "This distribution does not mark security updates reliably, so all updates are installed to close known holes.": "Diese Distribution kennzeichnet Sicherheitsupdates nicht verlässlich, deshalb werden alle Updates installiert, um bekannte Lücken zu schließen.",
  "This distribution does not mark security updates. Choose all or none.": "Diese Distribution kennzeichnet keine Sicherheitsupdates. Wähle alle oder keine.",
  "This distribution marks security updates, so they can be installed alone.": "Diese Distribution kennzeichnet Sicherheitsupdates, deshalb lassen sie sich allein installieren.",
- "This machine installs all updates by itself": "Dieser Rechner installiert alle Updates von selbst"
+ "This machine installs all updates by itself": "Dieser Rechner installiert alle Updates von selbst",
+ "Copy it into your service now; after saving it is not shown again.": "Kopiere ihn jetzt in deinen Dienst; nach dem Speichern wird er nicht mehr angezeigt.",
+ "Make one": "Erzeugen",
+ "Messages are signed as the Standard Webhooks specification describes (webhook-id, webhook-timestamp, webhook-signature), so your service can check that they come from OpsTend. Its libraries take this secret as it is.": "Nachrichten werden nach der Spezifikation Standard Webhooks signiert (webhook-id, webhook-timestamp, webhook-signature), damit dein Dienst prüfen kann, dass sie von OpsTend kommen. Ihre Bibliotheken nehmen diesen Schlüssel so, wie er ist.",
+ "Signing secret": "Signaturschlüssel"
 }
