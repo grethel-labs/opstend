@@ -268,7 +268,9 @@ def routes(
         try:
             job = rt.engine.get(link.job)
         except JobError as exc:
-            raise HTTPException(403, tr("This change no longer exists.")) from exc
+            raise HTTPException(
+                403, tr("This change no longer exists. Open OpsTend to see what waits for you.")
+            ) from exc
         user = rt.store.get("user", link.user)
         if user is None or RANK[Role(user["role"])] < RANK[Role.OPERATOR]:
             raise HTTPException(403, tr("The account of this link may no longer approve changes."))

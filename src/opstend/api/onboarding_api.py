@@ -490,7 +490,9 @@ def routes(
         """Preview moving the VPN service to another node."""
         vpn = rt.load_vpn()
         if vpn is None:
-            raise HTTPException(404, tr("There is no VPN yet."))
+            raise HTTPException(
+                404, tr("There is no VPN yet. It is set up when you add a machine at another site.")
+            )
         if body.target == vpn.hub_node:
             raise HTTPException(409, tr("The VPN already runs there."))
         created = await rt.engine.preview(
