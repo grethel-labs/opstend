@@ -61,6 +61,25 @@ class ClusterRunner(Runner):
             raise CommandError(argv, result.code, result.stderr)
         return result
 
+    # The node reads a secret from OpenBao itself (secretstore), so its value never
+    # passes through the node that leads.
+    reads_secrets = True
+
+    async def run_with_secret(self, argv: list[str], path: str, timeout: float = 900) -> Result:
+        url = self._url()
+        if not url:
+            raise ConnectionError("the node is not reachable")
+        body = {"argv": argv, "env": {}, "timeout": timeout, "stdin_openbao": path}
+        async with httpx.AsyncClient(verify=self._context(), timeout=timeout + 15) as client:
+            resp = await client.post(f"{url}/cluster/exec", json=body)
+        if resp.status_code == 503:
+            raise ConnectionRefusedError(resp.json().get("detail", "OpenBao unreachable"))
+        if resp.status_code in (403, 409):
+            raise RuntimeError(resp.json().get("detail", "refused"))
+        resp.raise_for_status()
+        data = resp.json()
+        return Result(argv, int(data["code"]), data["stdout"], data["stderr"])
+
 
 class Machines(Mapping[str, Linux]):
     """Linux adapters by host id: configured ones plus each node's own machine."""

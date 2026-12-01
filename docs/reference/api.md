@@ -80,6 +80,17 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/offsite` | admin (web app only) | Stop copying backups outside |
 | `GET /api/offsite/copies` | admin | Every copy in the storage outside, newest first, asked there right now |
 | `POST /api/offsite/fetch` | operator | Bring a copy back to one of your machines, so it can be restored |
+| `GET /api/secrets` | admin | Where the secrets of applications live, and how OpenBao is (never a value) |
+| `POST /api/secrets/openbao` | admin (web app only) | Run OpenBao on a host and move the secrets of applications into it: one job with a preview |
+| `DELETE /api/secrets/openbao` | admin (web app only) | Stop using OpenBao, once no secret of an application is in it any more (move them back first) |
+| `PUT /api/secrets/external` | admin (web app only) | Use your own OpenBao or Vault |
+| `POST /api/secrets/move` | admin | Move the secrets of applications into OpenBao or back, as a job |
+| `POST /api/secrets/unseal` | admin (web app only) | Pass one unseal key share on to OpenBao |
+| `POST /api/secrets/shares` | admin (web app only) | The unseal key shares of manual mode, once |
+| `PUT /api/secrets/unseal-mode` | admin (web app only) | Automatic: OpsTend keeps the shares you give and unseals by itself |
+| `GET /api/secrets/access` | admin | What each node may read in OpenBao by itself (the secrets of the applications on its machine), what a person granted it, and whether OpenBao knows the nodes |
+| `POST /api/secrets/grants` | admin (web app only) | Let a node read (or read and change) one area of OpenBao beyond its applications: `apps/<id>/`, or an area of your own under `opstend/` |
+| `POST /api/secrets/grants/remove` | admin (web app only) | Take a grant away: the node can no longer read there |
 | `GET /api/identity/oidc` | admin | How signing in with an identity provider is set up, without the client secret, and the callback addresses to register there |
 | `PUT /api/identity/oidc` | admin (web app only) | Change how people sign in with an identity provider |
 | `POST /api/identity/oidc/test` | admin | Read the provider's discovery document and keys with these settings |
@@ -538,6 +549,138 @@ Role: **admin (web app only)**.
 Save OpsTend's state now.
 
 Role: **admin (web app only)**.
+
+## Secrets and OpenBao
+
+### `GET /api/secrets`
+
+Where the secrets of applications live, and how OpenBao is (never a value).
+
+Role: **admin**.
+
+### `POST /api/secrets/openbao`
+
+Run OpenBao on a host and move the secrets of applications into it: one job
+with a preview. In automatic mode OpsTend keeps the unseal key shares and unseals
+after a restart; in manual mode they are shown once, and a person unseals.
+
+Role: **admin (web app only)**.
+
+Body (`Managed`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `host` | string | **required** |  |
+| `unseal` | `auto` \\| `manual` | `"auto"` |  |
+| `shares` | integer | `1` |  |
+| `threshold` | integer | `1` |  |
+
+### `DELETE /api/secrets/openbao`
+
+Stop using OpenBao, once no secret of an application is in it any more (move
+them back first). OpsTend forgets its way in and any unseal keys it kept. An
+OpenBao OpsTend runs stays as an application; remove it on its page.
+
+Role: **admin (web app only)**.
+
+### `PUT /api/secrets/external`
+
+Use your own OpenBao or Vault. OpsTend needs an AppRole that may create, read
+and delete under the KV version 2 mount `opstend/`. It is tried at once; then
+move the secrets with `/api/secrets/move`.
+
+Role: **admin (web app only)**.
+
+Body (`External`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `address` | string | **required** |  |
+| `ca_pem` | string |  |  |
+| `role_id` | string | **required** |  |
+| `secret_id` | string | **required** |  |
+
+### `POST /api/secrets/move`
+
+Move the secrets of applications into OpenBao or back, as a job.
+
+Role: **admin**.
+
+Body (`Move`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `to` | `openbao` \\| `builtin` | **required** |  |
+
+### `POST /api/secrets/unseal`
+
+Pass one unseal key share on to OpenBao. OpsTend keeps nothing of it.
+
+Role: **admin (web app only)**.
+
+Body (`Share`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `share` | string |  |  |
+| `reset` | boolean | `false` |  |
+
+### `POST /api/secrets/shares`
+
+The unseal key shares of manual mode, once. Afterwards OpsTend has no copy.
+
+Role: **admin (web app only)**.
+
+### `PUT /api/secrets/unseal-mode`
+
+Automatic: OpsTend keeps the shares you give and unseals by itself. Manual:
+OpsTend deletes its copy; you get the shares once to keep them.
+
+Role: **admin (web app only)**.
+
+Body (`opstend__api__secrets_api__Mode`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `unseal` | `auto` \\| `manual` | **required** |  |
+| `shares` | list of string |  |  |
+
+### `GET /api/secrets/access`
+
+What each node may read in OpenBao by itself (the secrets of the applications
+on its machine), what a person granted it, and whether OpenBao knows the nodes.
+
+Role: **admin**.
+
+### `POST /api/secrets/grants`
+
+Let a node read (or read and change) one area of OpenBao beyond its
+applications: `apps/<id>/`, or an area of your own under `opstend/`.
+
+Role: **admin (web app only)**.
+
+Body (`Grant`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `node` | string | **required** |  |
+| `area` | string | **required** |  |
+| `access` | `read` \\| `write` | `"read"` |  |
+| `reason` | string |  |  |
+
+### `POST /api/secrets/grants/remove`
+
+Take a grant away: the node can no longer read there. What it read before may
+still be on it - change those secrets if that matters.
+
+Role: **admin (web app only)**.
+
+Body (`Revoke`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `node` | string | **required** |  |
+| `area` | string | **required** |  |
 
 ## Backups outside the fleet
 

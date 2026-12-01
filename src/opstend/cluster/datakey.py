@@ -32,7 +32,7 @@ from opstend.cluster import certificates, views
 from opstend.cluster.consensus import Role
 from opstend.core.models import Node, NodeState, Trust, trust_of, utcnow
 from opstend.i18n import tr
-from opstend.secrets import META, DataKey, MissingKey, open_sealed
+from opstend.secrets import META, DataKey, MissingKey, open_sealed, sealed_here
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -88,7 +88,7 @@ def waiting_for(rt: Runtime, kid: str) -> list[str]:
 
 def left_over(rt: Runtime, kid: str) -> list[dict[str, Any]]:
     """Secrets not sealed with `kid`."""
-    return [d for d in rt.store.list("secret") if d.get("sealed", {}).get("kid") != kid]
+    return [d for d in sealed_here(rt.store) if d.get("sealed", {}).get("kid") != kid]
 
 
 def overview(rt: Runtime) -> dict[str, Any]:
@@ -96,7 +96,7 @@ def overview(rt: Runtime) -> dict[str, Any]:
     coming = state.get("next")
     return {
         "id": rt.vault.key.id[:8],
-        "secrets": len(rt.store.list("secret")),
+        "secrets": len(sealed_here(rt.store)),
         "rotated_at": state.get("rotated_at"),
         "rotating": bool(coming),
         "waiting_for": waiting_for(rt, coming) if coming else [],
@@ -125,7 +125,7 @@ async def start(rt: Runtime, by: str) -> None:
     if found := blockers(rt):
         raise RuntimeError(found[0])
     unreadable = []
-    for doc in rt.store.list("secret"):
+    for doc in sealed_here(rt.store):
         try:
             rt.vault.open(doc["id"], doc["sealed"])
         except MissingKey:
@@ -199,7 +199,7 @@ def wanted(rt: Runtime) -> list[str]:
     """Keys this node should have and does not."""
     state = rt.vault.state()
     named = {state.get("current"), state.get("next")}
-    named |= {d.get("sealed", {}).get("kid") for d in rt.store.list("secret")}
+    named |= {d.get("sealed", {}).get("kid") for d in sealed_here(rt.store)}
     return sorted(str(k) for k in named if k and k not in rt.vault.ring)
 
 
@@ -246,7 +246,7 @@ def tidy(rt: Runtime) -> None:
     rt.vault.use(current)
     if state.get("next"):
         return
-    needed = {current} | {d.get("sealed", {}).get("kid") for d in rt.store.list("secret")}
+    needed = {current} | {d.get("sealed", {}).get("kid") for d in sealed_here(rt.store)}
     if None in needed:  # sealed before keys had names: any of them may be it
         return
     for kid in [k for k in rt.vault.ring if k not in needed]:
