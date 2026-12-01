@@ -2,10 +2,13 @@
 
 import importlib.util
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+GIT = shutil.which("git") or "git"
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -20,7 +23,7 @@ def load(tmp_path: Path):
 
 
 def commit(repo: Path, message: str) -> None:
-    run = lambda *a: subprocess.run(["git", *a], cwd=repo, check=True, capture_output=True)  # noqa: E731
+    run = lambda *a: subprocess.run([GIT, *a], cwd=repo, check=True, capture_output=True)  # noqa: E731
     (repo / "f").write_text(message)
     run("add", "f")
     run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", message)
@@ -28,9 +31,9 @@ def commit(repo: Path, message: str) -> None:
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run([GIT, "init", "-q"], cwd=tmp_path, check=True)
     commit(tmp_path, "feat: start")
-    subprocess.run(["git", "tag", "v0.33.0"], cwd=tmp_path, check=True)
+    subprocess.run([GIT, "tag", "v0.33.0"], cwd=tmp_path, check=True)
     return tmp_path
 
 
@@ -60,6 +63,6 @@ def test_release_as_never_goes_back(repo, capsys):
 
 
 def test_after_1_0_a_breaking_change_makes_2_0(repo, capsys):
-    subprocess.run(["git", "tag", "v1.4.2"], cwd=repo, check=True)
+    subprocess.run([GIT, "tag", "v1.4.2"], cwd=repo, check=True)
     commit(repo, "feat!: drop the old way")
     assert next_release(repo, capsys)["version"] == "2.0.0"
