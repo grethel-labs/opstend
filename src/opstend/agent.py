@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from opstend import agent_rules
 from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
 
 log = logging.getLogger("opstend.agent")
@@ -42,25 +43,17 @@ OPSTEND_COMMANDS = (
     "offsite",
 )
 
-# Arguments that would turn an allowed program into a general shell or editor.
-DENIED_ARGS = {
-    ("podman", "exec"),
-    ("podman", "run", "--privileged"),
-    ("systemctl", "edit"),
-    ("journalctl", "--vacuum-time"),
-    ("apt-get", "remove"),
-    ("apt-get", "purge"),
-    ("dnf", "remove"),
-    ("apk", "del"),
-    ("pacman", "-R"),
-    ("zypper", "remove"),
-}
-READABLE = ("/etc/os-release", "/proc/", "/var/run/reboot-required", "/sys/class/net/")
-
 
 def check(argv: list[str]) -> None:
+    """Refuse what would let the service user do more as root than OpsTend does; the
+    rules per program are in `agent_rules`.
+    """
     if not argv or not all(isinstance(a, str) for a in argv):
         raise PermissionError("argv must be a list of strings")
+    # Programs are named and found on root's search path. A path could name a file the
+    # service user wrote; only OpsTend's own command, which belongs to root, is given so.
+    if "/" in argv[0] and argv[0] != agent_rules.OWN_COMMAND:
+        raise PermissionError("programs are named, not given as a path")
     prog = os.path.basename(argv[0])
     if prog == "opstend" and argv[1:2] == ["self-update"]:
         rest = argv[2:]
@@ -75,19 +68,9 @@ def check(argv: list[str]) -> None:
         return
     if prog == "opstend" and len(argv) == 2 and argv[1] in OPSTEND_COMMANDS:
         return
-    if prog not in ALLOWED or prog in ("env", "opstend"):
+    if prog not in ALLOWED or prog == "opstend":
         raise PermissionError(f"{prog} is not allowed through the agent")
-    for denied in DENIED_ARGS:
-        if prog == denied[0] and all(d in argv[1:] for d in denied[1:]):
-            raise PermissionError(f"{' '.join(denied)} is not allowed through the agent")
-    if prog == "nft" and argv[1:2] != ["list"]:
-        raise PermissionError("nft may only list rules through the agent; changes are jobs")
-    if prog == "udevadm" and argv[1:] != ["info", "--export-db"]:
-        raise PermissionError("udevadm may only list devices")
-    if prog == "sshd" and argv[1:] != ["-T"]:
-        raise PermissionError("sshd may only print its configuration")
-    if prog == "cat" and not all(a.startswith(READABLE) for a in argv[1:]):
-        raise PermissionError("cat may only read system facts")
+    agent_rules.check(prog, argv[1:])
 
 
 NEEDRESTART = Path("/etc/needrestart/conf.d/opstend.conf")
