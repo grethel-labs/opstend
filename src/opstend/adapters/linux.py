@@ -10,6 +10,7 @@ inventory and updates for apt, dnf/yum, zypper, apk and pacman.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import platform as pyplatform
@@ -417,6 +418,8 @@ class Linux:
             inv.hosts[-1].update_problem = "list"
         else:
             inv.hosts[-1].update_problem = self._lists_problem()
+        with contextlib.suppress(CommandError, OSError):
+            inv.hosts[-1].needs_reboot = await self.reboot_required()
         for upd in found:
             inv.updates.append(
                 Update(
