@@ -107,7 +107,7 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; }
 
 /* --- cards ------------------------------------------------------------------- */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); min-width: 0; }
-.card > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.card > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .card > header .sub { color: var(--muted); font-size: 0.85rem; }
 .card .body { padding: 16px 18px; }
 .card .body.flush { padding: 0; }
@@ -141,7 +141,7 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; }
 .sev-stripe.low { border-left-color: var(--info); }
 
 /* --- tables ---------------------------------------------------------------------- */
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; max-width: 100%; position: relative; }
 .table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
@@ -161,7 +161,7 @@ td .sub { display: block; color: var(--muted); font-size: 0.82rem; }
 .btn.small { padding: 4px 10px; font-size: 0.85rem; }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .icon-btn { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
-input.field, select.field, textarea.field { width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); }
+input.field, select.field, textarea.field { width: 100%; max-width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); }
 label.lbl { display: grid; gap: 4px; font-weight: 600; font-size: 0.88rem; }
 label.lbl span.help { font-weight: 400; color: var(--muted); font-size: 0.82rem; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
@@ -469,3 +469,7 @@ tr.role-app > td:first-child { box-shadow: inset 4px 0 0 var(--app); }
 .field.code { font: 13px/1.5 var(--mono); white-space: pre; overflow-wrap: normal; overflow-x: auto; }
 /* Links inside running text are underlined, not told apart by colour alone. */
 p a:not(.btn), li > a:not(.btn) { text-decoration: underline; text-underline-offset: 2px; }
+/* Grid and flex children shrink to the screen; wide content scrolls inside its own box. */
+.grid > *, .card, .stack > *, main > * { min-width: 0; }
+/* Long commands and addresses break rather than push the page wider. */
+div.mono, p.mono, span.mono { overflow-wrap: anywhere; }
