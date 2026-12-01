@@ -215,6 +215,15 @@ installing everything is the way to close known holes, and doing nothing the alt
 Whatever a machine installs by itself runs in the maintenance window and follows the
 automation rules (kill switch, budgets).
 
+### Rebooting a machine
+
+When an installed update takes effect only after a reboot (apt, dnf, zypper say so),
+OpsTend proposes rebooting the machine; by default a person approves it. A reboot can
+also be started on the machine's page. It is done when the machine reports a new boot
+and its OpsTend node has reported again since. OpsTend refuses, already in the preview,
+a reboot that would leave too few controllers to decide. A controller may reboot itself:
+another one carries the job on and waits, without rebooting it twice.
+
 A package update is not rolled back. If a later step of the same rollout fails, the job
 says that what was installed stays. On Ubuntu and Debian, OpsTend tells `needrestart`
 not to restart it in the middle of an update

@@ -234,6 +234,7 @@ class Runtime:
             self.backend.vpn = self.vpn
         if isinstance(self.backend, actions.LiveBackend):
             self.backend.node_update = self._node_update
+            self.backend.voters = lambda: list(self.raft.voters)
             self.backend.pull = self.pull_volume
             self.backend.write = self.write
             self.backend.vault = self.vault
