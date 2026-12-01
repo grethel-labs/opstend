@@ -1,7 +1,9 @@
 """Tell a person's phone when OpsTend needs them.
 
-Two ways out: **ntfy** (an app for Android and iOS; the server can be your own) and a
-**webhook** that receives the same message as JSON, for anything else. Webhooks follow
+Ways out: **ntfy** (an app for Android and iOS; the server can be your own), **e-mail**
+over SMTP (STARTTLS or TLS as RFC 8314 recommends, certificates checked), a **webhook**
+that receives the same message as JSON, for anything else, and **Web Push** to the
+browsers of people who turned it on (see `opstend.webpush`). Webhooks follow
 the Standard Webhooks specification (https://www.standardwebhooks.com): with a secret,
 every message is signed with HMAC-SHA256 over its id, time and body, so that the
 receiver can check where it came from and refuse old ones.
@@ -10,6 +12,8 @@ What is sent: entries under *needs you*, and changes the automation prepared tha
 for an approval. Each is sent once, after it has lasted a moment, so that something
 that sorts itself out stays quiet. When it goes away and later comes back, it is sent
 again. Messages hold names of machines and applications, never secrets or logs.
+A change waiting for approval can carry a signed one-time link to approve it (see
+`opstend.approval_links`), when an administrator turned that on.
 """
 
 from __future__ import annotations
@@ -20,9 +24,14 @@ import hmac
 import json
 import logging
 import secrets
+import smtplib
+import ssl
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -44,14 +53,27 @@ SETTLE = timedelta(minutes=2)
 EACH = 3
 
 
+MAIL = r"[^@\s,<>]{1,64}@[A-Za-z0-9.-]{1,253}"
+
+
 class Channel(Stored):
     enabled: bool = False
-    kind: str = Field(default="ntfy", pattern="^(ntfy|webhook)$")
+    kind: str = Field(default="ntfy", pattern="^(ntfy|webhook|email)$")
     url: str = Field(default="https://ntfy.sh", max_length=500)
     topic: str = Field(default="", max_length=64, pattern="^[A-Za-z0-9_-]*$")
     language: str = Field(default="de", pattern="^[a-z]{2}$")
     # Where the message's link leads; empty sends no link.
     app_url: str = Field(default="", max_length=300)
+    # E-mail: the password is the channel's token.
+    smtp_host: str = Field(default="", max_length=253, pattern=r"^[A-Za-z0-9.:-]*$")
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_security: str = Field(default="starttls", pattern="^(starttls|tls|none)$")
+    smtp_user: str = Field(default="", max_length=200)
+    mail_from: str = Field(default="", max_length=254, pattern=rf"^({MAIL})?$")
+    mail_to: str = Field(default="", max_length=1000, pattern=rf"^({MAIL}(\s*,\s*{MAIL})*)?$")
+    # Changes waiting for approval carry a one-time link that approves as this account.
+    approve_links: bool = False
+    approve_as: str = Field(default="", max_length=64)
 
     @field_validator("url", "app_url")
     @classmethod
@@ -64,11 +86,21 @@ class Channel(Stored):
         return value
 
     def problem(self) -> str:
-        if not self.url:
+        if self.kind == "email":
+            if not self.smtp_host:
+                return tr("Give the address of the mail server.")
+            if not self.mail_from or not self.mail_to:
+                return tr("Give the sender and at least one recipient.")
+        elif not self.url:
             return tr("Give the address of the server.")
         if self.kind == "ntfy" and not self.topic:
             return tr("Give the topic your phone subscribes to.")
+        if self.approve_links and not (self.approve_as and self.app_url):
+            return tr("Choose the account that approves, and the address of this app.")
         return ""
+
+    def recipients(self) -> list[str]:
+        return [a.strip() for a in self.mail_to.split(",") if a.strip()]
 
 
 @dataclass(frozen=True)
@@ -78,10 +110,20 @@ class Item:
     detail: str
     path: str  # in the web app
     urgent: bool
+    # A change waiting for approval that may be approved through a link.
+    job: str = ""
+    fingerprint: str = ""
 
 
-def waiting(incidents: list[dict[str, Any]], jobs: list[Any], lang: str) -> list[Item]:
-    """Everything that waits for a person right now."""
+def waiting(
+    incidents: list[dict[str, Any]],
+    jobs: list[Any],
+    lang: str,
+    linkable: Callable[[Any], bool] = lambda job: False,
+) -> list[Item]:
+    """Everything that waits for a person right now. `linkable` says which jobs may be
+    approved through a link.
+    """
     out = []
     covered = set()
     for incident in i18n.localize(incidents, lang):
@@ -98,9 +140,13 @@ def waiting(incidents: list[dict[str, Any]], jobs: list[Any], lang: str) -> list
             and job.id not in covered
         ):
             data = i18n.localize(job.model_dump(mode="json"), lang)
+            link = linkable(job) and bool(job.fingerprint)
             out.append(
-                Item(f"job:{job.id}", data["title"], data["reason"], f"/jobs/{job.id}", False)
-            )
+                Item(
+                    f"job:{job.id}", data["title"], data["reason"], f"/jobs/{job.id}", False,
+                    job=job.id if link else "", fingerprint=job.fingerprint if link else "",
+                )
+            )  # fmt: skip
     return out
 
 
@@ -119,8 +165,14 @@ def due(
     return out, remembered
 
 
-def messages(items: list[Item], channel: Channel) -> list[dict[str, Any]]:
-    """One message per item, or one for all when there are many."""
+def messages(
+    items: list[Item],
+    channel: Channel,
+    approve: Callable[[Item], str] | None = None,
+) -> list[dict[str, Any]]:
+    """One message per item, or one for all when there are many. `approve` makes the
+    path of a one-time approval page for an item that may have one.
+    """
 
     def link(path: str) -> str:
         return f"{channel.app_url}/#{path}" if channel.app_url else ""
@@ -132,20 +184,25 @@ def messages(items: list[Item], channel: Channel) -> list[dict[str, Any]]:
                 "message": i.detail or i.title,
                 "urgent": i.urgent,
                 "link": link(i.path),
+                "approve": link(approve(i)) if approve and i.job else "",
             }
             for i in items
         ]
-    token = i18n.current.set(channel.language)
-    try:
-        title = str(tr("{count} things need you", count=len(items)))
-    finally:
-        i18n.current.reset(token)
+    title = _in(channel.language, "{count} things need you", count=len(items))
+    decide = _in(channel.language, "Approve or reject")
+
+    def line(i: Item) -> str:
+        if approve and i.job:
+            return f"• {i.title}\n  {decide}: {link(approve(i))}"
+        return f"• {i.title}"
+
     return [
         {
             "title": title,
-            "message": "\n".join(f"• {i.title}" for i in items[:12]),
+            "message": "\n".join(line(i) for i in items[:12]),
             "urgent": any(i.urgent for i in items),
             "link": link("/"),
+            "approve": "",
         }
     ]
 
@@ -180,6 +237,9 @@ async def deliver(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> None:
     """Send one message; raises RuntimeError with a sentence for people."""
+    if channel.kind == "email":
+        await mail(channel, message, token)
+        return
     headers = {"content-type": "application/json"}
     if channel.kind == "ntfy" and token:
         headers["authorization"] = f"Bearer {token}"
@@ -193,6 +253,9 @@ async def deliver(
         }
         if message["link"]:
             body["click"] = message["link"]
+        if message.get("approve"):
+            label = _in(channel.language, "Approve or reject")
+            body["actions"] = [{"action": "view", "label": label, "url": message["approve"]}]
     else:
         url, body = channel.url, {"type": "opstend.attention", "source": "opstend", **message}
     content = json.dumps(body, ensure_ascii=False).encode()
@@ -208,3 +271,81 @@ async def deliver(
         ) from exc
     if response.status_code >= 300:
         raise RuntimeError(tr("The server answered {status}.", status=response.status_code))
+
+
+def _in(lang: str, text: str, **values: Any) -> str:
+    token = i18n.current.set(lang)
+    try:
+        return str(tr(text, **values))
+    finally:
+        i18n.current.reset(token)
+
+
+def letter(channel: Channel, message: dict[str, Any]) -> EmailMessage:
+    """The e-mail for one message (RFC 5322), plain text."""
+    mail_ = EmailMessage()
+    mail_["Subject"] = ("[OpsTend] " + message["title"])[:200]
+    mail_["From"] = channel.mail_from
+    mail_["To"] = ", ".join(channel.recipients())
+    mail_["Date"] = formatdate(localtime=False)
+    mail_["Message-ID"] = make_msgid(domain=channel.mail_from.rpartition("@")[2])
+    mail_["Auto-Submitted"] = "auto-generated"  # RFC 3834: no automatic replies
+    if message["urgent"]:
+        mail_["Importance"] = "high"
+    lines = [message["message"], ""]
+    if message.get("approve"):
+        lines += [
+            _in(channel.language, "Approve or reject (works once, for a few hours):"),
+            message["approve"],
+            "",
+        ]
+    if message["link"]:
+        lines += [_in(channel.language, "Open in OpsTend:"), message["link"], ""]
+    lines += ["-- ", _in(channel.language, "Sent by OpsTend. Change this under Settings.")]
+    mail_.set_content("\n".join(lines))
+    return mail_
+
+
+async def mail(channel: Channel, message: dict[str, Any], password: str | None) -> None:
+    """Hand one message to the mail server; raises RuntimeError with a sentence."""
+    import asyncio
+
+    letter_ = letter(channel, message)
+
+    def send() -> None:
+        context = ssl.create_default_context()
+        server: smtplib.SMTP
+        if channel.smtp_security == "tls":
+            server = smtplib.SMTP_SSL(
+                channel.smtp_host, channel.smtp_port, timeout=20, context=context
+            )
+        else:
+            server = smtplib.SMTP(channel.smtp_host, channel.smtp_port, timeout=20)
+        with server:
+            if channel.smtp_security == "starttls":
+                server.starttls(context=context)
+            if channel.smtp_user:
+                server.login(channel.smtp_user, password or "")
+            server.send_message(letter_)
+
+    try:
+        await asyncio.to_thread(send)
+    except smtplib.SMTPAuthenticationError as exc:
+        raise RuntimeError(tr("The mail server did not accept the user name or password.")) from exc
+    except smtplib.SMTPNotSupportedError as exc:
+        raise RuntimeError(
+            tr("The mail server offers no STARTTLS; choose TLS or ask its administrator.")
+        ) from exc
+    except ssl.SSLError as exc:
+        raise RuntimeError(
+            tr(
+                "The mail server's certificate is not trusted ({reason}).",
+                reason=exc.reason or "TLS",
+            )
+        ) from exc
+    except smtplib.SMTPRecipientsRefused as exc:
+        raise RuntimeError(tr("The mail server refused the recipients.")) from exc
+    except (smtplib.SMTPException, OSError) as exc:
+        raise RuntimeError(
+            tr("The mail server cannot be reached ({kind}).", kind=type(exc).__name__)
+        ) from exc

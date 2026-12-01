@@ -10,6 +10,7 @@ import { DeviceDetail, GuestDetail, HostDetail, ObjectRedirect } from "./pages/D
 import { Infrastructure } from "./pages/Infrastructure";
 import { JobDetail, Jobs } from "./pages/Jobs";
 import { Login } from "./pages/Login";
+import { ApproveLink } from "./pages/ApproveLink";
 import { Managed } from "./pages/Managed";
 import { Setup } from "./pages/Setup";
 import { Network } from "./pages/Network";
@@ -28,6 +29,7 @@ import { Updates } from "./pages/Updates";
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const hash = useRoute() && window.location.hash; // a link from a notification needs no session
   const refresh = () =>
     api.get<Session>("/api/session").then((s) => {
       setCsrf(s.csrf);
@@ -41,8 +43,12 @@ export function App() {
   useEffect(() => {
     if (session) loadCatalog(lang).then(setCatalog);
   }, [session, lang]);
+  const approving = /^#\/approve\/([A-Za-z0-9_.-]+)$/.exec(hash)?.[1];
   if (!session || !catalog) return null;
   document.documentElement.lang = lang;
+  if (approving) {
+    return <LangContext.Provider value={{ lang, catalog }}><ApproveLink token={approving} /></LangContext.Provider>;
+  }
   return (
     <LangContext.Provider value={{ lang, catalog }}>
       <SessionContext.Provider value={{ session, refresh }}>
