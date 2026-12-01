@@ -213,7 +213,12 @@ def map_firewall(raw: list[dict[str, Any]], networks: list[Network]) -> list[Fir
 
 
 class Unifi:
+    """A network module (see opstend.network.modules)."""
+
     name = "unifi"
+    kind = "unifi"
+    # Its changes have not been tried on real UniFi hardware; they are shown as not possible.
+    capabilities: frozenset[str] = frozenset()
 
     def __init__(
         self,
