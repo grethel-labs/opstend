@@ -1,0 +1,553 @@
+"""What the root agent accepts, program by program.
+
+The service user asks the agent to run programs as root. If that user were taken over,
+it must still not be able to run code of its choosing as root, nor read or write any
+file it likes: on a host whose consoles are turned off (`agent: {consoles: false}`),
+this list is the boundary. So each program is allowed only in the forms OpsTend uses,
+and every form that turns it into a way out is refused: a program given by a path,
+package files instead of package names, options that run hooks or name other
+binaries, containers with the host's file system, devices or namespaces, and so on.
+
+What remains possible on purpose: what OpsTend itself does with a host - start, stop and
+update applications, install updates of packages from the configured sources, change
+its own firewall, network and VPN through its own validated commands.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Callable
+
+Rule = Callable[[list[str]], None]
+
+# OpsTend's own command; it and everything below it belong to root.
+OWN_COMMAND = "/opt/opstend/current/bin/opstend"
+
+# Exactly the files OpsTend reads with `cat`.
+READABLE = {
+    "/etc/os-release",
+    "/proc/meminfo",
+    "/proc/loadavg",
+    "/proc/1/comm",
+    "/proc/sys/kernel/random/boot_id",
+    "/var/run/reboot-required",
+    "/run/reboot-required",
+}
+NET_FACT = re.compile(r"/sys/class/net/[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,31}/[a-z_]{1,32}")
+
+# Names of packages, services, containers, volumes: never a path or an address.
+NAME = re.compile(r"[A-Za-z0-9_@][A-Za-z0-9_.:=+~@-]{0,254}")
+
+# Not available through the agent at all: OpsTend talks to Proxmox over its API, and
+# these would hand out whole guests and hosts.
+REFUSED = {"env", "qm", "pct", "pvesh", "pvecm", "proxmox-backup-client"}
+
+
+def refuse(reason: str) -> PermissionError:
+    return PermissionError(reason)
+
+
+def pathlike(value: str) -> bool:
+    """A file of the host or an address elsewhere."""
+    return value.startswith(("/", "~", ".")) or ".." in value or "://" in value
+
+
+def _option(arg: str) -> tuple[str, str | None]:
+    name, eq, value = arg.partition("=")
+    return (name, value) if eq and arg.startswith("--") else (arg, None)
+
+
+Check = Callable[[str, str], None]
+
+
+def _parse(
+    args: list[str],
+    prog: str,
+    options: dict[str, bool],
+    value: Check | None = None,
+    names: bool = True,
+    paths: frozenset[str] = frozenset(),
+) -> list[str]:
+    """Refuse every option not listed (name -> takes a value); return the other
+    arguments, which must be names unless `names` is off. No value of an option is a
+    path or an address, except for the options in `paths`.
+    """
+    plain: list[str] = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a.startswith("-") and a != "-":
+            name, given = _option(a)
+            if name not in options:
+                raise refuse(f"{prog} {name[:40]} is not allowed through the agent")
+            if options[name] and given is None:
+                i += 1
+                if i >= len(args):
+                    raise refuse(f"{prog} {name} needs a value")
+                given = args[i]
+            elif not options[name] and given is not None:
+                raise refuse(f"{prog} {name} takes no value")
+            if given is not None and name not in paths and pathlike(given):
+                raise refuse(f"{prog} {name} accepts no path or address here")
+            if given is not None and value is not None:
+                value(name, given)
+        else:
+            if names and not NAME.fullmatch(a):
+                raise refuse(f"{prog} accepts names here, not {a[:60]!r}")
+            plain.append(a)
+        i += 1
+    return plain
+
+
+def _verb(prog: str, plain: list[str], allowed: set[str]) -> None:
+    if plain and plain[0] not in allowed:
+        raise refuse(f"{prog} {plain[0][:40]} is not allowed through the agent")
+
+
+def _rule(prog: str, options: dict[str, bool], verbs: set[str] | None = None) -> Rule:
+    def rule(args: list[str]) -> None:
+        plain = _parse(args, prog, options)
+        if verbs is not None:
+            _verb(prog, plain, verbs)
+
+    return rule
+
+
+FLAGS = dict.fromkeys
+
+# --- reading facts ----------------------------------------------------------------------
+
+
+def _cat(args: list[str]) -> None:
+    if not args or not all(a in READABLE or NET_FACT.fullmatch(a) for a in args):
+        raise refuse("cat may only read system facts")
+
+
+def _exactly(prog: str, *forms: list[str]) -> Rule:
+    def rule(args: list[str]) -> None:
+        if args not in forms:
+            raise refuse(f"{prog} is allowed only as OpsTend uses it")
+
+    return rule
+
+
+def _nft(args: list[str]) -> None:
+    if args[:1] != ["list"] or not all(NAME.fullmatch(a) for a in args[1:]):
+        raise refuse("nft may only list rules through the agent; changes are jobs")
+
+
+def _ss(args: list[str]) -> None:
+    if not all(re.fullmatch(r"-[Htlnpua46]+", a) for a in args):
+        raise refuse("ss may only list sockets")
+
+
+# --- package managers -------------------------------------------------------------------
+
+APT_SETTINGS = {"APT::Update::Error-Mode=any", "Dpkg::Options::=--force-confold"}
+APT_VERBS = {"update", "upgrade", "install", "dist-upgrade", "full-upgrade", "check"}
+
+
+def _apt_setting(name: str, value: str) -> None:
+    if value not in APT_SETTINGS:
+        raise refuse("apt-get accepts only OpsTend's own -o settings")
+
+
+def _apt(args: list[str]) -> None:
+    options = {
+        **FLAGS(["-q", "-qq", "-y", "-s", "--only-upgrade", "--no-install-recommends",
+                 "--assume-yes", "--quiet", "--simulate"], False),
+        "-o": True,
+    }  # fmt: skip
+    _verb("apt-get", _parse(args, "apt-get", options, _apt_setting), APT_VERBS)
+
+
+def _rpm_value(name: str, value: str) -> None:
+    if "%(" in value or "%{lua" in value:
+        raise refuse("rpm query formats may not run commands")
+
+
+def _rpm(args: list[str]) -> None:
+    options = {**FLAGS(["-q", "-qa", "-qi", "-ql", "--last"], False), "--qf": True,
+               "--queryformat": True}  # fmt: skip
+    _parse(args, "rpm", options, _rpm_value)
+    if not args or not args[0].startswith("-q"):
+        raise refuse("rpm may only query packages")
+
+
+def _pacman(args: list[str]) -> None:
+    for a in args:
+        if re.fullmatch(r"-[SQyuq]+", a) or a in ("--noconfirm", "--needed"):
+            continue
+        if a.startswith("-") or not NAME.fullmatch(a):
+            raise refuse(f"pacman {a[:40]} is not allowed through the agent")
+
+
+# --- services ---------------------------------------------------------------------------
+
+SYSTEMCTL = {
+    "start", "stop", "restart", "reload", "try-restart", "reload-or-restart", "enable",
+    "disable", "is-active", "is-enabled", "is-failed", "status", "show", "cat",
+    "list-units", "list-unit-files", "list-timers", "daemon-reload", "reset-failed",
+    "reboot", "kill",
+}  # fmt: skip
+SYSTEMCTL_OPTIONS = {
+    **FLAGS(["--no-block", "--now", "-q", "--quiet", "--no-pager", "--all", "-a", "--failed",
+             "--plain", "--no-legend", "--value"], False),
+    **FLAGS(["-p", "--property", "-t", "--type", "--state", "-o", "--output", "-n",
+             "--lines"], True),
+}  # fmt: skip
+JOURNALCTL_OPTIONS = {
+    **FLAGS(["--no-pager", "-r", "--reverse", "-q", "--quiet", "-k", "--dmesg", "--utc", "-x",
+             "-b", "--boot", "-a", "--all", "-e"], False),
+    **FLAGS(["-u", "--unit", "-n", "--lines", "-o", "--output", "--since", "-S", "--until",
+             "-U", "-p", "--priority", "-g", "--grep", "-t", "--identifier",
+             "--output-fields"], True),
+}  # fmt: skip
+
+# --- network ----------------------------------------------------------------------------
+
+IP_OPTIONS = FLAGS(
+    ["-j", "-json", "-4", "-6", "-d", "-details", "-s", "-stats", "-br", "-brief", "-c",
+     "-o", "-oneline", "-p", "-pretty"], False
+)  # fmt: skip
+
+
+def _ip(args: list[str]) -> None:
+    # Addresses and routes contain slashes; never a namespace, batch file or command.
+    plain = _parse(args, "ip", IP_OPTIONS, names=False)
+    for a in plain:
+        if a in ("netns", "exec") or pathlike(a) or not re.fullmatch(r"[A-Za-z0-9_.:/@-]{1,64}", a):
+            raise refuse(f"ip {a[:40]} is not allowed through the agent")
+
+
+def _wg(args: list[str]) -> None:
+    if args[:1] != ["show"] or not all(NAME.fullmatch(a) for a in args[1:]):
+        raise refuse("wg may only show interfaces through the agent")
+
+
+# --- virtual machines -------------------------------------------------------------------
+
+VIRSH = {
+    "list", "dominfo", "domiflist", "domblklist", "domstate", "domifaddr", "domstats",
+    "snapshot-list", "snapshot-create-as", "snapshot-revert", "snapshot-delete", "start",
+    "shutdown", "destroy", "reboot", "suspend", "resume", "migrate", "version", "nodeinfo",
+}  # fmt: skip
+VIRSH_OPTIONS = {
+    **FLAGS(["--all", "--name", "--details", "--atomic", "--live", "--persistent",
+             "--undefinesource", "--offline", "--inactive", "--state-running"], False),
+    "--description": True,
+}  # fmt: skip
+
+
+def _virsh(args: list[str]) -> None:
+    if args == ["--version"]:
+        return
+    if "--description" in args[:-1]:  # a snapshot's description is free text
+        at = args.index("--description")
+        args = [*args[:at], *args[at + 2 :]]
+    plain = _parse(args, "virsh", VIRSH_OPTIONS, names=False)
+    if not plain or plain[0] not in VIRSH:
+        raise refuse(f"virsh {(plain or ['?'])[0][:40]} is not allowed through the agent")
+    for a in plain[1:]:
+        # Only a migration names another host, over SSH; `+ext` would run a command.
+        if not NAME.fullmatch(a) and not (
+            plain[0] == "migrate" and re.fullmatch(r"qemu\+ssh://[A-Za-z0-9_.:-]+/system", a)
+        ):
+            raise refuse(f"virsh accepts names here, not {a[:60]!r}")
+
+
+# --- backups and scans ------------------------------------------------------------------
+
+RESTIC = {"backup", "snapshots", "stats", "forget", "prune", "check", "ls", "version"}
+# Where container volumes and VM disks live.
+GUEST_DATA = ("/var/lib/containers/storage/volumes/", "/var/lib/libvirt/images/")
+RESTIC_PATHS = frozenset({"-r", "--repo", "--exclude"})
+RESTIC_OPTIONS = {
+    **FLAGS(["--json", "-q", "--quiet", "--prune", "--dry-run", "--no-lock"], False),
+    **FLAGS(["-r", "--repo", "--tag", "--host", "--keep-last", "--keep-daily",
+             "--keep-weekly", "--keep-monthly", "--retry-lock", "--group-by",
+             "--exclude"], True),
+}  # fmt: skip
+
+
+def _restic(args: list[str]) -> None:
+    # Repositories and backed-up folders are paths; reading them back is not possible
+    # through the agent (no dump, restore, mount or init), nor any other password.
+    plain = _parse(args, "restic", RESTIC_OPTIONS, names=False, paths=RESTIC_PATHS)
+    if not plain or plain[0] not in RESTIC:
+        raise refuse("restic may only back up and list through the agent")
+    for a in plain[1:]:
+        if os.path.normpath(a) != a or not a.startswith(GUEST_DATA):
+            raise refuse(f"restic backs up the data of guests, not {a[:60]!r}")
+
+
+def _trivy(args: list[str]) -> None:
+    options = {**FLAGS(["--quiet", "-q", "--offline-scan", "--skip-db-update"], False),
+               **FLAGS(["--scanners", "--format", "-f", "--severity", "-s", "--timeout"],
+                       True)}  # fmt: skip
+    if args[:1] in (["version"], ["--version"]) and len(args) == 1:
+        return
+    plain = _parse(args, "trivy", options, names=False)
+    if plain != ["rootfs", "/"]:
+        raise refuse("trivy may only scan this machine's files")
+
+
+# --- containers -------------------------------------------------------------------------
+
+# Options of podman itself that name other programs, directories or machines.
+PODMAN_GLOBAL = {
+    "--runtime", "--runtime-flag", "--conmon", "--hooks-dir", "--module", "--root",
+    "--runroot", "--network-cmd-path", "--storage-opt", "--storage-driver", "--imagestore",
+    "--cni-config-dir", "--network-config-dir", "--tmpdir", "--volumepath", "--url",
+    "--remote", "--connection", "--identity", "--ssh", "--db-backend", "--config",
+    "--cgroup-manager", "--events-backend", "-H", "--host",
+}  # fmt: skip
+PODMAN = {
+    "run": None, "create": None, "start": set(), "stop": set(), "restart": set(),
+    "kill": set(), "pause": set(), "unpause": set(), "rm": set(), "ps": set(),
+    "inspect": set(), "logs": set(), "pull": set(), "port": set(), "stats": set(),
+    "top": set(), "version": set(), "info": set(), "wait": set(),
+    "healthcheck": {"run"},
+    "image": {"inspect", "exists", "ls", "list", "rm", "prune"},
+    "images": set(),
+    "network": {"create", "rm", "connect", "disconnect", "inspect", "ls", "exists", "reload"},
+    "volume": {"create", "rm", "exists", "inspect", "ls"},
+    "secret": {"create", "rm", "exists", "inspect", "ls"},
+    "container": {"clone", "exists", "inspect", "ls", "list", "rm", "start", "stop",
+                  "restart"},
+}  # fmt: skip
+# Options of `podman run` and `create` OpsTend uses: name -> takes a value.
+RUN_OPTIONS = {
+    "--detach": False, "-d": False, "--replace": False, "--rm": False, "--read-only": False,
+    "--init": False, "--quiet": False, "-q": False, "-i": False, "-t": False,
+    "--interactive": False, "--tty": False,
+    "--name": True, "--label": True, "-l": True, "--env": True, "-e": True,
+    "--secret": True, "--publish": True, "-p": True, "--restart": True, "--memory": True,
+    "-m": True, "--cpus": True, "--pids-limit": True, "--log-opt": True, "--tmpfs": True,
+    "--sysctl": True, "--hostname": True, "--entrypoint": True, "--user": True, "-u": True,
+    "--workdir": True, "-w": True, "--health-cmd": True, "--health-interval": True,
+    "--health-retries": True, "--health-timeout": True, "--health-start-period": True,
+    "--stop-timeout": True, "--pull": True, "--ulimit": True, "--add-host": True,
+    "--dns": True, "--tz": True, "--network-alias": True, "--shm-size": True,
+    "--stop-signal": True, "--expose": True, "--group-add": True, "--network": True,
+    "--net": True, "--cap-add": True, "--cap-drop": True, "--security-opt": True,
+    "--userns": True, "--volume": True, "-v": True, "--mount": True,
+    "--volumes-from": True, "--device": True, "--log-driver": True, "--umask": True,
+}  # fmt: skip
+SAFE_CAPS = {"CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE", "NET_BIND_SERVICE"}
+VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+DISKS = re.compile(
+    r"/dev/(sd|vd|hd|xvd|nvme|mmcblk|dm-|md|loop|nbd|rbd|zd|sg|mapper/|disk/|mem$|kmem$|port$|"
+    r"zram|bcache|ubi|mtd|vhost-|kvm$|fuse$|cpu/|nvram$|snapshot$|watchdog)"
+)
+
+
+def _run_value(name: str, value: str) -> None:
+    lowered = value.lower()
+    if name in ("--network", "--net") and (
+        lowered == "host" or lowered.startswith(("ns:", "host:"))
+    ):
+        raise refuse("containers may not use the host's network")
+    if name == "--cap-add":
+        caps = {c.strip().upper().removeprefix("CAP_") for c in value.split(",")}
+        if not caps <= SAFE_CAPS:
+            raise refuse(f"containers may not get {', '.join(sorted(caps - SAFE_CAPS))}")
+    if name == "--security-opt" and value not in ("no-new-privileges", "no-new-privileges=true"):
+        raise refuse(f"--security-opt {value[:40]} is not allowed through the agent")
+    if name == "--userns" and not value.startswith(("auto", "container:")):
+        raise refuse("containers keep their own user namespace")
+    if name in ("--volume", "-v"):
+        source = value.split(":", 1)[0]
+        if not VOLUME_NAME.fullmatch(source):
+            raise refuse("containers may use named volumes, not folders of the host")
+    if name == "--mount":
+        fields = dict(f.partition("=")[::2] for f in value.split(","))
+        kind = fields.get("type", "volume")
+        source = fields.get("source") or fields.get("src") or ""
+        if kind not in ("volume", "tmpfs") or (source and not VOLUME_NAME.fullmatch(source)):
+            raise refuse("containers may use named volumes, not folders of the host")
+    if name == "--device":
+        source = value.split(":", 1)[0]
+        cdi = re.fullmatch(r"[a-z0-9.-]+/[a-z0-9-]+=[A-Za-z0-9_.-]+", value)
+        if not cdi and (
+            os.path.normpath(source) != source
+            or not source.startswith("/dev/")
+            or DISKS.match(source)
+        ):
+            raise refuse(f"the device {source[:40]} may not be given to a container")
+    if name == "--log-opt" and lowered.startswith("path"):
+        raise refuse("container logs stay where podman keeps them")
+    if name == "--log-driver" and value not in ("journald", "k8s-file", "none", "passthrough"):
+        raise refuse(f"the log driver {value[:40]} is not allowed through the agent")
+
+
+def _run(args: list[str]) -> None:
+    """Options up to the image; what follows it runs inside the container."""
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if not a.startswith("-"):
+            if not IMAGE.fullmatch(a) or pathlike(a):
+                raise refuse(f"podman runs images, not {a[:60]!r}")
+            return  # what follows belongs to the container
+        name, value = _option(a)
+        if name not in RUN_OPTIONS:
+            raise refuse(f"podman option {name[:40]} is not allowed through the agent")
+        if RUN_OPTIONS[name] and value is None:
+            i += 1
+            if i >= len(args):
+                raise refuse(f"podman option {name} needs a value")
+            value = args[i]
+        if value is not None:
+            _run_value(name, value)
+        i += 1
+    raise refuse("podman run needs an image")
+
+
+def _podman(args: list[str]) -> None:
+    # `run` and `create` accept only the options listed above; what follows their
+    # image belongs to the container.
+    command = next((a for a in args if not a.startswith("-")), "")
+    for a in args if command not in ("run", "create") else args[: args.index(command)]:
+        if _option(a)[0] in PODMAN_GLOBAL or a.startswith("--privileged"):
+            raise refuse(f"podman {_option(a)[0]} is not allowed through the agent")
+    if args in (["--version"], ["version"]):
+        return
+    if not args or args[0] not in PODMAN:
+        raise refuse(f"podman {(args or ['?'])[0][:40]} is not allowed through the agent")
+    command, rest = args[0], args[1:]
+    subcommands = PODMAN[command]
+    if subcommands is None:
+        _run(rest)
+        return
+    key = command
+    if subcommands:
+        if not rest or rest[0] not in subcommands:
+            sub = (rest or ["?"])[0][:40]
+            raise refuse(f"podman {command} {sub} is not allowed through the agent")
+        key, rest = f"{command} {rest[0]}", rest[1:]
+    if key == "container clone":
+        _run([*rest[:-2], "image"])  # its options are those of `run`
+        _parse(rest[-2:], "podman container clone", {})
+        return
+    if key == "secret create":
+        # From standard input only: a file would be read as root, other drivers run
+        # commands.
+        if rest[-1:] != ["-"]:
+            raise refuse("podman secrets come from standard input")
+        rest = rest[:-1]
+    options = PODMAN_OPTIONS.get(key, PODMAN_OPTIONS.get(command, {}))
+    for a in _parse(rest, f"podman {key}", options, _podman_value, names=False):
+        if not IMAGE.fullmatch(a) or pathlike(a):
+            raise refuse(f"podman {key} accepts names here, not {a[:60]!r}")
+
+
+IMAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,511}")
+_LIST = {**FLAGS(["-a", "--all", "-q", "--quiet", "--no-trunc", "-n", "--noheading"], False),
+         **FLAGS(["--format", "--filter", "-f"], True)}  # fmt: skip
+_SHOW = {**_LIST, "--no-stream": False}
+_INSPECT = {**FLAGS(["-s", "--size"], False), **FLAGS(["--format", "-f", "--type"], True)}
+_LIFE = {**FLAGS(["-f", "--force", "-a", "--all", "-i", "--ignore", "-v", "--volumes", "--depend"], False),
+         **FLAGS(["-t", "--time", "-s", "--signal"], True)}  # fmt: skip
+PODMAN_OPTIONS: dict[str, dict[str, bool]] = {
+    **dict.fromkeys(["start", "stop", "restart", "kill", "pause", "unpause", "rm", "wait",
+                     "container rm", "container start", "container stop",
+                     "container restart", "image rm", "image prune", "network rm",
+                     "volume rm", "secret rm"], _LIFE),
+    **dict.fromkeys(["ps", "images", "image ls", "image list", "container ls",
+                     "container list", "network ls", "volume ls", "secret ls", "stats",
+                     "top", "port", "info"], _SHOW),
+    **dict.fromkeys(["inspect", "image inspect", "container inspect", "network inspect",
+                     "volume inspect", "secret inspect", "image exists", "container exists",
+                     "network exists", "volume exists", "secret exists", "network reload",
+                     "healthcheck run"], _INSPECT),
+    "logs": {**FLAGS(["-t", "--timestamps", "-n", "--names"], False),
+             **FLAGS(["--tail", "--since", "--until"], True)},
+    "pull": {**FLAGS(["-q", "--quiet"], False),
+             **FLAGS(["--arch", "--os", "--platform", "--retry"], True)},
+    "network create": {**FLAGS(["--internal", "--ipv6", "--disable-dns", "--ignore"], False),
+                       **FLAGS(["--label", "-d", "--driver", "--subnet", "--gateway",
+                                "--ip-range", "--opt", "-o", "--interface-name", "--dns"],
+                               True)},
+    "network connect": {**FLAGS(["--alias", "--ip", "--ip6", "--mac-address"], True)},
+    "network disconnect": FLAGS(["-f", "--force"], False),
+    "volume create": {"--label": True, "-l": True, "--ignore": False},
+    "secret create": {"--replace": False, "--label": True, "-l": True},
+}  # fmt: skip
+
+
+def _podman_value(name: str, value: str) -> None:
+    if name in ("-d", "--driver") and value not in ("bridge", "macvlan", "ipvlan"):
+        raise refuse(f"the network driver {value[:40]} is not allowed through the agent")
+
+
+DNF_OPTIONS = {**FLAGS(["-q", "-y", "--refresh", "--security", "--assumeyes", "--quiet", "-C",
+                        "--cacheonly"], False)}  # fmt: skip
+DNF_VERBS = {"makecache", "check-update", "upgrade", "update", "install", "updateinfo",
+             "list", "info", "needs-restarting"}  # fmt: skip
+ZYPPER_OPTIONS = {**FLAGS(["-n", "-q", "--non-interactive", "--quiet"], False),
+                  "--category": True}  # fmt: skip
+ZYPPER_VERBS = {"refresh", "update", "up", "patch", "install", "in", "list-updates", "lu",
+                "list-patches", "lp", "needs-rebooting", "patch-check"}  # fmt: skip
+APK_OPTIONS = FLAGS(["-q", "-u", "-v", "--no-cache", "--quiet", "--upgrade", "-U"], False)
+APK_VERBS = {"update", "upgrade", "add", "info", "list", "version"}
+FACTS = FLAGS(["-a", "-n", "-m", "-r", "-s", "-v", "-p", "-i", "-o", "-J", "-b", "-d", "-h",
+               "-l", "-e", "-x", "--json", "--bytes", "--human"], False)  # fmt: skip
+
+RULES: dict[str, Rule] = {
+    "cat": _cat,
+    "apt-get": _apt,
+    "apt": _apt,
+    "dpkg-query": _rule("dpkg-query", {**FLAGS(["-W", "--show", "-l", "--list", "-s",
+                                                "--status"], False),
+                                       **FLAGS(["-f", "--showformat"], True)}),
+    "dnf": _rule("dnf", DNF_OPTIONS, DNF_VERBS),
+    "yum": _rule("yum", DNF_OPTIONS, DNF_VERBS),
+    "needs-restarting": _rule("needs-restarting", FLAGS(["-r"], False)),
+    "zypper": _rule("zypper", ZYPPER_OPTIONS, ZYPPER_VERBS),
+    "apk": _rule("apk", APK_OPTIONS, APK_VERBS),
+    "pacman": _pacman,
+    "checkupdates": _rule("checkupdates", FLAGS(["--nosync"], False)),
+    "rpm": _rpm,
+    "systemctl": _rule("systemctl", SYSTEMCTL_OPTIONS, SYSTEMCTL),
+    "rc-service": _rule("rc-service", {}),
+    "rc-update": _rule("rc-update", {}),
+    "journalctl": _rule("journalctl", JOURNALCTL_OPTIONS),
+    "loginctl": _rule("loginctl", {"--no-pager": False},
+                      {"list-sessions", "list-users", "show-session", "show-user"}),
+    "hostnamectl": _rule("hostnamectl", {"--json": True, "--static": False}, {"status"}),
+    "ip": _ip,
+    "wg": _wg,
+    "nft": _nft,
+    "ss": _ss,
+    "udevadm": _exactly("udevadm", ["info", "--export-db"]),
+    "sshd": _exactly("sshd", ["-T"]),
+    "reboot": _exactly("reboot", []),  # OpenRC; systemd machines use systemctl
+    "bridge": _rule("bridge", FLAGS(["-j", "-d", "-s", "-c"], False), {"link", "vlan", "fdb"}),
+    "ethtool": _rule("ethtool", FLAGS(["-i", "-S", "-P", "-k", "--json"], False)),
+    "lldpctl": _rule("lldpctl", {"-f": True}),
+    "nvidia-smi": _rule("nvidia-smi", {**FLAGS(["-L", "-q", "--list-gpus"], False),
+                                       **FLAGS(["--query-gpu", "--format"], True)}),
+    "uname": _rule("uname", FACTS),
+    "nproc": _rule("nproc", {"--all": False}),
+    "free": _rule("free", FACTS),
+    "lscpu": _rule("lscpu", FACTS),
+    "lsblk": _rule("lsblk", {**FACTS, "-o": True, "--output": True}),
+    "df": _rule("df", {**FACTS, "--output": True}),
+    "virsh": _virsh,
+    "virt-clone": _rule("virt-clone", {**FLAGS(["--original", "--name", "-n", "-o"], True),
+                                       "--auto-clone": False}),
+    "restic": _restic,
+    "trivy": _trivy,
+    "podman": _podman,
+    "docker": _podman,
+}  # fmt: skip
+
+
+def check(prog: str, args: list[str]) -> None:
+    """Every program on the allowlist has a rule here; one without is refused."""
+    rule = RULES.get(prog)
+    if rule is None or prog in REFUSED:
+        raise refuse(f"{prog} is not allowed through the agent")
+    rule(args)

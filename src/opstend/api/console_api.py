@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urlparse
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 
 from opstend.console import DATA, EXIT, RESIZE, frame, open_agent_pty, read_frame
 
@@ -316,13 +316,17 @@ async def relay_vnc(info: dict[str, Any], send: Send, receive: Receive) -> None:
             t.cancel()
 
 
-def screen_routes(app: FastAPI, rt: Runtime, session_of: Callable[[Any], Any]) -> None:
+def screen_routes(
+    app: FastAPI,
+    rt: Runtime,
+    session_of: Callable[[Any], Any],
+    interactive: Callable[..., Any],
+) -> None:
     @app.post("/api/guests/{guest_id}/screen")
-    async def screen_open(guest_id: str, request: Request) -> dict[str, Any]:
-        """Open a one-time screen session for a Proxmox VM (administrators)."""
-        s = session_of(request)
-        if s is None or s.role != "admin":
-            raise HTTPException(403, "only administrators can open screens")
+    async def screen_open(guest_id: str, s: Any = Depends(interactive)) -> dict[str, Any]:
+        """Open a one-time screen session for a Proxmox VM (administrators, in the web
+        app).
+        """
         if rt.demo:
             raise HTTPException(409, "screens need a connected Proxmox host")
         try:
