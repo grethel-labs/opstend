@@ -110,7 +110,8 @@ hardware.
 | Linux adapter (apt, dnf, zypper, apk, pacman; systemd, OpenRC; Podman, libvirt) | done | contract-tested; installer runs on 6 distributions × amd64/arm64 in CI and on armv7, ppc64le, s390x, riscv64, 386 under QEMU |
 | UniFi adapter | done | contract-tested |
 | Network graph, insights, path explanation, excaliplant topology | done | unit + browser tests |
-| Security scans (Trivy/OSV, KEV, EPSS, exposure, hardening) | done | unit tests |
+| Security scans (Trivy/OSV, KEV, EPSS, exposure, hardening) | done | unit tests. **Correction:** until 2026-12-01 the images of applications were scanned only in the demo; now Trivy (pinned digest, run as a container on the leader) scans every image that runs. **Live** on 2026-12-01: 872 findings on 7 applications, no gaps |
+| Closing off an application with an exploited flaw that the internet reaches | done | unit tests; offered on its own when a finding is in the KEV list and a port is public or the host is at another site. **Live** on 2026-12-01: Whoami closed off - its port refused, the container running; opened again - port answers |
 | Self-management: reconciler, policy, budgets | done | unit + API tests. **Correction:** until 2026-11-29 this row said "done" while applications were checked only in the demo, and quarantine and backup triggers had no live action |
 | Commands of the software and changing settings | done | unit tests; **live**: two commands from an AI-built adapter ran in one-off containers against its database; a changed setting was proven on a data copy and took effect |
 | Application updates: found by tag and digest, tried on a data copy in a sealed sandbox, switched, rolled back with data and exact images | done | unit + API tests; **live**: Miniflux 2.2.3 → 2.3.5 (schema 99 → 135, data kept, 80 s); Postgres 19 failed in the sandbox with its own error quoted, running containers untouched |

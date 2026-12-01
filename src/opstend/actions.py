@@ -24,6 +24,7 @@ from opstend.core.models import Guest, GuestKind, GuestState, Health
 from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.i18n import tr
+from opstend.workloads import closeoff
 
 
 class Backend(Protocol):
@@ -65,6 +66,8 @@ BACKUP_ACTIONS = (
 # The other actions on an application that real systems carry out. Anything else is an
 # error: an action nobody handles must never count as done.
 WORKLOAD_ACTIONS = (
+    "workload.close",
+    "workload.reopen",
     "workload.deploy",
     "workload.move",
     "workload.power",
@@ -386,6 +389,18 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "workload.test": (
             Category.DEPLOY,
             lambda p: tr("Run the checks of {workload}", workload=w(p)),
+        ),
+        "workload.reopen": (
+            Category.NETWORK,
+            lambda p: tr("Open {workload} again as it was before it was closed off", workload=w(p)),
+        ),
+        "workload.close": (
+            Category.QUARANTINE,
+            lambda p: tr(
+                "Close {workload} off: it restarts once, with no port reachable, and keeps "
+                "its data",
+                workload=w(p),
+            ),
         ),
         "workload.remove": (
             Category.DEPLOY,
@@ -807,6 +822,14 @@ class DemoBackend:
         doc = s.get("workload", p["workload"])
         if doc is None:
             raise RuntimeError(f"workload {p['workload']} not found")
+        if action == "workload.close":
+            before = closeoff.close(doc)
+            s.put("workload", doc["id"], doc)
+            return {"previous": before}
+        if action == "workload.reopen":
+            closeoff.reopen(doc)
+            s.put("workload", doc["id"], doc)
+            return {}
         if action == "workload.deploy":
             doc.update(state="deploying", host_id=p.get("host") or doc.get("host_id"))
             s.put("workload", doc["id"], doc)
@@ -896,9 +919,13 @@ class DemoBackend:
             return self.store.get("publication", p["publication"]) is None
         return True
 
-    reversible = frozenset({"guest.power", "publication.withdraw"})
+    reversible = frozenset({"guest.power", "publication.withdraw", "workload.close"})
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
+        if action == "workload.close" and "previous" in result:
+            doc = self.store.get("workload", p["workload"]) or {}
+            closeoff.reopen(doc, result["previous"])
+            self.store.put("workload", p["workload"], doc)
         if action == "guest.power" and result.get("before"):
             g = self._guest(p["guest"])
             g["state"] = result["before"]
@@ -1164,6 +1191,14 @@ class LiveBackend:
         if not host_id or host_id not in self.linux:
             raise RuntimeError(tr("No managed Linux host for this workload"))
         runner = self.linux[host_id].runner
+        if action in ("workload.close", "workload.reopen"):
+            before = closeoff.close(doc) if action == "workload.close" else {}
+            if action == "workload.reopen":
+                closeoff.reopen(doc)
+            await self._save_workload(doc)
+            await manager.remove(wl, runner, False)
+            await self._workload("workload.deploy", {"workload": wl.id, "host": host_id})
+            return {"previous": before}
         if action == "workload.deploy":
             host = Host.model_validate(self.store.get("host", host_id))
             devices, missing = match_devices(wl.devices, host.devices, wl.id)
@@ -1430,6 +1465,9 @@ class LiveBackend:
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
         if action == "host.reboot":
             return await self._back(p, result)
+        if action == "workload.close":
+            doc = self.store.get("workload", p["workload"]) or {}
+            return closeoff.is_closed(doc) and doc.get("state") in ("running", "testing")
         if action == "opstend.self_update":
             node = self.store.get("node", p["node"]) or {}
             return bool(node.get("version") == p["version"])
@@ -1449,9 +1487,21 @@ class LiveBackend:
             return str(await state(guest)) == want
         return True
 
-    reversible = frozenset({"adapter.build", "vpn.access", "unifi.port_profile"})
+    reversible = frozenset({"adapter.build", "vpn.access", "unifi.port_profile", "workload.close"})
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
+        if action == "workload.close" and "previous" in result:
+            from opstend.workloads import manager
+            from opstend.workloads.models import Workload
+
+            doc = self.store.get("workload", p["workload"]) or {}
+            closeoff.reopen(doc, result["previous"])
+            await self._save_workload(doc)
+            wl = Workload.model_validate(doc)
+            if wl.host_id in self.linux:
+                await manager.remove(wl, self.linux[wl.host_id].runner, False)
+            await self._workload("workload.deploy", {"workload": wl.id, "host": wl.host_id})
+            return
         if action == "adapter.build":
             await self.builds.cancel(p["build"])
             return
