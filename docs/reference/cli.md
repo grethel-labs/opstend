@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,web-certificate,plan,apply,fingerprint,check-config} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,web-certificate,plan,apply,fingerprint,check-config} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,web-certificate,plan,apply,fingerprint,check-config}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,web-certificate,plan,apply,fingerprint,check-config}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -23,6 +23,8 @@ positional arguments:
     vpn-status          show VPN peers and handshakes as JSON (root)
     vpn-keygen          create this host's VPN key and print the public key (root)
     isolate             rebuild the firewall around workload networks (root)
+    router-apply        set the blocks between networks of this router (JSON on stdin,
+                        root)
     service-address     add or release a workload's fixed address (JSON on stdin, root)
     backup-delete       delete one backup from this host (JSON on stdin, root)
     offsite             copy backups to storage outside the fleet and back (JSON on
@@ -153,6 +155,15 @@ options:
 
 ```text
 usage: opstend isolate [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend router-apply`
+
+```text
+usage: opstend router-apply [-h]
 
 options:
   -h, --help  show this help message and exit

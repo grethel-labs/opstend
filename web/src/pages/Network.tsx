@@ -8,8 +8,8 @@ import { Card, Empty, HealthPill, Kpi, Loading, Pill, Tabs, useJobFlow } from ".
 import { go, href, useCan, useData, useRoute, useT } from "../lib";
 
 type Client = { mac: string; name: string | null; ip: string | null; vlan: number | null; device_mac: string | null; port: number | null; wired: boolean; signal_dbm: number | null };
-type Net = { id: string; name: string; vlan: number | null; subnet: string | null; purpose: string; isolated: boolean };
-type Rule = { id: string; name: string; action: string; src: string; dst: string; protocol: string; ports: string | null; enabled: boolean; order: number };
+type Net = { id: string; name: string; vlan: number | null; subnet: string | null; purpose: string; isolated: boolean; source?: string };
+type Rule = { id: string; name: string; action: string; src: string; dst: string; protocol: string; ports: string | null; enabled: boolean; order: number; source?: string };
 type NetworkData = {
   devices: Device[]; clients: Client[]; networks: Net[]; firewall: Rule[]; insights: Insight[];
   tunnels: { id: string; name: string; a_host: string; b_host: string; up: boolean }[];
@@ -189,13 +189,20 @@ function Clients({ data }: { data: NetworkData }) {
 
 function Vlans({ data }: { data: NetworkData }) {
   const t = useT();
+  const flow = useJobFlow();
+  const canAct = useCan("operator");
+  const routed = data.networks.filter((n) => n.source === "linux-router");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const name = (id: string) => data.networks.find((n) => n.id === id)?.name ?? id.replace("net:", "");
   return (
+    <>
     <div className="grid cols-2">
       <Card title={t("Networks")} flush>
         <div className="table-wrap" tabIndex={0}><table>
           <thead><tr><th>{t("Network")}</th><th>VLAN</th><th>Subnetz</th><th>{t("Isolated")}</th></tr></thead>
           <tbody>{data.networks.map((n) => (
-            <tr key={n.id}><td><b>{n.name}</b><span className="sub">{n.purpose}</span></td><td className="num">{n.vlan ?? 1}</td><td className="mono">{n.subnet}</td><td>{n.isolated ? <span className="pill ok plain">{t("yes")}</span> : "–"}</td></tr>
+            <tr key={n.id}><td><b>{n.name}</b><span className="sub">{n.source === "linux-router" ? t("Linux router") : n.purpose}</span></td><td className="num">{n.vlan ?? 1}</td><td className="mono">{n.subnet}</td><td>{n.isolated ? <span className="pill ok plain">{t("yes")}</span> : "–"}</td></tr>
           ))}</tbody>
         </table></div>
       </Card>
@@ -203,11 +210,23 @@ function Vlans({ data }: { data: NetworkData }) {
         <div className="table-wrap" tabIndex={0}><table>
           <thead><tr><th>#</th><th>{t("Rule")}</th><th>{t("From → To")}</th><th>{t("Effect")}</th></tr></thead>
           <tbody>{data.firewall.map((r) => (
-            <tr key={r.id}><td className="num">{r.order}</td><td><b>{r.name}</b>{r.ports && <span className="sub">{r.protocol} {r.ports}</span>}</td><td>{r.src.replace("net:", "")} → {r.dst.replace("net:", "")}</td><td><span className={`pill ${r.action === "allow" ? "ok" : "bad"} plain`}>{r.action === "allow" ? t("allow") : t("drop")}</span></td></tr>
+            <tr key={r.id}><td className="num">{r.order}</td><td><b>{r.name}</b>{r.ports && <span className="sub">{r.protocol} {r.ports}</span>}</td><td>{name(r.src)} → {name(r.dst)}</td><td><span className={`pill ${r.action === "allow" ? "ok" : "bad"} plain`}>{r.action === "allow" ? t("allow") : t("drop")}</span>
+              {r.source === "linux-router" && canAct && <button className="btn small" onClick={() => flow.start(() => api.post<Job>("/api/network/blocks/remove", { rule: r.id }))}>{t("Allow again")}</button>}</td></tr>
           ))}</tbody>
         </table></div>
       </Card>
     </div>
+    {routed.length > 1 && canAct && (
+      <Card title={t("Block traffic between networks")} sub={t("On a Linux router OpsTend manages: a rule in OpsTend's own table, set as a job that can be rolled back.")}>
+        <form className="row" onSubmit={(e) => { e.preventDefault(); flow.start(() => api.post<Job>("/api/network/blocks", { source: from || routed[0].id, target: to || routed[1].id })); }}>
+          <label className="lbl" style={{ flex: 1 }}>{t("From")}<select className="field" name="block-from" value={from || routed[0].id} onChange={(e) => setFrom(e.target.value)}>{routed.map((n) => <option key={n.id} value={n.id}>{n.name} ({n.subnet})</option>)}</select></label>
+          <label className="lbl" style={{ flex: 1 }}>{t("To")}<select className="field" name="block-to" value={to || routed[1].id} onChange={(e) => setTo(e.target.value)}>{routed.map((n) => <option key={n.id} value={n.id}>{n.name} ({n.subnet})</option>)}</select></label>
+          <div><button className="btn">{t("Prepare")}</button></div>
+        </form>
+      </Card>
+    )}
+    {flow.dialog}
+    </>
   );
 }
 
