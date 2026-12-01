@@ -28,7 +28,14 @@ from opstend.ai_tools import http as mcp_http
 from opstend.ai_tools import server as mcp_server
 from opstend.api import account as account_api
 from opstend.api import builds as builds_api
-from opstend.api import console_api, onboarding_api, proxmox_api, secrets_api, zorec_api
+from opstend.api import (
+    console_api,
+    deprecation,
+    onboarding_api,
+    proxmox_api,
+    secrets_api,
+    zorec_api,
+)
 from opstend.api import disaster as disaster_api
 from opstend.api import identity as identity_api
 from opstend.api import notifications as notifications_api
@@ -315,6 +322,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 if session is None or request.headers.get("x-csrf-token") != session.csrf:
                     return JSONResponse({"detail": "CSRF token missing or wrong"}, 403)
             response = await call_next(request)
+            deprecation.mark(request, response)
         finally:
             i18n.current.reset(token)
         response.headers["Content-Security-Policy"] = (
@@ -1585,4 +1593,5 @@ def build_app(rt: Runtime) -> FastAPI:
             return FileResponse(static_files["index.html"], headers={"Cache-Control": "no-store"})
         return JSONResponse({"detail": "web app not built; run npm run build in web/"}, 404)
 
+    deprecation.flag_in_openapi(app)
     return app
