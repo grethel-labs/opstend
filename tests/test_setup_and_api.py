@@ -212,3 +212,24 @@ async def test_apply_stops_at_a_wrong_fingerprint_before_any_password_is_sent(tm
                 await engine.apply(api, changes, print)
     finally:
         await rt.stop()
+
+
+@pytest.mark.parametrize(("header", "lang"), [("en-US,en;q=0.9", "en"), ("de-DE", "de")])
+def test_the_first_account_speaks_the_language_of_the_setup_page(monkeypatch, header, lang):
+    from fastapi.testclient import TestClient
+
+    from opstend.api.app import build_app
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as client:
+        monkeypatch.setattr(rt, "fresh", lambda: True)
+        r = client.post(
+            "/api/setup",
+            json={"username": "Admin", "password": "long enough password", "code": ""},
+            headers={"accept-language": header},
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["lang"] == lang
+        assert rt.store.get("user", "admin")["lang"] == lang
