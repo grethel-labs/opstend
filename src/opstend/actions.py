@@ -17,6 +17,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from opstend import hostpower
 from opstend.adapters.base import Compute, GuestAction
 from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError
 from opstend.core.models import Guest, GuestKind, GuestState, Health
@@ -225,7 +226,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 else tr("Install updates on {host}", host=h(p))
             ),
         ),
-        "host.reboot": (Category.POWER, lambda p: tr("Reboot {h_p}", h_p=h(p))),
+        "host.reboot": (Category.POWER, lambda p: hostpower.describe(store, p["host"], h(p))),
         "host.bridge_vlan_aware": (
             Category.NETWORK,
             lambda p: tr("Make bridge {bridge} VLAN-aware", bridge=p["bridge"]),
@@ -639,7 +640,6 @@ def _unavailable(action: str) -> Callable[[dict[str, Any]], str]:
 NOT_YET_LIVE = frozenset(
     {
         "host.bridge_vlan_aware",
-        "host.reboot",
         "publication.withdraw",
         "unifi.firewall_block",
         "unifi.port_vlans",
@@ -660,6 +660,8 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
             describe: Callable[[dict[str, Any]], str] = describe,
         ) -> FunctionAction:
             async def execute(params: dict[str, Any], ctx: Context) -> dict[str, Any]:
+                if action == "host.reboot":  # it must know whether it rebooted already
+                    params = {**params, "job": ctx.job.id}
                 return await backend.call(action, params)
 
             async def check(params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
@@ -1107,6 +1109,8 @@ class LiveBackend:
             guest, adapter = self._guest(svc["guest_id"])
             await adapter.power(guest, GuestAction.REBOOT)
             return {}
+        if action == "host.reboot":
+            return await self._reboot(p)
         if action == "host.patch":
             host = self.linux[p["host"]]
             await host.detect()
@@ -1444,7 +1448,79 @@ class LiveBackend:
         await self._save_workload({**moved.model_dump(mode="json"), "state": before})
         return stats
 
+    voters: Callable[[], list[str]] = staticmethod(lambda: [])  # set by the runtime
+
+    async def _reboot(self, p: dict[str, Any]) -> dict[str, Any]:
+        host_id = p["host"]
+        under_way = hostpower.under_way(self.store, host_id, p["job"])
+        if under_way is not None:  # a new leader carries the job on: wait, do not ask
+            return under_way
+        hostpower.check_quorum(self.store, host_id, self.voters())
+        doc = self.store.get("host", host_id) or {}
+        if doc.get("platform") == "proxmox":
+            pve, node = self._pve_node(host_id)
+
+            async def uptime() -> str:
+                return str((await pve.get(f"/nodes/{node}/status")).get("uptime", ""))
+
+            async def command() -> Any:
+                return await pve.post(f"/nodes/{node}/status", command="reboot")
+
+            return await hostpower.start(self.store, self.write, host_id, p["job"], uptime, command)
+        machine = self.linux[host_id]
+        facts = await machine.detect()
+        return await hostpower.start(
+            self.store,
+            self.write,
+            host_id,
+            p["job"],
+            lambda: hostpower.boot_id(machine.runner),
+            lambda: machine.runner.run(hostpower.reboot_command(facts.init), timeout=60),
+        )
+
+    def _pve_node(self, host_id: str) -> tuple[Any, str]:
+        prefix, _, node = host_id.rpartition(":node:")
+        adapter = self.compute.get(f"{prefix}:")
+        if adapter is None or not node:
+            raise RuntimeError(tr("This machine is not reached through a Proxmox connection."))
+        return adapter, node
+
+    def _node_healthy(self, host_id: str, since: float) -> bool:
+        """Its node, if any, is healthy and has reported since the reboot began."""
+        nodes = [n for n in self.store.list("node") if n.get("host_id") == host_id]
+        return all(
+            n.get("state") == "healthy" and hostpower.seconds(n.get("last_seen")) > since
+            for n in nodes
+        )
+
+    async def _back(self, p: dict[str, Any], result: dict[str, Any]) -> bool:
+        host_id = p["host"]
+        since = float((self.store.get(hostpower.KIND, host_id) or {}).get("at", 0))
+        doc = self.store.get("host", host_id) or {}
+        if doc.get("platform") == "proxmox":
+            pve, node = self._pve_node(host_id)
+            before = float(result["before"] or 0)
+
+            async def now() -> str | None:
+                up = float((await pve.get(f"/nodes/{node}/status")).get("uptime", 0))
+                return "rebooted" if up < before else None
+
+            return await hostpower.wait_until_back(
+                now, "", lambda: self._node_healthy(host_id, since), self.reboot_patience
+            )
+        runner = self.linux[host_id].runner
+        return await hostpower.wait_until_back(
+            lambda: hostpower.boot_id(runner),
+            result["before"],
+            lambda: self._node_healthy(host_id, since),
+            self.reboot_patience,
+        )
+
+    reboot_patience = hostpower.PATIENCE
+
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
+        if action == "host.reboot":
+            return await self._back(p, result)
         if action.startswith("secrets."):
             return bool(await self.secrets("verify:" + action, p))
         if action == "workload.close":
