@@ -48,14 +48,17 @@ Debian, Ubuntu, Fedora, Alpine, openSUSE and Arch on amd64 and arm64.
 ## Releasing (automatic)
 
 Merging to `main` runs `.github/workflows/release.yml`: CI → `scripts/release.py`
-decides the version (feat → minor, fix/perf/security/refactor → patch, before 1.0
-breaking changes bump the minor) → build → Sigstore signature and provenance →
+decides the version (feat → minor, fix/perf/security/refactor → patch, breaking →
+major, before 1.0 the minor) → build → Sigstore signature and provenance →
 GitHub release with `install.sh`, wheel and `SHA256SUMS` → it starts the separate
 **Architectures** workflow (install tests on armv7, ppc64le, s390x, riscv64 and 386
 under QEMU; hours). Check that workflow after releases: it does not block them, so a
 red run is only visible there and on the README badge. Nodes find the release, verify it and
 update in waves (`opstend self-update`, rollout planner). Nobody tags or signs by hand.
-To influence the version, choose the right PR title.
+To influence the version, choose the right PR title. From 1.0 on a breaking change makes
+the next major version - avoid it (`docs/compatibility.md`, `tests/test_contract.py`).
+A version can be named on purpose with the commit footer `Release-As: 1.0.0` (as
+release-please does); notes in `docs/releases/<version>.md` lead its release notes.
 
 ## Dependencies
 
