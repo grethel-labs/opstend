@@ -190,7 +190,9 @@ def routes(
     async def move(body: Move, s: Any = Depends(admin)) -> Any:
         """Move the secrets of applications into OpenBao or back, as a job."""
         if secretstore.load(rt).provider == "builtin":
-            raise HTTPException(409, tr("OpenBao is not set up."))
+            raise HTTPException(
+                409, tr("OpenBao is not set up. Set it up under Settings, Secrets.")
+            )
         return await job("", [Step(action="secrets.move", params={"to": body.to})], s.user)
 
     @app.post("/api/secrets/unseal")
@@ -198,7 +200,9 @@ def routes(
         """Pass one unseal key share on to OpenBao. OpsTend keeps nothing of it."""
         bao = secretstore.client(rt)
         if bao is None:
-            raise HTTPException(409, tr("OpenBao is not set up."))
+            raise HTTPException(
+                409, tr("OpenBao is not set up. Set it up under Settings, Secrets.")
+            )
         try:
             if body.reset:
                 await asyncio.to_thread(bao.forget_shares)
