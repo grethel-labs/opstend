@@ -127,15 +127,16 @@ type PushState = { key: string; endpoints: string[] };
 function BrowserPush() {
   const t = useT();
   const [state, setState] = useState<PushState | null>(null);
-  const [mine, setMine] = useState<PushSubscription | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const supported = "serviceWorker" in navigator && "PushManager" in window && window.isSecureContext;
+  // Which subscription is this browser's: remembered here, so that opening the page does
+  // not wake the browser's push service (WebKit without one stalls the whole page).
+  const [own, setOwn] = useState<string | null>(() => remembered());
   useEffect(() => {
     if (!supported) return;
     api.get<PushState>("/api/push").then(setState).catch(() => undefined);
-    navigator.serviceWorker.ready.then((r) => r.pushManager.getSubscription()).then(setMine).catch(() => undefined);
   }, []);
-  const on = Boolean(mine && state?.endpoints.includes(mine.endpoint));
+  const on = Boolean(own && state?.endpoints.includes(own));
 
   async function turnOn() {
     setNote(null);
@@ -147,7 +148,8 @@ function BrowserPush() {
       const reg = await navigator.serviceWorker.ready;
       const sub = (await reg.pushManager.getSubscription()) ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64(state!.key) });
       await api.post("/api/push/subscriptions", sub.toJSON());
-      setMine(sub);
+      remember(sub.endpoint);
+      setOwn(sub.endpoint);
       setState(await api.get<PushState>("/api/push"));
       setNote({ ok: true, text: t("This browser now receives notifications.") });
     } catch (e) {
@@ -157,11 +159,12 @@ function BrowserPush() {
 
   async function turnOff() {
     setNote(null);
-    if (mine) {
-      await api.post("/api/push/unsubscribe", mine.toJSON());
-      await mine.unsubscribe().catch(() => undefined);
-    }
-    setMine(null);
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription().catch(() => null);
+    const endpoint = sub?.endpoint ?? own;
+    if (endpoint) await api.post("/api/push/unsubscribe", { endpoint, keys: {} });
+    await sub?.unsubscribe().catch(() => undefined);
+    remember(null);
+    setOwn(null);
     setState(await api.get<PushState>("/api/push"));
   }
 
@@ -192,6 +195,25 @@ function BrowserPush() {
       </div>
     </Card>
   );
+}
+
+const KEY = "opstend.push-endpoint";
+
+function remembered(): string | null {
+  try {
+    return localStorage.getItem(KEY);
+  } catch {
+    return null;
+  }
+}
+
+function remember(endpoint: string | null) {
+  try {
+    if (endpoint) localStorage.setItem(KEY, endpoint);
+    else localStorage.removeItem(KEY);
+  } catch {
+    // Private windows may refuse; the page then offers to turn it on again.
+  }
 }
 
 function fromB64(text: string): Uint8Array<ArrayBuffer> {

@@ -204,27 +204,7 @@ test("an application says what happens when its host is gone", async ({ page }) 
 });
 
 test("notifications to the phone are set up and tested", async ({ page }) => {
-  const problems: string[] = [];
-  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
-  page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`));
-  test.info().attach("problems", { body: "", contentType: "text/plain" });
-  page.on("close", () => undefined);
   await page.goto("/#/settings?tab=notifications");
-  await page.waitForTimeout(1500);
-  if (problems.length) console.log("PAGE PROBLEMS", JSON.stringify(problems));
-  const button = page.getByRole("button", { name: "Zufälliges erzeugen" });
-  if (!(await button.isVisible().catch(() => false))) {
-    await page.waitForTimeout(8000);
-    const main = await page.locator("main").innerText().catch((e) => `no main: ${e}`);
-    const api = await page.evaluate(async () => {
-      const out: Record<string, unknown> = {};
-      for (const u of ["/api/session", "/api/notifications", "/api/users", "/api/push"]) {
-        try { const r = await fetch(u); out[u] = `${r.status} ${(await r.text()).slice(0, 160)}`; } catch (e) { out[u] = String(e); }
-      }
-      return out;
-    });
-    console.log("PAGE STATE", JSON.stringify({ url: page.url(), main: main.slice(0, 1500), api, problems }));
-  }
   await page.getByRole("button", { name: "Zufälliges erzeugen" }).click();
   await expect(page.locator('input[name="notifications-topic"]')).toHaveValue(/^opstend-[a-z0-9]{12}$/);
   await page.locator('input[name="notifications-enabled"]').check();
