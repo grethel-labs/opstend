@@ -654,7 +654,7 @@ def routes(
 
     @app.post("/api/workloads/{workload_id}/actions")
     async def act(workload_id: str, body: WorkloadAction, s: Any = Depends(operator)) -> Any:
-        """Preview `start`, `stop`, `restart`, `test`, `remove`, `promote` (sandbox to production),
+        """Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production),
         `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a
         `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images`
         (service to new image, as offered by `/updates`), or `command` with the id of one of the
@@ -670,6 +670,9 @@ def routes(
                 [Step(action="workload.power", params={"workload": w.id, "action": body.action})],
                 s.user,
             )
+        if body.action in ("close", "reopen"):
+            step = Step(action=f"workload.{body.action}", params={"workload": w.id})
+            return await job("", target, [step], s.user)
         if body.action == "move":
             problems = move_blockers(w)
             try:

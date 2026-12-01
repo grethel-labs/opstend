@@ -212,7 +212,7 @@ TOOLS: tuple[Tool, ...] = (
         "prepare_application_action",
         "Prepare an application action",
         "Prepare a job for an application. It does NOT run: a person approves it in OpsTend. "
-        "Actions: start, stop, restart, backup, test, remove, sandbox, move (needs `host`), "
+        "Actions: start, stop, restart, close (no port of it stays reachable), backup, test, remove, sandbox, move (needs `host`), "
         "restore, verify_backup, delete_backup (need `backup`), recover (needs `backup` and "
         "`host`), command (needs `command`, the id of one of the application's commands).",
         "POST",
@@ -225,6 +225,7 @@ TOOLS: tuple[Tool, ...] = (
                     "start",
                     "stop",
                     "restart",
+                    "close",
                     "backup",
                     "test",
                     "remove",
