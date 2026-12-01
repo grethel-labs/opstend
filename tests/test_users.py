@@ -63,6 +63,10 @@ VIEWER_MAY = {
     ("POST", "/api/account/second-factor/confirm"),
     ("POST", "/api/account/second-factor/off"),
     ("POST", "/api/account/second-factor/recovery-codes"),
+    # Notifications in one's own browser.
+    ("POST", "/api/push/subscriptions"),
+    ("POST", "/api/push/unsubscribe"),
+    ("POST", "/api/push/test"),
     # Proven by a one-time code or the setup code, not by a session.
     ("POST", "/api/cluster/join"),
     ("POST", "/api/setup"),

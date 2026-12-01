@@ -23,7 +23,7 @@ from typing import Any
 import httpx
 import uvicorn
 
-from opstend import __version__, actions, i18n, notify, setup
+from opstend import __version__, actions, approval_links, i18n, notify, setup, webpush
 from opstend.adapters.runner import Runner
 from opstend.builder.service import MIN_CONTEXT, Builder
 from opstend.cluster import certificates, datakey, discovery, placement, retire, views
@@ -1289,26 +1289,100 @@ class Runtime:
         except KeyError:
             return None
 
+    def approval_key(self) -> str | None:
+        try:
+            return self.vault.reveal(approval_links.KEY_SECRET)
+        except KeyError:
+            return None
+
+    def vapid_key(self) -> str | None:
+        try:
+            return self.vault.reveal(webpush.VAPID_SECRET)
+        except KeyError:
+            return None
+
+    @staticmethod
+    def linkable(job: Any) -> bool:
+        """May this job be approved through a link? Never what needs an administrator."""
+        return not any(step.action in actions.ADMIN_ONLY for step in job.steps)
+
     async def _notify(self) -> None:
-        """On the leader: tell the person's phone what newly waits for them."""
+        """On the leader: tell people what newly waits for them - over the channel, and
+        in the browsers that asked for it.
+        """
         channel = self.notification_channel
-        if not channel.enabled or channel.problem():
+        subscriptions = [webpush.Subscription.of(d) for d in self.store.list(webpush.KIND)]
+        use_channel = channel.enabled and not channel.problem()
+        vapid = self.vapid_key() if subscriptions else None
+        if not use_channel and not vapid:
             return
-        items = notify.waiting(self.incidents, self.engine.list(open_only=True), channel.language)
+        key = self.approval_key() if channel.approve_links else None
+        jobs = self.engine.list(open_only=True)
+        items = notify.waiting(self.incidents, jobs, channel.language, self.linkable)
         state = json.loads(self.store.meta(notify.SENT) or "{}")
         ready, remembered = notify.due(items, state, datetime.now(UTC))
-        if ready:
+        delivered = True
+        if ready and use_channel:
+            approve = self._approver(key, channel.approve_as)
             try:
-                for message in notify.messages(ready, channel):
+                for message in notify.messages(ready, channel, approve):
                     await notify.deliver(channel, message, self.notification_token())
             except RuntimeError as exc:  # tried again next round
                 log.warning("notification not delivered: %s", exc)
-            else:
-                for item in ready:
-                    remembered[item.id]["sent"] = True
+                delivered = False
+        if ready and vapid:
+            await self._push(ready, jobs, subscriptions, vapid, key, channel)
+        if ready and delivered:
+            for item in ready:
+                remembered[item.id]["sent"] = True
         if remembered != state:
             value = json.dumps(remembered, sort_keys=True)
             await self.write({"op": "meta", "key": notify.SENT, "value": value})
+
+    def _approver(self, key: str | None, user: str) -> Callable[[notify.Item], str] | None:
+        if not key or not user:
+            return None
+        return lambda item: "/approve/" + approval_links.make(key, item.job, item.fingerprint, user)
+
+    async def _push(
+        self,
+        ready: list[notify.Item],
+        jobs: list[Any],
+        subscriptions: list[webpush.Subscription],
+        vapid: str,
+        key: str | None,
+        channel: notify.Channel,
+    ) -> None:
+        for sub in subscriptions:
+            user = self.store.get("user", sub.user)
+            if user is None and not self.demo:
+                await self.write({"op": "delete", "kind": webpush.KIND, "id": sub.id})
+                continue
+            lang = (user or {}).get("lang") or channel.language
+            # Links lead back to where the person subscribed; they approve as themselves.
+            own = channel.model_copy(update={"app_url": sub.origin, "language": lang})
+            # The same items, in this person's language.
+            wanted = {i.id for i in ready}
+            everything = notify.waiting(self.incidents, jobs, lang, self.linkable)
+            items = [i for i in everything if i.id in wanted]
+            approve = (
+                self._approver(key, sub.user) if (user or {}).get("role") != "viewer" else None
+            )
+            for message in notify.messages(items, own, approve):
+                body = {
+                    "title": message["title"],
+                    "body": message["message"],
+                    "url": message["approve"] or message["link"] or sub.origin,
+                    "urgent": message["urgent"],
+                }
+                try:
+                    await webpush.send(sub, body, vapid)
+                except webpush.Gone:
+                    await self.write({"op": "delete", "kind": webpush.KIND, "id": sub.id})
+                    break
+                except RuntimeError as exc:
+                    log.warning("push to a browser of %s not delivered: %s", sub.user, exc)
+                    break
 
     async def check_releases(self) -> dict[str, Any]:
         """Ask now which OpsTend release is the newest."""

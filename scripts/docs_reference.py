@@ -88,7 +88,8 @@ GROUPS = [
     ("Proxmox", ("/api/proxmox",)),
     ("Applications", ("/api/catalog", "/api/adapter-builds", "/api/app-updates", "/api/workloads", "/api/deploy")),
     ("Network and VPN", ("/api/network", "/api/vpn")),
-    ("Jobs, updates and policy", ("/api/jobs", "/api/rollouts", "/api/updates", "/api/policy", "/api/notifications")),
+    ("Jobs, updates and policy", ("/api/jobs", "/api/rollouts", "/api/updates", "/api/policy")),
+    ("Notifications", ("/api/notifications", "/api/push", "/api/approval-links")),
     ("Security", ("/api/security",)),
     ("Zorec and consoles", ("/api/zorec", "/api/console", "/api/screen")),
 ]

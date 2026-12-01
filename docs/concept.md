@@ -120,13 +120,12 @@ project's single source of truth, and it only counts what runs on real systems.
 - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose. Models that can call tools look facts up themselves, through the same tools other AI programs get; every change is a button you press and then approve.
 - Other AI programs connect over the Model Context Protocol, current and earlier versions, to look, ask Zorec and prepare jobs; they cannot approve one or see a secret.
 - Signing in can require a second factor from an authenticator app, with recovery codes.
-- Your phone hears about problems and waiting decisions, through ntfy or a webhook.
+- {'Your phone hears about problems and waiting decisions': 'in the browser (Web Push), through ntfy, by e-mail or a webhook; a waiting change can be approved right from the message, once, through a signed link.'}
 - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.
 
 **Not yet**
 
 - Rights per site - a role counts for the whole fleet. Passkeys.
-- Approving straight from a notification, e-mail and Web Push of the installed app.
 
 <!-- /generated:pillars -->
 
