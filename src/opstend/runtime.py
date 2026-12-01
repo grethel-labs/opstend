@@ -1603,7 +1603,7 @@ class Runtime:
 
     async def _scan(self) -> None:
         """Security scans of every managed Linux host, prioritised by threat data and exposure."""
-        from opstend.security import scanner
+        from opstend.security import images, scanner
         from opstend.security.run import scan_host
 
         findings = []
@@ -1618,6 +1618,14 @@ class Runtime:
                     findings += (await scan_host(host, client)).findings
                 except Exception as exc:
                     findings.append(scanner.coverage_gap(host.host_id, str(exc)))
+            own = next(iter(sorted(self.integrations.local)), None)
+            if own is not None and own in self.machines:
+                try:
+                    findings += await images.scan(
+                        self.machines[own].runner, self.store.list("workload")
+                    )
+                except Exception as exc:
+                    log.warning("the images of applications were not scanned: %s", exc)
             try:
                 epss = await feeds.epss(f.cve for f in findings if f.cve)
             except httpx.HTTPError:
@@ -1625,6 +1633,9 @@ class Runtime:
         fleet = self.fleet()
         public = {f"service/{p.service_id}" for p in fleet.publications() if p.public}
         public |= {p.proxy_host for p in fleet.publications() if p.public}
+        public |= images.reached_from_the_internet(
+            self.store.list("workload"), self.store.list("node")
+        )
         ranked = scanner.prioritize(findings, feeds.kev, epss, scanner.Exposure(public, set()))
         network = [i.finding() for i in fleet.insights]
         docs = {f.id: f.model_dump(mode="json") for f in [*ranked, *network]}

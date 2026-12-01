@@ -151,6 +151,28 @@ class Reconciler:
                         key=f"reschedule:{node.id}",
                     )
                 )
+        closing: set[str] = set()
+        for f in obs.findings:
+            if f.kev and f.exposed and f.resolved_at is None and f.target.startswith("workload/"):
+                app = f.target.removeprefix("workload/")
+                if app in closing:
+                    continue
+                closing.add(app)
+                out.append(
+                    Proposal(
+                        Category.QUARANTINE,
+                        f.target,
+                        tr("Close {name} off", name=obs.name(app)),
+                        tr(
+                            "{cve} is known to be exploited, and the internet reaches the "
+                            "application",
+                            cve=f.cve,
+                        ),
+                        [Step(action="workload.close", params={"workload": app})],
+                        urgent=True,
+                        key=f"quarantine:{f.target}",
+                    )
+                )
         for f in obs.findings:
             if f.kev and f.exposed and f.resolved_at is None:
                 service = f.target.removeprefix("service/")
