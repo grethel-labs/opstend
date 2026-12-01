@@ -70,6 +70,9 @@ jobs:
         run: |
           mkdir release
           cp dist/* packaging/install.sh release/
+          # What is inside, as CycloneDX software bills of materials (signed with the rest).
+          uv export --format cyclonedx1.5 --no-dev --no-emit-project -q -o "release/opstend-${VERSION}-python.cdx.json"
+          (cd web && npx --yes @cyclonedx/cyclonedx-npm@7.0.1 --omit dev --output-format JSON --output-file "../release/opstend-${VERSION}-web.cdx.json")
           (cd release && sha256sum -- * > SHA256SUMS)
       - uses: sigstore/gh-action-sigstore-python@790bc6befb9d733738f18d8f895854b453640ec9 # v3.5.0
         with:

@@ -38,12 +38,35 @@ change the server address.
 
 ## With a webhook
 
-OpsTend sends `POST` with JSON to your address, with the token as
-`Authorization: Bearer …` if you gave one. Redirects are not followed.
+OpsTend sends `POST` with JSON to your address. Redirects are not followed.
 
 ```json
-{"source": "opstend", "title": "…", "message": "…", "urgent": true,
- "link": "https://…/#/"}
+{"type": "opstend.attention", "source": "opstend", "title": "…", "message": "…",
+ "urgent": true, "link": "https://…/#/"}
+```
+
+With a **signing secret** (the settings make one), every message is signed as the
+[Standard Webhooks](https://www.standardwebhooks.com) specification describes: the
+headers `webhook-id`, `webhook-timestamp` and `webhook-signature` (HMAC-SHA256 over id,
+time and body). Its libraries for many languages check a message with the secret as it
+is, and refuse old ones. The secret itself is never sent.
+
+Versions before 0.29 sent the secret as `Authorization: Bearer …` instead. A receiver
+that checked that header must check the signature now.
+
+## Monitoring
+
+`/metrics` gives the state of the fleet in the Prometheus text format: nodes, machines,
+updates, findings, services, applications and their newest backup, jobs. Read it with an
+API token (*read only* is enough):
+
+```yaml
+scrape_configs:
+  - job_name: opstend
+    scheme: https
+    authorization: {credentials: ot_…}
+    tls_config: {ca_file: opstend.crt}
+    static_configs: [{targets: ["opstend.example:8443"]}]
 ```
 
 ## Not supported yet

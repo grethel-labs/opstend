@@ -185,6 +185,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/proxmox/guests/{guest_id}/ha` | viewer | Whether a guest can fail over, and what is missing if not |
 | `POST /api/proxmox/guests/{guest_id}/ha` | operator | Preview turning high availability of a guest on or off |
 | `POST /api/guests/{guest_id}/screen` | admin (web app only) | Open a one-time screen session for a Proxmox VM (administrators, in the web app) |
+| `POST /api/guests/{guest_id}/screen` |  | Open a one-time screen session for a Proxmox VM (administrators) |
+| `GET /metrics` | viewer | The state of the fleet in the Prometheus text format |
 
 ## Sign-in and first start
 
@@ -369,6 +371,13 @@ Role: **admin (web app only)**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `token_id` | path | string | yes |
+
+### `GET /metrics`
+
+The state of the fleet in the Prometheus text format. Read it with an API token
+(read only is enough): `authorization: Bearer ot_…`.
+
+Role: **viewer**.
 
 ## Accounts
 
