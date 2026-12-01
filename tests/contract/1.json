@@ -1,0 +1,1506 @@
+{
+ "api": {
+  "DELETE /api/adapter-builds/{build_id}": {
+   "required": [
+    "path:build_id"
+   ],
+   "body": []
+  },
+  "DELETE /api/integrations/{integration_id}": {
+   "required": [
+    "path:integration_id"
+   ],
+   "body": []
+  },
+  "DELETE /api/offsite": {
+   "required": [],
+   "body": []
+  },
+  "DELETE /api/secrets/openbao": {
+   "required": [],
+   "body": []
+  },
+  "DELETE /api/session": {
+   "required": [],
+   "body": []
+  },
+  "DELETE /api/tokens/{token_id}": {
+   "required": [
+    "path:token_id"
+   ],
+   "body": []
+  },
+  "GET /api/account/security": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/adapter-builds": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/adapter-builds/{build_id}": {
+   "required": [
+    "path:build_id"
+   ],
+   "body": []
+  },
+  "GET /api/app-updates": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/approval-links/{token}": {
+   "required": [
+    "path:token"
+   ],
+   "body": []
+  },
+  "GET /api/catalog": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/catalog-template": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/catalog/{adapter_id}": {
+   "required": [
+    "path:adapter_id"
+   ],
+   "body": []
+  },
+  "GET /api/catalog/{adapter_id}/yaml": {
+   "required": [
+    "path:adapter_id"
+   ],
+   "body": []
+  },
+  "GET /api/cluster": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/cluster/ca": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/cluster/nodes/{node_id}/controller": {
+   "required": [
+    "path:node_id",
+    "query:may"
+   ],
+   "body": []
+  },
+  "GET /api/cluster/nodes/{node_id}/removal": {
+   "required": [
+    "path:node_id"
+   ],
+   "body": []
+  },
+  "GET /api/data-key": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/disaster": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/disaster/copy": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/events": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/guests": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/guests/{guest_id}": {
+   "required": [
+    "path:guest_id"
+   ],
+   "body": []
+  },
+  "GET /api/hosts": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/hosts/{host_id}": {
+   "required": [
+    "path:host_id"
+   ],
+   "body": []
+  },
+  "GET /api/i18n": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/i18n/{lang}": {
+   "required": [
+    "path:lang"
+   ],
+   "body": []
+  },
+  "GET /api/identity/oidc": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/integrations": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/jobs": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/jobs/{job_id}": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": []
+  },
+  "GET /api/network": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/network/topology": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/notifications": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/offsite": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/offsite/copies": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/onboarding": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/onboarding/tasks/{task_id}": {
+   "required": [
+    "path:task_id"
+   ],
+   "body": []
+  },
+  "GET /api/onboarding/vpn-plan": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/overview": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/policy": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/proxmox": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/proxmox/guests/{guest_id}/ha": {
+   "required": [
+    "path:guest_id"
+   ],
+   "body": []
+  },
+  "GET /api/push": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/secrets": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/secrets/access": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/security": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/services": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/session": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/stream": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/system-services": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/tokens": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/updates": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/users": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/vpn": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/web-certificate": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/workloads": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/backups": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/move-targets": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/recovery": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/updates": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/zorec/selection": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/zorec/settings": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/zorec/status": {
+   "required": [],
+   "body": []
+  },
+  "GET /metrics": {
+   "required": [],
+   "body": []
+  },
+  "MCP ask_zorec": {
+   "required": [
+    "body:question"
+   ],
+   "body": [
+    "question"
+   ]
+  },
+  "MCP cluster_status": {
+   "required": [],
+   "body": []
+  },
+  "MCP explain_network_path": {
+   "required": [
+    "body:dst",
+    "body:src"
+   ],
+   "body": [
+    "dst",
+    "port",
+    "src"
+   ]
+  },
+  "MCP fleet_overview": {
+   "required": [],
+   "body": []
+  },
+  "MCP get_application": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id"
+   ]
+  },
+  "MCP get_job": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id"
+   ]
+  },
+  "MCP get_system": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id"
+   ]
+  },
+  "MCP get_vm_or_container": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id"
+   ]
+  },
+  "MCP list_application_backups": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id"
+   ]
+  },
+  "MCP list_applications": {
+   "required": [],
+   "body": [
+    "limit",
+    "search"
+   ]
+  },
+  "MCP list_catalog": {
+   "required": [],
+   "body": [
+    "limit",
+    "search"
+   ]
+  },
+  "MCP list_jobs": {
+   "required": [],
+   "body": [
+    "limit",
+    "open",
+    "search"
+   ]
+  },
+  "MCP list_services": {
+   "required": [],
+   "body": [
+    "limit",
+    "search"
+   ]
+  },
+  "MCP list_systems": {
+   "required": [],
+   "body": [
+    "limit",
+    "search"
+   ]
+  },
+  "MCP list_updates": {
+   "required": [],
+   "body": []
+  },
+  "MCP list_vms_and_containers": {
+   "required": [],
+   "body": [
+    "limit",
+    "search"
+   ]
+  },
+  "MCP network_overview": {
+   "required": [],
+   "body": []
+  },
+  "MCP network_topology": {
+   "required": [],
+   "body": []
+  },
+  "MCP prepare_application_action": {
+   "required": [
+    "body:action",
+    "body:id"
+   ],
+   "body": [
+    "action",
+    "backup",
+    "command",
+    "host",
+    "id"
+   ]
+  },
+  "MCP prepare_network_fix": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id"
+   ]
+  },
+  "MCP prepare_update_rollout": {
+   "required": [],
+   "body": [
+    "targets"
+   ]
+  },
+  "MCP prepare_vm_or_container_action": {
+   "required": [
+    "body:action",
+    "body:id"
+   ],
+   "body": [
+    "action",
+    "id",
+    "params"
+   ]
+  },
+  "MCP recent_events": {
+   "required": [],
+   "body": [
+    "limit",
+    "search"
+   ]
+  },
+  "MCP security_findings": {
+   "required": [],
+   "body": [
+    "limit",
+    "search"
+   ]
+  },
+  "POST /api/account/second-factor": {
+   "required": [],
+   "body": [
+    "password"
+   ]
+  },
+  "POST /api/account/second-factor/confirm": {
+   "required": [
+    "body:code"
+   ],
+   "body": [
+    "code"
+   ]
+  },
+  "POST /api/account/second-factor/off": {
+   "required": [
+    "body:code"
+   ],
+   "body": [
+    "code",
+    "password"
+   ]
+  },
+  "POST /api/account/second-factor/recovery-codes": {
+   "required": [
+    "body:code"
+   ],
+   "body": [
+    "code",
+    "password"
+   ]
+  },
+  "POST /api/adapter-builds": {
+   "required": [],
+   "body": [
+    "attempts",
+    "host",
+    "name",
+    "notes",
+    "repo"
+   ]
+  },
+  "POST /api/adapter-builds/{build_id}/cancel": {
+   "required": [
+    "path:build_id"
+   ],
+   "body": []
+  },
+  "POST /api/adapter-builds/{build_id}/continue": {
+   "required": [
+    "path:build_id"
+   ],
+   "body": [
+    "allow_images",
+    "attempts",
+    "hint"
+   ]
+  },
+  "POST /api/approval-links/{token}": {
+   "required": [
+    "path:token",
+    "body:decision"
+   ],
+   "body": [
+    "decision"
+   ]
+  },
+  "POST /api/catalog/draft": {
+   "required": [
+    "body:repo"
+   ],
+   "body": [
+    "name",
+    "repo"
+   ]
+  },
+  "POST /api/catalog/import": {
+   "required": [
+    "body:adapter_yaml"
+   ],
+   "body": [
+    "adapter_yaml"
+   ]
+  },
+  "POST /api/catalog/{adapter_id}/approve": {
+   "required": [
+    "path:adapter_id"
+   ],
+   "body": []
+  },
+  "POST /api/cluster/join": {
+   "required": [
+    "body:csr",
+    "body:node",
+    "body:proof",
+    "body:token_hash"
+   ],
+   "body": [
+    "csr",
+    "node",
+    "proof",
+    "token_hash"
+   ]
+  },
+  "POST /api/cluster/nodes/{node_id}/remove": {
+   "required": [
+    "path:node_id"
+   ],
+   "body": []
+  },
+  "POST /api/cluster/tokens": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/data-key/replace": {
+   "required": [],
+   "body": [
+    "your_password"
+   ]
+  },
+  "POST /api/deploy": {
+   "required": [
+    "body:spec"
+   ],
+   "body": [
+    "host",
+    "public_ok",
+    "secrets",
+    "settings",
+    "spec"
+   ]
+  },
+  "POST /api/deploy/analyze": {
+   "required": [],
+   "body": [
+    "files",
+    "name",
+    "repo"
+   ]
+  },
+  "POST /api/disaster/copy": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/disaster/kit": {
+   "required": [],
+   "body": [
+    "your_password"
+   ]
+  },
+  "POST /api/guests/{guest_id}/jobs": {
+   "required": [
+    "path:guest_id",
+    "body:action"
+   ],
+   "body": [
+    "action",
+    "params"
+   ]
+  },
+  "POST /api/guests/{guest_id}/screen": {
+   "required": [
+    "path:guest_id"
+   ],
+   "body": []
+  },
+  "POST /api/identity/oidc/test": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/jobs": {
+   "required": [
+    "body:steps",
+    "body:target",
+    "body:title"
+   ],
+   "body": [
+    "reason",
+    "steps",
+    "target",
+    "title"
+   ]
+  },
+  "POST /api/jobs/{job_id}/approve": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": [
+    "fingerprint"
+   ]
+  },
+  "POST /api/jobs/{job_id}/reject": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": [
+    "reason"
+   ]
+  },
+  "POST /api/network/explain": {
+   "required": [
+    "body:dst",
+    "body:src"
+   ],
+   "body": [
+    "dst",
+    "port",
+    "src"
+   ]
+  },
+  "POST /api/network/insights/{insight_id}/fix": {
+   "required": [
+    "path:insight_id"
+   ],
+   "body": []
+  },
+  "POST /api/notifications/test": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/offsite/fetch": {
+   "required": [
+    "body:snapshot",
+    "body:workload"
+   ],
+   "body": [
+    "node",
+    "snapshot",
+    "workload"
+   ]
+  },
+  "POST /api/onboarding/command": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/onboarding/connect": {
+   "required": [
+    "body:address",
+    "body:fingerprint",
+    "body:setup_code"
+   ],
+   "body": [
+    "address",
+    "fingerprint",
+    "name",
+    "port",
+    "setup_code"
+   ]
+  },
+  "POST /api/onboarding/fingerprint": {
+   "required": [
+    "body:address",
+    "body:kind"
+   ],
+   "body": [
+    "address",
+    "kind",
+    "port"
+   ]
+  },
+  "POST /api/onboarding/linux": {
+   "required": [
+    "body:address",
+    "body:host_key"
+   ],
+   "body": [
+    "access",
+    "address",
+    "direction",
+    "endpoint",
+    "external",
+    "host_key",
+    "hub_node",
+    "password",
+    "port",
+    "private_key",
+    "trust",
+    "user",
+    "vip",
+    "vpn",
+    "vpn_address",
+    "wireguard_config"
+   ]
+  },
+  "POST /api/onboarding/proxmox": {
+   "required": [
+    "body:address",
+    "body:fingerprint",
+    "body:password"
+   ],
+   "body": [
+    "address",
+    "fingerprint",
+    "password",
+    "port",
+    "site"
+   ]
+  },
+  "POST /api/onboarding/scan": {
+   "required": [],
+   "body": [
+    "networks"
+   ]
+  },
+  "POST /api/policy/preset": {
+   "required": [
+    "body:preset"
+   ],
+   "body": [
+    "preset"
+   ]
+  },
+  "POST /api/proxmox/cluster": {
+   "required": [
+    "body:founder",
+    "body:members",
+    "body:name",
+    "body:passwords"
+   ],
+   "body": [
+    "founder",
+    "members",
+    "name",
+    "passwords"
+   ]
+  },
+  "POST /api/proxmox/guests/{guest_id}/ha": {
+   "required": [
+    "path:guest_id",
+    "body:enable"
+   ],
+   "body": [
+    "enable"
+   ]
+  },
+  "POST /api/proxmox/preflight": {
+   "required": [
+    "body:founder",
+    "body:members",
+    "body:name",
+    "body:passwords"
+   ],
+   "body": [
+    "founder",
+    "members",
+    "name",
+    "passwords"
+   ]
+  },
+  "POST /api/push/subscriptions": {
+   "required": [
+    "body:endpoint",
+    "body:keys"
+   ],
+   "body": [
+    "endpoint",
+    "keys"
+   ]
+  },
+  "POST /api/push/test": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/push/unsubscribe": {
+   "required": [
+    "body:endpoint",
+    "body:keys"
+   ],
+   "body": [
+    "endpoint",
+    "keys"
+   ]
+  },
+  "POST /api/rollouts": {
+   "required": [],
+   "body": [
+    "targets"
+   ]
+  },
+  "POST /api/secrets/grants": {
+   "required": [
+    "body:area",
+    "body:node"
+   ],
+   "body": [
+    "access",
+    "area",
+    "node",
+    "reason"
+   ]
+  },
+  "POST /api/secrets/grants/remove": {
+   "required": [
+    "body:area",
+    "body:node"
+   ],
+   "body": [
+    "area",
+    "node"
+   ]
+  },
+  "POST /api/secrets/move": {
+   "required": [
+    "body:to"
+   ],
+   "body": [
+    "to"
+   ]
+  },
+  "POST /api/secrets/openbao": {
+   "required": [
+    "body:host"
+   ],
+   "body": [
+    "host",
+    "shares",
+    "threshold",
+    "unseal"
+   ]
+  },
+  "POST /api/secrets/shares": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/secrets/unseal": {
+   "required": [],
+   "body": [
+    "reset",
+    "share"
+   ]
+  },
+  "POST /api/session": {
+   "required": [
+    "body:password",
+    "body:username"
+   ],
+   "body": [
+    "code",
+    "password",
+    "username"
+   ]
+  },
+  "POST /api/setup": {
+   "required": [
+    "body:password",
+    "body:username"
+   ],
+   "body": [
+    "code",
+    "password",
+    "username"
+   ]
+  },
+  "POST /api/setup/join": {
+   "required": [
+    "body:connection_code"
+   ],
+   "body": [
+    "code",
+    "connection_code",
+    "name"
+   ]
+  },
+  "POST /api/tokens": {
+   "required": [
+    "body:name"
+   ],
+   "body": [
+    "days",
+    "kind",
+    "name",
+    "role"
+   ]
+  },
+  "POST /api/updates/check": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/users": {
+   "required": [
+    "body:password",
+    "body:username"
+   ],
+   "body": [
+    "password",
+    "role",
+    "username",
+    "your_password"
+   ]
+  },
+  "POST /api/users/{user_id}/remove": {
+   "required": [
+    "path:user_id"
+   ],
+   "body": [
+    "your_password"
+   ]
+  },
+  "POST /api/vpn/access": {
+   "required": [
+    "body:access",
+    "body:peer"
+   ],
+   "body": [
+    "access",
+    "peer"
+   ]
+  },
+  "POST /api/vpn/move": {
+   "required": [
+    "body:target"
+   ],
+   "body": [
+    "target"
+   ]
+  },
+  "POST /api/workloads": {
+   "required": [
+    "body:adapter",
+    "body:id",
+    "body:name"
+   ],
+   "body": [
+    "adapter",
+    "address",
+    "connections",
+    "devices",
+    "environment",
+    "host",
+    "id",
+    "name",
+    "network",
+    "resources",
+    "sandbox_hours",
+    "secrets",
+    "settings"
+   ]
+  },
+  "POST /api/workloads/preview": {
+   "required": [
+    "body:adapter",
+    "body:id",
+    "body:name"
+   ],
+   "body": [
+    "adapter",
+    "address",
+    "connections",
+    "devices",
+    "environment",
+    "host",
+    "id",
+    "name",
+    "network",
+    "resources",
+    "sandbox_hours",
+    "secrets",
+    "settings"
+   ]
+  },
+  "POST /api/workloads/{workload_id}/actions": {
+   "required": [
+    "path:workload_id",
+    "body:action"
+   ],
+   "body": [
+    "action",
+    "address",
+    "backup",
+    "command",
+    "host",
+    "hours",
+    "images",
+    "purge"
+   ]
+  },
+  "POST /api/workloads/{workload_id}/check-updates": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/settings": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": [
+    "secrets",
+    "settings"
+   ]
+  },
+  "POST /api/zorec": {
+   "required": [
+    "body:question"
+   ],
+   "body": [
+    "history",
+    "mode",
+    "page",
+    "question"
+   ]
+  },
+  "POST /api/zorec/console": {
+   "required": [
+    "body:question",
+    "body:target"
+   ],
+   "body": [
+    "history",
+    "output",
+    "question",
+    "target"
+   ]
+  },
+  "POST /api/zorec/prepare": {
+   "required": [
+    "body:tool"
+   ],
+   "body": [
+    "arguments",
+    "tool"
+   ]
+  },
+  "POST /api/zorec/providers/test": {
+   "required": [
+    "body:provider"
+   ],
+   "body": [
+    "api_key",
+    "provider"
+   ]
+  },
+  "POST /api/zorec/run": {
+   "required": [
+    "body:command",
+    "body:target"
+   ],
+   "body": [
+    "command",
+    "confirmed",
+    "target"
+   ]
+  },
+  "POST /api/zorec/selection": {
+   "required": [],
+   "body": []
+  },
+  "PUT /api/account/password": {
+   "required": [
+    "body:new"
+   ],
+   "body": [
+    "current",
+    "new"
+   ]
+  },
+  "PUT /api/cluster/nodes/{node_id}/controller": {
+   "required": [
+    "path:node_id",
+    "body:may"
+   ],
+   "body": [
+    "may"
+   ]
+  },
+  "PUT /api/hosts/{host_id}/update-mode": {
+   "required": [
+    "path:host_id",
+    "body:updates"
+   ],
+   "body": [
+    "updates"
+   ]
+  },
+  "PUT /api/identity/oidc": {
+   "required": [
+    "body:settings"
+   ],
+   "body": [
+    "client_secret",
+    "settings",
+    "your_password"
+   ]
+  },
+  "PUT /api/notifications": {
+   "required": [],
+   "body": [
+    "app_url",
+    "approve_as",
+    "approve_links",
+    "enabled",
+    "kind",
+    "language",
+    "mail_from",
+    "mail_to",
+    "smtp_host",
+    "smtp_port",
+    "smtp_security",
+    "smtp_user",
+    "token",
+    "topic",
+    "url"
+   ]
+  },
+  "PUT /api/offsite": {
+   "required": [
+    "body:settings"
+   ],
+   "body": [
+    "access_key",
+    "password",
+    "secret_key",
+    "settings",
+    "ssh_key",
+    "your_password"
+   ]
+  },
+  "PUT /api/policy": {
+   "required": [],
+   "body": [
+    "autonomy",
+    "budget",
+    "kill_switch",
+    "require_backup_before_disruptive",
+    "window"
+   ]
+  },
+  "PUT /api/secrets/external": {
+   "required": [
+    "body:address",
+    "body:role_id",
+    "body:secret_id"
+   ],
+   "body": [
+    "address",
+    "ca_pem",
+    "role_id",
+    "secret_id"
+   ]
+  },
+  "PUT /api/secrets/unseal-mode": {
+   "required": [
+    "body:unseal"
+   ],
+   "body": [
+    "shares",
+    "unseal"
+   ]
+  },
+  "PUT /api/session/lang": {
+   "required": [
+    "body:lang"
+   ],
+   "body": [
+    "lang"
+   ]
+  },
+  "PUT /api/users/{user_id}": {
+   "required": [
+    "path:user_id"
+   ],
+   "body": [
+    "password",
+    "remove_second_factor",
+    "role",
+    "your_password"
+   ]
+  },
+  "PUT /api/workloads/{workload_id}/backup-policy": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": [
+    "enabled",
+    "every_hours",
+    "keep",
+    "test_every_days"
+   ]
+  },
+  "PUT /api/workloads/{workload_id}/network": {
+   "required": [
+    "path:workload_id",
+    "body:network"
+   ],
+   "body": [
+    "connections",
+    "network"
+   ]
+  },
+  "PUT /api/workloads/{workload_id}/recovery-policy": {
+   "required": [
+    "path:workload_id",
+    "body:recovery"
+   ],
+   "body": [
+    "recovery"
+   ]
+  },
+  "PUT /api/workloads/{workload_id}/update-policy": {
+   "required": [
+    "path:workload_id",
+    "body:updates"
+   ],
+   "body": [
+    "updates"
+   ]
+  },
+  "PUT /api/zorec/settings": {
+   "required": [
+    "body:settings"
+   ],
+   "body": [
+    "api_keys",
+    "settings"
+   ]
+  }
+ },
+ "config": [
+  "adapter:ConfigFile.content",
+  "adapter:ConfigFile.path",
+  "adapter:ConfigFile.service",
+  "adapter:ControlAction.command",
+  "adapter:ControlAction.help",
+  "adapter:ControlAction.id",
+  "adapter:ControlAction.label",
+  "adapter:ControlAction.service",
+  "adapter:DeviceRequest.kind",
+  "adapter:DeviceRequest.optional",
+  "adapter:DeviceRequest.reason",
+  "adapter:DeviceRequest.selector",
+  "adapter:EnvVar.name",
+  "adapter:EnvVar.required",
+  "adapter:EnvVar.secret",
+  "adapter:EnvVar.value",
+  "adapter:HealthSpec.kind",
+  "adapter:HealthSpec.path",
+  "adapter:HealthSpec.port",
+  "adapter:NetworkPolicy.egress",
+  "adapter:NetworkPolicy.egress_hosts",
+  "adapter:NetworkPolicy.lan",
+  "adapter:PortSpec.container",
+  "adapter:PortSpec.exposure",
+  "adapter:PortSpec.hostname",
+  "adapter:PortSpec.protocol",
+  "adapter:Resources.cpus",
+  "adapter:Resources.memory_mb",
+  "adapter:Resources.storage_gb",
+  "adapter:ServiceSpec.build_context",
+  "adapter:ServiceSpec.command",
+  "adapter:ServiceSpec.cpus",
+  "adapter:ServiceSpec.depends_on",
+  "adapter:ServiceSpec.dockerfile",
+  "adapter:ServiceSpec.env",
+  "adapter:ServiceSpec.health",
+  "adapter:ServiceSpec.image",
+  "adapter:ServiceSpec.memory_mb",
+  "adapter:ServiceSpec.name",
+  "adapter:ServiceSpec.ports",
+  "adapter:ServiceSpec.read_only",
+  "adapter:ServiceSpec.user",
+  "adapter:ServiceSpec.volumes",
+  "adapter:Setting.also",
+  "adapter:Setting.default",
+  "adapter:Setting.env",
+  "adapter:Setting.generate",
+  "adapter:Setting.help",
+  "adapter:Setting.label",
+  "adapter:Setting.name",
+  "adapter:Setting.options",
+  "adapter:Setting.required",
+  "adapter:Setting.service",
+  "adapter:Setting.template",
+  "adapter:Setting.type",
+  "adapter:SmokeTest.expect_status",
+  "adapter:SmokeTest.expect_text",
+  "adapter:SmokeTest.name",
+  "adapter:SmokeTest.path",
+  "adapter:SmokeTest.port",
+  "adapter:SmokeTest.service",
+  "adapter:Target.env",
+  "adapter:Target.service",
+  "adapter:VolumeSpec.backup",
+  "adapter:VolumeSpec.name",
+  "adapter:VolumeSpec.path",
+  "adapter:actions",
+  "adapter:architectures",
+  "adapter:backup_paths",
+  "adapter:category",
+  "adapter:description",
+  "adapter:devices",
+  "adapter:files",
+  "adapter:homepage",
+  "adapter:id",
+  "adapter:name",
+  "adapter:network",
+  "adapter:notes",
+  "adapter:origin",
+  "adapter:provides",
+  "adapter:resources",
+  "adapter:services",
+  "adapter:settings",
+  "adapter:status",
+  "adapter:tests",
+  "adapter:update",
+  "adapter:version",
+  "apply:Admin.name",
+  "apply:Admin.password",
+  "apply:App.address",
+  "apply:App.app",
+  "apply:App.environment",
+  "apply:App.host",
+  "apply:App.id",
+  "apply:App.name",
+  "apply:App.secrets",
+  "apply:App.settings",
+  "apply:Host.address",
+  "apply:Host.external",
+  "apply:Host.fingerprint",
+  "apply:Host.login",
+  "apply:Host.name",
+  "apply:Host.port",
+  "apply:Host.trust",
+  "apply:Host.vpn",
+  "apply:Login.key",
+  "apply:Login.password",
+  "apply:Login.user",
+  "apply:NewNode.address",
+  "apply:NewNode.fingerprint",
+  "apply:NewNode.name",
+  "apply:NewNode.port",
+  "apply:NewNode.setup_code",
+  "apply:Proxmox.address",
+  "apply:Proxmox.fingerprint",
+  "apply:Proxmox.name",
+  "apply:Proxmox.password",
+  "apply:Proxmox.port",
+  "apply:Proxmox.site",
+  "apply:ProxmoxCluster.name",
+  "apply:ProxmoxCluster.nodes",
+  "apply:Secret.env",
+  "apply:Secret.file",
+  "apply:Setup.admin",
+  "apply:Setup.join",
+  "apply:Setup.name",
+  "apply:Vpn.access",
+  "apply:Vpn.address",
+  "apply:Vpn.config",
+  "apply:Vpn.direction",
+  "apply:Vpn.endpoint",
+  "apply:Vpn.type",
+  "apply:apps",
+  "apply:hosts",
+  "apply:nodes",
+  "apply:opstend",
+  "apply:proxmox",
+  "apply:proxmox_clusters",
+  "apply:setup",
+  "config:agent",
+  "config:agent.consoles",
+  "config:cluster",
+  "config:cluster.join_token_file",
+  "config:cluster.name",
+  "config:cluster.peers",
+  "config:cluster.renew_within_days",
+  "config:cluster.voters",
+  "config:data_dir",
+  "config:discovery_subnets",
+  "config:integrations",
+  "config:integrations.linux",
+  "config:integrations.linux[].address",
+  "config:integrations.linux[].known_hosts",
+  "config:integrations.linux[].local",
+  "config:integrations.linux[].name",
+  "config:integrations.linux[].site",
+  "config:integrations.linux[].ssh_key_file",
+  "config:integrations.linux[].ssh_user",
+  "config:integrations.proxmox",
+  "config:integrations.proxmox[].cert_file",
+  "config:integrations.proxmox[].cluster",
+  "config:integrations.proxmox[].name",
+  "config:integrations.proxmox[].site",
+  "config:integrations.proxmox[].token_id",
+  "config:integrations.proxmox[].token_secret_file",
+  "config:integrations.proxmox[].url",
+  "config:integrations.unifi",
+  "config:integrations.unifi[].cert_file",
+  "config:integrations.unifi[].name",
+  "config:integrations.unifi[].password_file",
+  "config:integrations.unifi[].site",
+  "config:integrations.unifi[].unifi_os",
+  "config:integrations.unifi[].unifi_site",
+  "config:integrations.unifi[].url",
+  "config:integrations.unifi[].username",
+  "config:listen",
+  "config:listen.cluster",
+  "config:listen.web",
+  "config:node",
+  "config:node.address",
+  "config:node.id",
+  "config:node.labels",
+  "config:node.manage_self",
+  "config:node.name",
+  "config:node.site",
+  "config:updates",
+  "config:updates.channel",
+  "config:updates.check",
+  "config:zorec",
+  "config:zorec.api_key_file",
+  "config:zorec.ca_file",
+  "config:zorec.context_tokens",
+  "config:zorec.label",
+  "config:zorec.local",
+  "config:zorec.model",
+  "config:zorec.provider",
+  "config:zorec.url"
+ ]
+}

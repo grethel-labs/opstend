@@ -83,8 +83,12 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
 
 ### Release
 
-- [ ] Changelog for 1.0; what "1.0" promises (configuration and API stay compatible
-  within 1.x; upgrades from every 1.x); how long 1.x gets security fixes.
+- [x] What "1.0" promises ([docs/compatibility.md](docs/compatibility.md)): the API,
+  the MCP tools, the configuration and the file formats stay compatible within 1.x -
+  checked by `tests/test_contract.py` against `tests/contract/1.json`; upgrades from every
+  1.x; deprecations announced with `Deprecation`/`Sunset` (RFC 9745, RFC 8594); security
+  fixes for 1.x until twelve months after 2.0.
+- [ ] Changelog for 1.0.
 
 ### After 1.0
 
