@@ -1523,7 +1523,9 @@ def build_app(rt: Runtime) -> FastAPI:
     onboarding_api.routes(app, rt, viewer, admin, dump)
     proxmox_api.routes(app, rt, viewer, operator, admin, dump)
     console_api.routes(app, rt, lambda ws: live_session(ws.cookies.get(COOKIE)))
-    console_api.screen_routes(app, rt, lambda conn: live_session(conn.cookies.get(COOKIE)))
+    console_api.screen_routes(
+        app, rt, lambda conn: live_session(conn.cookies.get(COOKIE)), interactive
+    )
 
     # -- web app -----------------------------------------------------------
 

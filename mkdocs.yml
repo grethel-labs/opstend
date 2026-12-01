@@ -75,6 +75,7 @@ nav:
       - Target architecture: target-architecture.md
       - Architecture today: architecture.md
       - Security: security.md
+      - Threat model: threat-model.md
   - Betrieb / operate:
       - Adapters built with AI: adapters.md
       - AI programs (MCP): mcp.md
