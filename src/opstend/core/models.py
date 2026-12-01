@@ -184,6 +184,7 @@ class Host(Stored):
     # installed), "refresh" (the package lists cannot be fetched) or "list" (the package
     # manager failed). Empty when the list can be trusted.
     update_problem: str = ""
+    needs_reboot: bool = False  # an installed update takes effect only after a reboot
 
 
 class GuestKind(StrEnum):

@@ -72,7 +72,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Ein fehlgeschlagenes Host-Update wird nicht zurückgerollt.
 - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
 - Auf deinen eigenen Rechnern ist jedes Backup eine volle Kopie; nur die Kopien außer Haus speichern bloß Änderungen.
-- Hosts automatisch neu starten und öffentliche Zugänge automatisch zurücknehmen.
+- Öffentliche Zugänge automatisch zurücknehmen.
 
 <a id="adapters"></a>
 

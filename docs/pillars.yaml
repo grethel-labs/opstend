@@ -64,7 +64,7 @@ pillars:
         - A failed host update is not rolled back.
         - Reading release notes and security advisories of applications.
         - On your own machines every backup is a full copy; only the copies outside the fleet keep what changed.
-        - Rebooting hosts and withdrawing public access automatically.
+        - Withdrawing public access automatically.
     de:
       title: Server und Anwendungen warten sich selbst
       short: OpsTend bemerkt Probleme und behebt sie selbst, innerhalb von Regeln, Budgets und einem Notaus, die du festlegst.
@@ -83,7 +83,7 @@ pillars:
         - Ein fehlgeschlagenes Host-Update wird nicht zurückgerollt.
         - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
         - Auf deinen eigenen Rechnern ist jedes Backup eine volle Kopie; nur die Kopien außer Haus speichern bloß Änderungen.
-        - Hosts automatisch neu starten und öffentliche Zugänge automatisch zurücknehmen.
+        - Öffentliche Zugänge automatisch zurücknehmen.
 
   - id: adapters
     status: partly
