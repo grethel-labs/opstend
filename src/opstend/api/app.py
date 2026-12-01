@@ -60,7 +60,7 @@ from opstend.i18n import tr
 from opstend.network import graph as netgraph
 from opstend.network import plantuml
 from opstend.runtime import Runtime
-from opstend.updates import releases
+from opstend.updates import host_mode, releases
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
 from opstend.zorec.toolbox import Toolbox
@@ -136,6 +136,10 @@ class Ask(BaseModel):
     page: dict[str, Any] | None = None
     mode: Mode = Mode.READ
     history: list[dict[str, str]] = Field(default_factory=list, max_length=40)
+
+
+class UpdateMode(BaseModel):
+    updates: host_mode.Mode
 
 
 class PrepareOffer(BaseModel):
@@ -821,7 +825,33 @@ def build_app(rt: Runtime) -> FastAPI:
             "findings": dump([x for x in f.findings() if x.target == host_id]),
             "node": dump(next((n for n in f.nodes() if n.host_id == host_id), None)),
             "insights": [i.as_dict() for i in f.insights if host_id in i.objects],
+            "update_mode": dump(host_mode.describe(rt.store, h))
+            if h.platform == Platform.LINUX
+            else None,
         }
+
+    @app.put("/api/hosts/{host_id:path}/update-mode")
+    async def set_update_mode(
+        host_id: str, body: UpdateMode, s: Session = Depends(admin)
+    ) -> dict[str, Any]:
+        """Which updates of this Linux machine OpsTend installs by itself in the
+        maintenance window: `auto` (what suits its distribution), `security`, `all` or
+        `manual` (only when a person starts them).
+        """
+        h = next((x for x in rt.fleet().hosts() if x.id == host_id), None)
+        if h is None or h.platform != Platform.LINUX:
+            raise HTTPException(404, tr("Only Linux machines have this setting."))
+        if (
+            body.updates == host_mode.Mode.SECURITY
+            and not host_mode.describe(rt.store, h)["knows_security"]
+        ):
+            raise HTTPException(
+                422, tr("This distribution does not mark security updates. Choose all or none.")
+            )
+        doc = {"id": host_id, "updates": body.updates.value}
+        await rt.write({"op": "put", "kind": host_mode.KIND, "id": host_id, "data": doc})
+        rt.audit.record(s.user, "host.update_mode", host_id, detail={"updates": body.updates})
+        return dict(dump(host_mode.describe(rt.store, h)))
 
     @app.get("/api/guests")
     async def guests(_: Session = Depends(viewer)) -> list[dict[str, Any]]:

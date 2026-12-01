@@ -89,6 +89,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/overview` | viewer | What needs attention: incidents, unhealthy services, offline hosts, jobs waiting or running, and totals |
 | `GET /api/hosts` | viewer | All hosts with their number of guests and pending updates |
 | `GET /api/hosts/{host_id}` | viewer | One host with its guests, bridges, updates, findings, OpsTend node and insights |
+| `PUT /api/hosts/{host_id}/update-mode` | admin | Which updates of this Linux machine OpsTend installs by itself in the maintenance window: `auto` (what suits its distribution), `security`, `all` or `manual` (only when a person starts them) |
 | `GET /api/guests` | viewer | All VMs and containers with the actions each one supports |
 | `GET /api/guests/{guest_id}` | viewer | One VM or container with its host, actions, service, recent jobs and insights |
 | `POST /api/guests/{guest_id}/jobs` | operator | Preview a job for a guest: `power`, `snapshot`, `snapshot_rollback`, `snapshot_delete`, `backup`, `clone` or `migrate` |
@@ -811,6 +812,24 @@ Role: **viewer**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `host_id` | path | string | yes |
+
+### `PUT /api/hosts/{host_id}/update-mode`
+
+Which updates of this Linux machine OpsTend installs by itself in the
+maintenance window: `auto` (what suits its distribution), `security`, `all` or
+`manual` (only when a person starts them).
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host_id` | path | string | yes |
+
+Body (`UpdateMode`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `updates` | opstend__updates__host_mode__Mode | **required** |  |
 
 ### `GET /api/guests`
 
@@ -1598,7 +1617,7 @@ Body (`Ask`):
 | --- | --- | --- | --- |
 | `question` | string | **required** |  |
 | `page` | object |  |  |
-| `mode` | Mode | `"read"` |  |
+| `mode` | opstend__zorec__assistant__Mode | `"read"` |  |
 | `history` | list of map to string |  |  |
 
 ### `POST /api/zorec/prepare`
