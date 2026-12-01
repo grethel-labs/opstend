@@ -65,7 +65,7 @@ project's single source of truth, and it only counts what runs on real systems.
 
 **Not yet**
 
-- On Alpine, Arch and openSUSE OpsTend cannot tell security updates from others, so it installs nothing there by itself; start those updates under Updates.
+- On Alpine, Arch and openSUSE security updates cannot be told apart; Alpine and openSUSE therefore install all updates by themselves, Arch waits for you. Each machine can be set otherwise.
 - A failed host update is not rolled back.
 - Reading release notes and security advisories of applications.
 - On your own machines every backup is a full copy; only the copies outside the fleet keep what changed.
