@@ -559,9 +559,14 @@ def routes(
         w = get(workload_id)
         adapter = rt.adapters().get(w.adapter or "")
         if adapter is None:
-            raise HTTPException(409, tr("The adapter of this application is gone."))
+            raise HTTPException(
+                409,
+                tr("The adapter of this application is gone. Install it again from the catalog."),
+            )
         if w.state != WorkloadState.RUNNING:
-            raise HTTPException(409, tr("Only a running application can be changed like this."))
+            raise HTTPException(
+                409, tr("Only a running application can be changed like this. Start it first.")
+            )
         try:
             plain, secret_names = configure.changed_settings(
                 w, adapter, body.settings, body.secrets
@@ -769,7 +774,9 @@ def routes(
             wanted = body.backup or ""
             allowed = [b["id"] for b in options["backups"]] if data_volumes(w) else [""]
             if wanted not in allowed:
-                raise HTTPException(409, tr("This backup cannot be used right now."))
+                raise HTTPException(
+                    409, tr("This backup cannot be used here. Choose one of the backups offered.")
+                )
             if body.host not in [h["id"] for h in options["hosts"]]:
                 raise HTTPException(409, tr("Choose another host."))
             return await job(
@@ -829,7 +836,7 @@ def routes(
             if record is None or record.get("workload_id") != w.id:
                 raise HTTPException(404, tr("This backup no longer exists."))
             if body.action != "delete_backup" and record.get("state") != "complete":
-                raise HTTPException(409, tr("This backup is not complete."))
+                raise HTTPException(409, tr("This backup is not complete. Choose another one."))
             return await job(
                 "",
                 target,
