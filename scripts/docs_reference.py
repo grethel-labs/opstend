@@ -76,7 +76,7 @@ def fields_table(schema: dict[str, Any], docs: dict[str, str] | None = None, own
 
 GROUPS = [
     ("Sign-in and first start", ("/api/session", "/api/setup", "/api/account", "/api/i18n")),
-    ("API tokens", ("/api/tokens", "/api/web-certificate")),
+    ("API tokens", ("/api/tokens", "/api/web-certificate", "/metrics")),
     ("Accounts", ("/api/users",)),
     ("System services", ("/api/system-services",)),
     ("Disaster recovery", ("/api/disaster", "/api/data-key")),
@@ -474,6 +474,9 @@ ADAPTER_INTRO = """An adapter is one YAML file that tells OpsTend how to run a p
 The guides show how to get one: [written by AI or by you](../guide/en/services.md)
 ([deutsch](../guide/de/services.md)). Every field is listed below; this page is
 generated from the code, and building it fails when a field has no explanation.
+A [JSON Schema](adapter.schema.json) (2020-12) of the format lets editors check a file;
+put `# yaml-language-server: $schema=https://raw.githubusercontent.com/grethel-labs/opstend/main/docs/reference/adapter.schema.json`
+in its first line.
 
 ## A complete example
 
@@ -499,6 +502,18 @@ At installation a person may allow more network access or devices; the install v
 what that opens. Whatever an adapter says, every container runs in its own user namespace
 with all capabilities dropped, behind the host's workload firewall.
 """
+
+
+def adapter_schema() -> str:
+    """JSON Schema (2020-12) of the adapter format, for editors and models."""
+    from opstend.workloads.catalog import Adapter
+
+    schema = {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://raw.githubusercontent.com/grethel-labs/opstend/main/docs/reference/adapter.schema.json",
+        **Adapter.model_json_schema(),
+    }
+    return json.dumps(schema, indent=2)
 
 
 def adapter_page() -> str:
@@ -745,6 +760,7 @@ def main() -> int:
         "api.md": api_page(),
         "apply.md": apply_md,
         "apply.schema.json": apply_schema,
+        "adapter.schema.json": adapter_schema(),
         "config.md": config_page(),
         "cli.md": cli_page(),
     }
