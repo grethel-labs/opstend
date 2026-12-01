@@ -84,5 +84,7 @@ def test_prometheus_s_own_checker_accepts_it(client, tmp_path):
     if not promtool:
         pytest.skip("promtool is not here; CI runs it")
     text = client.get("/metrics").text
-    done = subprocess.run([promtool, "check", "metrics"], input=text, capture_output=True, text=True)
+    done = subprocess.run(
+        [promtool, "check", "metrics"], input=text, capture_output=True, text=True
+    )
     assert done.returncode == 0, done.stdout + done.stderr
