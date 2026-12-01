@@ -156,6 +156,8 @@ class Workload(Localized):
     network: NetworkPolicy = Field(default_factory=NetworkPolicy)
     connections: list[Connection] = Field(default_factory=list)
     expires_at: datetime | None = None  # sandboxes only
+    # Closed off (see workloads.closeoff): what each port was, to open it again.
+    closed_off: dict[str, dict[str, dict[str, Any]]] | None = None
     sandbox_of: str | None = None
     tests: list[dict[str, Any]] = Field(default_factory=list)
     created_by: str = "system"

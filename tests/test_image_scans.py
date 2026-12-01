@@ -1,0 +1,107 @@
+"""Images of applications are scanned; an application the internet reaches with a flaw
+that is known to be exploited is closed off, and can be opened again.
+"""
+
+import asyncio
+import json
+
+from fastapi.testclient import TestClient
+
+from opstend.adapters.runner import Result
+from opstend.api.app import build_app
+from opstend.config import Config
+from opstend.core.models import Finding
+from opstend.core.policy import Governor, Policy
+from opstend.runtime import Runtime
+from opstend.security import images
+from opstend.selfmanage.reconciler import Observations, Reconciler
+from opstend.workloads import closeoff
+
+APP = {
+    "id": "blog", "name": "Blog", "state": "running", "host_id": "linux:vps",
+    "pins": {"web": "docker.io/library/ghost@sha256:" + "a" * 64},
+    "services": [
+        {"name": "web", "image": "docker.io/library/ghost:5", "ports": [{"container": 2368, "exposure": "lan"}]},
+        {"name": "db", "image": "docker.io/library/mysql:8", "ports": [{"container": 3306, "exposure": "internal"}]},
+    ],
+}  # fmt: skip
+
+
+def test_the_image_that_runs_is_scanned_once_and_trivy_is_pinned():
+    other = {**APP, "id": "blog2", "pins": {}}
+    found = images.images([APP, other, {**APP, "id": "gone", "state": "removed"}])
+    assert found["docker.io/library/ghost@sha256:" + "a" * 64] == ["blog"]
+    assert found["docker.io/library/mysql:8"] == ["blog", "blog2"]
+    assert "@sha256:" in images.TRIVY and images.command("x")[:3] == ["podman", "run", "--rm"]
+
+
+def test_findings_land_on_each_application_and_a_failed_scan_says_so():
+    report = {"Results": [{"Target": "x", "Vulnerabilities": [
+        {"VulnerabilityID": "CVE-2024-1", "PkgName": "openssl", "InstalledVersion": "1",
+         "FixedVersion": "2", "Severity": "HIGH", "Title": "bad"}]}]}  # fmt: skip
+
+    class Runner:
+        async def run(self, argv, **_):
+            ok = "mysql" not in argv[-1]
+            return Result(
+                argv, 0 if ok else 1, json.dumps(report) if ok else "", "" if ok else "pull failed"
+            )
+
+    findings = asyncio.run(images.scan(Runner(), [APP]))
+    targets = {(f.target, f.cve) for f in findings}
+    assert ("workload/blog", "CVE-2024-1") in targets
+    assert any(f.target == "workload/blog" and "not scanned" in f.detail for f in findings)
+
+
+def test_what_the_internet_reaches():
+    nodes = [
+        {"host_id": "linux:vps", "labels": {"external": "yes"}},
+        {"host_id": "linux:home", "labels": {}},
+    ]
+    at_home = {**APP, "id": "home-app", "host_id": "linux:home"}
+    public = {
+        **at_home,
+        "id": "pub",
+        "services": [{"name": "w", "ports": [{"container": 80, "exposure": "public"}]}],
+    }
+    closed = {
+        **APP,
+        "id": "shut",
+        "services": [{"name": "w", "ports": [{"container": 80, "exposure": "internal"}]}],
+    }
+    assert images.reached_from_the_internet([APP, at_home, public, closed], nodes) == {
+        "workload/blog",
+        "workload/pub",
+    }
+
+
+def test_an_exploited_flaw_that_the_internet_reaches_closes_the_application_off():
+    engine = type("E", (), {"list": lambda *a, **k: []})()
+    flaw = Finding(id="f1", kind="vulnerability", target="workload/blog", title="t", severity="critical",
+                   cve="CVE-2024-1", kev=True, exposed=True)  # fmt: skip
+    found = [p for p in Reconciler(Governor(Policy()), engine).propose(Observations(findings=[flaw, flaw]))
+             if p.steps[0].action == "workload.close"]  # fmt: skip
+    assert len(found) == 1 and found[0].urgent and found[0].category == "quarantine"
+
+
+def test_closing_off_and_opening_again_restores_every_port():
+    doc = json.loads(json.dumps(APP))
+    doc["services"][0]["ports"][0]["hostname"] = "blog.example"
+    original = json.loads(json.dumps(doc))
+    closeoff.close(doc)
+    assert closeoff.is_closed(doc) and doc["closed_off"]
+    assert doc["services"][0]["ports"][0]["hostname"] is None
+    closeoff.reopen(doc)  # what a person does later, from what was kept
+    assert doc == original
+
+
+def test_in_the_app_close_off_is_a_job_that_rolls_back():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as c:
+        c.headers["x-csrf-token"] = c.get("/api/session").json()["csrf"]
+        app = next(w for w in c.get("/api/workloads").json()
+                   if w["state"] == "running" and any(p["exposure"] != "internal" for s in w["services"] for p in s["ports"]))  # fmt: skip
+        job = c.post(f"/api/workloads/{app['id']}/actions", json={"action": "close"}).json()
+        assert job["steps"][0]["action"] == "workload.close" and job["state"] == "awaiting_approval"
+        step = rt.registry.get("workload.close")
+        assert step.reversible

@@ -145,7 +145,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/workloads/{workload_id}/check-updates` | operator | Look for newer versions now |
 | `PUT /api/workloads/{workload_id}/update-policy` | operator | `automatic` (fixes install themselves, newer versions ask), `ask` or `off` |
 | `PUT /api/workloads/{workload_id}/backup-policy` | operator | How often the application is backed up, how many are kept and how often one is test-restored |
-| `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images` (service to new image, as offered by `/updates`), or `command` with the id of one of the adapter's actions, or `recover` with `backup` and `host` when the application's host is gone |
+| `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images` (service to new image, as offered by `/updates`), or `command` with the id of one of the adapter's actions, or `recover` with `backup` and `host` when the application's host is gone |
 | `PUT /api/workloads/{workload_id}/network` | operator | Change an application's network rules and paths; returns the job that applies them |
 | `GET /api/adapter-builds` | viewer | Adapters being written by a model, and which model would write the next one |
 | `POST /api/adapter-builds` | operator | Read the project and prepare a build |
@@ -1250,7 +1250,7 @@ Body (`NewBackupPolicy`):
 
 ### `POST /api/workloads/{workload_id}/actions`
 
-Preview `start`, `stop`, `restart`, `test`, `remove`, `promote` (sandbox to production),
+Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production),
 `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a
 `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images`
 (service to new image, as offered by `/updates`), or `command` with the id of one of the

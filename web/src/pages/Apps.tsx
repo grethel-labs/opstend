@@ -28,6 +28,7 @@ type Adapter = {
 };
 type Test = { name: string; ok?: boolean; detail?: string };
 type Workload = {
+  closed_off?: Record<string, unknown> | null;
   id: string; name: string; adapter: string | null; environment: "production" | "sandbox"; state: string; host_id: string | null;
   services: Svc[]; settings: Record<string, unknown>; secrets: Record<string, string>; resources: { cpus: number; memory_mb: number; storage_gb: number };
   devices: DeviceReq[]; network: Network; connections: Connection[]; expires_at: string | null; sandbox_of: string | null;
@@ -448,6 +449,7 @@ export function WorkloadDetail({ id }: { id: string }) {
         {w.host_down ? <Pill state="failed">{t("Host is down")}</Pill> : <Pill state={STATE[w.state] ?? w.state}>{t(w.state)}</Pill>}
       </div>
       {w.message && <div className={["failed", "rolled_back"].includes(data.jobs[0]?.state ?? "") || w.state === "failed" ? "banner warn" : "banner"}>{w.message}</div>}
+      {w.closed_off && <div className="banner warn" data-testid="closed-off">{t("This application is closed off: none of its ports can be reached. It keeps running and keeps its data. Update it, then open it again.")}</div>}
       {sandbox && w.expires_at && (
         <div className="banner">{t("This sandbox has no internet access and is removed automatically at {time}.", { time: new Date(w.expires_at).toLocaleString(lang) })}
           {allOk && canAct && <> <button className="btn small primary" onClick={() => act("promote")}>{t("Take into operation")}</button></>}
@@ -461,6 +463,10 @@ export function WorkloadDetail({ id }: { id: string }) {
           <button className="btn" onClick={() => act("test")}><Icon name="check" />{t("Run checks")}</button>
           {!sandbox && ["running", "stopped"].includes(w.state) && <button className="btn" onClick={() => setMoving(true)} data-zorec="move"><Icon name="server" />{t("Move to another host")}</button>}
           {!sandbox && <button className="btn" onClick={() => act("sandbox")}><Icon name="copy" />{t("Test a change in a sandbox")}</button>}
+          {w.closed_off && <button className="btn" onClick={() => act("reopen")}><Icon name="shield" />{t("Open again")}</button>}
+          {!w.closed_off && w.services.some((s) => s.ports.some((p) => p.exposure !== "internal")) && ["running", "testing"].includes(w.state) && (
+            <button className="btn" onClick={() => act("close")} title={t("It restarts once, with no port reachable, and keeps its data. The job can be rolled back.")}><Icon name="shield" />{t("Close off")}</button>
+          )}
           <button className="btn danger" onClick={() => act("remove", { purge: sandbox })}>{t("Remove")}</button>
         </div>
       )}
