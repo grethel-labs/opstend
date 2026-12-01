@@ -673,7 +673,6 @@ WORDS = {
 DEMO_ONLY = {
     "host.bridge_vlan_aware": "make a Proxmox bridge VLAN-aware (not yet tried on a real host; "
     "the page says how to do it in Proxmox)",
-    "host.reboot": "reboot a host",
     "publication.withdraw": "withdraw a public entry (public entries come after 1.0; close an "
     "application off instead)",
     "unifi.firewall_block": "add a UniFi firewall rule (needs real UniFi hardware to test)",

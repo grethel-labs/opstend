@@ -2231,5 +2231,11 @@
  "The adapter of this application is gone. Install it again from the catalog.": "Der Adapter dieser Anwendung ist weg. Installiere ihn erneut aus dem Katalog.",
  "OpenBao is not set up. Set it up under Settings, Secrets.": "OpenBao ist nicht eingerichtet. Richte es unter Einstellungen, Geheimnisse ein.",
  "This change no longer exists. Open OpsTend to see what waits for you.": "Diese Änderung gibt es nicht mehr. Öffne OpsTend, um zu sehen, was auf dich wartet.",
- "There is no VPN yet. It is set up when you add a machine at another site.": "Es gibt noch kein VPN. Es wird eingerichtet, wenn du einen Rechner an einem anderen Standort hinzufügst."
+ "There is no VPN yet. It is set up when you add a machine at another site.": "Es gibt noch kein VPN. Es wird eingerichtet, wenn du einen Rechner an einem anderen Standort hinzufügst.",
+ "An installed update takes effect only after a reboot": "Ein installiertes Update wirkt erst nach einem Neustart",
+ "Reboot {h_p}; what runs on it stops until it is back": "{h_p} neu starten; was darauf läuft, steht still, bis er zurück ist",
+ "Reboot {name}": "{name} neu starten",
+ "Rebooting it now would leave {left} of {needed} needed controllers. Wait until the others are healthy.": "Ein Neustart jetzt ließe {left} von {needed} nötigen Controllern übrig. Warte, bis die anderen gesund sind.",
+ "This machine is not reached through a Proxmox connection.": "Dieser Rechner wird nicht über eine Proxmox-Anbindung erreicht.",
+ "{text}. Not possible now: {reason}": "{text}. Gerade nicht möglich: {reason}"
 }
