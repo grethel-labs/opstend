@@ -47,7 +47,7 @@ export default defineConfig({
   testDir: "e2e",
   timeout: 45_000,
   retries: process.env.CI ? 1 : 0,
-  use: { baseURL: `http://127.0.0.1:${port}`, locale: "de-DE", trace: "off" },
+  use: { baseURL: `http://127.0.0.1:${port}`, locale: "de-DE", trace: "off", screenshot: "only-on-failure" },
   projects: other ?? chromium,
   webServer: other ? [demo(port)] : [demo(port), demo(guidePort), onlineDemo],
 });

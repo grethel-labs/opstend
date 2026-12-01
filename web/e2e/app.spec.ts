@@ -204,7 +204,14 @@ test("an application says what happens when its host is gone", async ({ page }) 
 });
 
 test("notifications to the phone are set up and tested", async ({ page }) => {
+  const problems: string[] = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`));
+  test.info().attach("problems", { body: "", contentType: "text/plain" });
+  page.on("close", () => undefined);
   await page.goto("/#/settings?tab=notifications");
+  await page.waitForTimeout(1500);
+  if (problems.length) console.log("PAGE PROBLEMS", JSON.stringify(problems));
   await page.getByRole("button", { name: "Zufälliges erzeugen" }).click();
   await expect(page.locator('input[name="notifications-topic"]')).toHaveValue(/^opstend-[a-z0-9]{12}$/);
   await page.locator('input[name="notifications-enabled"]').check();
