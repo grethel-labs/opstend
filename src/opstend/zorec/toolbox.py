@@ -1,0 +1,214 @@
+"""Zorec's tools, from OpsTend's MCP server inside this process.
+
+For looking, Zorec gets the same tools as any AI program (see `ai_tools`). Changing
+tools are offered to it as buttons for the person: nothing is even prepared until the
+person presses one. And it has tools of its own for acting in the app.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from mcp import Client, types
+from starlette.types import ASGIApp
+
+from opstend.ai_tools import bridge, server
+from opstend.ai_tools.catalog import FOR_ZOREC, Tool
+from opstend.api.auth import RANK, Role, Session
+from opstend.zorec.commands import Kind, classify, decide
+
+TARGET = r"(host:[\w.:-]+|container:linux:[\w.-]+:[\w.-]+)"
+
+
+@dataclass
+class Collected:
+    """What Zorec's own tools asked for while it worked on one answer."""
+
+    offers: list[dict[str, Any]] = field(default_factory=list)  # title, tool, arguments
+    ui: list[dict[str, str]] = field(default_factory=list)  # kind, target, value, label
+    commands: list[dict[str, str]] = field(default_factory=list)
+
+
+class Toolbox:
+    """The tools for one person's question. Zorec never has more rights than the person,
+    and never more than an operator.
+    """
+
+    def __init__(self, app: ASGIApp, person: Session, record: Callable[..., Any]) -> None:
+        self.app = app
+        most = min(person.role, Role.OPERATOR, key=RANK.__getitem__)
+        self.session = Session(
+            "", f"zorec:{person.user}", person.name, most, "", 0, lang=person.lang, ai=True
+        )
+        self.note = server.audit_with(record)
+
+    def looking(self) -> list[Tool]:
+        return [tool for tool in server.allowed(self.session, FOR_ZOREC) if not tool.changes]
+
+    def changing(self) -> list[Tool]:
+        return [tool for tool in server.allowed(self.session, FOR_ZOREC) if tool.changes]
+
+    def client(self, local: Sequence[server.Local]) -> Client:
+        return Client(
+            server.build(
+                self.app,
+                lambda _ctx: self.session,
+                tools=self.looking(),
+                local=local,
+                note=self.note,
+            )
+        )
+
+
+def _own(
+    name: str,
+    description: str,
+    properties: dict[str, Any],
+    required: list[str],
+    run: Callable[[dict[str, Any]], str],
+) -> server.Local:
+    async def carry_out(arguments: dict[str, Any]) -> str:
+        missing = [n for n in required if not str(arguments.get(n) or "").strip()]
+        if missing:
+            raise bridge.ToolError(f"missing argument: {missing[0]}")
+        return run(arguments)
+
+    schema = {"type": "object", "properties": properties, "required": required}
+    return server.Local(
+        types.Tool(name=name, description=description, input_schema=schema), carry_out
+    )
+
+
+def _text(value: Any, limit: int) -> str:
+    return str(value or "")[:limit]
+
+
+def offers(toolbox: Toolbox, found: Collected) -> list[server.Local]:
+    """Every changing tool the person may use, as an offer: a button, nothing else."""
+
+    def make(tool: Tool) -> server.Local:
+        schema = tool.input_schema()
+        schema["properties"]["label"] = {
+            "type": "string",
+            "maxLength": 80,
+            "description": "A short text for the button, in the person's language.",
+        }
+
+        async def offer(arguments: dict[str, Any]) -> str:
+            label = _text(arguments.pop("label", ""), 80)
+            bridge.request_for(tool, arguments)  # says at once what is wrong with them
+            if len(found.offers) >= 5:
+                raise bridge.ToolError("five buttons are enough for one answer")
+            found.offers.append(
+                {"title": label or tool.title, "tool": tool.name, "arguments": arguments}
+            )
+            return "The person now has a button for this. Nothing has happened yet."
+
+        spec = types.Tool(
+            name=tool.name,
+            description="Offers the person a button. Only if they press it is a job prepared, "
+            "which they then approve. " + tool.description.replace("It does NOT run: ", ""),
+            input_schema=schema,
+        )
+        return server.Local(spec, offer)
+
+    return [make(tool) for tool in toolbox.changing()]
+
+
+def app_tools(found: Collected, kinds: tuple[str, ...]) -> list[server.Local]:
+    """Zorec acting in the web app: open a page, point, fill in, draw."""
+
+    def add(kind: str, target: str = "", value: str = "", label: str = "") -> str:
+        if kind not in kinds:
+            raise bridge.ToolError("not possible here")
+        if len(found.ui) >= 6:
+            raise bridge.ToolError("that is enough in the app for one answer")
+        found.ui.append({"kind": kind, "target": target, "value": value, "label": label})
+        return "Done in the person's app."
+
+    def open_page(a: dict[str, Any]) -> str:
+        target = _text(a["route"], 200)
+        if not target.startswith("#/"):
+            raise bridge.ToolError("a route begins with #/")
+        return add("navigate", target, label=_text(a.get("label"), 120))
+
+    text = {"type": "string"}
+    return [
+        _own(
+            "open_page",
+            "Open a page of OpsTend.",
+            {"route": text, "label": text},
+            ["route"],
+            open_page,
+        ),
+        _own(
+            "highlight",
+            "Point at an element of the page. Use only keys listed in the page data.",
+            {"element": text, "label": text},
+            ["element"],
+            lambda a: add("highlight", _text(a["element"], 200), label=_text(a.get("label"), 120)),
+        ),
+        _own(
+            "fill_field",
+            "Fill in a form field of the page. Use only fields listed in the page data.",
+            {"field": text, "value": text},
+            ["field", "value"],
+            lambda a: add("fill", _text(a["field"], 200), _text(a["value"], 8000)),
+        ),
+        _own(
+            "show_diagram",
+            "Draw a diagram beside the chat, written in PlantUML.",
+            {"plantuml": text, "label": text},
+            ["plantuml"],
+            lambda a: add(
+                "diagram", value=_text(a["plantuml"], 8000), label=_text(a.get("label"), 120)
+            ),
+        ),
+    ]
+
+
+def command_tool(
+    found: Collected, run_mode: str, kill_switch: bool, may_change: bool
+) -> server.Local:
+    """A shell command, judged by the same rules as before (see `commands`). Whether it
+    runs at once or after a click is decided by the settings, never by the model.
+    """
+
+    def propose(a: dict[str, Any]) -> str:
+        target, command = str(a["target"]), str(a["command"]).strip()
+        if not re.fullmatch(TARGET, target):
+            raise bridge.ToolError(
+                "target is host:<host id> or container:<host id>:<container name>"
+            )
+        kind = classify(command)
+        if not may_change and kind == Kind.CHANGE:
+            raise bridge.ToolError("this is read-only mode: only commands that look")
+        if len(found.commands) >= 6:
+            raise bridge.ToolError("that is enough commands for one step")
+        decision = decide(run_mode, kind, kill_switch)
+        found.commands.append(
+            {
+                "target": target,
+                "command": command[:1000],
+                "why": _text(a.get("why"), 200),
+                "kind": kind.value,
+                "decision": decision.value,
+            }
+        )
+        return (
+            f"The command is {decision.value}. You will see its output in the next message; "
+            "give no verdict before that."
+        )
+
+    text = {"type": "string"}
+    return _own(
+        "propose_command",
+        "Propose one shell command to find something out or to fix it. It is run only as "
+        "the settings allow; its output comes back to you in the next message.",
+        {"target": text, "command": text, "why": text},
+        ["target", "command"],
+        propose,
+    )

@@ -185,6 +185,12 @@ def test_the_current_protocol_looks_and_narrows(client):
     assert not failed, text
 
 
+def test_long_lists_come_shortened_the_most_urgent_first_with_the_total(client):
+    everything = client.get("/api/security").json()["findings"]
+    found = Mcp(client, access(client)).call("security_findings", limit=2)[2]["result"]
+    assert found["findings"] == everything[:2] and found["findings_total"] == len(everything)
+
+
 def test_a_viewer_sees_no_tool_that_prepares_and_cannot_call_one(client):
     mcp = Mcp(client, access(client, role="viewer"))
     assert not [n for n in mcp.tools() if n.startswith("prepare_")]

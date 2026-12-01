@@ -1986,5 +1986,21 @@
  "Scripts (REST API)": "Skripte (REST-API)",
  "This AI access works only over MCP, at /mcp.": "Dieser KI-Zugang funktioniert nur über MCP, unter /mcp.",
  "This certificate does not name the address {address}, so programs will refuse it. On the machine, run this and restart OpsTend:": "Dieses Zertifikat nennt die Adresse {address} nicht, deshalb lehnen Programme es ab. Führe auf dem Rechner Folgendes aus und starte OpsTend neu:",
- "This node does not serve its own certificate.": "Dieser Knoten liefert kein eigenes Zertifikat aus."
+ "This node does not serve its own certificate.": "Dieser Knoten liefert kein eigenes Zertifikat aus.",
+ "Done in the app.": "Habe ich in der App erledigt.",
+ "I have nothing to add.": "Dazu habe ich nichts hinzuzufügen.",
+ "I looked it up but found no answer in time. Ask a narrower question.": "Ich habe nachgesehen, aber nicht rechtzeitig eine Antwort gefunden. Stelle eine engere Frage.",
+ "looked up": "nachgesehen",
+ "System": "System",
+ "VM or container": "VM oder Container",
+ "Backups of an application": "Backups einer Anwendung",
+ "Application catalog": "App-Katalog",
+ "Network path": "Netzwerkpfad",
+ "Security findings": "Sicherheitsbefunde",
+ "Events": "Ereignisse",
+ "OpsTend cluster": "OpsTend-Cluster",
+ "Prepare an application action": "App-Aktion vorbereiten",
+ "Prepare a VM or container action": "VM- oder Container-Aktion vorbereiten",
+ "Prepare updates": "Updates vorbereiten",
+ "Prepare a network fix": "Netzwerk-Korrektur vorbereiten"
 }

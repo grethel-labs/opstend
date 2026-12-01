@@ -75,10 +75,11 @@ def narrow(tool: Tool, found: Any, arguments: dict[str, Any]) -> Any:
             for e in entries
             if wanted in json.dumps(e, default=str, ensure_ascii=False).casefold()
         ]
-    limit = int(arguments.get("limit") or 100)
+    limit = int(arguments.get("limit") or tool.shown)
     shown = entries[: max(1, min(limit, 500))]
-    result: Any = {"total": len(entries), "entries": shown}
-    return result if tool.items == "" else {**found, tool.items: result}
+    if tool.items == "":
+        return {"total": len(entries), "entries": shown}
+    return {**found, tool.items: shown, f"{tool.items}_total": len(entries)}
 
 
 def as_text(result: Any) -> str:

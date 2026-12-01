@@ -75,6 +75,21 @@ class ProviderConfig(Model):
 
 
 @dataclass
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict[str, Any]
+    broken: str = ""  # why the arguments could not be read
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    description: str
+    schema: dict[str, Any]
+
+
+@dataclass
 class Reply:
     text: str
     model: str
@@ -82,6 +97,17 @@ class Reply:
     seconds: float = 0.0
     tokens_in: int | None = None
     tokens_out: int | None = None
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    # The assistant's turn as the provider sent it. It goes back unchanged with the
+    # tool results: some providers keep things in it that they need again.
+    raw: Any = None
+
+
+# A conversation with tools, in one form for all providers:
+#   {"role": "user" | "assistant", "content": str}
+#   {"role": "assistant", "content": str, "reply": Reply}   (it asked for tools)
+#   {"role": "tool", "call": ToolCall, "content": str, "is_error": bool}
+Turn = dict[str, Any]
 
 
 class Provider(Protocol):
@@ -97,8 +123,51 @@ class Provider(Protocol):
     async def models(self) -> list[str]: ...
 
 
+class ToolProvider(Provider, Protocol):
+    """A provider whose models can call tools."""
+
+    async def chat(
+        self,
+        system: str,
+        messages: list[Turn],
+        tools: list[ToolSpec],
+        max_tokens: int | None = None,
+    ) -> Reply: ...
+
+
 class ProviderError(RuntimeError):
     pass
+
+
+class ToolsUnsupported(ProviderError):
+    """This model or server cannot call tools."""
+
+
+def _arguments(value: Any) -> tuple[dict[str, Any], str]:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value or "{}")
+        except ValueError:
+            return {}, "the arguments are not valid JSON"
+    if value is None:
+        return {}, ""
+    if not isinstance(value, dict):
+        return {}, "the arguments are not an object"
+    return value, ""
+
+
+def _function_tools(tools: list[ToolSpec]) -> list[dict[str, Any]]:
+    return [
+        {
+            "type": "function",
+            "function": {"name": t.name, "description": t.description, "parameters": t.schema},
+        }
+        for t in tools
+    ]
+
+
+def _refuses_tools(status: int, text: str) -> bool:
+    return status in (400, 404, 422, 501) and "tool" in text.lower()
 
 
 # --- presets shown when adding a provider ------------------------------------------
@@ -254,9 +323,44 @@ class OpenAICompatible:
     async def complete(
         self, system: str, messages: list[dict[str, str]], max_tokens: int | None = None
     ) -> Reply:
+        return await self._send(system, list(messages), None, max_tokens)
+
+    async def chat(
+        self,
+        system: str,
+        messages: list[Turn],
+        tools: list[ToolSpec],
+        max_tokens: int | None = None,
+    ) -> Reply:
+        wire: list[dict[str, Any]] = []
+        for turn in messages:
+            if turn["role"] == "tool":
+                wire.append(
+                    {"role": "tool", "tool_call_id": turn["call"].id, "content": turn["content"]}
+                )
+            elif "reply" in turn:
+                sent = turn["reply"].raw or {}
+                wire.append(
+                    {
+                        "role": "assistant",
+                        "content": sent.get("content") or "",
+                        "tool_calls": sent.get("tool_calls"),
+                    }
+                )
+            else:
+                wire.append({"role": turn["role"], "content": turn["content"]})
+        return await self._send(system, wire, tools, max_tokens)
+
+    async def _send(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[ToolSpec] | None,
+        max_tokens: int | None,
+    ) -> Reply:
         if not self.model:
             raise ProviderError("no model selected")
-        body = {
+        body: dict[str, Any] = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, *messages],
             "max_tokens": max_tokens or self.config.max_reply_tokens,
@@ -264,6 +368,8 @@ class OpenAICompatible:
         }
         if self.config.temperature is not None:
             body["temperature"] = self.config.temperature
+        if tools:
+            body["tools"] = _function_tools(tools)
         start = time.monotonic()
         try:
             resp = await self.client.post(
@@ -277,13 +383,26 @@ class OpenAICompatible:
             raise ProviderError("the API key is not valid")
         if resp.status_code == 429:
             raise ProviderError("the model is busy or rate limited")
+        if tools and _refuses_tools(resp.status_code, resp.text[:2000]):
+            raise ToolsUnsupported("this model server cannot call tools")
         if resp.status_code != 200:
             raise ProviderError(f"the model returned {resp.status_code}")
         data = resp.json()
         choice = (data.get("choices") or [{}])[0]
         usage = data.get("usage") or {}
+        message = choice.get("message") or {}
+        calls = []
+        for n, call in enumerate(message.get("tool_calls") or []):
+            function = call.get("function") or {}
+            arguments, broken = _arguments(function.get("arguments"))
+            call.setdefault("id", f"call_{n}")
+            calls.append(
+                ToolCall(str(call["id"]), str(function.get("name", "")), arguments, broken)
+            )
         return Reply(
-            text=(choice.get("message") or {}).get("content") or "",
+            tool_calls=calls,
+            raw=message,
+            text=message.get("content") or "",
             model=data.get("model", self.model),
             refused=choice.get("finish_reason") == "content_filter",
             seconds=time.monotonic() - start,
@@ -319,6 +438,34 @@ class Ollama:
     async def complete(
         self, system: str, messages: list[dict[str, str]], max_tokens: int | None = None
     ) -> Reply:
+        return await self._send(system, list(messages), None, max_tokens)
+
+    async def chat(
+        self,
+        system: str,
+        messages: list[Turn],
+        tools: list[ToolSpec],
+        max_tokens: int | None = None,
+    ) -> Reply:
+        wire: list[dict[str, Any]] = []
+        for turn in messages:
+            if turn["role"] == "tool":
+                wire.append(
+                    {"role": "tool", "tool_name": turn["call"].name, "content": turn["content"]}
+                )
+            elif "reply" in turn:
+                wire.append(turn["reply"].raw or {"role": "assistant", "content": ""})
+            else:
+                wire.append({"role": turn["role"], "content": turn["content"]})
+        return await self._send(system, wire, tools, max_tokens)
+
+    async def _send(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[ToolSpec] | None,
+        max_tokens: int | None,
+    ) -> Reply:
         body: dict[str, Any] = {
             "model": self.model,
             "stream": False,
@@ -333,17 +480,29 @@ class Ollama:
                 ),
             },
         }
+        if tools:
+            body["tools"] = _function_tools(tools)
         start = time.monotonic()
         try:
             resp = await self.client.post(f"{self.url}/api/chat", json=body, headers=self.headers)
         except httpx.HTTPError as exc:
             raise _why(self.url, exc) from exc
+        if tools and _refuses_tools(resp.status_code, resp.text[:2000]):
+            raise ToolsUnsupported("this model cannot call tools")
         if resp.status_code != 200:
             raise ProviderError(f"the model returned {resp.status_code}")
         data = resp.json()
+        message = data.get("message") or {}
+        calls = []
+        for n, call in enumerate(message.get("tool_calls") or []):
+            function = call.get("function") or {}
+            arguments, broken = _arguments(function.get("arguments"))
+            calls.append(ToolCall(f"call_{n}", str(function.get("name", "")), arguments, broken))
         return Reply(
-            data.get("message", {}).get("content", ""),
+            message.get("content", ""),
             data.get("model", self.model),
+            tool_calls=calls,
+            raw=message,
             seconds=time.monotonic() - start,
             tokens_in=data.get("prompt_eval_count"),
             tokens_out=data.get("eval_count"),
@@ -378,7 +537,49 @@ class Anthropic:
     async def complete(
         self, system: str, messages: list[dict[str, str]], max_tokens: int | None = None
     ) -> Reply:
+        return await self._send(system, list(messages), None, max_tokens)
+
+    async def chat(
+        self,
+        system: str,
+        messages: list[Turn],
+        tools: list[ToolSpec],
+        max_tokens: int | None = None,
+    ) -> Reply:
+        wire: list[dict[str, Any]] = []
+        for turn in messages:
+            if turn["role"] == "tool":
+                result = {
+                    "type": "tool_result",
+                    "tool_use_id": turn["call"].id,
+                    "content": turn["content"],
+                    "is_error": turn["is_error"],
+                }
+                # The results of one turn go back together, in one user message.
+                if wire and wire[-1]["role"] == "user" and isinstance(wire[-1]["content"], list):
+                    wire[-1]["content"].append(result)
+                else:
+                    wire.append({"role": "user", "content": [result]})
+            elif "reply" in turn:
+                wire.append({"role": "assistant", "content": turn["reply"].raw})
+            else:
+                wire.append({"role": turn["role"], "content": turn["content"]})
+        return await self._send(system, wire, tools, max_tokens)
+
+    async def _send(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[ToolSpec] | None,
+        max_tokens: int | None,
+    ) -> Reply:
         a = self._anthropic
+        offered: dict[str, Any] = {}
+        if tools:
+            offered["tools"] = [
+                {"name": t.name, "description": t.description, "input_schema": t.schema}
+                for t in tools
+            ]
         start = time.monotonic()
         try:
             # Server-side fallback keeps answers flowing if a request is declined;
@@ -391,6 +592,7 @@ class Anthropic:
                 output_config={"effort": "medium"},
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
+                **offered,
             )
         except a.RateLimitError as exc:
             raise ProviderError("Claude is rate limited; try again shortly") from exc
@@ -405,9 +607,16 @@ class Anthropic:
         if response.stop_reason == "refusal":
             return Reply("", response.model, refused=True, seconds=seconds)
         text = "".join(b.text for b in response.content if b.type == "text")
+        calls = [
+            ToolCall(b.id, b.name, *_arguments(b.input))
+            for b in response.content
+            if b.type == "tool_use"
+        ]
         return Reply(
             text,
             response.model,
+            tool_calls=calls,
+            raw=response.content,
             seconds=seconds,
             tokens_in=usage.input_tokens,
             tokens_out=usage.output_tokens,

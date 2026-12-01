@@ -118,6 +118,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/policy` | viewer | The automation policy: autonomy per category, budgets, maintenance window and kill switch |
 | `PUT /api/policy` | admin | Replace the automation policy |
 | `POST /api/zorec` | viewer | Ask Zorec |
+| `POST /api/zorec/prepare` | operator | The person pressed a button Zorec offered: prepare that tool's job, as the person |
 | `POST /api/deploy/analyze` | operator | Read a repository (or the given files) and draft how to run it as an isolated application |
 | `POST /api/deploy` | operator | Preview the deployment of an analyzed application |
 | `GET /api/cluster/ca` |  | The cluster's CA certificate |
@@ -1599,6 +1600,20 @@ Body (`Ask`):
 | `page` | object |  |  |
 | `mode` | Mode | `"read"` |  |
 | `history` | list of map to string |  |  |
+
+### `POST /api/zorec/prepare`
+
+The person pressed a button Zorec offered: prepare that tool's job, as the
+person. It waits for approval like any job.
+
+Role: **operator**.
+
+Body (`PrepareOffer`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `tool` | string | **required** |  |
+| `arguments` | object |  |  |
 
 ### `GET /api/zorec/status`
 

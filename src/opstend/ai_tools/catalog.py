@@ -33,6 +33,7 @@ class Tool:
     role: Role = Role.VIEWER
     changes: bool = False  # prepares a job
     items: str | None = None  # the list in the answer that `search` and `limit` narrow
+    shown: int = 100  # how many of them, unless `limit` says otherwise
     fixed: dict[str, Any] = field(default_factory=dict)  # always sent in the body
 
     def input_schema(self) -> dict[str, Any]:
@@ -46,7 +47,7 @@ class Tool:
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 500,
-                "description": "At most this many entries (default 100).",
+                "description": f"At most this many entries (default {self.shown}).",
             }
         schema: dict[str, Any] = {
             "type": "object",
@@ -116,21 +117,27 @@ TOOLS: tuple[Tool, ...] = (
     _read(
         "list_applications",
         "Applications",
-        "Applications OpsTend installed and looks after, with state and machine.",
+        "Applications OpsTend installed and looks after, with state and machine. Their "
+        "`backup` field is only the schedule; whether backups exist, only "
+        "list_application_backups says.",
         "/api/workloads",
         items="",
     ),
     _one(
         "get_application",
         "Application",
-        "One application in detail: services, ports, network rules and its commands.",
+        "One application in detail: services, ports, network rules and its commands. Its "
+        "`backup` field is only the schedule; whether backups exist, only "
+        "list_application_backups says.",
         "/api/workloads/{id}",
         "application",
     ),
     _one(
         "list_application_backups",
         "Backups of an application",
-        "The backups of one application, where they are kept and whether they were test restored.",
+        "The backups of one application, where they are kept and whether they were test "
+        "restored. No entries means there is no backup, whatever the schedule says; "
+        "without `volumes` it keeps no data to back up.",
         "/api/workloads/{id}/backups",
         "application",
     ),
@@ -170,8 +177,11 @@ TOOLS: tuple[Tool, ...] = (
     _read(
         "security_findings",
         "Security findings",
-        "Known weaknesses, ranked by what is actively exploited and reachable.",
+        "Known weaknesses, the most urgent first: by severity, then by how likely they are "
+        "exploited. `findings_total` says how many there are in all.",
         "/api/security",
+        items="findings",
+        shown=25,
     ),
     _read("list_updates", "Updates", "Waiting updates and the rollout plan.", "/api/updates"),
     _read(
@@ -188,6 +198,8 @@ TOOLS: tuple[Tool, ...] = (
         "Events",
         "The latest entries of the audit log: who did what.",
         "/api/events",
+        items="",
+        shown=30,
     ),
     _read(
         "cluster_status",

@@ -119,7 +119,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 - Vorschau, Freigabe (durch dich oder deine Richtlinie), Ausführung, Nachprüfung und Zurückrollen für jede Änderung, mit fälschungssicherem Protokoll.
 - Automatisierungsregeln mit Budgets, Pausen, Wartungsfenstern und Notaus.
-- Zorec erklärt, zeigt, füllt aus und bereitet Aufträge vor, mit lokalen Modellen oder Cloud-Anbietern und mit Rechten, die du wählst.
+- Zorec erklärt, zeigt, füllt aus und bereitet Aufträge vor, mit lokalen Modellen oder Cloud-Anbietern und mit Rechten, die du wählst. Modelle mit Toolcalling schlagen Fakten selbst nach, mit denselben Werkzeugen wie andere KI-Programme; jede Änderung ist ein Knopf, den du drückst und danach freigibst.
 - Die Anmeldung kann einen zweiten Faktor aus einer Authenticator-App verlangen, mit Wiederherstellungscodes.
 - Dein Handy erfährt von Störungen und offenen Entscheidungen, über ntfy oder einen Webhook.
 - Jede Person hat ein eigenes Konto (Betrachter, Bediener oder Administrator); Änderungen an einem Konto gelten sofort auf jedem Knoten.
