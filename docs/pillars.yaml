@@ -58,7 +58,7 @@ pillars:
         - Applications update themselves - rebuilt images and fix releases in the maintenance window, newer versions after asking. Each version must first work on a copy of the data; if it fails for real, data and the exact old version come back. Tested live, including a database migration.
         - When a host is gone for 10 minutes, its applications can start on another host from their backups, after asking or by itself. A host that returns stops its old copy and keeps its data. Tested by powering off a machine.
       missing:
-        - On Alpine, Arch and openSUSE OpsTend cannot tell security updates from others, so it installs nothing there by itself; start those updates under Updates.
+        - On Alpine, Arch and openSUSE security updates cannot be told apart; Alpine and openSUSE therefore install all updates by themselves, Arch waits for you. Each machine can be set otherwise.
         - A failed host update is not rolled back.
         - Reading release notes and security advisories of applications.
         - On your own machines every backup is a full copy; only the copies outside the fleet keep what changed.
@@ -77,7 +77,7 @@ pillars:
         - Anwendungen aktualisieren sich selbst - neu gebaute Images und Fehlerkorrekturen im Wartungsfenster, neuere Versionen nach Rückfrage. Jede Version muss zuerst an einer Datenkopie laufen; scheitert sie im Betrieb, kommen Daten und exakt die alte Version zurück. Auf echten Systemen erprobt, einschließlich einer Datenbankmigration.
         - Ist ein Host 10 Minuten weg, starten seine Anwendungen aus ihren Backups auf einem anderen Host, nach Rückfrage oder von selbst. Kommt der Host zurück, stoppt er seine alte Kopie und behält ihre Daten. Durch Ausschalten eines Rechners erprobt.
       missing:
-        - Unter Alpine, Arch und openSUSE erkennt OpsTend Sicherheitsupdates nicht als solche und installiert dort nichts von selbst; starte diese Updates unter Updates.
+        - Unter Alpine, Arch und openSUSE lassen sich Sicherheitsupdates nicht unterscheiden; Alpine und openSUSE installieren deshalb alle Updates von selbst, Arch wartet auf dich. Jeder Rechner lässt sich anders einstellen.
         - Ein fehlgeschlagenes Host-Update wird nicht zurückgerollt.
         - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
         - Auf deinen eigenen Rechnern ist jedes Backup eine volle Kopie; nur die Kopien außer Haus speichern bloß Änderungen.

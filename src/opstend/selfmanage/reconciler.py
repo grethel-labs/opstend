@@ -63,6 +63,8 @@ class Observations:
     publications: dict[str, str] = field(default_factory=dict)  # service id -> publication id
     names: dict[str, str] = field(default_factory=dict)  # object id -> display name
     workloads: list[dict[str, Any]] = field(default_factory=list)
+    # Linux machine -> which updates OpsTend installs by itself (see updates.host_mode).
+    update_modes: dict[str, str] = field(default_factory=dict)
 
     def name(self, oid: str) -> str:
         return self.names.get(oid, oid.split(":")[-1].split("/")[-1])
@@ -190,9 +192,31 @@ class Reconciler:
                     )
                 )
         security_by_target: dict[str, list[Update]] = defaultdict(list)
+        all_by_target: dict[str, list[Update]] = defaultdict(list)
         for u in obs.updates:
-            if u.security:
+            if u.kind != "package":
+                continue
+            mode = obs.update_modes.get(u.target, "security")
+            if mode == "all":
+                all_by_target[u.target].append(u)
+            elif mode == "security" and u.security:
                 security_by_target[u.target].append(u)
+        for target, ups in all_by_target.items():
+            out.append(
+                Proposal(
+                    Category.PATCH,
+                    target,
+                    tr(
+                        "Install {count} updates on {name}",
+                        count=len(ups),
+                        name=obs.name(target),
+                    ),
+                    tr("This machine installs all updates by itself"),
+                    [Step(action="host.patch", params={"host": target, "security_only": False})],
+                    urgent=any(f.kev and f.target == target for f in obs.findings),
+                    key=f"patch:{target}",
+                )
+            )
         for target, ups in security_by_target.items():
             urgent = any(f.kev and f.target == target for f in obs.findings)
             out.append(

@@ -235,6 +235,7 @@ UPGRADE = {
     "apk": [["apk", "update", "-q"], ["apk", "upgrade", "-q"]],
     "pacman": [["pacman", "-Syu", "--noconfirm"]],
 }
+APT_PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]+(:[a-z0-9]+)?")
 SECURITY_ONLY = {
     "dnf": [["dnf", "-y", "-q", "upgrade", "--security"]],
     "zypper": [["zypper", "-n", "-q", "patch", "--category", "security"]],
@@ -593,14 +594,43 @@ class Linux:
 
     async def upgrade(self, security_only: bool = False) -> None:
         m = self.facts.manager
-        steps = SECURITY_ONLY.get(m) if security_only and m in SECURITY_ONLY else UPGRADE.get(m)
-        if not steps:
+        if security_only and m not in SECURITY_ONLY and m != "apt":
+            # Installing everything instead would be more than was asked for.
+            raise Unsupported(f"Linux ({m})", "installing only security updates")
+        steps = SECURITY_ONLY.get(m) if security_only else UPGRADE.get(m)
+        if not steps and not (security_only and m == "apt"):
             raise Unsupported(f"Linux ({m})", "package upgrades")
         env = {"DEBIAN_FRONTEND": "noninteractive"} if m == "apt" else {}
         if self._refreshing is not None and not self._refreshing.done():
             await asyncio.shield(self._refreshing)  # one package manager call at a time
-        for argv in steps:
+        if security_only and m == "apt":
+            steps = await self._apt_security_steps()
+        for argv in steps or []:
             await self.runner.run(argv, timeout=3600, env=env)
+
+    async def _apt_security_steps(self) -> list[list[str]]:
+        """apt has no "security only" switch: upgrade exactly the packages whose new
+        version comes from a security archive. What they need comes along.
+        """
+        await self.runner.run(["apt-get", "update", "-q"], timeout=900)
+        found = parse_apt_simulate(await self._out(["apt-get", "-s", "-q", "upgrade"]))
+        names = sorted({u["name"] for u in found if u["security"]})
+        if not names:
+            return []
+        if not all(APT_PACKAGE.fullmatch(n) for n in names):
+            raise CommandError(["apt-get"], 1, "unexpected package name")
+        return [
+            [
+                "apt-get",
+                "-y",
+                "-q",
+                "-o",
+                "Dpkg::Options::=--force-confold",
+                "install",
+                "--only-upgrade",
+                *names,
+            ]
+        ]
 
     async def reboot_required(self) -> bool:
         m = self.facts.manager

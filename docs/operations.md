@@ -200,16 +200,20 @@ hour), then looks which updates wait. When it cannot tell, because the lists hav
 arrived for a day, the package manager fails or a needed program is missing, **Systems**
 and **Updates** say so instead of showing "no updates".
 
-| Distribution | Updates found and installed | Security updates recognised, so installed by themselves |
-| --- | --- | --- |
-| Debian, Ubuntu | yes | yes |
-| AlmaLinux and other RHEL relatives, Fedora | yes | yes |
-| openSUSE | yes | no |
-| Alpine | yes | no |
-| Arch (needs `pacman-contrib` and `fakeroot`; the installer brings them) | yes | no |
+| Distribution | Updates found and installed | Security updates told apart | Installs by itself (default) |
+| --- | --- | --- | --- |
+| Debian, Ubuntu | yes | yes | security updates |
+| AlmaLinux and other RHEL relatives, Fedora | yes | yes | security updates |
+| openSUSE | yes | no | all updates |
+| Alpine | yes | no | all updates |
+| Arch (needs `pacman-contrib` and `fakeroot`; the installer brings them) | yes | no | nothing; start updates under **Updates** |
 
-Where security updates are not recognised, nothing is installed by itself: start the
-update under **Updates**.
+Each machine can be set otherwise on its page (**Systems → the machine → Updates**):
+*automatic* (the default above), *security updates*, *all updates* or *only when I start
+them*. Distributions that do not mark security updates offer no *security updates*: there,
+installing everything is the way to close known holes, and doing nothing the alternative.
+Whatever a machine installs by itself runs in the maintenance window and follows the
+automation rules (kill switch, budgets).
 
 ### Rebooting a machine
 

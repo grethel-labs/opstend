@@ -43,7 +43,7 @@ from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, Step
-from opstend.core.models import Node, NodeState, Resources, Trust, Usage, trust_of
+from opstend.core.models import Node, NodeState, Platform, Resources, Trust, Usage, trust_of
 from opstend.core.policy import DISRUPTIVE, Autonomy, Category, Governor, Policy, Verdict
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
@@ -54,7 +54,7 @@ from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
 from opstend.state import Fleet
-from opstend.updates import releases, selfupdate
+from opstend.updates import host_mode, releases, selfupdate
 from opstend.vpn.manager import DOC as VPN_DOC
 from opstend.vpn.manager import (
     SiteVpn,
@@ -1461,6 +1461,11 @@ class Runtime:
             backups=self.store.list("backup"),
             app_updates=self.store.list("app_update"),
             hosts=fleet.hosts(),
+            update_modes={
+                h.id: host_mode.effective(self.store, h)
+                for h in fleet.hosts()
+                if h.platform == Platform.LINUX
+            },
             roles=json.loads(self.store.meta("placement") or "{}").get("assignments"),
             names={
                 **{h.id: h.name for h in fleet.hosts()},
