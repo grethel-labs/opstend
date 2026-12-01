@@ -67,7 +67,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 **Noch nicht**
 
-- Unter Alpine, Arch und openSUSE erkennt OpsTend Sicherheitsupdates nicht als solche und installiert dort nichts von selbst; starte diese Updates unter Updates.
+- Unter Alpine, Arch und openSUSE lassen sich Sicherheitsupdates nicht unterscheiden; Alpine und openSUSE installieren deshalb alle Updates von selbst, Arch wartet auf dich. Jeder Rechner lässt sich anders einstellen.
 - Ein fehlgeschlagenes Host-Update wird nicht zurückgerollt.
 - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
 - Auf deinen eigenen Rechnern ist jedes Backup eine volle Kopie; nur die Kopien außer Haus speichern bloß Änderungen.

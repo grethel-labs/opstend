@@ -40,7 +40,7 @@ export function HostDetail({ id }: { id: string }) {
   const t = useT();
   const isAdmin = useCan("admin");
   const lang = useLang();
-  const { data } = useData<{ host: Host; guests: Guest[]; updates: { id: string; notes: string; current: string; available: string; security: boolean }[]; findings: Finding[]; insights: Insight[]; bridges: { name: string; vlan_aware: boolean; ports: string[]; address: string | null }[] }>(`/api/hosts/${encodeURIComponent(id)}`);
+  const { data, reload } = useData<{ host: Host; guests: Guest[]; updates: { id: string; notes: string; current: string; available: string; security: boolean }[]; findings: Finding[]; insights: Insight[]; bridges: { name: string; vlan_aware: boolean; ports: string[]; address: string | null }[]; update_mode: UpdateMode | null }>(`/api/hosts/${encodeURIComponent(id)}`);
   if (!data) return <Loading />;
   const h = data.host;
   return (
@@ -91,6 +91,7 @@ export function HostDetail({ id }: { id: string }) {
             {data.bridges.length === 0 && <Empty>–</Empty>}
           </Card>
           <Card title="Updates" flush>
+            {data.update_mode && <UpdateModeChoice hostId={h.id} mode={data.update_mode} canChange={isAdmin} onChange={reload} />}
             {data.updates.length === 0 && <Empty>{t("Up to date.")}</Empty>}
             {data.updates.map((u) => (
               <div key={u.id} className="item small"><div className="row between"><b>{u.notes || u.id}</b>{u.security && <span className="pill bad plain">{t("Security")}</span>}</div><span className="muted mono">{u.current} → {u.available}</span></div>
@@ -99,6 +100,42 @@ export function HostDetail({ id }: { id: string }) {
         </div>
       </div>
     </>
+  );
+}
+
+type Mode = "auto" | "security" | "all" | "manual";
+type UpdateMode = { chosen: Mode; effective: Mode; default: Mode; knows_security: boolean; manager: string; why: string };
+
+/** Which updates of this machine OpsTend installs by itself. */
+function UpdateModeChoice({ hostId, mode, canChange, onChange }: { hostId: string; mode: UpdateMode; canChange: boolean; onChange: () => void }) {
+  const t = useT();
+  const [error, setError] = useState<string | null>(null);
+  const names: Record<Mode, string> = {
+    auto: t("Automatic"),
+    security: t("Security updates by themselves"),
+    all: t("All updates by themselves"),
+    manual: t("Only when I start them"),
+  };
+  const choices: Mode[] = mode.knows_security ? ["auto", "security", "all", "manual"] : ["auto", "all", "manual"];
+  const choose = async (updates: Mode) => {
+    setError(null);
+    try {
+      await api.put(`/api/hosts/${encodeURIComponent(hostId)}/update-mode`, { updates });
+      onChange();
+    } catch (e) {
+      setError(String((e as Error).message));
+    }
+  };
+  return (
+    <div className="item small stack" data-testid="update-mode">
+      <label className="lbl">{t("Installs by itself in the maintenance window")}
+        <select className="field" name="update-mode" value={mode.chosen} disabled={!canChange} onChange={(e) => choose(e.target.value as Mode)}>
+          {choices.map((c) => <option key={c} value={c}>{c === "auto" ? `${names.auto}: ${names[mode.default]}` : names[c]}</option>)}
+        </select>
+      </label>
+      <span className="muted">{mode.why}</span>
+      {error && <div className="banner warn">{error}</div>}
+    </div>
   );
 }
 
