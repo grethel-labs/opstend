@@ -86,6 +86,7 @@ nav:
       - Application updates: app-updates.md
       - When a host fails: resilience.md
       - Notifications: notifications.md
+      - Network modules: network-modules.md
       - Operations: operations.md
   - Referenz / reference:
       - Adapter format: reference/adapter.md

@@ -93,6 +93,7 @@ export function HostDetail({ id }: { id: string }) {
           </Card>
           <Card title="Updates" flush>
             {data.update_mode && <UpdateModeChoice hostId={h.id} mode={data.update_mode} canChange={isAdmin} onChange={reload} />}
+            {h.platform === "linux" && isAdmin && <RouterChoice hostId={h.id} />}
             {data.updates.length === 0 && <Empty>{t("Up to date.")}</Empty>}
             {data.updates.map((u) => (
               <div key={u.id} className="item small"><div className="row between"><b>{u.notes || u.id}</b>{u.security && <span className="pill bad plain">{t("Security")}</span>}</div><span className="muted mono">{u.current} → {u.available}</span></div>
@@ -108,6 +109,32 @@ type Mode = "auto" | "security" | "all" | "manual";
 type UpdateMode = { chosen: Mode; effective: Mode; default: Mode; knows_security: boolean; manager: string; why: string };
 
 /** Which updates of this machine OpsTend installs by itself. */
+type Module = { id: string; kind: string; host_id?: string };
+
+/** Whether OpsTend treats this Linux machine as a router between networks. */
+function RouterChoice({ hostId }: { hostId: string }) {
+  const t = useT();
+  const { data, reload } = useData<Module[]>("/api/network/modules", []);
+  const [problem, setProblem] = useState("");
+  if (!data) return null;
+  const on = data.some((m) => m.kind === "linux-router" && m.host_id === hostId);
+  async function change(enabled: boolean) {
+    setProblem("");
+    try {
+      await api.put("/api/network/modules/router", { host_id: hostId, enabled });
+      reload();
+    } catch (e) {
+      setProblem(String((e as Error).message));
+    }
+  }
+  return (
+    <Card title={t("Router")} sub={t("If this machine routes between your networks, OpsTend shows them with their clients and can block traffic between them.")}>
+      <label className="chk"><input type="checkbox" name="router" checked={on} onChange={(e) => change(e.target.checked)} />{t("This machine routes between networks")}</label>
+      {problem && <div className="banner warn small">{problem}</div>}
+    </Card>
+  );
+}
+
 function UpdateModeChoice({ hostId, mode, canChange, onChange }: { hostId: string; mode: UpdateMode; canChange: boolean; onChange: () => void }) {
   const t = useT();
   const [error, setError] = useState<string | null>(null);

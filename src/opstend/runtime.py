@@ -67,6 +67,7 @@ from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
 from opstend.i18n import tr
 from opstend.integrations import Integrations
+from opstend.network import modules as network_modules
 from opstend.secrets import DataKey, Vault
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
@@ -230,6 +231,7 @@ class Runtime:
         self.backend.remove_node = self.remove_node
         self.backend.secrets = self.secrets_action
         self.backend.secret_access = lambda: secretstore.keep_nodes(self)
+        self.backend.router = lambda host_id: network_modules.router_for(self, host_id)
         if isinstance(self.backend, actions.DemoBackend):
             self.backend.vpn = self.vpn
         if isinstance(self.backend, actions.LiveBackend):
@@ -1836,6 +1838,7 @@ class Runtime:
         """Leader: read the shared integrations; machines reported by their nodes stay."""
         self.refresh_integrations()
         snapshot = await self.integrations.collect()
+        await network_modules.collect(self, snapshot)
         keep = sorted({n["host_id"] for n in self.store.list("node") if n.get("host_id")})
         for kind, docs in snapshot.items():
             await self.write({"op": "replace", "kind": kind, "docs": docs, "keep": keep})
