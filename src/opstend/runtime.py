@@ -129,7 +129,9 @@ class _QuietServer(uvicorn.Server):
 
 
 class Runtime:
-    def __init__(self, config: Config, *, demo: bool = False, demo_delay: float = 0.6) -> None:
+    def __init__(
+        self, config: Config, *, demo: bool = False, demo_delay: float = 0.6, scale: int = 0
+    ) -> None:
         self.config = config
         self.demo = demo
         data = Path(config.data_dir)
@@ -181,6 +183,10 @@ class Runtime:
             self._no_ping = no_ping
 
             fixtures.load(self.store)
+            if scale:
+                from opstend.demo import scale as large
+
+                large.grow(self.store, scale)
             self.integrations = Integrations()
             self.machines = Machines({}, list, dict, None)
             self.backend: actions.Backend = actions.DemoBackend(self.store, demo_delay)

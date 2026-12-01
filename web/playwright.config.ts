@@ -3,8 +3,10 @@ import { defineConfig, devices } from "@playwright/test";
 const port = 8091;
 // The guide check changes the demo (it adds hosts), so it gets its own one.
 const guidePort = 8092;
-const demo = (listen: number) => ({
-  command: `uv run opstend demo --listen 127.0.0.1:${listen} --demo-delay 0.05`,
+// A fleet of the size 1.0 promises: 200 machines, 800 VMs and containers, 50 applications.
+const largePort = 8093;
+const demo = (listen: number, extra = "") => ({
+  command: `uv run opstend demo --listen 127.0.0.1:${listen} --demo-delay 0.05${extra}`,
   cwd: "..",
   url: `http://127.0.0.1:${listen}/api/session`,
   reuseExistingServer: !process.env.CI,
@@ -20,7 +22,7 @@ const onlineDemo = {
   timeout: 180_000,
 };
 
-const app = { testIgnore: /(mobile|guide|online-demo)\.spec\.ts/ };
+const app = { testIgnore: /(mobile|guide|online-demo|scale)\.spec\.ts/ };
 const phone = { testMatch: /mobile\.spec\.ts/ };
 const viewport = { width: 1440, height: 900 };
 
@@ -28,6 +30,7 @@ const chromium = [
   { name: "desktop", use: { ...devices["Desktop Chrome"], viewport }, ...app },
   { name: "guide", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 }, baseURL: `http://127.0.0.1:${guidePort}` }, testMatch: /guide\.spec\.ts/ },
   { name: "phone", use: { ...devices["Pixel 7"] }, ...phone },
+  { name: "large", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${largePort}` }, testMatch: /scale\.spec\.ts/ },
   { name: "online-demo", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${onlinePort}/` }, testMatch: /online-demo\.spec\.ts/ },
 ];
 
@@ -49,5 +52,5 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   use: { baseURL: `http://127.0.0.1:${port}`, locale: "de-DE", trace: "off" },
   projects: other ?? chromium,
-  webServer: other ? [demo(port)] : [demo(port), demo(guidePort), onlineDemo],
+  webServer: other ? [demo(port)] : [demo(port), demo(guidePort), demo(largePort, " --scale 200"), onlineDemo],
 });

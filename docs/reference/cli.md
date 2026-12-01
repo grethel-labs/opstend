@@ -65,7 +65,7 @@ options:
 
 ```text
 usage: opstend demo [-h] [--listen LISTEN] [--config CONFIG] [--tls-cert TLS_CERT]
-                    [--tls-key TLS_KEY] [--demo-delay DEMO_DELAY]
+                    [--tls-key TLS_KEY] [--demo-delay DEMO_DELAY] [--scale MACHINES]
 
 options:
   -h, --help            show this help message and exit
@@ -74,6 +74,8 @@ options:
   --tls-cert TLS_CERT
   --tls-key TLS_KEY
   --demo-delay DEMO_DELAY
+  --scale MACHINES      add this many machines with VMs, updates and findings, and 50
+                        applications
 ```
 
 ## `opstend agent`
