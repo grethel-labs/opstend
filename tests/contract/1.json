@@ -163,6 +163,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/network/modules": {
+   "required": [],
+   "body": []
+  },
   "GET /api/network/topology": {
    "required": [],
    "body": []
@@ -686,6 +690,24 @@
     "reason"
    ]
   },
+  "POST /api/network/blocks": {
+   "required": [
+    "body:source",
+    "body:target"
+   ],
+   "body": [
+    "source",
+    "target"
+   ]
+  },
+  "POST /api/network/blocks/remove": {
+   "required": [
+    "body:rule"
+   ],
+   "body": [
+    "rule"
+   ]
+  },
   "POST /api/network/explain": {
    "required": [
     "body:dst",
@@ -1169,6 +1191,15 @@
     "client_secret",
     "settings",
     "your_password"
+   ]
+  },
+  "PUT /api/network/modules/router": {
+   "required": [
+    "body:host_id"
+   ],
+   "body": [
+    "enabled",
+    "host_id"
    ]
   },
   "PUT /api/notifications": {

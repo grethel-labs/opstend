@@ -109,6 +109,10 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/guests/{guest_id}/jobs` | operator | Preview a job for a guest: `power`, `snapshot`, `snapshot_rollback`, `snapshot_delete`, `backup`, `clone` or `migrate` |
 | `GET /api/services` | viewer | All services with the guest and host they run on |
 | `GET /api/network` | viewer | Devices, networks, clients, firewall rules, tunnels, publications and network insights |
+| `GET /api/network/modules` | viewer | The network modules (UniFi, Linux routers) and what each can change |
+| `PUT /api/network/modules/router` | admin | Treat a Linux machine OpsTend manages as a router between networks, or no more |
+| `POST /api/network/blocks` | operator | Prepare a job that blocks traffic from one network of a router to another |
+| `POST /api/network/blocks/remove` | operator | Prepare a job that allows traffic again that OpsTend blocked on a router |
 | `GET /api/system-services` | viewer | Every slot the system needs and what fills it: built in, run by OpsTend, external, not set up, or not possible yet |
 | `GET /api/network/topology` | viewer | The network as PlantUML for excaliplant |
 | `POST /api/network/explain` | viewer | How `src` reaches `dst` (optionally on `port`): the path through VLANs and the firewall, and what blocks it |
@@ -1555,6 +1559,50 @@ Role: **operator**.
 Devices, networks, clients, firewall rules, tunnels, publications and network insights.
 
 Role: **viewer**.
+
+### `GET /api/network/modules`
+
+The network modules (UniFi, Linux routers) and what each can change.
+
+Role: **viewer**.
+
+### `PUT /api/network/modules/router`
+
+Treat a Linux machine OpsTend manages as a router between networks, or no more.
+
+Role: **admin**.
+
+Body (`RouterChoice`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `host_id` | string | **required** |  |
+| `enabled` | boolean | `true` |  |
+
+### `POST /api/network/blocks`
+
+Prepare a job that blocks traffic from one network of a router to another.
+
+Role: **operator**.
+
+Body (`BlockNetworks`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `source` | string | **required** |  |
+| `target` | string | **required** |  |
+
+### `POST /api/network/blocks/remove`
+
+Prepare a job that allows traffic again that OpsTend blocked on a router.
+
+Role: **operator**.
+
+Body (`UnblockNetworks`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `rule` | string | **required** |  |
 
 ### `GET /api/network/topology`
 
