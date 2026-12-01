@@ -15,6 +15,7 @@ from opstend.builder import draft as draft_rules
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
 from opstend.deploy import analyzer
+from opstend.deploy.spec import WorkloadSpec, validate
 from opstend.i18n import tr, translate
 from opstend.selfmanage import recovery
 from opstend.system_services import role_of
@@ -106,6 +107,15 @@ def own_adapter_id(text: str) -> str:
     )
     wanted = re.sub(r"[^a-z0-9]+", "-", (found.group(1) if found else "").strip().lower())
     return wanted.strip("-")[:40] or "own-adapter"
+
+
+class DeployFromSpec(BaseModel):
+    spec: WorkloadSpec
+    host: str | None = None
+    public_ok: bool = False
+    # As for `/api/workloads`: values of the drafted adapter's settings; secrets write-only.
+    settings: dict[str, Any] = Field(default_factory=dict)
+    secrets: dict[str, str] = Field(default_factory=dict)
 
 
 def routes(
@@ -381,6 +391,32 @@ def routes(
             s.user,
             reason=", ".join(x["text"] for x in info["isolation"][:3]),
         )
+
+    @app.post("/api/deploy")
+    async def deploy(body: DeployFromSpec, s: Any = Depends(operator)) -> Any:
+        """Deploy an analyzed application (see `/api/deploy/analyze`). Like every application
+        that does not come from a reviewed adapter, it becomes a drafted adapter and runs in
+        a sealed sandbox first; returns that previewed job.
+        """
+        problems = [v for v in validate(body.spec, allow_public=body.public_ok) if v.blocking]
+        if problems:
+            raise HTTPException(422, "; ".join(f"{v.service}: {v.message}" for v in problems))
+        if unbuilt := [svc.name for svc in body.spec.services if not svc.image]:
+            raise HTTPException(
+                422,
+                tr("OpsTend runs published images; {services} would have to be built first.",
+                   services=", ".join(unbuilt)),
+            )  # fmt: skip
+        draft = adapter_from_spec(body.spec, body.spec.source)
+        await rt.write(
+            {"op": "put", "kind": "adapter", "id": draft.id, "data": draft.model_dump(mode="json")}
+        )
+        rt.audit.record(s.user, "adapter.draft", f"adapter/{draft.id}", detail={"from": "spec"})
+        request = manager.InstallRequest(
+            adapter=draft.id, id=body.spec.name, name=body.spec.name, host=body.host,
+            settings=body.settings, secrets=body.secrets,
+        )  # fmt: skip
+        return await install(request, s)
 
     def move_blockers(w: Workload) -> list[str]:
         """Reasons this workload cannot be moved at all."""

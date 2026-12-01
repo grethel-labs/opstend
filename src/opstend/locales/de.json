@@ -2073,5 +2073,11 @@
  "Your sign-in at the identity provider confirms this if it is less than ten minutes old.": "Deine Anmeldung beim Identitätsanbieter bestätigt das, wenn sie weniger als zehn Minuten alt ist.",
  "no": "nein",
  "or with a local account": "oder mit einem lokalen Konto",
- "{name} signed in, but none of their groups has a role in OpsTend.": "{name} hat sich angemeldet, aber keine der Gruppen hat eine Rolle in OpsTend."
+ "{name} signed in, but none of their groups has a role in OpsTend.": "{name} hat sich angemeldet, aber keine der Gruppen hat eine Rolle in OpsTend.",
+ "Changing a bridge reconfigures the network of the whole host, and OpsTend has not done this on a real Proxmox host yet. Turn on \"VLAN aware\" for the bridge in Proxmox under System, Network; OpsTend sees the change.": "Eine Bridge zu ändern stellt das Netz des ganzen Hosts um, und OpsTend hat das auf einem echten Proxmox-Host noch nicht getan. Schalte \"VLAN aware\" für die Bridge in Proxmox unter System, Netzwerk ein; OpsTend sieht die Änderung.",
+ "Changing UniFi devices has not been tested against real UniFi hardware yet. Change the port profile in the UniFi app; OpsTend sees the change.": "Änderungen an UniFi-Geräten sind noch nicht an echter UniFi-Hardware getestet. Ändere das Port-Profil in der UniFi-App; OpsTend sieht die Änderung.",
+ "Changing UniFi devices has not been tested against real UniFi hardware yet. Add the rule in the UniFi app; OpsTend sees the change.": "Änderungen an UniFi-Geräten sind noch nicht an echter UniFi-Hardware getestet. Lege die Regel in der UniFi-App an; OpsTend sieht die Änderung.",
+ "Public entries are planned after version 1.0. To shut an application off from the internet now, close it off on its page.": "Öffentliche Eingänge sind für nach Version 1.0 geplant. Um eine Anwendung jetzt vom Internet abzuschneiden, schotte sie auf ihrer Seite ab.",
+ "Not possible from OpsTend yet:": "Mit OpsTend noch nicht möglich:",
+ "OpsTend runs published images; {services} would have to be built first.": "OpsTend startet veröffentlichte Images; {services} müsste erst gebaut werden."
 }
