@@ -98,7 +98,7 @@ export function OwnBackup() {
 
       {data.kit && (
         <Card title={t("Where copies are")} sub={t("Every node keeps the newest copy. It cannot read it. Places with a current copy: {count}.", { count: data.places_with_current_copy })} flush>
-          <div className="table-wrap"><table>
+          <div className="table-wrap" tabIndex={0}><table>
             <thead><tr><th>{t("Node")}</th><th>{t("Site")}</th><th>{t("Saved copy")}</th></tr></thead>
             <tbody>{data.nodes.map((n) => (
               <tr key={n.id}>

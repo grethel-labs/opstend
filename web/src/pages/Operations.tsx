@@ -113,7 +113,7 @@ export function Operations() {
       <div className="grid split">
         <div className="grid">
           <Card title={t("Sites")} sub={t("Reachability and workload")} flush>
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0}>
               <table>
                 <thead><tr><th>{t("Site")}</th><th>Hosts</th><th>{t("Workloads")}</th><th>{t("State")}</th></tr></thead>
                 <tbody>

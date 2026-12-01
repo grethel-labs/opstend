@@ -37,7 +37,7 @@ export function Infrastructure() {
       ]} />
       {tab === "guests" ? <GuestTable guests={shownGuests} /> : (
         <Card flush>
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0}>
             <table>
               <thead><tr><th>Host</th><th>{t("Platform")}</th><th className="hide-sm">CPU</th><th className="hide-sm">{t("Memory")}</th><th>{t("VMs and containers")}</th><th>Updates</th><th>{t("State")}</th></tr></thead>
               <tbody>
@@ -45,8 +45,8 @@ export function Infrastructure() {
                   <tr key={h.id} className="link" data-zorec={`host-${h.id}`} onClick={() => go(`/hosts/${encodeURIComponent(h.id)}`)}>
                     <td><b>{h.name}</b><span className="sub">{h.address} · {h.site}</span></td>
                     <td>{h.platform === "proxmox" ? "Proxmox VE" : "Linux"}<span className="sub">{h.os}</span></td>
-                    <td className="hide-sm" style={{ minWidth: 120 }}><span className="num">{pct(h.usage.cpu_pct)}</span><Meter value={h.usage.cpu_pct} max={100} /></td>
-                    <td className="hide-sm" style={{ minWidth: 140 }}><span className="num">{gb(h.usage.memory_mb)} / {gb(h.capacity.memory_mb)}</span><Meter value={h.usage.memory_mb} max={h.capacity.memory_mb} /></td>
+                    <td className="hide-sm" style={{ minWidth: 120 }}><span className="num">{pct(h.usage.cpu_pct)}</span><Meter value={h.usage.cpu_pct} max={100} label={`CPU ${h.name}`} /></td>
+                    <td className="hide-sm" style={{ minWidth: 140 }}><span className="num">{gb(h.usage.memory_mb)} / {gb(h.capacity.memory_mb)}</span><Meter value={h.usage.memory_mb} max={h.capacity.memory_mb} label={`${t("Memory")} ${h.name}`} /></td>
                     <td className="num">{h.running} / {h.guests}</td>
                     <td className="num">
                       {h.updates ? <span className="pill warn plain">{h.updates}</span> : !h.update_problem && "–"}
@@ -70,7 +70,7 @@ export function GuestTable({ guests }: { guests: Guest[] }) {
   const kind = { vm: "VM", lxc: "LXC", container: "Container" };
   return (
     <Card flush>
-      <div className="table-wrap">
+      <div className="table-wrap" tabIndex={0}>
         <table>
           <thead><tr><th>{t("Name")}</th><th>{t("Kind")}</th><th>Host</th><th className="hide-sm">{t("Address")}</th><th className="hide-sm">VLAN</th><th>{t("State")}</th></tr></thead>
           <tbody>

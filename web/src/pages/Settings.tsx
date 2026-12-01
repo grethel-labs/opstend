@@ -113,7 +113,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
           {policy.kill_switch ? t("Automation is paused") : t("Automation is active")}</label>
       </Card>
       <Card title={t("What OpsTend may do on its own")} flush>
-        <div className="table-wrap"><table>
+        <div className="table-wrap" tabIndex={0}><table>
           <thead><tr><th>{t("Area")}</th><th>{t("Behavior")}</th></tr></thead>
           <tbody>{cats.map(([k, en]) => (
             <tr key={k}><td>{t(en)}</td><td>

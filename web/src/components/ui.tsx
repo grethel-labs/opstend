@@ -58,8 +58,8 @@ export function HealthPill({ health }: { health: Health }) {
   return <Pill state={health} />;
 }
 
-export function Meter({ value, max, label }: { value: number | null | undefined; max: number; label?: string }) {
-  if (value == null || !max) return <div className="meter" aria-label={label} />;
+export function Meter({ value, max, label }: { value: number | null | undefined; max: number; label: string }) {
+  if (value == null || !max) return <div className="meter" />;
   const ratio = Math.min(1, value / max);
   const tone = ratio > 0.9 ? "bad" : ratio > 0.75 ? "warn" : "";
   return (

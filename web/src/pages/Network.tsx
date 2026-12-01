@@ -144,7 +144,7 @@ function Devices({ data }: { data: NetworkData }) {
   const kind = { gateway: "Gateway", switch: "Switch", ap: t("Access point"), other: t("Device") };
   return (
     <Card flush>
-      <div className="table-wrap"><table>
+      <div className="table-wrap" tabIndex={0}><table>
         <thead><tr><th>{t("Device")}</th><th>{t("Kind")}</th><th className="hide-sm">{t("Address")}</th><th>{t("Ports up")}</th><th>Firmware</th><th>{t("State")}</th></tr></thead>
         <tbody>{data.devices.map((d) => (
           <tr key={d.id} className="link" onClick={() => go(`/devices/${encodeURIComponent(d.id)}`)}>
@@ -169,7 +169,7 @@ function Clients({ data }: { data: NetworkData }) {
   const visible = data.clients.filter((c) => c.name);
   return (
     <Card flush>
-      <div className="table-wrap"><table>
+      <div className="table-wrap" tabIndex={0}><table>
         <thead><tr><th>Client</th><th>{t("Address")}</th><th>VLAN</th><th>{t("Connected via")}</th><th>{t("Signal")}</th><th /></tr></thead>
         <tbody>{visible.map((c) => (
           <tr key={c.mac}>
@@ -192,7 +192,7 @@ function Vlans({ data }: { data: NetworkData }) {
   return (
     <div className="grid cols-2">
       <Card title={t("Networks")} flush>
-        <div className="table-wrap"><table>
+        <div className="table-wrap" tabIndex={0}><table>
           <thead><tr><th>{t("Network")}</th><th>VLAN</th><th>Subnetz</th><th>{t("Isolated")}</th></tr></thead>
           <tbody>{data.networks.map((n) => (
             <tr key={n.id}><td><b>{n.name}</b><span className="sub">{n.purpose}</span></td><td className="num">{n.vlan ?? 1}</td><td className="mono">{n.subnet}</td><td>{n.isolated ? <span className="pill ok plain">{t("yes")}</span> : "–"}</td></tr>
@@ -200,7 +200,7 @@ function Vlans({ data }: { data: NetworkData }) {
         </table></div>
       </Card>
       <Card title={t("Firewall rules")} sub={t("In evaluation order")} flush>
-        <div className="table-wrap"><table>
+        <div className="table-wrap" tabIndex={0}><table>
           <thead><tr><th>#</th><th>{t("Rule")}</th><th>{t("From → To")}</th><th>{t("Effect")}</th></tr></thead>
           <tbody>{data.firewall.map((r) => (
             <tr key={r.id}><td className="num">{r.order}</td><td><b>{r.name}</b>{r.ports && <span className="sub">{r.protocol} {r.ports}</span>}</td><td>{r.src.replace("net:", "")} → {r.dst.replace("net:", "")}</td><td><span className={`pill ${r.action === "allow" ? "ok" : "bad"} plain`}>{r.action === "allow" ? t("allow") : t("drop")}</span></td></tr>
