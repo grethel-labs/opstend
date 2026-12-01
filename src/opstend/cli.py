@@ -26,7 +26,8 @@ def _serve(args: argparse.Namespace, demo: bool) -> int:
     from opstend.runtime import Runtime
 
     config = Config.load(args.config)
-    rt = Runtime(config, demo=demo, demo_delay=args.demo_delay if demo else 0.6)
+    scale = getattr(args, "scale", 0) if demo else 0
+    rt = Runtime(config, demo=demo, demo_delay=args.demo_delay if demo else 0.6, scale=scale)
     host, _, port = (args.listen or config.listen.web).rpartition(":")
     ssl = {}
     if args.tls_cert and args.tls_key:
@@ -124,6 +125,10 @@ def build_parser() -> argparse.ArgumentParser:
     demo.add_argument("--tls-cert")
     demo.add_argument("--tls-key")
     demo.add_argument("--demo-delay", type=float, default=0.6)
+    demo.add_argument(
+        "--scale", type=int, default=0, metavar="MACHINES",
+        help="add this many machines with VMs, updates and findings, and 50 applications",
+    )  # fmt: skip
 
     sub.add_parser("agent", help="run the privileged host agent (root, Unix socket only)")
 
