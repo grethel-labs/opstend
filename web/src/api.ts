@@ -11,6 +11,8 @@ export type Session = {
   demo: boolean;
   version: string;
   site?: string;
+  source?: "local" | "oidc";
+  oidc?: { label: string } | null;
   removed?: boolean;
   /** Set on a machine that only carries out: where the web app that decides runs. */
   managed_by?: string[];

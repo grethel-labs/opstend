@@ -80,6 +80,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/offsite` | admin (web app only) | Stop copying backups outside |
 | `GET /api/offsite/copies` | admin | Every copy in the storage outside, newest first, asked there right now |
 | `POST /api/offsite/fetch` | operator | Bring a copy back to one of your machines, so it can be restored |
+| `GET /api/identity/oidc` | admin | How signing in with an identity provider is set up, without the client secret, and the callback addresses to register there |
+| `PUT /api/identity/oidc` | admin (web app only) | Change how people sign in with an identity provider |
+| `POST /api/identity/oidc/test` | admin | Read the provider's discovery document and keys with these settings |
 | `GET /api/web-certificate` | viewer | This node's web certificate (it is public), and whether a program using the address of this request will accept its names |
 | `GET /api/tokens` | admin | The API tokens, without their secrets |
 | `POST /api/tokens` | admin (web app only) | Create an API token |
@@ -437,6 +440,33 @@ Body (`Confirmed`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `your_password` | string |  |  |
+
+### `GET /api/identity/oidc`
+
+How signing in with an identity provider is set up, without the client secret,
+and the callback addresses to register there.
+
+Role: **admin**.
+
+### `PUT /api/identity/oidc`
+
+Change how people sign in with an identity provider. Needs your password.
+
+Role: **admin (web app only)**.
+
+Body (`Change`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `settings` | object | **required** |  |
+| `client_secret` | string |  |  |
+| `your_password` | string |  |  |
+
+### `POST /api/identity/oidc/test`
+
+Read the provider's discovery document and keys with these settings.
+
+Role: **admin**.
 
 ## System services
 

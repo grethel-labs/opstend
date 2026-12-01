@@ -91,6 +91,10 @@ def routes(
         """Someone at an unlocked screen must not be able to change how one signs in."""
         if rt.demo:
             return
+        if user.get("source") == "oidc":
+            raise HTTPException(
+                409, tr("Your identity provider handles how you sign in, also a second factor.")
+            )
         if not sessions.allow_login(f"account:{user['id']}"):
             raise HTTPException(429, tr("Too many attempts. Wait five minutes."))
         if not check_password(password, user["password"]):

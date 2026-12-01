@@ -115,6 +115,42 @@ fleet; rights per site do not exist yet.
 
 Passkeys are not supported yet.
 
+### Signing in with your identity provider
+
+Under **Settings → Accounts**, OpsTend can offer a button to sign in with any **OpenID
+Connect** provider: authentik, Keycloak, Zitadel, Microsoft Entra ID, Google and others.
+
+1. At the provider, create a client for OpsTend and register the redirect addresses the
+   page shows, one per controller (`https://<controller>:8443/api/auth/oidc/callback`).
+   A confidential client gets a secret; a public one works too, with PKCE alone.
+2. In OpsTend, enter the provider's address (its *issuer*), the client id and secret,
+   and which **groups** become administrators, operators or viewers. *Test the
+   connection* reads the provider's settings and keys.
+
+How it is checked:
+
+- Authorization Code flow with **PKCE** (S256), `state` and `nonce`; the code only counts
+  in the browser that started the sign-in, and only once.
+- The ID token's signature is checked with the provider's published keys (RSA, ECDSA,
+  EdDSA; never HMAC or "none"), and its issuer, audience, expiry and nonce.
+- The groups come from the token or the userinfo endpoint (claim `groups` by default;
+  `realm_access.roles` for Keycloak realm roles). **Nobody without a group that gets a
+  role is let in**, and the role follows the groups at every sign-in.
+- The client secret is stored encrypted like other secrets; a private CA of the provider
+  can be trusted for this connection alone.
+
+What changes for people who sign in this way:
+
+- They have no password in OpsTend. Where an action needs your password (accounts,
+  recovery code, data key, off-site storage), a sign-in of the **last ten minutes** counts
+  instead; otherwise sign out and in again.
+- Their second factor is the provider's business.
+- **Local accounts keep working**, and the last local administrator cannot be removed or
+  demoted by anyone: when the provider is down, that account is the way back in.
+
+Tested on 1 December 2026 against Keycloak 26.8 in the lab, in a real browser, with a
+confidential client and the provider's own CA.
+
 ## Jobs and what they may be given
 
 Every change is a job. `POST /api/jobs` creates free-form jobs only for actions whose
