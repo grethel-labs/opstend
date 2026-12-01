@@ -159,6 +159,21 @@ belong to the application named in the preview, and nothing is started a second 
 while its host answers. Removing nodes and changing the VPN need an administrator's
 approval.
 
+## Vulnerabilities in applications
+
+Every six hours the leader scans the image of every running application with Trivy. The
+scanner runs as a container of a fixed digest on the leader's own machine, so no scanner
+is installed anywhere, and each image is named by the digest that actually runs. Its
+database lives in the volume `opstend-trivy-cache`. An image that cannot be scanned
+shows up as *Security scan incomplete* on its application instead of looking clean.
+
+An application counts as reached from the internet when one of its ports is published to
+the public, or offered to the local network on a machine at another site (a rented
+server has no network in front of it). When such an application has a flaw from CISA's
+list of known exploited vulnerabilities, OpsTend offers to **close it off**: it restarts
+once with no port published and keeps its data. *Open again* restores exactly the ports
+it had. Both are ordinary jobs with a preview and a rollback.
+
 ## Secrets
 
 Secrets live in files under `/etc/opstend/secrets` (0600, owner `opstend`) or systemd

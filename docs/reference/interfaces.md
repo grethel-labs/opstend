@@ -1,0 +1,52 @@
+# Interfaces and the standards they follow
+
+Every way into or out of OpsTend, and the published standard or official interface it
+uses. Where none exists, it says so, and why. Checked on 1 December 2026; a change to an
+interface must update this page.
+
+## Into OpsTend
+
+| Interface | Standard | Notes |
+| --- | --- | --- |
+| Web app and API | HTTPS (TLS 1.2 and 1.3), REST with JSON, described in **OpenAPI 3.1** at `/api/openapi.json` | [API reference](api.md) |
+| API tokens | **Bearer tokens** (RFC 6750) | the secret is an Ed25519 key; only its public half is stored |
+| Second factor | **TOTP** (RFC 6238), recovery codes | tested against the RFC's vectors |
+| AI programs | **Model Context Protocol** 2026-07-28 and 2025-11-25 … 2024-11-05, Streamable HTTP | [MCP](../mcp.md) |
+| Monitoring | **Prometheus text exposition** 0.0.4 at `/metrics` | read with any API token |
+| Desired state | YAML described by **JSON Schema** 2020-12: [apply](apply.schema.json), [adapters](adapter.schema.json) | editors check files with it |
+| Adapters from repositories | **Compose Specification** and Containerfiles are read to draft an adapter | the adapter format itself is OpsTend's own |
+| Installed app | **Web App Manifest** and a service worker (PWA) | |
+| Releases | **Sigstore** signature of `SHA256SUMS`, SLSA build provenance, **CycloneDX** SBOMs | checked before every self-update |
+
+## Between nodes
+
+| Interface | Standard | Notes |
+| --- | --- | --- |
+| Transport | **mutual TLS 1.3**, X.509 certificates from the cluster's own CA | the node id is in the certificate |
+| Agreement | the **Raft** algorithm (Ongaro, Ousterhout 2014), own implementation | messages are JSON over HTTPS |
+| VPN | **WireGuard** | `wg` and `ip`, no wg-quick hooks |
+
+## Out of OpsTend
+
+| System | Standard or official interface | Notes |
+| --- | --- | --- |
+| Proxmox VE | the official **Proxmox VE REST API** with API tokens | certificate pinned |
+| Linux machines | **OpenSSH** with pinned host keys; the distribution's package manager (apt, dnf, zypper, apk, pacman); **systemd** or OpenRC | commands run through an allowlist, never a shell string |
+| Containers | **OCI** images and runtime through **Podman**; networks and firewall with **nftables** | |
+| VMs on Linux | **libvirt** (`virsh`) | |
+| UniFi | the controller's **private API** (`/api/s/<site>`, cookie sign-in) | **Deviation.** Ubiquiti's official Network API (API key) does not yet offer what OpsTend reads (firewall, port profiles); moving reads to it is on the list for network modules. Tested against recorded data only |
+| Notifications: ntfy | the **ntfy publish API** (JSON), Bearer token | |
+| Notifications: webhooks | **Standard Webhooks** (HMAC-SHA256 over id, time and body; `webhook-id`, `webhook-timestamp`, `webhook-signature`) | verified against the specification's example |
+| Language models | **OpenAI Chat Completions** (also local servers), the **Anthropic Messages API** through the official SDK, **Ollama**'s chat API; tool calling in each | |
+| Model service | [grethel-labs/inference](https://github.com/grethel-labs/inference): OpenAI-compatible | |
+| Backups outside the fleet | **restic** repositories on the **S3 API** or **SFTP** | encrypted before they leave |
+| Vulnerability data | **OSV** schema and API, **CISA KEV** feed, **FIRST EPSS** API; Trivy | |
+| Releases | GitHub Releases | |
+| Diagrams | **PlantUML** | |
+
+## Not yet
+
+On the way to 1.0 (see the [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md)):
+sign-in with **OpenID Connect**, notifications by **e-mail (SMTP)** and **Web Push**
+(RFC 8030, 8291, 8292), secrets in **OpenBao** (Vault API). After 1.0: **WebAuthn**
+passkeys, **ACME** certificates, **SNMP** and **LLDP** for network devices.
