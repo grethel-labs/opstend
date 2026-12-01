@@ -688,6 +688,13 @@ def pillars() -> list[dict[str, Any]]:
         for key in ("works", "missing"):
             if len(p["en"][key]) != len(p["de"][key]):
                 problems.append(f"pillars.yaml: {p['id']}.{key} differs between en and de")
+            for lang in ("en", "de"):
+                problems.extend(
+                    f"pillars.yaml: {p['id']}.{lang}.{key} has an item that YAML read as "
+                    f"{type(item).__name__} (a ': ' in it?); write it as plain text"
+                    for item in p[lang][key]
+                    if not isinstance(item, str)
+                )
     return list(data)
 
 
