@@ -656,7 +656,6 @@ WORDS = {
 DEMO_ONLY = {
     "deploy.apply": "deploy an analyzed repository directly (use the application catalog)",
     "host.bridge_vlan_aware": "make a Linux bridge VLAN-aware",
-    "host.reboot": "reboot a host",
     "publication.withdraw": "withdraw public access",
     "unifi.firewall_block": "add a UniFi firewall rule",
     "unifi.port_vlans": "change the VLANs of a UniFi port",

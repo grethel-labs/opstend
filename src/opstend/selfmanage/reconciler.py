@@ -177,6 +177,18 @@ class Reconciler:
                             key=f"quarantine:{service}",
                         )
                     )
+        for h in obs.hosts:
+            if h.needs_reboot and h.platform == "linux":
+                out.append(
+                    Proposal(
+                        Category.POWER,
+                        h.id,
+                        tr("Reboot {name}", name=h.name),
+                        tr("An installed update takes effect only after a reboot"),
+                        [Step(action="host.reboot", params={"host": h.id})],
+                        key=f"reboot:{h.id}",
+                    )
+                )
         security_by_target: dict[str, list[Update]] = defaultdict(list)
         for u in obs.updates:
             if u.security:

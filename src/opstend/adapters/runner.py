@@ -38,6 +38,7 @@ ALLOWED = {
     "checkupdates",
     # services and init
     "systemctl",
+    "reboot",
     "rc-service",
     "rc-update",
     "journalctl",

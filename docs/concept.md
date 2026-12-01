@@ -69,7 +69,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - A failed host update is not rolled back.
 - Reading release notes and security advisories of applications.
 - On your own machines every backup is a full copy; only the copies outside the fleet keep what changed.
-- Rebooting hosts and withdrawing public access automatically.
+- Withdrawing public access automatically.
 
 <a id="adapters"></a>
 

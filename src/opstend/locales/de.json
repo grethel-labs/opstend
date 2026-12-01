@@ -2002,5 +2002,11 @@
  "Prepare an application action": "App-Aktion vorbereiten",
  "Prepare a VM or container action": "VM- oder Container-Aktion vorbereiten",
  "Prepare updates": "Updates vorbereiten",
- "Prepare a network fix": "Netzwerk-Korrektur vorbereiten"
+ "Prepare a network fix": "Netzwerk-Korrektur vorbereiten",
+ "An installed update takes effect only after a reboot": "Ein installiertes Update wirkt erst nach einem Neustart",
+ "Reboot {h_p}; what runs on it stops until it is back": "{h_p} neu starten; was darauf läuft, steht still, bis er zurück ist",
+ "Reboot {name}": "{name} neu starten",
+ "Rebooting it now would leave {left} of {needed} needed controllers. Wait until the others are healthy.": "Ein Neustart jetzt ließe {left} von {needed} nötigen Controllern übrig. Warte, bis die anderen gesund sind.",
+ "This machine is not reached through a Proxmox connection.": "Dieser Rechner wird nicht über eine Proxmox-Anbindung erreicht.",
+ "{text}. Not possible now: {reason}": "{text}. Gerade nicht möglich: {reason}"
 }
