@@ -187,7 +187,12 @@ class Store:
         node that had not heard of the change yet could not bring the old key back.
         """
         current = json.loads(self.meta(DATA_KEY_META) or "{}").get("current")
-        if current and (data.get("sealed") or {}).get("kid") != current:
+        if not current:
+            return
+        # A secret held in OpenBao has no ciphertext here, only where it is.
+        if "sealed" not in data and data.get("held") == "openbao" and data.get("path"):
+            return
+        if (data.get("sealed") or {}).get("kid") != current:
             raise StaleKey("sealed with an earlier key; save it again")
 
     def rekey(self, secrets: dict[str, Any], meta: str | None) -> int:

@@ -28,7 +28,7 @@ from opstend.ai_tools import http as mcp_http
 from opstend.ai_tools import server as mcp_server
 from opstend.api import account as account_api
 from opstend.api import builds as builds_api
-from opstend.api import console_api, onboarding_api, proxmox_api, zorec_api
+from opstend.api import console_api, onboarding_api, proxmox_api, secrets_api, zorec_api
 from opstend.api import disaster as disaster_api
 from opstend.api import identity as identity_api
 from opstend.api import notifications as notifications_api
@@ -645,6 +645,7 @@ def build_app(rt: Runtime) -> FastAPI:
     users_api.routes(app, rt, sessions, interactive, person)
     disaster_api.routes(app, rt, sessions, admin, interactive)
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)
+    secrets_api.routes(app, rt, admin, interactive)
     identity_api.routes(app, rt, sessions, admin, interactive, set_cookie)
 
     @app.get("/api/web-certificate", tags=["API tokens"])

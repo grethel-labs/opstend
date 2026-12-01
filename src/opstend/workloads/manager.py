@@ -102,6 +102,26 @@ def new_secret_id(workload_id: str, name: str) -> str:
     return f"{workload_id}-{name}-{pysecrets.token_hex(4)}"
 
 
+def node_reads(held: dict[str, Any], runner: Runner, vault: Vault) -> bool:
+    """Whether the node that runs a command reads this secret from OpenBao itself: the
+    secret is held there, the command goes to another node, and OpenBao knows the nodes.
+    """
+    from opstend.secrets import HELD_OUTSIDE
+
+    return (
+        held.get("held") == HELD_OUTSIDE
+        and getattr(runner, "reads_secrets", False)
+        and bool(getattr(vault, "nodes_ready", lambda: False)())
+    )
+
+
+async def _undo(done: list[Command], runner: Runner) -> None:
+    for prev in reversed(done):
+        if prev.undo:
+            data = prev.undo_stdin.encode() if prev.undo_stdin else None
+            await runner.run(prev.undo, check=False, input_data=data)
+
+
 async def execute(
     plan: list[Command],
     runner: Runner,
@@ -112,8 +132,28 @@ async def execute(
     done: list[Command] = []
     for cmd in plan:
         stdin: bytes | None = None
+        store = getattr(vault, "store", None)  # a sandbox's throw-away vault has none
+        held = store.get("secret", cmd.stdin_secret) if store and cmd.stdin_secret else None
+        if held and node_reads(held, runner, vault):
+            if log:
+                result = log(cmd.describe)
+                if asyncio.iscoroutine(result):
+                    await result
+            try:
+                res = await runner.run_with_secret(cmd.argv, held["path"])  # type: ignore[attr-defined]
+            except ConnectionRefusedError:
+                # That node cannot reach OpenBao (another site); a refusal is never
+                # worked around, only this.
+                res = None
+            if res is not None:
+                if res.code != 0 and cmd.check:
+                    await _undo(done, runner)
+                    raise RuntimeError(f"{cmd.describe}: {res.stderr.strip()[:300] or res.code}")
+                done.append(cmd)
+                continue
         if cmd.stdin_secret:
-            stdin = vault.reveal(cmd.stdin_secret).encode()
+            # In a thread: the secret may be in OpenBao, across the network.
+            stdin = (await asyncio.to_thread(vault.reveal, cmd.stdin_secret)).encode()
         elif cmd.stdin_text is not None:
             stdin = cmd.stdin_text.encode()
         if log:
@@ -122,10 +162,7 @@ async def execute(
                 await result
         res = await runner.run(cmd.argv, check=False, input_data=stdin, timeout=900)
         if res.code != 0 and cmd.check:
-            for prev in reversed(done):
-                if prev.undo:
-                    data = prev.undo_stdin.encode() if prev.undo_stdin else None
-                    await runner.run(prev.undo, check=False, input_data=data)
+            await _undo(done, runner)
             raise RuntimeError(f"{cmd.describe}: {res.stderr.strip()[:300] or res.code}")
         done.append(cmd)
     return [c.argv for c in done]

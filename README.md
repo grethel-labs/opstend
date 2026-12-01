@@ -106,6 +106,7 @@ Each runs sealed in, with the devices and network access you allow – try it in
 | [Home Assistant](https://www.home-assistant.io) | Home automation for lights, sensors and devices. |
 | [Jellyfin](https://jellyfin.org) | Media server for films, series, music and photos. |
 | [Mosquitto MQTT](https://mosquitto.org) | MQTT broker for sensors and home automation. |
+| [OpenBao](https://openbao.org) | Secrets store (the open fork of Vault) for the secrets of your applications. |
 | [Paperless-ngx](https://docs.paperless-ngx.com) | Scans, recognizes and archives documents. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Monitors websites and services and notifies you when they fail. |
 | [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager compatible with Bitwarden apps. |

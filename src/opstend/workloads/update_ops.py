@@ -13,6 +13,7 @@ sandbox.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import uuid
@@ -202,7 +203,7 @@ class UpdateOps(BackupOps):
             # A command that hung or was interrupted must not stay behind with the data.
             await side.runner.run(["podman", "rm", "-f", "--ignore", name], check=False)
         output = _ANSI.sub("", f"{result.stdout}\n{result.stderr}").strip()
-        for value in self._hidden(w):
+        for value in await self._hidden(w):
             output = output.replace(value, "[secret]")
         output = output[-OUTPUT_CHARS:]
         if result.code != 0:
@@ -219,7 +220,10 @@ class UpdateOps(BackupOps):
         sandbox = target.model_copy(deep=True)
         sandbox.id = f"upd-{target.id}"[:40].rstrip("-")
         sandbox = trials.seal(sandbox)
-        secrets = {sid: self.vault.reveal(sid) for sid in set(sandbox.secrets.values())}
+        secrets = {
+            sid: await asyncio.to_thread(self.vault.reveal, sid)
+            for sid in set(sandbox.secrets.values())
+        }
         return await trials.run(sandbox, secrets, side.runner)
 
     async def _switch(self, current: Workload, target: Workload) -> None:
@@ -231,12 +235,12 @@ class UpdateOps(BackupOps):
         await manager.remove(current, side.runner, purge=False)
         plan = podman_plan(target, target.bind(host.address), devices, peers)
         await manager.execute(plan, side.runner, self.vault)
-        outcome = await trials.observe(target, side.runner, self._hidden(target))
+        outcome = await trials.observe(target, side.runner, await self._hidden(target))
         if not outcome.ok:
             raise RuntimeError(explain(outcome))
 
-    def _hidden(self, w: Workload) -> list[str]:
-        return [self.vault.reveal(sid) for sid in set(w.secrets.values())]
+    async def _hidden(self, w: Workload) -> list[str]:
+        return [await asyncio.to_thread(self.vault.reveal, sid) for sid in set(w.secrets.values())]
 
     async def _go_back(self, target: Workload, current: Workload, final: Backup | None) -> None:
         try:
