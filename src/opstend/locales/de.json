@@ -2002,5 +2002,9 @@
  "Prepare an application action": "App-Aktion vorbereiten",
  "Prepare a VM or container action": "VM- oder Container-Aktion vorbereiten",
  "Prepare updates": "Updates vorbereiten",
- "Prepare a network fix": "Netzwerk-Korrektur vorbereiten"
+ "Prepare a network fix": "Netzwerk-Korrektur vorbereiten",
+ "Copy it into your service now; after saving it is not shown again.": "Kopiere ihn jetzt in deinen Dienst; nach dem Speichern wird er nicht mehr angezeigt.",
+ "Make one": "Erzeugen",
+ "Messages are signed as the Standard Webhooks specification describes (webhook-id, webhook-timestamp, webhook-signature), so your service can check that they come from OpsTend. Its libraries take this secret as it is.": "Nachrichten werden nach der Spezifikation Standard Webhooks signiert (webhook-id, webhook-timestamp, webhook-signature), damit dein Dienst prüfen kann, dass sie von OpsTend kommen. Ihre Bibliotheken nehmen diesen Schlüssel so, wie er ist.",
+ "Signing secret": "Signaturschlüssel"
 }

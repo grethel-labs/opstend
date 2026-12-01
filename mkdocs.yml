@@ -88,6 +88,7 @@ nav:
   - Referenz / reference:
       - Adapter format: reference/adapter.md
       - HTTP API: reference/api.md
+      - Interfaces and standards: reference/interfaces.md
       - opstend apply: reference/apply.md
       - Node configuration: reference/config.md
       - Command line: reference/cli.md

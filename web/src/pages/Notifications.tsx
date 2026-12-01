@@ -54,7 +54,17 @@ export function Notifications() {
             <p className="small muted">{t("In the ntfy app: add a subscription with this topic and, if it is not ntfy.sh, the server address.")}</p>
           </>
         )}
-        <label className="lbl">{t("Access token (if the server needs one)")}<input className="field" name="notifications-token" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={form.has_token ? t("unchanged") : ""} /></label>
+        {form.kind === "webhook" ? (
+          <label className="lbl">{t("Signing secret")}<span className="help">{t("Messages are signed as the Standard Webhooks specification describes (webhook-id, webhook-timestamp, webhook-signature), so your service can check that they come from OpsTend. Its libraries take this secret as it is.")}</span>
+            <div className="row">
+              <input className="field" name="notifications-token" style={{ flex: 1 }} type={token.startsWith("whsec_") ? "text" : "password"} autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={form.has_token ? t("unchanged") : ""} />
+              <button type="button" className="btn" onClick={() => setToken(newSecret())}>{t("Make one")}</button>
+            </div>
+            {token.startsWith("whsec_") && <span className="help">{t("Copy it into your service now; after saving it is not shown again.")}</span>}
+          </label>
+        ) : (
+          <label className="lbl">{t("Access token (if the server needs one)")}<input className="field" name="notifications-token" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={form.has_token ? t("unchanged") : ""} /></label>
+        )}
         <label className="lbl">{t("Language of the messages")}
           <select className="field" name="notifications-language" value={form.language} onChange={(e) => set({ language: e.target.value })}><option value="de">Deutsch</option><option value="en">English</option></select></label>
         <label className="lbl">{t("Address of this app, for the link in messages")}<input className="field" name="notifications-app-url" value={form.app_url} onChange={(e) => set({ app_url: e.target.value })} /></label>
@@ -66,4 +76,10 @@ export function Notifications() {
       </form>
     </Card>
   );
+}
+
+/** A Standard Webhooks secret: "whsec_" and 24 random bytes in base64. */
+function newSecret(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return "whsec_" + btoa(String.fromCharCode(...bytes));
 }

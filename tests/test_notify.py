@@ -193,3 +193,45 @@ async def test_offers_whose_reason_is_gone_are_withdrawn():
         "mine": JobState.AWAITING_APPROVAL,
     }, states
     assert by_person.id
+
+
+async def test_webhooks_are_signed_as_standard_webhooks_prescribe():
+    """The example of the specification (standardwebhooks.com) verifies, and a message
+    carries id, time and signature over exactly the bytes sent.
+    """
+    import base64
+    import hashlib
+    import hmac
+
+    example = notify.sign(
+        "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+        b'{"test": 2432232314}',
+        now=1614265330,
+        msg_id="msg_p5jXN8AQM9LWM0D4loKWxJek",
+    )
+    assert example["webhook-signature"] == "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+    seen = []
+
+    def answer(request):
+        seen.append(request)
+        return httpx.Response(204)
+
+    channel = notify.Channel(kind="webhook", url="https://hooks.example/in")
+    message = {"title": "t", "message": "m", "urgent": False, "link": ""}
+    await notify.deliver(
+        channel,
+        message,
+        "whsec_" + base64.b64encode(b"k" * 24).decode(),
+        httpx.MockTransport(answer),
+    )
+    sent = seen[0]
+    assert "authorization" not in sent.headers  # the secret never travels
+    assert sent.headers["content-type"] == "application/json"
+    signed = (
+        f"{sent.headers['webhook-id']}.{sent.headers['webhook-timestamp']}.".encode() + sent.content
+    )
+    expected = base64.b64encode(hmac.new(b"k" * 24, signed, hashlib.sha256).digest()).decode()
+    assert sent.headers["webhook-signature"] == "v1," + expected
+    assert json.loads(sent.content)["type"] == "opstend.attention"
+    await notify.deliver(channel, message, None, httpx.MockTransport(answer))
+    assert "webhook-signature" not in seen[1].headers

@@ -1,7 +1,10 @@
 """Tell a person's phone when OpsTend needs them.
 
 Two ways out: **ntfy** (an app for Android and iOS; the server can be your own) and a
-**webhook** that receives the same message as JSON, for anything else.
+**webhook** that receives the same message as JSON, for anything else. Webhooks follow
+the Standard Webhooks specification (https://www.standardwebhooks.com): with a secret,
+every message is signed with HMAC-SHA256 over its id, time and body, so that the
+receiver can check where it came from and refuse old ones.
 
 What is sent: entries under *needs you*, and changes the automation prepared that wait
 for an approval. Each is sent once, after it has lasted a moment, so that something
@@ -11,8 +14,13 @@ again. Messages hold names of machines and applications, never secrets or logs.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
 import logging
+import secrets
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -142,6 +150,29 @@ def messages(items: list[Item], channel: Channel) -> list[dict[str, Any]]:
     ]
 
 
+def secret_bytes(secret: str) -> bytes:
+    """A Standard Webhooks secret is `whsec_` and base64; any other text counts as is."""
+    if secret.startswith("whsec_"):
+        try:
+            return base64.b64decode(secret.removeprefix("whsec_"), validate=True)
+        except ValueError:
+            pass
+    return secret.encode()
+
+
+def sign(secret: str, content: bytes, now: float | None = None, msg_id: str = "") -> dict[str, str]:
+    """The three headers of Standard Webhooks for one message."""
+    msg_id = msg_id or f"msg_{secrets.token_urlsafe(18)}"
+    stamp = str(int(now if now is not None else time.time()))
+    signed = f"{msg_id}.{stamp}.".encode() + content
+    digest = hmac.new(secret_bytes(secret), signed, hashlib.sha256).digest()
+    return {
+        "webhook-id": msg_id,
+        "webhook-timestamp": stamp,
+        "webhook-signature": "v1," + base64.b64encode(digest).decode(),
+    }
+
+
 async def deliver(
     channel: Channel,
     message: dict[str, Any],
@@ -149,7 +180,9 @@ async def deliver(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> None:
     """Send one message; raises RuntimeError with a sentence for people."""
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    headers = {"content-type": "application/json"}
+    if channel.kind == "ntfy" and token:
+        headers["authorization"] = f"Bearer {token}"
     if channel.kind == "ntfy":
         url = channel.url
         body: dict[str, Any] = {
@@ -161,11 +194,14 @@ async def deliver(
         if message["link"]:
             body["click"] = message["link"]
     else:
-        url, body = channel.url, {"source": "opstend", **message}
+        url, body = channel.url, {"type": "opstend.attention", "source": "opstend", **message}
+    content = json.dumps(body, ensure_ascii=False).encode()
+    if channel.kind == "webhook" and token:
+        headers.update(sign(token, content))
     try:
         # No redirects: the address is the one a person entered, and the token stays there.
         async with httpx.AsyncClient(timeout=15, transport=transport) as client:
-            response = await client.post(url, content=json.dumps(body), headers=headers)
+            response = await client.post(url, content=content, headers=headers)
     except httpx.HTTPError as exc:
         raise RuntimeError(
             tr("The server cannot be reached ({kind}).", kind=type(exc).__name__)
