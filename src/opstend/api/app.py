@@ -29,6 +29,7 @@ from opstend.api import account as account_api
 from opstend.api import builds as builds_api
 from opstend.api import console_api, onboarding_api, proxmox_api, zorec_api
 from opstend.api import disaster as disaster_api
+from opstend.api import identity as identity_api
 from opstend.api import notifications as notifications_api
 from opstend.api import offsite as offsite_api
 from opstend.api import users as users_api
@@ -420,6 +421,7 @@ def build_app(rt: Runtime) -> FastAPI:
             "site": rt.store.meta("site.name") or "OpsTend",
             # This node was taken out of its cluster; what it shows no longer changes.
             "removed": rt.removed,
+            "source": s.source,
         }
 
     def set_cookie(resp: Response, s: Session, request: Request) -> None:
@@ -470,6 +472,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 "demo": rt.demo,
                 "version": __version__,
                 "removed": rt.removed,
+                "oidc": app.state.oidc_public(),
             }
         return session_json(s)
 
@@ -487,7 +490,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 tr("Too many attempts. Wait five minutes."),
             )
         user = rt.store.get("user", body.username.lower())
-        if not user or not check_password(body.password, user["password"]):
+        if not user or not check_password(body.password, user.get("password", "")):
             rt.audit.record(body.username, "session.login", "user", "refused")
             raise HTTPException(401, tr("Wrong user name or password"))
         if user.get("second_factor"):
@@ -630,6 +633,7 @@ def build_app(rt: Runtime) -> FastAPI:
     users_api.routes(app, rt, sessions, interactive, person)
     disaster_api.routes(app, rt, sessions, admin, interactive)
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)
+    identity_api.routes(app, rt, sessions, admin, interactive, set_cookie)
 
     @app.get("/api/web-certificate", tags=["API tokens"])
     async def web_certificate(request: Request, _: Session = Depends(viewer)) -> dict[str, Any]:

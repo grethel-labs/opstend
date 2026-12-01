@@ -123,13 +123,27 @@ test("an account for another person is added and removed", async ({ page }) => {
   await page.getByRole("button", { name: "Konto hinzufügen" }).first().click();
   await page.locator('input[name="new-user-name"]').fill("Vera");
   await page.locator('input[name="new-user-password"]').fill("a long enough password");
-  await page.getByRole("button", { name: "Speichern" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Speichern" }).click();
   const row = page.locator(".item", { hasText: "Vera" });
   await expect(row).toContainText("Betrachter");
   await row.getByRole("button", { name: "Entfernen" }).click();
   await expect(page.getByRole("dialog")).toContainText("gelten sofort nicht mehr");
   await page.getByRole("dialog").getByRole("button", { name: "Entfernen" }).click();
   await expect(row).toHaveCount(0);
+});
+
+test("signing in with an identity provider is set up with the addresses to register", async ({ page }) => {
+  await page.goto("/#/settings?tab=users");
+  const card = page.getByTestId("oidc-settings");
+  await expect(card).toContainText("/api/auth/oidc/callback");
+  await card.locator('input[name="oidc-enabled"]').check();
+  await card.locator('input[name="oidc-issuer"]').fill("https://auth.example/application/o/opstend");
+  await card.locator('input[name="oidc-client-id"]').fill("opstend");
+  await card.locator('input[name="oidc-admins"]').fill("ops-admins, it");
+  await card.getByRole("button", { name: "Speichern" }).click();
+  await expect(card).toContainText("Gespeichert");
+  await page.reload();
+  await expect(page.getByTestId("oidc-settings").locator('input[name="oidc-admins"]')).toHaveValue("ops-admins, it");
 });
 
 test("OpsTend's own backup is set up with a recovery code that is shown once", async ({ page }) => {

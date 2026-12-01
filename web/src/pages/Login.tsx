@@ -3,8 +3,9 @@ import { useState } from "react";
 import { api, ApiError } from "../api";
 import { useT } from "../lib";
 
-export function Login({ onDone, removed }: { onDone: () => void; removed?: boolean }) {
+export function Login({ onDone, removed, oidc }: { onDone: () => void; removed?: boolean; oidc?: { label: string } | null }) {
   const t = useT();
+  const refused = new URLSearchParams(window.location.search).get("signin_error");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +30,13 @@ export function Login({ onDone, removed }: { onDone: () => void; removed?: boole
         <div className="row"><img src={asset("brand/opstend.svg")} alt="" width={40} /><h1 style={{ fontSize: "1.4rem" }}>OpsTend</h1></div>
         {removed && <div className="banner warn">{t("This machine was removed from its cluster. What you see here no longer changes. Reinstall it to use it again.")}</div>}
         <p className="muted">{t("Sign in.")}</p>
+        {refused && <div className="banner warn" data-testid="signin-error">{refused}</div>}
+        {oidc && (
+          <>
+            <a className="btn primary" href="/api/auth/oidc/login" data-testid="oidc-sign-in">{t("Sign in with {provider}", { provider: oidc.label })}</a>
+            <p className="small muted" style={{ textAlign: "center" }}>{t("or with a local account")}</p>
+          </>
+        )}
         <label className="lbl">{t("User name")}<input className="field" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} /></label>
         <label className="lbl">{t("Password")}<input className="field" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
         {needsCode && (
@@ -37,7 +45,7 @@ export function Login({ onDone, removed }: { onDone: () => void; removed?: boole
             <span className="help">{t("A recovery code works too.")}</span></label>
         )}
         {error && <div className="banner warn">{error}</div>}
-        <button className="btn primary" disabled={!username || !password}>{t("Sign in")}</button>
+        <button className={oidc ? "btn" : "btn primary"} disabled={!username || !password}>{t("Sign in")}</button>
       </form>
     </main>
   );

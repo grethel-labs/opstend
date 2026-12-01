@@ -73,6 +73,8 @@ class Session:
     epoch: int = 0
     # A model acts in this session: it may look and prepare, never approve.
     ai: bool = False
+    signed_in_at: float = 0.0  # wall clock; how fresh the proof of identity is
+    source: str = "local"  # or "oidc": signed in at an identity provider
 
 
 @dataclass
@@ -81,7 +83,15 @@ class Sessions:
     _items: dict[str, Session] = field(default_factory=dict)
     _attempts: dict[str, deque[float]] = field(default_factory=lambda: defaultdict(deque))
 
-    def create(self, user: str, name: str, role: Role, lang: str = "de", epoch: int = 0) -> Session:
+    def create(
+        self,
+        user: str,
+        name: str,
+        role: Role,
+        lang: str = "de",
+        epoch: int = 0,
+        source: str = "local",
+    ) -> Session:
         s = Session(
             secrets.token_urlsafe(32),
             user,
@@ -91,6 +101,8 @@ class Sessions:
             time.monotonic() + self.idle_seconds,
             lang,
             epoch,
+            signed_in_at=time.time(),
+            source=source,
         )
         self._items[s.token] = s
         return s

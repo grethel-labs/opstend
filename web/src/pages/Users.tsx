@@ -5,7 +5,7 @@ import { Icon } from "../components/Icon";
 import { useCan, useData, useSession, useT } from "../lib";
 
 type Role = "viewer" | "operator" | "admin";
-type User = { id: string; name: string; role: Role; second_factor: boolean; created_at: string | null };
+type User = { id: string; name: string; role: Role; second_factor: boolean; created_at: string | null; source?: "local" | "oidc" };
 type Edit = { user: User | null; username: string; password: string; role: Role; removeFactor: boolean; remove: boolean };
 
 export function useRoleWords() {
@@ -58,9 +58,9 @@ export function Users() {
         {data.map((u) => (
           <div key={u.id} className="item">
             <div className="row between">
-              <span><b>{u.name}</b> <span className="muted small">· {words[u.role].name}</span> {u.second_factor && <Pill state="ok">{t("Second factor")}</Pill>}</span>
+              <span><b>{u.name}</b> <span className="muted small">· {words[u.role].name}</span> {u.second_factor && <Pill state="ok">{t("Second factor")}</Pill>} {u.source === "oidc" && <Pill state="info">{t("Identity provider")}</Pill>}</span>
               <span className="row">
-                <button className="btn small" onClick={() => open(u)}>{t("Change")}</button>
+                {u.source !== "oidc" && <button className="btn small" onClick={() => open(u)}>{t("Change")}</button>}
                 {u.id !== session.user && <button className="btn small ghost" onClick={() => open(u, true)}>{t("Remove")}</button>}
               </span>
             </div>
@@ -87,10 +87,85 @@ export function Users() {
                 {edit.user?.second_factor && <label className="chk"><input type="checkbox" checked={edit.removeFactor} onChange={(e) => setEdit({ ...edit, removeFactor: e.target.checked })} />{t("Remove their second factor (phone lost)")}</label>}
               </>
             )}
-            <label className="lbl">{t("Your own password, to confirm")}<input className="field" type="password" name="admin-password" autoComplete="current-password" value={mine} onChange={(e) => setMine(e.target.value)} /></label>
+            <ConfirmYourself value={mine} onChange={setMine} />
           </div>
         </Dialog>
       )}
+      <OidcSettings />
     </>
+  );
+}
+
+/** Your password, or for someone signed in at an identity provider: that sign-in. */
+export function ConfirmYourself({ value, onChange, name = "admin-password", label }: { value: string; onChange: (v: string) => void; name?: string; label?: string }) {
+  const t = useT();
+  const { session } = useSession();
+  if (session.source === "oidc") return <p className="small muted">{t("Your sign-in at the identity provider confirms this if it is less than ten minutes old.")}</p>;
+  return <label className="lbl">{label ?? t("Your own password, to confirm")}<input className="field" type="password" name={name} autoComplete="current-password" value={value} onChange={(e) => onChange(e.target.value)} /></label>;
+}
+
+type Oidc = { enabled: boolean; issuer: string; client_id: string; scopes: string[]; groups_claim: string; admins: string[]; operators: string[]; viewers: string[]; label: string; ca_pem: string | null; has_secret: boolean; callbacks: string[] };
+const list = (text: string) => text.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+
+/** Signing in with an identity provider (OpenID Connect). */
+function OidcSettings() {
+  const t = useT();
+  const { data, reload } = useData<Oidc>("/api/identity/oidc", []);
+  const [form, setForm] = useState<Oidc | null>(null);
+  const [secret, setSecret] = useState("");
+  const [mine, setMine] = useState("");
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!data) return <Loading />;
+  const f = form ?? data;
+  const set = (patch: Partial<Oidc>) => setForm({ ...f, ...patch });
+  const settings = () => { const { has_secret: _h, callbacks: _c, ...rest } = f; return rest; };
+  async function test() {
+    setNote(null);
+    const r = await api.post<{ ok: boolean; error?: string; keys?: number; pkce?: boolean }>("/api/identity/oidc/test", settings());
+    setNote(r.ok ? { ok: true, text: t("The provider answers: {keys} signing keys, PKCE {pkce}.", { keys: r.keys ?? 0, pkce: r.pkce ? t("yes") : t("no") }) } : { ok: false, text: r.error ?? "" });
+  }
+  async function save() {
+    setNote(null);
+    try {
+      await api.put("/api/identity/oidc", { settings: settings(), client_secret: secret || null, your_password: mine });
+      setSecret(""); setMine(""); setForm(null); reload();
+      setNote({ ok: true, text: t("Saved.") });
+    } catch (e) {
+      setNote({ ok: false, text: String((e as Error).message) });
+    }
+  }
+  return (
+    <Card title={t("Sign in with your identity provider")} sub={t("OpenID Connect, for example authentik, Keycloak, Zitadel or Microsoft Entra ID. Groups decide the role; local accounts keep working, so one local administrator stays the way back in.")}>
+      <form className="stack" data-testid="oidc-settings" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <label className="chk"><input type="checkbox" name="oidc-enabled" checked={f.enabled} onChange={(e) => set({ enabled: e.target.checked })} />{t("Offer it on the sign-in page")}</label>
+        <label className="lbl">{t("Address of the provider (issuer)")}<input className="field" name="oidc-issuer" placeholder="https://auth.example/application/o/opstend" value={f.issuer} onChange={(e) => set({ issuer: e.target.value })} /></label>
+        <div className="row wrap">
+          <label className="lbl" style={{ flex: 1, minWidth: 200 }}>{t("Client id")}<input className="field" name="oidc-client-id" value={f.client_id} onChange={(e) => set({ client_id: e.target.value })} /></label>
+          <label className="lbl" style={{ flex: 1, minWidth: 200 }}>{t("Client secret (if the provider gives one)")}<input className="field" type="password" name="oidc-secret" autoComplete="off" value={secret} placeholder={data.has_secret ? t("unchanged") : ""} onChange={(e) => setSecret(e.target.value)} /></label>
+        </div>
+        <div className="stack small">
+          <span>{t("Register these addresses at the provider as redirect URIs:")}</span>
+          {data.callbacks.map((c) => <code key={c} className="mono">{c}</code>)}
+        </div>
+        <label className="lbl">{t("Groups that become administrators")}<input className="field" name="oidc-admins" value={f.admins.join(", ")} onChange={(e) => set({ admins: list(e.target.value) })} /></label>
+        <label className="lbl">{t("Groups that become operators")}<input className="field" name="oidc-operators" value={f.operators.join(", ")} onChange={(e) => set({ operators: list(e.target.value) })} /></label>
+        <label className="lbl">{t("Groups that may look")}<input className="field" name="oidc-viewers" value={f.viewers.join(", ")} onChange={(e) => set({ viewers: list(e.target.value) })} /></label>
+        <details>
+          <summary className="small">{t("More")}</summary>
+          <div className="stack">
+            <label className="lbl">{t("Claim with the groups")}<span className="help">{t("Usually groups; for Keycloak realm roles realm_access.roles.")}</span><input className="field" name="oidc-groups-claim" value={f.groups_claim} onChange={(e) => set({ groups_claim: e.target.value })} /></label>
+            <label className="lbl">{t("Scopes")}<input className="field" name="oidc-scopes" value={f.scopes.join(" ")} onChange={(e) => set({ scopes: e.target.value.split(/\s+/).filter(Boolean) })} /></label>
+            <label className="lbl">{t("Text on the button")}<input className="field" name="oidc-label" value={f.label} onChange={(e) => set({ label: e.target.value })} /></label>
+            <label className="lbl">{t("Certificate of a private CA (if the provider uses one)")}<textarea className="field mono" rows={3} name="oidc-ca" value={f.ca_pem ?? ""} onChange={(e) => set({ ca_pem: e.target.value || null })} /></label>
+          </div>
+        </details>
+        <ConfirmYourself value={mine} onChange={setMine} />
+        {note && <div className={note.ok ? "banner ok small" : "banner warn small"}>{note.text}</div>}
+        <div className="row">
+          <button className="btn primary">{t("Save")}</button>
+          <button type="button" className="btn" onClick={test}>{t("Test the connection")}</button>
+        </div>
+      </form>
+    </Card>
   );
 }
