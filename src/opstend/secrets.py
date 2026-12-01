@@ -12,6 +12,11 @@ long as something still needs them.
 
 Plain values never enter jobs, logs, the audit trail, Zorec context or API
 responses; jobs refer to secrets by id.
+
+When OpenBao fills the secrets slot (see `opstend.secretstore`), the secrets of
+applications live there instead: their document here keeps only where they are
+(``held``, ``path``). OpsTend's own secrets - among them the way into OpenBao - always
+stay here, so nothing needed to reach OpenBao is only inside it.
 """
 
 from __future__ import annotations
@@ -22,6 +27,7 @@ import json
 import os
 import re
 import secrets as pysecrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,6 +43,19 @@ from opstend.core.store import DATA_KEY_META
 from opstend.i18n import tr
 
 INFO = b"opstend data key v1"
+HELD_OUTSIDE = "openbao"
+
+
+def outside_path(secret_id: str, owner: str) -> str:
+    """Where a secret of an application lives in OpenBao."""
+    return f"apps/{owner.removeprefix('workload/')}/{secret_id}"
+
+
+def sealed_here(store: Any) -> list[dict[str, Any]]:
+    """The secrets sealed with the data key (not those held in OpenBao)."""
+    return [d for d in store.list("secret") if "sealed" in d]
+
+
 # Replicated meta: {"current": id, "next": id | null, "rotated_at": …, "by": …}.
 # Absent until the key was replaced for the first time.
 META = DATA_KEY_META
@@ -152,6 +171,9 @@ class Vault:
 
     def __init__(self, store: Any, key: DataKey, main: Path | None = None) -> None:
         self.store = store
+        # Where the secrets of applications go instead, if anywhere: the runtime sets
+        # this to a function giving OpenBao's client for an owner, or None.
+        self.outside: Callable[[str], Any] | None = None
         self.reset(key, main)
 
     def reset(self, key: DataKey, main: Path | None = None) -> None:
@@ -209,7 +231,27 @@ class Vault:
             (self._folder / kid).unlink(missing_ok=True)
 
     def seal(self, secret_id: str, value: str, label: str, owner: str) -> dict[str, Any]:
-        """Build the replicated document; the caller writes it through Raft."""
+        """Build the replicated document; the caller writes it through Raft. A secret of
+        an application goes to OpenBao when it fills the secrets slot.
+        """
+        if not value:
+            raise ValueError("empty secret")
+        client = self.outside(owner) if self.outside else None
+        if client is not None:
+            path = outside_path(secret_id, owner)
+            client.write(path, value)
+            return {
+                "id": secret_id,
+                "label": label,
+                "owner": owner,
+                "updated_at": datetime.now(UTC).isoformat(),
+                "held": HELD_OUTSIDE,
+                "path": path,
+            }
+        return self.inside(secret_id, value, label, owner)
+
+    def inside(self, secret_id: str, value: str, label: str, owner: str) -> dict[str, Any]:
+        """Sealed with the data key, whatever fills the slot."""
         if not value:
             raise ValueError("empty secret")
         return {
@@ -237,7 +279,32 @@ class Vault:
         doc = self.store.get("secret", secret_id)
         if doc is None:
             raise KeyError(f"secret {secret_id} not found")
+        if doc.get("held") == HELD_OUTSIDE:
+            client = self.outside(doc["owner"]) if self.outside else None
+            if client is None:
+                raise MissingKey(
+                    tr("This secret is in OpenBao, and OpsTend has no way into it right now.")
+                )
+            return str(client.read(doc["path"]))
         return self.open(secret_id, doc["sealed"])
+
+    def check(self, secret_id: str) -> None:
+        """Raise if the secret cannot be read now. A secret in OpenBao is asked about,
+        not read: its value then goes straight to the node that needs it.
+        """
+        doc = self.store.get("secret", secret_id)
+        if doc is None:
+            raise KeyError(f"secret {secret_id} not found")
+        if doc.get("held") != HELD_OUTSIDE:
+            self.open(secret_id, doc["sealed"])
+            return
+        client = self.outside(doc["owner"]) if self.outside else None
+        if client is None:
+            raise MissingKey(
+                tr("This secret is in OpenBao, and OpsTend has no way into it right now.")
+            )
+        if not client.exists(doc["path"]):
+            raise MissingKey(tr("This secret is missing in OpenBao."))
 
     def describe(self) -> list[dict[str, Any]]:
         """Metadata only, never values."""

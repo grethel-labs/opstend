@@ -179,6 +179,8 @@ it had. Both are ordinary jobs with a preview and a rollback.
 
 ## Secrets
 
+The secrets of applications can live in OpenBao instead of OpsTend's own store; see [Secrets and OpenBao](secrets.md).
+
 Secrets live in files under `/etc/opstend/secrets` (0600, owner `opstend`) or systemd
 credentials. They are never stored in the replicated state, jobs, logs or Zorec context.
 Join tokens are the exception: the one-time secret is replicated so any voter can

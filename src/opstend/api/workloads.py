@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -351,6 +352,12 @@ def routes(
         """Install an application. Secrets are encrypted at once. Returns the previewed job, which
         must be approved.
         """
+        return await install_with(req, s)
+
+    async def install_with(
+        req: manager.InstallRequest, s: Any, then: list[Step] | None = None
+    ) -> Any:
+        """Install, with further steps after the deployment in the same job."""
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
@@ -366,8 +373,12 @@ def routes(
         w.host_id = info["host"]
         w.created_by = s.user
         for name, value in values.items():
-            doc = rt.vault.seal(
-                secret_ids[name], value, label=f"{w.name}: {name}", owner=f"workload/{w.id}"
+            doc = await asyncio.to_thread(
+                rt.vault.seal,
+                secret_ids[name],
+                value,
+                label=f"{w.name}: {name}",
+                owner=f"workload/{w.id}",
             )
             await rt.write({"op": "put", "kind": "secret", "id": secret_ids[name], "data": doc})
         await rt.write(
@@ -387,10 +398,15 @@ def routes(
         return await job(
             title,
             f"workload/{w.id}",
-            [Step(action="workload.deploy", params={"workload": w.id, "host": w.host_id})],
+            [
+                Step(action="workload.deploy", params={"workload": w.id, "host": w.host_id}),
+                *(then or []),
+            ],
             s.user,
             reason=", ".join(x["text"] for x in info["isolation"][:3]),
         )
+
+    app.state.install_with = install_with
 
     @app.post("/api/deploy")
     async def deploy(body: DeployFromSpec, s: Any = Depends(operator)) -> Any:
@@ -565,14 +581,18 @@ def routes(
                     (w.secrets.get(t.env) for t in setting.targets() if t.env in w.secrets), None
                 )
                 if held:
-                    known[setting.name] = rt.vault.reveal(held)
+                    known[setting.name] = await asyncio.to_thread(rt.vault.reveal, held)
             known.update({**plain, **values})
             for setting in composed:
                 values[setting.name] = fill(setting.template or "", known)
         secret_ids = {name: manager.new_secret_id(w.id, name) for name in values}
         for name, value in values.items():
-            doc = rt.vault.seal(
-                secret_ids[name], value, label=f"{w.name}: {name}", owner=f"workload/{w.id}"
+            doc = await asyncio.to_thread(
+                rt.vault.seal,
+                secret_ids[name],
+                value,
+                label=f"{w.name}: {name}",
+                owner=f"workload/{w.id}",
             )
             await rt.write({"op": "put", "kind": "secret", "id": secret_ids[name], "data": doc})
         return await job(
