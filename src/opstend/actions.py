@@ -461,10 +461,6 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 count=p["attempts"],
             ),
         ),
-        "deploy.apply": (
-            Category.DEPLOY,
-            lambda p: tr("Deploy {spec_name} on {h_p}", spec_name=p["spec"]["name"], h_p=h(p)),
-        ),
     }
 
 
@@ -569,9 +565,36 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
 }
 
 
+def not_live_because(action: str) -> str:
+    """Why a demo-only action is not possible on real systems, and what to do instead."""
+    reasons = {
+        "host.bridge_vlan_aware": tr(
+            "Changing a bridge reconfigures the network of the whole host, and OpsTend has not "
+            'done this on a real Proxmox host yet. Turn on "VLAN aware" for the bridge in '
+            "Proxmox under System, Network; OpsTend sees the change."
+        ),
+        "unifi.port_vlans": tr(
+            "Changing UniFi devices has not been tested against real UniFi hardware yet. Change "
+            "the port profile in the UniFi app; OpsTend sees the change."
+        ),
+        "unifi.firewall_block": tr(
+            "Changing UniFi devices has not been tested against real UniFi hardware yet. Add the "
+            "rule in the UniFi app; OpsTend sees the change."
+        ),
+        "publication.withdraw": tr(
+            "Public entries are planned after version 1.0. To shut an application off from the "
+            "internet now, close it off on its page."
+        ),
+    }
+    return str(
+        reasons.get(action)
+        or tr("OpsTend cannot do this on real systems yet ({action}).", action=action)
+    )
+
+
 def _unavailable(action: str) -> Callable[[dict[str, Any]], str]:
     def describe(_params: dict[str, Any]) -> str:
-        raise JobError(tr("OpsTend cannot do this on real systems yet ({action}).", action=action))
+        raise JobError(not_live_because(action))
 
     return describe
 
@@ -581,7 +604,6 @@ def _unavailable(action: str) -> Callable[[dict[str, Any]], str]:
 # keeps this list honest; ROADMAP.md names what is missing.
 NOT_YET_LIVE = frozenset(
     {
-        "deploy.apply",
         "host.bridge_vlan_aware",
         "host.reboot",
         "publication.withdraw",
@@ -772,41 +794,6 @@ class DemoBackend:
             before = s.get("publication", p["publication"])
             s.delete("publication", p["publication"])
             return {"before": before}
-        if action == "deploy.apply":
-            spec = p["spec"]
-            for svc in spec["services"]:
-                gid = f"{p['host']}:podman:{spec['name']}-{svc['name']}"
-                s.put(
-                    "guest",
-                    gid,
-                    Guest(
-                        id=gid,
-                        host_id=p["host"],
-                        kind=GuestKind.CONTAINER,
-                        native_id=f"{spec['name']}-{svc['name']}",
-                        name=f"{spec['name']}-{svc['name']}",
-                        state=GuestState.RUNNING,
-                        image=svc.get("image") or f"localhost/{spec['name']}-{svc['name']}:built",
-                    ),
-                )
-                s.put(
-                    "service",
-                    f"{spec['name']}-{svc['name']}",
-                    {
-                        "id": f"{spec['name']}-{svc['name']}",
-                        "name": svc["name"].capitalize(),
-                        "description": spec.get("source") or "",
-                        "guest_id": gid,
-                        "host_id": None,
-                        "health": "ok",
-                        "endpoints": [],
-                        "spec": svc,
-                        "core": False,
-                        "version": None,
-                        "exposed": False,
-                    },
-                )
-            return {}
         return {}
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:

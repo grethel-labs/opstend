@@ -137,7 +137,8 @@ export function Operations() {
               <div key={i.id} className={`item sev-stripe ${i.severity}`} data-zorec={`insight-${i.id}`}>
                 <div className="row between"><span className="title">{i.title}</span><Pill state={i.severity} /></div>
                 <div className="muted small">{i.detail}</div>
-                {i.fix && canAct && (
+                {i.fix?.unavailable && <span className="small"><b>{t("Not possible from OpsTend yet:")}</b> {i.fix.unavailable}</span>}
+                {i.fix && canAct && !i.fix.unavailable && (
                   <div><button className="btn small" onClick={() => flow.start(() => api.post<Job>(`/api/network/insights/${i.id}/fix`))}>{i.fix.summary}</button></div>
                 )}
               </div>

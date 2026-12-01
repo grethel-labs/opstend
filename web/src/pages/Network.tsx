@@ -72,8 +72,9 @@ function NetOverview({ data }: { data: NetworkData }) {
           <div key={i.id} className={`item sev-stripe ${i.severity}`} data-zorec={`insight-${i.id}`}>
             <div className="row between"><span className="title">{i.title}</span><Pill state={i.severity} /></div>
             <span className="muted small">{i.detail}</span>
+            {i.fix?.unavailable && <span className="small" data-testid="fix-unavailable"><b>{t("Not possible from OpsTend yet:")}</b> {i.fix.unavailable}</span>}
             <div className="row">
-              {i.fix && canAct && <button className="btn small primary" onClick={() => flow.start(() => api.post<Job>(`/api/network/insights/${i.id}/fix`))}>{i.fix.summary}</button>}
+              {i.fix && canAct && !i.fix.unavailable && <button className="btn small primary" onClick={() => flow.start(() => api.post<Job>(`/api/network/insights/${i.id}/fix`))}>{i.fix.summary}</button>}
               {i.objects[0] && <a className="btn small" href={href(`/network/topology?focus=${encodeURIComponent(i.objects[0])}&layers=physical,network`)}><Icon name="map" size={14} />{t("Show on map")}</a>}
             </div>
           </div>
