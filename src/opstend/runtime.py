@@ -1701,6 +1701,9 @@ class Runtime:
                 capacity=local_resources()[0],
                 usage=local_resources()[1],
                 host_id=next(iter(self.own_hosts()), None),
+                # From the first record on: an update asked for right after setup
+                # otherwise found a node that seemed too old to update itself.
+                features=FEATURES,
             )
             await self.write(
                 {"op": "put", "kind": "node", "id": me.id, "data": me.model_dump(mode="json")}
