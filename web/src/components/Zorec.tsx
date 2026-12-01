@@ -513,7 +513,7 @@ export function Zorec({ fleet }: { fleet: FleetState | null }) {
 
   if (!open) {
     return (
-      <button className={`zorec-fab ${corner.mood}`} onClick={() => setOpen(true)} aria-label={t("Ask Zorec")} title="Ctrl+Shift+K" data-mood={corner.mood}>
+      <button className={`zorec-fab ${corner.mood}`} onClick={() => setOpen(true)} title="Ctrl+Shift+K" data-mood={corner.mood}>
         <Mascot mood={corner.mood} size={44} follow />
         <span>{t("Ask Zorec")}<small>{moodLabel(corner)}</small></span>
       </button>

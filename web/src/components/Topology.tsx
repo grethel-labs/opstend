@@ -43,7 +43,8 @@ export function Topology({ layers, focus, clients = false, ratio = 16 / 9, onSel
         setSize([box.width, box.height]);
         svg.removeAttribute("width");
         svg.removeAttribute("height");
-        svg.setAttribute("role", "img");
+        // Its machines can be selected, so it is a group of things, not a picture.
+        svg.setAttribute("role", "group");
         svg.setAttribute("aria-label", t("Network map"));
         cleanup.push(bindHooks(svg));
         for (const cls of [".host", ".guest", ".switch", ".gateway", ".ap", ".client", ".service", ".internet"]) {

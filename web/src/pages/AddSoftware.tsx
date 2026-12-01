@@ -180,7 +180,7 @@ function AdapterFacts({ adapter }: { adapter: Draft }) {
   return (
     <>
       <p className="small">{adapter.description}</p>
-      <div className="table-wrap"><table><tbody>{rows.map(([label, value]) => <tr key={label}><td className="muted">{label}</td><td style={{ overflowWrap: "anywhere" }}>{value}</td></tr>)}</tbody></table></div>
+      <div className="table-wrap" tabIndex={0}><table><tbody>{rows.map(([label, value]) => <tr key={label}><td className="muted">{label}</td><td style={{ overflowWrap: "anywhere" }}>{value}</td></tr>)}</tbody></table></div>
       {adapter.notes.map((n) => <div key={n} className="banner small" style={{ marginTop: 8 }}>{n}</div>)}
     </>
   );

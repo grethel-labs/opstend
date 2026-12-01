@@ -23,6 +23,8 @@ const onlineDemo = {
 };
 
 const app = { testIgnore: /(mobile|guide|online-demo|scale)\.spec\.ts/ };
+// axe finds the same in every engine; the other engines run the app's own tests.
+const engines = { testIgnore: /(mobile|guide|online-demo|accessibility|scale)\.spec\.ts/ };
 const phone = { testMatch: /mobile\.spec\.ts/ };
 const viewport = { width: 1440, height: 900 };
 
@@ -38,9 +40,9 @@ const chromium = [
 // with a demo of its own: E2E_BROWSER=firefox or webkit. The generated guide and online
 // demo are built and checked with Chromium only. Firefox cannot emulate a phone.
 const others = {
-  firefox: [{ name: "firefox", use: { ...devices["Desktop Firefox"], viewport }, ...app }],
+  firefox: [{ name: "firefox", use: { ...devices["Desktop Firefox"], viewport }, ...engines }],
   webkit: [
-    { name: "safari", use: { ...devices["Desktop Safari"], viewport }, ...app },
+    { name: "safari", use: { ...devices["Desktop Safari"], viewport }, ...engines },
     { name: "iphone", use: { ...devices["iPhone 15"] }, ...phone },
   ],
 };
