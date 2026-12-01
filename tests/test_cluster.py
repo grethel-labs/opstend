@@ -339,3 +339,28 @@ def test_opstend_updates_one_voter_at_a_time_and_the_leader_last():
     assert [w.index for w in waves] == list(range(len(waves)))
     two = plan(nodes[:2], Constraints(voters_total=2, last="node-b"))
     assert [w.targets for w in two] == [["node-a"], ["node-b"]], "brief, one by one"
+
+
+async def test_a_fresh_node_says_at_once_that_it_can_update_itself(monkeypatch, tmp_path):
+    """Its very first record carries its features: an update asked for right after setup
+    must not find it "too old to update itself"."""
+    from opstend import runtime
+    from opstend.config import Config
+    from opstend.core.models import Resources, Usage
+    from opstend.runtime import FEATURES, Runtime
+
+    free = (Resources(cpu_cores=4, memory_mb=8000), Usage(cpu_pct=5, memory_mb=1000))
+    monkeypatch.setattr(runtime, "local_resources", lambda: free)
+    rt = Runtime(Config(data_dir=str(tmp_path)), demo=True)
+    rt.demo = False  # the first record is written on real machines only
+    monkeypatch.setattr(rt, "own_hosts", lambda: {})
+
+    async def write(command, patience=10.0):
+        return rt.store.apply(command)
+
+    rt.write = write
+    for node in rt.store.list("node"):
+        rt.store.delete("node", node["id"])
+    await rt._membership()
+    me = rt.store.get("node", rt.config.node.id)
+    assert me is not None and set(FEATURES) <= set(me["features"])
