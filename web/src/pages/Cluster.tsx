@@ -39,7 +39,7 @@ export function Cluster() {
         <Card title={t("Discovered")}><b className="num">{data.candidates.length}</b><div className="muted small">{t("waiting to join")}</div></Card>
       </div>
       <Card title={t("Nodes")} flush>
-        <div className="table-wrap"><table>
+        <div className="table-wrap" tabIndex={0}><table>
           <thead><tr><th>{t("Node")}</th><th>{t("Roles")}</th><th className="hide-sm">{t("Architecture")}</th><th className="hide-sm">{t("Resources")}</th><th>Version</th><th>{t("State")}</th><th>{t("May decide")}</th>{isAdmin && <th><span className="sr-only">{t("Remove")}</span></th>}</tr></thead>
           <tbody>{data.nodes.map((n) => (
             <tr key={n.id}>
@@ -53,7 +53,7 @@ export function Cluster() {
                 {managed(n)
                   ? <span className="muted">{t("No, only managed")}</span>
                   : isAdmin
-                    ? <button className="btn small" onClick={() => setChoosing(n)} aria-label={t("May {name} be a controller?", { name: n.name })}>{n.labels.voter === "no" ? t("No") : t("Yes")}</button>
+                    ? <button className="btn small" onClick={() => setChoosing(n)} aria-label={`${t("May {name} be a controller?", { name: n.name })} ${n.labels.voter === "no" ? t("No") : t("Yes")}`}>{n.labels.voter === "no" ? t("No") : t("Yes")}</button>
                     : n.labels.voter === "no" ? t("No") : t("Yes")}
               </td>
               {isAdmin && <td><button className="btn small ghost" onClick={() => setRemoving(n)}>{t("Remove")}</button></td>}

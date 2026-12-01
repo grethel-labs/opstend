@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { PAGES, settled, violations } from "./pages";
 
 test("phone layout uses the tab bar and has no horizontal scroll", async ({ page }) => {
   await page.goto("/");
@@ -17,3 +18,12 @@ test("the app is installable as a PWA", async ({ page }) => {
   const sw = await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL ?? null);
   expect(sw === null || sw.endsWith("/sw.js")).toBeTruthy();
 });
+
+for (const path of PAGES) {
+  test(`${path} fits the phone and has no accessibility violations`, async ({ page }) => {
+    await settled(page, path);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, `${path} scrolls sideways`).toBeLessThanOrEqual(1);
+    expect(await violations(page), path).toEqual([]);
+  });
+}

@@ -60,9 +60,9 @@ export function HostDetail({ id }: { id: string }) {
       <div className={isAdmin && h.platform === "linux" ? "halves" : "grid"}>
         <div className="grid">
           <div className="grid cols-3">
-            <Card title="CPU"><div className="stack"><b className="num">{pct(h.usage.cpu_pct)}</b><Meter value={h.usage.cpu_pct} max={100} /><span className="muted small">{h.capacity.cpu_cores} {t("cores")}</span></div></Card>
-            <Card title={t("Memory")}><div className="stack"><b className="num">{gb(h.usage.memory_mb)} / {gb(h.capacity.memory_mb)}</b><Meter value={h.usage.memory_mb} max={h.capacity.memory_mb} /></div></Card>
-            <Card title={t("Storage")}><div className="stack"><b className="num">{h.usage.disk_gb ?? "–"} / {h.capacity.disk_gb} GB</b><Meter value={h.usage.disk_gb} max={h.capacity.disk_gb} /></div></Card>
+            <Card title="CPU"><div className="stack"><b className="num">{pct(h.usage.cpu_pct)}</b><Meter value={h.usage.cpu_pct} max={100} label={`CPU ${h.name}`} /><span className="muted small">{h.capacity.cpu_cores} {t("cores")}</span></div></Card>
+            <Card title={t("Memory")}><div className="stack"><b className="num">{gb(h.usage.memory_mb)} / {gb(h.capacity.memory_mb)}</b><Meter value={h.usage.memory_mb} max={h.capacity.memory_mb} label={`${t("Memory")} ${h.name}`} /></div></Card>
+            <Card title={t("Storage")}><div className="stack"><b className="num">{h.usage.disk_gb ?? "–"} / {h.capacity.disk_gb} GB</b><Meter value={h.usage.disk_gb} max={h.capacity.disk_gb} label={`${t("Storage")} ${h.name}`} /></div></Card>
           </div>
           <Card title={t("Facts")}>
             <Facts rows={[
@@ -194,15 +194,15 @@ export function GuestDetail({ id }: { id: string }) {
       <InsightList items={data.insights} />
       <div className={panel ? "halves" : "grid"}>
         <div className="grid cols-2 align-start">
-          <Card title="CPU"><div className="stack"><b className="num">{pct(g.usage.cpu_pct)}</b><Meter value={g.usage.cpu_pct} max={100} /><span className="muted small">{g.capacity.cpu_cores} vCPU</span></div></Card>
-          <Card title={t("Memory")}><div className="stack"><b className="num">{gb(g.usage.memory_mb)} / {gb(g.capacity.memory_mb)}</b><Meter value={g.usage.memory_mb} max={g.capacity.memory_mb} /></div></Card>
+          <Card title="CPU"><div className="stack"><b className="num">{pct(g.usage.cpu_pct)}</b><Meter value={g.usage.cpu_pct} max={100} label={`CPU ${g.name}`} /><span className="muted small">{g.capacity.cpu_cores} vCPU</span></div></Card>
+          <Card title={t("Memory")}><div className="stack"><b className="num">{gb(g.usage.memory_mb)} / {gb(g.capacity.memory_mb)}</b><Meter value={g.usage.memory_mb} max={g.capacity.memory_mb} label={`${t("Memory")} ${g.name}`} /></div></Card>
         </div>
         {panel}
       </div>
       <div className="grid split">
         <div className="grid">
           <Card title={t("Network")} flush>
-            <div className="table-wrap"><table>
+            <div className="table-wrap" tabIndex={0}><table>
               <thead><tr><th>NIC</th><th>MAC</th><th>Bridge</th><th>VLAN</th><th>{t("Address")}</th></tr></thead>
               <tbody>{g.nics.map((n) => (
                 <tr key={n.name}><td>{n.name}</td><td className="mono">{n.mac ?? "–"}</td><td>{n.bridge ?? "–"}</td><td className="num">{n.vlan ?? "–"}</td><td className="mono">{n.ips.join(", ") || "DHCP"}</td></tr>
@@ -308,10 +308,10 @@ export function DeviceDetail({ id }: { id: string }) {
       )}
       <InsightList items={data.insights.filter((i) => i.objects.includes(d.id))} />
       {d.poe_budget_watts && (
-        <Card title="PoE"><div className="stack"><div className="row between"><span>{t("Power")}</span><b className="num">{used.toFixed(1)} / {d.poe_budget_watts} W</b></div><Meter value={used} max={d.poe_budget_watts} /></div></Card>
+        <Card title="PoE"><div className="stack"><div className="row between"><span>{t("Power")}</span><b className="num">{used.toFixed(1)} / {d.poe_budget_watts} W</b></div><Meter value={used} max={d.poe_budget_watts} label={t("Power")} /></div></Card>
       )}
       <Card title={t("Ports")} sub={t("Speed, VLANs, PoE and what is connected")} flush>
-        <div className="table-wrap"><table>
+        <div className="table-wrap" tabIndex={0}><table>
           <thead><tr><th>Port</th><th>{t("Connected")}</th><th>{t("Speed")}</th><th>VLAN</th><th>PoE</th><th>{t("Errors")}</th><th /></tr></thead>
           <tbody>{d.ports.map((p) => (
             <tr key={p.index}>

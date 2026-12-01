@@ -57,7 +57,7 @@ export function VpnTab() {
         )}
       </Card>
       <Card title={t("Connected hosts")} flush action={isAdmin && <a className="btn small" href={href("/infra/add?where=external")}><Icon name="plus" size={14} />{t("Add")}</a>}>
-        <div className="table-wrap"><table>
+        <div className="table-wrap" tabIndex={0}><table>
           <thead><tr><th>Host</th><th>{t("VPN address")}</th><th>{t("May reach")}</th><th className="hide-sm">{t("Direction")}</th><th className="hide-sm">{t("Remote address")}</th><th>{t("State")}</th></tr></thead>
           <tbody>
             {vpn.peers.map((p) => {

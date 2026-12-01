@@ -21,7 +21,7 @@ export function Jobs() {
       {tab === "log" ? (
         <Card flush>
           {!log ? <Loading /> : (
-            <div className="table-wrap"><table>
+            <div className="table-wrap" tabIndex={0}><table>
               <thead><tr><th>{t("Time")}</th><th>{t("Who")}</th><th>{t("What")}</th><th>{t("Target")}</th><th>{t("Outcome")}</th></tr></thead>
               <tbody>{log.map((e) => (
                 <tr key={e.seq} className={e.job_id ? "link" : ""} onClick={() => e.job_id && go(`/jobs/${e.job_id}`)}>
@@ -36,7 +36,7 @@ export function Jobs() {
       ) : (
         <Card flush>
           {!jobs ? <Loading /> : jobs.length === 0 ? <Empty>{t("No jobs yet.")}</Empty> : (
-            <div className="table-wrap"><table>
+            <div className="table-wrap" tabIndex={0}><table>
               <thead><tr><th>{t("Job")}</th><th className="hide-sm">{t("By")}</th><th className="hide-sm">{t("Updated")}</th><th>{t("State")}</th></tr></thead>
               <tbody>{jobs.map((j) => (
                 <tr key={j.id} className="link" onClick={() => go(`/jobs/${j.id}`)}>
