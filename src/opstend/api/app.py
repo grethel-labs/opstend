@@ -67,6 +67,7 @@ from opstend.deploy import analyzer
 from opstend.deploy.spec import validate
 from opstend.i18n import tr
 from opstend.network import graph as netgraph
+from opstend.network import modules as network_modules
 from opstend.network import plantuml
 from opstend.runtime import Runtime
 from opstend.updates import host_mode, releases
@@ -160,6 +161,20 @@ class Analyze(BaseModel):
     repo: str | None = None
     name: str | None = None
     files: dict[str, str] | None = None
+
+
+class RouterChoice(BaseModel):
+    host_id: str
+    enabled: bool = True
+
+
+class BlockNetworks(BaseModel):
+    source: str = Field(max_length=200)
+    target: str = Field(max_length=200)
+
+
+class UnblockNetworks(BaseModel):
+    rule: str = Field(max_length=300)
 
 
 class StepIn(BaseModel):
@@ -979,6 +994,70 @@ def build_app(rt: Runtime) -> FastAPI:
             "publications": dump(f.publications()),
             "insights": [insight(i) for i in f.insights],
         }
+
+    @app.get("/api/network/modules")
+    async def network_modules_list(_: Session = Depends(viewer)) -> list[dict[str, Any]]:
+        """The network modules (UniFi, Linux routers) and what each can change."""
+        return network_modules.overview(rt)
+
+    @app.put("/api/network/modules/router")
+    async def set_router(body: RouterChoice, s: Session = Depends(admin)) -> list[dict[str, Any]]:
+        """Treat a Linux machine OpsTend manages as a router between networks, or no more."""
+        host = rt.store.get("host", body.host_id)
+        if host is None or host.get("platform") != "linux" or body.host_id not in rt.machines:
+            raise HTTPException(404, tr("Only a Linux machine OpsTend manages can be a router."))
+        if body.enabled:
+            doc = {"id": body.host_id, "kind": "linux-router", "host_id": body.host_id,
+                   "by": s.user, "at": time.time()}  # fmt: skip
+            await rt.write({"op": "put", "kind": network_modules.KIND, "id": body.host_id,
+                            "data": doc})  # fmt: skip
+        else:
+            await rt.write({"op": "delete", "kind": network_modules.KIND, "id": body.host_id})
+        rt.audit.record(s.user, "network.router", f"host/{body.host_id}",
+                        detail={"enabled": body.enabled})  # fmt: skip
+        return network_modules.overview(rt)
+
+    def router_network(network_id: str) -> tuple[str, str]:
+        """(host, interface) of a network a router reports."""
+        doc = rt.store.get("network", network_id) or {}
+        if doc.get("source") != "linux-router":
+            raise HTTPException(
+                422, tr("Only networks of a Linux router can be blocked from OpsTend yet.")
+            )
+        prefix, _, iface = network_id.rpartition(":")
+        return prefix.removeprefix("router:"), iface
+
+    @app.post("/api/network/blocks")
+    async def block_networks(body: BlockNetworks, s: Session = Depends(operator)) -> Any:
+        """Prepare a job that blocks traffic from one network of a router to another."""
+        host, source = router_network(body.source)
+        other, target = router_network(body.target)
+        if host != other or source == target:
+            raise HTTPException(422, tr("Choose two different networks of the same router."))
+        step = Step(
+            action="router.block", params={"host": host, "source": source, "target": target}
+        )
+        job = await rt.engine.preview(Job(title="", category="network", target=f"host/{host}",
+                                          steps=[step], requested_by=s.user))  # fmt: skip
+        job.title = job.steps[0].effect
+        await rt.engine._save(job)
+        return dump(job)
+
+    @app.post("/api/network/blocks/remove")
+    async def unblock_networks(body: UnblockNetworks, s: Session = Depends(operator)) -> Any:
+        """Prepare a job that allows traffic again that OpsTend blocked on a router."""
+        rule = rt.store.get("firewall", body.rule) or {}
+        if rule.get("source") != "linux-router":
+            raise HTTPException(404, tr("OpsTend did not set this rule."))
+        host, source = router_network(str(rule["src"]))
+        _, target = router_network(str(rule["dst"]))
+        step = Step(action="router.unblock",
+                    params={"host": host, "source": source, "target": target})  # fmt: skip
+        job = await rt.engine.preview(Job(title="", category="network", target=f"host/{host}",
+                                          steps=[step], requested_by=s.user))  # fmt: skip
+        job.title = job.steps[0].effect
+        await rt.engine._save(job)
+        return dump(job)
 
     @app.get("/api/system-services", tags=["System services"])
     async def list_system_services(_: Session = Depends(viewer)) -> list[dict[str, Any]]:

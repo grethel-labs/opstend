@@ -152,6 +152,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("isolate", help="rebuild the firewall around workload networks (root)")
     sub.add_parser(
+        "router-apply", help="set the blocks between networks of this router (JSON on stdin, root)"
+    )
+    sub.add_parser(
         "service-address", help="add or release a workload's fixed address (JSON on stdin, root)"
     )
     sub.add_parser("backup-delete", help="delete one backup from this host (JSON on stdin, root)")
@@ -233,6 +236,11 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.workloads import isolation
 
         print(isolation.apply())
+        return 0
+    if args.command == "router-apply":
+        from opstend.network import router
+
+        print(router.apply(router.State.model_validate_json(sys.stdin.read(64 * 1024))))
         return 0
     if args.command == "service-address":
         from opstend.workloads import address
@@ -340,6 +348,9 @@ def _vpn(command: str) -> int:
 
         # First of all: containers must never run without their firewall.
         print(isolation.apply())
+        from opstend.network import router
+
+        print(router.restore())
 
         stored = system.read_config()
         if stored is not None:

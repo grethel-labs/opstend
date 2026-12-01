@@ -39,6 +39,7 @@ OPSTEND_COMMANDS = (
     "vpn-keygen",
     "service-address",
     "isolate",
+    "router-apply",
     "backup-delete",
     "offsite",
 )
