@@ -1,5 +1,7 @@
 # Security
 
+Who might attack and what is left over: [threat model](threat-model.md).
+
 ## Trust boundaries
 
 | Boundary | Protection |
@@ -7,7 +9,7 @@
 | Browser → API | HTTPS, scrypt passwords, HttpOnly SameSite=Strict session, CSRF header, role checks (viewer, operator, admin), login rate limit, strict CSP |
 | First start | A fresh node can only be set up or connected with its setup code (rate limited, deleted afterwards) |
 | Scripts → API | API tokens: shown once; the secret is the private half of a key pair and only the public half is stored; never more rights than their creator has now, cannot manage tokens or open consoles; revoked on every node at once |
-| API → host | Unprivileged service; root work only through the agent's allowlist; no shell strings. The agent's socket belongs to the service user alone, and the agent checks the caller's user id |
+| API → host | Unprivileged service; root work only through the agent, which allows each program only in the forms OpsTend uses ([threat model](threat-model.md#the-agents-rules)); no shell strings. The agent's socket belongs to the service user alone, and the agent checks the caller's user id |
 | Node ↔ node | Mutual TLS 1.3 with the cluster CA; who gets a vote is never decided over the network; a volume or backup leaves a machine only with a one-time ticket from the leader; join tokens are single-use, expire after 30 min and are bound to the certificate request and to what the node says about itself. The cluster signs its answer (certificate, peers, data key) for that request, so nothing between the two machines can change it |
 | OpsTend → Proxmox/UniFi | Least-privilege accounts; certificate pinned at adoption |
 | OpsTend → Linux | SSH keys, `StrictHostKeyChecking=yes` with a pinned known_hosts |
