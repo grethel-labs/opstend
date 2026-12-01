@@ -30,57 +30,72 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 
 <!-- /generated:status -->
 
-## Next, in this order
+## Release 1.0
 
-Where this leads is described in the [target architecture](docs/target-architecture.md)
-(German: [Zielbild](docs/de/zielbild.md)). Real hardware is not available yet: every
-stage is tested on virtual machines of the lab, and acceptance on real hardware stays
-open until there is some.
+The owner asked on 1 December 2026 for a complete, mature system with tests and high
+usability, released as 1.0 only when that can be done in good conscience, and for every
+interface to the outside to follow a standard. 1.0 is released when **every box below is
+ticked**, each verified on lab machines and recorded under *Built*. After 1.0, every
+function is reviewed again in turn for what is still missing (see *After 1.0*).
 
-### Stage 1 – trustworthy
+Real hardware is not available yet: everything is tested on virtual machines of the lab.
+Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and phones),
+1.0 says so plainly instead of claiming it.
 
-1. ~~OpsTend's own backup, and a way back when controllers are lost~~ – built, see below.
-2. ~~Self-maintenance in the lab: OpsTend's own update through signed releases and real
-   security updates of hosts~~ – done, see below.
-3. ~~Managed nodes keep no copy of the cluster's data and no data key; controllers are
-   chosen in the app; replacing the data key~~ – built, see below.
-4. ~~Backups outside the fleet: an encrypted copy of application backups on storage
-   elsewhere~~ – built, see below.
+### Function
 
-### Stage 2 – acceptance
+- [ ] **Sign-in with your identity provider:** OpenID Connect with groups mapped to
+  roles, for OpsTend; the local emergency account stays.
+- [ ] **Secrets in OpenBao** as a slot: built in or external, unsealed by itself or by a
+  person (easy manual mode), permissions per node issued in the app.
+- [ ] **No action that only works in the demo:** rebooting hosts and withdrawing public
+  access live; what needs hardware the lab does not have (UniFi changes) is shown as not
+  possible, with the reason.
+- [ ] **Network modules:** one interface; UniFi on it; a Linux router as the second
+  module, tested in the lab.
+- [ ] **Notifications by e-mail (SMTP) and Web Push**, next to ntfy and webhooks; a
+  decision can be approved from the notification through a signed one-time link.
+- [x] Per machine: which updates install by themselves.
+- [x] OpsTend as an MCP server; Zorec calls tools; the model service in its own repository.
 
-5. ~~Slow and broken links between sites, updates from older versions, host updates on
-   other distributions~~ – done, see below. Open: long-running operation and more of the
-   [setups](docs/reference/scenarios.md) on virtual machines.
-6. An own security review.
+### Standards
 
-### Stage 3 – platform
+- [ ] **Every external interface listed with the standard it follows**, in
+  `docs/reference/interfaces.md`, and deviations fixed. Known today: webhooks without a
+  signature (to follow Standard Webhooks), UniFi through its unofficial API where an
+  official one exists, no metrics endpoint.
+- [ ] **Metrics in the Prometheus/OpenMetrics format** for nodes, jobs and applications.
+- [ ] **A software bill of materials (CycloneDX)** with every release.
 
-7. **Storage service** (its own repository): a replicated pool over the spare space of
-   the nodes, connectors to NAS and cloud storage, shared and block storage.
-8. **Services in slots** (built in, run by OpsTend, or external): first identity (OIDC or
-   LDAP sign-in with groups, for OpsTend and applications; the local emergency account
-   stays), then OpenBao (unsealing by itself or by a person), the credential broker for
-   AI, and the AI model service installed without AI.
-9. **FreeIPA and authentik** as services run by OpsTend (needs VMs as a runtime);
-   certificates, DNS, time and public entry as slots.
+### Quality
 
-### Stage 4 – networks and comfort
+- [ ] **Own security review:** threat model; every API route checked against every role
+  and against AI sessions; dependency audit in CI; the agent's allowlist fuzzed; findings
+  fixed or documented.
+- [ ] **Usability pass:** every page on a phone and in both languages; accessibility
+  checked with axe in the browser tests; every error says what to do.
+- [ ] **Scale:** 200 simulated machines and 50 applications; pages and API stay fast.
+- [ ] **Soak:** 24 hours with failures injected (node loss, slow links, full disk).
+- [ ] **Upgrades:** from every minor release of the last two months to 1.0, through the
+  app.
+- [ ] **Install from the documentation alone** on a fresh VM, in German and English.
+- [x] Recovery from losing controllers; off-site backups; data key replacement; slow
+  links; updates of seven distributions.
 
-10. **Network modules:** a common interface; UniFi moves onto it; a Linux router as the
-    second module, testable in the lab; later OpenWrt, OPNsense, MikroTik and read-only
-    SNMP/LLDP. Then live changes, and public access (publications) as jobs, so exposed
-    vulnerable services can be withdrawn automatically.
-11. **Applications that belong together:** groups that are backed up, moved and recovered
-    together, and connectors that are reconfigured when a target moves, also across hosts.
-12. **The rest:** the actions that only run in the demo; release notes and advisories of
-    applications; incremental backups; rights per site; passkeys (they need the web app
-    under a domain name); approving from a notification, e-mail and Web Push; a pairing
-    code; QDevice and ZFS replication; building software from source; reading
-    documentation on the web; adapter fields without effect; German versions of the pages
-    on operation and security.
-13. **Acceptance on real hardware:** Proxmox 9, two Linux servers (amd64, arm64), a
-    UniFi gateway, switch and access point; record every action's result here.
+### Release
+
+- [ ] Changelog for 1.0; what "1.0" promises (configuration and API stay compatible
+  within 1.x; upgrades from every 1.x); how long 1.x gets security fixes.
+
+### After 1.0
+
+Reviewed one function at a time, in a loop: what is missing, what is hard to use, what
+is not tested well enough. Already known: the storage pool (grethel-labs/storage),
+FreeIPA and authentik run by OpsTend, passkeys (need a domain name), rights per site,
+applications that belong together, OpenWrt/OPNsense/MikroTik and SNMP/LLDP, incremental
+local backups, release notes and advisories of applications, QDevice and ZFS
+replication, building from source, reading documentation on the web, acceptance on real
+hardware.
 
 ## Built
 
