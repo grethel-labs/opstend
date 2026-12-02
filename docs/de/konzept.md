@@ -39,7 +39,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Mehrere Knoten teilen sich die Arbeit; der Cluster übersteht den Ausfall seines Leaders. Proxmox-Knoten lassen sich zu einem HA-Cluster verbinden.
 - Rechner lassen sich entfernen; ihr Zertifikat wird danach abgewiesen. Zertifikate erneuern sich selbst.
 - Eine Web-App für Handy und Desktop, auf Deutsch und Englisch. Ihre Browser-Tests laufen in Chromium, Firefox und Safaris Browser-Engine (unter Linux, nicht auf echten Macs, iPhones oder Windows-PCs).
-- {'Netzwerkmodule haben eine gemeinsame Schnittstelle': 'Ein Linux-Rechner, der zwischen Netzen routet, zeigt seine Netze, VLANs und DHCP-Clients, und Verkehr zwischen ihnen wird als Auftrag gesperrt oder wieder erlaubt.'}
+- Netzwerkmodule haben eine gemeinsame Schnittstelle. Ein Linux-Rechner, der zwischen Netzen routet, zeigt seine Netze, VLANs und DHCP-Clients, und Verkehr zwischen ihnen wird als Auftrag gesperrt oder wieder erlaubt.
 
 **Noch nicht**
 
