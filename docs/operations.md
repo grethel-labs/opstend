@@ -20,7 +20,9 @@ restart.
 ## OpsTend's own backup
 
 Set it up right after the installation: **Settings → OpsTend backup**. Without it, losing
-most controllers means setting everything up again. See
+most controllers means setting everything up again. If all your machines are in one
+place, also set up [storage outside the fleet](backups.md#outside-the-fleet): OpsTend's
+newest copy then goes there with the backups of your applications. See
 [disaster recovery](disaster-recovery.md).
 
 ## Install
@@ -237,7 +239,9 @@ matched each package manager, and all waiting updates were installed through the
 ### Updating OpsTend
 
 The leading node asks GitHub every six hours whether there is a newer release, or when
-you choose **Check now**. To switch that off, set `updates.check: false`;
+you choose **Check now**. Where many machines share one internet address and GitHub's
+API limit for it is used up, it reads the release pages instead; downloads are verified
+the same way either way. To switch that off, set `updates.check: false`;
 `updates.channel: preview` also offers pre-releases (see
 [configuration](reference/config.md)).
 
