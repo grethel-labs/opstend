@@ -83,7 +83,8 @@ def test_stored_texts_render_in_the_readers_language():
 
 def test_language_choice():
     assert i18n.pick("de-DE,de;q=0.9") == "de"
-    assert i18n.pick("fr-FR") == "en"
+    assert i18n.pick("fr-FR") == "fr"
+    assert i18n.pick("ja-JP") == "en", "anything else is English"
     assert i18n.pick(None, preferred="de") == "de"
     assert "en" in i18n.languages() and "de" in i18n.languages()
 
