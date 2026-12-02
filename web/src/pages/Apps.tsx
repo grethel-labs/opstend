@@ -227,6 +227,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
   const steps = [t("Settings"), t("Resources and devices"), t("Network"), t("Where and how"), t("Check")];
   const missingSecret = adapter.settings.some((s) => s.type === "secret" && s.required && !s.generate && !s.template && !secrets[s.name]);
   const idOk = /^[a-z0-9][a-z0-9-]{0,30}$/.test(id) && !(existing ?? []).some((w) => w.id === id);
+  const sandboxTaken = (existing ?? []).some((w) => w.id === `${id}-sbx`);
 
   return (
     <>
@@ -304,6 +305,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
             <div className="stack">
               <label className="choice"><input type="radio" name="env" checked={environment === "sandbox"} onChange={() => setEnvironment("sandbox")} />
                 <span><b>{t("Test in a sandbox first (recommended)")}</b><span className="small muted">{t("No internet, no real data, removed automatically after a few hours. Take it into operation when the checks pass.")}</span></span></label>
+              {environment === "sandbox" && sandboxTaken && <div className="banner warn small">{t("A sandbox {name} exists already. Remove it under Sandboxes, or go back and choose another short name.", { name: `${id}-sbx` })}</div>}
               <label className="choice"><input type="radio" name="env" checked={environment === "production"} disabled={!ready} onChange={() => setEnvironment("production")} />
                 <span><b>{t("Install for operation")}</b><span className="small muted">{ready ? t("Uses the network rules from the previous step.") : t("Available after the adapter passed a sandbox and an administrator approved it.")}</span></span></label>
             </div>
@@ -340,7 +342,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
       <div className="row between">
         <button className="btn" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>{t("Back")}</button>
         {step < steps.length - 1 ? (
-          <button className="btn primary" disabled={step === 0 && (!idOk || missingSecret || !name)} onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}>{t("Next")}</button>
+          <button className="btn primary" disabled={(step === 0 && (!idOk || missingSecret || !name)) || (step === 3 && environment === "sandbox" && sandboxTaken)} onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}>{t("Next")}</button>
         ) : (
           <button className="btn primary" disabled={!preview?.host} onClick={() => flow.start(() => api.post<Job>("/api/workloads", request))}>
             {environment === "sandbox" ? t("Start the sandbox") : t("Install")}

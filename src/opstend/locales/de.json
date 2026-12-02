@@ -2250,5 +2250,6 @@
  "Only networks of a Linux router can be blocked from OpsTend yet.": "Bisher lassen sich nur Netze eines Linux-Routers aus OpsTend sperren.",
  "OpsTend did not set this rule.": "Diese Regel hat nicht OpsTend gesetzt.",
  "Router": "Router",
- "This machine routes between networks": "Dieser Rechner routet zwischen Netzen"
+ "This machine routes between networks": "Dieser Rechner routet zwischen Netzen",
+ "A sandbox {name} exists already. Remove it under Sandboxes, or go back and choose another short name.": "Eine Sandbox {name} gibt es schon. Entferne sie unter Sandboxen oder geh zurück und wähle einen anderen Kurznamen."
 }
