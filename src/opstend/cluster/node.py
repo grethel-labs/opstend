@@ -555,11 +555,11 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
                 [selfupdate.COMMAND, "self-update", "--version", version, "--background"],
                 check=False,
             )
-        except (ConnectionError, OSError) as exc:
+        except (ConnectionError, OSError):
             # The update restarts the agent too, sometimes before it answered. Whether
             # it worked shows in the version this node reports next; the leader waits
             # for that.
-            return {"code": 0, "output": f"the agent restarted while answering: {exc}"}
+            return {"code": 0, "output": "the agent restarted while answering"}
         return {"code": result.code, "output": (result.stdout + result.stderr)[-2000:]}
 
     @app.post("/cluster/exec")
@@ -606,7 +606,8 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             raise HTTPException(403, str(exc)) from exc
         except (ConnectionError, OSError) as exc:
             # The agent is restarting (an update) or not running: the caller may try again.
-            raise HTTPException(503, f"the agent of this machine did not answer: {exc}") from exc
+            log.info("the agent did not answer: %s", exc)
+            raise HTTPException(503, "the agent of this machine did not answer") from exc
         return {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
 
     @app.post("/cluster/recovery/make")

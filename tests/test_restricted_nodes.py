@@ -593,11 +593,13 @@ async def test_the_leader_tells_a_restarting_agent_from_an_unreachable_openbao(m
             )
 
     monkeypatch.setattr(httpx, "AsyncClient", Client)
-    runner = ClusterRunner(lambda: "https://node:47471", lambda: None)
+    import ssl
+
+    runner = ClusterRunner(lambda: "https://node:47471", ssl.create_default_context)
     detail["value"] = "OpenBao: no route to host"
     with pytest.raises(ConnectionRefusedError):
         await runner.run_with_secret(["podman", "secret", "create"], "apps/x/y")
-    detail["value"] = "the agent of this machine did not answer: closed"
+    detail["value"] = "the agent of this machine did not answer"
     with pytest.raises(ConnectionError) as caught:
         await runner.run_with_secret(["podman", "secret", "create"], "apps/x/y")
     assert not isinstance(caught.value, ConnectionRefusedError), "never the fallback"
