@@ -19,7 +19,10 @@ async function wizard(page, t, steps) {
   await link("Try it in a sandbox")(page, t).first().click();
   // Views share one demo, so every sandbox gets its own short name.
   await page.locator('input[name="app-id"]').fill(`probe-${Date.now() % 1_000_000}`);
-  for (let i = 0; i < steps; i++) await button("Next")(page, t).click();
+  for (let i = 0; i < steps; i++) {
+    await button("Next")(page, t).click();
+    await page.locator(`[aria-current="step"]`).filter({ hasText: new RegExp(`^${i + 2}\\. `) }).waitFor();
+  }
 }
 
 const ADAPTER_FACTS = ".content .card table";
