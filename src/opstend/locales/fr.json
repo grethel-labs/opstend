@@ -2260,5 +2260,6 @@
  "{wifi} on Wi-Fi": "{wifi} en Wi-Fi",
  "“All traffic” was narrowed to your local networks ({networks}), so the host keeps its own internet connection.": "« Tout le trafic » a été restreint à vos réseaux locaux ({networks}), pour que l'hôte garde sa propre connexion à internet.",
  "Wi-Fi": "Wi-Fi",
- "Port {port}": "Port {port}"
+ "Port {port}": "Port {port}",
+ "{failed}. The last repair: {error}": "{failed}. La dernière réparation : {error}"
 }

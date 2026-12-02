@@ -333,3 +333,36 @@ async def test_a_running_application_is_never_started_a_second_time():
     with pytest.raises(RuntimeError, match="Its host answers"):
         await ops.recover_elsewhere("notes", record.id, "linux:b")
     assert not log
+
+
+def test_a_repair_that_keeps_failing_says_why():
+    """After a failed restart the incident names its reason, not only the failed checks
+    (seen when an application's data was gone: "restore it from a backup")."""
+    from opstend.core.jobs import Job, JobState, Step
+    from opstend.core.models import Service
+    from opstend.core.policy import Governor, Policy
+    from opstend.selfmanage.reconciler import Observations, ProbeResult, Reconciler
+
+    failed = Job(
+        title="Restart Notes",
+        category="restart",
+        target="service/notes",
+        state=JobState.FAILED,
+        steps=[
+            Step(
+                action="service.restart",
+                error="The data of this application is not on its host any more (data). Restore it from a backup.",
+            )
+        ],
+    )
+    jobs = [failed]
+    engine = type("E", (), {"list": lambda self: jobs})()
+    obs = Observations(
+        services=[Service(id="notes", name="Notes")],
+        probes={"notes": [ProbeResult.UNHEALTHY] * 3},
+    )
+    reason = Reconciler(Governor(Policy()), engine).propose(obs)[0].reason
+    assert "health checks in a row failed" in reason and "Restore it from a backup" in reason
+    failed.state = JobState.SUCCEEDED
+    assert "last repair" not in Reconciler(Governor(Policy()), engine).propose(obs)[0].reason
+    assert "last repair" not in Reconciler(Governor(Policy()), None).propose(obs)[0].reason
