@@ -168,6 +168,8 @@ class Node:
                     "password": "correct horse battery",
                     "code": self.setup_code(),
                 },
+                # The account speaks the setup page's language; the checks below read German.
+                headers={"accept-language": "de-DE"},
             )
         if s is None or s.status_code == 409:
             s = self.client.post(

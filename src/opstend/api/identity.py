@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
+from opstend import i18n
 from opstend.api.auth import Role, Session, Sessions
 from opstend.api.confirm import confirm
 from opstend.i18n import tr
@@ -176,7 +177,11 @@ def routes(
                 tr("{name} signed in, but none of their groups has a role in OpsTend.", name=name)
             )
         uid = oidc.user_id(settings.issuer, str(claims["sub"]))
-        user = rt.store.get("user", uid) or {"id": uid, "lang": "de", "epoch": 0}
+        user = rt.store.get("user", uid) or {
+            "id": uid,
+            "lang": i18n.pick(request.headers.get("accept-language")),
+            "epoch": 0,
+        }
         if user.get("role") not in (None, role):
             user["epoch"] = int(user.get("epoch", 0)) + 1  # old sessions keep no old rights
         user.update(name=name, role=role, source="oidc", issuer=settings.issuer, subject=str(claims["sub"]),

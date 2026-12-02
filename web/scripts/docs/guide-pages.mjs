@@ -36,7 +36,43 @@ export const areas = {
 };
 
 /** Longer text before and after an area's pictures. */
-export const framing = { services: { lead: services.lead, tail: services.tail } };
+const install = {
+  de: `## Installieren
+
+Du brauchst einen Linux-Rechner (Debian, Ubuntu, AlmaLinux und andere RHEL-Verwandte, Fedora, openSUSE, Alpine oder Arch; ab 1,5 GB Arbeitsspeicher und dazu, was deine Anwendungen brauchen), mit Internet und einem Konto, das \`sudo\` darf. Auf ihm gibst du ein:
+
+\`\`\`sh
+curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh
+\`\`\`
+
+Der Installer prüft die Prüfsumme der Version, installiert alles nach \`/opt/opstend\` und startet OpsTend. Zum Schluss gibt er drei Dinge aus:
+
+- den **Link zur Einrichtung**, zum Beispiel \`https://192.168.1.20:8443/#/setup?code=…\`,
+- den **Einrichtungscode** (später wieder mit \`sudo opstend setup-code\`),
+- den **Fingerabdruck des Zertifikats** (SHA-256).
+
+Öffne den Link in einem Browser im selben Netz; Port 8443 muss erreichbar sein. Der Browser warnt beim ersten Mal, weil OpsTend sein Zertifikat selbst ausstellt. Vergleiche in der Zertifikatsanzeige des Browsers den SHA-256-Fingerabdruck mit dem ausgegebenen; stimmt er, fahre fort. Mehr Optionen (Version, Beitritt per Code, Einrichtung aus einer Datei) stehen unter [Betrieb](../../operations.md#install).`,
+  en: `## Install
+
+You need a Linux machine (Debian, Ubuntu, AlmaLinux and other RHEL relatives, Fedora, openSUSE, Alpine or Arch; 1.5 GB of memory or more, plus what your applications need) with internet access and an account that may use \`sudo\`. On it, run:
+
+\`\`\`sh
+curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh
+\`\`\`
+
+The installer verifies the release's checksum, installs everything into \`/opt/opstend\` and starts OpsTend. At the end it prints three things:
+
+- the **setup link**, for example \`https://192.168.1.20:8443/#/setup?code=…\`,
+- the **setup code** (again later with \`sudo opstend setup-code\`),
+- the **certificate fingerprint** (SHA-256).
+
+Open the link in a browser on the same network; port 8443 has to be reachable. The first time, the browser warns because OpsTend issues its certificate itself. Compare the SHA-256 fingerprint in the browser's certificate viewer with the one printed; if they match, go on. More options (a version, joining with a code, setting up from a file) are under [Operations](../../operations.md#install).`,
+};
+
+export const framing = {
+  start: { lead: install, tail: { de: "", en: "" } },
+  services: { lead: services.lead, tail: services.tail },
+};
 
 export const views = [
   ...services.views.map((view) => ({ ...view, area: "services" })),

@@ -58,7 +58,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/session` |  | End the session |
 | `POST /api/setup/join` |  | Make this fresh node a member of an existing OpsTend, then restart it |
 | `POST /api/setup` |  | Create the first administrator on a fresh node |
-| `PUT /api/session/lang` | viewer | Change the language of this session (`de` or `en`) |
+| `PUT /api/session/lang` | viewer | Change the language of this session and of the account (`de` or `en`): the next sign-in, every node and the notifications to this person use it too |
 | `GET /api/account/security` | signed-in person (web app only) | Whether signing in asks for a second factor, and how many recovery codes are left |
 | `POST /api/account/second-factor` | signed-in person (web app only) | A new key for an authenticator app |
 | `POST /api/account/second-factor/confirm` | signed-in person (web app only) | Turn the second factor on with a code from the app |
@@ -263,7 +263,8 @@ Body (`FirstAdmin`):
 
 ### `PUT /api/session/lang`
 
-Change the language of this session (`de` or `en`).
+Change the language of this session and of the account (`de` or `en`): the next
+sign-in, every node and the notifications to this person use it too.
 
 Role: **viewer**.
 

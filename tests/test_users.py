@@ -228,3 +228,13 @@ def test_the_demo_still_signs_in_after_its_account_changed():
         )
         assert client.get("/api/session").json()["user"] == "demo"
         assert client.get("/api/overview").status_code == 200
+
+
+def test_the_chosen_language_stays_with_the_account(app_and_runtime):
+    app, rt = app_and_runtime
+    client = signed_in(app, "boss", ADMIN_PW)
+    r = client.put("/api/session/lang", json={"lang": "en"})
+    assert r.status_code == 200 and r.json()["lang"] == "en"
+    assert rt.store.get("user", "boss")["lang"] == "en"
+    again = signed_in(app, "boss", ADMIN_PW, address="10.1.0.2")
+    assert again.get("/api/session").json()["lang"] == "en"
