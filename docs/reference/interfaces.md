@@ -48,7 +48,7 @@ interface must update this page.
 | Secrets of applications | the **OpenBao / HashiCorp Vault HTTP API**: KV version 2, AppRole, Shamir unseal; TLS with the server certificate pinned | [Secrets and OpenBao](../secrets.md) |
 | Backups outside the fleet | **restic** repositories on the **S3 API** or **SFTP** | encrypted before they leave |
 | Vulnerability data | **OSV** schema and API, **CISA KEV** feed, **FIRST EPSS** API; Trivy | |
-| Releases | GitHub Releases | |
+| Releases | the **GitHub REST API**; when its limit for addresses without an account is used up, the release pages (`releases/latest`) and their **Atom** feed (RFC 4287) | downloads are verified the same way |
 | Diagrams | **PlantUML** | |
 
 ## Not yet

@@ -87,6 +87,14 @@ class Release:
         return f"opstend-{self.version}-py3-none-any.whl"
 
 
+def limited(resp: httpx.Response) -> bool:
+    """GitHub's API refused because too many questions came from this address."""
+    return resp.status_code == 429 or (
+        resp.status_code == 403
+        and (resp.headers.get("x-ratelimit-remaining") == "0" or "rate limit" in resp.text.lower())
+    )
+
+
 def pick_release(releases: list[dict[str, Any]], channel: str = "stable") -> Release | None:
     best: Release | None = None
     for rel in releases:
@@ -317,9 +325,51 @@ class SelfUpdater:
         resp = self.client.get(
             f"https://api.github.com/repos/{REPO}/releases", params={"per_page": 20}
         )
-        resp.raise_for_status()
-        rel = pick_release(resp.json(), channel)
+        if limited(resp):
+            rel = self._newest_without_api(channel)
+        else:
+            resp.raise_for_status()
+            rel = pick_release(resp.json(), channel)
         return rel if rel and newer(rel.version, self.current) else None
+
+    def _newest_without_api(self, channel: str) -> Release | None:
+        """GitHub's API allows 60 questions an hour per address without an account -
+        quickly used up where many machines share one. The release pages have no such
+        limit: `releases/latest` points to the newest stable release, the Atom feed
+        lists all of them, newest first. The signature check stays the same.
+        """
+        if channel == "stable":
+            resp = self.client.get(
+                f"https://github.com/{REPO}/releases/latest", follow_redirects=False
+            )
+            tag = resp.headers.get("location", "").rpartition("/tag/")[2]
+        else:
+            resp = self.client.get(f"https://github.com/{REPO}/releases.atom")
+            resp.raise_for_status()
+            found = re.search(r'/releases/tag/(v[^"/<]+)"', resp.text)
+            tag = found.group(1) if found else ""
+        version = tag.lstrip("v")
+        try:
+            parse_version(version)
+        except ValueError:
+            return None
+        return self._published(version)
+
+    def _published(self, version: str) -> Release | None:
+        """The release of this version by its download addresses, if they exist."""
+        base = f"https://github.com/{REPO}/releases/download/v{version}"
+        rel = Release(
+            version,
+            f"{base}/opstend-{version}-py3-none-any.whl",
+            f"{base}/SHA256SUMS",
+            f"{base}/SHA256SUMS.sigstore.json",
+            "-" in version,
+        )
+        resp = self.client.head(rel.sums_url)
+        if resp.status_code == 404:
+            return None
+        resp.raise_for_status()
+        return rel
 
     def find(self, version: str) -> Release | None:
         """Exactly this release, if it is newer than what runs. Naming a version
@@ -329,6 +379,9 @@ class SelfUpdater:
         resp = self.client.get(f"https://api.github.com/repos/{REPO}/releases/tags/v{version}")
         if resp.status_code == 404:
             return None
+        if limited(resp):
+            rel = self._published(version)
+            return rel if rel and newer(rel.version, self.current) else None
         resp.raise_for_status()
         rel = pick_release([resp.json()], "preview")
         return rel if rel and newer(rel.version, self.current) else None
