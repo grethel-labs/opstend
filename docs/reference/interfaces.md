@@ -1,7 +1,7 @@
 # Interfaces and the standards they follow
 
 Every way into or out of OpsTend, and the published standard or official interface it
-uses. Where none exists, it says so, and why. Checked on 1 December 2026; a change to an
+uses. Where none exists, it says so, and why. Checked on 2 December 2026; a change to an
 interface must update this page.
 
 ## Into OpsTend
@@ -9,6 +9,7 @@ interface must update this page.
 | Interface | Standard | Notes |
 | --- | --- | --- |
 | Web app and API | HTTPS (TLS 1.2 and 1.3), REST with JSON, described in **OpenAPI 3.1** at `/api/openapi.json` | [API reference](api.md) |
+| Versions and changes | **Semantic Versioning**; an operation to be removed is announced with the `Deprecation` (RFC 9745) and `Sunset` (RFC 8594) headers and `deprecated` in the OpenAPI description | [what 1.0 promises](../compatibility.md); none is deprecated in 1.0 |
 | API tokens | **Bearer tokens** (RFC 6750) | the secret is an Ed25519 key; only its public half is stored |
 | Second factor | **TOTP** (RFC 6238), recovery codes | tested against the RFC's vectors |
 | Sign-in through your identity provider | **OpenID Connect** Authorization Code flow with **PKCE** (RFC 7636, S256), discovery, keys from **JWKS** (RFC 7517), asymmetric signatures only | groups map to roles; the local emergency account stays |
@@ -36,6 +37,7 @@ interface must update this page.
 | Linux machines | **OpenSSH** with pinned host keys; the distribution's package manager (apt, dnf, zypper, apk, pacman); **systemd** or OpenRC | commands run through an allowlist, never a shell string |
 | Containers | **OCI** images and runtime through **Podman**; networks and firewall with **nftables** | |
 | VMs on Linux | **libvirt** (`virsh`) | |
+| Linux routers | **iproute2** JSON (`ip -j`), the **dnsmasq** lease file, **nftables** (its own table `inet opstend_router`, stateful rules) | [network modules](../network-modules.md) |
 | UniFi | the controller's **private API** (`/api/s/<site>`, cookie sign-in) | **Deviation.** Ubiquiti's official Network API (API key) does not yet offer what OpsTend reads (firewall, port profiles); moving reads to it is on the list for network modules. Tested against recorded data only |
 | Notifications: ntfy | the **ntfy publish API** (JSON), Bearer token | |
 | Notifications: e-mail | **SMTP** (RFC 5321) with **STARTTLS** (RFC 3207) or implicit **TLS** (RFC 8314), plain-text messages (RFC 5322) with `Auto-Submitted` (RFC 3834) | certificates checked |
