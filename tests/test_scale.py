@@ -1,4 +1,4 @@
-"""A fleet of the size 1.0 promises - 200 machines with 800 VMs and containers, 50
+"""A fleet of the size 1.0 is tested at - 200 machines with 800 VMs and containers, 50
 applications - stays quick: every page's data arrives in well under a second.
 """
 

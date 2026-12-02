@@ -2,7 +2,7 @@
 
 `Deprecation` (RFC 9745) says since when, `Sunset` (RFC 8594) from when on it is gone,
 and a `Link` with `rel="deprecation"` where to read about it. Nothing is deprecated in
-1.0; see docs/compatibility.md for the rule (at least six months ahead).
+1.0 (docs/compatibility.md).
 """
 
 from __future__ import annotations
