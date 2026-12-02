@@ -3,11 +3,11 @@ import { PAGES, settled, violations } from "./pages";
 
 test("phone layout uses the tab bar and has no horizontal scroll", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("navigation", { name: "Schnellnavigation" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Quick navigation" })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
-  await page.getByRole("navigation", { name: "Schnellnavigation" }).getByRole("link", { name: "Netz" }).click();
-  await expect(page.getByRole("heading", { name: "Netzwerk", exact: true })).toBeVisible();
+  await page.getByRole("navigation", { name: "Quick navigation" }).getByRole("link", { name: "Network" }).click();
+  await expect(page.getByRole("heading", { name: "Network", exact: true })).toBeVisible();
 });
 
 test("the app is installable as a PWA", async ({ page }) => {

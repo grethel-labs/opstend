@@ -659,7 +659,7 @@ async def _demo_proxmox(rt: Runtime, body: ProxmoxHost, progress: Progress) -> d
         platform=Platform.PROXMOX,
         address=body.address,
         cluster=name,
-        site="Werkstatt",
+        site="Workshop",
         os="Proxmox VE 9.3.1",
         health=Health.OK,
         capacity=Resources(cpu_cores=8, memory_mb=32768, disk_gb=900),
@@ -682,7 +682,7 @@ async def _demo_proxmox(rt: Runtime, body: ProxmoxHost, progress: Progress) -> d
                 "urls": [f"https://{body.address}:{body.port}"],
                 "token_id": "opstend@pve!opstend",
                 "secret_id": "",
-                "site": "Werkstatt",
+                "site": "Workshop",
                 "added_at": datetime.now(UTC).isoformat(),
             },
         }

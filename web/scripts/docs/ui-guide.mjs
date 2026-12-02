@@ -8,47 +8,23 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { ROOT } from "./lib.mjs";
 import { areas, framing, openView, views } from "./guide-pages.mjs";
+import { LANGUAGES, say } from "./lang.mjs";
 
 const textOnly = process.argv.includes("--text-only");
 const OUT = `${ROOT}docs/guide`;
-// French, Italian and Spanish texts of the guide, by its English text (guide-translations.json).
-const TRANSLATED = JSON.parse(await readFile(new URL("./guide-translations.json", import.meta.url), "utf8"));
 const catalogs = {};
 async function catalogOf(lang) {
   if (lang === "en") return {};
   catalogs[lang] ??= JSON.parse(await readFile(`${ROOT}src/opstend/locales/${lang}.json`, "utf8"));
   return catalogs[lang];
 }
-/** A text of the guide in this language; a missing translation stops the build. */
-function say(text, lang) {
-  const found = text[lang] ?? TRANSLATED[text.en]?.[lang];
-  if (found === undefined) throw new Error(`guide text without a ${lang} translation: ${text.en.slice(0, 80)}`);
-  return found;
-}
-const LANGS = {
-  de: {
-    locale: "de-DE", title: "Anleitung",
-    note: "Die Bilder entstehen bei jeder Veröffentlichung neu aus der aktuellen App (Demo-Daten). Jede Nummer im Bild ist darunter erklärt.",
-  },
-  en: {
-    locale: "en-US", title: "User guide",
-    note: "The pictures are made from the current app (demo data) at every release. Each number in a picture is explained below it.",
-  },
-  fr: {
-    locale: "fr-FR", title: "Guide",
-    note: "Les images sont produites à chaque version à partir de l'application actuelle (données de démo). Chaque numéro d'une image est expliqué en dessous.",
-  },
-  it: {
-    locale: "it-IT", title: "Guida",
-    note: "Le immagini vengono create a ogni versione dall'app attuale (dati della demo). Ogni numero in un'immagine è spiegato sotto di essa.",
-  },
-  es: {
-    locale: "es-ES", title: "Guía",
-    note: "Las imágenes se generan en cada versión a partir de la aplicación actual (datos de la demo). Cada número de una imagen se explica debajo.",
-  },
+const LANGS = Object.fromEntries(LANGUAGES.map((l) => [l.code, l]));
+const NOTE = {
+  en: "The pictures are made from the current app (demo data) at every release. Each number in a picture is explained below it.",
 };
-const NAMES = { en: "English", de: "Deutsch", fr: "Français", it: "Italiano", es: "Español" };
-const PORTS = { de: 8093, en: 8094, fr: 8097, it: 8098, es: 8099 };
+// One demo per language, side by side: 8093 upwards, leaving out 8095 and 8096 (used by
+// the online demo and its tests).
+const PORTS = Object.fromEntries(Object.keys(LANGS).map((code, i) => [code, 8093 + i + (i >= 2 ? 2 : 0)]));
 
 /** Number each element: an outline and a badge, inside its dialog if it is in one. */
 async function annotate(page, elements) {
@@ -123,9 +99,8 @@ async function pictures(lang) {
 }
 
 function page(lang, area) {
-  const info = LANGS[lang];
-  const others = Object.keys(NAMES).map((l) => (l === lang ? `**${NAMES[l]}**` : `[${NAMES[l]}](../${l}/${area}.md)`)).join(" · ");
-  const parts = [`# ${say(areas[area], lang)}`, "", others, "", info.note, ""];
+  const others = Object.values(LANGS).map((l) => (l.code === lang ? `**${l.name}**` : `[${l.name}](../${l.code}/${area}.md)`)).join(" · ");
+  const parts = [`# ${say(areas[area], lang)}`, "", others, "", say(NOTE, lang), ""];
   if (framing[area] && framing[area].lead.en) parts.push(say(framing[area].lead, lang), "");
   for (const view of views.filter((v) => v.area === area)) {
     const title = say(view.title, lang);

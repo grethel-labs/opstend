@@ -56,7 +56,7 @@ German, French, Italian and Spanish each have a README (`README.<lang>.md`), a s
 illustrated user guide; the pages on operating OpsTend and the reference are English.
 All READMEs link to each other at the top, and the generator refuses one without those
 links. The guide's texts in French, Italian and Spanish are in
-`web/scripts/docs/guide-translations.json`; a missing one stops the build. On the site,
+`web/scripts/docs/translations.json`; a missing one stops the build. On the site,
 the language menu in the header and the links at the top of the start pages remember the
 choice (`docs/javascripts/language.js`); without one, a browser set to one of these
 languages opens its start page. GitHub shows a README without scripts, so there the

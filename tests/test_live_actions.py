@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from opstend import actions
+from opstend import actions, i18n
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, Job, JobError, Step
 from opstend.core.store import Store
@@ -149,10 +149,7 @@ def test_a_fix_real_systems_cannot_do_says_why_instead_of_offering_a_button(monk
         fix = i["fix"]
         if fix and fix["action"] in actions.NOT_YET_LIVE:
             # In the reader's language (German here), with what to do instead.
-            assert (
-                "OpsTend sieht die Änderung" in fix["unavailable"]
-                or "schotte" in fix["unavailable"]
-            )
+            assert fix["unavailable"] in i18n.catalog("de").values()
         elif fix:
             assert "unavailable" not in fix
     assert any(i["fix"] and "unavailable" in i["fix"] for i in live)

@@ -85,7 +85,7 @@ def test_external_host_gets_a_vpn_and_the_hub_can_move(client):
     )
     assert vpn["peers"][0]["address"].startswith("10.213.0.")
     assert vpn["peers"][0]["live"]["latest_handshake"]
-    node = next(n for n in client.rt.fleet().nodes() if n.name == "edge-neu")
+    node = next(n for n in client.rt.fleet().nodes() if n.name == "edge-new")
     assert (
         node.labels == {"external": "yes", "voter": "no"}
         and node.address == vpn["peers"][0]["address"]
@@ -131,7 +131,7 @@ def test_add_proxmox_with_one_login(client):
     )
     assert task["state"] == "done", task
     assert any(
-        i["name"] == "pve-neu" and "token_id" not in i
+        i["name"] == "pve-new" and "token_id" not in i
         for i in client.get("/api/integrations").json()
     )
     assert "root-secret-pw" not in str(client.rt.store.dump())
@@ -329,7 +329,12 @@ def test_moving_an_application_reports_in_the_readers_language(client):
     stored = client.rt.store.get("workload", "mqtt-broker")
     assert stored["host_id"] == target["host_id"]
     template = stored["i18n"]["message"]
-    assert i18n.render(template, "de").startswith("Umgezogen.")
+    assert i18n.render(template, "de").startswith(
+        i18n.translate(
+            "Moved. Stopping took {stop} s; {restart} s later it passed its checks on the new host.",
+            "de",
+        ).split(" ")[0]
+    )
     # Managed addresses are not offered as new hosts.
     task = wait_task(client, client.post("/api/onboarding/scan", json={}).json()["id"])
     assert all(c["address"] != "10.20.10.60" or c["managed"] for c in task["result"]["candidates"])

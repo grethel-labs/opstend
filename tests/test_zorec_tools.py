@@ -122,18 +122,18 @@ def test_zorec_looks_things_up_itself(client):
 
 
 def test_a_change_is_only_a_button_and_pressing_it_prepares_the_persons_job(client):
-    guest = next(g for g in client.get("/api/guests").json() if g["name"] == "fotos")
+    guest = next(g for g in client.get("/api/guests").json() if g["name"] == "photos")
     arguments = {"id": guest["id"], "action": "power", "params": {"action": "shutdown"}}
     model = Model(
-        asks(("prepare_vm_or_container_action", {**arguments, "label": "Shut fotos down"})),
-        Reply("I added a button to shut fotos down.", "m"),
+        asks(("prepare_vm_or_container_action", {**arguments, "label": "Shut photos down"})),
+        Reply("I added a button to shut photos down.", "m"),
     )
     client.use(model)
     before = {j["id"] for j in client.get("/api/jobs").json()}
-    got = ask(client, "Please shut down fotos for me", mode="edit")
+    got = ask(client, "Please shut down photos for me", mode="edit")
     assert got["actions"] == [
         {
-            "title": "Shut fotos down",
+            "title": "Shut photos down",
             "action": "prepare_vm_or_container_action",
             "params": arguments,
             "tool": "prepare_vm_or_container_action",
@@ -196,7 +196,7 @@ def test_the_rules_answer_at_once_only_what_needs_no_thought(client):
     assert opened["source"] == "rules" and opened["ui"][0]["target"] == "#/network"
     assert not model.chats
     # Before, "shut down" matched the rule for incidents and the model was never asked.
-    assert ask(client, "Please shut down fotos", mode="edit")["source"] == "model"
+    assert ask(client, "Please shut down photos", mode="edit")["source"] == "model"
 
 
 def test_only_changing_tools_can_be_pressed(client):

@@ -218,7 +218,7 @@ def _raw(obj: Any) -> Any:
 
 
 DEMO_REPOS = {
-    "https://github.com/werkstatt/wetterstation": {
+    "https://github.com/workshop/weather-station": {
         "compose.yaml": """services:
   web:
     build: .
@@ -949,7 +949,7 @@ def build_app(rt: Runtime) -> FastAPI:
         if body.action == "clone":
             params = {
                 "template": guest_id,
-                "name": body.params.get("name", "neu"),
+                "name": body.params.get("name", "new"),
                 "host": body.params.get("host"),
             }
         job = Job(
@@ -1580,7 +1580,7 @@ def build_app(rt: Runtime) -> FastAPI:
         name = body.name or (body.repo or "app").rstrip("/").rsplit("/", 1)[-1]
         spec = analyzer.analyze(files, name, body.repo, revision)
         f = rt.fleet()
-        candidates = [h for h in f.hosts() if h.platform == "linux" and h.site != "Extern"]
+        candidates = [h for h in f.hosts() if h.platform == "linux" and h.site != "External"]
         best = max(
             candidates, key=lambda h: h.capacity.memory_mb - (h.usage.memory_mb or 0), default=None
         )

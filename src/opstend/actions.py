@@ -631,8 +631,8 @@ def not_live_because(action: str) -> str:
             "rule in the UniFi app; OpsTend sees the change."
         ),
         "publication.withdraw": tr(
-            "Public entries are planned after version 1.0. To shut an application off from the "
-            "internet now, close it off on its page."
+            "OpsTend cannot manage public entries on real systems. To shut an application off "
+            "from the internet, close it off on its page."
         ),
     }
     return str(

@@ -2,6 +2,7 @@
 
 from fastapi.testclient import TestClient
 
+from opstend import i18n
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.network import plantuml
@@ -45,9 +46,10 @@ def test_slot_names_follow_the_readers_language_and_core_services_are_system():
         web.get("/api/session", headers={"accept-language": "de"})
         german = web.get("/api/system-services", headers={"accept-language": "de"}).json()
         titles = {s["slot"]: s["title"] for s in german}
-        assert titles["secrets"] == "Geheimnisse" and titles["storage"] == "Gemeinsamer Speicher"
+        assert titles["secrets"] == i18n.translate("Secrets", "de")
+        assert titles["storage"] == i18n.translate("Shared storage", "de")
         source = web.get(
             "/api/network/topology?layers=physical,network", headers={"accept-language": "de"}
         ).json()["source"]
         zorec = next(line for line in source.split("\n") if 'rectangle "zorec' in line)
-        assert plantuml.FILL["system"] in zorec and "Systemdienst" in zorec
+        assert plantuml.FILL["system"] in zorec and i18n.translate("System service", "de") in zorec

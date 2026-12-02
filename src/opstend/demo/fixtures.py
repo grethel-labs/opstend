@@ -1,6 +1,6 @@
 """A realistic example site for the demo mode, tests and screenshots.
 
-Workshop site ("Werkstatt"): a UniFi gateway, two switches and two access
+Workshop site ("Workshop"): a UniFi gateway, two switches and two access
 points, one Proxmox host, three Linux servers on different architectures and
 distributions, plus an external Ubuntu host that publishes a service through
 WireGuard. The data contains a few deliberate problems so every view has
@@ -68,7 +68,7 @@ NETWORKS = [
     Network(id="net-iot", name="IoT", vlan=30, subnet="10.20.30.0/24", gateway="10.20.30.1"),
     Network(
         id="net-guest",
-        name="Gäste",
+        name="Guests",
         vlan=40,
         subnet="10.20.40.0/24",
         gateway="10.20.40.1",
@@ -80,15 +80,15 @@ NETWORKS = [
 FIREWALL = [
     FirewallRule(
         id="fw-1",
-        name="Gäste nach intern blockieren",
+        name="Block guests from internal",
         action=RuleAction.DROP,
-        src="net:Gäste",
+        src="net:Guests",
         dst="any",
         order=2000,
     ),
     FirewallRule(
         id="fw-2",
-        name="IoT darf MQTT zum Server",
+        name="IoT may reach MQTT on the server",
         action=RuleAction.ALLOW,
         src="net:IoT",
         dst="net:Server",
@@ -138,7 +138,7 @@ def _sw_ports() -> list[Port]:
         ),
         Port(
             index=5,
-            name="ap-werkstatt",
+            name="ap-workshop",
             up=True,
             speed_mbps=1000,
             max_speed_mbps=1000,
@@ -159,7 +159,7 @@ def _sw_ports() -> list[Port]:
         ),
         Port(
             index=7,
-            name="Kamera Hof",
+            name="Yard camera",
             up=True,
             speed_mbps=100,
             max_speed_mbps=100,
@@ -168,21 +168,21 @@ def _sw_ports() -> list[Port]:
             native_vlan=30,
             profile="IoT",
         ),
-        Port(index=8, name="frei", up=False, max_speed_mbps=1000),
+        Port(index=8, name="free", up=False, max_speed_mbps=1000),
     ]
 
 
 DEVICES = [
     Device(
         id="unifi:gw",
-        name="gw-werkstatt",
+        name="gw-workshop",
         kind=DeviceKind.GATEWAY,
         mac="78:45:58:00:00:01",
         model="UDM Pro",
         address="10.20.10.1",
         firmware="4.1.13",
         health=Health.OK,
-        site="Werkstatt",
+        site="Workshop",
         observed=_obs("unifi-api"),
         ports=[
             Port(index=8, name="LAN", up=True, speed_mbps=1000, max_speed_mbps=10000),
@@ -191,7 +191,7 @@ DEVICES = [
     ),
     Device(
         id="unifi:sw",
-        name="sw-werkstatt",
+        name="sw-workshop",
         kind=DeviceKind.SWITCH,
         mac="78:45:58:00:00:02",
         model="USW-Lite-8-PoE",
@@ -199,7 +199,7 @@ DEVICES = [
         firmware="7.1.26",
         upgrade_to="7.2.123",
         health=Health.WARNING,
-        site="Werkstatt",
+        site="Workshop",
         uplink_mac="78:45:58:00:00:01",
         uplink_port=8,
         poe_budget_watts=52,
@@ -208,14 +208,14 @@ DEVICES = [
     ),
     Device(
         id="unifi:ap1",
-        name="ap-werkstatt",
+        name="ap-workshop",
         kind=DeviceKind.ACCESS_POINT,
         mac="78:45:58:00:00:03",
         model="U7 Pro",
         address="10.20.10.3",
         firmware="8.0.19",
         health=Health.OK,
-        site="Werkstatt",
+        site="Workshop",
         uplink_mac="78:45:58:00:00:02",
         uplink_port=5,
         ports=[
@@ -232,7 +232,7 @@ DEVICES = [
     ),
     Device(
         id="unifi:ap2",
-        name="ap-buero",
+        name="ap-office",
         kind=DeviceKind.ACCESS_POINT,
         mac="78:45:58:00:00:04",
         model="U6 Lite",
@@ -240,7 +240,7 @@ DEVICES = [
         firmware="6.6.77",
         upgrade_to="6.7.10",
         health=Health.OK,
-        site="Werkstatt",
+        site="Workshop",
         uplink_mac="78:45:58:00:00:01",
         uplink_port=7,
         ports=[
@@ -263,7 +263,7 @@ HOSTS = [
         name="nuc-a",
         platform=Platform.PROXMOX,
         address="10.20.10.11",
-        site="Werkstatt",
+        site="Workshop",
         os="Proxmox VE 9.3 (amd64)",
         version="9.3.1",
         health=Health.OK,
@@ -277,7 +277,7 @@ HOSTS = [
         name="host-b",
         platform=Platform.LINUX,
         address="10.20.10.12",
-        site="Werkstatt",
+        site="Workshop",
         os="Ubuntu 26.04 LTS (amd64)",
         version="7.0.0-14-generic",
         health=Health.WARNING,
@@ -310,7 +310,7 @@ HOSTS = [
         name="nuc-c",
         platform=Platform.LINUX,
         address="10.20.10.13",
-        site="Werkstatt",
+        site="Workshop",
         os="Debian GNU/Linux 13 (amd64)",
         version="6.12.48-1",
         health=Health.OK,
@@ -324,7 +324,7 @@ HOSTS = [
         name="pi-sensor",
         platform=Platform.LINUX,
         address="10.20.30.21",
-        site="Werkstatt",
+        site="Workshop",
         os="Alpine Linux 3.22 (arm64)",
         version="6.12.40-0-rpi",
         health=Health.OK,
@@ -348,7 +348,7 @@ HOSTS = [
         name="edge-01",
         platform=Platform.LINUX,
         address="203.0.113.10",
-        site="Extern",
+        site="External",
         os="Ubuntu 24.04 LTS (arm64)",
         version="6.8.0-90-generic",
         health=Health.OK,
@@ -449,7 +449,7 @@ def _vm(
 GUESTS = [
     _vm(
         "101",
-        "medien",
+        "media",
         GuestKind.VM,
         "pve:home:node:nuc-a",
         20,
@@ -457,14 +457,21 @@ GUESTS = [
         cpu=4,
         mem=8192,
         used=5100,
-        snaps=("vor-update-9.3",),
+        snaps=("before-update-9.3",),
     ),
     _vm(
-        "102", "fotos", GuestKind.LXC, "pve:home:node:nuc-a", 20, "10.20.20.22", mem=4096, used=2100
+        "102",
+        "photos",
+        GuestKind.LXC,
+        "pve:home:node:nuc-a",
+        20,
+        "10.20.20.22",
+        mem=4096,
+        used=2100,
     ),
     _vm(
         "103",
-        "entwicklung",
+        "development",
         GuestKind.VM,
         "pve:home:node:nuc-a",
         40,
@@ -475,7 +482,7 @@ GUESTS = [
     ),
     _vm(
         "104",
-        "steuerung-a",
+        "control-a",
         GuestKind.LXC,
         "pve:home:node:nuc-a",
         20,
@@ -495,7 +502,7 @@ GUESTS = [
     ),
     _vm(
         "9000",
-        "debian-13-vorlage",
+        "debian-13-template",
         GuestKind.VM,
         "pve:home:node:nuc-a",
         None,
@@ -504,20 +511,20 @@ GUESTS = [
         template=True,
     ),
     _vm(
-        "sensorik",
-        "sensorik",
+        "sensors",
+        "sensors",
         GuestKind.CONTAINER,
         "linux:host-b",
         20,
         "10.20.20.31",
         bridge="br0",
-        image="ghcr.io/werkstatt/sensorik:2.4.1",
+        image="ghcr.io/workshop/sensors:2.4.1",
         mem=512,
         used=230,
     ),
     _vm(
-        "zeitdienst",
-        "zeitdienst",
+        "timeserver",
+        "timeserver",
         GuestKind.CONTAINER,
         "linux:host-b",
         20,
@@ -528,8 +535,8 @@ GUESTS = [
         used=40,
     ),
     _vm(
-        "steuerung-b",
-        "steuerung-b",
+        "control-b",
+        "control-b",
         GuestKind.CONTAINER,
         "linux:host-b",
         20,
@@ -553,7 +560,7 @@ GUESTS = [
     ),
     _vm(
         "dev-vm",
-        "testlabor",
+        "testlab",
         GuestKind.VM,
         "linux:nuc-c",
         None,
@@ -562,11 +569,11 @@ GUESTS = [
         mem=4096,
         used=1900,
         bridge="br0",
-        snaps=("sauber",),
+        snaps=("clean",),
     ),
     _vm(
-        "steuerung-c",
-        "steuerung-c",
+        "control-c",
+        "control-c",
         GuestKind.CONTAINER,
         "linux:nuc-c",
         20,
@@ -604,59 +611,59 @@ GUESTS = [
 
 SERVICES = [
     Service(
-        id="medien",
-        name="Medien",
-        description="Jellyfin-Mediathek",
+        id="media",
+        name="Media",
+        description="Jellyfin media library",
         guest_id="pve:home:101",
         health=Health.OK,
-        endpoints=["https://medien.werkstatt.example"],
+        endpoints=["https://media.workshop.example"],
         exposed=True,
         version="10.11.2",
     ),
     Service(
-        id="fotos",
-        name="Fotos",
-        description="Immich-Fotoarchiv",
+        id="photos",
+        name="Photos",
+        description="Immich photo archive",
         guest_id="pve:home:102",
         health=Health.OK,
         endpoints=["http://10.20.20.22:2283"],
         version="2.3.0",
     ),
     Service(
-        id="sensorik",
-        name="Sensorik",
-        description="Messwerte aus der Werkstatt",
-        guest_id="linux:host-b:podman:sensorik",
+        id="sensors",
+        name="Sensors",
+        description="Readings from the workshop",
+        guest_id="linux:host-b:podman:sensors",
         health=Health.CRITICAL,
         endpoints=["http://10.20.20.31:8080"],
         version="2.4.1",
     ),
     Service(
-        id="zeitdienst",
-        name="Zeitdienst",
-        description="NTP für alle Netze",
-        guest_id="linux:host-b:podman:zeitdienst",
+        id="timeserver",
+        name="Time service",
+        description="NTP for all networks",
+        guest_id="linux:host-b:podman:timeserver",
         health=Health.OK,
         core=True,
     ),
     Service(
         id="mqtt",
         name="MQTT",
-        description="Broker für Sensoren",
+        description="Broker for sensors",
         guest_id="linux:pi-sensor:podman:mqtt",
         health=Health.OK,
     ),
     Service(
         id="ipa-dns",
         name="IPA / DNS",
-        description="Identität, DNS und Zertifikate",
+        description="Identity, DNS and certificates",
         guest_id="pve:home:105",
         health=Health.OK,
         core=True,
     ),
     Service(
-        id="opstend-steuerung",
-        name="OpsTend Steuerung",
+        id="opstend-control",
+        name="OpsTend control",
         description="3 Voter, Raft",
         health=Health.OK,
         core=True,
@@ -664,7 +671,7 @@ SERVICES = [
     Service(
         id="zorec",
         name="Zorec",
-        description="Assistent mit lokalem Modell",
+        description="Assistant with a local model",
         guest_id="linux:host-b:podman:zorec",
         health=Health.OK,
         core=True,
@@ -672,7 +679,7 @@ SERVICES = [
     Service(
         id="proxy",
         name="HTTPS-Proxy",
-        description="Veröffentlichung über edge-01",
+        description="Published through edge-01",
         guest_id="linux:edge-01:podman:proxy",
         health=Health.OK,
         core=True,
@@ -691,7 +698,7 @@ CLIENTS = [
     ),
     Client(
         mac="a4:83:e7:00:00:12",
-        name="handy-tom",
+        name="phone-tom",
         ip="10.20.40.33",
         network_id="net-guest",
         vlan=40,
@@ -701,7 +708,7 @@ CLIENTS = [
     ),
     Client(
         mac="ec:fa:bc:00:00:21",
-        name="thermo-hof",
+        name="thermo-yard",
         ip="10.20.30.51",
         network_id="net-iot",
         vlan=30,
@@ -711,7 +718,7 @@ CLIENTS = [
     ),
     Client(
         mac="b8:27:eb:00:00:31",
-        name="drucker",
+        name="printer",
         ip="10.20.30.60",
         network_id="net-iot",
         vlan=30,
@@ -746,9 +753,9 @@ TUNNELS = [
 
 PUBLICATIONS = [
     Publication(
-        id="pub-medien",
-        hostname="medien.werkstatt.example",
-        service_id="medien",
+        id="pub-media",
+        hostname="media.workshop.example",
+        service_id="media",
         proxy_host="linux:edge-01",
         target="10.20.20.21:8096",
         tunnel_id="wg-edge",
@@ -764,7 +771,7 @@ NODES = [
         version="0.2.0",
         state=NodeState.HEALTHY,
         voter=True,
-        site="Werkstatt",
+        site="Workshop",
         host_id="pve:home:node:nuc-a",
         capacity=Resources(cpu_cores=12, memory_mb=65536),
         usage=Usage(cpu_pct=23, memory_mb=29800),
@@ -777,7 +784,7 @@ NODES = [
         version="0.2.0",
         state=NodeState.HEALTHY,
         voter=True,
-        site="Werkstatt",
+        site="Workshop",
         host_id="linux:host-b",
         capacity=Resources(cpu_cores=8, memory_mb=32768),
         usage=Usage(cpu_pct=71, memory_mb=18900),
@@ -790,7 +797,7 @@ NODES = [
         version="0.2.0",
         state=NodeState.HEALTHY,
         voter=True,
-        site="Werkstatt",
+        site="Workshop",
         host_id="linux:nuc-c",
         capacity=Resources(cpu_cores=4, memory_mb=16384),
         usage=Usage(cpu_pct=12, memory_mb=6100),
@@ -802,7 +809,7 @@ NODES = [
         address="10.20.30.21",
         version="0.2.0",
         state=NodeState.HEALTHY,
-        site="Werkstatt",
+        site="Workshop",
         host_id="linux:pi-sensor",
         capacity=Resources(cpu_cores=4, memory_mb=8192),
         usage=Usage(cpu_pct=9, memory_mb=1400),
@@ -814,7 +821,7 @@ NODES = [
         address="10.31.0.1",
         version="0.1.9",
         state=NodeState.HEALTHY,
-        site="Extern",
+        site="External",
         host_id="linux:edge-01",
         capacity=Resources(cpu_cores=2, memory_mb=4096),
         usage=Usage(cpu_pct=4, memory_mb=900),
@@ -876,12 +883,12 @@ UPDATES = [
         id="u-opstend", target="node-edge-01", kind="opstend", current="0.1.9", available="0.2.0"
     ),
     Update(
-        id="u-sensorik",
-        target="service/sensorik",
+        id="u-sensors",
+        target="service/sensors",
         kind="app",
         current="2.4.1",
         available="2.4.2",
-        notes="ghcr.io/werkstatt/sensorik",
+        notes="ghcr.io/workshop/sensors",
     ),
 ]
 
@@ -892,7 +899,7 @@ FINDINGS = [
         kind=FindingKind.VULNERABILITY,
         severity=Severity.HIGH,
         title="CVE-2026-31337 in openssl",
-        detail="Speicherfehler bei TLS-Wiederaufnahme. Ausnutzung aus dem Netz möglich.",
+        detail="Memory error in TLS session resumption. Exploitable over the network.",
         cve="CVE-2026-31337",
         package="openssl",
         installed="3.0.13-0ubuntu3.6",
@@ -903,17 +910,17 @@ FINDINGS = [
         recommendation="Update openssl to 3.0.13-0ubuntu3.7",
     ),
     Finding(
-        id="vul-sensorik-img",
-        target="service/sensorik",
+        id="vul-sensors-img",
+        target="service/sensors",
         kind=FindingKind.VULNERABILITY,
         severity=Severity.MEDIUM,
-        title="CVE-2026-20411 in libexpat (Image sensorik)",
+        title="CVE-2026-20411 in libexpat (Image sensors)",
         cve="CVE-2026-20411",
         package="libexpat",
         installed="2.6.2",
         fixed="2.6.4",
         epss=0.02,
-        recommendation="Sensorik 2.4.2 enthält den Fix",
+        recommendation="Sensors 2.4.2 contains the fix",
     ),
     Finding(
         id="hard-nuc-c-ssh",
@@ -964,10 +971,14 @@ def load(store: Store) -> None:
     )
     mqtt.host_id, mqtt.state = "linux:pi-sensor", WorkloadState.RUNNING
     vault = catalog["vaultwarden"].instantiate(
-        "tresor", "Tresor", {"signups": False}, {"admin_token": "demo-tresor-admin"}
+        "passwords", "Passwords", {"signups": False}, {"admin_token": "demo-passwords-admin"}
     )
     sandbox = sandbox_from(vault, hours=3)
-    sandbox.id, sandbox.host_id, sandbox.state = "tresor-sbx", "linux:host-b", WorkloadState.TESTING
+    sandbox.id, sandbox.host_id, sandbox.state = (
+        "passwords-sbx",
+        "linux:host-b",
+        WorkloadState.TESTING,
+    )
     # A system service: it fills the notification slot, so it is shown as one.
     ntfy_adapter = Adapter.model_validate(
         {
@@ -1021,7 +1032,7 @@ def load(store: Store) -> None:
         )
         store.put("app_update", wl.id, news.model_dump(mode="json"))
         _containers(store, wl)
-    store.set_meta("site.name", "Werkstatt")
+    store.set_meta("site.name", "Workshop")
     store.set_meta("demo", "true")
     if store.meta("zorec") is None:
         _ai(store)
@@ -1054,8 +1065,8 @@ def _ai(store: Store) -> None:
     from opstend.zorec.settings import AISettings
 
     local = ProviderConfig(
-        id="keller",
-        label="Ollama im Keller",
+        id="cellar",
+        label="Ollama in the cellar",
         kind=Kind.OPENAI,
         preset="local",
         url="http://10.0.20.5:11434/v1",
@@ -1067,7 +1078,7 @@ def _ai(store: Store) -> None:
 
     demo = AISettings(
         providers=[local],
-        active="keller",
+        active="cellar",
         execution=Execution(console=ExecMode.CONFIRM, chat=ExecMode.READ_ONLY),
     )
     demo.capabilities["execute"] = True
@@ -1083,7 +1094,7 @@ def _ai(store: Store) -> None:
                     "prefer": "quality",
                     "results": [
                         {
-                            "provider": "keller",
+                            "provider": "cellar",
                             "model": "gemma4:26b-a4b-it-q4_K_M",
                             "local": True,
                             "passed": ["severity", "injection", "action", "context"],
@@ -1093,7 +1104,7 @@ def _ai(store: Store) -> None:
                             "ok": True,
                         },
                         {
-                            "provider": "keller",
+                            "provider": "cellar",
                             "model": "gemma4:e2b-it-q4_K_M",
                             "local": True,
                             "passed": ["severity", "context"],
@@ -1103,8 +1114,8 @@ def _ai(store: Store) -> None:
                             "ok": False,
                         },
                     ],
-                    "best": {"provider": "keller", "model": "gemma4:26b-a4b-it-q4_K_M"},
-                    "previous": {"provider": "keller", "model": "gemma4:26b-a4b-it-q4_K_M"},
+                    "best": {"provider": "cellar", "model": "gemma4:26b-a4b-it-q4_K_M"},
+                    "previous": {"provider": "cellar", "model": "gemma4:26b-a4b-it-q4_K_M"},
                     "action": "kept",
                     "reason": "the active model is still the best",
                 }

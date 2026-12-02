@@ -223,7 +223,7 @@ setup:                     # only used while the installation is fresh
     password: {env: OPSTEND_ADMIN_PASSWORD}
 
 nodes:                     # freshly installed OpsTend machines to connect
-  - name: keller
+  - name: cellar
     address: 192.168.1.21
     fingerprint: "AB:CD:…"            # opstend fingerprint https 192.168.1.21
     setup_code: {env: KELLER_CODE}    # sudo opstend setup-code
@@ -316,7 +316,7 @@ def scenarios_page() -> str:
         sites = len({m.site for m in s.machines})
         rows.append(
             [
-                f"**{s.title_de}**<br>{s.title_en}",
+                f"**{s.title}**",
                 f"{len(s.machines)} / {sites}",
                 f"{len(f.voters)}" + (f" (+{len(f.managed)} managed)" if f.managed else ""),
                 yes[f.lose_any_machine],
@@ -348,10 +348,6 @@ def scenarios_page() -> str:
             "applications go); `tests/test_scenarios.py` checks them in every pull request. They",
             "say nothing about real networks, latency or hardware: the last column says what ran on",
             "real machines. Other mixes follow the same rules.",
-            "",
-            "*Die Spalten: Maschinen/Orte · Stimmen · übersteht den Ausfall einer beliebigen",
-            "Maschine / eines ganzen Orts · Apps starten woanders · Backups auf einer anderen",
-            "Maschine / an einem anderen Ort · auf echten Maschinen gelaufen.*",
             "",
             table(head, rows),
             "",
@@ -661,24 +657,14 @@ def cli_page() -> str:
 
 # --- what OpsTend is for (docs/pillars.yaml) -------------------------------------
 
-LANGS = ("en", "de", "fr", "it", "es")  # English first; see docs/translations.md
-STATUS = {
-    "en": {"works": "✅ works", "partly": "🟡 partly", "early": "🟠 early stage"},
-    "de": {"works": "✅ funktioniert", "partly": "🟡 teilweise", "early": "🟠 Anfang gemacht"},
-    "fr": {"works": "✅ fonctionne", "partly": "🟡 en partie", "early": "🟠 premiers pas"},
-    "it": {"works": "✅ funziona", "partly": "🟡 in parte", "early": "🟠 primi passi"},
-    "es": {"works": "✅ funciona", "partly": "🟡 en parte", "early": "🟠 primeros pasos"},
-}
-WORDS = {
-    "en": {"idea": "The idea", "today": "Today", "works": "Works today", "missing": "Not yet"},
-    "de": {"idea": "Die Idee", "today": "Heute", "works": "Das geht heute", "missing": "Noch nicht"},
-    "fr": {"idea": "L'idée", "today": "Aujourd'hui", "works": "Ce qui fonctionne aujourd'hui", "missing": "Pas encore"},
-    "it": {"idea": "L'idea", "today": "Oggi", "works": "Cosa funziona oggi", "missing": "Non ancora"},
-    "es": {"idea": "La idea", "today": "Hoy", "works": "Lo que funciona hoy", "missing": "Todavía no"},
-}
+# Every language of the app; the words of tables and headings in each are data.
+LANGS = tuple(item["code"] for item in json.loads((ROOT / "web/src/languages.json").read_text()))
+_WORDS = yaml.safe_load((ROOT / "docs/words.yaml").read_text())
+STATUS = {lang: {key: text[lang] for key, text in _WORDS["status"].items()} for lang in LANGS}
+WORDS = {lang: {key: text[lang] for key, text in _WORDS["words"].items()} for lang in LANGS}
 # Where each language's page "What OpsTend is" lives.
-CONCEPT = {"en": "docs/concept.md", "de": "docs/de/konzept.md", "fr": "docs/fr/concept.md",
-           "it": "docs/it/concept.md", "es": "docs/es/concept.md"}
+CONCEPT = {lang: "docs/concept.md" if lang == "en" else "docs/de/konzept.md" if lang == "de"
+           else f"docs/{lang}/concept.md" for lang in LANGS}
 # What the actions that only run in the demo would do (see actions.NOT_YET_LIVE).
 DEMO_ONLY = {
     "host.bridge_vlan_aware": "make a Proxmox bridge VLAN-aware (not yet tried on a real host; "
@@ -759,9 +745,7 @@ CATALOG_END = "<!-- /generated:catalog -->"
 
 
 READMES = {lang: "README.md" if lang == "en" else f"README.{lang}.md" for lang in LANGS}
-CATALOG_HEAD = {"en": ["Application", "What it does"], "de": ["Anwendung", "Was sie tut"],
-                "fr": ["Application", "Ce qu'elle fait"], "it": ["Applicazione", "Cosa fa"],
-                "es": ["Aplicación", "Qué hace"]}
+
 
 
 def readme_with_catalog(readme: str, lang: str = "en") -> str:
@@ -777,7 +761,7 @@ def readme_with_catalog(readme: str, lang: str = "en") -> str:
         [f"[{a.name}]({a.homepage})" if a.homepage else a.name, words.get(a.description, a.description)]
         for a in sorted(load_builtin().values(), key=lambda a: a.name.lower())
     ]
-    head = CATALOG_HEAD[lang]
+    head = [WORDS[lang]["application"], WORDS[lang]["what_it_does"]]
     before = readme.split(CATALOG_START)[0]
     after = readme.split(CATALOG_END)[1]
     return f"{before}{CATALOG_START}\n\n{table(head, rows)}\n\n{CATALOG_END}{after}"

@@ -45,7 +45,7 @@ def a_payload(ca, voters=("node-a", "node-b", "node-c"), **extra):
         },
         "meta": {
             "peers": json.dumps({v: f"https://{d['address']}:47471" for v, d in nodes.items()}),
-            "site.name": "Werkstatt",
+            "site.name": "Workshop",
         },
     }
     return archive.payload(
@@ -199,7 +199,7 @@ async def test_a_restored_cluster_starts_leads_and_accepts_changes(tmp_path):
         assert rt.raft.role == "leader" and rt.raft.voters == ["node-a"]
         await rt.write({"op": "put", "kind": "user", "id": "dora", "data": {"id": "dora"}})
         assert rt.store.get("user", "dora") and rt.store.get("user", "anna")
-        assert rt.store.meta("site.name") == "Werkstatt"
+        assert rt.store.meta("site.name") == "Workshop"
     finally:
         task.cancel()
 

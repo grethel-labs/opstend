@@ -124,7 +124,7 @@ async def test_small_context_windows_get_a_bounded_snapshot(zorec_parts):
     c = cfg(model="gemma", context_tokens=2048, max_reply_tokens=400)
     fake = Fake(c, ["gemma"])
     z = Zorec(fleet, engine, fake, ["guest.power"])
-    await z.ask("Erkläre mir bitte kurz den Zustand meines Clusters", history=[])
+    await z.ask("Please explain the state of my cluster briefly", history=[])
     sent = fake.calls[-1][-1]["content"]
     assert len(sent) < 2048 * 3, "the snapshot fits the window"
     assert "## hosts" in sent or "## problems" in sent
@@ -144,21 +144,21 @@ async def test_ui_actions_are_parsed_and_limited_by_permission(zorec_parts):
             )
 
     z = Zorec(fleet, engine, Guide(c, ["m"]), [])
-    a = await z.ask(
-        "Warum ist das WLAN langsam heute Abend?", history=[{"role": "user", "content": "x"}]
-    )
+    a = await z.ask("Why is the wifi slow tonight?", history=[{"role": "user", "content": "x"}])
     assert a.text == "Look here."
     assert [u.kind for u in a.ui] == ["navigate", "highlight"], "external targets are dropped"
     z.capabilities.discard(Capability.GUIDE.value)
-    a = await z.ask(
-        "Warum ist das WLAN langsam heute Abend?", history=[{"role": "user", "content": "x"}]
-    )
+    a = await z.ask("Why is the wifi slow tonight?", history=[{"role": "user", "content": "x"}])
     assert a.ui == []
 
 
-async def test_rules_navigate_without_a_model(zorec_parts):
+QUESTIONS = json.loads((Path(__file__).parent / "data" / "questions.json").read_text())
+
+
+@pytest.mark.parametrize("lang", sorted(QUESTIONS["open_topology"]))
+async def test_rules_navigate_without_a_model(zorec_parts, lang):
     fleet, engine = zorec_parts
-    a = await Zorec(fleet, engine).ask("Öffne die Topologie")
+    a = await Zorec(fleet, engine).ask(QUESTIONS["open_topology"][lang])
     assert a.source == "rules" and a.ui[0].target == "#/network/topology"
 
 
@@ -179,7 +179,7 @@ async def test_fallback_provider_answers_when_the_first_fails(zorec_parts):
         fallback=Fake(cfg(id="b", label="Backup", model="y"), ["y"]),
     )
     a = await z.ask(
-        "Erzähl mir etwas über meine Systeme", history=[{"role": "user", "content": "x"}]
+        "Tell me something about my systems", history=[{"role": "user", "content": "x"}]
     )
     assert a.source == "model" and a.provider == "Backup"
 
@@ -249,8 +249,9 @@ def test_full_automation_preset(client):
     assert client.rt.ai.capabilities["run"] is False
 
 
-def test_zorec_works_without_ai(client):
-    r = client.post("/api/zorec", json={"question": "Zeige mir die Sicherheit"}).json()
+@pytest.mark.parametrize("lang", sorted(QUESTIONS["show_security"]))
+def test_zorec_works_without_ai(client, lang):
+    r = client.post("/api/zorec", json={"question": QUESTIONS["show_security"][lang]}).json()
     assert r["source"] == "rules" and r["ui"][0]["target"] == "#/security"
 
 
@@ -280,26 +281,26 @@ async def test_console_answers_turn_every_code_block_into_proposed_commands():
         async def complete(self, system, messages, max_tokens=None):
             assert "INSIDE the container" in system
             return Reply(
-                "Prüfe den Prozess.\n```bash\nps aux | grep node  # läuft node?\n```\n"
-                "Dann den Port:\n```sh\nnode -e \"require('http').get('http://127.0.0.1:3001')\"\n```\nFertig.",
+                "Check the process.\n```bash\nps aux | grep node  # is node running?\n```\n"
+                "Then the port:\n```sh\nnode -e \"require('http').get('http://127.0.0.1:3001')\"\n```\nDone.",
                 "m",
             )
 
     a = await console_help(
-        Shell(cfg(model="m"), ["m"]), "läuft es?", "a shell INSIDE the container x", "", "de"
+        Shell(cfg(model="m"), ["m"]), "is it running?", "a shell INSIDE the container x", "", "en"
     )
     assert [c["command"] for c in a.commands] == [
         "ps aux | grep node",
         "node -e \"require('http').get('http://127.0.0.1:3001')\"",
     ]
-    assert a.commands[0]["why"] == "läuft node?"
-    assert "```" not in a.text and "Fertig." in a.text
+    assert a.commands[0]["why"] == "is node running?"
+    assert "```" not in a.text and "Done." in a.text
 
 
 def test_commands_are_classified_before_anything_runs():
     from opstend.zorec.commands import Decision, Kind, classify, decide
 
-    assert classify("journalctl -u sensorik -n 20 --no-pager") == Kind.READ_ONLY
+    assert classify("journalctl -u sensors -n 20 --no-pager") == Kind.READ_ONLY
     assert classify("podman logs --tail 30 kuma-app | grep -i error") == Kind.READ_ONLY
     assert classify("systemctl status nginx && df -h") == Kind.READ_ONLY
     assert classify("curl -s http://127.0.0.1:3001/") == Kind.READ_ONLY
@@ -332,8 +333,8 @@ async def test_chat_commands_follow_the_mode(zorec_parts):
         async def complete(self, system, messages, max_tokens=None):
             assert "```run" in system
             return Reply(
-                'Ich schaue nach.\n```run\n[{"target": "host:linux:host-b", "command": "podman logs --tail 30 sensorik"},'
-                ' {"target": "host:linux:host-b", "command": "podman restart sensorik"},'
+                'Let me look.\n```run\n[{"target": "host:linux:host-b", "command": "podman logs --tail 30 sensors"},'
+                ' {"target": "host:linux:host-b", "command": "podman restart sensors"},'
                 ' {"target": "host:linux:host-b", "command": "rm -rf /"},'
                 ' {"target": "https://evil", "command": "ls"}]\n```',
                 "m",
@@ -341,29 +342,29 @@ async def test_chat_commands_follow_the_mode(zorec_parts):
 
     z = Zorec(fleet, engine, Runner(cfg(model="m"), ["m"]), [], run_mode="read_only")
     a = await z.ask(
-        "Was ist mit sensorik los?", mode=Mode.EDIT, history=[{"role": "user", "content": "x"}]
+        "What is wrong with sensors?", mode=Mode.EDIT, history=[{"role": "user", "content": "x"}]
     )
     assert [(c["command"], c["decision"]) for c in a.commands] == [
-        ("podman logs --tail 30 sensorik", "run"),
-        ("podman restart sensorik", "confirm"),
+        ("podman logs --tail 30 sensors", "run"),
+        ("podman restart sensors", "confirm"),
         ("rm -rf /", "blocked"),
     ]
     a = await z.ask(
-        "Was ist mit sensorik los?", mode=Mode.READ, history=[{"role": "user", "content": "x"}]
+        "What is wrong with sensors?", mode=Mode.READ, history=[{"role": "user", "content": "x"}]
     )
-    assert [c["command"] for c in a.commands] == ["podman logs --tail 30 sensorik", "rm -rf /"]
+    assert [c["command"] for c in a.commands] == ["podman logs --tail 30 sensors", "rm -rf /"]
 
 
 def test_chat_run_endpoint_enforces_the_settings(client):
     ok = client.post(
         "/api/zorec/run",
-        json={"target": "host:linux:host-b", "command": "podman logs --tail 30 sensorik"},
+        json={"target": "host:linux:host-b", "command": "podman logs --tail 30 sensors"},
     )
     assert ok.status_code == 200 and "ttyUSB0" in ok.json()["stdout"]
     assert (
         client.post(
             "/api/zorec/run",
-            json={"target": "host:linux:host-b", "command": "podman restart sensorik"},
+            json={"target": "host:linux:host-b", "command": "podman restart sensors"},
         ).status_code
         == 409
     )
@@ -372,7 +373,7 @@ def test_chat_run_endpoint_enforces_the_settings(client):
             "/api/zorec/run",
             json={
                 "target": "host:linux:host-b",
-                "command": "podman restart sensorik",
+                "command": "podman restart sensors",
                 "confirmed": True,
             },
         ).status_code
@@ -385,14 +386,14 @@ def test_chat_run_endpoint_enforces_the_settings(client):
         ).status_code
         == 403
     )
-    r = client.post("/api/zorec", json={"question": "Warum ist Sensorik ausgefallen?"}).json()
+    r = client.post("/api/zorec", json={"question": "Why is Sensors down?"}).json()
     assert [c["decision"] for c in r["commands"]] == ["run", "run"]
 
 
 async def test_answers_say_why_they_are_limited(zorec_parts):
     """Zorec's face follows these: missing information and an unreachable model."""
     fleet, engine = zorec_parts
-    answer = await Zorec(fleet, engine).ask("Wie wird das Wetter morgen?")
+    answer = await Zorec(fleet, engine).ask("What will the weather be tomorrow?")
     assert answer.state == "missing-data"
 
 
@@ -422,8 +423,8 @@ def test_every_page_zorec_opens_exists_in_the_app():
     for target in named:
         path = target.removeprefix("#")
         assert path in exact or any(path.startswith(s) for s in starts), target
-    for word in ("hosts", "container", "gäste", "systeme", "vms"):
-        found = next(
-            (t for keys, t, _ in assistant.NAV_TARGETS if any(k in word for k in keys)), None
-        )
+    systems = next(t for t in assistant.WORDS["targets"] if t["route"] == "#/infra")
+    words = ["hosts", "container", "vms"] + [w for ws in systems["words"].values() for w in ws]
+    for word in words:
+        found = next((t for pattern, t, _ in assistant.NAV_TARGETS if pattern.search(word)), None)
         assert found == "#/infra", word

@@ -35,19 +35,19 @@ def test_overview_has_incidents_and_decisions(client):
     data = client.get("/api/overview").json()
     assert data["counts"]["hosts"] == 5
     assert data["decisions"], "demo seeds decisions"
-    assert any(i["title"].startswith("Restart Sensorik") for i in data["incidents"])
+    assert any(i["title"].startswith("Restart Sensors") for i in data["incidents"])
     assert data["cluster"]["role"] == "leader"
 
 
 def test_guest_job_preview_approve_run(client):
     guests = client.get("/api/guests").json()
-    fotos = next(g for g in guests if g["name"] == "fotos")
-    assert "snapshot" in fotos["capabilities"]
+    photos = next(g for g in guests if g["name"] == "photos")
+    assert "snapshot" in photos["capabilities"]
     job = client.post(
-        f"/api/guests/{fotos['id']}/jobs",
+        f"/api/guests/{photos['id']}/jobs",
         json={"action": "power", "params": {"action": "shutdown"}},
     ).json()
-    assert job["state"] == "awaiting_approval" and "fotos" in job["title"]
+    assert job["state"] == "awaiting_approval" and "photos" in job["title"]
     client.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
     for _ in range(50):
         state = client.get(f"/api/jobs/{job['id']}").json()["job"]["state"]
@@ -55,7 +55,7 @@ def test_guest_job_preview_approve_run(client):
             break
         asyncio.run(asyncio.sleep(0.02))
     assert state == "succeeded"
-    assert client.get(f"/api/guests/{fotos['id']}").json()["guest"]["state"] == "stopped"
+    assert client.get(f"/api/guests/{photos['id']}").json()["guest"]["state"] == "stopped"
 
 
 def test_network_topology_insights_and_explain(client):
@@ -79,14 +79,14 @@ def test_updates_plan_and_rollout(client):
 
 def test_zorec_rules_answer(client):
     a = client.post(
-        "/api/zorec", json={"question": "Welche Updates gibt es?", "mode": "edit"}
+        "/api/zorec", json={"question": "Which updates are available?", "mode": "edit"}
     ).json()
     assert a["source"] == "rules" and a["actions"][0]["action"] == "rollout.plan"
 
 
 def test_deploy_analyze_and_validate(client):
     r = client.post(
-        "/api/deploy/analyze", json={"repo": "https://github.com/werkstatt/wetterstation"}
+        "/api/deploy/analyze", json={"repo": "https://github.com/workshop/weather-station"}
     ).json()
     names = [s["name"] for s in r["spec"]["services"]]
     assert names == ["web", "db"]
@@ -108,7 +108,7 @@ def test_deploy_analyze_and_validate(client):
     assert job.status_code == 200, job.text
     assert job.json()["state"] == "awaiting_approval"
     assert job.json()["steps"][0]["action"] == "workload.deploy"
-    assert job.json()["target"] == "workload/wetterstation-sbx"
+    assert job.json()["target"] == "workload/weather-station-sbx"
 
 
 def test_policy_requires_admin_and_roundtrips(client):

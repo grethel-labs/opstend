@@ -1,0 +1,13 @@
+# Words the documentation generator (scripts/docs_reference.py) puts into tables and
+# headings, in every language of the app (web/src/languages.json). English is the source.
+status:
+  works: {en: "✅ works", de: "✅ funktioniert", fr: "✅ fonctionne", it: "✅ funziona", es: "✅ funciona"}
+  partly: {en: "🟡 partly", de: "🟡 teilweise", fr: "🟡 en partie", it: "🟡 in parte", es: "🟡 en parte"}
+  early: {en: "🟠 early stage", de: "🟠 Anfang gemacht", fr: "🟠 premiers pas", it: "🟠 primi passi", es: "🟠 primeros pasos"}
+words:
+  idea: {en: "The idea", de: "Die Idee", fr: "L'idée", it: "L'idea", es: "La idea"}
+  today: {en: "Today", de: "Heute", fr: "Aujourd'hui", it: "Oggi", es: "Hoy"}
+  works: {en: "Works today", de: "Das geht heute", fr: "Ce qui fonctionne aujourd'hui", it: "Cosa funziona oggi", es: "Lo que funciona hoy"}
+  missing: {en: "Not yet", de: "Noch nicht", fr: "Pas encore", it: "Non ancora", es: "Todavía no"}
+  application: {en: "Application", de: "Anwendung", fr: "Application", it: "Applicazione", es: "Aplicación"}
+  what_it_does: {en: "What it does", de: "Was sie tut", fr: "Ce qu'elle fait", it: "Cosa fa", es: "Qué hace"}

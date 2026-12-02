@@ -5,13 +5,8 @@
 import type { Job } from "../api";
 import { pickLang, type Lang } from "../languages";
 
-const SORRY: Record<Lang, string> = {
-  en: "The online demo cannot do this: no server runs here. `opstend demo` on your machine can.",
-  de: "Das geht in der Online-Demo nicht: Hier läuft kein Server. Lokal geht alles mit `opstend demo`.",
-  fr: "La démo en ligne ne peut pas faire cela : aucun serveur ne tourne ici. `opstend demo` sur votre machine le peut.",
-  it: "La demo online non può farlo: qui non gira alcun server. `opstend demo` sulla tua macchina può.",
-  es: "La demo en línea no puede hacer esto: aquí no funciona ningún servidor. `opstend demo` en tu máquina sí puede.",
-};
+/** A text in the recorded language, from the catalog recorded with it. */
+const t = (text: string, catalog: Record<string, string>) => catalog[text] ?? text;
 
 type Answer = { status: number; body: unknown };
 type Recording = { catalog: Record<string, string>; get: Record<string, Answer>; write: Record<string, Answer> };
@@ -60,11 +55,9 @@ export function writeKey(method: string, path: string, body: unknown): string {
   return `${method} ${key(path)}${asks ? ` ${String(asks)}` : ""}`;
 }
 
-const sorry = () => ({
+const sorry = (catalog: Record<string, string>) => ({
   status: 409,
-  body: {
-    detail: SORRY[lang],
-  },
+  body: { detail: t("The online demo cannot do this: no server runs here. `opstend demo` on your machine can.", catalog) },
 });
 
 function run(job: Job) {
@@ -96,7 +89,7 @@ export async function answer(method: string, path: string, body: unknown): Promi
     const found = data.get[wanted] ?? data.get[wanted.split("?")[0]];
     if (!found) {
       misses.push(wanted);
-      return sorry();
+      return sorry(data.catalog);
     }
     if (wanted.split("?")[0] === "/api/jobs" && Array.isArray(found.body)) {
       return { status: 200, body: withJobs(found.body as Job[]) };
@@ -112,7 +105,7 @@ export async function answer(method: string, path: string, body: unknown): Promi
   if (decision) {
     const recorded = data.get[`/api/jobs/${decision[1]}`]?.body as { job?: Job } & Job | undefined;
     const job = jobs.get(decision[1]) ?? recorded?.job ?? recorded;
-    if (!job) return sorry();
+    if (!job) return sorry(data.catalog);
     if (decision[2] === "approve") run(job);
     else {
       jobs.set(job.id, { ...job, state: "rejected" });
@@ -121,7 +114,7 @@ export async function answer(method: string, path: string, body: unknown): Promi
     return { status: 200, body: jobs.get(job.id) };
   }
   const found = data.write[writeKey(method, path, body)];
-  if (!found) return sorry();
+  if (!found) return sorry(data.catalog);
   const made = found.body as Partial<Job> | null;
   if (made && typeof made === "object" && made.id && made.fingerprint && made.steps) {
     jobs.set(made.id, made as Job);

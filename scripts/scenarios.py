@@ -34,8 +34,7 @@ class Machine:
 @dataclass(frozen=True)
 class Scenario:
     key: str
-    title_de: str
-    title_en: str
+    title: str
     machines: tuple[Machine, ...]
     lab: str = ""  # what ran on real machines
 
@@ -48,25 +47,24 @@ VPS = {"external": True}
 TRUSTED = {"external": True, "trust": "member"}
 
 SCENARIOS: tuple[Scenario, ...] = (
-    Scenario("one-local", "Ein lokaler Rechner als Server", "One local server", _m("home", 1, "home")),
-    Scenario("one-vps", "Ein externer vServer", "One rented server", _m("vps", 1, "provider-a")),
-    Scenario("two-local", "Zwei lokale Rechner", "Two local machines", _m("home", 2, "home")),
+    Scenario("one-local", "One local server", _m("home", 1, "home")),
+    Scenario("one-vps", "One rented server", _m("vps", 1, "provider-a")),
+    Scenario("two-local", "Two local machines", _m("home", 2, "home")),
     Scenario(
-        "local-cluster", "Lokales Cluster", "Local cluster", _m("home", 3, "home"),
+        "local-cluster", "Local cluster", _m("home", 3, "home"),
         lab="three virtual machines in one network",
     ),
     Scenario(
-        "external-cluster", "Externes Cluster bei einem Anbieter", "Rented cluster at one provider",
+        "external-cluster", "Rented cluster at one provider",
         (Machine("vps1", "provider-a"), *_m("vps-b", 2, "provider-a", **TRUSTED)),
     ),
     Scenario(
-        "local-plus-external", "Lokales Cluster mit externen Knoten",
-        "Local cluster with external nodes", (*_m("home", 3, "home"), *_m("vps", 2, "provider-a", **VPS)),
+        "local-plus-external", "Local cluster with external nodes", (*_m("home", 3, "home"), *_m("vps", 2, "provider-a", **VPS)),
         lab="three local nodes and one external node behind a simulated router; added once as "
         "fully trusted, it took over a failed controller's vote through the VPN after 40 s",
     ),
     Scenario(
-        "multi-provider", "Externes Cluster über mehrere Anbieter", "Rented cluster across providers",
+        "multi-provider", "Rented cluster across providers",
         (
             Machine("a1", "provider-a"),
             Machine("b1", "provider-b", **TRUSTED),
@@ -74,7 +72,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         ),
     ),
     Scenario(
-        "multi-site", "Cluster über mehrere eigene Standorte", "Cluster across your own sites",
+        "multi-site", "Cluster across your own sites",
         (
             *_m("home", 2, "home"),
             *_m("office", 2, "office", **TRUSTED),
@@ -82,8 +80,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         ),
     ),
     Scenario(
-        "mixed", "Mehrere Standorte, vertraute und verwaltete Knoten",
-        "Several sites, trusted and managed nodes",
+        "mixed", "Several sites, trusted and managed nodes",
         (
             *_m("home", 2, "home"),
             Machine("office1", "office", **TRUSTED),

@@ -18,117 +18,117 @@ test.describe.configure({ mode: "serial" });
 
 test("operations shows incidents and decisions, and a decision can be approved", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Betrieb" })).toBeVisible();
-  await expect(page.getByText("Störungen")).toBeVisible();
-  const decisions = page.locator("section", { has: page.getByRole("heading", { name: "Anstehende Entscheidungen" }) });
-  const decision = decisions.locator(".item", { hasText: "Firmware 7.2.123 auf sw-werkstatt" });
+  await expect(page.getByRole("heading", { name: "Operations" })).toBeVisible();
+  await expect(page.getByText("Incidents")).toBeVisible();
+  const decisions = page.locator("section", { has: page.getByRole("heading", { name: "Pending decisions" }) });
+  const decision = decisions.locator(".item", { hasText: "Firmware 7.2.123 on sw-workshop" });
   await expect(decision).toBeVisible();
-  await decision.getByRole("button", { name: /Freigeben/ }).click();
-  await expect(page.getByRole("dialog")).toContainText("Firmware auf sw-werkstatt installieren");
-  await page.getByRole("button", { name: "Freigeben und ausführen" }).click();
+  await decision.getByRole("button", { name: /Approve/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Install firmware on sw-workshop");
+  await page.getByRole("button", { name: "Approve and run" }).click();
   await expect(page).toHaveURL(/#\/jobs\//);
-  await expect(page.locator(".pill", { hasText: "Erledigt" }).first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
 });
 
 test("a guest can be snapshotted through a previewed job", async ({ page }) => {
   await page.goto("/#/infra?tab=guests");
-  await page.getByRole("cell", { name: /^fotos/ }).click();
-  await expect(page.getByRole("heading", { name: "fotos" })).toBeVisible();
+  await page.getByRole("cell", { name: /^photos/ }).click();
+  await expect(page.getByRole("heading", { name: "photos" })).toBeVisible();
   await page.getByRole("button", { name: "Snapshot" }).click();
-  await page.getByRole("button", { name: "Vorschau erstellen" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Snapshot");
-  await page.getByRole("button", { name: "Freigeben und ausführen" }).click();
-  await expect(page.locator(".pill", { hasText: "Erledigt" }).first()).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Create preview" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Create snapshot");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
 });
 
 test("the topology renders with excaliplant and elements are selectable", async ({ page }) => {
   await page.goto("/#/network/topology");
   const svg = page.locator(".topo svg");
   await expect(svg).toBeVisible({ timeout: 20_000 });
-  await expect(svg).toContainText("sw-werkstatt");
+  await expect(svg).toContainText("sw-workshop");
   // excaliplant puts transparent hit areas over each element; click by position like a user.
-  const box = await svg.locator("text", { hasText: "sw-werkstatt" }).first().boundingBox();
+  const box = await svg.locator("text", { hasText: "sw-workshop" }).first().boundingBox();
   if (!box) throw new Error("switch not drawn");
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await expect(page.getByRole("link", { name: "Details öffnen" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open details" })).toBeVisible();
 });
 
 test("network insights join UniFi and Proxmox facts", async ({ page }) => {
   await page.goto("/#/network");
-  await expect(page.getByText(/nutzt VLAN 40, aber sw-werkstatt Port 2 führt es nicht/)).toBeVisible();
-  await expect(page.getByText(/läuft mit 100 statt 1000 Mbit\/s/)).toBeVisible();
+  await expect(page.getByText(/uses VLAN 40, but sw-workshop port 2 does not carry it/)).toBeVisible();
+  await expect(page.getByText(/runs at 100 instead of 1000 Mbit\/s/)).toBeVisible();
 });
 
 test("path check explains why the guest network is blocked", async ({ page }) => {
   await page.goto("/#/network/path");
-  await page.getByLabel("Von").selectOption({ label: "handy-tom (Client)" });
-  await page.getByLabel("Nach").selectOption({ label: "medien (VM)" });
-  await page.getByRole("button", { name: "Pfad prüfen" }).click();
-  await expect(page.getByText("nicht erreichbar")).toBeVisible();
+  await page.getByLabel("From").selectOption({ label: "phone-tom (Client)" });
+  await page.getByLabel("To").selectOption({ label: "media (VM)" });
+  await page.getByRole("button", { name: "Check a path" }).click();
+  await expect(page.getByText("not reachable")).toBeVisible();
 });
 
 test("Zorec answers from live state without a language model", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Zorec fragen" }).click();
-  await page.getByRole("button", { name: "Welche Updates gibt es?" }).click();
-  await expect(page.locator(".msg").last()).toContainText("Updates verfügbar");
+  await page.getByRole("button", { name: "Ask Zorec" }).click();
+  await page.getByRole("button", { name: "Which updates are available?" }).click();
+  await expect(page.locator(".msg").last()).toContainText("updates available");
 });
 
 test("an application is drafted from a repository without AI", async ({ page }) => {
   await page.goto("/#/apps/new");
-  await page.getByRole("button", { name: "Beispiel laden" }).click();
-  await page.getByRole("button", { name: "Ohne KI: mit festen Regeln entwerfen" }).click();
-  await expect(page.getByText("Entwurf: Wetterstation")).toBeVisible();
-  await expect(page.getByText(/Gib das Geheimnis API_TOKEN/)).toBeVisible();
-  await expect(page.getByRole("link", { name: "In einer Sandbox testen" })).toBeVisible();
+  await page.getByRole("button", { name: "Load example" }).click();
+  await page.getByRole("button", { name: "Without AI: draft with fixed rules" }).click();
+  await expect(page.getByText("Draft: Weather station")).toBeVisible();
+  await expect(page.getByText(/Provide the secret API_TOKEN/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Test in a sandbox" })).toBeVisible();
 });
 
 test("a model builds an adapter, a person approves it", async ({ page }, info) => {
   const name = `Messstation ${info.project.name}`;
   await page.goto("/#/apps/new");
-  await page.getByText("Füge die Installationsanleitung ein").click();
-  await page.getByLabel("Installationsanleitung").fill("docker run -p 80:80 nginx:1.27-alpine");
-  await page.getByLabel("Name der Software").fill(name);
-  await page.getByRole("button", { name: "Adapter mit KI bauen" }).click();
-  await page.getByRole("button", { name: "Freigeben und ausführen" }).click();
+  await page.getByText("Paste the installation instructions").click();
+  await page.getByLabel("Installation instructions").fill("docker run -p 80:80 nginx:1.27-alpine");
+  await page.getByLabel("Name of the software").fill(name);
+  await page.getByRole("button", { name: "Build the adapter with AI" }).click();
+  await page.getByRole("button", { name: "Approve and run" }).click();
   await expect(page.getByRole("heading", { name })).toBeVisible();
-  await expect(page.getByText("Vor der Freigabe prüfen")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("Versuch 2")).toBeVisible();
+  await expect(page.getByText("Check before you approve")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Attempt 2")).toBeVisible();
   await expect(page.getByText("docker.io/library/nginx:1.27-alpine").first()).toBeVisible();
-  await page.getByRole("button", { name: "Adapter freigeben" }).click();
-  await expect(page.getByText("Freigegebener Adapter")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Installieren" })).toBeVisible();
+  await page.getByRole("button", { name: "Approve the adapter" }).click();
+  await expect(page.getByText("Approved adapter")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Install" })).toBeVisible();
 });
 
 test("a second factor is set up with a code from an authenticator app", async ({ page }) => {
   await page.goto("/#/settings?tab=signin");
-  await page.getByLabel("Dein Passwort").fill("demo has no password");
-  await page.getByRole("button", { name: "Einrichten" }).click();
-  await expect(page.getByRole("img", { name: /QR-Code/ })).toBeVisible();
+  await page.getByLabel("Your password").fill("demo has no password");
+  await page.getByRole("button", { name: "Set up" }).click();
+  await expect(page.getByRole("img", { name: /QR code/ })).toBeVisible();
   const key = await page.getByTestId("second-factor-key").innerText();
   await page.getByLabel("Code", { exact: true }).fill(totp(key));
-  await page.getByRole("button", { name: "Aktivieren", exact: true }).click();
+  await page.getByRole("button", { name: "Turn on", exact: true }).click();
   await expect(page.getByTestId("recovery-codes")).toContainText("-");
   const recovery = (await page.getByTestId("recovery-codes").innerText()).split("\n")[0];
-  await page.getByRole("button", { name: "Ich habe sie gesichert" }).click();
-  await expect(page.getByText("Noch 10 Wiederherstellungscodes")).toBeVisible();
-  await page.getByLabel("Dein Passwort").fill("demo has no password");
+  await page.getByRole("button", { name: "I have saved them" }).click();
+  await expect(page.getByText("10 recovery codes left")).toBeVisible();
+  await page.getByLabel("Your password").fill("demo has no password");
   await page.getByLabel("Code", { exact: true }).fill(recovery);
-  await page.getByRole("button", { name: "Deaktivieren", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Einrichten" })).toBeVisible();
+  await page.getByRole("button", { name: "Turn off", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Set up" })).toBeVisible();
 });
 
 test("an account for another person is added and removed", async ({ page }) => {
   await page.goto("/#/settings?tab=users");
-  await page.getByRole("button", { name: "Konto hinzufügen" }).first().click();
+  await page.getByRole("button", { name: "Add an account" }).first().click();
   await page.locator('input[name="new-user-name"]').fill("Vera");
   await page.locator('input[name="new-user-password"]').fill("a long enough password");
-  await page.getByRole("dialog").getByRole("button", { name: "Speichern" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   const row = page.locator(".item", { hasText: "Vera" });
-  await expect(row).toContainText("Betrachter");
-  await row.getByRole("button", { name: "Entfernen" }).click();
-  await expect(page.getByRole("dialog")).toContainText("gelten sofort nicht mehr");
-  await page.getByRole("dialog").getByRole("button", { name: "Entfernen" }).click();
+  await expect(row).toContainText("Viewer");
+  await row.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("dialog")).toContainText("stop working at once");
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
   await expect(row).toHaveCount(0);
 });
 
@@ -140,58 +140,58 @@ test("signing in with an identity provider is set up with the addresses to regis
   await card.locator('input[name="oidc-issuer"]').fill("https://auth.example/application/o/opstend");
   await card.locator('input[name="oidc-client-id"]').fill("opstend");
   await card.locator('input[name="oidc-admins"]').fill("ops-admins, it");
-  await card.getByRole("button", { name: "Speichern" }).click();
-  await expect(card).toContainText("Gespeichert");
+  await card.getByRole("button", { name: "Save" }).click();
+  await expect(card).toContainText("Saved");
   await page.reload();
   await expect(page.getByTestId("oidc-settings").locator('input[name="oidc-admins"]')).toHaveValue("ops-admins, it");
 });
 
 test("OpsTend's own backup is set up with a recovery code that is shown once", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("OpsTend selbst hat noch kein Backup")).toBeVisible();
-  await page.getByRole("link", { name: "Einrichten", exact: true }).click();
-  await page.getByRole("button", { name: "Wiederherstellungscode erzeugen" }).click();
+  await expect(page.getByText("OpsTend itself has no backup yet")).toBeVisible();
+  await page.getByRole("link", { name: "Set up", exact: true }).click();
+  await page.getByRole("button", { name: "Create recovery code" }).click();
   await page.getByRole("dialog").locator('[name="account-password"]').fill("the demo asks for none");
-  await page.getByRole("dialog").getByRole("button", { name: "Erzeugen" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
   await expect(page.getByTestId("copy-value").first()).toHaveText(/^([0-9A-HJKMNP-TV-Z]{4}-){13}[0-9A-HJKMNP-TV-Z]{4}$/);
-  await page.getByRole("button", { name: "Ich habe den Code gesichert" }).click();
-  await expect(page.getByRole("cell", { name: "Aktuell" }).first()).toBeVisible();
+  await page.getByRole("button", { name: "I have saved the code" }).click();
+  await expect(page.getByRole("cell", { name: "Current" }).first()).toBeVisible();
   await page.goto("/#/");
-  await expect(page.getByRole("heading", { name: "Betrieb" })).toBeVisible();
-  await expect(page.getByText("OpsTend selbst hat noch kein Backup")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Operations" })).toBeVisible();
+  await expect(page.getByText("OpsTend itself has no backup yet")).toHaveCount(0);
 });
 
 test("the key for stored secrets is replaced, with what that does not do", async ({ page }) => {
   await page.goto("/#/settings?tab=recovery");
-  const card = page.locator("section", { has: page.getByRole("heading", { name: "Schlüssel für gespeicherte Geheimnisse" }) });
-  const before = await card.getByText(/Schlüssel: [0-9a-f]{8}/).innerText();
-  await card.getByRole("button", { name: "Schlüssel ersetzen" }).click();
-  await expect(page.getByRole("dialog")).toContainText("nicht wieder geheim");
+  const card = page.locator("section", { has: page.getByRole("heading", { name: "Key for stored secrets" }) });
+  const before = await card.getByText(/Key: [0-9a-f]{8}/).innerText();
+  await card.getByRole("button", { name: "Replace the key" }).click();
+  await expect(page.getByRole("dialog")).toContainText("does not make secret again");
   await page.locator('[name="key-password"]').fill("the demo asks for none");
-  await page.getByRole("dialog").getByRole("button", { name: "Ersetzen", exact: true }).click();
-  await expect(card).toContainText("Zuletzt ersetzt", { timeout: 20_000 });
-  await expect(card.getByText(/Schlüssel: [0-9a-f]{8}/)).not.toHaveText(before);
+  await page.getByRole("dialog").getByRole("button", { name: "Replace", exact: true }).click();
+  await expect(card).toContainText("Last replaced", { timeout: 20_000 });
+  await expect(card.getByText(/Key: [0-9a-f]{8}/)).not.toHaveText(before);
 });
 
 test("storage outside the fleet is set up, with an honest warning until then", async ({ page }) => {
   await page.goto("/#/settings?tab=offsite");
-  await expect(page.getByText("Backups liegen nur auf deinen eigenen Rechnern.")).toBeVisible();
-  await page.getByRole("button", { name: "Speicher einrichten" }).click();
+  await expect(page.getByText("Backups only exist on your own machines.")).toBeVisible();
+  await page.getByRole("button", { name: "Set up storage" }).click();
   await page.getByRole("button", { name: "SFTP" }).click();
   await expect(page.locator('[name="offsite-host_key"]')).toBeVisible();
   await page.locator('[name="offsite-host"]').fill("backup.example.com");
   await page.locator('[name="account-password"]').fill("the demo asks for none");
-  await page.getByRole("button", { name: "Prüfen und speichern" }).click();
-  await expect(page.getByText("Die Demo verbindet sich mit keinem Speicher.")).toBeVisible();
+  await page.getByRole("button", { name: "Check and save" }).click();
+  await expect(page.getByText("The demo does not connect to any storage.")).toBeVisible();
 });
 
 test("system services and applications are told apart", async ({ page }) => {
   await page.goto("/#/apps");
-  await expect(page.locator("tr.role-system", { hasText: "ntfy" })).toContainText("Systemdienst");
+  await expect(page.locator("tr.role-system", { hasText: "ntfy" })).toContainText("System service");
   await expect(page.locator("tr.role-app", { hasText: "Uptime Kuma" })).toBeVisible();
   await page.goto("/#/apps?tab=system");
-  await expect(page.locator('[data-zorec="slot-notifications"]')).toContainText("Von OpsTend betrieben");
-  await expect(page.locator('[data-zorec="slot-storage"]')).toContainText("Noch nicht möglich");
+  await expect(page.locator('[data-zorec="slot-notifications"]')).toContainText("Run by OpsTend");
+  await expect(page.locator('[data-zorec="slot-storage"]')).toContainText("Not possible yet");
 });
 
 test("an application says what happens when its host is gone", async ({ page }) => {
@@ -205,86 +205,86 @@ test("an application says what happens when its host is gone", async ({ page }) 
 
 test("notifications to the phone are set up and tested", async ({ page }) => {
   await page.goto("/#/settings?tab=notifications");
-  await page.getByRole("button", { name: "Zufälliges erzeugen" }).click();
+  await page.getByRole("button", { name: "Make a random one" }).click();
   await expect(page.locator('input[name="notifications-topic"]')).toHaveValue(/^opstend-[a-z0-9]{12}$/);
   await page.locator('input[name="notifications-enabled"]').check();
-  await page.getByRole("button", { name: "Speichern und Test senden" }).click();
-  await expect(page.getByText("Testnachricht gesendet")).toBeVisible();
+  await page.getByRole("button", { name: "Save and send a test" }).click();
+  await expect(page.getByText("Test message sent")).toBeVisible();
 });
 
 test("which nodes may decide is chosen with what it means", async ({ page }) => {
   await page.goto("/#/cluster");
   const row = page.getByRole("row", { name: /nuc-c/ });
-  await row.getByRole("button", { name: "Darf nuc-c Controller sein?" }).click();
+  await row.getByRole("button", { name: "May nuc-c be a controller?" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("verliert seine Stimme");
-  await dialog.getByRole("button", { name: "Übernehmen" }).click();
-  await expect(row.getByRole("button", { name: "Darf nuc-c Controller sein?" })).toHaveText("Nein");
+  await expect(dialog).toContainText("loses its vote");
+  await dialog.getByRole("button", { name: "Apply" }).click();
+  await expect(row.getByRole("button", { name: "May nuc-c be a controller?" })).toHaveText("No");
 });
 
 test("removing a node shows what it means before anything happens", async ({ page }) => {
   await page.goto("/#/cluster");
-  await page.getByRole("row", { name: /nuc-c|edge-01|pve-01/ }).first().getByRole("button", { name: "Entfernen" }).click();
-  await expect(page.getByRole("dialog")).toContainText("nicht mehr mit dem Cluster verbinden");
-  await expect(page.getByRole("dialog")).toContainText("gestohlen");
-  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await page.getByRole("row", { name: /nuc-c|edge-01|pve-01/ }).first().getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("dialog")).toContainText("can no longer connect to the cluster");
+  await expect(page.getByRole("dialog")).toContainText("stolen");
+  await page.getByRole("button", { name: "Cancel" }).click();
 });
 
 test("a setting of an installed application is changed as a job", async ({ page }) => {
   await page.goto("/#/apps/mqtt-broker");
-  const button = page.getByRole("button", { name: "Änderungen übernehmen" });
+  const button = page.getByRole("button", { name: "Apply changes" });
   await expect(button).toBeDisabled();
   await page.locator('input[name="change-allow_anonymous"]').check();
   await button.click();
   await expect(page.getByRole("dialog")).toContainText("allow_anonymous");
-  await expect(page.getByRole("dialog")).toContainText("Datenkopie");
-  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(page.getByRole("dialog")).toContainText("copy of the data");
+  await page.getByRole("button", { name: "Cancel" }).click();
 });
 
 test("a newer application version is offered and installed as a job", async ({ page }) => {
   await page.goto("/#/updates");
-  await expect(page.getByRole("link", { name: /MQTT Broker/ })).toContainText("neues Image");
+  await expect(page.getByRole("link", { name: /MQTT Broker/ })).toContainText("new image");
   await page.getByRole("link", { name: /Uptime Kuma/ }).click();
-  await expect(page.getByText("Neue Hauptversion")).toBeVisible();
-  await page.getByRole("button", { name: "Aktualisieren" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Kopie");
-  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(page.getByText("New major version")).toBeVisible();
+  await page.getByRole("button", { name: "Update" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Saved copy");
+  await page.getByRole("button", { name: "Cancel" }).click();
 });
 
 test("an application is backed up and shows that its backup restores", async ({ page }) => {
   await page.goto("/#/apps/kuma");
-  const card = page.locator(".card", { has: page.getByRole("button", { name: "Jetzt sichern" }) }).first();
-  await expect(card.getByText("Wiederherstellung getestet").first()).toBeVisible();
-  await expect(card.getByText("jede Nacht").first()).toBeAttached();
-  await page.getByRole("button", { name: "Jetzt sichern" }).click();
-  await expect(page.getByRole("dialog")).toContainText("sichern");
-  await page.getByRole("button", { name: "Freigeben und ausführen" }).click();
-  await expect(page.locator(".pill", { hasText: "Erledigt" }).first()).toBeVisible({ timeout: 20_000 });
+  const card = page.locator(".card", { has: page.getByRole("button", { name: "Back up now" }) }).first();
+  await expect(card.getByText("Restore tested").first()).toBeVisible();
+  await expect(card.getByText("every night").first()).toBeAttached();
+  await page.getByRole("button", { name: "Back up now" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Back up");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
   await page.goto("/#/apps/kuma");
-  await expect(page.getByText("Von Hand").first()).toBeVisible();
+  await expect(page.getByText("By hand").first()).toBeVisible();
 });
 
 test("an application is installed into a sandbox with isolation preview", async ({ page }) => {
   await page.goto("/#/apps?tab=catalog");
-  await page.locator(".app-card", { hasText: "Whoami" }).getByRole("link", { name: "Installieren" }).click();
-  await expect(page.getByRole("heading", { name: "Whoami test service installieren" })).toBeVisible();
+  await page.locator(".app-card", { hasText: "Whoami" }).getByRole("link", { name: "Install" }).click();
+  await expect(page.getByRole("heading", { name: "Install Whoami test service" })).toBeVisible();
   for (let i = 0; i < 4; i++) {
-    await page.getByRole("button", { name: "Weiter" }).click();
+    await page.getByRole("button", { name: "Next" }).click();
     // One step at a time: the next click only once the step it leads to is shown.
     await expect(page.locator('[aria-current="step"]')).toHaveText(new RegExp(`^${i + 2}\\. `));
   }
-  await expect(page.getByText("Kein Internetzugang.")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("No internet access.")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(".diagram-canvas svg")).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: "Sandbox starten" }).click();
-  await page.getByRole("button", { name: "Freigeben und ausführen" }).click();
-  await expect(page.locator(".pill", { hasText: "Erledigt" }).first()).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Start the sandbox" }).click();
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
   await page.goto("/#/apps?tab=sandboxes");
   await expect(page.getByRole("cell", { name: /Whoami test service \(Sandbox\)/ })).toBeVisible();
 });
 
 test("theme toggles to dark and the app stays readable", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Darstellung wechseln" }).click();
+  await page.getByRole("button", { name: "Change theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   expect(bg).not.toBe("rgb(243, 246, 245)");
@@ -292,189 +292,189 @@ test("theme toggles to dark and the app stays readable", async ({ page }) => {
 
 test("updates are planned in waves that keep quorum", async ({ page }) => {
   await page.goto("/#/updates");
-  await expect(page.getByRole("heading", { name: "Abgestimmter Rollout" })).toBeVisible();
-  await expect(page.locator(".steps li").first()).toContainText("Vorhut");
+  await expect(page.getByRole("heading", { name: "Coordinated rollout" })).toBeVisible();
+  await expect(page.locator(".steps li").first()).toContainText("canary");
 });
 
 test("Zorec opens pages and draws a network path in the side panel", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Zorec fragen" }).click();
-  await page.locator("#zorec-q").fill("Öffne die Sicherheit");
+  await page.getByRole("button", { name: "Ask Zorec" }).click();
+  await page.locator("#zorec-q").fill("Open the security");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#\/security/);
-  await expect(page.getByText("Sicherheit geöffnet")).toBeVisible();
-  await page.locator("#zorec-q").fill("Erreicht laptop-anna den drucker?");
+  await expect(page.getByText("Opened Security")).toBeVisible();
+  await page.locator("#zorec-q").fill("Does laptop-anna reach the printer?");
   await page.keyboard.press("Enter");
-  const canvas = page.getByRole("complementary", { name: "Diagramm" });
-  await expect(canvas).toContainText("Weg von laptop-anna nach drucker");
-  await expect(canvas.getByRole("img", { name: /Weg von laptop-anna/ })).toBeVisible();
+  const canvas = page.getByRole("complementary", { name: "Diagram" });
+  await expect(canvas).toContainText("Path from laptop-anna to printer");
+  await expect(canvas.getByRole("img", { name: /Path from laptop-anna/ })).toBeVisible();
 });
 
 test("AI settings show what a permission adds before saving", async ({ page }) => {
   await page.goto("/#/settings?tab=ai");
-  await expect(page.getByText("Zorec arbeitet mit Regeln")).toBeVisible();
-  await expect(page.getByText("Funktioniert ohne KI")).toBeVisible();
-  await page.locator(".cap", { hasText: "Selbst handeln" }).locator("input").check({ force: true });
+  await expect(page.getByText("Zorec works with rules")).toBeVisible();
+  await expect(page.getByText("Works without AI")).toBeVisible();
+  await page.locator(".cap", { hasText: "Act on its own" }).locator("input").check({ force: true });
   const diff = page.locator(".diff");
-  await expect(diff).toContainText("+ Behebt Probleme nachts, ohne auf dich zu warten");
-  await expect(page.getByText("Ungespeicherte Änderungen")).toBeVisible();
-  await page.getByRole("button", { name: "Verwerfen" }).click();
+  await expect(diff).toContainText("+ Fixes problems at night without waiting for you");
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await page.getByRole("button", { name: "Discard" }).click();
   await expect(diff).toHaveCount(0);
   await expect(page.getByText("gemma4:e2b-it-q4_K_M")).toBeVisible();
 });
 
 test("full automation is one click and can be taken back", async ({ page }) => {
   await page.goto("/#/settings?tab=automation");
-  await page.getByRole("button", { name: /Volle Automatisierung/ }).click();
-  await expect(page.getByRole("button", { name: /Volle Automatisierung/ })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: /Ausgewogen/ }).click();
-  await expect(page.getByRole("button", { name: /Ausgewogen/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: /Full automation/ }).click();
+  await expect(page.getByRole("button", { name: /Full automation/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: /Balanced/ }).click();
+  await expect(page.getByRole("button", { name: /Balanced/ })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("a host console opens beside the host details, grows and keeps its session", async ({ page }) => {
   await page.goto("/#/hosts/linux%3Anuc-c");
   const panel = page.locator(".console-panel");
   await expect(panel).toHaveClass(/closed/);
-  await page.getByRole("button", { name: "Konsole öffnen" }).click();
+  await page.getByRole("button", { name: "Open console" }).click();
   await expect(panel).toHaveClass(/compact/);
-  await expect(panel.getByText("Verbunden")).toBeVisible();
+  await expect(panel.getByText("Connected")).toBeVisible();
   const compact = await panel.boundingBox();
   const term = page.locator(".console-term");
   await term.click();
   await page.keyboard.type("uptime\r");
   await expect(term).toContainText("load average");
-  await page.getByRole("button", { name: "Vergrößern" }).click();
+  await page.getByRole("button", { name: "Enlarge" }).click();
   await expect(panel).toHaveClass(/expanded/);
   const big = await panel.boundingBox();
   expect(big!.width * big!.height).toBeGreaterThan(compact!.width * compact!.height * 2.5);
   await expect(term).toContainText("load average"); // same session after resizing
   await expect(page.locator(".console-panel .xterm-helper-textarea")).toBeFocused();
-  await page.keyboard.type("@zorec warum ist sensorik ausgefallen?");
+  await page.keyboard.type("@zorec why is sensors down?");
   await page.keyboard.press("Enter");
   await expect(term).toContainText("Zorec");
-  await page.getByRole("button", { name: "Verkleinern" }).click();
+  await page.getByRole("button", { name: "Make smaller" }).click();
   await expect(panel).toHaveClass(/compact/);
   await expect(term).toContainText("load average");
 });
 
 test("Zorec runs read-only diagnostics on its own and shows the output", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Zorec fragen" }).click();
-  await page.locator("#zorec-q").fill("Warum ist Sensorik ausgefallen?");
+  await page.getByRole("button", { name: "Ask Zorec" }).click();
+  await page.locator("#zorec-q").fill("Why is Sensors down?");
   await page.keyboard.press("Enter");
   const cards = page.getByTestId("zorec-command");
   await expect(cards).toHaveCount(2);
-  await expect(cards.first()).toContainText("podman ps -a --filter name=sensorik");
-  await expect(cards.first()).toContainText("nur lesen");
+  await expect(cards.first()).toContainText("podman ps -a --filter name=sensors");
+  await expect(cards.first()).toContainText("read-only");
   await expect(cards.last()).toContainText("ttyUSB0"); // ran automatically, output in the chat
 });
 
 test("command execution is set per mode in the AI settings", async ({ page }) => {
   await page.goto("/#/settings?tab=ai");
-  const row = page.locator(".exec-row", { hasText: "Im Chat" });
-  await expect(row.getByRole("button", { name: "Nur Lesen selbstständig" })).toHaveAttribute("aria-pressed", "true");
-  await row.getByRole("button", { name: "Alles selbstständig" }).click();
-  await expect(row).toContainText("Alles, was nicht gesperrt ist, läuft sofort");
-  await expect(page.getByText("Ungespeicherte Änderungen")).toBeVisible();
+  const row = page.locator(".exec-row", { hasText: "In the chat" });
+  await expect(row.getByRole("button", { name: "Read-only on its own" })).toHaveAttribute("aria-pressed", "true");
+  await row.getByRole("button", { name: "Everything on its own" }).click();
+  await expect(row).toContainText("Everything that is not blocked runs at once");
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
 });
 
 test("adding a host from a network search takes a few clicks", async ({ page }) => {
   await page.goto("/#/infra");
-  await page.getByRole("link", { name: "Host hinzufügen" }).click();
-  await page.getByRole("button", { name: /In meinem Netz/ }).click();
+  await page.getByRole("link", { name: "Add a host" }).click();
+  await page.getByRole("button", { name: /In my network/ }).click();
   const found = page.getByTestId("candidates");
-  await expect(found).toContainText("raspi-keller");
+  await expect(found).toContainText("raspi-cellar");
   await expect(found.locator(".candidate", { hasText: "nuc-c" })).toBeDisabled();
   await found.locator(".candidate", { hasText: "minipc" }).click();
   await expect(page.getByTestId("fingerprint")).toContainText("SHA256:");
-  await page.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+  await page.getByRole("button", { name: "Yes, this is my host" }).click();
   await page.locator('input[name="ssh-password"]').fill("one-time-password");
-  await page.getByRole("button", { name: "Host hinzufügen" }).click();
-  await expect(page.getByTestId("task-steps")).toContainText("Per SSH verbinden");
-  await page.getByRole("button", { name: "Host öffnen" }).click({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Add a host" }).click();
+  await expect(page.getByTestId("task-steps")).toContainText("Connect over SSH");
+  await page.getByRole("button", { name: "Open the host" }).click({ timeout: 20_000 });
   await expect(page.getByRole("heading", { name: "minipc" })).toBeVisible();
 });
 
 test("an external host brings up a VPN, which can then be moved", async ({ page }) => {
   await page.goto("/#/infra/add");
-  await page.getByRole("button", { name: /Externer Host/ }).click();
+  await page.getByRole("button", { name: /External host/ }).click();
   await page.locator('input[name="external-address"]').fill("10.20.10.57");
-  await page.getByRole("button", { name: "Weiter" }).click();
-  await page.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Yes, this is my host" }).click();
   await expect(page.getByTestId("vpn-plan")).toContainText("WireGuard");
   await page.locator('input[name="ssh-password"]').fill("one-time-password");
-  await page.getByRole("button", { name: "Host hinzufügen" }).click();
-  await expect(page.getByTestId("task-steps")).toContainText("Tunnel funktioniert", { timeout: 20_000 }); // translated on read;
-  await page.getByRole("link", { name: "VPN anzeigen" }).click({ timeout: 20_000 });
-  await expect(page.getByRole("row", { name: /raspi-keller/ })).toContainText("verbunden");
-  await expect(page.getByRole("combobox", { name: "Was raspi-keller erreichen darf" })).toHaveValue("cluster");
-  await page.getByRole("combobox", { name: "Was raspi-keller erreichen darf" }).selectOption("network");
-  await expect(page.getByRole("dialog")).toContainText("dein ganzes Netz erreichen lassen");
-  await page.getByRole("button", { name: "Abbrechen" }).click();
-  await page.getByRole("button", { name: "Umziehen", exact: true }).click();
-  await page.getByTestId("vpn-targets").getByRole("button", { name: "Hierhin umziehen" }).first().click();
-  await expect(page.getByRole("dialog")).toContainText("VPN-Dienst nach");
+  await page.getByRole("button", { name: "Add a host" }).click();
+  await expect(page.getByTestId("task-steps")).toContainText("Tunnel works", { timeout: 20_000 }); // translated on read;
+  await page.getByRole("link", { name: "Show the VPN" }).click({ timeout: 20_000 });
+  await expect(page.getByRole("row", { name: /raspi-cellar/ })).toContainText("connected");
+  await expect(page.getByRole("combobox", { name: "What raspi-cellar may reach" })).toHaveValue("cluster");
+  await page.getByRole("combobox", { name: "What raspi-cellar may reach" }).selectOption("network");
+  await expect(page.getByRole("dialog")).toContainText("reach your whole network through the VPN");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Relocate", exact: true }).click();
+  await page.getByTestId("vpn-targets").getByRole("button", { name: "Move here" }).first().click();
+  await expect(page.getByRole("dialog")).toContainText("Move the VPN service to");
 });
 
 test("two new Proxmox nodes are joined into an HA cluster", async ({ page }) => {
   for (const address of ["10.20.10.31", "10.20.10.32"]) {
     await page.goto("/#/infra");
-    await page.getByRole("link", { name: "Host hinzufügen" }).click();
-    await page.getByRole("button", { name: /In meinem Netz/ }).click();
+    await page.getByRole("link", { name: "Add a host" }).click();
+    await page.getByRole("button", { name: /In my network/ }).click();
     // Wait for the search to finish, as a person would: results appear above the form
     // below and move it. A button that moves while it is pressed gets no click (Firefox).
     await expect(page.getByTestId("candidates")).toContainText("nuc-c");
-    await expect(page.getByRole("button", { name: "Erneut suchen" })).toBeEnabled();
-    await page.getByText("Der Host steht nicht in der Liste").click();
+    await expect(page.getByRole("button", { name: "Search again" })).toBeEnabled();
+    await page.getByText("The host is not listed").click();
     await page.locator('input[name="manual-address"]').fill(address);
     await page.locator("select").last().selectOption("proxmox");
-    await page.getByRole("button", { name: "Weiter" }).click();
-    await page.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+    await page.getByRole("button", { name: "Next" }).click();
+    await page.getByRole("button", { name: "Yes, this is my host" }).click();
     await page.locator('input[name="pve-password"]').fill("root-password-1");
-    await page.getByRole("button", { name: "Host hinzufügen" }).click();
-    await expect(page.getByRole("button", { name: "Host öffnen" })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Add a host" }).click();
+    await expect(page.getByRole("button", { name: "Open the host" })).toBeVisible({ timeout: 20_000 });
   }
   await page.goto("/#/infra/clusters");
   await expect(page.getByText("Cluster home")).toBeVisible();
-  await page.getByRole("button", { name: "Zu einem HA-Cluster zusammenschließen" }).click();
+  await page.getByRole("button", { name: "Join into an HA cluster" }).click();
   for (const field of await page.locator('input[type="password"]').all()) await field.fill("root-password-1");
-  await page.getByRole("button", { name: "Prüfen", exact: true }).click();
-  await expect(page.getByTestId("preflight")).toContainText("Hochverfügbarkeit braucht 3 Stimmen");
-  await page.getByRole("button", { name: "Cluster anlegen" }).click();
-  await expect(page.getByTestId("task-steps")).toContainText("hinter einer Verbindung", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Check", exact: true }).click();
+  await expect(page.getByTestId("preflight")).toContainText("High availability needs 3 votes");
+  await page.getByRole("button", { name: "Create the cluster" }).click();
+  await expect(page.getByTestId("task-steps")).toContainText("behind one connection", { timeout: 20_000 });
 });
 
 test("a guest shows whether it can fail over and turns HA on as a job", async ({ page }) => {
   await page.goto("/#/guests/pve%3Ahome%3A101");
-  await expect(page.getByTestId("ha-card")).toContainText("gemeinsamem Speicher");
-  await page.getByRole("button", { name: "Aktivieren" }).click();
-  await expect(page.getByRole("dialog")).toContainText("hochverfügbar machen");
+  await expect(page.getByTestId("ha-card")).toContainText("shared storage");
+  await page.getByRole("button", { name: "Turn on" }).click();
+  await expect(page.getByRole("dialog")).toContainText("highly available");
 });
 
 test("a running application moves to another host with a fixed address", async ({ page }) => {
   await page.goto("/#/apps/mqtt-broker");
-  await page.getByRole("button", { name: "Auf anderen Host umziehen" }).click();
+  await page.getByRole("button", { name: "Move to another host" }).click();
   const dialog = page.getByTestId("move-dialog");
-  await expect(dialog).toContainText("Feste Adresse");
+  await expect(dialog).toContainText("Fixed address");
   await dialog.locator('input[name="move-host"]:not([disabled])').first().check();
   await dialog.locator('input[name="fixed-address"]').fill("10.20.10.60/24");
-  await page.getByRole("button", { name: "Vorschau erstellen" }).click();
-  await expect(page.getByRole("dialog")).toContainText("auf");
-  await expect(page.getByRole("dialog")).toContainText("kurze Unterbrechung");
-  await page.getByRole("button", { name: "Freigeben und ausführen" }).click();
+  await page.getByRole("button", { name: "Create preview" }).click();
+  await expect(page.getByRole("dialog")).toContainText(" to ");
+  await expect(page.getByRole("dialog")).toContainText("short interruption");
+  await page.getByRole("button", { name: "Approve and run" }).click();
   await expect(page).toHaveURL(/#\/jobs\//);
 });
 
 test("Zorec's face follows what happens", async ({ page }) => {
   await page.goto("/#/");
-  const corner = page.getByRole("button", { name: "Zorec fragen" });
+  const corner = page.getByRole("button", { name: "Ask Zorec" });
   // The demo has open problems: the corner button says so with its face.
   await expect(corner).toHaveAttribute("data-mood", /^(critical|warning|offline)$/);
   await expect(corner.locator("svg.zorec-mascot")).toHaveAttribute("data-mood", /critical|warning|offline/);
   await corner.click();
   const face = page.getByTestId("zorec-gesture");
   await expect(face).toHaveAttribute("data-gesture", /listening|setup/);
-  await page.locator("#zorec-q").fill("Wie wird das Wetter morgen?");
+  await page.locator("#zorec-q").fill("What will the weather be tomorrow?");
   await page.keyboard.press("Enter");
   await expect(face).toHaveAttribute("data-gesture", "missing-data");
   await page.locator("#zorec-q").fill("W");
@@ -484,10 +484,10 @@ test("Zorec's face follows what happens", async ({ page }) => {
 test("every face of Zorec is shown side by side with its meaning", async ({ page }) => {
   await page.goto("/#/settings?tab=ai");
   const gallery = page.getByTestId("gesture-gallery");
-  await gallery.getByText(/Alle 28 anzeigen/).click();
+  await gallery.getByText(/Show all 28/).click();
   await expect(gallery.locator("[data-gesture-name]")).toHaveCount(18);
   await expect(gallery.locator("[data-mood-name]")).toHaveCount(10);
-  await expect(gallery).toContainText("döst er ein");
+  await expect(gallery).toContainText("it dozes off");
 });
 
 test.describe("first start", () => {
@@ -509,40 +509,40 @@ test.describe("first start", () => {
     });
     // The installer's link carries the setup code, which leaves the address bar at once.
     await page.goto("/#/setup?code=ABCD-EFGH-JKMN");
-    await expect(page.getByText("pi-2 (10.0.0.9) ist bereit")).toBeVisible();
+    await expect(page.getByText("pi-2 (10.0.0.9) is ready")).toBeVisible();
     await expect(page).not.toHaveURL(/code=/);
-    await page.getByRole("button", { name: /Mit meinem bestehenden OpsTend verbinden/ }).click();
+    await page.getByRole("button", { name: /Connect to my existing OpsTend/ }).click();
     await expect(page.locator('input[name="setup-code"]')).toHaveCount(0);
     await page.locator('textarea[name="connection-code"]').fill("opstend1.abc.def.ghi");
-    await page.getByRole("button", { name: "Verbinden", exact: true }).click();
-    await expect(page.getByText("Anmelden", { exact: false }).first()).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(page.getByText("Sign in", { exact: false }).first()).toBeVisible({ timeout: 15_000 });
     expect(sent).toEqual([{ code: "ABCD-EFGH-JKMN", connection_code: "opstend1.abc.def.ghi", name: "" }]);
   });
 });
 
 test("the cluster page hands out a connection code and the search finds a waiting OpsTend", async ({ page }) => {
   await page.goto("/#/cluster");
-  await page.getByRole("button", { name: "Knoten verbinden" }).click();
-  await expect(page.getByTestId("connect-node")).toContainText("Mit meinem bestehenden OpsTend verbinden");
+  await page.getByRole("button", { name: "Connect a node" }).click();
+  await expect(page.getByTestId("connect-node")).toContainText("Connect to my existing OpsTend");
   await expect(page.getByTestId("connect-node").getByTestId("copy-value").first()).toContainText("opstend1.");
   await page.goto("/#/infra/add");
-  await page.getByRole("button", { name: /In meinem Netz/ }).click();
-  await page.getByTestId("candidates").locator(".candidate", { hasText: "kammer" }).click();
-  await page.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+  await page.getByRole("button", { name: /In my network/ }).click();
+  await page.getByTestId("candidates").locator(".candidate", { hasText: "storeroom" }).click();
+  await page.getByRole("button", { name: "Yes, this is my host" }).click();
   await page.locator('input[name="setup-code"]').fill("ABCD-EFGH-JKMN");
-  await page.getByRole("button", { name: "Verbinden", exact: true }).click();
-  await expect(page.getByTestId("task-steps")).toContainText("kammer ist gesund", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.getByTestId("task-steps")).toContainText("storeroom is healthy", { timeout: 20_000 });
 });
 
 test("API tokens are shown once and can be revoked", async ({ page }) => {
   await page.goto("/#/settings?tab=api");
   await page.locator('input[name="token-name"]').fill("backup-script");
-  await page.getByRole("button", { name: "Token erstellen" }).click();
+  await page.getByRole("button", { name: "Create token" }).click();
   await expect(page.getByTestId("new-token").getByTestId("copy-value")).toContainText("ot_");
-  await page.getByRole("button", { name: "Ich habe es gespeichert" }).click();
+  await page.getByRole("button", { name: "I saved it" }).click();
   const row = page.locator(".item", { hasText: "backup-script" });
-  await expect(row).toContainText("Bedienen");
-  await row.getByRole("button", { name: "Widerrufen" }).click();
+  await expect(row).toContainText("Operate");
+  await row.getByRole("button", { name: "Revoke" }).click();
   await expect(row).toHaveCount(0);
 });
 
@@ -551,44 +551,44 @@ test("an AI program gets its own access, which cannot be an administrator", asyn
   const rights = page.locator('select[name="token-role"]');
   await rights.selectOption("admin");
   await page.locator('select[name="token-kind"]').selectOption("ai");
-  await expect(rights.locator("option")).toHaveText(["Nur lesen", "Lesen und Änderungen vorbereiten (du gibst sie frei)"]);
+  await expect(rights.locator("option")).toHaveText(["Read only", "Look and prepare changes (you approve them)"]);
   await page.locator('input[name="token-name"]').fill("assistant");
-  await page.getByRole("button", { name: "Token erstellen" }).click();
+  await page.getByRole("button", { name: "Create token" }).click();
   const shown = page.getByTestId("new-token");
   await expect(shown.getByTestId("copy-value").first()).toContainText("ot_");
   await expect(shown).toContainText("claude mcp add --transport http opstend");
   await expect(shown).toContainText("/mcp");
-  await page.getByRole("button", { name: "Ich habe es gespeichert" }).click();
+  await page.getByRole("button", { name: "I saved it" }).click();
   const row = page.locator(".item", { hasText: "assistant" });
-  await expect(row).toContainText("KI-Zugang");
-  await row.getByRole("button", { name: "Widerrufen" }).click();
+  await expect(row).toContainText("AI access");
+  await row.getByRole("button", { name: "Revoke" }).click();
   await expect(row).toHaveCount(0);
 });
 
 test("an external host can use your own VPN instead", async ({ page }) => {
   await page.goto("/#/infra/add");
-  await page.getByRole("button", { name: /Externer Host/ }).click();
+  await page.getByRole("button", { name: /External host/ }).click();
   await page.locator('input[name="external-address"]').fill("100.92.14.7");
-  await page.getByRole("button", { name: "Weiter" }).click();
-  await page.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Yes, this is my host" }).click();
   await page.locator('input[value="wireguard"]').check();
-  const add = page.getByRole("button", { name: "Host hinzufügen" });
+  const add = page.getByRole("button", { name: "Add a host" });
   await page.locator('input[name="ssh-password"]').fill("one-time-password");
   await page.locator('textarea[name="wireguard-config"]').fill("[Interface]\nPrivateKey = " + "A".repeat(43) + "=\nAddress = 10.8.0.2/24\nPostUp = id\n[Peer]\nPublicKey = " + "B".repeat(42) + "A=\nAllowedIPs = 0.0.0.0/0\n");
   await add.click();
   await expect(page.locator(".banner.warn")).toContainText("PostUp");
   await page.locator('input[value="connected"]').check();
   await add.click();
-  await expect(page.getByTestId("task-steps")).toContainText("Beide Richtungen funktionieren", { timeout: 20_000 });
+  await expect(page.getByTestId("task-steps")).toContainText("Both directions work", { timeout: 20_000 });
 });
 
 test("local network access for an application is an explicit choice", async ({ page }) => {
   await page.goto("/#/apps/kuma");
-  await expect(page.getByText("Darf Geräte in deinem lokalen Netz erreichen.", { exact: false })).toBeVisible();
+  await expect(page.getByText("May reach devices in your local network.", { exact: false })).toBeVisible();
   await page.goto("/#/apps/mqtt-broker");
-  await expect(page.getByText("Erreicht weder diesen Host noch dein lokales Netz", { exact: false })).toBeVisible();
-  await page.getByRole("button", { name: "Ändern", exact: true }).click();
+  await expect(page.getByText("Cannot reach this host or your local network", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Change", exact: true }).click();
   await expect(page.locator('input[name="lan-access"]')).toHaveCount(0);
-  await page.getByRole("dialog").getByText("Das ganze Internet").click();
+  await page.getByRole("dialog").getByText("The whole internet").click();
   await expect(page.locator('input[name="lan-access"]')).not.toBeChecked();
 });

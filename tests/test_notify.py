@@ -40,7 +40,7 @@ def test_only_what_waits_for_a_person_counts_and_in_their_language():
         "de",
     )
     assert [(i.id, i.urgent) for i in found] == [("a", True), ("job:j2", False)]
-    assert found[0].title == "Braucht dich." and found[1].path == "/jobs/j2"
+    assert found[0].title == i18n.translate("Needs you.", "de") and found[1].path == "/jobs/j2"
 
 
 def items(*ids):
@@ -67,7 +67,10 @@ def test_many_at_once_arrive_as_one_message():
     single = notify.messages(items("a", "b"), channel)
     assert [m["link"] for m in single] == ["https://nas:8443/#/", "https://nas:8443/#/"]
     [many] = notify.messages(items("a", "b", "c", "d"), channel)
-    assert many["title"] == "4 Dinge brauchen dich" and many["message"].count("•") == 4
+    assert (
+        many["title"] == i18n.translate("{count} things need you", "de").format(count=4)
+        and many["message"].count("•") == 4
+    )
 
 
 async def test_ntfy_gets_json_and_the_token_never_follows_a_redirect():
@@ -80,14 +83,14 @@ async def test_ntfy_gets_json_and_the_token_never_follows_a_redirect():
         return httpx.Response(200, json={})
 
     transport = httpx.MockTransport(answer)
-    message = {"title": "Ünïcode", "message": "x", "urgent": True, "link": "https://a/#/"}
+    message = {"title": "\u00dcn\u00efcode", "message": "x", "urgent": True, "link": "https://a/#/"}
     channel = notify.Channel(url="https://ntfy.example/", topic="abc")
     await notify.deliver(channel, message, "tk_secret", transport)
     body = json.loads(seen[0].content)
     assert str(seen[0].url) == "https://ntfy.example"
     assert body == {
         "topic": "abc",
-        "title": "Ünïcode",
+        "title": "\u00dcn\u00efcode",
         "message": "x",
         "priority": 4,
         "click": "https://a/#/",
@@ -131,7 +134,7 @@ async def test_a_message_that_could_not_be_sent_is_tried_again(monkeypatch):
     broken[0] = False
     await rt._notify()
     await rt._notify()
-    assert sent == ["Braucht dich."]  # once, in the channel's language
+    assert sent == [i18n.translate("Needs you.", "de")]  # once, in the channel's language
 
 
 def test_the_token_is_stored_encrypted_never_returned_and_stays_with_its_server():

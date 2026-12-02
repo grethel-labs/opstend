@@ -70,12 +70,12 @@ def test_prioritize_kev_and_exposure():
             cve=cve,
         )
 
-    findings = [mk("CVE-1", "service/medien"), mk("CVE-1", "service/intern"), mk("CVE-2", "x")]
+    findings = [mk("CVE-1", "service/media"), mk("CVE-1", "service/internal"), mk("CVE-2", "x")]
     out = scanner.prioritize(
-        findings, {"CVE-1"}, {"CVE-2": 0.01}, scanner.Exposure(public={"service/medien"}, lan=set())
+        findings, {"CVE-1"}, {"CVE-2": 0.01}, scanner.Exposure(public={"service/media"}, lan=set())
     )
-    assert out[0].target == "service/medien" and out[0].severity == Severity.CRITICAL
-    assert next(f for f in out if f.target == "service/intern").severity == Severity.HIGH
+    assert out[0].target == "service/media" and out[0].severity == Severity.CRITICAL
+    assert next(f for f in out if f.target == "service/internal").severity == Severity.HIGH
 
 
 def test_hardening_and_ss_parsing():
@@ -148,13 +148,13 @@ async def test_reconciler_end_to_end(monday_night):
     )
     rec, engine = _reconciler(policy)
     obs = Observations(
-        services=[Service(id="sensorik", name="Sensorik")],
-        probes={"sensorik": [ProbeResult.HEALTHY] + [ProbeResult.UNHEALTHY] * 3},
+        services=[Service(id="sensors", name="Sensors")],
+        probes={"sensors": [ProbeResult.HEALTHY] + [ProbeResult.UNHEALTHY] * 3},
         nodes=[Node(id="n3", name="nuc-c", address="x", state=NodeState.DOWN)],
         findings=[
             Finding(
                 id="f",
-                target="service/medien",
+                target="service/media",
                 kind=FindingKind.VULNERABILITY,
                 severity=Severity.CRITICAL,
                 title="t",
@@ -168,19 +168,19 @@ async def test_reconciler_end_to_end(monday_night):
                 id="u", target="host/a", kind="package", current="1", available="2", security=True
             )
         ],
-        workloads=[_with_data("medien")],
-        publications={"medien": "pub-medien"},
+        workloads=[_with_data("media")],
+        publications={"media": "pub-media"},
     )
     proposals = rec.propose(obs, monday_night)
     cats = sorted(p.category for p in proposals)
     assert cats == ["backup", "patch", "quarantine", "reschedule", "restart"]
     incidents = await rec.act(proposals, monday_night)
     states = {i.title: i.state for i in incidents}
-    assert states["Restart Sensorik"] == "handling"
-    assert states["Withdraw public access to medien"] == "waiting"  # approval by default
+    assert states["Restart Sensors"] == "handling"
+    assert states["Withdraw public access to media"] == "waiting"  # approval by default
     jobs = {j.title: j for j in engine.list()}
-    assert jobs["Restart Sensorik"].state == JobState.SCHEDULED
-    assert jobs["Withdraw public access to medien"].state == JobState.AWAITING_APPROVAL
+    assert jobs["Restart Sensors"].state == JobState.SCHEDULED
+    assert jobs["Withdraw public access to media"].state == JobState.AWAITING_APPROVAL
     # A second cycle does not duplicate open jobs.
     await rec.act(rec.propose(obs, monday_night), monday_night)
     assert len(engine.list()) == len(jobs)

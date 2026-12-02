@@ -1179,7 +1179,7 @@
  "Public address (https://…)": "Indirizzo pubblico (https://…)",
  "Public address of your network (only with a port forward)": "Indirizzo pubblico della tua rete (solo con un port forwarding)",
  "Public address or name (SSH)": "Indirizzo pubblico o nome (SSH)",
- "Public entries are planned after version 1.0. To shut an application off from the internet now, close it off on its page.": "Gli ingressi pubblici sono previsti dopo la versione 1.0. Per isolare subito un'applicazione da internet, isolala dalla sua pagina.",
+ "OpsTend cannot manage public entries on real systems. To shut an application off from the internet, close it off on its page.": "OpsTend non sa gestire gli ingressi pubblici su sistemi reali. Per isolare un'applicazione da internet, isolala dalla sua pagina.",
  "Published services": "Servizi pubblicati",
  "QR code with the key for your authenticator app": "Codice QR con la chiave per la tua app di autenticazione",
  "Question for Zorec": "Domanda per Zorec",
@@ -1619,6 +1619,7 @@
  "The node that ran this job stopped before it finished. Check the target.": "Il nodo che eseguiva questa operazione si è fermato prima di finire. Controlla la destinazione.",
  "The node that ran this job stopped. The new leader carries on.": "Il nodo che eseguiva questa operazione si è fermato. Il nuovo leader prosegue.",
  "The one open problem is a host or service that is down.": "L'unico problema aperto è un host o un servizio non attivo.",
+ "The online demo cannot do this: no server runs here. `opstend demo` on your machine can.": "La demo online non può farlo: qui non gira alcun server. `opstend demo` sulla tua macchina può.",
  "The other OpsTend cannot be reached ({kind}). Check that this machine can reach it on the network.": "L'altro OpsTend non è raggiungibile ({kind}). Verifica che questa macchina possa raggiungerlo in rete.",
  "The other OpsTend refused: {reason}": "L'altro OpsTend ha rifiutato: {reason}",
  "The outbound proxy answers": "Il proxy in uscita risponde",
@@ -2257,5 +2258,7 @@
  "{version}, new image": "{version}, nuova immagine",
  "{what}. {then}": "{what}. {then}",
  "{wifi} on Wi-Fi": "{wifi} su Wi-Fi",
- "“All traffic” was narrowed to your local networks ({networks}), so the host keeps its own internet connection.": "“Tutto il traffico” è stato ristretto alle tue reti locali ({networks}), così l'host mantiene la propria connessione a internet."
+ "“All traffic” was narrowed to your local networks ({networks}), so the host keeps its own internet connection.": "“Tutto il traffico” è stato ristretto alle tue reti locali ({networks}), così l'host mantiene la propria connessione a internet.",
+ "Wi-Fi": "Wi-Fi",
+ "Port {port}": "Porta {port}"
 }

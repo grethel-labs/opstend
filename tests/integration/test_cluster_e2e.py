@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from opstend import second_factor
+from opstend import i18n, second_factor
 
 pytestmark = pytest.mark.cluster
 
@@ -438,7 +438,12 @@ def test_certificates_renew_the_ca_spreads_and_a_removed_node_is_locked_out(tmp_
         found = a.client.get("/api/cluster/nodes/node-c/removal").json()
         assert not found["blockers"], found
         leading = a.client.get("/api/cluster/nodes/node-a/removal").json()
-        assert any("führt gerade den Cluster an" in x for x in leading["blockers"]), leading
+        leads = i18n.translate(
+            "{name} leads the cluster right now. Stop OpsTend on it; another node takes over "
+            "within a minute. Then remove it.",
+            "de",
+        ).split("{name}")[1][:20]
+        assert any(leads in x for x in leading["blockers"]), leading
         job = a.client.post("/api/cluster/nodes/node-c/remove").json()
         assert (
             a.client.post(

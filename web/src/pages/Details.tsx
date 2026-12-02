@@ -211,9 +211,9 @@ export function GuestDetail({ id }: { id: string }) {
           {!g.template && caps.includes("power") && POWER.filter((p) => p.when.includes(g.state) && !(p.action === "suspend" && g.kind === "lxc")).map((p) => (
             <button key={p.action} className={`btn${p.action === "stop" ? " danger" : ""}`} onClick={() => job("power", { action: p.action })}><Icon name={p.icon} />{t(p.en)}</button>
           ))}
-          {caps.includes("snapshot") && <button className="btn" onClick={() => { setValue(`vor-${new Date().toISOString().slice(0, 10)}`); setDlg("snapshot"); }}><Icon name="camera" />Snapshot</button>}
+          {caps.includes("snapshot") && <button className="btn" onClick={() => { setValue(`before-${new Date().toISOString().slice(0, 10)}`); setDlg("snapshot"); }}><Icon name="camera" />Snapshot</button>}
           {caps.includes("backup") && <button className="btn" onClick={() => job("backup", { destination: "local" })}><Icon name="download" />{t("Back up")}</button>}
-          {caps.includes("clone") && <button className="btn" onClick={() => { setValue(`${g.name}-kopie`); setDlg("clone"); }}><Icon name="copy" />{g.template ? t("New from template") : t("Clone")}</button>}
+          {caps.includes("clone") && <button className="btn" onClick={() => { setValue(`${g.name}-copy`); setDlg("clone"); }}><Icon name="copy" />{g.template ? t("New from template") : t("Clone")}</button>}
           {caps.includes("migrate") && <button className="btn" onClick={() => setDlg("migrate")}><Icon name="move" />{t("Move")}</button>}
         </div>
       )}

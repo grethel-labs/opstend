@@ -176,7 +176,7 @@ function Clients({ data }: { data: NetworkData }) {
             <td><b>{c.name}</b><span className="sub mono">{c.mac}</span></td>
             <td className="mono">{c.ip ?? "–"}</td>
             <td className="num">{c.vlan ?? 1}</td>
-            <td>{devices[c.device_mac ?? ""] ?? "–"}{c.wired && c.port ? ` · Port ${c.port}` : c.wired ? "" : " · WLAN"}</td>
+            <td>{devices[c.device_mac ?? ""] ?? "–"}{c.wired && c.port ? ` · ${t("Port {port}", { port: c.port })}` : c.wired ? "" : ` · ${t("Wi-Fi")}`}</td>
             <td className="num">{c.signal_dbm != null ? <span className={c.signal_dbm <= -75 ? "pill warn plain" : ""}>{c.signal_dbm} dBm</span> : "–"}</td>
             <td>{canAct && <button className="btn small" onClick={() => flow.start(() => api.post<Job>("/api/jobs", { title: t("Block {c_name}", { c_name: c.name }), target: `client:${c.mac}`, steps: [{ action: "unifi.client_block", params: { mac: c.mac, block: true } }] }))}>{t("Block")}</button>}</td>
           </tr>

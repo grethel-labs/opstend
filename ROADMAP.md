@@ -22,7 +22,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 **Only in the demo so far** (real systems refuse these in the preview):
 
 - `host.bridge_vlan_aware` – make a Proxmox bridge VLAN-aware (not yet tried on a real host; the page says how to do it in Proxmox)
-- `publication.withdraw` – withdraw a public entry (public entries come after 1.0; close an application off instead)
+- `publication.withdraw` – withdraw a public entry (public entries are not built; close an application off instead)
 - `unifi.firewall_block` – add a UniFi firewall rule (needs real UniFi hardware to test)
 - `unifi.port_vlans` – change the VLANs of a UniFi port (needs real UniFi hardware to test)
 

@@ -1,762 +1,956 @@
 {
  "Set up and connect": {
+  "de": "Einrichten und verbinden",
   "fr": "Configurer et connecter",
   "it": "Configurare e collegare",
   "es": "Configurar y conectar"
  },
  "Add your own service": {
+  "de": "Einen eigenen Dienst erstellen",
   "fr": "Ajouter votre propre service",
   "it": "Aggiungere il tuo servizio",
   "es": "Añadir tu propio servicio"
  },
  "Daily operation": {
+  "de": "Täglicher Betrieb",
   "fr": "Exploitation quotidienne",
   "it": "Uso quotidiano",
   "es": "Operación diaria"
  },
  "Network and clusters": {
+  "de": "Netzwerk und Cluster",
   "fr": "Réseau et clusters",
   "it": "Rete e cluster",
   "es": "Red y clústeres"
  },
  "Zorec, settings and API": {
+  "de": "Zorec, Einstellungen und API",
   "fr": "Zorec, paramètres et API",
   "it": "Zorec, impostazioni e API",
   "es": "Zorec, ajustes y API"
  },
  "## Install\n\nYou need a Linux machine (Debian, Ubuntu, AlmaLinux and other RHEL relatives, Fedora, openSUSE, Alpine or Arch; 1.5 GB of memory or more, plus what your applications need) with internet access and an account that may use `sudo`. On it, run:\n\n```sh\ncurl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh\n```\n\nThe installer verifies the release's checksum, installs everything into `/opt/opstend` and starts OpsTend. At the end it prints three things:\n\n- the **setup link**, for example `https://192.168.1.20:8443/#/setup?code=…`,\n- the **setup code** (again later with `sudo opstend setup-code`),\n- the **certificate fingerprint** (SHA-256).\n\nOpen the link in a browser on the same network; port 8443 has to be reachable. The first time, the browser warns because OpsTend issues its certificate itself. Compare the SHA-256 fingerprint in the browser's certificate viewer with the one printed; if they match, go on. More options (a version, joining with a code, setting up from a file) are under [Operations](../../operations.md#install).": {
+  "de": "## Installieren\n\nDu brauchst einen Linux-Rechner (Debian, Ubuntu, AlmaLinux und andere RHEL-Verwandte, Fedora, openSUSE, Alpine oder Arch; ab 1,5 GB Arbeitsspeicher und dazu, was deine Anwendungen brauchen), mit Internet und einem Konto, das `sudo` darf. Auf ihm gibst du ein:\n\n```sh\ncurl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh\n```\n\nDer Installer prüft die Prüfsumme der Version, installiert alles nach `/opt/opstend` und startet OpsTend. Zum Schluss gibt er drei Dinge aus:\n\n- den **Link zur Einrichtung**, zum Beispiel `https://192.168.1.20:8443/#/setup?code=…`,\n- den **Einrichtungscode** (später wieder mit `sudo opstend setup-code`),\n- den **Fingerabdruck des Zertifikats** (SHA-256).\n\nÖffne den Link in einem Browser im selben Netz; Port 8443 muss erreichbar sein. Der Browser warnt beim ersten Mal, weil OpsTend sein Zertifikat selbst ausstellt. Vergleiche in der Zertifikatsanzeige des Browsers den SHA-256-Fingerabdruck mit dem ausgegebenen; stimmt er, fahre fort. Mehr Optionen (Version, Beitritt per Code, Einrichtung aus einer Datei) stehen unter [Betrieb](../../operations.md#install).",
   "fr": "## Installer\n\nIl vous faut une machine Linux (Debian, Ubuntu, AlmaLinux et autres dérivés de RHEL, Fedora, openSUSE, Alpine ou Arch ; 1,5 Go de mémoire ou plus, plus ce dont vos applications ont besoin) avec un accès à internet et un compte autorisé à utiliser `sudo`. Sur celle-ci, exécutez :\n\n```sh\ncurl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh\n```\n\nL'installateur vérifie la somme de contrôle de la version, installe tout dans `/opt/opstend` et démarre OpsTend. À la fin, il affiche trois choses :\n\n- le **lien de configuration**, par exemple `https://192.168.1.20:8443/#/setup?code=…`,\n- le **code de configuration** (à nouveau plus tard avec `sudo opstend setup-code`),\n- l'**empreinte du certificat** (SHA-256).\n\nOuvrez le lien dans un navigateur du même réseau ; le port 8443 doit être joignable. La première fois, le navigateur avertit parce qu'OpsTend émet lui-même son certificat. Comparez l'empreinte SHA-256 dans l'affichage du certificat du navigateur avec celle affichée ; si elles correspondent, continuez. D'autres options (une version, l'adhésion avec un code, la configuration à partir d'un fichier) se trouvent sous [Exploitation](../../operations.md#install) (en anglais).",
   "it": "## Installare\n\nTi serve una macchina Linux (Debian, Ubuntu, AlmaLinux e altre derivate di RHEL, Fedora, openSUSE, Alpine o Arch; almeno 1,5 GB di memoria, più ciò che serve alle tue applicazioni) con accesso a internet e un account che possa usare `sudo`. Su di essa esegui:\n\n```sh\ncurl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh\n```\n\nL'installer verifica la checksum della versione, installa tutto in `/opt/opstend` e avvia OpsTend. Alla fine mostra tre cose:\n\n- il **link di configurazione**, ad esempio `https://192.168.1.20:8443/#/setup?code=…`,\n- il **codice di configurazione** (di nuovo più tardi con `sudo opstend setup-code`),\n- l'**impronta del certificato** (SHA-256).\n\nApri il link in un browser nella stessa rete; la porta 8443 deve essere raggiungibile. La prima volta il browser avvisa perché OpsTend emette da sé il proprio certificato. Confronta l'impronta SHA-256 nella visualizzazione del certificato del browser con quella mostrata; se coincidono, prosegui. Altre opzioni (una versione, l'adesione con un codice, la configurazione da un file) sono in [Gestione](../../operations.md#install) (in inglese).",
   "es": "## Instalar\n\nNecesitas una máquina Linux (Debian, Ubuntu, AlmaLinux y otros derivados de RHEL, Fedora, openSUSE, Alpine o Arch; 1,5 GB de memoria o más, además de lo que necesiten tus aplicaciones) con acceso a internet y una cuenta que pueda usar `sudo`. En ella, ejecuta:\n\n```sh\ncurl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh\n```\n\nEl instalador comprueba la suma de verificación de la versión, instala todo en `/opt/opstend` e inicia OpsTend. Al final muestra tres cosas:\n\n- el **enlace de configuración**, por ejemplo `https://192.168.1.20:8443/#/setup?code=…`,\n- el **código de configuración** (de nuevo más tarde con `sudo opstend setup-code`),\n- la **huella del certificado** (SHA-256).\n\nAbre el enlace en un navegador de la misma red; el puerto 8443 tiene que ser accesible. La primera vez, el navegador avisa porque OpsTend emite su propio certificado. Compara la huella SHA-256 en el visor de certificados del navegador con la mostrada; si coinciden, continúa. Hay más opciones (una versión, unirse con un código, configurar desde un archivo) en [Operación](../../operations.md#install) (en inglés)."
  },
  "To run a piece of software, OpsTend needs an **adapter**: a small description of its containers, settings, passwords, data, network access and checks. Everything else follows from it: installing, watching, backing up, updating, controlling.\n\n| Way | When | What you need |\n| --- | --- | --- |\n| **From the catalog** | The software is included | nothing else |\n| **A: Built with AI** | There is a GitHub repository or installation instructions | an [AI model](settings.md#zorec-and-ai) (local or external) |\n| **B: Write it yourself** | You want to decide everything, or have no AI | some YAML; a template is included |\n\nBoth end the same way: **draft → sandbox → checks passed → approved by an administrator → operation.** Before approval a draft runs only in sealed sandboxes without internet or real data.\n\n!!! note \"To try it\"\n    All pictures come from the demo. There a scripted example \"model\" writes the adapter and the sandbox is pretended. In your OpsTend the same steps run with your model on your hosts.": {
+  "de": "Damit OpsTend eine Software betreiben kann, braucht sie einen **Adapter**: eine kleine Beschreibung mit Containern, Einstellungen, Passwörtern, Daten, Netzwerkzugriff und Prüfungen. Aus dem Adapter ergibt sich alles Weitere: Installieren, Überwachen, Sichern, Aktualisieren, Steuern.\n\n| Weg | Wann | Was du brauchst |\n| --- | --- | --- |\n| **Aus dem Katalog** | Die Software ist schon dabei | nichts weiter |\n| **A: Mit KI bauen** | Es gibt ein GitHub-Repository oder eine Installationsanleitung | ein [KI-Modell](settings.md#zorec-und-ki) (lokal oder extern) |\n| **B: Selbst schreiben** | Du willst alles selbst festlegen oder hast keine KI | etwas YAML; eine Vorlage ist dabei |\n\nBeide Wege enden gleich: **Entwurf → Sandbox → Prüfungen bestanden → Freigabe durch einen Administrator → Betrieb.** Vor der Freigabe läuft ein Entwurf nur in abgeschotteten Sandboxen ohne Internet und ohne echte Daten.\n\n!!! note \"Zum Ausprobieren\"\n    Alle Bilder stammen aus der Demo. Dort schreibt ein festes Beispiel-„Modell“ den Adapter und die Sandbox ist nachgestellt. In deinem OpsTend laufen dieselben Schritte mit deinem Modell auf deinen Hosts.",
   "fr": "Pour faire tourner un logiciel, OpsTend a besoin d'un **adaptateur** : une petite description de ses conteneurs, paramètres, mots de passe, données, accès réseau et vérifications. Tout le reste en découle : installer, surveiller, sauvegarder, mettre à jour, piloter.\n\n| Voie | Quand | Ce qu'il vous faut |\n| --- | --- | --- |\n| **Depuis le catalogue** | Le logiciel est inclus | rien de plus |\n| **A : Construit avec l'IA** | Il existe un dépôt GitHub ou des instructions d'installation | un [modèle d'IA](settings.md#zorec-et-ia) (local ou externe) |\n| **B : L'écrire vous-même** | Vous voulez tout décider, ou n'avez pas d'IA | un peu de YAML ; un modèle est fourni |\n\nLes deux aboutissent de la même façon : **brouillon → bac à sable → vérifications réussies → approuvé par un administrateur → exploitation.** Avant l'approbation, un brouillon ne tourne que dans des bacs à sable isolés, sans internet ni vraies données.\n\n!!! note \"Pour essayer\"\n    Toutes les images viennent de la démo. Un « modèle » d'exemple scripté y écrit l'adaptateur et le bac à sable est simulé. Dans votre OpsTend, les mêmes étapes s'exécutent avec votre modèle sur vos hôtes.",
   "it": "Per far girare un software, OpsTend ha bisogno di un **adattatore**: una piccola descrizione dei suoi container, impostazioni, password, dati, accesso alla rete e verifiche. Tutto il resto ne deriva: installare, monitorare, salvare, aggiornare, controllare.\n\n| Via | Quando | Cosa ti serve |\n| --- | --- | --- |\n| **Dal catalogo** | Il software è incluso | nient'altro |\n| **A: Costruito con l'IA** | C'è un repository GitHub o ci sono istruzioni di installazione | un [modello di IA](settings.md#zorec-e-ia) (locale o esterno) |\n| **B: Scriverlo tu** | Vuoi decidere tutto tu, o non hai IA | un po' di YAML; c'è un modello pronto |\n\nEntrambe finiscono allo stesso modo: **bozza → sandbox → verifiche superate → approvato da un amministratore → esercizio.** Prima dell'approvazione una bozza gira solo in sandbox isolate, senza internet né dati reali.\n\n!!! note \"Per provarlo\"\n    Tutte le immagini vengono dalla demo. Lì un \"modello\" di esempio con script scrive l'adattatore e la sandbox è simulata. Nel tuo OpsTend gli stessi passaggi girano con il tuo modello sui tuoi host.",
   "es": "Para ejecutar un software, OpsTend necesita un **adaptador**: una pequeña descripción de sus contenedores, ajustes, contraseñas, datos, acceso a la red y comprobaciones. Todo lo demás se deriva de él: instalar, vigilar, copiar, actualizar, controlar.\n\n| Vía | Cuándo | Qué necesitas |\n| --- | --- | --- |\n| **Desde el catálogo** | El software está incluido | nada más |\n| **A: Construido con IA** | Hay un repositorio de GitHub o instrucciones de instalación | un [modelo de IA](settings.md#zorec-e-ia) (local o externo) |\n| **B: Escribirlo tú** | Quieres decidirlo todo, o no tienes IA | algo de YAML; se incluye una plantilla |\n\nAmbas terminan igual: **borrador → sandbox → comprobaciones superadas → aprobado por un administrador → producción.** Antes de la aprobación, un borrador solo se ejecuta en sandboxes aislados, sin internet ni datos reales.\n\n!!! note \"Para probarlo\"\n    Todas las imágenes vienen de la demo. Allí un «modelo» de ejemplo guionizado escribe el adaptador y el sandbox es simulado. En tu OpsTend se ejecutan los mismos pasos con tu modelo en tus hosts."
  },
  "## When something does not work\n\n| What you see | What it means | What to do |\n| --- | --- | --- |\n| \"Needs your decision\" with image names | The draft uses an image the project names nowhere | Look the image up. If it is right, allow it as administrator; otherwise give a hint |\n| Attempts fail on the same check | The model misunderstands the software | Give a hint, e.g. \"the web interface listens on port 9000\" |\n| A password you want to sign in with is listed as \"made up, never shown\" | OpsTend would invent it | **Do not approve.** Hint: \"the user chooses the admin password\" |\n| Checks pass but the application is useless | Checks only prove that it answers | Sign in and try it in the sandbox before approving |\n| A container does not start | often: needs to write (`read_only: false`) or a variable | Read the last log lines of the attempt |\n\nAll rules and fields: [adapter format](../../reference/adapter.md). Background and limits: [adapters built with AI](../../adapters.md).": {
+  "de": "## Wenn etwas nicht klappt\n\n| Was du siehst | Was es heißt | Was du tun kannst |\n| --- | --- | --- |\n| „Braucht deine Entscheidung“ mit Image-Namen | Der Entwurf nutzt ein Image, das das Projekt nirgends nennt | Das Image nachschlagen. Stimmt es, als Administrator erlauben; sonst einen Hinweis geben |\n| Versuche scheitern an derselben Prüfung | Das Modell versteht die Software falsch | Einen Hinweis geben, z. B. „Die Oberfläche lauscht auf Port 9000“ |\n| Ein Passwort, mit dem du dich anmelden willst, steht unter „erzeugt, nie angezeigt“ | OpsTend würde es erfinden | **Nicht freigeben.** Hinweis: „Das Admin-Passwort soll der Nutzer wählen“ |\n| Prüfungen grün, aber die App ist unbrauchbar | Prüfungen zeigen nur, dass sie antwortet | In der Sandbox anmelden und ausprobieren, bevor du freigibst |\n| Container startet nicht | oft: braucht Schreibrechte (`read_only: false`) oder eine Variable | Die letzten Log-Zeilen im Versuch ansehen |\n\nAlle Regeln und alle Felder: [Adapter-Format](../../reference/adapter.md). Hintergründe und Grenzen: [Adapter mit KI](../../adapters.md).",
   "fr": "## Quand quelque chose ne fonctionne pas\n\n| Ce que vous voyez | Ce que cela signifie | Que faire |\n| --- | --- | --- |\n| « Attend votre décision » avec des noms d'images | Le brouillon utilise une image que le projet ne cite nulle part | Vérifiez l'image. Si elle est correcte, autorisez-la en tant qu'administrateur ; sinon donnez une indication |\n| Les tentatives échouent sur la même vérification | Le modèle comprend mal le logiciel | Donnez une indication, par ex. « l'interface web écoute sur le port 9000 » |\n| Un mot de passe avec lequel vous voulez vous connecter apparaît comme « généré, jamais affiché » | OpsTend l'inventerait | **N'approuvez pas.** Indication : « l'utilisateur choisit le mot de passe administrateur » |\n| Les vérifications réussissent mais l'application est inutilisable | Les vérifications prouvent seulement qu'elle répond | Connectez-vous et essayez-la dans le bac à sable avant d'approuver |\n| Un conteneur ne démarre pas | souvent : il doit écrire (`read_only: false`) ou il manque une variable | Lisez les dernières lignes du journal de la tentative |\n\nToutes les règles et tous les champs : [format d'adaptateur](../../reference/adapter.md). Contexte et limites : [adaptateurs écrits avec l'IA](../../adapters.md).",
   "it": "## Quando qualcosa non funziona\n\n| Cosa vedi | Cosa significa | Cosa fare |\n| --- | --- | --- |\n| “Attende la tua decisione” con nomi di immagini | La bozza usa un'immagine che il progetto non cita da nessuna parte | Controlla l'immagine. Se è giusta, consentila come amministratore; altrimenti dai un suggerimento |\n| I tentativi falliscono sulla stessa verifica | Il modello fraintende il software | Dai un suggerimento, ad es. “l'interfaccia web è in ascolto sulla porta 9000” |\n| Una password con cui vuoi accedere è indicata come “generata, mai mostrata” | OpsTend la inventerebbe | **Non approvare.** Suggerimento: “l'utente sceglie la password di amministratore” |\n| Le verifiche riescono ma l'applicazione è inutile | Le verifiche dimostrano solo che risponde | Accedi e provala nella sandbox prima di approvare |\n| Un container non parte | spesso: deve scrivere (`read_only: false`) o manca una variabile | Leggi le ultime righe del log del tentativo |\n\nTutte le regole e i campi: [formato degli adattatori](../../reference/adapter.md). Contesto e limiti: [adattatori scritti con l'IA](../../adapters.md).",
   "es": "## Cuando algo no funciona\n\n| Lo que ves | Qué significa | Qué hacer |\n| --- | --- | --- |\n| «Necesita tu decisión» con nombres de imágenes | El borrador usa una imagen que el proyecto no nombra en ninguna parte | Comprueba la imagen. Si es correcta, permítela como administrador; si no, da una indicación |\n| Los intentos fallan en la misma comprobación | El modelo entiende mal el software | Da una indicación, p. ej. «la interfaz web escucha en el puerto 9000» |\n| Una contraseña con la que quieres iniciar sesión aparece como «generada, nunca mostrada» | OpsTend la inventaría | **No la apruebes.** Indicación: «el usuario elige la contraseña de administrador» |\n| Las comprobaciones pasan pero la aplicación no sirve | Las comprobaciones solo demuestran que responde | Inicia sesión y pruébala en el sandbox antes de aprobar |\n| Un contenedor no arranca | a menudo: necesita escribir (`read_only: false`) o falta una variable | Lee las últimas líneas del registro del intento |\n\nTodas las reglas y campos: [formato de adaptador](../../reference/adapter.md). Contexto y límites: [adaptadores escritos con IA](../../adapters.md)."
  },
  "1. Where you start": {
+  "de": "1. Wo du anfängst",
   "fr": "1. Par où commencer",
   "it": "1. Da dove si parte",
   "es": "1. Dónde empiezas"
  },
  "**Applications** shows what runs. Every way starts here.": {
+  "de": "**Anwendungen** zeigt, was läuft. Von hier führen alle Wege weiter.",
   "fr": "**Applications** montre ce qui tourne. Toutes les voies commencent ici.",
   "it": "**Applicazioni** mostra ciò che gira. Ogni via parte da qui.",
   "es": "**Aplicaciones** muestra lo que se ejecuta. Todas las vías empiezan aquí."
  },
  "From the catalog: ready adapters. If your software is there, skip to [step 8](#8-install-settings).": {
+  "de": "Aus dem Katalog: fertige Adapter. Ist deine Software dabei, bist du hier fertig und springst zu [Schritt 8](#8-installieren-einstellungen).",
   "fr": "Depuis le catalogue : des adaptateurs prêts. Si votre logiciel y est, passez à l'[étape 8](#8-installer-parametres).",
   "it": "Dal catalogo: adattatori pronti. Se il tuo software c'è, passa al [passaggio 8](#8-installare-impostazioni).",
   "es": "Desde el catálogo: adaptadores listos. Si tu software está, pasa al [paso 8](#8-instalar-ajustes)."
  },
  "**Add any software:** where both ways of your own start.": {
+  "de": "**Beliebige Software hinzufügen:** der Start für beide eigenen Wege.",
   "fr": "**Ajouter n'importe quel logiciel :** là où commencent vos deux propres voies.",
   "it": "**Aggiungi qualsiasi software:** dove partono le tue due vie.",
   "es": "**Añadir cualquier software:** donde empiezan tus dos vías propias."
  },
  "2. Way A: give the source": {
+  "de": "2. Weg A: Quelle angeben",
   "fr": "2. Voie A : indiquer la source",
   "it": "2. Via A: indicare la fonte",
   "es": "2. Vía A: indicar el origen"
  },
  "The model reads the repository's compose and container files, README and installation pages, all from the same revision.": {
+  "de": "Das Modell liest die Compose- und Container-Dateien, die README und die Installationsseiten des Repositorys, alle aus demselben Stand.",
   "fr": "Le modèle lit les fichiers compose et de conteneur, le README et les pages d'installation du dépôt, tous de la même révision.",
   "it": "Il modello legge i file compose e dei container, il README e le pagine di installazione del repository, tutti della stessa revisione.",
   "es": "El modelo lee los archivos compose y de contenedor, el README y las páginas de instalación del repositorio, todos de la misma revisión."
  },
  "The GitHub repository. Only add software whose repository you trust.": {
+  "de": "Die Adresse des GitHub-Repositorys. Nur Software hinzufügen, deren Repository du vertraust.",
   "fr": "Le dépôt GitHub. N'ajoutez que des logiciels dont vous faites confiance au dépôt.",
   "it": "Il repository GitHub. Aggiungi solo software del cui repository ti fidi.",
   "es": "El repositorio de GitHub. Añade solo software de cuyo repositorio te fíes."
  },
  "No repository? Paste the installation instructions here (for example a `docker run`) and give a name.": {
+  "de": "Kein Repository? Hier die Installationsanleitung einfügen (z. B. ein `docker run`) und einen Namen angeben.",
   "fr": "Pas de dépôt ? Collez ici les instructions d'installation (par exemple un `docker run`) et donnez un nom.",
   "it": "Nessun repository? Incolla qui le istruzioni di installazione (ad esempio un `docker run`) e dai un nome.",
   "es": "¿No hay repositorio? Pega aquí las instrucciones de instalación (por ejemplo un `docker run`) y ponle un nombre."
  },
  "Which model writes and where data goes: a local one keeps everything at home; otherwise project files and sandbox logs go to the provider.": {
+  "de": "Welches Modell schreibt und wohin die Daten gehen: lokal bleibt alles bei dir, sonst gehen Projektdateien und Sandbox-Logs zum Anbieter.",
   "fr": "Quel modèle écrit et où vont les données : un modèle local garde tout chez vous ; sinon les fichiers du projet et les journaux du bac à sable vont au fournisseur.",
   "it": "Quale modello scrive e dove vanno i dati: uno locale tiene tutto in casa; altrimenti i file del progetto e i log della sandbox vanno al provider.",
   "es": "Qué modelo escribe y adónde van los datos: uno local lo deja todo en casa; si no, los archivos del proyecto y los registros del sandbox van al proveedor."
  },
  "Creates a job first. Nothing happens yet.": {
+  "de": "Erstellt zuerst nur einen Auftrag. Noch passiert nichts.",
   "fr": "Crée d'abord une tâche. Rien ne se passe encore.",
   "it": "Prima crea un'operazione. Non succede ancora nulla.",
   "es": "Primero crea una tarea. Todavía no pasa nada."
  },
  "Way B: write it yourself ([step 11](#11-way-b-write-it-yourself)).": {
+  "de": "Weg B: selbst schreiben ([Schritt 11](#11-weg-b-selbst-schreiben)).",
   "fr": "Voie B : l'écrire vous-même ([étape 11](#11-voie-b-lecrire-vous-meme)).",
   "it": "Via B: scriverlo tu ([passaggio 11](#11-via-b-scriverlo-tu)).",
   "es": "Vía B: escribirlo tú ([paso 11](#11-via-b-escribirlo-tu))."
  },
  "3. Check and approve the job": {
+  "de": "3. Auftrag prüfen und freigeben",
   "fr": "3. Vérifier et approuver la tâche",
   "it": "3. Controllare e approvare l'operazione",
   "es": "3. Revisar y aprobar la tarea"
  },
  "Like every change, a build is a job with a preview.": {
+  "de": "Wie jede Änderung ist auch ein Bau ein Auftrag mit Vorschau.",
   "fr": "Comme toute modification, une construction est une tâche avec un aperçu.",
   "it": "Come ogni modifica, una build è un'operazione con anteprima.",
   "es": "Como cualquier cambio, una construcción es una tarea con vista previa."
  },
  "What will happen: read, let the model write, try in the sandbox, improve, remove the sandbox.": {
+  "de": "Was passieren wird: lesen, schreiben lassen, in der Sandbox probieren, verbessern, Sandbox entfernen.",
   "fr": "Ce qui va se passer : lire, laisser le modèle écrire, essayer dans le bac à sable, améliorer, supprimer le bac à sable.",
   "it": "Cosa succederà: leggere, far scrivere il modello, provare nella sandbox, migliorare, rimuovere la sandbox.",
   "es": "Qué pasará: leer, dejar que el modelo escriba, probar en el sandbox, mejorar, eliminar el sandbox."
  },
  "Approving starts the build. With local models it takes a few minutes.": {
+  "de": "Freigeben startet den Bau. Er dauert mit lokalen Modellen einige Minuten.",
   "fr": "Approuver lance la construction. Avec des modèles locaux, cela prend quelques minutes.",
   "it": "Approvare avvia la build. Con modelli locali ci vuole qualche minuto.",
   "es": "Aprobar inicia la construcción. Con modelos locales tarda unos minutos."
  },
  "4. Follow the attempts": {
+  "de": "4. Versuche verfolgen",
   "fr": "4. Suivre les tentatives",
   "it": "4. Seguire i tentativi",
   "es": "4. Seguir los intentos"
  },
  "Every draft is checked and started in the sandbox. What fails goes back to the model with check results and logs. Here the first attempt failed and the second passed.": {
+  "de": "Jeder Entwurf wird geprüft und in der Sandbox gestartet. Was nicht klappt, geht mit Prüfergebnissen und Logs zurück an das Modell. Hier scheiterte der erste Versuch und der zweite bestand.",
   "fr": "Chaque brouillon est vérifié et démarré dans le bac à sable. Ce qui échoue retourne au modèle avec les résultats des vérifications et les journaux. Ici, la première tentative a échoué et la deuxième a réussi.",
   "it": "Ogni bozza viene verificata e avviata nella sandbox. Ciò che fallisce torna al modello con i risultati delle verifiche e i log. Qui il primo tentativo è fallito e il secondo è riuscito.",
   "es": "Cada borrador se comprueba y se inicia en el sandbox. Lo que falla vuelve al modelo con los resultados de las comprobaciones y los registros. Aquí el primer intento falló y el segundo pasó."
  },
  "The second attempt passed. The model says what it changed.": {
+  "de": "Der zweite Versuch hat bestanden. Das Modell sagt, was es geändert hat.",
   "fr": "La deuxième tentative a réussi. Le modèle dit ce qu'il a changé.",
   "it": "Il secondo tentativo è riuscito. Il modello dice cosa ha cambiato.",
   "es": "El segundo intento pasó. El modelo dice qué cambió."
  },
  "The first: which check failed, which containers crashed, the last log lines and the draft itself. Secrets are removed from the logs.": {
+  "de": "Der erste: welche Prüfung scheiterte, welche Container abstürzten, die letzten Log-Zeilen und der Entwurf selbst. Geheimnisse sind aus den Logs entfernt.",
   "fr": "La première : quelle vérification a échoué, quels conteneurs ont planté, les dernières lignes du journal et le brouillon lui-même. Les secrets sont retirés des journaux.",
   "it": "Il primo: quale verifica è fallita, quali container sono andati in crash, le ultime righe del log e la bozza stessa. I segreti vengono tolti dai log.",
   "es": "El primero: qué comprobación falló, qué contenedores se cayeron, las últimas líneas del registro y el propio borrador. Los secretos se eliminan de los registros."
  },
  "5. Check before you approve": {
+  "de": "5. Vor der Freigabe prüfen",
   "fr": "5. Vérifier avant d'approuver",
   "it": "5. Controllare prima di approvare",
   "es": "5. Revisar antes de aprobar"
  },
  "A passed adapter is only **tested**. Read calmly what it would get.": {
+  "de": "Ein bestandener Adapter ist erst **getestet**. Lies in Ruhe, was er bekäme.",
   "fr": "Un adaptateur réussi est seulement **testé**. Lisez tranquillement ce qu'il recevrait.",
   "it": "Un adattatore superato è solo **provato**. Leggi con calma cosa riceverebbe.",
   "es": "Un adaptador que pasa solo está **probado**. Lee con calma qué recibiría."
  },
  "Images, open ports, internet, devices, data to keep, passwords asked for and made up, resources, checks and later commands.": {
+  "de": "Images, offene Ports, Internet, Geräte, zu sichernde Daten, abgefragte und erzeugte Passwörter, Ressourcen, Prüfungen und spätere Befehle.",
   "fr": "Images, ports ouverts, internet, appareils, données à conserver, mots de passe demandés et générés, ressources, vérifications et commandes ultérieures.",
   "it": "Immagini, porte aperte, internet, dispositivi, dati da conservare, password richieste e generate, risorse, verifiche e comandi successivi.",
   "es": "Imágenes, puertos abiertos, internet, dispositivos, datos que conservar, contraseñas pedidas y generadas, recursos, comprobaciones y comandos posteriores."
  },
  "Try it yourself first: sign in, test what matters.": {
+  "de": "Selbst ausprobieren, bevor du freigibst: anmelden, die wichtigsten Funktionen testen.",
   "fr": "Essayez-le d'abord vous-même : connectez-vous, testez ce qui compte.",
   "it": "Provalo prima tu: accedi, prova ciò che conta.",
   "es": "Pruébalo tú primero: inicia sesión y prueba lo que importa."
  },
  "Administrators only. Only then can the software be installed for operation.": {
+  "de": "Nur Administratoren. Erst danach lässt sich die Software für den Betrieb installieren.",
   "fr": "Administrateurs uniquement. C'est seulement alors que le logiciel peut être installé pour l'exploitation.",
   "it": "Solo amministratori. Solo allora il software può essere installato per l'esercizio.",
   "es": "Solo administradores. Solo entonces se puede instalar el software para producción."
  },
  "6. Correct it with a hint": {
+  "de": "6. Nachbessern mit einem Hinweis",
   "fr": "6. Le corriger avec une indication",
   "it": "6. Correggerlo con un suggerimento",
   "es": "6. Corregirlo con una indicación"
  },
  "Passing checks only means the software answers. If something is wrong, tell the model, even after it passed. It writes a new draft, which is tested again; the old one can no longer be approved.": {
+  "de": "Bestandene Prüfungen heißen nur, dass die Software antwortet. Stimmt etwas nicht, sag es dem Modell, auch nach dem Bestehen. Es schreibt einen neuen Entwurf, der wieder geprüft wird; der alte lässt sich dann nicht mehr freigeben.",
   "fr": "Des vérifications réussies signifient seulement que le logiciel répond. Si quelque chose ne va pas, dites-le au modèle, même après la réussite. Il écrit un nouveau brouillon, qui est à nouveau testé ; l'ancien ne peut plus être approuvé.",
   "it": "Verifiche superate significano solo che il software risponde. Se qualcosa non va, dillo al modello, anche dopo che ha superato le prove. Scrive una nuova bozza, che viene provata di nuovo; la vecchia non può più essere approvata.",
   "es": "Que las comprobaciones pasen solo significa que el software responde. Si algo no está bien, díselo al modelo, incluso después de pasar. Escribe un borrador nuevo, que se vuelve a probar; el anterior ya no se puede aprobar."
  },
  "What should be different, in a sentence. It helps a failed build too.": {
+  "de": "Was anders sein soll, in einem Satz. Auch bei einem gescheiterten Bau hilft das.",
   "fr": "Ce qui doit être différent, en une phrase. Cela aide aussi une construction qui a échoué.",
   "it": "Cosa dovrebbe essere diverso, in una frase. Aiuta anche una build fallita.",
   "es": "Qué debería ser distinto, en una frase. También ayuda a una construcción fallida."
  },
  "Creates another job to approve.": {
+  "de": "Erstellt wieder einen Auftrag zur Freigabe.",
   "fr": "Crée une autre tâche à approuver.",
   "it": "Crea un'altra operazione da approvare.",
   "es": "Crea otra tarea para aprobar."
  },
  "7. In the catalog": {
+  "de": "7. Im Katalog",
   "fr": "7. Dans le catalogue",
   "it": "7. Nel catalogo",
   "es": "7. En el catálogo"
  },
  "Approved and built-in adapters are in the catalog. Drafts are marked and can only be tried in a sandbox.": {
+  "de": "Freigegebene und eingebaute Adapter stehen im Katalog. Entwürfe sind markiert und lassen sich nur in einer Sandbox ausprobieren.",
   "fr": "Les adaptateurs approuvés et intégrés sont dans le catalogue. Les brouillons sont signalés et ne peuvent être essayés que dans un bac à sable.",
   "it": "Gli adattatori approvati e integrati sono nel catalogo. Le bozze sono segnalate e si possono provare solo in una sandbox.",
   "es": "Los adaptadores aprobados e integrados están en el catálogo. Los borradores están marcados y solo se pueden probar en un sandbox."
  },
  "One card per software: category, version, network access and devices.": {
+  "de": "Eine Karte je Software: Kategorie, Version, Netzwerkzugriff und benötigte Geräte.",
   "fr": "Une carte par logiciel : catégorie, version, accès réseau et appareils.",
   "it": "Una scheda per software: categoria, versione, accesso alla rete e dispositivi.",
   "es": "Una tarjeta por software: categoría, versión, acceso a la red y dispositivos."
  },
  "**Install** opens the wizard.": {
+  "de": "**Installieren** öffnet den Assistenten.",
   "fr": "**Installer** ouvre l'assistant.",
   "it": "**Installa** apre la procedura guidata.",
   "es": "**Instalar** abre el asistente."
  },
  "8. Install: settings": {
+  "de": "8. Installieren: Einstellungen",
   "fr": "8. Installer : paramètres",
   "it": "8. Installare: impostazioni",
   "es": "8. Instalar: ajustes"
  },
  "The wizard has five steps: settings, resources and devices, network, where and how, check. The fields come from the adapter.": {
+  "de": "Der Assistent hat fünf Schritte: Einstellungen, Ressourcen und Geräte, Netzwerk, Wo und wie, Prüfen. Die Felder kommen aus dem Adapter.",
   "fr": "L'assistant a cinq étapes : paramètres, ressources et appareils, réseau, où et comment, vérification. Les champs viennent de l'adaptateur.",
   "it": "La procedura ha cinque passaggi: impostazioni, risorse e dispositivi, rete, dove e come, verifica. I campi vengono dall'adattatore.",
   "es": "El asistente tiene cinco pasos: ajustes, recursos y dispositivos, red, dónde y cómo, revisión. Los campos vienen del adaptador."
  },
  "Where you are.": {
+  "de": "Wo du bist.",
   "fr": "Où vous en êtes.",
   "it": "Dove ti trovi.",
   "es": "Dónde estás."
  },
  "The name shown in the app.": {
+  "de": "Der Name, wie er in der App erscheint.",
   "fr": "Le nom affiché dans l'application.",
   "it": "Il nome mostrato nell'app.",
   "es": "El nombre que se muestra en la aplicación."
  },
  "Short name for containers and network; must be free.": {
+  "de": "Kurzname für Container und Netz, muss frei sein.",
   "fr": "Nom court pour les conteneurs et le réseau ; il doit être libre.",
   "it": "Nome breve per container e rete; deve essere libero.",
   "es": "Nombre corto para contenedores y red; debe estar libre."
  },
  "Next. Passwords OpsTend may make up can stay empty.": {
+  "de": "Weiter. Passwörter, die OpsTend erzeugen darf, kannst du leer lassen.",
   "fr": "Suivant. Les mots de passe qu'OpsTend peut générer peuvent rester vides.",
   "it": "Avanti. Le password che OpsTend può generare possono restare vuote.",
   "es": "Siguiente. Las contraseñas que OpsTend puede generar pueden quedar vacías."
  },
  "9. Where and how": {
+  "de": "9. Wo und wie",
   "fr": "9. Où et comment",
   "it": "9. Dove e come",
   "es": "9. Dónde y cómo"
  },
  "Before this you can adjust CPU and memory limits, devices and network access. Then choose how and where it runs.": {
+  "de": "Vorher lassen sich Grenzen für CPU und Speicher, Geräte und der Netzwerkzugriff anpassen. Dann wählst du Betriebsart und Host.",
   "fr": "Avant cela, vous pouvez ajuster les limites de processeur et de mémoire, les appareils et l'accès réseau. Ensuite, choisissez comment et où il tourne.",
   "it": "Prima puoi regolare i limiti di CPU e memoria, i dispositivi e l'accesso alla rete. Poi scegli come e dove gira.",
   "es": "Antes puedes ajustar los límites de CPU y memoria, los dispositivos y el acceso a la red. Luego eliges cómo y dónde se ejecuta."
  },
  "**Sandbox:** no internet, no real data, removed by itself after a few hours.": {
+  "de": "**Sandbox:** kein Internet, keine echten Daten, nach einigen Stunden automatisch weg.",
   "fr": "**Bac à sable :** pas d'internet, pas de vraies données, supprimé de lui-même après quelques heures.",
   "it": "**Sandbox:** niente internet, niente dati reali, rimossa da sola dopo qualche ora.",
   "es": "**Sandbox:** sin internet, sin datos reales, se elimina solo tras unas horas."
  },
  "**For operation:** only once the adapter is approved.": {
+  "de": "**Für den Betrieb:** erst möglich, wenn der Adapter freigegeben ist.",
   "fr": "**Pour l'exploitation :** seulement une fois l'adaptateur approuvé.",
   "it": "**Per l'esercizio:** solo quando l'adattatore è approvato.",
   "es": "**Para producción:** solo cuando el adaptador esté aprobado."
  },
  "Hosts ranked by free resources and devices; unsuitable ones say why.": {
+  "de": "Hosts nach freien Ressourcen und Geräten sortiert; ungeeignete nennen den Grund.",
   "fr": "Hôtes classés par ressources libres et appareils ; ceux qui ne conviennent pas disent pourquoi.",
   "it": "Host ordinati per risorse libere e dispositivi; quelli non adatti dicono perché.",
   "es": "Hosts ordenados por recursos libres y dispositivos; los que no sirven dicen por qué."
  },
  "10. Check and start": {
+  "de": "10. Prüfen und starten",
   "fr": "10. Vérifier et démarrer",
   "it": "10. Controllare e avviare",
   "es": "10. Revisar e iniciar"
  },
  "Last you see the isolation as a picture and every step OpsTend will take. Then, as always, you approve.": {
+  "de": "Zuletzt siehst du die Abschottung als Bild und jeden Schritt, den OpsTend ausführen wird. Danach folgt wie immer die Freigabe.",
   "fr": "Enfin, vous voyez l'isolation sous forme d'image et chaque étape qu'OpsTend va exécuter. Ensuite, comme toujours, vous approuvez.",
   "it": "Infine vedi l'isolamento come immagine e ogni passaggio che OpsTend eseguirà. Poi, come sempre, approvi.",
   "es": "Por último ves el aislamiento como imagen y cada paso que dará OpsTend. Después, como siempre, apruebas."
  },
  "Who reaches the application and where it may go.": {
+  "de": "Wer die Anwendung erreicht und wohin sie darf.",
   "fr": "Qui atteint l'application et où elle peut aller.",
   "it": "Chi raggiunge l'applicazione e dove può andare.",
   "es": "Quién llega a la aplicación y adónde puede ir."
  },
  "The steps of the job.": {
+  "de": "Die Schritte des Auftrags.",
   "fr": "Les étapes de la tâche.",
   "it": "I passaggi dell'operazione.",
   "es": "Los pasos de la tarea."
  },
  "Creates the job to approve.": {
+  "de": "Erstellt den Auftrag zur Freigabe.",
   "fr": "Crée la tâche à approuver.",
   "it": "Crea l'operazione da approvare.",
   "es": "Crea la tarea para aprobar."
  },
  "11. Way B: write it yourself": {
+  "de": "11. Weg B: selbst schreiben",
   "fr": "11. Voie B : l'écrire vous-même",
   "it": "11. Via B: scriverlo tu",
   "es": "11. Vía B: escribirlo tú"
  },
  "**Add any software → Write the adapter yourself.** The template is complete, commented and passes every check.": {
+  "de": "**Beliebige Software hinzufügen → Adapter selbst schreiben.** Die Vorlage ist vollständig, kommentiert und besteht alle Prüfungen.",
   "fr": "**Ajouter n'importe quel logiciel → Écrire l'adaptateur vous-même.** Le modèle est complet, commenté et réussit toutes les vérifications.",
   "it": "**Aggiungi qualsiasi software → Scrivi tu l'adattatore.** Il modello è completo, commentato e supera tutte le verifiche.",
   "es": "**Añadir cualquier software → Escribir el adaptador tú mismo.** La plantilla está completa, comentada y pasa todas las comprobaciones."
  },
  "Start from the template, or load any existing adapter as a starting point.": {
+  "de": "Von der Vorlage ausgehen oder einen vorhandenen Adapter als Ausgangspunkt laden.",
   "fr": "Partez du modèle, ou chargez n'importe quel adaptateur existant comme point de départ.",
   "it": "Parti dal modello, oppure carica un adattatore esistente come punto di partenza.",
   "es": "Empieza desde la plantilla, o carga cualquier adaptador existente como punto de partida."
  },
  "The adapter. Important: your own `id`, images **with a version tag**, at least one test. All fields: [adapter format](../../reference/adapter.md).": {
+  "de": "Der Adapter. Wichtig: eine eigene `id`, Images **mit Versions-Tag**, mindestens eine Prüfung. Alle Felder: [Adapter-Format](../../reference/adapter.md).",
   "fr": "L'adaptateur. Important : votre propre `id`, des images **avec une étiquette de version**, au moins un test. Tous les champs : [format d'adaptateur](../../reference/adapter.md).",
   "it": "L'adattatore. Importante: il tuo `id`, immagini **con un tag di versione**, almeno un test. Tutti i campi: [formato degli adattatori](../../reference/adapter.md).",
   "es": "El adaptador. Importante: tu propio `id`, imágenes **con una etiqueta de versión**, al menos una prueba. Todos los campos: [formato de adaptador](../../reference/adapter.md)."
  },
  "Checks and saves it as a draft.": {
+  "de": "Prüft und speichert als Entwurf.",
   "fr": "Le vérifie et l'enregistre comme brouillon.",
   "it": "Lo verifica e lo salva come bozza.",
   "es": "Lo comprueba y lo guarda como borrador."
  },
  "12. Fix problems": {
+  "de": "12. Fehler beheben",
   "fr": "12. Corriger les problèmes",
   "it": "12. Correggere i problemi",
   "es": "12. Corregir los problemas"
  },
  "Your own adapters follow the same safety rules as a model's drafts. Here `latest` and a public port were entered on purpose.": {
+  "de": "Für selbst geschriebene Adapter gelten dieselben Sicherheitsregeln wie für KI-Entwürfe. Hier wurden absichtlich `latest` und ein öffentlicher Port eingetragen.",
   "fr": "Vos propres adaptateurs suivent les mêmes règles de sécurité que les brouillons d'un modèle. Ici, `latest` et un port public ont été saisis exprès.",
   "it": "I tuoi adattatori seguono le stesse regole di sicurezza delle bozze di un modello. Qui `latest` e una porta pubblica sono stati inseriti di proposito.",
   "es": "Tus propios adaptadores siguen las mismas reglas de seguridad que los borradores de un modelo. Aquí se introdujeron a propósito `latest` y un puerto público."
  },
  "All points at once, in plain words. Nothing is saved until none is left.": {
+  "de": "Alle Punkte auf einmal, in klaren Worten. Gespeichert wird erst, wenn keiner mehr da ist.",
   "fr": "Tous les points à la fois, en termes simples. Rien n'est enregistré tant qu'il en reste.",
   "it": "Tutti i punti insieme, in parole semplici. Non viene salvato nulla finché ne resta uno.",
   "es": "Todos los puntos a la vez, en palabras sencillas. No se guarda nada mientras quede alguno."
  },
  "13. Saved: into the sandbox": {
+  "de": "13. Gespeichert: ab in die Sandbox",
   "fr": "13. Enregistré : dans le bac à sable",
   "it": "13. Salvato: nella sandbox",
   "es": "13. Guardado: al sandbox"
  },
  "Go on as in steps 8 to 10. When the checks pass in the sandbox, the adapter counts as **tested**, and an administrator can approve it in the catalog.": {
+  "de": "Weiter geht es wie in den Schritten 8 bis 10. Bestehen die Prüfungen in der Sandbox, gilt der Adapter als **getestet**, und ein Administrator kann ihn im Katalog freigeben.",
   "fr": "Continuez comme aux étapes 8 à 10. Quand les vérifications réussissent dans le bac à sable, l'adaptateur compte comme **testé**, et un administrateur peut l'approuver dans le catalogue.",
   "it": "Prosegui come nei passaggi da 8 a 10. Quando le verifiche riescono nella sandbox, l'adattatore conta come **provato** e un amministratore può approvarlo nel catalogo.",
   "es": "Continúa como en los pasos 8 a 10. Cuando las comprobaciones pasan en el sandbox, el adaptador cuenta como **probado** y un administrador puede aprobarlo en el catálogo."
  },
  "The draft is saved and runs in sandboxes only.": {
+  "de": "Der Entwurf ist gespeichert und läuft nur in Sandboxen.",
   "fr": "Le brouillon est enregistré et ne tourne que dans des bacs à sable.",
   "it": "La bozza è salvata e gira solo in sandbox.",
   "es": "El borrador está guardado y solo se ejecuta en sandboxes."
  },
  "14. In operation": {
+  "de": "14. Im Betrieb",
   "fr": "14. En exploitation",
   "it": "14. In esercizio",
   "es": "14. En producción"
  },
  "Once approved, install as above, but **for operation**. The application's page then has everything else: state, backups with restore tests, updates, commands, settings, moving and what happens when its host fails.": {
+  "de": "Nach der Freigabe installierst du wie oben, aber **für den Betrieb**. Auf der Seite der Anwendung steht dann alles Weitere: Zustand, Backups mit Wiederherstellungstest, Updates, Befehle, Einstellungen, Umzug und was bei einem Host-Ausfall passiert.",
   "fr": "Une fois approuvé, installez comme ci-dessus, mais **pour l'exploitation**. La page de l'application contient ensuite tout le reste : état, sauvegardes avec tests de restauration, mises à jour, commandes, paramètres, déplacement et ce qui se passe quand son hôte tombe en panne.",
   "it": "Una volta approvato, installa come sopra, ma **per l'esercizio**. La pagina dell'applicazione ha poi tutto il resto: stato, backup con test di ripristino, aggiornamenti, comandi, impostazioni, spostamento e cosa succede quando il suo host si guasta.",
   "es": "Una vez aprobado, instala como arriba, pero **para producción**. La página de la aplicación tiene entonces todo lo demás: estado, copias de seguridad con pruebas de restauración, actualizaciones, comandos, ajustes, traslado y qué pasa cuando su host falla."
  },
  "State and the main actions.": {
+  "de": "Zustand und die wichtigsten Aktionen.",
   "fr": "L'état et les actions principales.",
   "it": "Lo stato e le azioni principali.",
   "es": "El estado y las acciones principales."
  },
  "[Backups](../../backups.md): when, how many, how often a restore is rehearsed.": {
+  "de": "[Backups](../../backups.md): wann, wie viele, wie oft eine Wiederherstellung geprobt wird.",
   "fr": "[Sauvegardes](../../backups.md) : quand, combien, à quelle fréquence une restauration est répétée.",
   "it": "[Backup](../../backups.md): quando, quanti, ogni quanto si prova un ripristino.",
   "es": "[Copias de seguridad](../../backups.md): cuándo, cuántas, cada cuánto se ensaya una restauración."
  },
  "Move to another host.": {
+  "de": "Auf einen anderen Host umziehen.",
   "fr": "Déplacer vers un autre hôte.",
   "it": "Spostare su un altro host.",
   "es": "Mover a otro host."
  },
  "First start": {
+  "de": "Erster Aufruf",
   "fr": "Premier démarrage",
   "it": "Primo avvio",
   "es": "Primer inicio"
  },
  "After the installation, open the link the installer prints. It carries the setup code; without it nobody can take over the machine.": {
+  "de": "Nach der Installation öffnest du den Link, den der Installer ausgibt. Der Einrichtungscode steckt darin; ohne ihn kann niemand das Gerät übernehmen.",
   "fr": "Après l'installation, ouvrez le lien affiché par l'installateur. Il contient le code de configuration ; sans lui, personne ne peut prendre le contrôle de la machine.",
   "it": "Dopo l'installazione apri il link mostrato dall'installer. Contiene il codice di configurazione; senza, nessuno può prendere il controllo della macchina.",
   "es": "Tras la instalación, abre el enlace que muestra el instalador. Lleva el código de configuración; sin él, nadie puede tomar el control de la máquina."
  },
  "**A new OpsTend:** the first machine. You create your account.": {
+  "de": "**Ein neues OpsTend:** das erste Gerät. Du legst dein Konto an.",
   "fr": "**Un nouvel OpsTend :** la première machine. Vous créez votre compte.",
   "it": "**Un nuovo OpsTend:** la prima macchina. Crei il tuo account.",
   "es": "**Un OpsTend nuevo:** la primera máquina. Creas tu cuenta."
  },
  "**Connect:** the machine becomes another node of your existing OpsTend.": {
+  "de": "**Verbinden:** Das Gerät wird ein weiterer Knoten deines bestehenden OpsTend.",
   "fr": "**Se connecter :** la machine devient un nœud de plus de votre OpsTend existant.",
   "it": "**Collegare:** la macchina diventa un altro nodo del tuo OpsTend esistente.",
   "es": "**Conectar:** la máquina pasa a ser otro nodo de tu OpsTend existente."
  },
  "Connect to an existing OpsTend": {
+  "de": "Mit bestehendem OpsTend verbinden",
   "fr": "Se connecter à un OpsTend existant",
   "it": "Collegare a un OpsTend esistente",
   "es": "Conectar a un OpsTend existente"
  },
  "All you need is one connection code.": {
+  "de": "Du brauchst nur einen Verbindungscode.",
   "fr": "Il vous suffit d'un code de connexion.",
   "it": "Ti basta un codice di connessione.",
   "es": "Solo necesitas un código de conexión."
  },
  "Where to get the code in your existing OpsTend.": {
+  "de": "So bekommst du den Code in deinem bestehenden OpsTend.",
   "fr": "Où obtenir le code dans votre OpsTend existant.",
   "it": "Dove trovare il codice nel tuo OpsTend esistente.",
   "es": "Dónde conseguir el código en tu OpsTend existente."
  },
  "Paste the code. It works once, for 30 minutes.": {
+  "de": "Code einfügen. Er gilt einmal und 30 Minuten lang.",
   "fr": "Collez le code. Il fonctionne une fois, pendant 30 minutes.",
   "it": "Incolla il codice. Funziona una volta, per 30 minuti.",
   "es": "Pega el código. Funciona una vez, durante 30 minutos."
  },
  "The node joins and restarts. Then you sign in with your existing account.": {
+  "de": "Der Knoten tritt bei und startet neu. Danach meldest du dich mit deinem bisherigen Konto an.",
   "fr": "Le nœud rejoint et redémarre. Vous vous connectez ensuite avec votre compte existant.",
   "it": "Il nodo si unisce e si riavvia. Poi accedi con il tuo account esistente.",
   "es": "El nodo se une y se reinicia. Después inicias sesión con tu cuenta existente."
  },
  "Create a connection code": {
+  "de": "Verbindungscode erstellen",
   "fr": "Créer un code de connexion",
   "it": "Creare un codice di connessione",
   "es": "Crear un código de conexión"
  },
  "**Cluster and roles → Connect a node** shows every way.": {
+  "de": "**Cluster und Rollen → Knoten verbinden** zeigt dir alle Wege.",
   "fr": "**Cluster et rôles → Connecter un nœud** montre toutes les possibilités.",
   "it": "**Cluster e ruoli → Collega un nodo** mostra tutte le possibilità.",
   "es": "**Clúster y roles → Conectar un nodo** muestra todas las vías."
  },
  "OpsTend is installed already: paste this code on its first screen.": {
+  "de": "OpsTend ist schon installiert: diesen Code auf dessen Startseite einfügen.",
   "fr": "OpsTend est déjà installé : collez ce code sur son premier écran.",
   "it": "OpsTend è già installato: incolla questo codice nella sua prima schermata.",
   "es": "OpsTend ya está instalado: pega este código en su primera pantalla."
  },
  "Not installed yet: this one command installs and connects.": {
+  "de": "Noch nicht installiert: Dieser eine Befehl installiert und verbindet.",
   "fr": "Pas encore installé : cette seule commande installe et connecte.",
   "it": "Non ancora installato: questo unico comando installa e collega.",
   "es": "Todavía no instalado: este único comando instala y conecta."
  },
  "Or let OpsTend find the machine and do it all.": {
+  "de": "Oder OpsTend sucht das Gerät im Netz und erledigt alles.",
   "fr": "Ou laissez OpsTend trouver la machine et tout faire.",
   "it": "Oppure lascia che OpsTend trovi la macchina e faccia tutto.",
   "es": "O deja que OpsTend encuentre la máquina y lo haga todo."
  },
  "Add a host": {
+  "de": "Host hinzufügen",
   "fr": "Ajouter un hôte",
   "it": "Aggiungere un host",
   "es": "Añadir un host"
  },
  "**Systems → Add a host** is the usual way.": {
+  "de": "**Systeme → Host hinzufügen** ist der normale Weg.",
   "fr": "**Systèmes → Ajouter un hôte** est la voie habituelle.",
   "it": "**Sistemi → Aggiungi un host** è la via abituale.",
   "es": "**Sistemas → Añadir un host** es la vía habitual."
  },
  "Network search: finds Proxmox, Linux and waiting OpsTend machines.": {
+  "de": "Netzsuche: findet Proxmox-, Linux- und wartende OpsTend-Geräte.",
   "fr": "Recherche réseau : trouve Proxmox, Linux et les machines OpsTend en attente.",
   "it": "Ricerca in rete: trova Proxmox, Linux e le macchine OpsTend in attesa.",
   "es": "Búsqueda en la red: encuentra Proxmox, Linux y máquinas OpsTend en espera."
  },
  "External host (such as a VPS): connected through the VPN OpsTend finds or sets up.": {
+  "de": "Externer Host (z. B. VPS): wird über das VPN verbunden, das OpsTend findet oder einrichtet.",
   "fr": "Hôte externe (comme un VPS) : connecté par le VPN qu'OpsTend trouve ou met en place.",
   "it": "Host esterno (come un VPS): collegato tramite la VPN che OpsTend trova o configura.",
   "es": "Host externo (como un VPS): conectado a través de la VPN que OpsTend encuentra o configura."
  },
  "Rather yourself: one command line to paste on the host.": {
+  "de": "Lieber selbst: eine Befehlszeile zum Einfügen auf dem Host.",
   "fr": "Plutôt vous-même : une ligne de commande à coller sur l'hôte.",
   "it": "Meglio da te: una riga di comando da incollare sull'host.",
   "es": "Mejor tú mismo: una línea de comandos para pegar en el host."
  },
  "Network search": {
+  "de": "Netzsuche",
   "fr": "Recherche réseau",
   "it": "Ricerca in rete",
   "es": "Búsqueda en la red"
  },
  "The search only reads public greetings in private networks. Pick a result, confirm its fingerprint and sign in once.": {
+  "de": "Die Suche liest nur öffentliche Begrüßungen in privaten Netzen. Wähle einen Treffer, bestätige seinen Fingerabdruck und melde dich einmal an.",
   "fr": "La recherche ne lit que les annonces publiques dans les réseaux privés. Choisissez un résultat, confirmez son empreinte et connectez-vous une fois.",
   "it": "La ricerca legge solo gli annunci pubblici nelle reti private. Scegli un risultato, conferma la sua impronta e accedi una volta.",
   "es": "La búsqueda solo lee anuncios públicos en redes privadas. Elige un resultado, confirma su huella e inicia sesión una vez."
  },
  "The networks searched; add more if needed.": {
+  "de": "Die durchsuchten Netze; weitere kannst du ergänzen.",
   "fr": "Les réseaux parcourus ; ajoutez-en si besoin.",
   "it": "Le reti cercate; aggiungine altre se serve.",
   "es": "Las redes buscadas; añade más si hace falta."
  },
  "A freshly installed OpsTend waits to be connected: confirm its fingerprint, enter its setup code.": {
+  "de": "Ein frisch installiertes OpsTend wartet auf Verbindung: Fingerabdruck bestätigen, Einrichtungscode eingeben.",
   "fr": "Un OpsTend fraîchement installé attend d'être connecté : confirmez son empreinte, saisissez son code de configuration.",
   "it": "Un OpsTend appena installato attende di essere collegato: conferma la sua impronta, inserisci il suo codice di configurazione.",
   "es": "Un OpsTend recién instalado espera a que lo conecten: confirma su huella e introduce su código de configuración."
  },
  "A Linux host: OpsTend installs itself over SSH.": {
+  "de": "Ein Linux-Host: OpsTend installiert sich per SSH.",
   "fr": "Un hôte Linux : OpsTend s'installe lui-même par SSH.",
   "it": "Un host Linux: OpsTend si installa da sé via SSH.",
   "es": "Un host Linux: OpsTend se instala solo por SSH."
  },
  "External host: which VPN?": {
+  "de": "Externer Host: welches VPN?",
   "fr": "Hôte externe : quel VPN ?",
   "it": "Host esterno: quale VPN?",
   "es": "Host externo: ¿qué VPN?"
  },
  "OpsTend's own VPN is the simplest way. VPN servers and networks you already run work too.": {
+  "de": "OpsTends eigenes VPN ist der einfachste Weg. Vorhandene VPN-Server und -Netze funktionieren genauso.",
   "fr": "Le VPN propre à OpsTend est la voie la plus simple. Les serveurs et réseaux VPN que vous avez déjà fonctionnent aussi.",
   "it": "La VPN di OpsTend è la via più semplice. Funzionano anche i server e le reti VPN che già gestisci.",
   "es": "La VPN propia de OpsTend es la vía más sencilla. También sirven los servidores y redes VPN que ya tienes."
  },
  "OpsTend sets up WireGuard and keeps it running (movable, with failover).": {
+  "de": "OpsTend richtet WireGuard ein und hält es am Laufen (umziehbar, mit Ausfallsicherung).",
   "fr": "OpsTend met en place WireGuard et le maintient en marche (déplaçable, avec basculement).",
   "it": "OpsTend configura WireGuard e lo mantiene attivo (spostabile, con failover).",
   "es": "OpsTend configura WireGuard y lo mantiene en marcha (movible, con conmutación por error)."
  },
  "Your own WireGuard server (wg-easy, OPNsense, Fritz!Box …): paste the client configuration. Lines that run commands are refused.": {
+  "de": "Eigener WireGuard-Server (wg-easy, OPNsense, Fritz!Box …): Client-Konfiguration einfügen. Befehlszeilen darin werden abgelehnt.",
   "fr": "Votre propre serveur WireGuard (wg-easy, OPNsense, Fritz!Box …) : collez la configuration client. Les lignes qui exécutent des commandes sont refusées.",
   "it": "Il tuo server WireGuard (wg-easy, OPNsense, Fritz!Box …): incolla la configurazione client. Le righe che eseguono comandi vengono rifiutate.",
   "es": "Tu propio servidor WireGuard (wg-easy, OPNsense, Fritz!Box …): pega la configuración de cliente. Se rechazan las líneas que ejecutan comandos."
  },
  "The host is already in a VPN (NetBird, Tailscale, OpenVPN …). OpsTend checks both directions.": {
+  "de": "Der Host ist schon in einem VPN (NetBird, Tailscale, OpenVPN …). OpsTend prüft beide Richtungen.",
   "fr": "L'hôte est déjà dans un VPN (NetBird, Tailscale, OpenVPN …). OpsTend vérifie les deux sens.",
   "it": "L'host è già in una VPN (NetBird, Tailscale, OpenVPN …). OpsTend verifica entrambe le direzioni.",
   "es": "El host ya está en una VPN (NetBird, Tailscale, OpenVPN …). OpsTend comprueba ambos sentidos."
  },
  "Operations": {
+  "de": "Betrieb",
   "fr": "Exploitation",
   "it": "Operatività",
   "es": "Operación"
  },
  "The start page leads with what needs you.": {
+  "de": "Die Startseite zeigt zuerst, was dich braucht.",
   "fr": "La page d'accueil commence par ce qui a besoin de vous.",
   "it": "La pagina iniziale comincia con ciò che ha bisogno di te.",
   "es": "La página de inicio empieza por lo que te necesita."
  },
  "Every area. The number counts open decisions.": {
+  "de": "Alle Bereiche. Die Zahl zeigt offene Entscheidungen.",
   "fr": "Chaque domaine. Le nombre compte les décisions en attente.",
   "it": "Ogni area. Il numero conta le decisioni in sospeso.",
   "es": "Cada área. El número cuenta las decisiones pendientes."
  },
  "Jobs waiting for your approval.": {
+  "de": "Aufträge, die auf deine Freigabe warten.",
   "fr": "Tâches qui attendent votre approbation.",
   "it": "Operazioni in attesa della tua approvazione.",
   "es": "Tareas que esperan tu aprobación."
  },
  "Zorec: his face shows how your systems are. Click to chat.": {
+  "de": "Zorec: Sein Gesicht zeigt den Zustand deiner Systeme. Klick öffnet den Chat.",
   "fr": "Zorec : son visage montre comment vont vos systèmes. Cliquez pour discuter.",
   "it": "Zorec: il suo volto mostra come stanno i tuoi sistemi. Fai clic per chattare.",
   "es": "Zorec: su cara muestra cómo están tus sistemas. Haz clic para chatear."
  },
  "Systems": {
+  "de": "Systeme",
   "fr": "Systèmes",
   "it": "Sistemi",
   "es": "Sistemas"
  },
  "Proxmox, Linux servers, VMs, LXC and containers with the same actions.": {
+  "de": "Proxmox, Linux-Server, VMs, LXC und Container mit denselben Aktionen.",
   "fr": "Proxmox, serveurs Linux, VM, LXC et conteneurs avec les mêmes actions.",
   "it": "Proxmox, server Linux, VM, LXC e container con le stesse azioni.",
   "es": "Proxmox, servidores Linux, VM, LXC y contenedores con las mismas acciones."
  },
  "Add a new host.": {
+  "de": "Neuen Host hinzufügen.",
   "fr": "Ajouter un nouvel hôte.",
   "it": "Aggiungere un nuovo host.",
   "es": "Añadir un host nuevo."
  },
  "Join Proxmox nodes into an HA cluster.": {
+  "de": "Proxmox-Knoten zu einem HA-Cluster verbinden.",
   "fr": "Réunir des nœuds Proxmox en un cluster HA.",
   "it": "Unire nodi Proxmox in un cluster HA.",
   "es": "Unir nodos Proxmox en un clúster de HA."
  },
  "Load, VMs and containers, updates and state of every host. A row opens its details.": {
+  "de": "Auslastung, VMs und Container, Updates und Zustand jedes Hosts. Eine Zeile öffnet die Details.",
   "fr": "Charge, VM et conteneurs, mises à jour et état de chaque hôte. Une ligne ouvre ses détails.",
   "it": "Carico, VM e container, aggiornamenti e stato di ogni host. Una riga apre i suoi dettagli.",
   "es": "Carga, VM y contenedores, actualizaciones y estado de cada host. Una fila abre sus detalles."
  },
  "Move an application": {
+  "de": "Anwendung umziehen",
   "fr": "Déplacer une application",
   "it": "Spostare un'applicazione",
   "es": "Mover una aplicación"
  },
  "Data is copied while the application runs; it only stops for the last changes.": {
+  "de": "Die Daten werden kopiert, während die Anwendung läuft; sie stoppt nur für die letzten Änderungen.",
   "fr": "Les données sont copiées pendant que l'application tourne ; elle ne s'arrête que pour les dernières modifications.",
   "it": "I dati vengono copiati mentre l'applicazione gira; si ferma solo per le ultime modifiche.",
   "es": "Los datos se copian mientras la aplicación funciona; solo se detiene para los últimos cambios."
  },
  "Choose the new host. Unsuitable ones say why.": {
+  "de": "Zielhost wählen. Ungeeignete zeigen den Grund.",
   "fr": "Choisissez le nouvel hôte. Ceux qui ne conviennent pas disent pourquoi.",
   "it": "Scegli il nuovo host. Quelli non adatti dicono perché.",
   "es": "Elige el host nuevo. Los que no sirven dicen por qué."
  },
  "Optionally a fixed address that moves along from now on.": {
+  "de": "Optional eine feste Adresse, die künftig mitzieht.",
   "fr": "Si besoin, une adresse fixe qui suit désormais l'application.",
   "it": "Facoltativamente un indirizzo fisso che d'ora in poi la segue.",
   "es": "Opcionalmente, una dirección fija que la acompaña desde ahora."
  },
  "First the preview, then your approval.": {
+  "de": "Erst die Vorschau, dann deine Freigabe.",
   "fr": "D'abord l'aperçu, puis votre approbation.",
   "it": "Prima l'anteprima, poi la tua approvazione.",
   "es": "Primero la vista previa, después tu aprobación."
  },
  "Proxmox clusters": {
+  "de": "Proxmox-Cluster",
   "fr": "Clusters Proxmox",
   "it": "Cluster Proxmox",
   "es": "Clústeres de Proxmox"
  },
  "Turn several Proxmox nodes into one HA cluster here.": {
+  "de": "Mehrere Proxmox-Knoten werden hier zu einem HA-Cluster.",
   "fr": "Transformez ici plusieurs nœuds Proxmox en un cluster HA.",
   "it": "Qui trasformi più nodi Proxmox in un cluster HA.",
   "es": "Convierte aquí varios nodos Proxmox en un clúster de HA."
  },
  "Each cluster with its votes, nodes and highly available VMs and containers.": {
+  "de": "Jeder Cluster mit Stimmen, Knoten und hochverfügbaren VMs und Containern.",
   "fr": "Chaque cluster avec ses votes, ses nœuds et ses VM et conteneurs hautement disponibles.",
   "it": "Ogni cluster con i suoi voti, nodi e VM e container ad alta disponibilità.",
   "es": "Cada clúster con sus votos, nodos y VM y contenedores de alta disponibilidad."
  },
  "Site VPN": {
+  "de": "Standort-VPN",
   "fr": "VPN de site",
   "it": "VPN di sede",
   "es": "VPN de sede"
  },
  "External hosts are connected with WireGuard. The service can move while running and fails over on its own.": {
+  "de": "Externe Hosts sind per WireGuard verbunden. Der Dienst kann im laufenden Betrieb umziehen und wechselt bei Ausfall selbst.",
   "fr": "Les hôtes externes sont connectés avec WireGuard. Le service peut se déplacer pendant qu'il tourne et bascule de lui-même.",
   "it": "Gli host esterni sono collegati con WireGuard. Il servizio può spostarsi mentre gira e fa il failover da solo.",
   "es": "Los hosts externos se conectan con WireGuard. El servicio puede moverse mientras funciona y conmuta solo en caso de fallo."
  },
  "Move the VPN service to another node; tunnels stay up.": {
+  "de": "Den VPN-Dienst auf einen anderen Knoten verlegen; Tunnel bleiben bestehen.",
   "fr": "Déplacer le service VPN vers un autre nœud ; les tunnels restent actifs.",
   "it": "Sposta il servizio VPN su un altro nodo; i tunnel restano attivi.",
   "es": "Mover el servicio VPN a otro nodo; los túneles siguen activos."
  },
  "External hosts with direction and last handshake.": {
+  "de": "Externe Hosts mit Richtung und letztem Handshake.",
   "fr": "Hôtes externes avec le sens et le dernier handshake.",
   "it": "Host esterni con direzione e ultimo handshake.",
   "es": "Hosts externos con sentido y último handshake."
  },
  "Network diagram": {
+  "de": "Netzwerkplan",
   "fr": "Diagramme du réseau",
   "it": "Diagramma di rete",
   "es": "Diagrama de red"
  },
  "The diagram comes from UniFi, Proxmox and Linux and is drawn with excaliplant. Elements are clickable.": {
+  "de": "Der Plan entsteht aus UniFi, Proxmox und Linux und wird mit excaliplant gezeichnet. Elemente sind anklickbar.",
   "fr": "Le diagramme provient d'UniFi, de Proxmox et de Linux et est dessiné avec excaliplant. Les éléments sont cliquables.",
   "it": "Il diagramma proviene da UniFi, Proxmox e Linux ed è disegnato con excaliplant. Gli elementi sono cliccabili.",
   "es": "El diagrama viene de UniFi, Proxmox y Linux y se dibuja con excaliplant. Los elementos son clicables."
  },
  "Overview, devices, clients, networks, path check and VPN.": {
+  "de": "Übersicht, Geräte, Clients, Netze, Pfadprüfung und VPN.",
   "fr": "Vue d'ensemble, appareils, clients, réseaux, vérification de chemin et VPN.",
   "it": "Panoramica, dispositivi, client, reti, verifica del percorso e VPN.",
   "es": "Resumen, dispositivos, clientes, redes, comprobación de rutas y VPN."
  },
  "The diagram, with layers for cabling, networks and access.": {
+  "de": "Der Plan; Ebenen für Verkabelung, Netze und Zugriff.",
   "fr": "Le diagramme, avec des couches pour le câblage, les réseaux et l'accès.",
   "it": "Il diagramma, con livelli per cablaggio, reti e accesso.",
   "es": "El diagrama, con capas para el cableado, las redes y el acceso."
  },
  "Zorec": {
+  "de": "Zorec",
   "fr": "Zorec",
   "it": "Zorec",
   "es": "Zorec"
  },
  "Zorec answers, opens pages, points, fills in, draws and prepares jobs. Without a model he answers with rules. All faces: [gestures](../../zorec.md).": {
+  "de": "Zorec beantwortet Fragen, öffnet Seiten, zeigt, füllt aus, zeichnet und bereitet Aufträge vor. Ohne Sprachmodell antwortet er nach Regeln. Alle Gesichter: [Gesten](../../de/zorec.md).",
   "fr": "Zorec répond, ouvre des pages, montre, remplit, dessine et prépare des tâches. Sans modèle, il répond avec des règles. Toutes ses expressions : [gestes](../../zorec.md) (en anglais).",
   "it": "Zorec risponde, apre pagine, indica, compila, disegna e prepara operazioni. Senza un modello risponde con regole. Tutte le sue espressioni: [gesti](../../zorec.md) (in inglese).",
   "es": "Zorec responde, abre páginas, señala, rellena, dibuja y prepara tareas. Sin modelo responde con reglas. Todas sus caras: [gestos](../../zorec.md) (en inglés)."
  },
  "His face shows what he is doing.": {
+  "de": "Sein Gesicht zeigt, was er gerade tut.",
   "fr": "Son visage montre ce qu'il fait.",
   "it": "Il suo volto mostra cosa sta facendo.",
   "es": "Su cara muestra qué está haciendo."
  },
  "**Read** only looks. **Change** lets him prepare jobs you approve.": {
+  "de": "**Lesen** schaut nur. **Ändern** lässt ihn Aufträge vorbereiten, die du freigibst.",
   "fr": "**Lire** ne fait que regarder. **Modifier** lui permet de préparer des tâches que vous approuvez.",
   "it": "**Leggi** si limita a guardare. **Modifica** gli permette di preparare operazioni che approvi tu.",
   "es": "**Leer** solo mira. **Cambiar** le permite preparar tareas que tú apruebas."
  },
  "Ask about services, devices or jobs. Shortcut: Ctrl+Shift+K.": {
+  "de": "Frag nach Diensten, Geräten oder Aufträgen. Tastenkürzel: Strg+Umschalt+K.",
   "fr": "Posez une question sur des services, des appareils ou des tâches. Raccourci : Ctrl+Maj+K.",
   "it": "Chiedi di servizi, dispositivi o operazioni. Scorciatoia: Ctrl+Maiusc+K.",
   "es": "Pregunta por servicios, dispositivos o tareas. Atajo: Ctrl+Mayús+K."
  },
  "Back up OpsTend itself": {
+  "de": "OpsTend selbst sichern",
   "fr": "Sauvegarder OpsTend lui-même",
   "it": "Il backup di OpsTend stesso",
   "es": "Copia de seguridad del propio OpsTend"
  },
  "Set it up once, right after the installation: it brings OpsTend back when too many controllers are lost. More: [disaster recovery](../../disaster-recovery.md).": {
+  "de": "Einmal einrichten, gleich nach der Installation: Damit kommt OpsTend zurück, wenn zu viele Controller verloren sind. Alles Weitere: [Wiederherstellung](../../de/wiederherstellung.md).",
   "fr": "Configurez-la une fois, juste après l'installation : elle ramène OpsTend quand trop de contrôleurs sont perdus. Plus : [reprise après sinistre](../../disaster-recovery.md) (en anglais).",
   "it": "Configuralo una volta, subito dopo l'installazione: riporta OpsTend quando si perdono troppi controller. Altro: [ripristino dopo un disastro](../../disaster-recovery.md) (in inglese).",
   "es": "Configúrala una vez, justo después de la instalación: recupera OpsTend cuando se pierden demasiados controladores. Más: [recuperación ante desastres](../../disaster-recovery.md) (en inglés)."
  },
  "Accounts, settings, apps and secrets, saved encrypted.": {
+  "de": "Konten, Einstellungen, Apps und Geheimnisse, verschlüsselt gesichert.",
   "fr": "Comptes, paramètres, applications et secrets, enregistrés chiffrés.",
   "it": "Account, impostazioni, app e segreti, salvati cifrati.",
   "es": "Cuentas, ajustes, aplicaciones y secretos, guardados cifrados."
  },
  "The code appears **only once**. Put it into your password manager; nobody opens a copy without it.": {
+  "de": "Der Code erscheint **nur einmal**. Lege ihn in deinen Passwortmanager; ohne ihn öffnet niemand eine Kopie.",
   "fr": "Le code n'apparaît **qu'une seule fois**. Mettez-le dans votre gestionnaire de mots de passe ; personne n'ouvre une copie sans lui.",
   "it": "Il codice compare **una sola volta**. Mettilo nel tuo gestore di password; senza, nessuno apre una copia.",
   "es": "El código aparece **una sola vez**. Ponlo en tu gestor de contraseñas; nadie abre una copia sin él."
  },
  "Replace the key for all stored secrets, for example after removing a machine.": {
+  "de": "Den Schlüssel für alle gespeicherten Geheimnisse ersetzen, etwa nach dem Entfernen eines Rechners.",
   "fr": "Remplacer la clé de tous les secrets enregistrés, par exemple après avoir retiré une machine.",
   "it": "Sostituire la chiave di tutti i segreti salvati, ad esempio dopo aver rimosso una macchina.",
   "es": "Sustituir la clave de todos los secretos guardados, por ejemplo tras retirar una máquina."
  },
  "The two commands for the day it matters.": {
+  "de": "Die zwei Befehle für den Ernstfall.",
   "fr": "Les deux commandes pour le jour où cela compte.",
   "it": "I due comandi per il giorno in cui serve.",
   "es": "Los dos comandos para el día en que importa."
  },
  "Backups outside the fleet": {
+  "de": "Backups außer Haus",
   "fr": "Sauvegardes hors du parc",
   "it": "Backup fuori dalla flotta",
   "es": "Copias de seguridad fuera de la flota"
  },
  "An encrypted copy of every newest backup in S3 or on an SFTP server elsewhere. More: [backups](../../backups.md#outside-the-fleet).": {
+  "de": "Eine verschlüsselte Kopie jedes neuesten Backups in S3 oder auf einem SFTP-Server anderswo. Alles Weitere: [Backups](../../backups.md#outside-the-fleet).",
   "fr": "Une copie chiffrée de chaque sauvegarde la plus récente dans S3 ou sur un serveur SFTP ailleurs. Plus : [sauvegardes](../../backups.md#outside-the-fleet) (en anglais).",
   "it": "Una copia cifrata di ogni backup più recente in S3 o su un server SFTP altrove. Altro: [backup](../../backups.md#outside-the-fleet) (in inglese).",
   "es": "Una copia cifrada de cada copia de seguridad más reciente en S3 o en un servidor SFTP en otro lugar. Más: [copias de seguridad](../../backups.md#outside-the-fleet) (en inglés)."
  },
  "S3 storage, or a server of yours over SFTP.": {
+  "de": "S3-Speicher oder ein eigener Server per SFTP.",
   "fr": "Un stockage S3, ou l'un de vos serveurs par SFTP.",
   "it": "Uno storage S3, o un tuo server via SFTP.",
   "es": "Almacenamiento S3, o un servidor tuyo por SFTP."
  },
  "How many daily, weekly and monthly copies stay.": {
+  "de": "Wie viele tägliche, wöchentliche und monatliche Kopien bleiben.",
   "fr": "Combien de copies quotidiennes, hebdomadaires et mensuelles sont conservées.",
   "it": "Quante copie giornaliere, settimanali e mensili restano.",
   "es": "Cuántas copias diarias, semanales y mensuales se conservan."
  },
  "OpsTend tries the storage before it keeps it. A new repository gets a password that appears only once.": {
+  "de": "OpsTend probiert den Speicher aus, bevor es ihn merkt. Ein neuer Speicher bekommt ein Passwort, das nur einmal erscheint.",
   "fr": "OpsTend essaie le stockage avant de le conserver. Un nouveau dépôt reçoit un mot de passe qui n'apparaît qu'une fois.",
   "it": "OpsTend prova lo storage prima di tenerlo. Un nuovo repository riceve una password che compare una sola volta.",
   "es": "OpsTend prueba el almacenamiento antes de guardarlo. Un repositorio nuevo recibe una contraseña que aparece una sola vez."
  },
  "Zorec and AI": {
+  "de": "Zorec und KI",
   "fr": "Zorec et IA",
   "it": "Zorec e IA",
   "es": "Zorec e IA"
  },
  "Models, permissions, running commands and the automatic model search.": {
+  "de": "Modelle, Berechtigungen, Befehlsausführung und die automatische Modellsuche.",
   "fr": "Modèles, autorisations, exécution de commandes et recherche automatique de modèle.",
   "it": "Modelli, autorizzazioni, esecuzione di comandi e ricerca automatica del modello.",
   "es": "Modelos, permisos, ejecución de comandos y búsqueda automática de modelos."
  },
  "These never need a model.": {
+  "de": "Diese Funktionen brauchen nie ein Modell.",
   "fr": "Ceci n'a jamais besoin d'un modèle.",
   "it": "Queste non richiedono mai un modello.",
   "es": "Esto nunca necesita un modelo."
  },
  "Local models, API keys or subscriptions. Keys are stored encrypted.": {
+  "de": "Lokale Modelle, API-Schlüssel oder Abos. Schlüssel werden verschlüsselt gespeichert.",
   "fr": "Modèles locaux, clés d'API ou abonnements. Les clés sont enregistrées chiffrées.",
   "it": "Modelli locali, chiavi API o abbonamenti. Le chiavi sono salvate cifrate.",
   "es": "Modelos locales, claves de API o suscripciones. Las claves se guardan cifradas."
  },
  "API access": {
+  "de": "API-Zugang",
   "fr": "Accès API",
   "it": "Accesso API",
   "es": "Acceso a la API"
  },
  "For scripts and `opstend apply`. More: [API reference](../../reference/api.md).": {
+  "de": "Für Skripte und `opstend apply`. Alles Weitere: [API-Referenz](../../reference/api.md).",
   "fr": "Pour les scripts et `opstend apply`. Plus : [référence de l'API](../../reference/api.md) (en anglais).",
   "it": "Per script e `opstend apply`. Altro: [riferimento API](../../reference/api.md) (in inglese).",
   "es": "Para scripts y `opstend apply`. Más: [referencia de la API](../../reference/api.md) (en inglés)."
  },
  "A name that tells what it is for.": {
+  "de": "Ein sprechender Name.",
   "fr": "Un nom qui dit à quoi il sert.",
   "it": "Un nome che dica a cosa serve.",
   "es": "Un nombre que diga para qué sirve."
  },
  "Rights: read only, operate or administer.": {
+  "de": "Rechte: nur lesen, bedienen oder verwalten.",
   "fr": "Droits : lecture seule, exploitation ou administration.",
   "it": "Diritti: sola lettura, operare o amministrare.",
   "es": "Derechos: solo lectura, operar o administrar."
  },
  "The token is shown exactly once.": {
+  "de": "Das Token wird genau einmal angezeigt.",
   "fr": "Le jeton n'est affiché qu'une seule fois.",
   "it": "Il token viene mostrato una sola volta.",
   "es": "El token se muestra una sola vez."
+ },
+ "The pictures are made from the current app (demo data) at every release. Each number in a picture is explained below it.": {
+  "de": "Die Bilder entstehen bei jeder Veröffentlichung neu aus der aktuellen App (Demo-Daten). Jede Nummer im Bild ist darunter erklärt.",
+  "fr": "Les images sont produites à chaque version à partir de l'application actuelle (données de démo). Chaque numéro d'une image est expliqué en dessous.",
+  "it": "Le immagini vengono create a ogni versione dall'app attuale (dati della demo). Ogni numero in un'immagine è spiegato sotto di essa.",
+  "es": "Las imágenes se generan en cada versión a partir de la aplicación actual (datos de la demo). Cada número de una imagen se explica debajo."
+ },
+ "Zorec's gestures and moods": {
+  "de": "Zorecs Gesten und Stimmungen",
+  "fr": "Gestes et humeurs de Zorec",
+  "it": "Gesti e umori di Zorec",
+  "es": "Gestos y estados de ánimo de Zorec"
+ },
+ "Zorec's face tells you what he is doing and how your systems are. The pictures are animated and generated from the code the app uses (`web/src/components/mascot/art.ts`). In the app you find the same overview under **Settings → Zorec & AI**.": {
+  "de": "Zorecs Gesicht zeigt, was er gerade tut und wie es deinen Systemen geht. Die Bilder sind animiert und werden aus dem Code erzeugt, den auch die App benutzt (`web/src/components/mascot/art.ts`). In der App findest du dieselbe Übersicht unter **Einstellungen → Zorec und KI**.",
+  "fr": "Le visage de Zorec montre ce qu'il fait et comment vont vos systèmes. Les images sont animées et générées à partir du code qu'utilise l'application (`web/src/components/mascot/art.ts`). Dans l'application, vous trouvez le même aperçu sous **Paramètres → Zorec et IA**.",
+  "it": "Il volto di Zorec mostra cosa sta facendo e come stanno i tuoi sistemi. Le immagini sono animate e generate dal codice che usa l'app (`web/src/components/mascot/art.ts`). Nell'app trovi la stessa panoramica in **Impostazioni → Zorec e IA**.",
+  "es": "La cara de Zorec muestra qué está haciendo y cómo están tus sistemas. Las imágenes están animadas y se generan a partir del código que usa la aplicación (`web/src/components/mascot/art.ts`). En la aplicación encontrarás el mismo resumen en **Ajustes → Zorec e IA**."
+ },
+ "In the conversation": {
+  "de": "Im Gespräch",
+  "fr": "Dans la conversation",
+  "it": "Nella conversazione",
+  "es": "En la conversación"
+ },
+ "On the button in the corner": {
+  "de": "Am Knopf unten rechts",
+  "fr": "Sur le bouton dans le coin",
+  "it": "Sul pulsante nell'angolo",
+  "es": "En el botón de la esquina"
+ },
+ "When several things apply, the first one wins: more than one problem (critical) → one problem (offline or warning) → maintenance → working → your decision → healthy again → all quiet, then dozing.": {
+  "de": "Trifft mehreres zu, gewinnt das erste: mehr als ein Problem (kritisch) → ein Problem (offline oder Warnung) → Wartung → Arbeit läuft → deine Entscheidung → wieder gesund → alles ruhig, danach Dösen.",
+  "fr": "Quand plusieurs choses s'appliquent, la première l'emporte : plus d'un problème (critique) → un problème (hors ligne ou avertissement) → maintenance → travail en cours → votre décision → de nouveau en bonne santé → tout est calme, puis assoupi.",
+  "it": "Quando valgono più cose, vince la prima: più di un problema (critico) → un problema (offline o avviso) → manutenzione → lavoro in corso → la tua decisione → di nuovo sano → tutto tranquillo, poi assopito.",
+  "es": "Cuando se cumplen varias cosas, gana la primera: más de un problema (crítico) → un problema (sin conexión o advertencia) → mantenimiento → trabajando → tu decisión → sano de nuevo → todo tranquilo, luego adormecido."
+ },
+ "With *reduced motion* turned on in the operating system, faces change without animation.": {
+  "de": "Ist im Betriebssystem *Bewegung reduzieren* eingeschaltet, wechseln die Gesichter ohne Animation.",
+  "fr": "Si *réduire les animations* est activé dans le système d'exploitation, les visages changent sans animation.",
+  "it": "Con *riduci movimento* attivo nel sistema operativo, i volti cambiano senza animazione.",
+  "es": "Con *reducir movimiento* activado en el sistema operativo, las caras cambian sin animación."
  }
 }

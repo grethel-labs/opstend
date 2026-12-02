@@ -90,7 +90,7 @@ export function AddSoftware() {
             <label className="lbl">{t("GitHub repository of the software")}
               <div className="row">
                 <input name="repo" className="field" style={{ flex: 1, minWidth: 240 }} value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/owner/repo" />
-                <button type="button" className="btn ghost" onClick={() => setRepo("https://github.com/werkstatt/wetterstation")}>{t("Load example")}</button>
+                <button type="button" className="btn ghost" onClick={() => setRepo("https://github.com/workshop/weather-station")}>{t("Load example")}</button>
               </div>
             </label>
             <details>
