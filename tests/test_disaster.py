@@ -280,3 +280,19 @@ def test_a_fresh_installation_that_nobody_set_up_can_be_restored_onto(tmp_path):
     assert done["node"] == "a" and not (tmp_path / "setup-code").exists()
     assert Identity(tmp_path).path("ca.crt").read_bytes() == ca.cert_pem
     assert rebuild.state_of(tmp_path)[0].get("node", "node-new") is None
+
+
+def test_without_a_terminal_restore_asks_for_yes_instead_of_failing(monkeypatch):
+    import argparse
+
+    import pytest
+
+    from opstend.disaster import cli
+
+    def no_terminal(prompt=""):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", no_terminal)
+    with pytest.raises(SystemExit, match="add --yes"):
+        cli._confirm(argparse.Namespace(yes=False), "Restore it?")
+    assert cli._confirm(argparse.Namespace(yes=True), "Restore it?")

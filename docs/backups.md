@@ -48,7 +48,8 @@ to restore, because an application with empty data would look healthy and would 
 backed up over the good backups.
 
 These are backups of your applications. OpsTend's own state has [its own
-copies](disaster-recovery.md).
+copies](disaster-recovery.md); with storage outside the fleet set up, its newest copy -
+encrypted for the recovery code - goes there too, tagged `opstend-state`.
 
 ## Outside the fleet
 

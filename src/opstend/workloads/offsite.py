@@ -27,10 +27,14 @@ from urllib.parse import urlsplit
 
 from opstend.workloads import hostprep, transfer
 
-OPERATIONS = ("check", "push", "list", "fetch", "forget")
+OPERATIONS = ("check", "push", "list", "fetch", "forget", "state")
 HOST_TAG = "opstend"  # restic's "host": the same everywhere, so any node continues
 AGENT = "agent.sock"
 RECORD = "opstend-backup.json"  # the backup's record, travelling with its files
+STATE_TAG = "opstend-state"  # OpsTend's own encrypted state, next to the applications
+STATE_KEEP = 7
+STATE_NAME = re.compile(r"opstend-state-\d{8}T\d{6}Z\.opr")
+CONFIG = "/etc/opstend/opstend.yaml"
 TIMEOUT = 6 * 3600
 LOCK_WAIT = "30m"
 
@@ -302,6 +306,35 @@ def forget(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     return {"kept": restic.snapshots(f"app={workload}")}
 
 
+def push_state(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
+    """OpsTend's own newest copy, already encrypted for the recovery code, next to the
+    copies of the applications: when the whole site is lost, both are outside."""
+    from opstend.config import Config
+
+    name = str(request.get("name"))
+    if not STATE_NAME.fullmatch(name):
+        raise OffsiteError("not a copy of OpsTend's state")
+    path = Path(Config.load(CONFIG).data_dir) / "recovery" / name
+    if not path.is_file():
+        raise OffsiteError("this copy is not on this machine")
+    restic.open_or_create()
+    restic("unlock", check=False)
+    done = restic(
+        "backup", "--json", "--host", HOST_TAG, "--tag", f"opstend,{STATE_TAG}", str(path)
+    )
+    summary: dict[str, Any] = {}
+    for line in done.stdout.splitlines():
+        if line.startswith("{") and '"summary"' in line:
+            summary = json.loads(line)
+    if not summary.get("snapshot_id"):
+        raise OffsiteError("restic did not confirm the copy")
+    restic(
+        "forget", "--host", HOST_TAG, "--tag", STATE_TAG, "--group-by", "host",
+        "--keep-last", str(STATE_KEEP), "--prune",
+    )  # fmt: skip
+    return {"snapshot": summary["snapshot_id"], "name": name}
+
+
 def handle(
     request: dict[str, Any],
     run: Callable[..., Any] = subprocess.run,
@@ -330,6 +363,8 @@ def _operate(restic: Restic, operation: str, request: dict[str, Any]) -> dict[st
         return {"copies": restic.snapshots()}
     if operation == "fetch":
         return fetch(restic, request)
+    if operation == "state":
+        return push_state(restic, request)
     return forget(restic, request)
 
 

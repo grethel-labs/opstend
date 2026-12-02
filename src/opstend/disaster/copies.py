@@ -30,6 +30,7 @@ log = logging.getLogger("opstend.disaster")
 
 KIT = "disaster.kit"  # meta: {"public": …, "created_at": …}
 LATEST = "disaster.latest"  # meta: {"name": …, "created": …, "fingerprint": …, "kit": …}
+OUTSIDE = "disaster.outside"  # meta: {"state", "name", "snapshot" | "error", "at", "to"}
 KEEP = 7
 SOONEST = timedelta(minutes=10)  # not more often than this, however much changes
 LONGEST = timedelta(hours=24)
@@ -223,5 +224,7 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "latest": {k: last[k] for k in ("name", "created", "bytes")} if last else None,
         "nodes": nodes,
         "places_with_current_copy": len({n["site"] for n in current}),
+        # Off-site: copied along with the applications' backups (workloads.backup_ops).
+        "outside": _meta(rt, OUTSIDE) or None,
         "ready": bool(chosen) and bool(current),
     }
