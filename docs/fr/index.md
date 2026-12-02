@@ -21,7 +21,7 @@ avec des données d'exemple ; rien à installer, pas d'IA, rien ne change vraime
 | **faire tourner mon propre logiciel comme service** – écrit avec l'IA ou par moi, illustré pas à pas | [**Ajouter votre propre service**](../guide/fr/services.md) |
 | utiliser l'application au quotidien | [Exploitation quotidienne](../guide/fr/daily.md) · [Réseau et clusters](../guide/fr/network.md) |
 | configurer l'IA, les comptes, les notifications et l'API | [Zorec, paramètres, API](../guide/fr/settings.md) |
-| savoir ce que promet la version 1.0 | [Ce que promet la 1.0](promesses.md) |
+| savoir ce que vérifient les tests et quelles mises à niveau ont été testées | [Compatibilité](compatibilite.md) |
 
 !!! info "Encore en anglais"
     Les pages *Exploitation*, *Concepts* (architecture, sécurité, sauvegardes, mises à

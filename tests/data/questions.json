@@ -13,5 +13,12 @@
   "fr": "Montre-moi la sécurité",
   "it": "Mostrami la sicurezza",
   "es": "Muéstrame la seguridad"
+ },
+ "reach_printer": {
+  "en": "Does laptop-anna reach the printer?",
+  "de": "Erreicht laptop-anna den printer?",
+  "fr": "Est-ce que laptop-anna atteint le printer ?",
+  "it": "laptop-anna raggiunge il printer?",
+  "es": "¿laptop-anna llega al printer?"
  }
 }

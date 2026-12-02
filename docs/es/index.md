@@ -21,7 +21,7 @@ datos de ejemplo; nada que instalar, sin IA, nada cambia de verdad.
 | **ejecutar mi propio software como servicio**, escrito con IA o por mí, ilustrado paso a paso | [**Añadir tu propio servicio**](../guide/es/services.md) |
 | usar la aplicación en el día a día | [Operación diaria](../guide/es/daily.md) · [Red y clústeres](../guide/es/network.md) |
 | configurar la IA, las cuentas, las notificaciones y la API | [Zorec, ajustes, API](../guide/es/settings.md) |
-| saber qué promete la versión 1.0 | [Qué promete la 1.0](promesas.md) |
+| saber qué comprueban las pruebas y qué actualizaciones se probaron | [Compatibilidad](compatibilidad.md) |
 
 !!! info "Todavía en inglés"
     Las páginas de *Operación*, *Conceptos* (arquitectura, seguridad, copias de seguridad,

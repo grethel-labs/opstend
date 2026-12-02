@@ -249,6 +249,16 @@ def test_full_automation_preset(client):
     assert client.rt.ai.capabilities["run"] is False
 
 
+@pytest.mark.parametrize("lang", sorted(QUESTIONS["reach_printer"]))
+async def test_rules_explain_a_path_in_every_language(zorec_parts, lang):
+    """Regression: in English, "the" matched thermo-yard and the path went there."""
+    fleet, engine = zorec_parts
+    a = await Zorec(fleet, engine).ask(QUESTIONS["reach_printer"][lang])
+    assert a.source == "rules" and a.ui, a.text
+    drawn = next(u for u in a.ui if u.kind == "diagram")
+    assert "printer" in drawn.value and "thermo" not in drawn.value
+
+
 @pytest.mark.parametrize("lang", sorted(QUESTIONS["show_security"]))
 def test_zorec_works_without_ai(client, lang):
     r = client.post("/api/zorec", json={"question": QUESTIONS["show_security"][lang]}).json()
@@ -428,3 +438,23 @@ def test_every_page_zorec_opens_exists_in_the_app():
     for word in words:
         found = next((t for pattern, t, _ in assistant.NAV_TARGETS if pattern.search(word)), None)
         assert found == "#/infra", word
+
+
+def offered_without_a_model() -> list[str]:
+    source = (Path(__file__).resolve().parent.parent / "web/src/components/Zorec.tsx").read_text()
+    block = source.split("const suggestions: Record<string, string[]> = {", 1)[1].split("};", 1)[0]
+    return sorted(set(re.findall(r't\("([^"]+)"\)', block)))
+
+
+@pytest.mark.parametrize("lang", sorted(QUESTIONS["show_security"]))
+def test_every_suggestion_without_a_model_is_answered(client, lang):
+    """Regression: "What is going on?" was offered as a button and then answered with
+    "I cannot answer that without a language model"."""
+    from opstend import i18n
+
+    asked = offered_without_a_model()
+    assert len(asked) >= 6
+    for question in asked:
+        text = question if lang == "en" else i18n.translate(question, lang)
+        r = client.post("/api/zorec", json={"question": text}).json()
+        assert r["source"] == "rules" and r["state"] != "missing-data", (lang, text)

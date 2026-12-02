@@ -61,9 +61,9 @@ test("network insights join UniFi and Proxmox facts", async ({ page }) => {
 
 test("path check explains why the guest network is blocked", async ({ page }) => {
   await page.goto("/#/network/path");
-  await page.getByLabel("From").selectOption({ label: "phone-tom (Client)" });
-  await page.getByLabel("To").selectOption({ label: "media (VM)" });
-  await page.getByRole("button", { name: "Check a path" }).click();
+  await page.getByLabel(/^From/).selectOption({ label: "phone-tom (Client)" });
+  await page.getByLabel(/^To/).selectOption({ label: "media (VM)" });
+  await page.getByRole("button", { name: "Check path" }).click();
   await expect(page.getByText("not reachable")).toBeVisible();
 });
 
@@ -149,7 +149,7 @@ test("signing in with an identity provider is set up with the addresses to regis
 test("OpsTend's own backup is set up with a recovery code that is shown once", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("OpsTend itself has no backup yet")).toBeVisible();
-  await page.getByRole("link", { name: "Set up", exact: true }).click();
+  await page.getByRole("link", { name: "Set it up", exact: true }).click();
   await page.getByRole("button", { name: "Create recovery code" }).click();
   await page.getByRole("dialog").locator('[name="account-password"]').fill("the demo asks for none");
   await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
@@ -247,7 +247,7 @@ test("a newer application version is offered and installed as a job", async ({ p
   await page.getByRole("link", { name: /Uptime Kuma/ }).click();
   await expect(page.getByText("New major version")).toBeVisible();
   await page.getByRole("button", { name: "Update" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Saved copy");
+  await expect(page.getByRole("dialog")).toContainText("copy of its data");
   await page.getByRole("button", { name: "Cancel" }).click();
 });
 
@@ -380,7 +380,7 @@ test("command execution is set per mode in the AI settings", async ({ page }) =>
 
 test("adding a host from a network search takes a few clicks", async ({ page }) => {
   await page.goto("/#/infra");
-  await page.getByRole("link", { name: "Add a host" }).click();
+  await page.getByRole("link", { name: "Add host" }).click();
   await page.getByRole("button", { name: /In my network/ }).click();
   const found = page.getByTestId("candidates");
   await expect(found).toContainText("raspi-cellar");
@@ -389,7 +389,7 @@ test("adding a host from a network search takes a few clicks", async ({ page }) 
   await expect(page.getByTestId("fingerprint")).toContainText("SHA256:");
   await page.getByRole("button", { name: "Yes, this is my host" }).click();
   await page.locator('input[name="ssh-password"]').fill("one-time-password");
-  await page.getByRole("button", { name: "Add a host" }).click();
+  await page.getByRole("button", { name: "Add the host" }).click();
   await expect(page.getByTestId("task-steps")).toContainText("Connect over SSH");
   await page.getByRole("button", { name: "Open the host" }).click({ timeout: 20_000 });
   await expect(page.getByRole("heading", { name: "minipc" })).toBeVisible();
@@ -403,7 +403,7 @@ test("an external host brings up a VPN, which can then be moved", async ({ page 
   await page.getByRole("button", { name: "Yes, this is my host" }).click();
   await expect(page.getByTestId("vpn-plan")).toContainText("WireGuard");
   await page.locator('input[name="ssh-password"]').fill("one-time-password");
-  await page.getByRole("button", { name: "Add a host" }).click();
+  await page.getByRole("button", { name: "Add the host" }).click();
   await expect(page.getByTestId("task-steps")).toContainText("Tunnel works", { timeout: 20_000 }); // translated on read;
   await page.getByRole("link", { name: "Show the VPN" }).click({ timeout: 20_000 });
   await expect(page.getByRole("row", { name: /raspi-cellar/ })).toContainText("connected");
@@ -419,7 +419,7 @@ test("an external host brings up a VPN, which can then be moved", async ({ page 
 test("two new Proxmox nodes are joined into an HA cluster", async ({ page }) => {
   for (const address of ["10.20.10.31", "10.20.10.32"]) {
     await page.goto("/#/infra");
-    await page.getByRole("link", { name: "Add a host" }).click();
+    await page.getByRole("link", { name: "Add host" }).click();
     await page.getByRole("button", { name: /In my network/ }).click();
     // Wait for the search to finish, as a person would: results appear above the form
     // below and move it. A button that moves while it is pressed gets no click (Firefox).
@@ -431,7 +431,7 @@ test("two new Proxmox nodes are joined into an HA cluster", async ({ page }) => 
     await page.getByRole("button", { name: "Next" }).click();
     await page.getByRole("button", { name: "Yes, this is my host" }).click();
     await page.locator('input[name="pve-password"]').fill("root-password-1");
-    await page.getByRole("button", { name: "Add a host" }).click();
+    await page.getByRole("button", { name: "Add the host" }).click();
     await expect(page.getByRole("button", { name: "Open the host" })).toBeVisible({ timeout: 20_000 });
   }
   await page.goto("/#/infra/clusters");
@@ -551,7 +551,7 @@ test("an AI program gets its own access, which cannot be an administrator", asyn
   const rights = page.locator('select[name="token-role"]');
   await rights.selectOption("admin");
   await page.locator('select[name="token-kind"]').selectOption("ai");
-  await expect(rights.locator("option")).toHaveText(["Read only", "Look and prepare changes (you approve them)"]);
+  await expect(rights.locator("option")).toHaveText(["Look only", "Look and prepare changes (you approve them)"]);
   await page.locator('input[name="token-name"]').fill("assistant");
   await page.getByRole("button", { name: "Create token" }).click();
   const shown = page.getByTestId("new-token");
@@ -572,7 +572,7 @@ test("an external host can use your own VPN instead", async ({ page }) => {
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Yes, this is my host" }).click();
   await page.locator('input[value="wireguard"]').check();
-  const add = page.getByRole("button", { name: "Add a host" });
+  const add = page.getByRole("button", { name: "Add the host" });
   await page.locator('input[name="ssh-password"]').fill("one-time-password");
   await page.locator('textarea[name="wireguard-config"]').fill("[Interface]\nPrivateKey = " + "A".repeat(43) + "=\nAddress = 10.8.0.2/24\nPostUp = id\n[Peer]\nPublicKey = " + "B".repeat(42) + "A=\nAllowedIPs = 0.0.0.0/0\n");
   await add.click();

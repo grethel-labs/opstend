@@ -21,7 +21,7 @@ esempio; niente da installare, niente IA, nulla cambia davvero.
 | **far girare il mio software come servizio** – scritto con l'IA o da me, illustrato passo per passo | [**Aggiungere il tuo servizio**](../guide/it/services.md) |
 | usare l'app ogni giorno | [Uso quotidiano](../guide/it/daily.md) · [Rete e cluster](../guide/it/network.md) |
 | configurare IA, account, notifiche e API | [Zorec, impostazioni, API](../guide/it/settings.md) |
-| sapere cosa promette la versione 1.0 | [Cosa promette la 1.0](promesse.md) |
+| sapere cosa controllano i test e quali aggiornamenti sono stati provati | [Compatibilità](compatibilita.md) |
 
 !!! info "Ancora in inglese"
     Le pagine *Gestione*, *Concetti* (architettura, sicurezza, backup, aggiornamenti) e il

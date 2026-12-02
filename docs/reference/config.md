@@ -12,7 +12,7 @@ Restart after changes: `systemctl restart opstend`.
 node:
   name: nuc-a
   address: 10.20.10.11          # address other nodes use to reach this one
-  site: Werkstatt
+  site: Workshop
   labels: {storage: "yes"}      # gpu, storage, zone=… guide role placement
 
 listen:
@@ -29,13 +29,13 @@ integrations:
       token_secret_file: /etc/opstend/secrets/pve-home
       cluster: home
       cert_file: /etc/opstend/pve-home.pem     # confirmed during adoption
-      site: Werkstatt
+      site: Workshop
   unifi:
-    - name: werkstatt
+    - name: workshop
       url: https://10.20.10.1
       username: opstend
-      password_file: /etc/opstend/secrets/unifi-werkstatt
-      site: Werkstatt
+      password_file: /etc/opstend/secrets/unifi-workshop
+      site: Workshop
   linux:
     - name: nuc-a
       address: 127.0.0.1
@@ -45,7 +45,7 @@ integrations:
       ssh_user: opstend
       ssh_key_file: /etc/opstend/secrets/ssh_ed25519
       known_hosts: /etc/opstend/known_hosts
-      site: Extern
+      site: External
 
 zorec:
   provider: none                   # none | anthropic | local

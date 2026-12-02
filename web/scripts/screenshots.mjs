@@ -48,7 +48,7 @@ const shots = [
     await p.getByRole("button", { name: "Next" }).click();
     await p.getByRole("button", { name: "Yes, this is my host" }).click();
     await p.locator('input[name="ssh-password"]').fill("one-time-password");
-    await p.getByRole("button", { name: "Add a host" }).click();
+    await p.getByRole("button", { name: "Add the host" }).click();
     await p.getByRole("link", { name: "Show the VPN" }).click({ timeout: 30_000 });
     await p.waitForTimeout(1500);
   }, false],

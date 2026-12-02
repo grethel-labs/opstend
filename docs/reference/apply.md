@@ -44,10 +44,10 @@ setup:                     # only used while the installation is fresh
     password: {env: OPSTEND_ADMIN_PASSWORD}
 
 nodes:                     # freshly installed OpsTend machines to connect
-  - name: keller
+  - name: cellar
     address: 192.168.1.21
     fingerprint: "AB:CD:…"            # opstend fingerprint https 192.168.1.21
-    setup_code: {env: KELLER_CODE}    # sudo opstend setup-code
+    setup_code: {env: CELLAR_CODE}    # sudo opstend setup-code
 
 hosts:                     # Linux machines to install over SSH
   - name: minipc

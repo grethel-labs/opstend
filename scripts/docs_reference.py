@@ -226,7 +226,7 @@ nodes:                     # freshly installed OpsTend machines to connect
   - name: cellar
     address: 192.168.1.21
     fingerprint: "AB:CD:…"            # opstend fingerprint https 192.168.1.21
-    setup_code: {env: KELLER_CODE}    # sudo opstend setup-code
+    setup_code: {env: CELLAR_CODE}    # sudo opstend setup-code
 
 hosts:                     # Linux machines to install over SSH
   - name: minipc
@@ -669,7 +669,7 @@ CONCEPT = {lang: "docs/concept.md" if lang == "en" else "docs/de/konzept.md" if 
 DEMO_ONLY = {
     "host.bridge_vlan_aware": "make a Proxmox bridge VLAN-aware (not yet tried on a real host; "
     "the page says how to do it in Proxmox)",
-    "publication.withdraw": "withdraw a public entry (public entries come after 1.0; close an "
+    "publication.withdraw": "withdraw a public entry (public entries are not built; close an "
     "application off instead)",
     "unifi.firewall_block": "add a UniFi firewall rule (needs real UniFi hardware to test)",
     "unifi.port_vlans": "change the VLANs of a UniFi port (needs real UniFi hardware to test)",

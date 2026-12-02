@@ -7,21 +7,17 @@ applications go); `tests/test_scenarios.py` checks them in every pull request. T
 say nothing about real networks, latency or hardware: the last column says what ran on
 real machines. Other mixes follow the same rules.
 
-*Die Spalten: Maschinen/Orte · Stimmen · übersteht den Ausfall einer beliebigen
-Maschine / eines ganzen Orts · Apps starten woanders · Backups auf einer anderen
-Maschine / an einem anderen Ort · auf echten Maschinen gelaufen.*
-
 | Setup | Machines / places | Votes | Survives losing any machine | Survives losing any place | Apps start elsewhere | Backups on another machine | Backups at another place | Run on real machines |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Ein lokaler Rechner als Server**<br>One local server | 1 / 1 | 1 | ❌ | – | ❌ | ❌ | ❌ | not yet on real machines |
-| **Ein externer vServer**<br>One rented server | 1 / 1 | 1 | ❌ | – | ❌ | ❌ | ❌ | not yet on real machines |
-| **Zwei lokale Rechner**<br>Two local machines | 2 / 1 | 1 | ❌ | – | ❌ | ✅ | ❌ | not yet on real machines |
-| **Lokales Cluster**<br>Local cluster | 3 / 1 | 3 | ✅ | – | ✅ | ✅ | ❌ | three virtual machines in one network |
-| **Externes Cluster bei einem Anbieter**<br>Rented cluster at one provider | 3 / 1 | 3 | ✅ | – | ✅ | ✅ | ❌ | not yet on real machines |
-| **Lokales Cluster mit externen Knoten**<br>Local cluster with external nodes | 5 / 2 | 3 (+2 managed) | ✅ | ❌ | ✅ | ✅ | ❌ | three local nodes and one external node behind a simulated router; added once as fully trusted, it took over a failed controller's vote through the VPN after 40 s |
-| **Externes Cluster über mehrere Anbieter**<br>Rented cluster across providers | 3 / 3 | 3 | ✅ | ✅ | ✅ | ✅ | ✅ | not yet on real machines |
-| **Cluster über mehrere eigene Standorte**<br>Cluster across your own sites | 5 / 3 | 5 | ✅ | ✅ | ✅ | ✅ | ❌ | not yet on real machines |
-| **Mehrere Standorte, vertraute und verwaltete Knoten**<br>Several sites, trusted and managed nodes | 6 / 4 | 3 (+3 managed) | ✅ | ❌ | ✅ | ✅ | ❌ | not yet on real machines |
+| **One local server** | 1 / 1 | 1 | ❌ | – | ❌ | ❌ | ❌ | not yet on real machines |
+| **One rented server** | 1 / 1 | 1 | ❌ | – | ❌ | ❌ | ❌ | not yet on real machines |
+| **Two local machines** | 2 / 1 | 1 | ❌ | – | ❌ | ✅ | ❌ | not yet on real machines |
+| **Local cluster** | 3 / 1 | 3 | ✅ | – | ✅ | ✅ | ❌ | three virtual machines in one network |
+| **Rented cluster at one provider** | 3 / 1 | 3 | ✅ | – | ✅ | ✅ | ❌ | not yet on real machines |
+| **Local cluster with external nodes** | 5 / 2 | 3 (+2 managed) | ✅ | ❌ | ✅ | ✅ | ❌ | three local nodes and one external node behind a simulated router; added once as fully trusted, it took over a failed controller's vote through the VPN after 40 s |
+| **Rented cluster across providers** | 3 / 3 | 3 | ✅ | ✅ | ✅ | ✅ | ✅ | not yet on real machines |
+| **Cluster across your own sites** | 5 / 3 | 5 | ✅ | ✅ | ✅ | ✅ | ❌ | not yet on real machines |
+| **Several sites, trusted and managed nodes** | 6 / 4 | 3 (+3 managed) | ✅ | ❌ | ✅ | ✅ | ❌ | not yet on real machines |
 
 ## What the table means for you
 

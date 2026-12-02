@@ -195,6 +195,35 @@ NAV_TARGETS: list[tuple[re.Pattern[str], str, str]] = [
 ]
 
 
+def _systems_named(fleet: Fleet, words: list[str]) -> list[tuple[str, str, str]]:
+    """The machines a question names, in the order it names them. Whole names count
+    first; a part of a name only when the question names fewer than two whole ones, and
+    only from four letters, so that short words ("the", "den") do not match "thermo-yard".
+    """
+
+    def matches(word: str, whole: bool) -> list[tuple[str, str, str]]:
+        found = []
+        for kind, oid, name in fleet.find(word):
+            if kind not in ("guest", "host", "client"):
+                continue
+            exact = word.lower() in (name.lower(), oid.lower(), oid.lower().rsplit(":", 1)[-1])
+            if exact or not whole:
+                found.append((kind, oid, name))
+        return found
+
+    def collect(lenient: bool) -> list[tuple[str, str, str]]:
+        hits: list[tuple[str, str, str]] = []
+        for word in words:
+            found = matches(word, whole=True)
+            if not found and lenient and len(word) >= 4:
+                found = matches(word, whole=False)
+            hits += [hit for hit in found if hit not in hits]
+        return hits
+
+    named = collect(lenient=False)
+    return named if len(named) >= 2 else collect(lenient=True)
+
+
 def path_diagram(src: str, dst: str, steps: list[str], reachable: bool) -> str:
     """A PlantUML activity of a network path, for the side panel."""
 
@@ -504,12 +533,7 @@ class Zorec:
         if diag:
             return diag
         if re.search(_any("reach"), ql):
-            words = re.findall(r"[\w.:-]{3,}", q)
-            hits: list[tuple[str, str, str]] = []
-            for w in words:
-                for kind, oid, name in f.find(w):
-                    if (kind, oid, name) not in hits and kind in ("guest", "host", "client"):
-                        hits.append((kind, oid, name))
+            hits = _systems_named(f, re.findall(r"[\w.:-]{3,}", q))
             if len(hits) >= 2:
                 src, dst = hits[0], hits[1]
                 path = explain(f.graph, src[1], dst[1])
@@ -636,7 +660,7 @@ class Zorec:
         if m:
             hits = f.find(m.group(2).strip())
             if hits:
-                kind, oid, name = hits[0]
+                _kind, oid, name = hits[0]
                 guest = next((g for g in f.guests() if g.id == oid), None)
                 host = next((h for h in f.hosts() if guest and h.id == guest.host_id), None)
                 where = f"{host.name} ({host.site})" if host else oid

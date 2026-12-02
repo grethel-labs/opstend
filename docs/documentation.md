@@ -52,7 +52,7 @@ uv run --with mkdocs-material==9.8.2 mkdocs serve
 
 English comes first: the README, the start page of this site and the order of its menu.
 German, French, Italian and Spanish each have a README (`README.<lang>.md`), a start page
-(`docs/<lang>/index.md`), the page "What OpsTend is", what 1.0 promises and the
+(`docs/<lang>/index.md`), the page "What OpsTend is", the compatibility page and the
 illustrated user guide; the pages on operating OpsTend and the reference are English.
 All READMEs link to each other at the top, and the generator refuses one without those
 links. The guide's texts in French, Italian and Spanish are in
