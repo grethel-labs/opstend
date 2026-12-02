@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -48,6 +48,11 @@ from opstend.workloads.updates import AppUpdates
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
+
+
+def sentences(texts: Iterable[str]) -> str:
+    """Whole sentences one after another ("A. B."), not "A., B."."""
+    return " ".join(t if t.rstrip().endswith((".", "!", "?")) else f"{t}." for t in texts)
 
 
 # What may run in production: the curated catalog, and what a person approved.
@@ -403,7 +408,7 @@ def routes(
                 *(then or []),
             ],
             s.user,
-            reason=", ".join(x["text"] for x in info["isolation"][:3]),
+            reason=sentences(x["text"] for x in info["isolation"][:3]),
         )
 
     app.state.install_with = install_with
@@ -929,5 +934,5 @@ def routes(
                 Step(action="workload.deploy", params={"workload": w.id, "host": w.host_id}),
             ],
             s.user,
-            reason=", ".join(x["text"] for x in isolation_summary(w)),
+            reason=sentences(x["text"] for x in isolation_summary(w)),
         )

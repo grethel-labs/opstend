@@ -608,6 +608,7 @@ def build_app(rt: Runtime) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(422, tr("Use at least 12 characters")) from exc
         uid = body.username.lower()
+        lang = i18n.pick(request.headers.get("accept-language"))
         await rt.write(
             {
                 "op": "put",
@@ -618,13 +619,14 @@ def build_app(rt: Runtime) -> FastAPI:
                     "name": body.username,
                     "role": Role.ADMIN,
                     "password": hashed,
-                    "lang": "de",
+                    # The language the setup page was shown in, not always German.
+                    "lang": lang,
                 },
             }
         )
         if not rt.demo:
             first_start.consume(rt.data_dir)
-        s = sessions.create(uid, body.username, Role.ADMIN)
+        s = sessions.create(uid, body.username, Role.ADMIN, lang)
         set_cookie(response, s, request)
         rt.audit.record(uid, "setup.admin", "user")
         return session_json(s)
@@ -638,10 +640,16 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.put("/api/session/lang")
     async def set_lang(body: Lang, s: Session = Depends(viewer)) -> dict[str, Any]:
-        """Change the language of this session (`de` or `en`)."""
+        """Change the language of this session and of the account (`de` or `en`): the next
+        sign-in, every node and the notifications to this person use it too."""
         if body.lang not in i18n.languages():
             raise HTTPException(422, "unsupported language")
         s.lang = body.lang
+        user = rt.store.get("user", s.user)
+        if user is not None and user.get("lang") != body.lang:
+            await rt.write(
+                {"op": "put", "kind": "user", "id": s.user, "data": {**user, "lang": body.lang}}
+            )
         return session_json(s)
 
     # -- API tokens ------------------------------------------------------
