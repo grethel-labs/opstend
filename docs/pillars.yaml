@@ -21,7 +21,7 @@ pillars:
         - Several nodes share the work; the cluster survives the loss of its leader. Proxmox nodes can be joined into an HA cluster.
         - Machines can be removed; their certificate is refused from then on. Certificates renew themselves.
         - One web app for phone and desktop, German and English. Its browser tests run in Chromium, Firefox and Safari's engine (on Linux, not on real Macs, iPhones or Windows PCs).
-        - Network modules share one interface: a Linux machine that routes between networks shows its networks, VLANs and DHCP clients, and traffic between them is blocked or allowed again as a job.
+        - Network modules share one interface. A Linux machine that routes between networks shows its networks, VLANs and DHCP clients, and traffic between them is blocked or allowed again as a job.
       missing:
         - UniFi is connected through the configuration file and tested only against recorded data.
         - For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser.
@@ -37,7 +37,7 @@ pillars:
         - Mehrere Knoten teilen sich die Arbeit; der Cluster übersteht den Ausfall seines Leaders. Proxmox-Knoten lassen sich zu einem HA-Cluster verbinden.
         - Rechner lassen sich entfernen; ihr Zertifikat wird danach abgewiesen. Zertifikate erneuern sich selbst.
         - Eine Web-App für Handy und Desktop, auf Deutsch und Englisch. Ihre Browser-Tests laufen in Chromium, Firefox und Safaris Browser-Engine (unter Linux, nicht auf echten Macs, iPhones oder Windows-PCs).
-        - Netzwerkmodule haben eine gemeinsame Schnittstelle: Ein Linux-Rechner, der zwischen Netzen routet, zeigt seine Netze, VLANs und DHCP-Clients, und Verkehr zwischen ihnen wird als Auftrag gesperrt oder wieder erlaubt.
+        - Netzwerkmodule haben eine gemeinsame Schnittstelle. Ein Linux-Rechner, der zwischen Netzen routet, zeigt seine Netze, VLANs und DHCP-Clients, und Verkehr zwischen ihnen wird als Auftrag gesperrt oder wieder erlaubt.
       missing:
         - UniFi wird über die Konfigurationsdatei angebunden und ist nur gegen aufgezeichnete Daten getestet.
         - Vorerst verwaltet OpsTend nur Linux. Windows- und macOS-Rechner werden nicht verwaltet; von ihnen aus bedienst du OpsTend im Browser.
@@ -146,7 +146,7 @@ pillars:
         - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose. Models that can call tools look facts up themselves, through the same tools other AI programs get; every change is a button you press and then approve.
         - Other AI programs connect over the Model Context Protocol, current and earlier versions, to look, ask Zorec and prepare jobs; they cannot approve one or see a secret.
         - Signing in can require a second factor from an authenticator app, with recovery codes.
-        - Your phone hears about problems and waiting decisions: in the browser (Web Push), through ntfy, by e-mail or a webhook; a waiting change can be approved right from the message, once, through a signed link.
+        - Your phone hears about problems and waiting decisions - in the browser (Web Push), through ntfy, by e-mail or a webhook; a waiting change can be approved right from the message, once, through a signed link.
         - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.
       missing:
         - Rights per site - a role counts for the whole fleet. Passkeys.
@@ -158,7 +158,7 @@ pillars:
         - Automatisierungsregeln mit Budgets, Pausen, Wartungsfenstern und Notaus.
         - Zorec erklärt, zeigt, füllt aus und bereitet Aufträge vor, mit lokalen Modellen oder Cloud-Anbietern und mit Rechten, die du wählst. Modelle mit Toolcalling schlagen Fakten selbst nach, mit denselben Werkzeugen wie andere KI-Programme; jede Änderung ist ein Knopf, den du drückst und danach freigibst.
         - Die Anmeldung kann einen zweiten Faktor aus einer Authenticator-App verlangen, mit Wiederherstellungscodes.
-        - Dein Handy erfährt von Störungen und offenen Entscheidungen: im Browser (Web Push), über ntfy, per E-Mail oder Webhook; eine wartende Änderung lässt sich direkt aus der Nachricht freigeben, einmal, über einen signierten Link.
+        - Dein Handy erfährt von Störungen und offenen Entscheidungen - im Browser (Web Push), über ntfy, per E-Mail oder Webhook; eine wartende Änderung lässt sich direkt aus der Nachricht freigeben, einmal, über einen signierten Link.
         - Jede Person hat ein eigenes Konto (Betrachter, Bediener oder Administrator); Änderungen an einem Konto gelten sofort auf jedem Knoten.
         - Andere KI-Programme verbinden sich über das Model Context Protocol, in der aktuellen und den früheren Versionen. Sie können lesen, Zorec fragen und Aufträge vorbereiten; freigeben oder Geheimnisse sehen können sie nicht.
       missing:

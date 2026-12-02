@@ -37,7 +37,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Several nodes share the work; the cluster survives the loss of its leader. Proxmox nodes can be joined into an HA cluster.
 - Machines can be removed; their certificate is refused from then on. Certificates renew themselves.
 - One web app for phone and desktop, German and English. Its browser tests run in Chromium, Firefox and Safari's engine (on Linux, not on real Macs, iPhones or Windows PCs).
-- {'Network modules share one interface': 'a Linux machine that routes between networks shows its networks, VLANs and DHCP clients, and traffic between them is blocked or allowed again as a job.'}
+- Network modules share one interface. A Linux machine that routes between networks shows its networks, VLANs and DHCP clients, and traffic between them is blocked or allowed again as a job.
 
 **Not yet**
 
@@ -121,7 +121,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose. Models that can call tools look facts up themselves, through the same tools other AI programs get; every change is a button you press and then approve.
 - Other AI programs connect over the Model Context Protocol, current and earlier versions, to look, ask Zorec and prepare jobs; they cannot approve one or see a secret.
 - Signing in can require a second factor from an authenticator app, with recovery codes.
-- {'Your phone hears about problems and waiting decisions': 'in the browser (Web Push), through ntfy, by e-mail or a webhook; a waiting change can be approved right from the message, once, through a signed link.'}
+- Your phone hears about problems and waiting decisions - in the browser (Web Push), through ntfy, by e-mail or a webhook; a waiting change can be approved right from the message, once, through a signed link.
 - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.
 
 **Not yet**
