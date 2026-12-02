@@ -2254,5 +2254,8 @@
  "Also outside the fleet, with the backups of your applications: {to}, {when}.": "Auch außerhalb der Flotte, mit den Backups deiner Anwendungen: {to}, {when}.",
  "The copy could not go outside the fleet ({to}): {reason}": "Die Kopie kam nicht außerhalb der Flotte an ({to}): {reason}",
  "All copies are at one place. If it is lost (fire, theft, a broken single machine), so are they. Set up Off-site: the newest copy then goes along with the backups of your applications. Or download it now and then and keep it elsewhere.": "Alle Kopien liegen an einem Ort. Geht er verloren (Brand, Diebstahl, ein defekter einzelner Rechner), sind sie es auch. Richte „Außer Haus“ ein: Die neueste Kopie geht dann mit den Backups deiner Anwendungen mit. Oder lade sie ab und zu herunter und bewahre sie woanders auf.",
- "A sandbox {name} exists already. Remove it under Sandboxes, or go back and choose another short name.": "Eine Sandbox {name} gibt es schon. Entferne sie unter Sandboxen oder geh zurück und wähle einen anderen Kurznamen."
+ "A sandbox {name} exists already. Remove it under Sandboxes, or go back and choose another short name.": "Eine Sandbox {name} gibt es schon. Entferne sie unter Sandboxen oder geh zurück und wähle einen anderen Kurznamen.",
+ "Clients": "Clients",
+ "Voter": "Voter",
+ "Snapshots": "Snapshots"
 }

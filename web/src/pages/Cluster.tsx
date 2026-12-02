@@ -34,7 +34,7 @@ export function Cluster() {
       </div>
       <div className="grid cols-4">
         <Card title={t("Leader")}><b>{names[data.raft.leader ?? ""] ?? data.raft.leader ?? "–"}</b><div className="muted small">Term {data.raft.term}</div></Card>
-        <Card title="Voter"><b className="num">{data.raft.voters.length}</b><div className="muted small">{t("Majority: {v_2_1}", { v_2_1: Math.floor(data.raft.voters.length / 2) + 1 })}</div></Card>
+        <Card title={t("Voter")}><b className="num">{data.raft.voters.length}</b><div className="muted small">{t("Majority: {v_2_1}", { v_2_1: Math.floor(data.raft.voters.length / 2) + 1 })}</div></Card>
         <Card title={t("Nodes")}><b className="num">{data.nodes.length}</b><div className="muted small">{data.nodes.filter((n) => n.state === "healthy").length} {t("healthy")}</div></Card>
         <Card title={t("Discovered")}><b className="num">{data.candidates.length}</b><div className="muted small">{t("waiting to join")}</div></Card>
       </div>

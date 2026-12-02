@@ -61,7 +61,7 @@ function NetOverview({ data }: { data: NetworkData }) {
     <>
       <div className="grid cols-4">
         <Kpi label={t("Devices")} value={data.devices.length} hint={upgrades ? t("{upgrades} with new firmware", { upgrades }) : t("Firmware current")} onClick={() => go("/network/devices")} />
-        <Kpi label="Clients" value={data.clients.length} hint={t("{wifi} on Wi-Fi", { wifi })} onClick={() => go("/network/clients")} />
+        <Kpi label={t("Clients")} value={data.clients.length} hint={t("{wifi} on Wi-Fi", { wifi })} onClick={() => go("/network/clients")} />
         <Kpi label={t("Networks")} value={data.networks.length} hint={`${data.firewall.length} ${t("firewall rules")}`} onClick={() => go("/network/vlans")} />
         <Kpi label={t("Insights")} value={data.insights.length} hint={t("across all systems")} />
       </div>

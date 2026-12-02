@@ -91,7 +91,7 @@ export function HostDetail({ id }: { id: string }) {
             ))}
             {data.bridges.length === 0 && <Empty>–</Empty>}
           </Card>
-          <Card title="Updates" flush>
+          <Card title={t("Updates")} flush>
             {data.update_mode && <UpdateModeChoice hostId={h.id} mode={data.update_mode} canChange={isAdmin} onChange={reload} />}
             {h.platform === "linux" && isAdmin && <RouterChoice hostId={h.id} />}
             {data.updates.length === 0 && <Empty>{t("Up to date.")}</Empty>}
@@ -237,7 +237,7 @@ export function GuestDetail({ id }: { id: string }) {
             </table></div>
           </Card>
           {h.platform === "proxmox" && !g.template && <HaCard guestId={g.id} />}
-          <Card title="Snapshots" flush>
+          <Card title={t("Snapshots")} flush>
             {g.snapshots.length === 0 && <Empty>{t("No snapshots.")}</Empty>}
             {g.snapshots.map((s) => (
               <div key={s.name} className="item">

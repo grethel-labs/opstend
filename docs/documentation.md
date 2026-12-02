@@ -51,9 +51,14 @@ uv run --with mkdocs-material==9.8.2 mkdocs serve
 ## Languages
 
 English comes first: the README, the start page of this site and the order of its menu.
-`README.de.md` and [the German start page](de/index.md) are the German counterparts;
-both READMEs link to each other at the top, and the generator refuses one without that
-link. On the site, the language menu in the header and the links at the top of both start
-pages remember the choice (`docs/javascripts/language.js`); without one, a browser set to
-German opens the German start page. GitHub shows a README without scripts, so there the
+German, French, Italian and Spanish each have a README (`README.<lang>.md`), a start page
+(`docs/<lang>/index.md`), the page "What OpsTend is", what 1.0 promises and the
+illustrated user guide; the pages on operating OpsTend and the reference are English.
+All READMEs link to each other at the top, and the generator refuses one without those
+links. The guide's texts in French, Italian and Spanish are in
+`web/scripts/docs/guide-translations.json`; a missing one stops the build. On the site,
+the language menu in the header and the links at the top of the start pages remember the
+choice (`docs/javascripts/language.js`); without one, a browser set to one of these
+languages opens its start page. GitHub shows a README without scripts, so there the
 choice is the link at the top - only light and dark follow the browser by themselves.
+How the app's texts are translated, and the terms used: [translations](translations.md).

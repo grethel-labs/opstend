@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-<p align="center"><b>English</b> · <a href="README.de.md">Deutsch</a></p>
+<p align="center"><b>English</b> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.it.md">Italiano</a> · <a href="README.es.md">Español</a></p>
 
 <p align="center">
   <b>A fleet of computers that looks after itself – across all your sites.</b>

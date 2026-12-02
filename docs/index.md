@@ -1,6 +1,6 @@
 # OpsTend
 
-**English** · [Deutsch](de/index.md){ hreflang=de }
+**English** · [Deutsch](de/index.md){ hreflang=de } · [Français](fr/index.md){ hreflang=fr } · [Italiano](it/index.md){ hreflang=it } · [Español](es/index.md){ hreflang=es }
 
 **A fleet of computers that looks after itself – across all your sites.** Servers, mini PCs,
 VMs and containers run as one system with one simple app that watches, repairs, updates and

@@ -1,6 +1,6 @@
 # OpsTend
 
-[English](../index.md){ hreflang=en } · **Deutsch**
+[English](../index.md){ hreflang=en } · **Deutsch** · [Français](../fr/index.md){ hreflang=fr } · [Italiano](../it/index.md){ hreflang=it } · [Español](../es/index.md){ hreflang=es }
 
 **Eine Rechnerflotte, die sich selbst pflegt – über alle deine Standorte.** Server, Mini-PCs,
 VMs und Container laufen als ein System mit einer einfachen App, die überwacht, repariert,

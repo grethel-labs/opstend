@@ -1,0 +1,43 @@
+# OpsTend
+
+[English](../index.md){ hreflang=en } · [Deutsch](../de/index.md){ hreflang=de } · **Français** · [Italiano](../it/index.md){ hreflang=it } · [Español](../es/index.md){ hreflang=es }
+
+**Un parc de machines qui prend soin de lui-même – sur tous vos sites.** Serveurs, mini-PC,
+VM et conteneurs fonctionnent comme un seul système avec une application simple qui
+surveille, répare, met à jour et protège ce qui y tourne, et ne demande que lorsqu'une
+personne doit décider. Les logiciels arrivent par des adaptateurs et tournent isolés.
+
+**[▶ Démo en ligne](https://grethel-labs.github.io/opstend/demo/)** – toute l'application
+avec des données d'exemple ; rien à installer, pas d'IA, rien ne change vraiment.
+
+![Page d'exploitation](../screenshots/operations.png)
+
+## Je veux …
+
+| … | Par ici |
+| --- | --- |
+| comprendre ce qu'est OpsTend et où il en est | [Ce qu'est OpsTend](concept.md) |
+| installer OpsTend et connecter des machines | [Configurer et connecter](../guide/fr/start.md) |
+| **faire tourner mon propre logiciel comme service** – écrit avec l'IA ou par moi, illustré pas à pas | [**Ajouter votre propre service**](../guide/fr/services.md) |
+| utiliser l'application au quotidien | [Exploitation quotidienne](../guide/fr/daily.md) · [Réseau et clusters](../guide/fr/network.md) |
+| configurer l'IA, les comptes, les notifications et l'API | [Zorec, paramètres, API](../guide/fr/settings.md) |
+| savoir ce que promet la version 1.0 | [Ce que promet la 1.0](promesses.md) |
+
+!!! info "Encore en anglais"
+    Les pages *Exploitation*, *Concepts* (architecture, sécurité, sauvegardes, mises à
+    jour) et la référence n'existent pour l'instant qu'en anglais.
+
+## Installer
+
+Sur n'importe quel serveur Linux ; la liste complète est dans
+[exploitation](../operations.md) (en anglais).
+
+```sh
+curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh
+```
+
+Ouvrez le lien de configuration affiché par l'installateur, puis suivez
+[Configurer et connecter](../guide/fr/start.md).
+
+L'application parle français si votre navigateur est réglé en français ; vous pouvez la
+changer sous **Paramètres → Apparence et langue**.

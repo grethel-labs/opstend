@@ -95,7 +95,7 @@ function Shell() {
     { path: "/apps", icon: "box", label: t("Applications") },
     { path: "/network", icon: "network", label: t("Network") },
     { group: t("Care"), path: "/security", icon: "shield", label: t("Security") },
-    { path: "/updates", icon: "refresh", label: "Updates" },
+    { path: "/updates", icon: "refresh", label: t("Updates") },
     { path: "/jobs", icon: "list", label: t("Jobs and log") },
     { group: "OpsTend", path: "/cluster", icon: "cluster", label: t("Cluster and roles") },
     { path: "/settings", icon: "settings", label: t("Settings") },

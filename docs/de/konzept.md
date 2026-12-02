@@ -1,6 +1,6 @@
 # Was OpsTend ist
 
-[English](../concept.md)
+[English](../concept.md) · **Deutsch** · [Français](../fr/concept.md) · [Italiano](../it/concept.md) · [Español](../es/concept.md)
 
 **OpsTend ist ein sich selbst verwaltendes System für eine Rechnerflotte.** Server,
 Mini-PCs, virtuelle Maschinen und Container – zu Hause, im Büro, auf einem Mietserver –
@@ -38,7 +38,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Rechner an anderen Orten verbinden sich über OpsTends eigenes WireGuard (umziehbar, mit selbstständiger Ausfallübernahme), deinen eigenen VPN-Server oder ein VPN, in dem sie schon sind.
 - Mehrere Knoten teilen sich die Arbeit; der Cluster übersteht den Ausfall seines Leaders. Proxmox-Knoten lassen sich zu einem HA-Cluster verbinden.
 - Rechner lassen sich entfernen; ihr Zertifikat wird danach abgewiesen. Zertifikate erneuern sich selbst.
-- Eine Web-App für Handy und Desktop, auf Deutsch und Englisch. Ihre Browser-Tests laufen in Chromium, Firefox und Safaris Browser-Engine (unter Linux, nicht auf echten Macs, iPhones oder Windows-PCs).
+- Eine Web-App für Handy und Desktop, auf Englisch, Deutsch, Französisch, Italienisch und Spanisch. Ihre Browser-Tests laufen in Chromium, Firefox und Safaris Browser-Engine (unter Linux, nicht auf echten Macs, iPhones oder Windows-PCs).
 - Netzwerkmodule haben eine gemeinsame Schnittstelle. Ein Linux-Rechner, der zwischen Netzen routet, zeigt seine Netze, VLANs und DHCP-Clients, und Verkehr zwischen ihnen wird als Auftrag gesperrt oder wieder erlaubt.
 
 **Noch nicht**
