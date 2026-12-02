@@ -550,10 +550,16 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
 
         version = str(body.get("version", ""))
         # In the background: the update restarts the very service that is answering.
-        result = await AgentRunner(timeout=90).run(
-            [selfupdate.COMMAND, "self-update", "--version", version, "--background"],
-            check=False,
-        )
+        try:
+            result = await AgentRunner(timeout=90).run(
+                [selfupdate.COMMAND, "self-update", "--version", version, "--background"],
+                check=False,
+            )
+        except (ConnectionError, OSError) as exc:
+            # The update restarts the agent too, sometimes before it answered. Whether
+            # it worked shows in the version this node reports next; the leader waits
+            # for that.
+            return {"code": 0, "output": f"the agent restarted while answering: {exc}"}
         return {"code": result.code, "output": (result.stdout + result.stderr)[-2000:]}
 
     @app.post("/cluster/exec")
@@ -598,6 +604,9 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             )
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from exc
+        except (ConnectionError, OSError) as exc:
+            # The agent is restarting (an update) or not running: the caller may try again.
+            raise HTTPException(503, f"the agent of this machine did not answer: {exc}") from exc
         return {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
 
     @app.post("/cluster/recovery/make")

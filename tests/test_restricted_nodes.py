@@ -549,3 +549,57 @@ def test_a_sender_that_goes_away_mid_message_is_no_error(cluster, caplog):
         asyncio.run(app(scope, receive, send))
     assert sent[0]["status"] == 400
     assert not [r for r in caplog.records if r.levelname == "ERROR"]
+
+
+def test_an_agent_restarting_during_an_update_is_not_a_crash(cluster, monkeypatch):
+    """The update restarts the agent, sometimes while a request is with it: the node
+    answers plainly instead of failing with a traceback (seen in the 24 h soak)."""
+    from opstend import agent
+
+    rt, as_node, _ = cluster
+
+    async def gone(self, argv, **kw):
+        raise ConnectionError("the agent closed the connection without an answer")
+
+    monkeypatch.setattr(agent.AgentRunner, "run", gone)
+    monkeypatch.setattr(rt, "own_hosts", lambda: {HOST: None})
+    leader = as_node("node-nas")
+    answer = leader.post("/cluster/exec", json={"argv": ["true"]})
+    assert answer.status_code == 503 and "did not answer" in answer.json()["detail"]
+    started = leader.post("/cluster/self-update", json={"version": "1.0.0"})
+    assert started.status_code == 200 and started.json()["code"] == 0
+
+
+async def test_the_leader_tells_a_restarting_agent_from_an_unreachable_openbao(monkeypatch):
+    import httpx
+
+    from opstend.cluster.remote import ClusterRunner
+
+    detail = {"value": ""}
+
+    class Client:
+        def __init__(self, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return None
+
+        async def post(self, url, json):
+            return httpx.Response(
+                503, json={"detail": detail["value"]}, request=httpx.Request("POST", url)
+            )
+
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    runner = ClusterRunner(lambda: "https://node:47471", lambda: None)
+    detail["value"] = "OpenBao: no route to host"
+    with pytest.raises(ConnectionRefusedError):
+        await runner.run_with_secret(["podman", "secret", "create"], "apps/x/y")
+    detail["value"] = "the agent of this machine did not answer: closed"
+    with pytest.raises(ConnectionError) as caught:
+        await runner.run_with_secret(["podman", "secret", "create"], "apps/x/y")
+    assert not isinstance(caught.value, ConnectionRefusedError), "never the fallback"
+    with pytest.raises(ConnectionError):
+        await runner.run(["true"])
