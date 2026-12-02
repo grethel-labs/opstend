@@ -243,3 +243,11 @@ def test_mosquitto_makes_its_password_file_at_start_and_keeps_it_in_memory():
     start = run[-1]
     assert "mosquitto_passwd -b -c /tmp/passwords" in start and "s2" not in " ".join(run)
     assert "password_file /tmp/passwords" in w.files[0]["content"]
+
+
+def test_a_reason_reads_as_sentences() -> None:
+    from opstend.api.workloads import sentences
+
+    assert (
+        sentences(["Full internet access.", "Own network"]) == "Full internet access. Own network."
+    )
