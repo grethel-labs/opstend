@@ -22,7 +22,7 @@ Beispieldaten zum Durchklicken; nichts zu installieren, keine KI, nichts ändert
 | **eine eigene Software als Dienst betreiben** – mit KI oder selbst geschrieben, Schritt für Schritt bebildert | [**Eigenen Dienst erstellen**](../guide/de/services.md) |
 | die App im Alltag bedienen | [Täglicher Betrieb](../guide/de/daily.md) · [Netzwerk und Cluster](../guide/de/network.md) |
 | KI, Konten, Benachrichtigungen, API einstellen | [Zorec, Einstellungen, API](../guide/de/settings.md) |
-| wissen, was 1.0 verspricht | [Was 1.0 verspricht](zusagen.md) |
+| wissen, was die Tests an Kompatibilität prüfen | [Kompatibilität](kompatibilitaet.md) |
 | nach einem Ausfall wieder anfangen | [Wiederherstellung nach Ausfall](wiederherstellung.md) |
 | einen Begriff nachschlagen | [Begriffe](begriffe.md) |
 

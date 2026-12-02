@@ -3,7 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 const port = 8091;
 // The guide check changes the demo (it adds hosts), so it gets its own one.
 const guidePort = 8092;
-// A fleet of the size 1.0 promises: 200 machines, 800 VMs and containers, 50 applications.
+// A fleet of the size 1.0 is tested at: 200 machines, 800 VMs and containers, 50 applications.
 const largePort = 8093;
 const demo = (listen: number, extra = "") => ({
   command: `uv run opstend demo --listen 127.0.0.1:${listen} --demo-delay 0.05${extra}`,
