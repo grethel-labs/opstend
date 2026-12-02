@@ -126,7 +126,9 @@ if [ -n "$WHEEL_FILE" ]; then
   say "installing local wheel $WHEEL"
 else
   if [ "$VERSION" = "latest" ]; then
-    VERSION="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -n1)"
+    # The release page points to the newest release; unlike GitHub's API it has no
+    # limit for addresses without an account (60 an hour, shared behind one router).
+    VERSION="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" | sed -n 's|.*/tag/v\{0,1\}\([^/]*\)$|\1|p')"
     [ -n "$VERSION" ] || die "could not find the latest release"
   fi
   BASE="https://github.com/$REPO/releases/download/v$VERSION"
@@ -147,9 +149,30 @@ else
 fi
 
 # uv and a standalone Python: identical behaviour on every distribution and architecture.
+UV_VERSION=0.13.8
+UV_SHA256="74f2f5c6024d397481db228db8fc25eed420db192243f88438c118e7e013e585 uv-aarch64-unknown-linux-gnu.tar.gz
+0c6f8593fcf1eadfc60e663b685c408267559d7c5d61c689bbb9f3a7e369ba32 uv-aarch64-unknown-linux-musl.tar.gz
+1ddb914171ea853439e5f3f7d2c82f2cccd423d350707e1b6b397d10b53e7ad4 uv-arm-unknown-linux-musleabihf.tar.gz
+079618cfa7110f0bf812355cc030d3f309b2ebc085c3c8bcb7c291edf874d57d uv-armv7-unknown-linux-gnueabihf.tar.gz
+8378d009ea93bea8131d3bf6316c76bef1bf3c167e1efa0bcf9b32f8c6be92ac uv-armv7-unknown-linux-musleabihf.tar.gz
+a02ef14274bdd62f5f8563df42fbaddee622af3673b6779aeb8a838930945130 uv-i686-unknown-linux-gnu.tar.gz
+58d36909387012b6dd977ad31290345ad26c54b470c4534509795d2eeaf2234b uv-i686-unknown-linux-musl.tar.gz
+4b7857be36535a31dc1e670b79d663bc278f1177e53d3e499e1ed300b72cbd14 uv-powerpc64le-unknown-linux-gnu.tar.gz
+ac218efd4ecbc5f08878146003ee5f2c96a837e43e89a973dd5b681d2430e53c uv-riscv64gc-unknown-linux-gnu.tar.gz
+4bcdf839b7bf234cca080797c2d86c5c77b34e3c2e065666d08ba8c201c03fa0 uv-riscv64gc-unknown-linux-musl.tar.gz
+0b4bb8c6003acb8aca89696d9a10edd310b7336d3f30aa77a59ecfd0b39385af uv-s390x-unknown-linux-gnu.tar.gz
+5acfd9177cfecf0bf87578f059728215ccc884388988f55f7a65041b57387d91 uv-x86_64-unknown-linux-gnu.tar.gz
+61fb26dabc4f0cf1d050fc6c67d40e43e4fae2994af21ebc1e050b233bf2b5ed uv-x86_64-unknown-linux-musl.tar.gz"
 mkdir -p "$PREFIX/bin" "$PREFIX/releases" "$PREFIX/python"
 if [ ! -x "$PREFIX/bin/uv" ]; then
-  curl -fsSL -o "$TMP/uv.tar.gz" "https://github.com/astral-sh/uv/releases/latest/download/uv-$UVTRIPLE.tar.gz"
+  # A fixed uv, checked against the checksums its makers published for it.
+  curl -fsSL -o "$TMP/uv.tar.gz" "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$UVTRIPLE.tar.gz"
+  # Plain shell: minimal images (openSUSE Tumbleweed) come without awk.
+  want="$(printf '%s\n' "$UV_SHA256" | while read -r sum file; do
+    if [ "$file" = "uv-$UVTRIPLE.tar.gz" ]; then echo "$sum"; fi
+  done)"
+  [ -n "$want" ] || die "no uv for $UVTRIPLE"
+  [ "$(sha256sum "$TMP/uv.tar.gz" | cut -d' ' -f1)" = "$want" ] || die "uv does not match its checksum"
   tar -xzf "$TMP/uv.tar.gz" -C "$TMP"
   install -m 0755 "$TMP/uv-$UVTRIPLE/uv" "$PREFIX/bin/uv"
 fi
@@ -226,7 +249,7 @@ install -d -m 0750 -o root -g opstend "$CONF" "$CONF/secrets"
 # The address other nodes use: the source address of the default route.
 ADDR="$ADDRESS"
 [ -n "$ADDR" ] || ADDR="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)"
-[ -n "$ADDR" ] || ADDR="$(hostname -I 2>/dev/null | awk '{print $1}')"
+[ -n "$ADDR" ] || ADDR="$(hostname -I 2>/dev/null | cut -d' ' -f1)"
 [ -n "$NAME" ] || NAME="$(cat /proc/sys/kernel/hostname)"
 case "$NAME$SITE" in *[!A-Za-z0-9._-]*) die "--name and --site may only contain letters, digits, '.', '_' and '-'" ;; esac
 LABEL_YAML=""
