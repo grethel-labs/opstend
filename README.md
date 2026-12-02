@@ -5,6 +5,8 @@
   </picture>
 </h1>
 
+<p align="center"><b>English</b> · <a href="README.de.md">Deutsch</a></p>
+
 <p align="center">
   <b>A fleet of computers that looks after itself – across all your sites.</b>
 </p>
@@ -58,7 +60,7 @@ does not take over your system.
 </picture>
 
 How far each part is today – counting only what runs on real systems. Details and what is
-still missing: [What OpsTend is](docs/concept.md) · [Was OpsTend ist (deutsch)](docs/de/konzept.md).
+still missing: [What OpsTend is](docs/concept.md).
 
 <!-- generated:pillars (scripts/docs_reference.py) -->
 
@@ -141,7 +143,7 @@ panel and prepares jobs that run after your approval – with their progress rig
   <img src="docs/zorec/gesture-awaiting-approval.svg" width="72" alt="waiting for you" /> <img src="docs/zorec/gesture-recovered.svg" width="72" alt="recovered" />
   <img src="docs/zorec/mood-critical.svg" width="64" alt="critical" /> <img src="docs/zorec/mood-sleepy.svg" width="64" alt="dozing" /><br />
   <sub>Zorec's face shows what he is doing and how your systems are –
-  <a href="docs/zorec.md">all 18 gestures and 10 moods</a> (<a href="docs/de/zorec.md">deutsch</a>).</sub>
+  <a href="docs/zorec.md">all 18 gestures and 10 moods</a>.</sub>
 </p>
 
 In a host or container console, type `@zorec` and a question: it reads the screen, explains,
@@ -190,7 +192,9 @@ machines (**Hosts → +**), install them over SSH, or set everything up from a f
 
 ```sh
 opstend apply -f cluster.yaml   # like a Compose file: shows the plan, then applies it
-``` Releases are signed with Sigstore; OpsTend updates itself in the
+```
+
+Releases are signed with Sigstore; OpsTend updates itself in the
 maintenance window and rolls back if the new version is unhealthy. Details:
 [docs/operations.md](docs/operations.md).
 
@@ -218,18 +222,6 @@ uv run pytest && (cd web && npm run test:e2e)
 Conventions, security rules and maintenance steps are written as skills for people and coding
 agents: [`.claude/skills`](.claude/skills). Pull request titles follow Conventional Commits;
 merging to `main` releases, signs and publishes automatically.
-
-## Auf Deutsch
-
-**OpsTend ist ein sich selbst verwaltendes System für deine Rechnerflotte.** Server, Mini-PCs,
-VMs und Container – auch an mehreren Standorten – laufen als ein System mit einer einfachen
-App. Es überwacht, repariert, aktualisiert und schützt, was darauf läuft, und fragt nur, wenn
-ein Mensch entscheiden sollte. Software kommt über Adapter, die eine KI zwischen ihr und
-OpsTend baut – mit Überwachung, später auch Updates, Backups, Steuerung und Anpassung. Alles läuft
-abgekapselt, damit eine gekaperte Anwendung nicht dein System übernimmt.
-Was davon heute geht und was noch fehlt: **[Was OpsTend ist](docs/de/konzept.md)**.
-Die Oberfläche gibt es auf Deutsch und Englisch; Zorec hilft in der App und in Konsolen – mit
-einem Modell in deinem Netz oder ganz ohne.
 
 ## License
 

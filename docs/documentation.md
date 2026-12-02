@@ -13,8 +13,8 @@ Committed, so they read well on GitHub too. CI regenerates them and compares.
 | [`opstend apply`](reference/apply.md) and its [JSON schema](reference/apply.schema.json) | `declare/schema.py`; the example must validate | same |
 | [Node configuration](reference/config.md) | `config.py`; `packaging/opstend.example.yaml` must validate | same |
 | [Command line](reference/cli.md) | the argument parser | same |
-| README: application catalog | `src/opstend/catalog/*.yaml` | same |
-| README idea table, [What OpsTend is](concept.md) (en/de), status in `ROADMAP.md` | `docs/pillars.yaml` and the list of demo-only actions | same |
+| README and README.de: application catalog | `src/opstend/catalog/*.yaml` | same |
+| README and README.de idea table, [What OpsTend is](concept.md) (en/de), status in `ROADMAP.md` | `docs/pillars.yaml` and the list of demo-only actions | same |
 | [Zorec's gestures](zorec.md) and the animated pictures | `web/src/components/mascot/art.ts`, the translation catalog | `(cd web && npm run docs)` |
 
 **Undocumented does not ship:** the generator fails when an API endpoint has no
@@ -47,3 +47,13 @@ agents); the guidelines skill requires updating them with behaviour changes.
 (cd web && npm ci && npm run build && node scripts/docs/ui-guide.mjs)
 uv run --with mkdocs-material==9.8.2 mkdocs serve
 ```
+
+## Languages
+
+English comes first: the README, the start page of this site and the order of its menu.
+`README.de.md` and [the German start page](de/index.md) are the German counterparts;
+both READMEs link to each other at the top, and the generator refuses one without that
+link. On the site, the language menu in the header and the links at the top of both start
+pages remember the choice (`docs/javascripts/language.js`); without one, a browser set to
+German opens the German start page. GitHub shows a README without scripts, so there the
+choice is the link at the top - only light and dark follow the browser by themselves.

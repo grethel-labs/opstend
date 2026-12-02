@@ -39,6 +39,7 @@ theme:
 
 markdown_extensions:
   - admonition
+  - attr_list
   - tables
   - toc: {permalink: true}
   - pymdownx.superfences
@@ -47,18 +48,25 @@ validation:
   links:
     anchors: warn
 
+extra:
+  # The language choice in the header; docs/javascripts/language.js remembers it and
+  # takes a German browser to the German start page on its first visit.
+  alternate:
+    - name: English
+      link: /opstend/index.html
+      lang: en
+    - name: Deutsch
+      link: /opstend/de/index.html
+      lang: de
+
+extra_javascript:
+  - javascripts/language.js
+
 nav:
   - Start:
-      - Übersicht / overview: index.md
-      - Demo ausprobieren / try the demo: https://grethel-labs.github.io/opstend/demo/
-  - Anleitung (Deutsch):
-      - Einrichten und verbinden: guide/de/start.md
-      - Eigenen Dienst erstellen: guide/de/services.md
-      - Täglicher Betrieb: guide/de/daily.md
-      - Netzwerk und Cluster: guide/de/network.md
-      - Zorec, Einstellungen, API: guide/de/settings.md
-      - Zorecs Gesten: de/zorec.md
-      - Begriffe: de/begriffe.md
+      - Overview: index.md
+      - Übersicht (Deutsch): de/index.md
+      - Try the demo: https://grethel-labs.github.io/opstend/demo/
   - Guide (English):
       - Set up and connect: guide/en/start.md
       - Add your own service: guide/en/services.md
@@ -67,9 +75,17 @@ nav:
       - Zorec, settings, API: guide/en/settings.md
       - Zorec's gestures: zorec.md
       - Glossary: glossary.md
-  - Verstehen / concepts:
-      - Was OpsTend ist: de/konzept.md
+  - Anleitung (Deutsch):
+      - Einrichten und verbinden: guide/de/start.md
+      - Eigenen Dienst erstellen: guide/de/services.md
+      - Täglicher Betrieb: guide/de/daily.md
+      - Netzwerk und Cluster: guide/de/network.md
+      - Zorec, Einstellungen, API: guide/de/settings.md
+      - Zorecs Gesten: de/zorec.md
+      - Begriffe: de/begriffe.md
+  - Concepts / Verstehen:
       - What OpsTend is: concept.md
+      - Was OpsTend ist: de/konzept.md
       - Zielbild: de/zielbild.md
       - Aufbau-Szenarien / setups: reference/scenarios.md
       - Target architecture: target-architecture.md
@@ -78,7 +94,7 @@ nav:
       - Threat model: threat-model.md
       - What 1.0 promises: compatibility.md
       - Was 1.0 verspricht: de/zusagen.md
-  - Betrieb / operate:
+  - Operate / Betrieb:
       - Adapters built with AI: adapters.md
       - AI programs (MCP): mcp.md
       - Disaster recovery: disaster-recovery.md
@@ -90,7 +106,7 @@ nav:
       - Notifications: notifications.md
       - Network modules: network-modules.md
       - Operations: operations.md
-  - Referenz / reference:
+  - Reference / Referenz:
       - Adapter format: reference/adapter.md
       - HTTP API: reference/api.md
       - Interfaces and standards: reference/interfaces.md

@@ -1,0 +1,46 @@
+# OpsTend
+
+[English](../index.md){ hreflang=en } · **Deutsch**
+
+**Eine Rechnerflotte, die sich selbst pflegt – über alle deine Standorte.** Server, Mini-PCs,
+VMs und Container laufen als ein System mit einer einfachen App, die überwacht, repariert,
+aktualisiert und schützt, was darauf läuft, und nur fragt, wenn ein Mensch entscheiden sollte.
+Software kommt über Adapter und läuft abgekapselt.
+
+**[▶ Online-Demo](https://grethel-labs.github.io/opstend/demo/)** – die ganze App mit
+Beispieldaten zum Durchklicken; nichts zu installieren, keine KI, nichts ändert sich wirklich.
+
+![Startseite Betrieb](../screenshots/operations.png)
+
+## Ich möchte …
+
+| … | Hier entlang |
+| --- | --- |
+| verstehen, was OpsTend ist und wie weit es ist | [Was OpsTend ist](konzept.md) · [Zielbild](zielbild.md) |
+| wissen, was in **meinem Aufbau** geht (Heimserver, vServer, Cluster, Standorte) | [Aufbau-Szenarien](../reference/scenarios.md) |
+| OpsTend installieren und Rechner verbinden | [Einrichten und verbinden](../guide/de/start.md) |
+| **eine eigene Software als Dienst betreiben** – mit KI oder selbst geschrieben, Schritt für Schritt bebildert | [**Eigenen Dienst erstellen**](../guide/de/services.md) |
+| die App im Alltag bedienen | [Täglicher Betrieb](../guide/de/daily.md) · [Netzwerk und Cluster](../guide/de/network.md) |
+| KI, Konten, Benachrichtigungen, API einstellen | [Zorec, Einstellungen, API](../guide/de/settings.md) |
+| wissen, was 1.0 verspricht | [Was 1.0 verspricht](zusagen.md) |
+| nach einem Ausfall wieder anfangen | [Wiederherstellung nach Ausfall](wiederherstellung.md) |
+| einen Begriff nachschlagen | [Begriffe](begriffe.md) |
+
+!!! info "Noch auf Englisch"
+    Die Seiten unter *Betrieb* und *Verstehen* (Architektur, Sicherheit, Backups, Updates)
+    und die Referenz gibt es bisher nur auf Englisch.
+
+## Installieren
+
+Auf jedem Linux-Server; die vollständige Liste steht unter
+[Betrieb](../operations.md) (englisch).
+
+```sh
+curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh
+```
+
+Öffne den Link zur Einrichtung, den der Installer ausgibt, und folge
+[Einrichten und verbinden](../guide/de/start.md).
+
+Die App spricht Deutsch, wenn dein Browser auf Deutsch steht; umstellen kannst du sie unter
+**Einstellungen → Darstellung und Sprache**.
