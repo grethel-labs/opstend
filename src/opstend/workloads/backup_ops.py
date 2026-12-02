@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -10,6 +11,7 @@ from typing import Any
 from opstend.builder import trial as trials
 from opstend.core.models import Host, Node, NodeState, Platform, utcnow
 from opstend.core.store import Store
+from opstend.disaster import copies
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import backups, manager, outside
@@ -309,7 +311,30 @@ class BackupOps:
             await outside.call(runner, tidy)
         except RuntimeError as exc:  # the copy is there; thinning out can wait
             log.warning("old copies of %s stay for now: %s", record.workload_id, exc)
+        await self.state_outside(runner, stored, values)
         return {"snapshot": done["snapshot"], "added_bytes": done.get("added_bytes", 0)}
+
+    async def state_outside(
+        self, runner: Any, stored: dict[str, Any], values: dict[str, str]
+    ) -> None:
+        """OpsTend's own newest copy goes along, from the same machine (every node keeps
+        it): when the whole site is lost, OpsTend can be restored from outside too. It is
+        encrypted for the recovery code already. Never fails the application's copy."""
+        newest = json.loads(self.store.meta(copies.LATEST) or "{}").get("name")
+        if not newest:
+            return
+        done_before = json.loads(self.store.meta(copies.OUTSIDE) or "{}")
+        if done_before.get("name") == newest and done_before.get("state") == "copied":
+            return
+        body = outside.request("state", stored["target"], values, name=newest)
+        try:
+            done = await outside.call(runner, body)
+            result = {"state": "copied", "name": newest, "snapshot": done["snapshot"]}
+        except Exception as exc:  # reported; the application's copy stands
+            log.warning("OpsTend's own copy did not go outside: %s", exc)
+            result = {"state": "failed", "name": newest, "error": _reason(exc)}
+        result |= {"at": utcnow().isoformat(), "to": outside.describe(stored["target"])}
+        await self.write({"op": "meta", "key": copies.OUTSIDE, "value": json.dumps(result)})
 
     async def fetch_outside(self, workload_id: str, snapshot: str, node_id: str) -> dict[str, Any]:
         """Bring a copy from outside back to a node, so that it can be restored."""
