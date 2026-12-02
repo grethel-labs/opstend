@@ -71,9 +71,20 @@ test("a job can be previewed, approved and watched, and the rest says it cannot"
 
 test("the online demo speaks English too", async ({ page }) => {
   await page.goto("./#/settings?tab=general");
-  await page.getByRole("button", { name: "English" }).click();
+  await page.locator('select[name="language"]').selectOption("en");
   await expect(page.locator('[data-zorec="online-demo"]')).toContainText("Online demo with example data.");
   await page.goto("./#/apps");
   await expect(page.getByRole("heading", { name: "Applications" })).toBeVisible();
   expect(await misses(page)).toEqual([]);
 });
+
+for (const [code, text, heading] of [["fr", "Démo en ligne avec des données d'exemple.", "Applications"], ["it", "Demo online con dati di esempio.", "Applicazioni"], ["es", "Demo en línea con datos de ejemplo.", "Aplicaciones"]]) {
+  test(`the online demo speaks ${code}`, async ({ page }) => {
+    await page.goto("./#/settings?tab=general");
+    await page.locator('select[name="language"]').selectOption(code);
+    await expect(page.locator('[data-zorec="online-demo"]')).toContainText(text);
+    await page.goto("./#/apps");
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    expect(await misses(page)).toEqual([]);
+  });
+}

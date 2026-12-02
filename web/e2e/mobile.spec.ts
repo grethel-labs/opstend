@@ -27,3 +27,18 @@ for (const path of PAGES) {
     expect(await violations(page), path).toEqual([]);
   });
 }
+
+// French, Italian and Spanish texts are often longer than German or English ones.
+for (const lang of ["fr", "it", "es"]) {
+  test.describe(`in ${lang}`, () => {
+    test.use({ locale: { fr: "fr-FR", it: "it-IT", es: "es-ES" }[lang] });
+    for (const path of PAGES) {
+      test(`${path} fits the phone in ${lang}`, async ({ page }) => {
+        await settled(page, path);
+        expect(await page.evaluate(() => document.documentElement.lang)).toBe(lang);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        expect(overflow, `${path} scrolls sideways in ${lang}`).toBeLessThanOrEqual(1);
+      });
+    }
+  });
+}

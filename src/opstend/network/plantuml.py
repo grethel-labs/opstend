@@ -161,7 +161,7 @@ def render(
                 1 for x in g.vertices.values() if x.kind == "guest" and x.data.get("host") == vid
             )
             if count:
-                words = "VMs und Container" if lang == "de" else "VMs and containers"
+                words = i18n.translate("VMs and containers", lang)
                 subtitle += f" · {count} {words}"
         if vid in (roles or {}):  # said in words too, not by colour alone
             subtitle = str(

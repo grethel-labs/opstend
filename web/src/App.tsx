@@ -2,6 +2,7 @@ import { asset, ONLINE_DEMO } from "./mode";
 import { useEffect, useMemo, useState } from "react";
 import { api, offline, onLive, setCsrf, type Device, type Guest, type Host, type Session } from "./api";
 import { Icon } from "./components/Icon";
+import { pickLang } from "./languages";
 import { Zorec } from "./components/Zorec";
 import type { FleetState } from "./components/mascot/status";
 import { useSession, applyTheme, go, href, LangContext, loadCatalog, type Catalog, SessionContext, storedTheme, useData, useRoute, useT, type Lang, type Theme } from "./lib";
@@ -39,7 +40,7 @@ export function App() {
     refresh();
     applyTheme(storedTheme());
   }, []);
-  const lang: Lang = session?.lang ?? navigator.language.slice(0, 2);
+  const lang: Lang = session?.lang ?? pickLang(navigator.language);
   useEffect(() => {
     if (session) loadCatalog(lang).then(setCatalog);
   }, [session, lang]);

@@ -3,12 +3,21 @@
 // previewed and approved and appear to run; everything else that would change
 // something says that the online demo cannot do it.
 import type { Job } from "../api";
+import { pickLang, type Lang } from "../languages";
+
+const SORRY: Record<Lang, string> = {
+  en: "The online demo cannot do this: no server runs here. `opstend demo` on your machine can.",
+  de: "Das geht in der Online-Demo nicht: Hier läuft kein Server. Lokal geht alles mit `opstend demo`.",
+  fr: "La démo en ligne ne peut pas faire cela : aucun serveur ne tourne ici. `opstend demo` sur votre machine le peut.",
+  it: "La demo online non può farlo: qui non gira alcun server. `opstend demo` sulla tua macchina può.",
+  es: "La demo en línea no puede hacer esto: aquí no funciona ningún servidor. `opstend demo` en tu máquina sí puede.",
+};
 
 type Answer = { status: number; body: unknown };
 type Recording = { catalog: Record<string, string>; get: Record<string, Answer>; write: Record<string, Answer> };
 type Emit = (event: { type: string }) => void;
 
-let lang = (localStorage.getItem("opstend-demo-lang") ?? navigator.language.slice(0, 2)) === "de" ? "de" : "en";
+let lang: Lang = pickLang(localStorage.getItem("opstend-demo-lang") ?? navigator.language);
 const loaded = new Map<string, Promise<Recording>>();
 const jobs = new Map<string, Job>(); // jobs made or changed in this tab
 let emit: Emit = () => undefined;
@@ -54,9 +63,7 @@ export function writeKey(method: string, path: string, body: unknown): string {
 const sorry = () => ({
   status: 409,
   body: {
-    detail: lang === "de"
-      ? "Das geht in der Online-Demo nicht: Hier läuft kein Server. Lokal geht alles mit `opstend demo`."
-      : "The online demo cannot do this: no server runs here. `opstend demo` on your machine can.",
+    detail: SORRY[lang],
   },
 });
 
@@ -97,7 +104,7 @@ export async function answer(method: string, path: string, body: unknown): Promi
     return found;
   }
   if (method === "PUT" && wanted === "/api/session/lang") {
-    lang = (body as { lang: string }).lang === "de" ? "de" : "en";
+    lang = pickLang((body as { lang: string }).lang);
     localStorage.setItem("opstend-demo-lang", lang);
     return (await recording()).get["/api/session"];
   }

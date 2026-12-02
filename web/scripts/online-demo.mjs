@@ -171,7 +171,7 @@ async function record(lang) {
 
 try {
   mkdirSync(`${OUT}/demo-data`, { recursive: true });
-  for (const lang of ["de", "en"]) {
+  for (const lang of ["en", "de", "fr", "it", "es"]) {
     start();
     await wait();
     const recording = await record(lang);

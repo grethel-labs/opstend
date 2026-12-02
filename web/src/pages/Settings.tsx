@@ -1,4 +1,5 @@
 import { SecretsSettings } from "./SecretsSettings";
+import { LANGUAGES } from "../languages";
 import { useEffect, useState } from "react";
 import { api, type Session } from "../api";
 import { Icon } from "../components/Icon";
@@ -67,7 +68,8 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
     }
     window.setTimeout(() => setSaved(null), 2500);
   }
-  const dayNames = lang === "de" ? ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  // Monday first; 1 January 2024 was a Monday.
+  const dayNames = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(lang, { weekday: "short" }).format(new Date(2024, 0, 1 + i)));
 
   async function save(next: Policy) {
     setPolicy(next);
@@ -158,11 +160,15 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
       {tab === "general" && <Card title={t("Appearance and language")}>
         <div className="row">
           <div className="seg" role="group" aria-label={t("Theme")}>
-            {(["system", "light", "dark"] as Theme[]).map((x) => <button key={x} aria-pressed={theme === x} onClick={() => setTheme(x)}>{{ system: "System", light: t("Light"), dark: t("Dark") }[x]}</button>)}
+            {(["system", "light", "dark"] as Theme[]).map((x) => <button key={x} aria-pressed={theme === x} onClick={() => setTheme(x)}>{{ system: t("System"), light: t("Light"), dark: t("Dark") }[x]}</button>)}
           </div>
-          <div className="seg" role="group" aria-label={t("Language")}>
-            {(["de", "en"] as const).map((l) => <button key={l} aria-pressed={lang === l} onClick={() => api.put<Session>("/api/session/lang", { lang: l }).then(refresh)}>{l === "de" ? "Deutsch" : "English"}</button>)}
-          </div>
+          <label className="row small">
+            <span className="muted">{t("Language")}</span>
+            {/* A list, not buttons: five names do not fit side by side on a phone. */}
+            <select className="field" name="language" value={lang} onChange={(e) => api.put<Session>("/api/session/lang", { lang: e.target.value }).then(refresh)}>
+              {LANGUAGES.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
+            </select>
+          </label>
           <button className="btn ghost" onClick={() => api.del("/api/session").then(refresh)}>{t("Sign out")}</button>
         </div>
       </Card>}
