@@ -270,3 +270,46 @@ async def test_a_node_that_cannot_answer_just_now_is_asked_again():
     backend.node_update = never
     with pytest.raises(RuntimeError, match="did not answer"):
         await backend.call("opstend.self_update", params)
+
+
+def test_without_the_api_the_release_pages_tell_the_newest_release():
+    """Many machines behind one address use up GitHub's 60 API questions an hour; the
+    release pages, which have no such limit, still tell what is new."""
+    import httpx
+
+    from opstend.updates import releases, selfupdate
+
+    asked = []
+
+    def answer(request):
+        asked.append(f"{request.method} {request.url.path}")
+        if request.url.host == "api.github.com":
+            return httpx.Response(
+                403, headers={"x-ratelimit-remaining": "0"}, text="API rate limit exceeded"
+            )
+        if request.url.path.endswith("/releases/latest"):
+            return httpx.Response(
+                302, headers={"location": "https://github.com/x/y/releases/tag/v0.5.1"}
+            )
+        if request.url.path.endswith("/releases.atom"):
+            return httpx.Response(
+                200,
+                text='<feed><entry><link href="https://github.com/x/y/releases/tag/v0.6.0-rc.1"/>',
+            )
+        if request.method == "HEAD" and request.url.path.endswith("/SHA256SUMS"):
+            return httpx.Response(
+                200 if "/v0.5.1/" in request.url.path or "rc" in request.url.path else 404
+            )
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(answer), follow_redirects=True)
+    record = releases.look(client=client)
+    assert record["latest"] == "0.5.1" and not record["error"]
+    assert releases.look("preview", client=client)["latest"] == "0.6.0-rc.1"
+    updater = selfupdate.SelfUpdater(selfupdate.Layout(), "0.5.0", client=client)
+    found = updater.find("0.5.1")
+    assert found is not None and found.sums_bundle_url.endswith("/v0.5.1/SHA256SUMS.sigstore.json")
+    assert updater.find("0.5.2") is None, "not published"
+    # Not a limit, a real refusal: still an error to show.
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(403, text="no")))
+    assert "403" in releases.look(client=client)["error"]
