@@ -61,7 +61,12 @@ def _answers(address: str, port: int) -> bool:
 def _confirm(args: argparse.Namespace, question: str) -> bool:
     if args.yes:
         return True
-    return input(f"{question} Type 'yes' to go on: ").strip().lower() == "yes"
+    try:
+        return input(f"{question} Type 'yes' to go on: ").strip().lower() == "yes"
+    except EOFError:  # no terminal to ask (a script, ssh without -t)
+        raise SystemExit(
+            "Nobody could be asked to confirm: run it in a terminal, or add --yes."
+        ) from None
 
 
 def _config(args: argparse.Namespace) -> Config:

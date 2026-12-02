@@ -288,3 +288,79 @@ def test_the_login_key_lives_only_in_an_agent_for_one_operation(tmp_path):
         offsite.login_agent(private, "not a key"),
     ):
         pass
+
+
+def test_opstends_own_copy_goes_outside_by_its_checked_name(tmp_path, monkeypatch):
+    config = tmp_path / "opstend.yaml"
+    config.write_text(f"data_dir: {tmp_path}\n")
+    monkeypatch.setattr(offsite, "CONFIG", str(config))
+    (tmp_path / "recovery").mkdir()
+    name = "opstend-state-20261202T013221Z.opr"
+    (tmp_path / "recovery" / name).write_bytes(b"sealed for the recovery code")
+    restic = Restic()
+    done = offsite.handle({"op": "state", "target": S3, "secrets": SECRETS, "name": name}, restic)
+    assert done == {"snapshot": "ab12" * 16, "name": name}
+    pushed = next(c for c in restic.calls if c[0] == "backup")
+    assert "opstend,opstend-state" in pushed and pushed[-1] == str(tmp_path / "recovery" / name)
+    forgot = restic.calls[-1]
+    assert forgot[0] == "forget" and "opstend-state" in forgot and "--prune" in forgot
+    assert forgot[forgot.index("--keep-last") + 1] == "7"
+    for bad in ("../../etc/shadow", "opstend-state-x.opr", "notes.opr"):
+        with pytest.raises(offsite.OffsiteError, match="not a copy"):
+            offsite.handle({"op": "state", "target": S3, "secrets": SECRETS, "name": bad}, Restic())
+    with pytest.raises(offsite.OffsiteError, match="not on this machine"):
+        offsite.handle(
+            {"op": "state", "target": S3, "secrets": SECRETS, "name": name.replace("01", "02")},
+            Restic(),
+        )
+    # Only copies of applications are listed as such.
+    restic = Restic(
+        snapshots=[
+            snapshot(),
+            {"id": "cd34" * 16, "time": "x", "tags": ["opstend", "opstend-state"]},
+        ]
+    )
+    assert [
+        c["workload"]
+        for c in offsite.handle({"op": "list", "target": S3, "secrets": SECRETS}, restic)["copies"]
+    ] == ["notes"]
+
+
+async def test_after_an_application_opstends_own_newest_copy_follows_once():
+    from opstend.core.store import Store
+    from opstend.disaster import copies
+    from opstend.secrets import DataKey, Vault
+    from opstend.workloads.backup_ops import BackupOps
+
+    store = Store()
+
+    async def write(command):
+        return store.apply(command)
+
+    ops = BackupOps(store=store, write=write, vault=Vault(store, DataKey.generate()),
+                    pull=None, side=None, restore_checks=lambda _w: None)  # fmt: skip
+
+    class Runner:
+        def __init__(self, code=0):
+            self.code, self.sent = code, []
+
+        async def run(self, argv, input_data=None, **kw):
+            self.sent.append(json.loads(input_data))
+            out = json.dumps({"snapshot": "cd34" * 16, "name": "x"})
+            return type("R", (), {"code": self.code, "stdout": out, "stderr": "no space left"})()
+
+    await ops.state_outside(Runner(), {"target": S3}, SECRETS)
+    assert store.meta(copies.OUTSIDE) is None, "nothing to send before the first copy"
+    name = "opstend-state-20261202T013221Z.opr"
+    store.apply({"op": "meta", "key": copies.LATEST, "value": json.dumps({"name": name})})
+    failing = Runner(code=1)
+    await ops.state_outside(failing, {"target": S3}, SECRETS)
+    told = json.loads(store.meta(copies.OUTSIDE))
+    assert told["state"] == "failed" and "no space left" in told["error"]
+    runner = Runner()
+    await ops.state_outside(runner, {"target": S3}, SECRETS)
+    assert runner.sent[0]["op"] == "state" and runner.sent[0]["name"] == name
+    assert json.loads(store.meta(copies.OUTSIDE))["state"] == "copied"
+    again = Runner()
+    await ops.state_outside(again, {"target": S3}, SECRETS)
+    assert again.sent == [], "the same copy goes outside once"

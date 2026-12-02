@@ -14,6 +14,7 @@ export type OwnBackupState = {
   latest: { name: string; created: string; bytes: number } | null;
   nodes: { id: string; name: string; site: string; external: boolean; copy: string | null; current: boolean }[];
   places_with_current_copy: number;
+  outside: { state: "copied" | "failed"; name: string; at: string; to: string; error?: string } | null;
 };
 
 function size(bytes: number) {
@@ -98,6 +99,15 @@ export function OwnBackup() {
 
       {data.kit && (
         <Card title={t("Where copies are")} sub={t("Every node keeps the newest copy. It cannot read it. Places with a current copy: {count}.", { count: data.places_with_current_copy })} flush>
+          {(data.outside || data.places_with_current_copy <= 1) && (
+            <div className="body">
+              {data.outside?.state === "copied"
+                ? <div className="banner ok small">{t("Also outside the fleet, with the backups of your applications: {to}, {when}.", { to: data.outside.to, when: when(data.outside.at, lang) })}</div>
+                : data.outside?.state === "failed"
+                  ? <div className="banner warn small">{t("The copy could not go outside the fleet ({to}): {reason}", { to: data.outside.to, reason: data.outside.error ?? "–" })}</div>
+                  : <div className="banner warn small">{t("All copies are at one place. If it is lost (fire, theft, a broken single machine), so are they. Set up Off-site: the newest copy then goes along with the backups of your applications. Or download it now and then and keep it elsewhere.")}</div>}
+            </div>
+          )}
           <div className="table-wrap" tabIndex={0}><table>
             <thead><tr><th>{t("Node")}</th><th>{t("Site")}</th><th>{t("Saved copy")}</th></tr></thead>
             <tbody>{data.nodes.map((n) => (

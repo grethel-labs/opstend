@@ -268,8 +268,12 @@ test("an application is installed into a sandbox with isolation preview", async 
   await page.goto("/#/apps?tab=catalog");
   await page.locator(".app-card", { hasText: "Whoami" }).getByRole("link", { name: "Installieren" }).click();
   await expect(page.getByRole("heading", { name: "Whoami test service installieren" })).toBeVisible();
-  for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Weiter" }).click();
-  await expect(page.getByText("Kein Internetzugang.")).toBeVisible();
+  for (let i = 0; i < 4; i++) {
+    await page.getByRole("button", { name: "Weiter" }).click();
+    // One step at a time: the next click only once the step it leads to is shown.
+    await expect(page.locator('[aria-current="step"]')).toHaveText(new RegExp(`^${i + 2}\\. `));
+  }
+  await expect(page.getByText("Kein Internetzugang.")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(".diagram-canvas svg")).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Sandbox starten" }).click();
   await page.getByRole("button", { name: "Freigeben und ausführen" }).click();

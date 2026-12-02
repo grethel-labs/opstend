@@ -17,8 +17,11 @@ Open **Settings → OpsTend backup** and choose **Create recovery code**.
 
 Until there is a code, the start page reminds you.
 
-You can also download the newest copy on that page and keep it with the code. That helps
-when every machine is lost at once.
+When every machine can be lost at once - all of them in one house - keep a copy
+elsewhere too. With [storage outside the fleet](backups.md#outside-the-fleet) set up,
+the newest copy goes along with the backups of your applications by itself (the page
+shows when it last went). Without it, download the newest copy on that page now and then
+and keep it with the code.
 
 ### What a copy holds
 
@@ -68,7 +71,17 @@ fleet](backups.md#outside-the-fleet) bring the data back.
 ## No controller is left
 
 You need a copy and the recovery code. Take the newest `.opr` file from the folder
-`recovery` of any node that survived, or use the one you downloaded.
+`recovery` of any node that survived, use the one you downloaded, or fetch it from the
+storage outside the fleet with [restic](https://restic.net) (`apt install restic`, or
+your distribution's package) - the repository's password is the one OpsTend showed when
+you set it up:
+
+```sh
+# S3: also AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY; SFTP: -r sftp:user@host:/path
+export RESTIC_REPOSITORY=s3:https://s3.example.com/bucket/prefix RESTIC_PASSWORD=…
+restic restore latest --tag opstend-state --target /root/opstend-copy
+find /root/opstend-copy -name 'opstend-state-*.opr'
+```
 
 1. Install OpsTend on a fresh machine as usual. **Do not set it up** in the browser.
 2. See what the copy is, without a code: `opstend recovery show opstend-state-….opr`
@@ -93,7 +106,11 @@ What to expect:
 - Jobs that were scheduled are **cancelled**: they may have run since the copy was made.
 - Applications that were on the lost machine are shown as broken. **OpsTend does not
   start them with empty data.** Restore each from a backup on a machine that survived
-  (open the application, **Backups**).
+  (open the application, **Backups**). Those on the machine the new one replaced say
+  that their data is not on their host any more: bring their newest copy back from
+  outside the fleet (**Settings → Off-site**) if no machine kept one, then restore it.
+  Tested on 2 December 2026: a whole site lost, OpsTend and an application restored on
+  a fresh machine from the copies outside.
 - Backups made after the copy are not listed. The copy is at most ten minutes older
   than the last change, if saving worked.
 
