@@ -745,20 +745,35 @@ CATALOG_START = "<!-- generated:catalog (scripts/docs_reference.py) -->"
 CATALOG_END = "<!-- /generated:catalog -->"
 
 
-def readme_with_catalog(readme: str) -> str:
+READMES = {"en": "README.md", "de": "README.de.md"}  # each links to the other at the top
+
+
+def readme_with_catalog(readme: str, lang: str = "en") -> str:
     """The README with its application table built from the curated catalog."""
     from opstend.workloads.catalog import load_builtin
 
+    name = READMES[lang]
     if CATALOG_START not in readme or CATALOG_END not in readme:
-        problems.append("README.md lacks the generated catalog markers")
+        problems.append(f"{name} lacks the generated catalog markers")
         return readme
+    german = json.loads((ROOT / "src/opstend/locales/de.json").read_text()) if lang == "de" else {}
     rows = [
-        [f"[{a.name}]({a.homepage})" if a.homepage else a.name, a.description]
+        [f"[{a.name}]({a.homepage})" if a.homepage else a.name, german.get(a.description, a.description)]
         for a in sorted(load_builtin().values(), key=lambda a: a.name.lower())
     ]
+    head = ["Application", "What it does"] if lang == "en" else ["Anwendung", "Was sie tut"]
     before = readme.split(CATALOG_START)[0]
     after = readme.split(CATALOG_END)[1]
-    return f"{before}{CATALOG_START}\n\n{table(['Application', 'What it does'], rows)}\n\n{CATALOG_END}{after}"
+    return f"{before}{CATALOG_START}\n\n{table(head, rows)}\n\n{CATALOG_END}{after}"
+
+
+def readme(lang: str) -> str:
+    name, other = READMES[lang], READMES["de" if lang == "en" else "en"]
+    text = readme_with_catalog((ROOT / name).read_text(), lang)
+    if f'href="{other}"' not in text[:600]:
+        problems.append(f"{name} must link to {other} at the top (the language switch)")
+    page = "docs/concept.md" if lang == "en" else "docs/de/konzept.md"
+    return fill(text, "pillars", pillar_table(lang, page), name)
 
 
 def main() -> int:
@@ -774,10 +789,9 @@ def main() -> int:
         "config.md": config_page(),
         "cli.md": cli_page(),
     }
-    readme = readme_with_catalog((ROOT / "README.md").read_text())
-    readme = fill(readme, "pillars", pillar_table("en", "docs/concept.md"), "README.md")
     written = {
-        "README.md": readme,
+        "README.md": readme("en"),
+        "README.de.md": readme("de"),
         "docs/concept.md": fill((ROOT / "docs/concept.md").read_text(), "pillars", pillar_sections("en"), "docs/concept.md"),
         "docs/de/konzept.md": fill((ROOT / "docs/de/konzept.md").read_text(), "pillars", pillar_sections("de"), "docs/de/konzept.md"),
         "ROADMAP.md": fill((ROOT / "ROADMAP.md").read_text(), "status", roadmap_status(), "ROADMAP.md"),
