@@ -126,7 +126,9 @@ if [ -n "$WHEEL_FILE" ]; then
   say "installing local wheel $WHEEL"
 else
   if [ "$VERSION" = "latest" ]; then
-    VERSION="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -n1)"
+    # The release page points to the newest release; unlike GitHub's API it has no
+    # limit for addresses without an account (60 an hour, shared behind one router).
+    VERSION="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" | sed -n 's|.*/tag/v\{0,1\}\([^/]*\)$|\1|p')"
     [ -n "$VERSION" ] || die "could not find the latest release"
   fi
   BASE="https://github.com/$REPO/releases/download/v$VERSION"
@@ -165,7 +167,10 @@ mkdir -p "$PREFIX/bin" "$PREFIX/releases" "$PREFIX/python"
 if [ ! -x "$PREFIX/bin/uv" ]; then
   # A fixed uv, checked against the checksums its makers published for it.
   curl -fsSL -o "$TMP/uv.tar.gz" "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$UVTRIPLE.tar.gz"
-  want="$(printf '%s\n' "$UV_SHA256" | awk -v f="uv-$UVTRIPLE.tar.gz" '$2 == f {print $1}')"
+  # Plain shell: minimal images (openSUSE Tumbleweed) come without awk.
+  want="$(printf '%s\n' "$UV_SHA256" | while read -r sum file; do
+    if [ "$file" = "uv-$UVTRIPLE.tar.gz" ]; then echo "$sum"; fi
+  done)"
   [ -n "$want" ] || die "no uv for $UVTRIPLE"
   [ "$(sha256sum "$TMP/uv.tar.gz" | cut -d' ' -f1)" = "$want" ] || die "uv does not match its checksum"
   tar -xzf "$TMP/uv.tar.gz" -C "$TMP"
@@ -244,7 +249,7 @@ install -d -m 0750 -o root -g opstend "$CONF" "$CONF/secrets"
 # The address other nodes use: the source address of the default route.
 ADDR="$ADDRESS"
 [ -n "$ADDR" ] || ADDR="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)"
-[ -n "$ADDR" ] || ADDR="$(hostname -I 2>/dev/null | awk '{print $1}')"
+[ -n "$ADDR" ] || ADDR="$(hostname -I 2>/dev/null | cut -d' ' -f1)"
 [ -n "$NAME" ] || NAME="$(cat /proc/sys/kernel/hostname)"
 case "$NAME$SITE" in *[!A-Za-z0-9._-]*) die "--name and --site may only contain letters, digits, '.', '_' and '-'" ;; esac
 LABEL_YAML=""
