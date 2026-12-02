@@ -14,15 +14,22 @@ const css = appCss
   .replace(/^:root\[data-theme="dark"\][^{]*\{[^}]*\}\n/gm, "")
   .replaceAll(':root:not([data-theme="light"]) ', "");
 // In the app short gestures play once; in the gallery they repeat with a pause.
+const gesture = (names, part = "body") => names.map((name) => `.zorec-mascot[data-gesture="${name}"] .zorec-mascot-${part}`).join(",");
+const mood = (name, part = ".zorec-mascot-body") => `.zorec-mascot[data-mood="${name}"] ${part}`;
 const looped = {
-  listening: ["listening", "0%,60%,100%{transform:none}78%{transform:translateY(1px) rotate(4deg)}"],
-  acknowledge: [":is(answered,ready,recovered)", "0%,64%,100%{transform:none}76%{transform:translateY(-5px)}90%{transform:translateY(1px)}"],
-  shake: ["failed", "0%,70%,100%{transform:none}76%{transform:translateX(-2.5px)}83%{transform:translateX(2px)}90%{transform:translateX(-1px)}"],
+  listening: [gesture(["listening"]), "0%,60%,100%{transform:none}78%{transform:translateY(1px) rotate(4deg)}"],
+  acknowledge: [gesture(["answered", "ready", "recovered"]), "0%,64%,100%{transform:none}76%{transform:translateY(-5px)}90%{transform:translateY(1px)}"],
+  shake: [gesture(["failed"]), "0%,70%,100%{transform:none}76%{transform:translateX(-2.5px)}83%{transform:translateX(2px)}90%{transform:translateX(-1px)}"],
+  puzzle: [gesture(["missing-data"]), "0%,100%{transform:none}25%,85%{transform:rotate(-6deg)}18%{transform:translateY(1px) rotate(-9deg)}"],
+  ask: [gesture(["missing-data"], "ask"), "0%,15%{transform:scale(0);opacity:0}30%,85%{transform:none;opacity:1}100%{transform:scale(0);opacity:0}"],
+  bump: [gesture(["limit"]), "0%,60%,100%{transform:none}70%{transform:translateX(2.5px)}76%{transform:translateX(-2px) rotate(-2deg)}86%{transform:translateX(1px)}"],
+  droop: [gesture(["offline"]), "0%,100%{transform:none}30%,85%{transform:translateY(1.5px) rotate(3deg)}"],
+  startle: [mood("critical"), "0%,60%,100%{transform:none}67%{transform:translateY(-3px) rotate(-4deg)}77%{transform:rotate(3deg)}87%{transform:rotate(-2deg)}"],
+  rebound: [mood("recovered"), "0%,64%,100%{transform:none}76%{transform:translateY(-5px)}90%{transform:translateY(1px)}"],
+  shy: [mood("embarrassed"), "0%,60%,100%{transform:none}80%{transform:translateY(2px) rotate(-5deg)}"],
 };
-const selectors = (pose) => (pose.startsWith(":is(") ? pose.slice(4, -1).split(",") : [pose])
-  .map((name) => `.zorec-mascot[data-gesture="${name}"] .zorec-mascot-body`).join(",");
 const gallery = "@media (prefers-reduced-motion: no-preference){"
-  + Object.entries(looped).map(([name, [pose, frames]]) => `@keyframes gallery-${name}{${frames}}${selectors(pose)}{animation:gallery-${name} 2.6s ease-out infinite}`).join("")
+  + Object.entries(looped).map(([name, [selector, frames]]) => `@keyframes gallery-${name}{${frames}}${selector}{animation:gallery-${name} 2.6s ease-out infinite}`).join("")
   + ".zorec-mascot-scan,.zorec-mascot[data-gesture] .zorec-mascot-port{animation-iteration-count:infinite!important}}";
 
 function standalone(gesture, mood) {

@@ -186,6 +186,40 @@
   .zorec-mascot[data-mood="working"] [data-mood-symbol="working"] > g:last-child .zorec-gear { animation-direction: reverse; }
   .zorec-mascot[data-mood="recovered"] .zorec-mascot-body { animation: zorec-acknowledge .55s ease-out; }
   .zorec-mascot[data-mood="embarrassed"] .zorec-mascot-body { animation: zorec-shy .75s ease-out; }
+  /* Parts that turn or grow around their own middle. */
+  .zorec-mascot :is(.zorec-mascot-marks [data-face], [data-mood-symbol], .zorec-mascot-cheeks) {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  /* Gestures that last while something runs repeat calmly; the others play once. */
+  .zorec-mascot[data-gesture="thinking"] .zorec-mascot-eyes { animation: zorec-ponder 2.8s ease-in-out infinite; }
+  .zorec-mascot[data-gesture="thinking"] .zorec-mascot-marks [data-face="thinking"] { animation: zorec-glow 1.4s ease-in-out infinite alternate; }
+  .zorec-mascot[data-gesture="verifying"] .zorec-mascot-marks [data-face="verifying"] { animation: zorec-focus 1.6s ease-in-out infinite; }
+  .zorec-mascot[data-gesture="executing"] .zorec-mascot-body { animation: zorec-busy .9s ease-in-out infinite; }
+  .zorec-mascot[data-gesture="scanning"] .zorec-mascot-eyes { animation: zorec-look-around 1.5s ease-in-out infinite; }
+  .zorec-mascot[data-gesture="awaiting-approval"] .zorec-mascot-body { animation: zorec-wait 3.2s ease-in-out infinite; }
+  .zorec-mascot[data-gesture="awaiting-approval"] .zorec-mascot-port { animation: zorec-glow 1.2s ease-in-out infinite alternate; }
+  .zorec-mascot[data-gesture="missing-data"] .zorec-mascot-body { animation: zorec-puzzle .8s ease-out forwards; }
+  .zorec-mascot[data-gesture="missing-data"] .zorec-mascot-ask { animation: zorec-pop .5s cubic-bezier(.3, 1.6, .5, 1) .25s both; }
+  .zorec-mascot[data-gesture="limit"] .zorec-mascot-body { animation: zorec-bump .6s ease-out; }
+  .zorec-mascot[data-gesture="limit"] .zorec-mascot-port { animation: zorec-work-signal .5s ease-in-out 3; }
+  .zorec-mascot[data-gesture="offline"] .zorec-mascot-body { animation: zorec-droop 1s ease-out forwards; }
+  .zorec-mascot[data-gesture="offline"] .zorec-mascot-eyes { animation: zorec-flicker 4s steps(1, end) infinite; }
+  .zorec-mascot[data-gesture="setup"] .zorec-mascot-marks [data-face="setup"] { animation: zorec-twist 3s ease-in-out infinite; }
+  .zorec-mascot[data-gesture="selection"] .zorec-mascot-eyes { animation: zorec-compare 2.4s ease-in-out infinite; }
+  .zorec-mascot[data-gesture="selection"] .zorec-mascot-marks [data-face="selection"] { animation: zorec-tick 2.4s ease-out infinite; }
+  .zorec-mascot[data-gesture="awaiting-download"] .zorec-mascot-marks [data-face="awaiting-download"] { animation: zorec-drop 1.2s ease-in-out infinite; }
+  .zorec-mascot[data-gesture="embarrassed"] .zorec-mascot-eyes { animation: zorec-look-away 3.5s ease-in-out infinite; }
+  /* Moods stay on the corner button for a long time: their symbol moves now and then. */
+  .zorec-mascot[data-mood="sleepy"]:not([data-gazing]) [data-mood-symbol="sleepy"] { animation: zorec-float 3s ease-in-out infinite; }
+  .zorec-mascot[data-mood="warning"] [data-mood-symbol="warning"] { animation: zorec-wobble 4s ease-in-out infinite; }
+  .zorec-mascot[data-mood="critical"] [data-mood-symbol="critical"] { animation: zorec-alarm 1.4s ease-in-out infinite; }
+  .zorec-mascot[data-mood="offline"] [data-mood-symbol="offline"] { animation: zorec-signal-lost 4s steps(1, end) infinite; }
+  .zorec-mascot[data-mood="approval"] [data-mood-symbol="approval"] { animation: zorec-hop 3.5s ease-in-out infinite; }
+  .zorec-mascot[data-mood="maintenance"] [data-mood-symbol="maintenance"] { animation: zorec-swing 2.4s ease-in-out infinite; }
+  .zorec-mascot[data-mood="recovered"] [data-mood-symbol="recovered"] { animation: zorec-pop .5s cubic-bezier(.3, 1.6, .5, 1) both, zorec-twinkle 3s ease-in-out .5s infinite; }
+  .zorec-mascot[data-mood="embarrassed"] .zorec-mascot-cheeks { animation: zorec-blush 3s ease-in-out infinite; }
+  .zorec-mascot[data-mood="embarrassed"] [data-mood-symbol="embarrassed"] { animation: zorec-swing 3s ease-in-out infinite; }
   .zorec .zorec-mascot[data-zorec-idle][data-gesture="listening"] .zorec-mascot-eyes {
     animation: zorec-blink 9s ease-in-out infinite;
   }
@@ -260,4 +294,119 @@
   24% { transform: translateX(-2.5px); }
   51% { transform: translateX(2px); }
   76% { transform: translateX(-1px); }
+}
+@keyframes zorec-ponder {
+  0%, 15%, 90%, 100% { transform: none; }
+  30%, 45% { transform: translate(-2.5px, -1.5px); }
+  60%, 75% { transform: translate(2.5px, -1.5px); }
+}
+@keyframes zorec-glow {
+  from { opacity: .25; }
+  to { opacity: 1; }
+}
+@keyframes zorec-focus {
+  0% { transform: scale(1.25); opacity: .2; }
+  45%, 100% { transform: none; opacity: 1; }
+}
+@keyframes zorec-busy {
+  0%, 50%, 100% { transform: none; }
+  25% { transform: translateY(-1.5px); }
+  75% { transform: translateY(-.7px); }
+}
+@keyframes zorec-look-around {
+  0%, 100% { transform: translateX(-3px); }
+  50% { transform: translateX(3px); }
+}
+@keyframes zorec-wait {
+  0%, 40%, 85%, 100% { transform: none; }
+  55% { transform: rotate(-4deg); }
+  70% { transform: rotate(4deg); }
+}
+@keyframes zorec-puzzle {
+  0% { transform: none; }
+  60% { transform: translateY(1px) rotate(-9deg); }
+  100% { transform: rotate(-6deg); }
+}
+@keyframes zorec-pop {
+  0% { transform: scale(0); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes zorec-bump {
+  0%, 100% { transform: none; }
+  30% { transform: translateX(2.5px); }
+  42% { transform: translateX(-2px) rotate(-2deg); }
+  60% { transform: translateX(1px); }
+}
+@keyframes zorec-droop {
+  to { transform: translateY(1.5px) rotate(3deg); }
+}
+@keyframes zorec-flicker {
+  0%, 100% { opacity: .5; }
+  62% { opacity: .15; }
+  66% { opacity: .7; }
+  70% { opacity: .2; }
+  74% { opacity: .5; }
+}
+@keyframes zorec-twist {
+  0%, 60% { transform: none; }
+  80% { transform: rotate(45deg) scale(1.3); }
+  100% { transform: rotate(90deg); }
+}
+@keyframes zorec-compare {
+  0%, 100% { transform: translateX(-2.5px); }
+  40%, 60% { transform: translateX(2.5px); }
+  80% { transform: none; }
+}
+@keyframes zorec-tick {
+  0%, 70% { transform: scale(0); opacity: 0; }
+  82% { transform: scale(1.3); opacity: 1; }
+  92%, 100% { transform: none; opacity: 1; }
+}
+@keyframes zorec-drop {
+  0% { transform: translateY(-2px); opacity: 0; }
+  30%, 70% { opacity: 1; }
+  100% { transform: translateY(2px); opacity: 0; }
+}
+@keyframes zorec-look-away {
+  0%, 20%, 80%, 100% { transform: none; }
+  35%, 65% { transform: translate(-2px, 1.5px); }
+}
+@keyframes zorec-float {
+  0% { transform: translate(-1px, 2px); opacity: 0; }
+  30%, 70% { opacity: 1; }
+  100% { transform: translate(2px, -3px); opacity: 0; }
+}
+@keyframes zorec-wobble {
+  0%, 30%, 100% { transform: none; }
+  8% { transform: rotate(-10deg); }
+  16% { transform: rotate(8deg); }
+  24% { transform: rotate(-4deg); }
+}
+@keyframes zorec-alarm {
+  0%, 100% { transform: none; opacity: 1; }
+  50% { transform: scale(1.15); opacity: .55; }
+}
+@keyframes zorec-hop {
+  0%, 30%, 100% { transform: none; }
+  10% { transform: translateY(-2.5px) rotate(-6deg); }
+  20% { transform: translateY(0) rotate(3deg); }
+}
+@keyframes zorec-swing {
+  0%, 100% { transform: rotate(-14deg); }
+  50% { transform: rotate(10deg); }
+}
+@keyframes zorec-twinkle {
+  0%, 70%, 100% { transform: none; }
+  80% { transform: scale(1.12) rotate(-4deg); }
+}
+@keyframes zorec-blush {
+  0%, 100% { opacity: .55; }
+  50% { opacity: 1; }
+}
+@keyframes zorec-signal-lost {
+  0%, 100% { opacity: 1; }
+  62% { opacity: .3; }
+  66% { opacity: 1; }
+  70% { opacity: .4; }
+  74% { opacity: 1; }
 }
