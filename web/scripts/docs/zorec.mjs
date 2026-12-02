@@ -18,14 +18,16 @@ const gesture = (names, part = "body") => names.map((name) => `.zorec-mascot[dat
 const mood = (name, part = ".zorec-mascot-body") => `.zorec-mascot[data-mood="${name}"] ${part}`;
 const looped = {
   listening: [gesture(["listening"]), "0%,60%,100%{transform:none}78%{transform:translateY(1px) rotate(4deg)}"],
-  acknowledge: [gesture(["answered", "ready", "recovered"]), "0%,64%,100%{transform:none}76%{transform:translateY(-5px)}90%{transform:translateY(1px)}"],
-  shake: [gesture(["failed"]), "0%,70%,100%{transform:none}76%{transform:translateX(-2.5px)}83%{transform:translateX(2px)}90%{transform:translateX(-1px)}"],
+  cheer: [gesture(["answered"]), "0%,60%,100%{transform:none}66%{transform:scale(1.06,.92)}74%{transform:translateY(-6px) scale(.95,1.06) rotate(-3deg)}82%{transform:scale(1.05,.94)}90%{transform:translateY(-2px) rotate(2deg)}"],
+  nod: [gesture(["ready"]), "0%,60%,76%,92%,100%{transform:none}68%,84%{transform:translateY(1.5px) scale(1.02,.95)}"],
+  relief: [gesture(["recovered"]), "0%,55%,100%{transform:none}70%{transform:translateY(2.5px) scale(1.04,.95)}86%{transform:translateY(-3px) scale(.98,1.03)}"],
+  shake: [gesture(["failed"]), "0%,66%,100%{transform:none}71%{transform:translateX(-3px) rotate(-3deg)}77%{transform:translateX(3px) rotate(3deg)}83%{transform:translateX(-2px) rotate(-1.5deg)}89%{transform:translateX(1px)}95%{transform:scale(1.04,.95)}"],
   puzzle: [gesture(["missing-data"]), "0%,100%{transform:none}25%,85%{transform:rotate(-6deg)}18%{transform:translateY(1px) rotate(-9deg)}"],
   ask: [gesture(["missing-data"], "ask"), "0%,15%{transform:scale(0);opacity:0}30%,85%{transform:none;opacity:1}100%{transform:scale(0);opacity:0}"],
   bump: [gesture(["limit"]), "0%,60%,100%{transform:none}70%{transform:translateX(2.5px)}76%{transform:translateX(-2px) rotate(-2deg)}86%{transform:translateX(1px)}"],
   droop: [gesture(["offline"]), "0%,100%{transform:none}30%,85%{transform:translateY(1.5px) rotate(3deg)}"],
   startle: [mood("critical"), "0%,60%,100%{transform:none}67%{transform:translateY(-3px) rotate(-4deg)}77%{transform:rotate(3deg)}87%{transform:rotate(-2deg)}"],
-  rebound: [mood("recovered"), "0%,64%,100%{transform:none}76%{transform:translateY(-5px)}90%{transform:translateY(1px)}"],
+  rebound: [mood("recovered"), "0%,55%,100%{transform:none}70%{transform:translateY(2.5px) scale(1.04,.95)}86%{transform:translateY(-3px) scale(.98,1.03)}"],
   shy: [mood("embarrassed"), "0%,60%,100%{transform:none}80%{transform:translateY(2px) rotate(-5deg)}"],
 };
 const gallery = "@media (prefers-reduced-motion: no-preference){"
