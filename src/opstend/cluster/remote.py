@@ -54,6 +54,8 @@ class ClusterRunner(Runner):
             resp = await client.post(f"{url}/cluster/exec", json=body)
         if resp.status_code == 403:
             raise PermissionError(resp.json().get("detail", "refused"))
+        if resp.status_code == 503:  # its agent is restarting: like a node out of reach
+            raise ConnectionError(resp.json().get("detail", "the node's agent did not answer"))
         resp.raise_for_status()
         data = resp.json()
         result = Result(argv, int(data["code"]), data["stdout"], data["stderr"])
@@ -73,7 +75,11 @@ class ClusterRunner(Runner):
         async with httpx.AsyncClient(verify=self._context(), timeout=timeout + 15) as client:
             resp = await client.post(f"{url}/cluster/exec", json=body)
         if resp.status_code == 503:
-            raise ConnectionRefusedError(resp.json().get("detail", "OpenBao unreachable"))
+            detail = str(resp.json().get("detail", "OpenBao unreachable"))
+            if detail.startswith("OpenBao"):
+                # Only then does the leading node pass the value on itself.
+                raise ConnectionRefusedError(detail)
+            raise ConnectionError(detail)  # its agent is restarting: try again later
         if resp.status_code in (403, 409):
             raise RuntimeError(resp.json().get("detail", "refused"))
         resp.raise_for_status()
