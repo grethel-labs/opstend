@@ -70,6 +70,22 @@ def test_network_topology_insights_and_explain(client):
     assert path["reachable"] is False  # guest network is isolated
 
 
+def test_a_path_can_be_asked_by_name(client):
+    """Regression: the tool for AI promises "a name or id", but only ids were understood,
+    so a model was told "unknown source or target" for machines that exist."""
+    graph = client.rt.fleet().graph
+    by_id = {"src": "client:a4:83:e7:00:00:12", "dst": "pve:home:101"}
+    names = {side: graph.vertices[vid].name for side, vid in by_id.items()}
+    expected = client.post("/api/network/explain", json=by_id).json()
+    assert client.post("/api/network/explain", json=names).json() == expected
+    shouted = {side: name.upper() for side, name in names.items()}
+    assert client.post("/api/network/explain", json=shouted).json() == expected
+    short = {**by_id, "dst": "101"}  # the last part of an id is enough when it is unique
+    assert client.post("/api/network/explain", json=short).json() == expected
+    unknown = client.post("/api/network/explain", json={**names, "dst": "no-such-box"}).json()
+    assert unknown["reachable"] is False and "no-such-box" in unknown["steps"][0]
+
+
 def test_updates_plan_and_rollout(client):
     data = client.get("/api/updates").json()
     assert data["waves"] and data["plan_error"] is None

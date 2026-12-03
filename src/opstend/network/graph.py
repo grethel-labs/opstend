@@ -373,8 +373,49 @@ class PathExplanation:
     steps: list[str]
 
 
+ENDPOINTS = ("host", "guest", "client")
+
+
+def resolve(g: NetworkGraph, wanted: str) -> list[str]:
+    """The vertices a person or a model means by `wanted`: an id, the last part of an id,
+    or a name in any case. Machines win over the bridges and switches that share a name.
+    Empty when nothing matches; more than one when the name is not unique.
+    """
+    if wanted in g.vertices:
+        return [wanted]
+    text = wanted.strip().lower()
+    if not text:
+        return []
+    found = [
+        v
+        for v in g.vertices.values()
+        if text in (v.id.lower(), v.name.lower(), v.id.lower().rsplit(":", 1)[-1])
+    ]
+    machines = [v for v in found if v.kind in ENDPOINTS]
+    return sorted(v.id for v in (machines or found))
+
+
 def explain(g: NetworkGraph, src: str, dst: str, port: int | None = None) -> PathExplanation:
-    """Explain in words how (or why not) `src` reaches `dst`."""
+    """Explain in words how (or why not) `src` reaches `dst`. Both may be ids or names."""
+    for wanted in (src, dst):
+        found = resolve(g, wanted)
+        if not found:
+            return PathExplanation(
+                False, [], [tr("OpsTend knows no system called {name}.", name=wanted)]
+            )
+        if len(found) > 1:
+            return PathExplanation(
+                False,
+                [],
+                [
+                    tr(
+                        "Several systems are called {name}. Use one of these ids: {ids}",
+                        name=wanted,
+                        ids=", ".join(found[:6]),
+                    )
+                ],
+            )
+    src, dst = resolve(g, src)[0], resolve(g, dst)[0]
 
     def vlan_and_net(vid: str) -> tuple[int | None, Network | None]:
         v = g.vertices[vid]
@@ -391,8 +432,6 @@ def explain(g: NetworkGraph, src: str, dst: str, port: int | None = None) -> Pat
             return (net.vlan if net else None), net
         return None, None
 
-    if src not in g.vertices or dst not in g.vertices:
-        return PathExplanation(False, [], [tr("unknown source or target")])
     svlan, snet = vlan_and_net(src)
     dvlan, dnet = vlan_and_net(dst)
     steps: list[str] = []
