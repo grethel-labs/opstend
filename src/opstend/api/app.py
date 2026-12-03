@@ -60,7 +60,7 @@ from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
 from opstend.cluster.placement import ROLES
 from opstend.core.jobs import Job, JobError, JobState, Step
-from opstend.core.models import GuestKind, Platform
+from opstend.core.models import Guest, GuestKind, Host, Platform
 from opstend.core.policy import Policy
 from opstend.core.store import StaleKey
 from opstend.deploy import analyzer
@@ -248,6 +248,27 @@ async def fetch_repo(url: str) -> tuple[dict[str, str], str | None]:
         return await sources.fetch_github(url)
     except sources.SourceError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+def by_id_or_name[T: (Host, Guest)](items: list[T], wanted: str, missing: str) -> T:
+    """One item by its id, or by a name that only it has (people and models use names).
+    Several items of that name: 409 with their ids."""
+    found = next((x for x in items if x.id == wanted), None)
+    if found is not None:
+        return found
+    named = [x for x in items if x.name.lower() == wanted.strip().lower()]
+    if len(named) == 1:
+        return named[0]
+    if named:
+        raise HTTPException(
+            409,
+            tr(
+                "Several systems are called {name}. Use one of these ids: {ids}",
+                name=wanted,
+                ids=", ".join(sorted(x.id for x in named)[:6]),
+            ),
+        )
+    raise HTTPException(404, missing)
 
 
 def build_app(rt: Runtime) -> FastAPI:
@@ -858,9 +879,8 @@ def build_app(rt: Runtime) -> FastAPI:
     async def host(host_id: str, _: Session = Depends(viewer)) -> dict[str, Any]:
         """One host with its guests, bridges, updates, findings, OpsTend node and insights."""
         f = rt.fleet()
-        h = next((x for x in f.hosts() if x.id == host_id), None)
-        if h is None:
-            raise HTTPException(404, tr("Host not found"))
+        h = by_id_or_name(f.hosts(), host_id, tr("Host not found"))
+        host_id = h.id
         return {
             "host": dump(h),
             "guests": dump([g for g in f.guests() if g.host_id == host_id]),
@@ -916,9 +936,8 @@ def build_app(rt: Runtime) -> FastAPI:
     async def guest(guest_id: str, _: Session = Depends(viewer)) -> dict[str, Any]:
         """One VM or container with its host, actions, service, recent jobs and insights."""
         f = rt.fleet()
-        g = next((x for x in f.guests() if x.id == guest_id), None)
-        if g is None:
-            raise HTTPException(404, tr("VM or container not found"))
+        g = by_id_or_name(f.guests(), guest_id, tr("VM or container not found"))
+        guest_id = g.id
         h = next((x for x in f.hosts() if x.id == g.host_id), None)
         return {
             "guest": dump(g),
