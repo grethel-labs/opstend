@@ -184,7 +184,11 @@ async def test_rules_say_where_vulnerability_data_comes_from_and_how_old_it_is(
         "used": "service", "finished": now.isoformat(),
         "data_updated": (now - timedelta(hours=5)).isoformat()}))  # fmt: skip
     a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
-    assert "https://advisories.example" in a.text and "5 hours" in a.text, a.text
+    first, second = a.text.split("\n")
+    assert first == (
+        "The security scan asks your vulnerability data service at https://advisories.example."
+    )
+    assert "5 hours" in second, a.text
     fleet.store.set_meta(scan.STATE, json.dumps({"used": "fallback", "finished": now.isoformat()}))
     a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
     assert "did not answer" in a.text and "public services" in a.text
