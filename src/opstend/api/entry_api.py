@@ -71,7 +71,7 @@ def routes(
     rt: Runtime,
     viewer: Callable[..., Any],
     operator: Callable[..., Any],
-    interactive: Callable[..., Any],
+    admin: Callable[..., Any],
 ) -> None:
     def adapters() -> dict[str, Any]:
         return dict(rt.adapters())
@@ -121,7 +121,7 @@ def routes(
         return out
 
     @app.post("/api/public-entry")
-    async def install(body: Install, request: Request, s: Any = Depends(interactive)) -> Any:
+    async def install(body: Install, request: Request, s: Any = Depends(admin)) -> Any:
         """Run the public entry (Caddy) on a host: one job with a preview. Ports 80 and
         443 of that host then answer for the names you publish. A second entry on another
         host serves the same names. The certificate authority is Let's Encrypt unless
@@ -193,7 +193,7 @@ def routes(
         )
 
     @app.delete("/api/public-entry/{workload_id}")
-    async def remove(workload_id: str, s: Any = Depends(interactive)) -> Any:
+    async def remove(workload_id: str, s: Any = Depends(admin)) -> Any:
         """Remove an entry OpsTend runs: one job. Its certificates go with it. If it was
         the last one, the names it served no longer answer; the public entries stay
         listed and work again when an entry is set up.
@@ -214,7 +214,7 @@ def routes(
         )
 
     @app.put("/api/public-entry/external")
-    async def use_external(body: External, s: Any = Depends(interactive)) -> dict[str, Any]:
+    async def use_external(body: External, s: Any = Depends(admin)) -> dict[str, Any]:
         """Say that a reverse proxy of your own is the public entry (or no longer).
         OpsTend then only lists, for each public entry, the host name and where to send
         its requests, and counts those applications as reached from the internet.

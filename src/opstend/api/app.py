@@ -699,7 +699,7 @@ def build_app(rt: Runtime) -> FastAPI:
     disaster_api.routes(app, rt, sessions, admin, interactive)
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)
     secrets_api.routes(app, rt, admin, interactive)
-    entry_api.routes(app, rt, viewer, operator, interactive)
+    entry_api.routes(app, rt, viewer, operator, admin)
     identity_api.routes(app, rt, sessions, admin, interactive, set_cookie)
 
     @app.get("/api/web-certificate", tags=["API tokens"])
