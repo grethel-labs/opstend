@@ -122,7 +122,6 @@ class Machine:
         self.store = Store()
         self.far_servers: list[subprocess.Popen] = []
         self.shelf = tempfile.mkdtemp(prefix="opstend-far-")
-        os.chmod(self.shelf, 0o755)  # noqa: S103 - an empty folder the other "host" lists
         for host_id, address in ((EDGE, self.address), (FAR, FAR_ADDRESS)):
             host = Host(id=host_id, name=host_id[6:], platform=Platform.LINUX, address=address)
             self.store.put("host", host_id, host.model_dump(mode="json"))

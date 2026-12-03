@@ -28,6 +28,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -442,7 +443,12 @@ async def test_plain_http_only_redirects(lab):
         capture_output=True, text=True,
     )  # fmt: skip
     code, _, where = out.stdout.partition(" ")
-    assert code == "308" and where.startswith("https://media.test.example"), out.stdout
+    to = urlsplit(where)
+    assert code == "308" and (to.scheme, to.hostname, to.path) == (
+        "https",
+        "media.test.example",
+        "/x",
+    ), out.stdout
 
 
 async def test_security_headers_are_set_unless_the_application_sets_its_own(lab):
@@ -503,6 +509,7 @@ WEBSOCKET_ASK = (
 def websocket(lab) -> ssl.SSLSocket:
     """An open WebSocket to the published application, after its first message."""
     context = ssl.create_default_context(cafile=str(lab.trusted))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     raw = socket.create_connection(("127.0.0.1", lab.https), timeout=10)
     tls = context.wrap_socket(raw, server_hostname="media.test.example")
     tls.sendall(WEBSOCKET_ASK)
