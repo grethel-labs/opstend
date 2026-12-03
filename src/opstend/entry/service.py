@@ -573,12 +573,25 @@ async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
         return
     runner = ctx.runner(entry.host_id)
     for c in links:
-        link = _link(entry, c)
         await runner.run(
             ["podman", "network", "create", "--internal", "--label",
-             f"opstend.workload={entry.id}", "--ignore", link],
+             f"opstend.workload={entry.id}", "--ignore", _link(entry, c)],
             check=False, timeout=60,
         )  # fmt: skip
+    if links:
+        # Before anything is connected: the new networks are closed to this host like
+        # every application's network.
+        res = await runner.run([OPSTEND, "isolate"], check=False, timeout=120)
+        if res.code != 0:
+            raise EntryError(
+                tr(
+                    "The firewall of {host} could not be set: {reason}",
+                    host=entry.host_id,
+                    reason=(res.stderr or res.stdout).strip()[-300:],
+                )
+            )
+    for c in links:
+        link = _link(entry, c)
         for argv in (
             ["podman", "network", "connect", "--alias", f"{c.to_workload}-{c.to_service}",
              link, f"{c.to_workload}-{c.to_service}"],

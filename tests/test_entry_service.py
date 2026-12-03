@@ -212,6 +212,10 @@ async def test_entry_and_application_on_one_host_talk_over_a_network_of_their_ow
     assert world.hosts.did("network", "create", "--internal", network)
     assert world.hosts.did("connect", "--alias", "media-web", network, "media-web")
     assert world.hosts.did("connect", network, "entry-server")
+    # The new network is closed to the host before anything is connected to it.
+    steps = [argv[-1] if argv[-1] == "isolate" else argv[2] for _, argv, _ in world.hosts.calls
+             if argv[-1] == "isolate" or argv[:2] == ["podman", "network"]]  # fmt: skip
+    assert steps == ["create", "isolate", "connect", "connect"]
     # The path is part of the entry, so that building it again connects it again.
     kept = world.store.get("workload", "entry")["connections"]
     assert [c["to_workload"] for c in kept] == ["media"]

@@ -94,6 +94,51 @@ jobs:
       # The tests mostly wait for real processes, so all of them run at once.
       - run: uv run pytest -m cluster -n 5 tests/integration -v --durations=5
 
+  entry:
+    name: Public entry (Caddy, ACME, host firewall)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Caddy and Pebble (an ACME certificate authority for tests), pinned
+        env:
+          CADDY_VERSION: "2.11.9"
+          CADDY_SHA256: 5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb
+          PEBBLE_VERSION: "2.10.3"
+          PEBBLE_SHA256: 7e33cf3e426b67e9e647c44e8cc91683caa8ab331f7a99e5e27fcee291c4c7e2
+          CHALLTESTSRV_SHA256: 00b2c5ef525cd8ad56cda898a7cac6169a10b0fd3f2a7456fe0cec92e7b36cb6
+        run: |
+          mkdir -p /tmp/entry && cd /tmp/entry
+          pebble="https://github.com/letsencrypt/pebble/releases/download/v${PEBBLE_VERSION}"
+          curl -fsSL -o caddy.tar.gz "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o pebble.tar.gz "${pebble}/pebble-linux-amd64.tar.gz"
+          curl -fsSL -o challtestsrv.tar.gz "${pebble}/pebble-challtestsrv-linux-amd64.tar.gz"
+          printf '%s  %s\n' "$CADDY_SHA256" caddy.tar.gz "$PEBBLE_SHA256" pebble.tar.gz "$CHALLTESTSRV_SHA256" challtestsrv.tar.gz | sha256sum --check -
+          tar -xzf caddy.tar.gz caddy
+          tar -xzf pebble.tar.gz
+          tar -xzf challtestsrv.tar.gz
+          chmod +x caddy pebble-linux-amd64/linux/amd64/pebble pebble-challtestsrv-linux-amd64/linux/amd64/pebble-challtestsrv
+          {
+            echo "CADDY=/tmp/entry/caddy"
+            echo "PEBBLE=/tmp/entry/pebble-linux-amd64/linux/amd64/pebble"
+            echo "PEBBLE_CHALLTESTSRV=/tmp/entry/pebble-challtestsrv-linux-amd64/linux/amd64/pebble-challtestsrv"
+          } >> "$GITHUB_ENV"
+      - name: Real Caddy against a real ACME authority
+        run: uv run pytest -m entry -n 0 tests/integration/test_entry_caddy.py -v --durations=5
+      - name: nftables, for the host firewall
+        run: command -v nft || sudo apt-get install -y --no-install-recommends nftables
+      # Podman, the pinned image and the host firewall on this machine itself.
+      - name: The entry on a real host
+        env:
+          ENTRY_HOST: "1"
+          ENTRY_LOGS: "1"
+        run: uv run pytest -m entry -n 0 tests/integration/test_entry_host.py -v -s --durations=5
+
   web:
     name: Web app
     runs-on: ubuntu-24.04
@@ -254,7 +299,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [lint, python, cluster, web, browsers, package, install, installer-lint]
+    needs: [lint, python, cluster, entry, web, browsers, package, install, installer-lint]
     runs-on: ubuntu-24.04
     steps:
       - name: All required jobs succeeded
