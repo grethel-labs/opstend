@@ -458,3 +458,26 @@ def test_every_suggestion_without_a_model_is_answered(client, lang):
         text = question if lang == "en" else i18n.translate(question, lang)
         r = client.post("/api/zorec", json={"question": text}).json()
         assert r["source"] == "rules" and r["state"] != "missing-data", (lang, text)
+
+
+def test_every_gesture_and_mood_moves():
+    """Every face of Zorec has its own animation (for people who allow motion)."""
+    root = Path(__file__).resolve().parent.parent / "web/src/components/mascot"
+    art = (root / "art.ts").read_text()
+    css = (root / "mascot.css").read_text()
+    motion = css.split("@media (prefers-reduced-motion: no-preference) {", 1)[1]
+    animated = {
+        (kind, name)
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", motion)
+        if "animation" in body
+        for kind, name in re.findall(r'data-(gesture|mood)="([a-z-]+)"', selector)
+    }
+    catalogs = {
+        "gesture": art.split("export const GESTURES", 1)[1].split("} as const", 1)[0],
+        "mood": art.split("export const MOODS", 1)[1].split("} as const", 1)[0],
+    }
+    for kind, block in catalogs.items():
+        names = re.findall(r'^  "?([a-z-]+)"?: \{ title:', block, re.M)
+        assert names
+        missing = [name for name in names if (kind, name) not in animated]
+        assert not missing, f"{kind}s without an animation: {missing}"
