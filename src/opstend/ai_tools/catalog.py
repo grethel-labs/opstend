@@ -64,7 +64,11 @@ def _text(description: str, **more: Any) -> dict[str, Any]:
 
 
 def _id(what: str) -> dict[str, Any]:
-    return _text(f"The id of the {what}, as a list tool returns it.", minLength=1, maxLength=200)
+    return _text(
+        f"The id of the {what}, as a list tool returns it (a name that only it has works too).",
+        minLength=1,
+        maxLength=200,
+    )
 
 
 def _read(name: str, title: str, description: str, path: str, **more: Any) -> Tool:

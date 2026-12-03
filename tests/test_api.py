@@ -251,3 +251,20 @@ def test_a_backup_of_another_application_cannot_hide_behind_a_name():
     describe = actions.descriptions(store)["workload.restore"][1]
     with pytest.raises(JobError, match="another application"):
         describe({"workload": "wiki", "backup": "b"})
+
+
+def test_details_can_be_asked_by_name(client):
+    """Regression, found in the lab: a model asked for a machine by its name and was told
+    it does not exist."""
+    hosts = client.get("/api/hosts").json()
+    host = hosts[0]
+    by_id = client.get(f"/api/hosts/{host['id']}").json()
+    assert client.get(f"/api/hosts/{host['name'].upper()}").json() == by_id
+    guest = client.get("/api/guests").json()[0]
+    assert client.get(f"/api/guests/{guest['name']}").json()["guest"]["id"] == guest["id"]
+    missing = client.get("/api/hosts/no-such-box")
+    assert missing.status_code == 404
+    twin = {**host, "id": host["id"] + "-twin"}
+    client.rt.store.put("host", twin["id"], twin)
+    again = client.get(f"/api/hosts/{host['name']}")
+    assert again.status_code == 409 and twin["id"] in again.json()["detail"]
