@@ -323,6 +323,8 @@ def build(
     for t in tunnels or []:
         g.connect(Edge(t.a_host, t.b_host, "vpn", label=t.name))
     for pub in publications or []:
+        if pub.state != "live" or not pub.proxy_host:
+            continue  # withdrawn, or served by a reverse proxy OpsTend does not know
         sid = f"service:{pub.service_id}"
         g.add(Vertex(sid, "service", pub.hostname, data={"public": pub.public}))
         g.connect(Edge(pub.proxy_host, sid, "publish", label=pub.hostname))

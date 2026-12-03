@@ -40,6 +40,7 @@ from opstend.entry import caddy, preflight
 from opstend.entry.hostside import Guard, HostRules, Reach
 from opstend.i18n import tr
 from opstend.system_services import Slot
+from opstend.workloads.models import ENTRY_LINK as LINK_REASON
 from opstend.workloads.models import Connection, Workload
 
 log = logging.getLogger("opstend.entry")
@@ -49,7 +50,6 @@ PROVIDER = "entry.provider"  # store meta: "external" while a reverse proxy of y
 APPLIED = "entry.applied"  # store meta: digests of what the hosts were given last
 ADAPTER = "caddy"
 SERVICE = "server"
-LINK_REASON = "public entry"
 MAX_ENTRIES = 2
 GONE = ("removed", "expired", "draft")
 CADDY_ISSUER = "Caddy Local Authority"
@@ -186,6 +186,165 @@ def new_id(store: Store, hostname: str) -> str:
     base = "pub-" + re.sub(r"[^a-z0-9]+", "-", hostname).strip("-")[:50]
     taken = {d["id"] for d in store.list("publication")}
     return next(c for n in range(1000) if (c := base if not n else f"{base}-{n}") not in taken)
+
+
+async def checks(
+    ctx: Ctx, hostname: str, certificate: str = "acme", exclude: str | None = None
+) -> list[preflight.Check]:
+    """The preflight for a host name, with what this installation knows."""
+    adapters = ctx.adapters()
+    names = {d["id"]: d.get("name", d["id"]) for d in ctx.store.list("workload")}
+    taken = {
+        p.hostname: names.get(p.workload_id or "", p.workload_id or p.service_id)
+        for p in publications(ctx.store)
+        if p.id != exclude
+    }
+    found = entries(ctx.store, adapters)
+    if not found and provider(ctx.store, adapters) == "external":
+        # A reverse proxy of your own: only what OpsTend can know is checked.
+        problem = preflight.hostname_problem(hostname)
+        out = [
+            preflight.Check(
+                "name",
+                problem is None,
+                problem or tr("{name} is a valid host name.", name=hostname),
+            )
+        ]
+        if hostname in taken:
+            out.append(
+                preflight.Check(
+                    "unique",
+                    False,
+                    tr("{name} already leads to {app}.", name=hostname, app=taken[hostname]),
+                    tr("Choose another name, or remove that entry first."),
+                )
+            )
+        return out
+    entry = None
+    if found:
+        first = found[0]
+        host = _hosts(ctx.store).get(first.host_id or "")
+        entry = preflight.Entry(
+            name=host.name if host else first.id,
+            address=host.address if host else "",
+            public=public_addresses(first),
+            running=first.state in ("running", "deploying"),
+        )
+    if ctx.live:
+        return await preflight.run(
+            hostname, certificate=certificate, entry=entry, taken=taken, resolver=ctx.resolver
+        )
+
+    async def resolver(_name: str) -> tuple[list[str], list[str]]:
+        return ([entry.wanted()] if entry else []), []
+
+    async def prober(_address: str, _port: int) -> bool:
+        return True
+
+    return await preflight.run(
+        hostname,
+        certificate=certificate,
+        entry=entry,
+        taken=taken,
+        resolver=resolver,
+        prober=prober,
+    )
+
+
+def document(
+    store: Store,
+    workload: Workload,
+    *,
+    service: str,
+    port: int,
+    hostname: str,
+    access: list[str],
+    certificate: str,
+    max_upload_mb: int,
+    user: str,
+) -> dict[str, Any]:
+    """A new publication as it is stored, or ValueError with what is wrong."""
+    if _port(workload, service, port) is None:
+        raise ValueError(tr("The application does not offer this port."))
+    if workload.environment == "sandbox":
+        raise ValueError(tr("A sandbox is never published. Take it into operation first."))
+    if workload.listen_all:
+        raise ValueError(tr("The public entry itself cannot be published."))
+    if problem := preflight.ranges_problem(access):
+        raise ValueError(problem)
+    host = _hosts(store).get(workload.host_id or "")
+    ranges = preflight.normal_ranges(access)
+    return Publication(
+        id=new_id(store, hostname),
+        hostname=hostname,
+        service_id=f"wl-{workload.id}",
+        proxy_host="",
+        target=target_of(workload, host, port),
+        public=not ranges,
+        workload_id=workload.id,
+        service=service,
+        port=port,
+        access=ranges,
+        certificate=certificate,
+        max_upload_mb=max_upload_mb,
+        created_by=user,
+    ).model_dump(mode="json")
+
+
+async def steps_for(
+    ctx: Ctx, workload: Workload, user: str
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """For an application that declares ports for the public with a host name: the
+    steps that publish them, and plain sentences about what is not published and why.
+    Without an entry nothing is published, and the sentence says so.
+    """
+    wanted = [o for o in offered(workload) if o["exposure"] == "public" and o["hostname"]]
+    if not wanted or workload.environment == "sandbox" or workload.listen_all:
+        return [], []
+    if provider(ctx.store, ctx.adapters()) == "none":
+        return [], [
+            str(
+                tr(
+                    "There is no public entry: {names} is not published, and the port is "
+                    "reachable in the local network only.",
+                    names=", ".join(str(o["hostname"]) for o in wanted),
+                )
+            )
+        ]
+    steps: list[dict[str, Any]] = []
+    notes: list[str] = []
+    for o in wanted:
+        name = str(o["hostname"]).strip().lower()
+        failed = preflight.blocking(await checks(ctx, name))
+        if failed:
+            notes.append(
+                str(
+                    tr(
+                        "{name} is not published yet: {why} {todo} Then add the public "
+                        "entry on the application's page.",
+                        name=name,
+                        why=failed[0].text,
+                        todo=failed[0].todo,
+                    )
+                )
+            )
+            continue
+        doc = document(
+            ctx.store,
+            workload,
+            service=o["service"],
+            port=o["port"],
+            hostname=name,
+            access=[],
+            certificate="acme",
+            max_upload_mb=1024,
+            user=user,
+        )
+        steps.append({"publication": doc["id"], "document": doc})
+        notes.append(
+            str(tr("{name} is published: open to everyone who knows the name.", name=name))
+        )
+    return steps, notes
 
 
 # --- what should be -------------------------------------------------------------------
@@ -887,6 +1046,34 @@ def overview(store: Store, adapters: dict[str, Any]) -> dict[str, Any]:
         "stale": stale(store, adapters),
         "publications": len(store.list("publication")),
     }
+
+
+def slot_state(store: Store, adapters: dict[str, Any]) -> tuple[Any, str, str]:
+    """The slot as the list of system services shows it."""
+    from opstend.system_services import Provider
+
+    link = "/settings?tab=entry"
+    count = sum(1 for p in publications(store) if p.state == PublicationState.LIVE)
+    found = entries(store, adapters)
+    if found:
+        hosts = _hosts(store)
+        names = ", ".join(hosts[e.host_id].name if e.host_id in hosts else e.id for e in found)
+        return (
+            Provider.MANAGED,
+            tr("Caddy on {nodes}; {count} application(s) published.", nodes=names, count=count),
+            link,
+        )
+    if provider(store, adapters) == "external":
+        return (
+            Provider.EXTERNAL,
+            tr("Your own reverse proxy; OpsTend lists {count} route(s) for it.", count=count),
+            link,
+        )
+    return (
+        Provider.NONE,
+        tr("Nothing is published: applications are reachable in the local network only."),
+        link,
+    )
 
 
 def shown(store: Store, pub: Publication, names: dict[str, str]) -> dict[str, Any]:

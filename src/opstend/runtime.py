@@ -1827,10 +1827,23 @@ class Runtime:
             except httpx.HTTPError:
                 epss = {}
         fleet = self.fleet()
-        public = {f"service/{p.service_id}" for p in fleet.publications() if p.public}
-        public |= {p.proxy_host for p in fleet.publications() if p.public}
+        # Facts, not labels: what is published now, and where the entry runs.
+        live = [
+            p
+            for p in fleet.publications()
+            if p.state == "live" and images.open_to_the_internet(p.access)
+        ]
+        adapters = dict(self.adapters())
+        entry_apps = entry_service.entries(self.store, adapters)
+        public = {f"service/{p.service_id}" for p in live}
+        if entry_service.provider(self.store, adapters) != "external":
+            public |= {p.proxy_host for p in live if p.proxy_host}
+        public |= {e.host_id for e in entry_apps if e.host_id}
         public |= images.reached_from_the_internet(
-            self.store.list("workload"), self.store.list("node")
+            self.store.list("workload"),
+            self.store.list("node"),
+            self.store.list("publication"),
+            {e.id for e in entry_apps},
         )
         ranked = scanner.prioritize(findings, feeds.kev, epss, scanner.Exposure(public, set()))
         network = [i.finding() for i in fleet.insights]

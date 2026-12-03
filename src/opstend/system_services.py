@@ -173,8 +173,12 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
             "/settings?tab=ai",
         )
 
-    for slot in (Slot.CREDENTIAL_BROKER, Slot.STORAGE, Slot.PUBLIC_ENTRY):
+    for slot in (Slot.CREDENTIAL_BROKER, Slot.STORAGE):
         found[slot] = (Provider.PLANNED, tr("OpsTend cannot provide this yet."), "")
+
+    from opstend.entry import service as entry
+
+    found[Slot.PUBLIC_ENTRY] = entry.slot_state(rt.store, dict(rt.adapters()))
 
     names = {d["id"]: d.get("name", d["id"]) for d in rt.store.list("host")}
     names_of_slots = titles()

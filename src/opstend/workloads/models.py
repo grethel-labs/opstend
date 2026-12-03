@@ -84,6 +84,10 @@ class NetworkPolicy(Stored):
         return value
 
 
+# The reason of a path the public entry made for itself (see opstend.entry.service).
+ENTRY_LINK = "public entry"
+
+
 class Connection(Stored):
     """An explicit path: services of this workload may reach `service:port` of another."""
 

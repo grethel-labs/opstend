@@ -24,6 +24,7 @@ from opstend.core.models import Guest, Host, HostDevice, Platform
 from opstend.deploy.spec import Exposure, ServiceSpec
 from opstend.i18n import tr
 from opstend.workloads.models import (
+    ENTRY_LINK,
     DeviceKind,
     DeviceRequest,
     Egress,
@@ -838,8 +839,43 @@ def public_address(address: str) -> bool:
         return False  # a name: where it points is not known here
 
 
-def isolation_summary(w: Workload, host_address: str | None = None) -> list[dict[str, Any]]:
+def _reachable(w: Workload, published: list[str]) -> tuple[bool, str]:
+    """Who reaches the application, as a fact: `published` are the host names the
+    public entry serves for it now.
+    """
+    level = w.exposure()
+    if w.listen_all:
+        return False, tr(
+            "This is the public entry: its ports 80 and 443 are open to every network this "
+            "host is in, including the internet if your router forwards them."
+        )
+    if published:
+        names = ", ".join(published)
+        if level == Exposure.PUBLIC:
+            return False, tr(
+                "Reachable through the public entry under {names}. Its port is open to the "
+                "entry only.",
+                names=names,
+            )
+        return False, tr(
+            "Reachable through the public entry under {names}, and from the local network.",
+            names=names,
+        )
+    if level == Exposure.PUBLIC:
+        return True, tr(
+            "Meant for the internet, but nothing is published: reachable from the local "
+            "network only."
+        )
+    if level == Exposure.LAN:
+        return True, tr("Reachable from the local network.")
+    return True, tr("Reachable only by OpsTend.")
+
+
+def isolation_summary(
+    w: Workload, host_address: str | None = None, published: list[str] | None = None
+) -> list[dict[str, Any]]:
     """Plain statements the UI shows before deployment."""
+    reach_ok, reach_text = _reachable(w, published or [])
     egress = Egress(w.network.egress)
     lan = w.network.lan and egress == Egress.INTERNET
     lines = [
@@ -862,14 +898,7 @@ def isolation_summary(w: Workload, host_address: str | None = None) -> list[dict
                 else tr("Full internet access.")
             ),
         },
-        {
-            "ok": w.exposure() != Exposure.PUBLIC,
-            "text": {
-                Exposure.INTERNAL: tr("Reachable only by OpsTend."),
-                Exposure.LAN: tr("Reachable from the local network."),
-                Exposure.PUBLIC: tr("Reachable from the internet through HTTPS."),
-            }[w.exposure()],
-        },
+        {"ok": reach_ok, "text": reach_text},
         {
             "ok": True,
             "text": tr(
@@ -877,7 +906,12 @@ def isolation_summary(w: Workload, host_address: str | None = None) -> list[dict
             ),
         },
     ]
-    if w.exposure() == Exposure.LAN and host_address and public_address(w.bind(host_address)):
+    if (
+        w.exposure() != Exposure.INTERNAL
+        and not w.listen_all
+        and host_address
+        and public_address(w.bind(host_address))
+    ):
         # On a rented server there is no "local network" in front of the port.
         lines.append(
             {
@@ -896,7 +930,11 @@ def isolation_summary(w: Workload, host_address: str | None = None) -> list[dict
                     "May reach {target} on port {port}: {reason}",
                     target=f"{c.to_workload}/{c.to_service}",
                     port=c.port,
-                    reason=c.reason or "–",
+                    reason=(
+                        tr("it serves that application under its host name")
+                        if c.reason == ENTRY_LINK
+                        else c.reason or "–"
+                    ),
                 ),
             }
         )

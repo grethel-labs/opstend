@@ -1678,7 +1678,7 @@ class LiveBackend:
             back = "builtin" if p["to"] == "openbao" else "openbao"
             await self.secrets("secrets.move", {"to": back})
             return
-        if action in ENTRY_ACTIONS:
+        if action in ("publication.publish", "publication.withdraw", "publication.remove"):
             await self.entry("undo", action, p, result)
             return
         if action in ("router.block", "router.unblock") and "before" in result:
