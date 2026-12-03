@@ -363,6 +363,9 @@ def routes(
             raise HTTPException(404, tr("Adapter not found"))
         w, adapter_def = resolve(req, manager.secret_placeholders(found))
         result: dict[str, Any] = manager.preview(w, adapter_def, hosts(), workloads())
+        # What happens to ports meant for the public, with and without an entry.
+        _, notes = await entry_service.steps_for(rt.entry_ctx(), w, "")
+        result["isolation"] = [*result["isolation"], *({"ok": False, "text": n} for n in notes)]
         return result
 
     @app.post("/api/workloads")

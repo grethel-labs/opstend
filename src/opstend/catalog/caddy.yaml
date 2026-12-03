@@ -31,7 +31,7 @@ settings:
   - {name: acme_email, label: Contact e-mail for the certificate authority, type: string, default: "", help: Optional. The authority writes to it before a certificate runs out.}
   - {name: acme_root, label: Root certificate of your own authority (PEM), type: string, default: "", help: Only for an authority that public lists do not know.}
   - {name: public_addresses, label: Public addresses of this entry, type: string, default: "", help: "Where host names must point: the address the internet reaches this entry at, such as your router's. Several separated by commas."}
-  - {name: status_path, label: Path of the request counters, type: string, default: status, help: Made up by OpsTend when it sets the entry up under System services.}
+  - {name: status_path, label: Path of the request counters, type: string, default: status, help: "Made up by OpsTend when it sets the entry up under Settings, Public access."}
 files:
   - service: server
     path: /etc/caddy/acme-roots.pem
@@ -145,6 +145,4 @@ network: {egress: internet}
 tests:
   - {name: The entry accepts connections, service: server, port: 443, path: tcp}
 backup_paths: [/data, /config]
-notes:
-  - An entry is either open to everyone or limited to address ranges. It does not ask people to sign in; the application does that itself.
 architectures: [amd64, arm64]

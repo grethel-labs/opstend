@@ -870,7 +870,7 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
         doc = Publication.model_validate(_fill(ctx, doc)).model_dump(mode="json")
         if provider(ctx.store, ctx.adapters()) == "none":
             raise EntryError(
-                tr("There is no public entry. Set one up under Settings, System services.")
+                tr("There is no public entry. Set one up under Settings, Public access.")
             )
         taken = {x.hostname for x in publications(ctx.store) if x.id != pub_id}
         if doc["hostname"] in taken:

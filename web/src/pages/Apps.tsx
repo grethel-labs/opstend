@@ -10,6 +10,7 @@ import { Recovery } from "../components/Recovery";
 import { MoveDialog } from "../components/MoveDialog";
 import { RoleLegend, RolePill, type Role } from "../components/ServiceRole";
 import { SystemServices } from "./SystemServices";
+import { AppPublicEntries } from "./PublicEntry";
 import { Card, Dialog, Empty, HealthPill, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
 import { go, href, useCan, useData, useRoute, useT, when, useLang } from "../lib";
 
@@ -474,6 +475,7 @@ export function WorkloadDetail({ id }: { id: string }) {
       )}
       {!sandbox && canAct && w.state === "running" && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
       {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={data.adapter.actions ?? []} onAction={act} />}
+      {!sandbox && <AppPublicEntries workload={w.id} canAct={canAct} start={flow.start} />}
       {!sandbox && <Recovery workload={w.id} canAct={canAct} onAction={act} />}
       {!sandbox && <AppVersions workload={w.id} canAct={canAct} onAction={act} />}
       {!sandbox && <Backups workload={w.id} canAct={canAct} onAction={act} />}

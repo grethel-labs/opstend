@@ -168,8 +168,8 @@ async def run(
             Check(
                 "entry",
                 False,
-                tr("There is no public entry yet."),
-                tr("Set one up under Settings, System services."),
+                tr("There is no public entry."),
+                tr("Set one up under Settings, Public access."),
             )
         )
         return checks

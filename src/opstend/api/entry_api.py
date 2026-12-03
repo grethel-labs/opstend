@@ -283,7 +283,7 @@ def routes(
         """
         if entry.provider(rt.store, adapters()) == "none":
             raise HTTPException(
-                409, tr("There is no public entry. Set one up under Settings, System services.")
+                409, tr("There is no public entry. Set one up under Settings, Public access.")
             )
         doc = rt.store.get("workload", body.workload)
         if doc is None or doc.get("state") in entry.GONE:

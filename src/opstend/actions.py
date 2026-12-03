@@ -173,13 +173,13 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     app = _name(store, "workload", doc.get("workload_id"))
     if doc.get("access"):
         return tr(
-            "Publish {app} under https://{hostname}, only for {ranges}",
+            "Publish {app} under https://{hostname} - only for {ranges}",
             app=app,
             hostname=doc.get("hostname"),
             ranges=", ".join(doc["access"]),
         )
     return tr(
-        "Publish {app} under https://{hostname}, open to everyone who knows the name",
+        "Publish {app} under https://{hostname} - open to everyone who knows the name",
         app=app,
         hostname=doc.get("hostname"),
     )
