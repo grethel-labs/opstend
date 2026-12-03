@@ -72,7 +72,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Ein fehlgeschlagenes Host-Update wird nicht zurückgerollt.
 - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
 - Auf deinen eigenen Rechnern ist jedes Backup eine volle Kopie; nur die Kopien außer Haus speichern bloß Änderungen.
-- Öffentliche Zugänge automatisch zurücknehmen.
+- Eine Anwendung über einen Eingangsknoten veröffentlichen und öffentliche Zugänge selbst zurücknehmen ist gebaut und mit echtem Caddy und einer Test-Zertifizierungsstelle geprüft; auf Lab-Maschinen ist es nicht gelaufen.
 
 <a id="adapters"></a>
 

@@ -112,6 +112,7 @@ d'abord dans un bac à sable.
 | [Mosquitto MQTT](https://mosquitto.org) | Broker MQTT pour capteurs et domotique. |
 | [OpenBao](https://openbao.org) | Coffre à secrets (le fork libre de Vault) pour les secrets de vos applications. |
 | [Paperless-ngx](https://docs.paperless-ngx.com) | Numérise, reconnaît et archive des documents. |
+| [Public entry (Caddy)](https://caddyserver.com) | The one door from outside. Serves your applications under their host names over HTTPS and gets their certificates. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Surveille les sites web et les services et vous prévient en cas de panne. |
 | [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Gestionnaire de mots de passe compatible avec les applications Bitwarden. |
 | [Whoami test service](https://github.com/traefik/whoami) | Petit service web qui affiche les détails des requêtes. Pratique pour tester les réseaux et la publication. |

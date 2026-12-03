@@ -14,7 +14,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Idea | Today | What is missing |
 | --- | --- | --- |
 | [One fleet, across sites](docs/concept.md#fleet) | ✅ works | UniFi is connected through the configuration file and tested only against recorded data. For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser. Rights per site (who may operate which location). Network equipment other than UniFi and Linux routers (OpenWrt, OPNsense, MikroTik). |
-| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | On Alpine, Arch and openSUSE security updates cannot be told apart; Alpine and openSUSE therefore install all updates by themselves, Arch waits for you. Each machine can be set otherwise. A failed host update is not rolled back. Reading release notes and security advisories of applications. On your own machines every backup is a full copy; only the copies outside the fleet keep what changed. Withdrawing public access automatically. |
+| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | On Alpine, Arch and openSUSE security updates cannot be told apart; Alpine and openSUSE therefore install all updates by themselves, Arch waits for you. Each machine can be set otherwise. A failed host update is not rolled back. Reading release notes and security advisories of applications. On your own machines every backup is a full copy; only the copies outside the fleet keep what changed. Publishing an application through an entry node and withdrawing public access by itself are built and tested with a real Caddy and a test certificate authority; they have not run on lab machines. |
 | [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Software that has to be built from source; adapters use published container images. Reading documentation on other web sites; paste what matters into the build. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
 | [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Rights per site - a role counts for the whole fleet. Passkeys. |
@@ -22,7 +22,6 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 **Only in the demo so far** (real systems refuse these in the preview):
 
 - `host.bridge_vlan_aware` – make a Proxmox bridge VLAN-aware (not yet tried on a real host; the page says how to do it in Proxmox)
-- `publication.withdraw` – withdraw a public entry (public entries are not built; close an application off instead)
 - `unifi.firewall_block` – add a UniFi firewall rule (needs real UniFi hardware to test)
 - `unifi.port_vlans` – change the VLANs of a UniFi port (needs real UniFi hardware to test)
 
@@ -51,9 +50,9 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
   roles, for OpsTend; the local emergency account stays.
 - [x] **Secrets in OpenBao** as a slot: built in or external, unsealed by itself or by a
   person (easy manual mode), permissions per node issued in the app.
-- [x] **No action that only works in the demo:** rebooting hosts live; what is not built
-  (public entries) or needs hardware the lab does not have (UniFi changes) is shown as
-  not possible, with the reason.
+- [x] **No action that only works in the demo:** rebooting hosts live; what needs
+  hardware the lab does not have (UniFi changes) is shown as not possible, with the
+  reason.
 - [x] **Network modules:** one interface; UniFi on it; a Linux router as the second
   module, tested in the lab.
 - [x] **Notifications by e-mail (SMTP) and Web Push**, next to ntfy and webhooks; a

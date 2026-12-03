@@ -71,7 +71,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - Un aggiornamento dell'host non riuscito non viene annullato.
 - La lettura delle note di rilascio e degli avvisi di sicurezza delle applicazioni.
 - Sulle tue macchine ogni backup è una copia completa; solo le copie fuori dalla flotta conservano ciò che è cambiato.
-- Il ritiro automatico dell'accesso pubblico.
+- Pubblicare un'applicazione tramite un nodo d'ingresso e ritirare da solo l'accesso pubblico: costruito e provato con un vero Caddy e un'autorità di certificazione di prova; non ha girato sulle macchine del laboratorio.
 
 <a id="adapters"></a>
 

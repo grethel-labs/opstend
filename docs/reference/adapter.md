@@ -164,8 +164,8 @@ with all capabilities dropped, behind the host's workload firewall.
 | --- | --- | --- | --- |
 | `container` | integer | **required** | Port inside the container |
 | `protocol` | string | `"tcp"` | `tcp` or `udp` |
-| `exposure` | Exposure | `"internal"` | `internal`: only this application's services. `lan`: also your networks. `public` is refused in drafts and behaves like `lan` today (there is no public proxy yet). |
-| `hostname` | string |  | Name for public access (planned) |
+| `exposure` | Exposure | `"internal"` | `internal`: only this application's services. `lan`: also your networks. `public`: meant for the internet. With a public entry (see [Publishing an application](../publishing.md)) and a `hostname` it is published when the application is installed, and its port is then open to the entry only; without an entry it is reachable from your networks only. Refused in drafts. |
+| `hostname` | string |  | Host name the public entry serves this port under, such as `media.example.org` |
 
 ### Resources
 
@@ -193,6 +193,7 @@ with all capabilities dropped, behind the host's workload firewall.
 | `user` | string |  | **No effect today.** Accepted and kept, but OpsTend does not act on it. Containers use the image's user, in their own user namespace without capabilities. |
 | `read_only` | boolean | `true` | The container's own files cannot be changed (volumes and `/tmp` can). Set `false` only if the software needs it. |
 | `depends_on` | list of string |  | Services that must be started first |
+| `capabilities` | list of `NET_BIND_SERVICE` |  | Capabilities beyond the few every container gets. Only `NET_BIND_SERVICE` is accepted: for images whose program is marked as binding ports below 1024 and does not start without. |
 
 ### Setting
 

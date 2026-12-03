@@ -312,6 +312,131 @@
       "title": "ProxmoxCluster",
       "type": "object"
     },
+    "PublicEntry": {
+      "additionalProperties": false,
+      "description": "The public entry: what serves applications under their host names over HTTPS.\nEither OpsTend runs it (`hosts`), or it is a reverse proxy of your own (`external`).",
+      "properties": {
+        "hosts": {
+          "description": "Host names where OpsTend runs the entry (Caddy); one, or two",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "title": "Hosts",
+          "type": "array"
+        },
+        "external": {
+          "default": false,
+          "description": "A reverse proxy of your own is the entry; OpsTend only lists the routes",
+          "title": "External",
+          "type": "boolean"
+        },
+        "acme_directory": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ACME directory (RFC 8555) of the certificate authority; empty: Let's Encrypt",
+          "title": "Acme Directory"
+        },
+        "acme_email": {
+          "default": "",
+          "description": "Contact address for the authority",
+          "title": "Acme Email",
+          "type": "string"
+        },
+        "acme_root": {
+          "default": "",
+          "description": "Root certificate (PEM) of an authority of your own, such as step-ca",
+          "title": "Acme Root",
+          "type": "string"
+        },
+        "public_addresses": {
+          "description": "IPv4 addresses the internet reaches the entry at (your router's, usually)",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Public Addresses",
+          "type": "array"
+        }
+      },
+      "title": "PublicEntry",
+      "type": "object"
+    },
+    "Publication": {
+      "additionalProperties": false,
+      "description": "An application's port served under a host name by the public entry.",
+      "properties": {
+        "hostname": {
+          "description": "Full host name in lowercase, for example media.example.org",
+          "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$",
+          "title": "Hostname",
+          "type": "string"
+        },
+        "app": {
+          "description": "Id of the application, as under `apps`",
+          "title": "App",
+          "type": "string"
+        },
+        "service": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Service of the application; needed if it offers several ports",
+          "title": "Service"
+        },
+        "port": {
+          "anyOf": [
+            {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Port"
+        },
+        "access": {
+          "description": "Address ranges that may open it, such as 192.168.1.0/24; empty: anyone",
+          "items": {
+            "type": "string"
+          },
+          "title": "Access",
+          "type": "array"
+        },
+        "certificate": {
+          "default": "acme",
+          "description": "`acme`: from the entry's certificate authority. `internal`: from Caddy's own authority, for names that are not public",
+          "enum": [
+            "acme",
+            "internal"
+          ],
+          "title": "Certificate",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hostname",
+        "app"
+      ],
+      "title": "Publication",
+      "type": "object"
+    },
     "Secret": {
       "additionalProperties": false,
       "description": "Where a secret comes from: exactly one of `env` or `file`.",
@@ -515,6 +640,24 @@
         "$ref": "#/$defs/App"
       },
       "title": "Apps",
+      "type": "array"
+    },
+    "public_entry": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PublicEntry"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "publications": {
+      "items": {
+        "$ref": "#/$defs/Publication"
+      },
+      "title": "Publications",
       "type": "array"
     }
   },

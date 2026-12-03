@@ -70,7 +70,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - A failed host update is not rolled back.
 - Reading release notes and security advisories of applications.
 - On your own machines every backup is a full copy; only the copies outside the fleet keep what changed.
-- Withdrawing public access automatically.
+- Publishing an application through an entry node and withdrawing public access by itself are built and tested with a real Caddy and a test certificate authority; they have not run on lab machines.
 
 <a id="adapters"></a>
 

@@ -72,7 +72,7 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 - Una actualización fallida del host no se revierte.
 - La lectura de notas de versión y avisos de seguridad de las aplicaciones.
 - En tus propias máquinas cada copia de seguridad es una copia completa; solo las copias fuera de la flota guardan lo que ha cambiado.
-- La retirada automática del acceso público.
+- Publicar una aplicación a través de un nodo de entrada y retirar por sí mismo el acceso público: construido y probado con un Caddy real y una autoridad de certificación de prueba; no se ha ejecutado en las máquinas del laboratorio.
 
 <a id="adapters"></a>
 

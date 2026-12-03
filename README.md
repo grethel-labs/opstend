@@ -110,6 +110,7 @@ Each runs sealed in, with the devices and network access you allow – try it in
 | [Mosquitto MQTT](https://mosquitto.org) | MQTT broker for sensors and home automation. |
 | [OpenBao](https://openbao.org) | Secrets store (the open fork of Vault) for the secrets of your applications. |
 | [Paperless-ngx](https://docs.paperless-ngx.com) | Scans, recognizes and archives documents. |
+| [Public entry (Caddy)](https://caddyserver.com) | The one door from outside. Serves your applications under their host names over HTTPS and gets their certificates. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Monitors websites and services and notifies you when they fail. |
 | [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager compatible with Bitwarden apps. |
 | [Whoami test service](https://github.com/traefik/whoami) | Tiny web service that shows request details. Useful to test networks and publishing. |
