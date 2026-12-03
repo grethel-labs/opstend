@@ -436,7 +436,7 @@ def desired(store: Store, adapters: dict[str, Any], without: str | None = None) 
         if w is None or port is None or host is None or w.state in GONE:
             out.problems[p.id] = str(tr("The application or its port no longer exists."))
             continue
-        if w.closed_off is not None:
+        if w.closed_off or port.exposure == Exposure.INTERNAL:
             out.problems[p.id] = str(tr("The application is closed off."))
             continue
         bind = w.bind(host.address)
@@ -650,7 +650,11 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
                         )
                     ) from exc
                 failed[host_id] = str(exc)[:300]
+                # What this host has is what it was given before: the entry counts as
+                # out of date until the host could be told.
                 digests["hosts"].pop(host_id, None)
+                if host_id in was.get("hosts", {}):
+                    digests["hosts"][host_id] = was["hosts"][host_id]
         if ctx.vpn is not None and (want.passages or was.get("passages")):
             from opstend.vpn.manager import Passage
 

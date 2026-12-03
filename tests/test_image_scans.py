@@ -95,14 +95,15 @@ def test_an_exploited_flaw_that_the_internet_reaches_closes_the_application_off(
 
 
 def test_closing_off_and_opening_again_restores_every_port():
-    doc = json.loads(json.dumps(APP))
+    # As stored: a workload that was never closed off carries the empty field.
+    doc = {**json.loads(json.dumps(APP)), "closed_off": None}
     doc["services"][0]["ports"][0]["hostname"] = "blog.example"
     original = json.loads(json.dumps(doc))
     closeoff.close(doc)
     assert closeoff.is_closed(doc) and doc["closed_off"]
     assert doc["services"][0]["ports"][0]["hostname"] is None
     closeoff.reopen(doc)  # what a person does later, from what was kept
-    assert doc == original
+    assert {**doc, "closed_off": None} == original
 
 
 def test_in_the_app_close_off_is_a_job_that_rolls_back():
