@@ -196,7 +196,8 @@ certificates for the published names and its account at the certificate authorit
 nothing of OpsTend: no token, no cluster certificate, no secret of an application.
 
 **What it can reach.** By itself nothing but the internet (for the certificate
-authority). For each live publication exactly one address and port: over a network of
+authority; an authority of your own in a private network is opened as one address and
+port). For each live publication exactly one address and port: over a network of
 its own with the one service on the same host, or through one firewall rule towards
 another host. While a publication is live, a port marked for the public accepts new
 connections only from the entry; a second firewall rule on the application's host sees

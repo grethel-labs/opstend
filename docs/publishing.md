@@ -84,6 +84,11 @@ certificate authority of the cluster because that one stands for OpsTend's nodes
 certificate from it for an application's name would let a container pass for part of
 OpsTend. If you run an authority of your own, use it through ACME instead.
 
+An authority in a private network (an address such as `192.168.1.30`, or a name that
+leads to one) is otherwise out of reach for a sealed-in container. OpsTend opens the way
+to exactly that address and port for the entry. For a name, the leading node looks it
+up; the entry's host must get the same answer.
+
 Certificates, their keys and the account at the authority are in the entry's volumes
 and part of its [backup](backups.md).
 

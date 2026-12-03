@@ -282,6 +282,45 @@ async def test_a_peer_with_access_to_the_network_needs_no_passage():
     assert world.desired().passages == [] and world.passages is None
 
 
+async def test_an_own_authority_known_by_name_is_looked_up_for_its_single_way_out():
+    world = World(
+        entry(acme_directory="https://ca.home.example:9000/acme/acme/directory"),
+        app("media", HOME),
+    )
+    assert world.desired().rules == {}, "nothing is known about the name yet"
+    seen = {"ca.home.example": ["192.168.1.30", "203.0.113.9"]}
+
+    async def resolver(name):
+        return seen.get(name, ["203.0.113.7"]), []
+
+    world.ctx.resolver = resolver
+    await world.publish()
+    # Only the address a sealed-in container cannot reach by itself gets a way out.
+    ways = [(r.address, r.port) for r in world.desired().rules[EDGE].reach]
+    assert ways == [("192.168.1.21", 80), ("192.168.1.30", 9000)]
+    assert not service.stale(world.store, CATALOG)
+    # The name leads elsewhere: the entry is out of date until it is told.
+    seen["ca.home.example"] = ["192.168.1.31"]
+    await service.observe(world.ctx, force=True)
+    assert service.stale(world.store, CATALOG)
+    await service.sync(world.ctx)
+    assert "192.168.1.31" in [r.address for r in world.desired().rules[EDGE].reach]
+    # A name that cannot be looked up for a moment keeps the way it had.
+    seen["ca.home.example"] = []
+    assert not await service.look_up_authority(world.ctx)
+    assert service.authority_addresses(world.store) == {"ca.home.example": ["192.168.1.31"]}
+
+
+async def test_an_entry_outside_reaches_an_own_authority_at_home_through_the_vpn():
+    world = World(
+        entry(acme_directory="https://192.168.1.30:9000/acme/acme/directory"),
+        app("media", HOME),
+        hosts=((EDGE, "203.0.113.7"), (HOME, "192.168.1.21"), ("linux:hub", "192.168.1.11")),
+    )
+    with_vpn(world)
+    assert ("10.213.0.2", "192.168.1.30", 9000) in world.desired().passages
+
+
 async def test_an_own_authority_in_a_private_network_gets_a_single_way_out():
     world = World(
         entry(acme_directory="https://192.168.1.30:9000/acme/acme/directory",

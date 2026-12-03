@@ -39,6 +39,7 @@ from opstend.entry import caddy, preflight
 from opstend.entry.hostside import Guard, HostRules, Reach
 from opstend.i18n import tr
 from opstend.system_services import Slot
+from opstend.workloads.isolation import PRIVATE_4
 from opstend.workloads.models import ENTRY_LINK as LINK_REASON
 from opstend.workloads.models import Connection, Workload
 
@@ -48,6 +49,8 @@ OPSTEND = "/opt/opstend/current/bin/opstend"
 PROVIDER = "entry.provider"  # store meta: "external" while a reverse proxy of your own is used
 APPLIED = "entry.applied"  # store meta: digests of what the hosts were given last
 COUNTED = "entry.counted"  # store meta: per entry, where the last count of its log stopped
+# store meta: the private addresses a certificate authority's host name leads to
+AUTHORITY = "entry.authority"
 ADAPTER = "caddy"
 SERVICE = "server"
 MAX_ENTRIES = 2
@@ -377,6 +380,62 @@ def _private(address: str) -> bool:
         return False
 
 
+_CLOSED = [ipaddress.ip_network(n.strip()) for n in PRIVATE_4.split(",")]
+
+
+def _closed_to_containers(address: str) -> bool:
+    """Whether the firewall keeps a sealed-in container from this address: then the
+    entry needs a way of its own to it."""
+    try:
+        ip = ipaddress.IPv4Address(address)
+    except ValueError:
+        return False
+    # Its own loopback is the container itself: no way out leads there.
+    return not ip.is_loopback and not ip.is_unspecified and any(ip in n for n in _CLOSED)
+
+
+def authority_addresses(store: Store) -> dict[str, list[str]]:
+    """Host name of a certificate authority -> the private addresses it leads to, as
+    looked up last (`look_up_authority`)."""
+    try:
+        found = json.loads(store.meta(AUTHORITY) or "{}")
+        return {str(name): [str(a) for a in addresses] for name, addresses in found.items()}
+    except (ValueError, AttributeError, TypeError):
+        return {}
+
+
+async def look_up_authority(ctx: Ctx) -> bool:
+    """A certificate authority of your own usually has a name that leads into a private
+    network, where a sealed-in container may not go. OpsTend looks the name up on this
+    node and keeps the private addresses, so that the entry gets exactly this way out.
+    A name that cannot be looked up now keeps what was known. Returns whether it changed.
+    """
+    if not ctx.live:
+        return False
+    known = authority_addresses(ctx.store)
+    now: dict[str, list[str]] = {}
+    for e in entries(ctx.store, ctx.adapters()):
+        name = urlsplit(options_of(e).acme_directory).hostname or ""
+        if not name or name in now:
+            continue
+        with contextlib.suppress(ValueError):
+            ipaddress.ip_address(name)
+            continue  # an address needs no looking up
+        try:
+            v4, _ = await ctx.resolver(name)
+        except Exception:
+            v4 = []
+        closed = sorted(a for a in v4 if _closed_to_containers(a))[:4]
+        if not v4 and name in known:
+            now[name] = known[name]
+        elif closed:
+            now[name] = closed
+    if now == known:
+        return False
+    await ctx.write({"op": "meta", "key": AUTHORITY, "value": json.dumps(now, sort_keys=True)})
+    return True
+
+
 def _tunnel_sources(store: Store, entry_host: str, app_host: str) -> tuple[str | None, list[str]]:
     """For an entry on a VPN peer: its tunnel address, and the addresses its requests
     arrive from at an application's host.
@@ -414,14 +473,22 @@ def desired(store: Store, adapters: dict[str, Any], without: str | None = None) 
     reach: dict[str, set[Reach]] = {}
     guards: dict[str, dict[tuple[str, int], set[str]]] = {}
     passages: set[tuple[str, str, int]] = set()
+    looked_up = authority_addresses(store)
     for e in found:
         out.links[e.id] = []
-        # A certificate authority in a private network is a single way out as well.
+        # A certificate authority in a private network is a single way out as well:
+        # named by its address, or by a name that was looked up.
         url = urlsplit(options_of(e).acme_directory)
-        if url.hostname and _private(url.hostname) and e.host_id:
+        name = url.hostname or ""
+        for address in [name] if _closed_to_containers(name) else looked_up.get(name, []):
+            if not e.host_id or not _closed_to_containers(address):
+                continue
             reach.setdefault(e.host_id, set()).add(
-                Reach(network=e.network_name, address=url.hostname, port=url.port or 443)
+                Reach(network=e.network_name, address=address, port=url.port or 443)
             )
+            tunnel, _ = _tunnel_sources(store, e.host_id, "")
+            if tunnel and _restricted(store, tunnel):
+                passages.add((tunnel, address, url.port or 443))
     for p in publications(store):
         if p.state != PublicationState.LIVE or not found:
             continue
@@ -645,6 +712,7 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
     (withdrawing must work while an application's host is away).
     """
     adapters = ctx.adapters()
+    await look_up_authority(ctx)
     want = desired(ctx.store, adapters, without)
     digests = want.digests()
     was = applied(ctx.store)
@@ -1016,6 +1084,10 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
     found = entries(ctx.store, adapters)
     now = datetime.now(UTC)
     changed = 0
+    if only is None and found:
+        # Where the certificate authority's name leads may have changed: the entry then
+        # counts as out of date and is brought up to date like after any other change.
+        await look_up_authority(ctx)
 
     def due(pub: Publication) -> bool:
         if pub.state != PublicationState.LIVE or (only is not None and pub.id != only):
