@@ -103,6 +103,19 @@ class Reconciler:
         self.engine = engine
         self.failures = failures_before_action
 
+    def _why(self, target: str) -> str:
+        """Failed checks, and what the last repair said when it failed: that is what a
+        person needs ("its data is not on its host any more ... restore it")."""
+        failed = tr("{failures} health checks in a row failed", failures=self.failures)
+        try:
+            last = next((j for j in self.engine.list() if j.target == target), None)
+        except Exception:  # only an addition to the text
+            return failed
+        error = next((s.error for s in last.steps if s.error), None) if last else None
+        if not error or last is None or last.state != JobState.FAILED:
+            return failed
+        return tr("{failed}. The last repair: {error}", failed=failed, error=str(error).rstrip("."))
+
     def propose(self, obs: Observations, now: datetime | None = None) -> list[Proposal]:
         now = now or datetime.now(UTC)
         out: list[Proposal] = []
@@ -115,7 +128,7 @@ class Reconciler:
                         Category.RESTART,
                         f"service/{svc.id}",
                         tr("Restart {svc_name}", svc_name=svc.name),
-                        tr("{failures} health checks in a row failed", failures=self.failures),
+                        self._why(f"service/{svc.id}"),
                         [Step(action="service.restart", params={"service": svc.id})],
                         key=f"restart:{svc.id}",
                     )
