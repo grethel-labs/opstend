@@ -20,6 +20,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -120,6 +121,8 @@ class Machine:
         self.root = Root()
         self.store = Store()
         self.far_servers: list[subprocess.Popen] = []
+        self.shelf = tempfile.mkdtemp(prefix="opstend-far-")
+        os.chmod(self.shelf, 0o755)  # noqa: S103 - an empty folder the other "host" lists
         for host_id, address in ((EDGE, self.address), (FAR, FAR_ADDRESS)):
             host = Host(id=host_id, name=host_id[6:], platform=Platform.LINUX, address=address)
             self.store.put("host", host_id, host.model_dump(mode="json"))
@@ -166,7 +169,7 @@ class Machine:
             self.far_servers.append(
                 subprocess.Popen(
                     [SUDO, "-n", "ip", "netns", "exec", "opstend-far", sys.executable, "-m",
-                     "http.server", str(port), "--bind", FAR_ADDRESS, "--directory", "/var/empty"],
+                     "http.server", str(port), "--bind", FAR_ADDRESS, "--directory", self.shelf],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 )
             )  # fmt: skip
@@ -177,6 +180,7 @@ class Machine:
         for server in self.far_servers:
             sudo("pkill", "-f", "http.server", check_=False)
             server.wait(10)
+        shutil.rmtree(self.shelf, ignore_errors=True)
         for argv in (
             ["podman", "rm", "-f", "entry-server", "media-web"],
             ["podman", "network", "rm", "-f", "opstend-link-entry-media", "opstend-wl-entry",
@@ -285,8 +289,8 @@ def machine():
 async def test_caddy_runs_sealed_from_the_pinned_image_and_holds_ports_80_and_443(machine):
     seen = machine.inspect("entry-server")
     assert seen["State"]["Running"] and seen["HostConfig"]["ReadonlyRootfs"]
-    added = {c.removeprefix("CAP_") for c in seen["HostConfig"]["CapAdd"] or []}
-    assert "NET_BIND_SERVICE" in added and not added & {"NET_ADMIN", "SYS_ADMIN", "NET_RAW"}
+    held = {c.removeprefix("CAP_") for c in seen["EffectiveCaps"] or []}
+    assert held == {"CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE", "NET_BIND_SERVICE"}
     assert not seen["HostConfig"]["Privileged"]
     assert "no-new-privileges" in str(seen["HostConfig"]["SecurityOpt"])
     assert seen["ImageName"].endswith("caddy:2.11.9-alpine")

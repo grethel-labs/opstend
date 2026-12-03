@@ -183,7 +183,8 @@ OWN = [
         "media-web",
     ],
     ["podman", "network", "connect", "opstend-link-entry-media", "entry-server"],
-    ["podman", "network", "rm", "-f", "opstend-link-entry-media"],
+    ["podman", "network", "disconnect", "-f", "opstend-link-entry-media", "entry-server"],
+    ["podman", "network", "rm", "opstend-link-entry-media"],
     ["podman", "logs", "--tail", "300", "entry-server"],
     [
         "podman", "run", "--rm", "--network", "opstend-wl-entry", "--cap-drop=ALL",

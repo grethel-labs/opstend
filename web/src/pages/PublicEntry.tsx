@@ -20,6 +20,9 @@ type Seen = {
   checked_at: string | null; addresses: string[]; dns_ok: boolean | null; serving: boolean | null;
   certificate_until: string | null; certificate_issuer: string; requests: number | null; error: string;
 };
+// A link among other words is told apart by more than its colour.
+const IN_TEXT = { textDecoration: "underline", textUnderlineOffset: 2 } as const;
+
 export type PublicEntryRow = {
   id: string; hostname: string; url?: string; workload_id: string | null; workload_name?: string;
   service: string | null; port: number | null; target: string; proxy_host: string; public: boolean;
@@ -46,7 +49,7 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
             : <span className="pill ok plain">{t("limited")}</span>}
       </div>
       <span className="muted" style={{ overflowWrap: "anywhere" }}>
-        {row.workload_id ? <a href={href(`/apps/${row.workload_id}`)}>{row.workload_name ?? row.workload_id}</a> : row.workload_name}
+        {row.workload_id ? <a style={IN_TEXT} href={href(`/apps/${row.workload_id}`)}>{row.workload_name ?? row.workload_id}</a> : row.workload_name}
         {" · "}<span className="mono">{row.target}</span>
         {!row.public && row.access.length > 0 && <> · {t("only for {ranges}", { ranges: row.access.join(", ") })}</>}
       </span>
@@ -128,7 +131,7 @@ export function PublicEntrySettings() {
           {data.provider === "external" && <p className="small">{t("OpsTend lists for each public entry the host name and where to send its requests, and counts those applications as reached from the internet. Certificates and routes are yours.")}</p>}
           {data.entries.map((e) => (
             <div key={e.workload} className="stack small" data-testid={`entry-node-${e.host_name}`} style={{ borderTop: "1px solid var(--line)", paddingTop: 10 }}>
-              <div className="row between"><b><a href={href(`/apps/${e.workload}`)}>{e.name}</a> · {e.host_name}</b><Pill state={e.state}>{t(e.state)}</Pill></div>
+              <div className="row between"><b><a style={IN_TEXT} href={href(`/apps/${e.workload}`)}>{e.name}</a> · {e.host_name}</b><Pill state={e.state}>{t(e.state)}</Pill></div>
               <span className="muted" style={{ overflowWrap: "anywhere" }}>{t("Certificates from {authority}", { authority: e.lets_encrypt ? "Let's Encrypt" : e.acme_directory })}{e.own_root ? ` · ${t("with its own root certificate")}` : ""}</span>
               <span className="muted">{e.public_addresses.length
                 ? t("Host names must point to {addresses}.", { addresses: e.public_addresses.join(", ") })
@@ -217,7 +220,7 @@ export function AppPublicEntries({ workload, canAct, start }: { workload: string
       {data.provider === "none" && (
         <div className="item small" data-testid="no-entry">
           <span>{t("There is no public entry: this application is reachable in the local network only.")}</span>
-          <span><a href={href("/settings?tab=entry")}>{t("Set up public access")}</a></span>
+          <span><a style={IN_TEXT} href={href("/settings?tab=entry")}>{t("Set up public access")}</a></span>
         </div>
       )}
       {data.publications.map((p) => <PublicEntryLine key={p.id} row={p} external={data.provider === "external"} start={canAct ? start : undefined} />)}

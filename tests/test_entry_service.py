@@ -219,6 +219,16 @@ async def test_entry_and_application_on_one_host_talk_over_a_network_of_their_ow
     # The path is part of the entry, so that building it again connects it again.
     kept = world.store.get("workload", "entry")["connections"]
     assert [c["to_workload"] for c in kept] == ["media"]
+    # Withdrawn: both leave the network, then it goes. Never by force - Podman would
+    # remove the entry and the application with it.
+    await service.run(world.ctx, "publication.withdraw", {"publication": "pub-media-example-org"})
+    left = [argv[2:] for _, argv, _ in world.hosts.calls
+            if argv[:2] == ["podman", "network"] and argv[2] in ("disconnect", "rm")]  # fmt: skip
+    assert left == [
+        ["disconnect", "-f", network, "entry-server"],
+        ["disconnect", "-f", network, "media-web"],
+        ["rm", network],
+    ]
 
 
 async def test_a_port_for_the_local_network_stays_open_to_it_when_published():
