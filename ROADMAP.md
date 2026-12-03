@@ -36,6 +36,11 @@ interface to the outside to follow a standard. 1.0 is released when **every box 
 ticked**, each verified on lab machines and recorded under *Built*. After 1.0, every
 function is reviewed again in turn for what is still missing (see *After 1.0*).
 
+On 3 December 2026 the owner widened 1.0: the services OpsTend needs live in their own
+public repositories with their own versions, reach their own 1.0 after tests on lab
+machines, and OpsTend 1.0 runs them. Services that are software of others with
+configuration (a reverse proxy) are built into OpsTend instead.
+
 Real hardware is not available yet: everything is tested on virtual machines of the lab.
 Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and phones),
 1.0 says so plainly instead of claiming it.
@@ -46,15 +51,26 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
   roles, for OpsTend; the local emergency account stays.
 - [x] **Secrets in OpenBao** as a slot: built in or external, unsealed by itself or by a
   person (easy manual mode), permissions per node issued in the app.
-- [x] **No action that only works in the demo:** rebooting hosts and withdrawing public
-  access live; what needs hardware the lab does not have (UniFi changes) is shown as not
-  possible, with the reason.
+- [x] **No action that only works in the demo:** rebooting hosts live; what is not built
+  (public entries) or needs hardware the lab does not have (UniFi changes) is shown as
+  not possible, with the reason.
 - [x] **Network modules:** one interface; UniFi on it; a Linux router as the second
   module, tested in the lab.
 - [x] **Notifications by e-mail (SMTP) and Web Push**, next to ntfy and webhooks; a
   decision can be approved from the notification through a signed one-time link.
 - [x] Per machine: which updates install by themselves.
 - [x] OpsTend as an MCP server; Zorec calls tools; the model service in its own repository.
+- [ ] **Vulnerability data as a slot:** built in (osv.dev, KEV and EPSS asked directly),
+  or from the vulnerability service
+  ([grethel-labs/advisories](https://github.com/grethel-labs/advisories): the OSV API
+  over a local mirror, with KEV and EPSS), run by OpsTend or elsewhere; with the service
+  the search works without internet.
+- [ ] **Public entries:** an application published through HTTPS from an entry node,
+  certificates by ACME, withdrawing live.
+- [ ] **The model service run by OpsTend:** grethel-labs/inference as the managed
+  provider of the AI model slot, models from a fixed table, installed without AI.
+- [ ] **The services at their own 1.0:** advisories and inference, each tested on lab
+  machines.
 
 ### Standards
 
@@ -73,7 +89,10 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
 - [x] **Usability pass:** every page on a phone and in both languages; accessibility
   checked with axe in the browser tests; every error says what to do.
 - [x] **Scale:** 200 simulated machines and 50 applications; pages and API stay fast.
-- [ ] **Soak:** 24 hours with failures injected (node loss, slow links, full disk).
+- [ ] **Soak:** 24 hours with failures injected (node loss, slow links, full disk). A
+  first run on 0.35.2 passed (2 to 3 December 2026, five nodes, 12 injected failures all
+  healed, no restart, no error outside the injected cut); the box is ticked by
+  a run on the code that becomes 1.0.
 - [ ] **Upgrades:** from every minor release of the last two months to 1.0, through the
   app.
 - [ ] **Install from the documentation alone** on a fresh VM, in German and English.
