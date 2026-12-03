@@ -244,3 +244,36 @@ def test_what_opstend_cannot_check_is_not_called_unreachable():
     assert not nothing_known.known and not nothing_known.reachable
     # What is known stays a plain answer.
     assert graph.explain(g, "app-1", "app-2").known
+
+
+def test_a_host_with_only_its_own_containers_is_not_wired():
+    """Regression, found in the lab: two Linux servers, each with containers of its own,
+    "did not reach" each other ("no link carries VLAN 1"), because their containers
+    counted as links. Nothing is known about the switches between them."""
+    lan = Network(id="lan", name="LAN", subnet="192.0.2.0/24")
+    servers = [
+        Host(id=f"linux:s{n}", name=f"s{n}", platform=Platform.LINUX, address=f"192.0.2.{n}")
+        for n in (1, 2)
+    ]
+    containers = [
+        Guest(
+            id=f"linux:s{n}:app",
+            host_id=f"linux:s{n}",
+            kind=GuestKind.CONTAINER,
+            native_id="app",
+            name=f"app-{n}",
+            state=GuestState.RUNNING,
+            nics=[Nic(name="eth0")],
+        )
+        for n in (1, 2)
+    ]
+    g = graph.build(
+        devices=[], clients=[], networks=[lan], firewall=[], hosts=servers,
+        guests=containers, bridges=[],
+    )  # fmt: skip
+    way = graph.explain(g, "s1", "s2")
+    assert way.reachable and not way.known
+    assert not graph.reaches_network(g, "linux:s1")
+    # With a switch both hang on, the answer is a plain one again.
+    g2, _ = fixture()
+    assert graph.reaches_network(g2, "pve:node:nuc-a")

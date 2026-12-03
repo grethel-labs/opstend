@@ -397,6 +397,23 @@ class PathExplanation:
 
 
 ENDPOINTS = ("host", "guest", "client")
+NETWORK_DEVICES = ("switch", "gateway", "ap")
+
+
+def reaches_network(g: NetworkGraph, start: str) -> bool:
+    """Whether OpsTend knows any switch, access point or gateway this machine hangs on.
+    A host with only its own VMs and containers attached does not count."""
+    seen = {start}
+    todo = [start]
+    while todo:
+        here = todo.pop()
+        if g.vertices[here].kind in NETWORK_DEVICES:
+            return True
+        for nxt, e in g.neighbors(here):
+            if nxt not in seen and e.kind not in ("vpn", "publish", "uplink"):
+                seen.add(nxt)
+                todo.append(nxt)
+    return False
 
 
 def resolve(g: NetworkGraph, wanted: str) -> list[str]:
@@ -466,23 +483,31 @@ def explain(g: NetworkGraph, src: str, dst: str, port: int | None = None) -> Pat
         return [*([src] if a != src else []), *path, *([dst] if b != dst else [])]
 
     steps: list[str] = []
-    unwired = [v for v in (a, b) if not g.neighbors(v)]
-    if unwired:
+    if (svlan or 1) == (dvlan or 1):
+        path = l2_path(g, a, b, svlan)
+        if path:
+            steps.append(tr("same VLAN {vlan}: switched directly", vlan=svlan or 1))
+            return PathExplanation(True, hops(path), steps)
+
+    def unknown(name: str) -> PathExplanation:
+        return PathExplanation(
+            False,
+            [],
+            [
+                tr(
+                    "OpsTend does not know how {name} is connected, so it cannot check the way",
+                    name=name,
+                )
+            ],
+            known=False,
+        )
+
+    blind = [v for v in (a, b) if not reaches_network(g, v)]
+    if blind:
         # OpsTend knows the machine but not its switches: say what follows from the
         # networks alone, and that the way itself is unchecked.
         if snet is None or dnet is None:
-            name = g.vertices[src if snet is None else dst].name
-            return PathExplanation(
-                False,
-                [],
-                [
-                    tr(
-                        "OpsTend does not know how {name} is connected, so it cannot check the way",
-                        name=name,
-                    )
-                ],
-                known=False,
-            )
+            return unknown(g.vertices[src if snet is None else dst].name)
         if snet is dnet:
             steps.append(tr("both are in the network {network}", network=snet.name))
         else:
@@ -493,23 +518,8 @@ def explain(g: NetworkGraph, src: str, dst: str, port: int | None = None) -> Pat
         steps.append(tr("OpsTend does not know the switches on the way"))
         return PathExplanation(True, [], steps, known=False)
     if (svlan or 1) == (dvlan or 1):
-        path = l2_path(g, a, b, svlan)
-        if path:
-            steps.append(tr("same VLAN {vlan}: switched directly", vlan=svlan or 1))
-            return PathExplanation(True, hops(path), steps)
         if (svlan is None and snet is None) or (dvlan is None and dnet is None):
-            name = g.vertices[src if (svlan is None and snet is None) else dst].name
-            return PathExplanation(
-                False,
-                [],
-                [
-                    tr(
-                        "OpsTend does not know how {name} is connected, so it cannot check the way",
-                        name=name,
-                    )
-                ],
-                known=False,
-            )
+            return unknown(g.vertices[src if (svlan is None and snet is None) else dst].name)
         return PathExplanation(
             False, [], [tr("no link carries VLAN {vlan} between them", vlan=svlan or 1)]
         )
