@@ -9,7 +9,9 @@ OpsTend created for a workload:
   everything is dropped unless the workload was explicitly allowed to reach the
   local network. Even then, the host itself stays closed.
 
-Connections that start outside (people using the application) are unaffected.
+Connections that start outside (people using the application) are unaffected, with
+one exception: a port that the public entry serves is open to the entry only (see
+`opstend.entry.hostside`, which also names the single addresses an entry may reach).
 The table is rebuilt from Podman's network list: before any container starts, at
 boot before containers come back, and by the agent if something removed it.
 Run as root (``opstend isolate``).
@@ -25,6 +27,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Any
 
+from opstend.entry import hostside
 from opstend.workloads import hostprep
 
 TABLE = "opstend_isolation"
@@ -42,6 +45,7 @@ PRIVATE_6 = "::1/128, fc00::/7, fe80::/10, ff00::/8"
 class Network:
     interface: str
     lan: bool  # allowed to reach the local network
+    name: str = ""
 
 
 def parse_networks(data: list[dict[str, Any]]) -> list[Network]:
@@ -55,7 +59,7 @@ def parse_networks(data: list[dict[str, Any]]) -> list[Network]:
         if not INTERFACE.fullmatch(interface):
             # Never skip a workload network silently: that would leave it open.
             raise RuntimeError(f"network {net.get('name')} has no usable interface name")
-        out.append(Network(interface, labels.get(LAN_LABEL) == "yes"))
+        out.append(Network(interface, labels.get(LAN_LABEL) == "yes", str(net.get("name") or "")))
     return sorted(out, key=lambda n: n.interface)
 
 
@@ -63,34 +67,47 @@ def _set(names: list[str]) -> str:
     return "{ " + ", ".join(f'"{n}"' for n in names) + " }"
 
 
-def rules(networks: list[Network]) -> str:
+def rules(networks: list[Network], entry: hostside.HostRules | None = None) -> str:
     """The complete table; loading it replaces the previous one in one step."""
     head = f"table inet {TABLE}\ndelete table inet {TABLE}\n"
-    if not networks:
+    entry = entry or hostside.HostRules()
+    guards = hostside.guard_lines(entry)
+    if not networks and not guards:
         return head
-    every = _set([n.interface for n in networks])
-    inward = [
-        f"iifname {every} ct state established,related accept",
-        f"iifname {every} meta l4proto {{ tcp, udp }} th dport 53 accept",
-        f"iifname {every} drop",
-    ]
-    through = []
-    closed = [n.interface for n in networks if not n.lan]
-    if closed:
-        limited = _set(closed)
-        through.append(f"iifname {limited} ct state established,related accept")
-        # Containers of one network talk to each other, also if bridged traffic is filtered.
-        through += [f'iifname "{name}" oifname "{name}" accept' for name in closed]
-        through += [
-            f"iifname {limited} ip daddr {{ {PRIVATE_4} }} drop",
-            f"iifname {limited} ip6 daddr {{ {PRIVATE_6} }} drop",
-        ]
 
-    def chain(name: str, lines: list[str]) -> str:
+    def chain(name: str, lines: list[str], hook: str = "", priority: int = -10) -> str:
         body = "".join(f"    {line}\n" for line in lines)
-        return f"  chain {name} {{\n    type filter hook {name} priority -10; policy accept;\n{body}  }}\n"
+        kind = f"type filter hook {hook or name} priority {priority}; policy accept;"
+        return f"  chain {name} {{\n    {kind}\n{body}  }}\n"
 
-    return f"{head}table inet {TABLE} {{\n{chain('input', inward)}{chain('forward', through)}}}\n"
+    chains = ""
+    if networks:
+        every = _set([n.interface for n in networks])
+        inward = [
+            f"iifname {every} ct state established,related accept",
+            f"iifname {every} meta l4proto {{ tcp, udp }} th dport 53 accept",
+            f"iifname {every} drop",
+        ]
+        through = []
+        closed = [n.interface for n in networks if not n.lan]
+        if closed:
+            limited = _set(closed)
+            through.append(f"iifname {limited} ct state established,related accept")
+            # Containers of one network talk to each other, also if bridged traffic is filtered.
+            through += [f'iifname "{name}" oifname "{name}" accept' for name in closed]
+            # The public entry reaches the single addresses its publications need.
+            through += hostside.reach_lines(
+                entry, {n.name: n.interface for n in networks if not n.lan and n.name}
+            )
+            through += [
+                f"iifname {limited} ip daddr {{ {PRIVATE_4} }} drop",
+                f"iifname {limited} ip6 daddr {{ {PRIVATE_6} }} drop",
+            ]
+        chains = chain("input", inward) + chain("forward", through)
+    if guards:
+        # Before port forwarding (-100): the packet still names the published port.
+        chains += chain("guard", guards, hook="prerouting", priority=-150)
+    return f"{head}table inet {TABLE} {{\n{chains}}}\n"
 
 
 def current_networks() -> list[Network]:
@@ -109,8 +126,9 @@ def apply() -> str:
     if shutil.which("podman") is None:
         return "no containers on this host"
     networks = current_networks()
+    entry = hostside.stored()
     if shutil.which("nft") is None:
-        if not networks:
+        if not networks and entry.empty():
             return "nothing to isolate"
         for tool, argv in hostprep.INSTALL:
             if shutil.which(tool):
@@ -118,7 +136,7 @@ def apply() -> str:
                 break
     subprocess.run(
         ["nft", "-f", "-"],  # noqa: S607
-        input=rules(networks),
+        input=rules(networks, entry),
         check=True,
         capture_output=True,
         text=True,
