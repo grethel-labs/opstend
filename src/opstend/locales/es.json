@@ -799,7 +799,7 @@
  "Host name": "Nombre de host",
  "Host names must point to {addresses}.": "Los nombres de host deben apuntar a {addresses}.",
  "Host names under which this application is reachable through the public entry.": "Nombres de host con los que esta aplicación es accesible a través de la entrada pública.",
- "How applications become reachable under a host name over HTTPS. The entry is the one place open to the outside; everything behind it stays sealed in.": "Cómo las aplicaciones pasan a ser accesibles con un nombre de host por HTTPS. La entrada es el único lugar abierto al exterior; todo lo que hay detrás sigue sellado.",
+ "How applications become reachable under a host name over HTTPS. The entry is the one place open to the outside; everything behind it stays sealed in.": "Cómo las aplicaciones pasan a ser accesibles con un nombre de host por HTTPS. La entrada es el único lugar abierto al exterior; todo lo que hay detrás sigue aislado.",
  "I no longer run a reverse proxy myself": "Ya no gestiono un proxy inverso propio",
  "I run a reverse proxy myself": "Gestiono yo un proxy inverso",
  "If a router is in front of {node}: forward TCP ports 80 and 443 to {address}. Some routers do not answer their own public address from inside; then this check cannot tell.": "Si hay un router delante de {node}: reenvía los puertos TCP 80 y 443 a {address}. Algunos routers no responden a su propia dirección pública desde dentro; entonces esta comprobación no puede saberlo.",

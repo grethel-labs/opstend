@@ -19,6 +19,7 @@ interface must update this page.
 | Desired state | YAML described by **JSON Schema** 2020-12: [apply](apply.schema.json), [adapters](adapter.schema.json) | editors check files with it |
 | Adapters from repositories | **Compose Specification** and Containerfiles are read to draft an adapter | the adapter format itself is OpsTend's own |
 | Installed app | **Web App Manifest** and a service worker (PWA) | |
+| Published applications (the public entry) | **HTTP/1.1** (RFC 9110, RFC 9112) and **HTTP/2** (RFC 9113) over **TLS 1.2 and 1.3** with the name in **SNI** (RFC 6066); **WebSocket** (RFC 6455, and RFC 8441 over HTTP/2); `Strict-Transport-Security` (RFC 6797); address ranges in **CIDR** notation (RFC 4632) | served by Caddy; no HTTP/3; [Publishing an application](../publishing.md) |
 | Releases | **Sigstore** signature of `SHA256SUMS`, SLSA build provenance, **CycloneDX** SBOMs | checked before every self-update |
 
 ## Between nodes
@@ -45,6 +46,7 @@ interface must update this page.
 | Notifications: webhooks | **Standard Webhooks** (HMAC-SHA256 over id, time and body; `webhook-id`, `webhook-timestamp`, `webhook-signature`) | verified against the specification's example |
 | Language models | **OpenAI Chat Completions** (also local servers), the **Anthropic Messages API** through the official SDK, **Ollama**'s chat API; tool calling in each | |
 | Model service | [grethel-labs/inference](https://github.com/grethel-labs/inference): OpenAI-compatible | |
+| Certificates for published applications | **ACME** (RFC 8555) with the **HTTP-01** check or **TLS-ALPN-01** (RFC 8737), through Caddy; the directory is Let's Encrypt or any authority that speaks ACME, with its root certificate in PEM | no DNS-01 check; names not in public DNS get a certificate from Caddy's own authority |
 | Secrets of applications | the **OpenBao / HashiCorp Vault HTTP API**: KV version 2, AppRole, Shamir unseal; TLS with the server certificate pinned | [Secrets and OpenBao](../secrets.md) |
 | Backups outside the fleet | **restic** repositories on the **S3 API** or **SFTP** | encrypted before they leave |
 | Vulnerability data | **OSV** schema and API, **CISA KEV** feed, **FIRST EPSS** API; Trivy | |
@@ -54,6 +56,7 @@ interface must update this page.
 ## Not yet
 
 Not built (see the [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md)):
-**WebAuthn** passkeys, **ACME** certificates, **SNMP** and **LLDP** for network devices,
+**WebAuthn** passkeys, **ACME** certificates for OpsTend's own web app (published
+applications have them), **SNMP** and **LLDP** for network devices,
 and moving UniFi reads to Ubiquiti's official Network API once it covers what OpsTend
 reads and can be tested on real hardware.

@@ -19,6 +19,7 @@ Who might attack and what is left over: [threat model](threat-model.md).
 | Moving data | Node to node over cluster mutual TLS; root-side import never follows symlinks and deletes nothing from an incomplete stream |
 | Fixed addresses | Only private addresses; an address in use elsewhere is not claimed, and only addresses OpsTend added are removed |
 | Application → host and network | A host firewall (`opstend isolate`) closes every workload network: towards its own host only DNS; no private networks (LAN, VPNs, other applications) unless a person allows “May reach devices in your local network” for it, and then still not its own host. It is set before the first container starts, restored at boot before containers return and by the agent if removed. Containers also run in their own user namespace with all capabilities dropped. |
+| Internet → published application | Only the public entry is open to the internet (TCP 80 and 443). Its container is sealed in like an application, with one extra capability to hold these ports; it reaches exactly the address and port of each published service and nothing else on its host, your local network or the VPN. Its admin interface is a Unix socket inside the container. A configuration is checked before it is loaded, and a name that does not answer is taken back ([Publishing an application](publishing.md)) |
 | Notification → approval | Off by default. A link is signed by a key of the cluster (HMAC-SHA256), names one job as previewed and one account, lasts four hours and works once (remembered on every node); opening it decides nothing; the account's role is checked when it is used; changes that need an administrator are never approved this way; turning the feature off deletes the key. Web Push messages are encrypted for the browser (RFC 8291); push services must be public HTTPS addresses |
 | Releases → nodes | Sigstore signature of SHA256SUMS bound to the release workflow identity; checksum of the wheel; fail closed; automatic rollback when the new version is unhealthy |
 | Model → actions | Model output is data; actions are checked against the registry and need the same approval as any job |
@@ -170,12 +171,60 @@ is installed anywhere, and each image is named by the digest that actually runs.
 database lives in the volume `opstend-trivy-cache`. An image that cannot be scanned
 shows up as *Security scan incomplete* on its application instead of looking clean.
 
-An application counts as reached from the internet when one of its ports is published to
-the public, or offered to the local network on a machine at another site (a rented
-server has no network in front of it). When such an application has a flaw from CISA's
-list of known exploited vulnerabilities, OpsTend offers to **close it off**: it restarts
-once with no port published and keeps its data. *Open again* restores exactly the ports
-it had. Both are ordinary jobs with a preview and a rollback.
+An application counts as reached from the internet when it has a public entry that is
+live and open to addresses outside private networks - through OpsTend's entry or a
+reverse proxy of your own -, or when it offers a port on a machine at another site (a
+rented server has no network in front of it). The public entry itself counts too. A port
+that an adapter marks as for the public, without an entry, is reachable in the local
+network only and does not count. When an application the internet reaches has a flaw
+from CISA's list of known exploited vulnerabilities, OpsTend offers to **withdraw its
+public entries** (the name stops answering, the application keeps running inside) and
+to **close it off**: it restarts once with no port published and keeps its data. *Open
+again* restores exactly the ports it had. All of these are ordinary jobs with a preview
+and a rollback.
+
+## The public entry
+
+The entry is the one place of a fleet that is meant to be open to the internet, so it is
+built to hold little and to reach little.
+
+**What it is.** One container with Caddy from a pinned image, on a host you choose. It
+runs like every application: its own user range, no new privileges, a read-only root
+file system, all capabilities dropped except those every container gets and
+`NET_BIND_SERVICE`, the only one an adapter can ask for. It holds the private keys of the
+certificates for the published names and its account at the certificate authority, and
+nothing of OpsTend: no token, no cluster certificate, no secret of an application.
+
+**What it can reach.** By itself nothing but the internet (for the certificate
+authority). For each live publication exactly one address and port: over a network of
+its own with the one service on the same host, or through one firewall rule towards
+another host. While a publication is live, a port marked for the public accepts new
+connections only from the entry; a second firewall rule on the application's host sees
+to that. An entry on an external host comes through the VPN, where the hub lets it
+reach that one address and port. Withdrawing or removing a publication takes these ways
+away again; `nft list table inet opstend_isolation` on a host shows them.
+
+**What a break-in there means.** Someone who takes over the entry's container can read
+and change the traffic of every published name, use the certificates' keys until they
+are revoked, and talk to the published ports of the published applications - what the
+internet can do anyway for open entries, and more than it can do for entries limited to
+address ranges. They cannot reach the host, other applications, other ports, the local
+network or OpsTend. Limiting an entry to address ranges is therefore no replacement for
+an application's own sign-in.
+
+**How it is changed.** Only by jobs. The configuration is generated from what is stored
+and never contains text from a person other than the checked host name, address ranges
+and the settings of the certificate authority. Caddy validates it before it is loaded;
+a refused configuration never replaces the one in use. The admin interface listens on a
+Unix socket inside the container, not on a network. OpsTend's root agent accepts the
+entry's firewall rules only as a validated list (addresses, ports, interface names),
+never as text for the firewall.
+
+**What is not there.** The entry does not ask anyone to sign in, does not filter
+requests (no web application firewall) and does not limit how often an address may ask.
+Caddy's own metrics are off: they keep counters per spelling of the requested name,
+which a stranger could use to fill the memory. OpsTend counts requests from the access
+log instead.
 
 ## Secrets
 
