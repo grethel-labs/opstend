@@ -29,9 +29,7 @@ HOST = Host(id="linux:edge", name="edge", platform=Platform.LINUX, address="192.
 
 
 def entry(workload_id="entry", **settings):
-    w = CATALOG["caddy"].instantiate(
-        workload_id, "Public entry", {"status_path": "x", **settings}, {}
-    )
+    w = CATALOG["caddy"].instantiate(workload_id, "Public entry", dict(settings), {})
     w.host_id, w.state = HOST.id, WorkloadState.RUNNING
     return w
 
@@ -74,7 +72,8 @@ def test_caddy_runs_sealed_with_one_added_right_for_ports_80_and_443():
 def test_the_first_configuration_is_the_one_opstend_generates_for_no_name():
     w = entry(acme_root="-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----")
     files = {f["path"]: f["content"] for f in w.files}
-    assert json.loads(files["/etc/caddy/opstend.json"]) == caddy.config([], service.options_of(w))
+    assert files["/etc/caddy/opstend.json"] == caddy.text(caddy.config([]))
+    assert service.options_of(w).acme_roots
     assert "MIIB" in files["/etc/caddy/acme-roots.pem"]
     assert json.loads(files["/etc/caddy/opstend.json"])["admin"] == {"listen": caddy.ADMIN}
 

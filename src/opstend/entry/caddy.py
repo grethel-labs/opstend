@@ -19,8 +19,10 @@ What it sets, and why:
   withdrawn serves nothing of any application.
 * **Certificates** per name: from the ACME CA of the entry (RFC 8555, HTTP-01 and
   TLS-ALPN-01), or from Caddy's own CA for names that are not public.
-* **Access log** as JSON lines in a file that rotates, and request counters per host
-  name on a status port that is not published.
+* **Access log** as JSON lines in a file that rotates. OpsTend counts the requests of
+  each name from it (`opstend.entry.hostside.count`). Caddy's own request counters per
+  host name are not used: they keep one set of numbers for every spelling of a name
+  with a port, which anyone could use to fill the entry's memory.
 """
 
 from __future__ import annotations
@@ -33,7 +35,6 @@ from typing import Any
 ADMIN = "unix//tmp/caddy-admin.sock"
 HTTP_PORT = 80
 HTTPS_PORT = 443
-STATUS_PORT = 9180
 LETS_ENCRYPT = "https://acme-v02.api.letsencrypt.org/directory"
 # Written from the entry's setting `acme_root`; named in the configuration only when filled.
 ACME_ROOTS = "/etc/caddy/acme-roots.pem"
@@ -78,11 +79,9 @@ class Options:
     acme_directory: str = LETS_ENCRYPT
     acme_email: str = ""
     acme_roots: bool = False  # the file ACME_ROOTS holds the CA's own root
-    status_path: str = ""  # request counters under this path; empty: no status port
     access_log: str = ACCESS_LOG  # empty: no access log (the tests' temporary folders)
     http_port: int = HTTP_PORT
     https_port: int = HTTPS_PORT
-    status_port: int = STATUS_PORT
     admin: str = ADMIN
 
 
@@ -174,20 +173,6 @@ def config(routes: list[Route], options: Options | None = None) -> dict[str, Any
         http["http_port"] = options.http_port
     if options.https_port != HTTPS_PORT:
         http["https_port"] = options.https_port
-    if options.status_path:
-        http["metrics"] = {"per_host": True}
-        servers["status"] = {
-            "listen": [f":{options.status_port}"],
-            "automatic_https": {"disable": True},
-            "routes": [
-                {
-                    "match": [{"path": [f"/{options.status_path}"]}],
-                    "handle": [{"handler": "metrics"}],
-                    "terminal": True,
-                },
-                {"handle": [_static(404, "")]},
-            ],
-        }
     apps: dict[str, Any] = {"http": http}
     policies = []
     acme = [r.hostname for r in routes if r.certificate != "internal"]
@@ -198,6 +183,10 @@ def config(routes: list[Route], options: Options | None = None) -> dict[str, Any
         policies.append({"subjects": internal, "issuers": [{"module": "internal"}]})
     if policies:
         apps["tls"] = {"automation": {"policies": policies}}
+    if internal:
+        # Caddy's own authority stays inside its volume: it never tries to add its root
+        # to the trust store of whatever it runs on.
+        apps["pki"] = {"certificate_authorities": {"local": {"install_trust": False}}}
     out: dict[str, Any] = {"admin": {"listen": options.admin}, "apps": apps}
     if options.access_log:
         out["logging"] = {
@@ -227,25 +216,3 @@ def text(document: dict[str, Any]) -> str:
 def digest(document: Any) -> str:
     blob = json.dumps(document, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
-
-
-def requests_by_host(metrics: str) -> dict[str, int]:
-    """Requests per host name since Caddy started, from its Prometheus text."""
-    out: dict[str, int] = {}
-    for line in metrics.splitlines():
-        if not line.startswith("caddy_http_request_duration_seconds_count{"):
-            continue
-        labels, _, value = line.partition("} ")
-        fields = dict(
-            part.split("=", 1) for part in labels.split("{", 1)[1].split(",") if "=" in part
-        )
-        if fields.get("server", "").strip('"') != SERVER:
-            continue
-        host = fields.get("host", "").strip('"')
-        try:
-            count = int(float(value.split()[0]))
-        except (ValueError, IndexError):
-            continue
-        if host:
-            out[host] = out.get(host, 0) + count
-    return out

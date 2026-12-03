@@ -168,6 +168,7 @@ OWN = [
     ["opstend", "vpn-apply"],
     # the public entry: Caddy checks and loads its configuration, read from stdin
     ["opstend", "entry-apply"],
+    ["opstend", "entry-requests"],
     ["podman", "exec", "-i", "entry-server", "caddy", "validate", "--config", "-"],
     [
         "podman", "exec", "-i", "entry-server", "caddy", "reload", "--config", "-",

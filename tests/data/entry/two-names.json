@@ -4,9 +4,6 @@
  },
  "apps": {
   "http": {
-   "metrics": {
-    "per_host": true
-   },
    "servers": {
     "entry": {
      "idle_timeout": "5m",
@@ -236,40 +233,13 @@
      "tls_connection_policies": [
       {}
      ]
-    },
-    "status": {
-     "automatic_https": {
-      "disable": true
-     },
-     "listen": [
-      ":9180"
-     ],
-     "routes": [
-      {
-       "handle": [
-        {
-         "handler": "metrics"
-        }
-       ],
-       "match": [
-        {
-         "path": [
-          "/s3cr3t"
-         ]
-        }
-       ],
-       "terminal": true
-      },
-      {
-       "handle": [
-        {
-         "body": "",
-         "handler": "static_response",
-         "status_code": 404
-        }
-       ]
-      }
-     ]
+    }
+   }
+  },
+  "pki": {
+   "certificate_authorities": {
+    "local": {
+     "install_trust": false
     }
    }
   },

@@ -41,6 +41,7 @@ OPSTEND_COMMANDS = (
     "isolate",
     "router-apply",
     "entry-apply",
+    "entry-requests",
     "backup-delete",
     "offsite",
 )

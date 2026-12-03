@@ -1,4 +1,5 @@
-"""The part of the public entry that runs as root on a host: firewall rules.
+"""The part of the public entry that runs as root on a host: firewall rules, and
+counting requests from the entry's access log (`opstend entry-requests`, at the end).
 
 Two things an entry needs from the host firewall, and both are narrow:
 
@@ -17,9 +18,12 @@ of the table `opstend isolate` builds (see `workloads.isolation`), also at boot.
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import re
+import stat
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -139,3 +143,71 @@ def apply(rules: HostRules, path: Path = STATE) -> str:
     return (
         f"{len(rules.reach)} way(s) out for the entry, {len(rules.guards)} guarded port(s); {done}"
     )
+
+
+# --- counting requests ------------------------------------------------------------------
+
+LOG_FILE = "access.log"
+MAX_READ = 64 * 1024 * 1024  # per call; the log rotates at 20 MB
+MAX_LINE = 1024 * 1024
+
+
+class Counting(BaseModel):
+    """Count the requests in an entry's access log from where the last count stopped."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    workload: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,40}$")
+    inode: int = Field(default=0, ge=0)  # the file the last count read
+    offset: int = Field(default=0, ge=0)  # and how far
+    names: list[str] = Field(default_factory=list, max_length=512)
+
+
+def count(req: Counting, folder: str | None = None) -> dict[str, Any]:
+    """Requests per host name in the lines written since the last count. Only names
+    that were asked for are counted, so what a stranger sends as a name fills nothing.
+    A file that was rotated away in between is not read to its end: a count may miss
+    the requests of the minutes before a rotation.
+    """
+    if folder is None:
+        if os.geteuid() != 0:
+            raise PermissionError("must run as root")
+        from opstend.workloads import transfer
+
+        folder = transfer.volume_path(f"opstend-{req.workload}-logs")
+    try:
+        # The log is written by the container: never follow where a link in it points.
+        fd = os.open(os.path.join(folder, LOG_FILE), os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return {"inode": 0, "offset": 0, "counts": {}}
+    names = {n.lower() for n in req.names}
+    counts: dict[str, int] = {}
+    with os.fdopen(fd, "rb") as log:
+        seen = os.fstat(log.fileno())
+        if not stat.S_ISREG(seen.st_mode):
+            raise ValueError("the access log is not a file")
+        start = req.offset if seen.st_ino == req.inode and req.offset <= seen.st_size else 0
+        log.seek(start)
+        position = start
+        while position - start < MAX_READ:
+            line = log.readline(MAX_LINE)
+            if not line.endswith(b"\n"):
+                if len(line) < MAX_LINE:
+                    break  # not written to its end: next time
+                # Longer than any request Caddy accepts: passed over, not counted.
+                position += len(line)
+                while (rest := log.readline(MAX_LINE)) and not rest.endswith(b"\n"):
+                    position += len(rest)
+                position += len(rest)
+                continue
+            position += len(line)
+            try:
+                host = json.loads(line)["request"]["host"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            if not isinstance(host, str):
+                continue
+            name = host.lower().partition(":")[0]
+            if name in names:
+                counts[name] = counts.get(name, 0) + 1
+    return {"inode": seen.st_ino, "offset": position, "counts": counts}

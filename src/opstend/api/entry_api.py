@@ -173,7 +173,6 @@ def routes(
             "acme_email": body.acme_email,
             "acme_root": root,
             "public_addresses": ", ".join(addresses),
-            "status_path": entry.new_status_path(),
         }
         if found:
             # Both entries serve the same names with certificates of the same authority.

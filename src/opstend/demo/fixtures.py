@@ -1025,7 +1025,7 @@ def load(store: Store) -> None:
     _containers(store, push)
     # The public entry: Caddy on the machine with the public address.
     entry = catalog["caddy"].instantiate(
-        "entry", "Public entry", {"public_addresses": "203.0.113.10", "status_path": "demo"}, {}
+        "entry", "Public entry", {"public_addresses": "203.0.113.10"}, {}
     )
     entry.host_id, entry.state, entry.created_by = "linux:edge-01", WorkloadState.RUNNING, "anna"
     _containers(store, entry)

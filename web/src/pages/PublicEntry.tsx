@@ -57,7 +57,7 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
           {s.dns_ok === false && <Pill state="failed">{t("DNS does not point to the entry")}</Pill>}
           {s.serving && until && <Pill state="ok">{t("Certificate valid until {date}", { date: until })}</Pill>}
           {s.serving === false && <Pill state="failed">{t("does not answer")}</Pill>}
-          {s.requests != null && <span className="muted">{t("{n} requests since the entry started", { n: s.requests })}</span>}
+          {s.requests != null && <span className="muted">{t("{n} requests since it was published", { n: s.requests })}</span>}
         </span>
       )}
       {live && !external && !s.checked_at && <span className="muted">{t("Not looked at yet.")}</span>}

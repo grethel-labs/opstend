@@ -328,7 +328,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             Category.RESTART,
             lambda p: tr(
                 "Bring the public entry up to date: its configuration is checked, then "
-                "loaded without dropping connections"
+                "loaded while requests in progress finish"
             ),
         ),
         "entry.release": (

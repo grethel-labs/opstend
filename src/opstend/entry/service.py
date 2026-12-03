@@ -25,7 +25,6 @@ import ipaddress
 import json
 import logging
 import re
-import secrets as pysecrets
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -48,6 +47,7 @@ log = logging.getLogger("opstend.entry")
 OPSTEND = "/opt/opstend/current/bin/opstend"
 PROVIDER = "entry.provider"  # store meta: "external" while a reverse proxy of your own is used
 APPLIED = "entry.applied"  # store meta: digests of what the hosts were given last
+COUNTED = "entry.counted"  # store meta: per entry, where the last count of its log stopped
 ADAPTER = "caddy"
 SERVICE = "server"
 MAX_ENTRIES = 2
@@ -131,7 +131,6 @@ def options_of(entry: Workload) -> caddy.Options:
         acme_directory=str(s.get("acme_directory") or caddy.LETS_ENCRYPT),
         acme_email=str(s.get("acme_email") or ""),
         acme_roots=bool(str(s.get("acme_root") or "").strip()),
-        status_path=str(s.get("status_path") or ""),
     )
 
 
@@ -143,10 +142,6 @@ def public_addresses(entry: Workload) -> list[str]:
         except ValueError:
             continue
     return out
-
-
-def new_status_path() -> str:
-    return pysecrets.token_hex(16)
 
 
 def _hosts(store: Store) -> dict[str, Host]:
@@ -763,17 +758,47 @@ async def probe(ctx: Ctx, entry: Workload, hostname: str) -> Probe:
     return parse_probe(res.stdout, res.stderr, res.code)
 
 
-async def requests(ctx: Ctx, entry: Workload) -> dict[str, int]:
-    """Requests per host name since the entry started."""
-    path = options_of(entry).status_path
-    if not ctx.live or not path or not entry.host_id:
+async def new_requests(ctx: Ctx) -> dict[str, int]:
+    """Requests per host name since the last count, read from the access log of every
+    entry by its host. Where each count stopped is kept, so nothing is counted twice.
+    """
+    found = [e for e in entries(ctx.store, ctx.adapters()) if e.host_id]
+    names = sorted(p.hostname for p in publications(ctx.store) if p.state == PublicationState.LIVE)
+    if not ctx.live or not found or not names:
         return {}
-    res = await ctx.runner(entry.host_id).run(
-        ["podman", "run", "--rm", "--network", entry.network_name, "--cap-drop=ALL", _image(ctx),
-         "-sS", "--max-time", "10", f"http://{SERVICE}:{caddy.STATUS_PORT}/{path}"],
-        check=False, timeout=90,
-    )  # fmt: skip
-    return caddy.requests_by_host(res.stdout) if res.code == 0 else {}
+    try:
+        marks = dict(json.loads(ctx.store.meta(COUNTED) or "{}"))
+    except ValueError:
+        marks = {}
+    out: dict[str, int] = {}
+    now: dict[str, Any] = {}
+    for e in found:
+        mark = marks.get(e.id) or {}
+        now[e.id] = mark
+        ask = {
+            "workload": e.id,
+            "inode": int(mark.get("inode", 0)),
+            "offset": int(mark.get("offset", 0)),
+            "names": names,
+        }
+        try:
+            res = await ctx.runner(str(e.host_id)).run(
+                [OPSTEND, "entry-requests"],
+                input_data=json.dumps(ask).encode(),
+                check=False,
+                timeout=120,
+            )
+            seen = json.loads(res.stdout) if res.code == 0 else None
+        except Exception:
+            seen = None
+        if not isinstance(seen, dict):
+            continue  # a host that is away: counted when it is back
+        for name, n in (seen.get("counts") or {}).items():
+            out[str(name)] = out.get(str(name), 0) + int(n)
+        now[e.id] = {"inode": int(seen.get("inode", 0)), "offset": int(seen.get("offset", 0))}
+    if now != marks:
+        await ctx.write({"op": "meta", "key": COUNTED, "value": json.dumps(now)})
+    return out
 
 
 async def _why_no_certificate(ctx: Ctx, entry: Workload, hostname: str) -> str:
@@ -971,14 +996,25 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
     found = entries(ctx.store, adapters)
     now = datetime.now(UTC)
     changed = 0
-    counts: dict[str, int] | None = None
-    for pub in publications(ctx.store):
-        if only is not None and pub.id != only:
-            continue
-        if pub.state != PublicationState.LIVE:
-            continue
+
+    def due(pub: Publication) -> bool:
+        if pub.state != PublicationState.LIVE or (only is not None and pub.id != only):
+            return False
         last = pub.status.checked_at
-        if not force and only is None and last and now - last < CHECK_EVERY:
+        return bool(force or only is not None or not last or now - last >= CHECK_EVERY)
+
+    every = publications(ctx.store)
+    if not any(due(pub) for pub in every):
+        return 0
+    counts = await new_requests(ctx)
+    for pub in every:
+        counted = (pub.status.requests or 0) + counts.get(pub.hostname, 0)
+        if not due(pub):
+            doc = ctx.store.get("publication", pub.id)
+            if doc is not None and pub.hostname in counts and pub.state == PublicationState.LIVE:
+                # Not looked at this time, but its requests were counted with the others.
+                doc["status"] = {**(doc.get("status") or {}), "requests": counted}
+                await _put(ctx, doc)
             continue
         status = PublicationStatus(checked_at=now)
         if not found:
@@ -1006,9 +1042,7 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
             if not seen.serving:
                 why = seen.error or await _why_no_certificate(ctx, entry, pub.hostname)
                 status.error = why or str(tr("The entry does not answer for this name."))
-            if counts is None:
-                counts = await requests(ctx, entry)
-            status.requests = counts.get(pub.hostname, 0) if ctx.live else pub.status.requests
+            status.requests = counted if ctx.live else pub.status.requests
         problem = desired(ctx.store, adapters).problems.get(pub.id)
         if problem:
             status.error = problem

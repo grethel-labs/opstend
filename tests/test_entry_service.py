@@ -39,6 +39,8 @@ class Hosts(Runner):
         self.serving: set[str] = set()  # names Caddy serves right now
         self.loaded: dict | None = None
         self.issues = True  # whether a certificate arrives
+        self.asked: list[dict] = []  # what was to be counted
+        self.counts = True
 
     def on(self, host_id: str) -> "Hosts":
         self.host = host_id
@@ -50,6 +52,14 @@ class Hosts(Runner):
         def answer(code=0, out="", err=""):
             return Result(list(argv), code, out, err)
 
+        if argv[-1] == "entry-requests":
+            if not self.counts:
+                return answer(1, err="no such volume")
+            asked = json.loads(input_data)
+            self.asked.append(asked)
+            counts = {n: 7 for n in asked["names"] if n == "media.example.org"}
+            return answer(out=json.dumps({"inode": 5, "offset": asked["offset"] + 100,
+                                          "counts": counts}))  # fmt: skip
         if argv[-1] == "entry-apply":
             if self.refuse == "entry-apply":
                 return answer(1, err="nft: syntax error")
@@ -73,11 +83,6 @@ class Hosts(Runner):
             if self.loaded is not None and not self.issues:
                 return answer(35, out="\n000", err="curl: (35) TLS alert, internal error (592)")
             return answer(out="\n421", err=CERT)
-        if argv[:2] == ["podman", "run"]:
-            return answer(
-                out="caddy_http_request_duration_seconds_count"
-                '{code="200",host="media.example.org",server="entry"} 7\n'
-            )
         if argv[:2] == ["podman", "logs"]:
             return answer(
                 out='{"level":"error","msg":"could not get certificate","identifier":'
@@ -105,7 +110,7 @@ def app(workload_id: str, host_id: str, exposure: str = "public") -> dict:
 
 
 def entry(workload_id: str = "entry", host_id: str = EDGE, **settings) -> dict:
-    values = {"status_path": "s3cr3t", "public_addresses": "203.0.113.7", **settings}
+    values = {"public_addresses": "203.0.113.7", **settings}
     w = CATALOG["caddy"].instantiate(workload_id, "Public entry", values, {})
     w.host_id, w.state = host_id, WorkloadState.RUNNING
     return w.model_dump(mode="json")
@@ -514,6 +519,30 @@ async def test_hsts_is_turned_on_only_after_a_certificate_of_the_authority_was_s
     assert await service.observe(world.ctx) == 0
 
 
+async def test_requests_are_counted_from_the_entrys_log_and_never_twice():
+    world = World(entry(), app("media", HOME), app("wiki", HOME))
+    done = await world.publish()
+    await world.publish(workload_id="wiki", hostname="wiki.example.org")
+    await service.verify(world.ctx, "publication.publish", done["p"], done["result"])
+    assert world.hosts.asked[-1] == {
+        "workload": "entry", "inode": 0, "offset": 0,
+        "names": ["media.example.org", "wiki.example.org"],
+    }  # fmt: skip
+    assert world.stored()["status"]["requests"] == 7
+    # The other name was not looked at, and no request for it was seen.
+    assert world.stored("pub-wiki-example-org")["status"]["requests"] is None
+    assert await service.observe(world.ctx, force=True) == 2
+    assert world.hosts.asked[-1]["inode"] == 5 and world.hosts.asked[-1]["offset"] == 100
+    assert world.stored()["status"]["requests"] == 14, "added to what was counted before"
+    assert world.stored("pub-wiki-example-org")["status"]["requests"] == 0
+    assert json.loads(world.store.meta(service.COUNTED)) == {"entry": {"inode": 5, "offset": 200}}
+    # A host that does not answer: nothing is lost, the count goes on from where it stopped.
+    world.hosts.counts = False
+    await service.observe(world.ctx, force=True)
+    assert world.stored()["status"]["requests"] == 14
+    assert json.loads(world.store.meta(service.COUNTED))["entry"]["offset"] == 200
+
+
 async def test_what_the_watch_sees_when_a_name_stops_answering():
     world = World(entry(), app("media", HOME))
     await world.publish()
@@ -564,5 +593,4 @@ def test_the_slot_says_what_fills_it():
     removed = {**entry("old"), "state": "removed"}
     world.store.put("workload", "old", removed)
     assert [e.id for e in service.entries(world.store, CATALOG)] == ["entry"]
-    assert service.options_of(service.entries(world.store, CATALOG)[0]).status_path == "s3cr3t"
     assert timedelta(minutes=1) < service.CHECK_EVERY

@@ -303,7 +303,9 @@ def test_a_reverse_proxy_of_your_own_only_gets_the_list(client):
 
 def test_loading_again_is_a_job_too(client):
     job = finish(client, client.post("/api/public-entry/apply"))
-    assert job["steps"][0]["action"] == "entry.apply" and "without dropping" in job["title"]
+    assert (
+        job["steps"][0]["action"] == "entry.apply" and "requests in progress finish" in job["title"]
+    )
 
 
 # --- an application installed with a port for the public -------------------------------

@@ -159,6 +159,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="set the firewall rules of the public entry on this host (JSON on stdin, root)",
     )
     sub.add_parser(
+        "entry-requests",
+        help="count the requests in the public entry's access log (JSON on stdin, root)",
+    )
+    sub.add_parser(
         "service-address", help="add or release a workload's fixed address (JSON on stdin, root)"
     )
     sub.add_parser("backup-delete", help="delete one backup from this host (JSON on stdin, root)")
@@ -250,6 +254,14 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.entry import hostside
 
         print(hostside.apply(hostside.HostRules.model_validate_json(sys.stdin.read(256 * 1024))))
+        return 0
+    if args.command == "entry-requests":
+        import json
+
+        from opstend.entry import hostside
+
+        asked = hostside.Counting.model_validate_json(sys.stdin.read(256 * 1024))
+        print(json.dumps(hostside.count(asked)))
         return 0
     if args.command == "service-address":
         from opstend.workloads import address

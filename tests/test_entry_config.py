@@ -23,7 +23,6 @@ OWN_CA = caddy.Options(
     acme_directory="https://ca.example.org/acme/acme/directory",
     acme_email="ops@example.org",
     acme_roots=True,
-    status_path="s3cr3t",
 )
 
 
@@ -74,7 +73,8 @@ def test_the_admin_interface_is_a_socket_inside_the_container():
         for server in document["apps"]["http"]["servers"].values()
         for address in server["listen"]
     ]
-    assert listening == [":443"], "nothing but HTTPS without a status path"
+    assert listening == [":443"], "nothing but HTTPS; port 80 is Caddy's own redirect"
+    assert "metrics" not in document["apps"]["http"], "no counters a stranger can fill"
 
 
 def test_every_name_leads_to_one_place_and_every_other_name_nowhere():
@@ -155,6 +155,9 @@ def test_certificates_come_from_the_entrys_authority_or_from_caddys_own():
         },
         {"subjects": ["admin.example.org"], "issuers": [{"module": "internal"}]},
     ]
+    own = caddy.config([MEDIA, ADMIN], OWN_CA)["apps"]["pki"]["certificate_authorities"]
+    assert own == {"local": {"install_trust": False}}, "its root stays in the entry's volume"
+    assert "pki" not in caddy.config([MEDIA])["apps"]
     default = caddy.config([MEDIA])["apps"]["tls"]["automation"]["policies"]
     assert default == [
         {"subjects": ["media.example.org"],
@@ -162,25 +165,76 @@ def test_certificates_come_from_the_entrys_authority_or_from_caddys_own():
     ]  # fmt: skip
 
 
-def test_the_access_log_rotates_and_requests_are_counted_per_name():
+def test_the_access_log_rotates():
     document = caddy.config([MEDIA], OWN_CA)
     writer = document["logging"]["logs"]["access"]["writer"]
     assert writer["filename"] == "/var/log/caddy/access.log"
     assert (writer["roll_size_mb"], writer["roll_keep"], writer["roll_keep_days"]) == (20, 5, 30)
-    status = document["apps"]["http"]["servers"]["status"]
-    assert status["listen"] == [":9180"] and status["automatic_https"] == {"disable": True}
-    assert status["routes"][0]["match"] == [{"path": ["/s3cr3t"]}]
-    assert status["routes"][-1]["handle"][0]["status_code"] == 404
-    metrics = """\
-# HELP caddy_http_request_duration_seconds Histogram of round-trip request durations.
-caddy_http_request_duration_seconds_count{code="200",handler="subroute",host="media.example.org",method="GET",server="entry"} 12
-caddy_http_request_duration_seconds_count{code="404",handler="subroute",host="media.example.org",method="GET",server="entry"} 3
-caddy_http_request_duration_seconds_count{code="200",handler="metrics",host="server",method="GET",server="status"} 40
-caddy_http_request_duration_seconds_count{code="200",handler="subroute",host="admin.example.org",method="GET",server="entry"} 1e+00
-caddy_http_request_duration_seconds_sum{code="200",handler="subroute",host="media.example.org",method="GET",server="entry"} 0.5
-"""
-    assert caddy.requests_by_host(metrics) == {"media.example.org": 15, "admin.example.org": 1}
-    assert caddy.requests_by_host("") == {}
+    assert document["apps"]["http"]["servers"][caddy.SERVER]["logs"] == {}
+    assert "logging" not in caddy.config([MEDIA], caddy.Options(access_log=""))
+
+
+def line(host, status=200):
+    return json.dumps({"ts": 1.0, "request": {"host": host, "uri": "/"}, "status": status})
+
+
+def test_requests_are_counted_per_name_from_where_the_last_count_stopped(tmp_path):
+    log = tmp_path / "access.log"
+    asked = {"workload": "entry", "names": ["media.example.org", "admin.example.org"]}
+    assert hostside.count(hostside.Counting(**asked), str(tmp_path)) == {
+        "inode": 0, "offset": 0, "counts": {},
+    }  # fmt: skip
+    log.write_text("".join(line(h) + "\n" for h in (
+        "media.example.org", "MEDIA.example.org:443", "media.example.org:8443",
+        "admin.example.org", "other.example.org", "media.example.org.evil.example",
+    )) + "not json\n" + '{"request": {"host": 7}}\n')  # fmt: skip
+    first = hostside.count(hostside.Counting(**asked), str(tmp_path))
+    assert first["counts"] == {"media.example.org": 3, "admin.example.org": 1}
+    assert first["offset"] == log.stat().st_size and first["inode"] == log.stat().st_ino
+    # Nothing new: nothing counted twice.
+    mark = {"inode": first["inode"], "offset": first["offset"]}
+    again = hostside.count(hostside.Counting(**asked, **mark), str(tmp_path))
+    assert again == {**mark, "counts": {}}
+    # A line that is not written to its end waits for the next count.
+    with log.open("a") as f:
+        f.write(line("admin.example.org") + "\n" + line("media.example.org")[:20])
+    more = hostside.count(hostside.Counting(**asked, **mark), str(tmp_path))
+    assert more["counts"] == {"admin.example.org": 1}
+    assert more["offset"] < log.stat().st_size
+    # Rotated: a new file is read from its start.
+    log.rename(tmp_path / "access-2026.log")
+    log.write_text(line("media.example.org") + "\n")
+    after = hostside.count(
+        hostside.Counting(**asked, inode=more["inode"], offset=more["offset"]), str(tmp_path)
+    )
+    assert after["counts"] == {"media.example.org": 1} and after["inode"] != more["inode"]
+
+
+def test_counting_follows_no_link_and_survives_what_a_stranger_sends(tmp_path, monkeypatch):
+    secret = tmp_path / "secret"
+    secret.write_text(line("media.example.org") + "\n")
+    folder = tmp_path / "logs"
+    folder.mkdir()
+    (folder / "access.log").symlink_to(secret)
+    asked = hostside.Counting(workload="entry", names=["media.example.org"])
+    with pytest.raises(OSError):
+        hostside.count(asked, str(folder))
+    (folder / "access.log").unlink()
+    # A line longer than any request is passed over; the count goes on behind it.
+    monkeypatch.setattr(hostside, "MAX_LINE", 200)
+    (folder / "access.log").write_text(
+        line("media.example.org") + "\n" + "x" * 500 + "\n" + line("media.example.org") + "\n"
+    )
+    seen = hostside.count(asked, str(folder))
+    assert seen["counts"] == {"media.example.org": 2}
+    assert seen["offset"] == (folder / "access.log").stat().st_size
+    monkeypatch.setattr("os.geteuid", lambda: 1000)
+    with pytest.raises(PermissionError):
+        hostside.count(asked)
+    for wrong in ({"workload": "../etc"}, {"workload": "entry", "offset": -1},
+                  {"workload": "entry", "path": "/etc/shadow"}):  # fmt: skip
+        with pytest.raises(ValueError):
+            hostside.Counting.model_validate(wrong)
 
 
 # --- the checks before publishing -----------------------------------------------------
