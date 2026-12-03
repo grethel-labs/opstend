@@ -95,7 +95,8 @@ def guard_lines(rules: HostRules) -> list[str]:
     """
     out = []
     for g in sorted(set(rules.guards), key=lambda g: (g.address, g.port)):
-        port = f"ip daddr {g.address} tcp dport {g.port}"
+        # New connections only: answers to connections this host opened itself pass.
+        port = f"ip daddr {g.address} tcp dport {g.port} ct state new"
         if g.sources:
             out.append(f"{port} ip saddr != {{ {', '.join(g.sources)} }} drop")
         else:

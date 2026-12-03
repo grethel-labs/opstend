@@ -69,10 +69,20 @@ def test_what_the_internet_reaches():
         "id": "shut",
         "services": [{"name": "w", "ports": [{"container": 80, "exposure": "internal"}]}],
     }
-    assert images.reached_from_the_internet([APP, at_home, public, closed], nodes) == {
-        "workload/blog",
-        "workload/pub",
-    }
+    entry = {**at_home, "id": "entry"}
+    everything = [APP, at_home, public, closed, entry]
+    # A port meant for the public is no fact: without an entry it stays in the local network.
+    assert images.reached_from_the_internet(everything, nodes) == {"workload/blog"}
+    live = {"workload_id": "pub", "state": "live", "access": []}
+    limited = {"workload_id": "home-app", "state": "live", "access": ["192.168.1.0/24"]}
+    withdrawn = {"workload_id": "shut", "state": "withdrawn", "access": []}
+    reached = images.reached_from_the_internet(
+        everything, nodes, [live, limited, withdrawn], {"entry"}
+    )
+    assert reached == {"workload/blog", "workload/pub", "workload/entry"}
+    # A range outside private networks lets the internet in.
+    wide = {**limited, "access": ["192.168.1.0/24", "0.0.0.0/1"]}
+    assert "workload/home-app" in images.reached_from_the_internet(everything, nodes, [wide])
 
 
 def test_an_exploited_flaw_that_the_internet_reaches_closes_the_application_off():

@@ -1,0 +1,332 @@
+{
+ "admin": {
+  "listen": "unix//tmp/caddy-admin.sock"
+ },
+ "apps": {
+  "http": {
+   "metrics": {
+    "per_host": true
+   },
+   "servers": {
+    "entry": {
+     "idle_timeout": "5m",
+     "listen": [
+      ":443"
+     ],
+     "logs": {},
+     "max_header_bytes": 65536,
+     "protocols": [
+      "h1",
+      "h2"
+     ],
+     "read_header_timeout": "10s",
+     "routes": [
+      {
+       "handle": [
+        {
+         "handler": "subroute",
+         "routes": [
+          {
+           "handle": [
+            {
+             "body": "This address may not open this application.\n",
+             "handler": "static_response",
+             "status_code": 403
+            }
+           ],
+           "match": [
+            {
+             "not": [
+              {
+               "remote_ip": {
+                "ranges": [
+                 "10.213.0.0/24",
+                 "192.168.1.0/24"
+                ]
+               }
+              }
+             ]
+            }
+           ],
+           "terminal": true
+          },
+          {
+           "handle": [
+            {
+             "handler": "headers",
+             "response": {
+              "require": {
+               "headers": {
+                "Referrer-Policy": null
+               }
+              },
+              "set": {
+               "Referrer-Policy": [
+                "strict-origin-when-cross-origin"
+               ]
+              }
+             }
+            },
+            {
+             "handler": "headers",
+             "response": {
+              "require": {
+               "headers": {
+                "X-Content-Type-Options": null
+               }
+              },
+              "set": {
+               "X-Content-Type-Options": [
+                "nosniff"
+               ]
+              }
+             }
+            },
+            {
+             "handler": "headers",
+             "response": {
+              "require": {
+               "headers": {
+                "X-Frame-Options": null
+               }
+              },
+              "set": {
+               "X-Frame-Options": [
+                "SAMEORIGIN"
+               ]
+              }
+             }
+            },
+            {
+             "handler": "request_body",
+             "max_size": 16777216
+            },
+            {
+             "handler": "reverse_proxy",
+             "transport": {
+              "dial_timeout": "5s",
+              "protocol": "http",
+              "response_header_timeout": "5m"
+             },
+             "upstreams": [
+              {
+               "dial": "kuma-app:3001"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "match": [
+        {
+         "host": [
+          "admin.example.org"
+         ]
+        }
+       ],
+       "terminal": true
+      },
+      {
+       "handle": [
+        {
+         "handler": "subroute",
+         "routes": [
+          {
+           "handle": [
+            {
+             "handler": "headers",
+             "response": {
+              "deferred": true,
+              "set": {
+               "Strict-Transport-Security": [
+                "max-age=15552000"
+               ]
+              }
+             }
+            },
+            {
+             "handler": "headers",
+             "response": {
+              "require": {
+               "headers": {
+                "Referrer-Policy": null
+               }
+              },
+              "set": {
+               "Referrer-Policy": [
+                "strict-origin-when-cross-origin"
+               ]
+              }
+             }
+            },
+            {
+             "handler": "headers",
+             "response": {
+              "require": {
+               "headers": {
+                "X-Content-Type-Options": null
+               }
+              },
+              "set": {
+               "X-Content-Type-Options": [
+                "nosniff"
+               ]
+              }
+             }
+            },
+            {
+             "handler": "headers",
+             "response": {
+              "require": {
+               "headers": {
+                "X-Frame-Options": null
+               }
+              },
+              "set": {
+               "X-Frame-Options": [
+                "SAMEORIGIN"
+               ]
+              }
+             }
+            },
+            {
+             "handler": "request_body",
+             "max_size": 1073741824
+            },
+            {
+             "handler": "reverse_proxy",
+             "transport": {
+              "dial_timeout": "5s",
+              "protocol": "http",
+              "response_header_timeout": "5m"
+             },
+             "upstreams": [
+              {
+               "dial": "192.168.1.21:8096"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "match": [
+        {
+         "host": [
+          "media.example.org"
+         ]
+        }
+       ],
+       "terminal": true
+      },
+      {
+       "handle": [
+        {
+         "body": "No application is published under this name.\n",
+         "handler": "static_response",
+         "status_code": 421
+        }
+       ]
+      }
+     ],
+     "strict_sni_host": true,
+     "tls_connection_policies": [
+      {}
+     ]
+    },
+    "status": {
+     "automatic_https": {
+      "disable": true
+     },
+     "listen": [
+      ":9180"
+     ],
+     "routes": [
+      {
+       "handle": [
+        {
+         "handler": "metrics"
+        }
+       ],
+       "match": [
+        {
+         "path": [
+          "/s3cr3t"
+         ]
+        }
+       ],
+       "terminal": true
+      },
+      {
+       "handle": [
+        {
+         "body": "",
+         "handler": "static_response",
+         "status_code": 404
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "tls": {
+   "automation": {
+    "policies": [
+     {
+      "issuers": [
+       {
+        "ca": "https://ca.example.org/acme/acme/directory",
+        "email": "ops@example.org",
+        "module": "acme",
+        "trusted_roots_pem_files": [
+         "/etc/caddy/acme-roots.pem"
+        ]
+       }
+      ],
+      "subjects": [
+       "media.example.org"
+      ]
+     },
+     {
+      "issuers": [
+       {
+        "module": "internal"
+       }
+      ],
+      "subjects": [
+       "admin.example.org"
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "logging": {
+  "logs": {
+   "access": {
+    "encoder": {
+     "format": "json"
+    },
+    "include": [
+     "http.log.access"
+    ],
+    "writer": {
+     "filename": "/var/log/caddy/access.log",
+     "output": "file",
+     "roll_keep": 5,
+     "roll_keep_days": 30,
+     "roll_size_mb": 20
+    }
+   },
+   "default": {
+    "exclude": [
+     "http.log.access"
+    ]
+   }
+  }
+ }
+}
