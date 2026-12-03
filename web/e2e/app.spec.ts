@@ -592,3 +592,98 @@ test("local network access for an application is an explicit choice", async ({ p
   await page.getByRole("dialog").getByText("The whole internet").click();
   await expect(page.locator('input[name="lan-access"]')).not.toBeChecked();
 });
+
+test("public access shows what is published, who may open it and what OpsTend last saw", async ({ page }) => {
+  await page.goto("/#/settings?tab=entry");
+  await expect(page.getByTestId("entry-provider")).toHaveText("Caddy, run by OpsTend");
+  await expect(page.getByText("It does not ask people to sign in", { exact: false }).first()).toBeVisible();
+  await expect(page.getByTestId("entry-node-edge-01")).toContainText("Let's Encrypt");
+  const open = page.getByTestId("entry-status.workshop.example");
+  await expect(open).toContainText("open to everyone");
+  await expect(open).toContainText("DNS points to the entry");
+  await expect(open).toContainText("Certificate valid until");
+  const limited = page.getByTestId("entry-push.workshop.example");
+  await expect(limited).toContainText("limited");
+  await expect(limited).toContainText("only for");
+  // The same list on the network page, for everyone who may look.
+  await page.goto("/#/network");
+  const card = page.locator("section", { has: page.getByRole("heading", { name: "Public entries" }) });
+  await expect(card.getByTestId("entry-push.workshop.example")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Withdraw" })).toHaveCount(0);
+});
+
+test("an application is published under a name after its checks, withdrawn and published again", async ({ page }) => {
+  await page.goto("/#/apps/kuma");
+  const card = page.locator("section", { has: page.getByRole("heading", { name: "Public entries" }) });
+  await expect(card.getByTestId("entry-status.workshop.example")).toBeVisible();
+  await card.getByTestId("add-entry").click();
+  const name = card.locator('input[name="entry-hostname"]');
+  await name.fill("*.workshop.example");
+  await card.getByRole("button", { name: "Check the name" }).click();
+  await expect(card.getByTestId("preflight")).toContainText("stands for many names");
+  await name.fill("kuma.workshop.example");
+  await card.getByRole("button", { name: "Check the name" }).click();
+  await expect(card.getByTestId("preflight")).toContainText("points to the entry");
+  await expect(card.getByTestId("preflight")).not.toContainText("failed");
+  await card.getByRole("button", { name: "Prepare" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Publish Uptime Kuma under");
+  await expect(page.getByRole("dialog")).toContainText("open to everyone who knows the name");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
+
+  await page.goto("/#/apps/kuma");
+  const made = card.getByTestId("entry-kuma.workshop.example");
+  await expect(made).toContainText("open to everyone");
+  await expect(page.getByText("Reachable through the public entry under", { exact: false })).toBeVisible();
+  await made.getByRole("button", { name: "Withdraw" }).click();
+  await expect(page.getByRole("dialog")).toContainText("kuma.workshop.example");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
+
+  await page.goto("/#/apps/kuma");
+  await expect(made).toContainText("withdrawn");
+  await expect(made.getByRole("button", { name: "Publish again" })).toBeVisible();
+  await made.getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
+  await page.goto("/#/apps/kuma");
+  await expect(card.getByTestId("entry-status.workshop.example")).toBeVisible();
+  await expect(made).toHaveCount(0);
+});
+
+test("without an entry nothing is published, and setting one up is one job", async ({ page }) => {
+  await page.goto("/#/settings?tab=entry");
+  await page.getByTestId("entry-node-edge-01").getByRole("button", { name: "Remove this entry" }).click();
+  await expect(page.getByRole("dialog")).toContainText("stop answering");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
+
+  await page.goto("/#/apps/kuma");
+  await expect(page.getByTestId("no-entry")).toContainText("reachable in the local network only");
+  await page.getByRole("link", { name: "Set up public access" }).click();
+  await expect(page.getByTestId("entry-provider")).toHaveText("Nothing is published");
+  await expect(page.getByRole("button", { name: "I run a reverse proxy myself" })).toBeVisible();
+
+  // Caddy on a chosen host, with a certificate authority of one's own.
+  const form = page.locator("section", { has: page.getByRole("heading", { name: "Run the public entry" }) });
+  await expect(form).toContainText("forward TCP ports 80 and 443");
+  await form.locator('select[name="entry-host"]').selectOption({ label: "edge-01 (203.0.113.10)" });
+  await form.getByText("Another authority that speaks ACME").click();
+  await form.locator('input[name="entry-directory"]').fill("https://ca.workshop.example/acme/acme/directory");
+  await form.locator('input[name="entry-addresses"]').fill("203.0.113.10");
+  await form.getByRole("button", { name: "Prepare" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Public entry");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 30_000 });
+
+  await page.goto("/#/settings?tab=entry");
+  await expect(page.getByTestId("entry-provider")).toHaveText("Caddy, run by OpsTend");
+  await expect(page.getByTestId("entry-node-edge-01")).toContainText("ca.workshop.example");
+  await expect(page.getByTestId("entry-status.workshop.example")).toContainText("open to everyone");
+  await expect(page.getByRole("heading", { name: "Run a second entry" })).toBeVisible();
+});

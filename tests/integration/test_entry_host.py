@@ -96,6 +96,10 @@ def deploy(w: Workload, bind: str) -> None:
         allowed_by_the_agent(list(step.argv))
         argv = [OPSTEND, *step.argv[1:]] if step.argv[0] == service.OPSTEND else step.argv
         done = sudo(*argv, stdin=step.stdin_text, check_=False)
+        if done.returncode and "--replace" in argv and "no secret data" in done.stderr:
+            # Podman 4.9 (Ubuntu 24.04) cannot replace a secret that does not exist yet.
+            again = [a for a in argv if a != "--replace"]
+            done = sudo(*again, stdin=step.stdin_text, check_=False)
         assert done.returncode == 0 or not step.check, (step.describe, done.stderr[-800:])
 
 
@@ -179,6 +183,7 @@ class Machine:
              "opstend-wl-media"],
             ["podman", "volume", "rm", "-f", "opstend-entry-data", "opstend-entry-config",
              "opstend-entry-logs"],
+            ["podman", "secret", "rm", "opstend-entry-file-server-0", "opstend-entry-file-server-1"],
             ["ip", "netns", "del", "opstend-far"],
             ["ip", "netns", "del", "opstend-lan"],
             ["nft", "delete", "table", "inet", "opstend_isolation"],

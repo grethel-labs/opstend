@@ -102,6 +102,7 @@ async function record(lang) {
     "/api/account/security", "/api/system-services", "/api/disaster", "/api/offsite", "/api/data-key", "/api/onboarding", "/api/onboarding/vpn-plan",
     "/api/proxmox", "/api/zorec/status", "/api/zorec/settings", "/api/zorec/selection",
     "/api/push", "/api/secrets", "/api/secrets/access", "/api/network/modules",
+    "/api/public-entry", "/api/publications",
   ]) lists[path] = await read(path);
   const translations = lang === "en" ? {} : (await call("GET", `/api/i18n/${lang}`)).body;
   const ids = (value) => (Array.isArray(value) ? value : []).map((x) => x.id).filter(Boolean);
@@ -120,7 +121,7 @@ async function record(lang) {
     for (const may of [true, false]) await read(`/api/cluster/nodes/${enc(node.id)}/controller?may=${may}`);
   }
   for (const id of ids(lists["/api/workloads"])) {
-    for (const part of ["", "/backups", "/recovery", "/updates", "/move-targets"]) await read(`/api/workloads/${id}${part}`);
+    for (const part of ["", "/backups", "/recovery", "/updates", "/move-targets", "/publications"]) await read(`/api/workloads/${id}${part}`);
   }
   // Every way the network map can be asked for.
   const layers = ["access", "network", "physical"];

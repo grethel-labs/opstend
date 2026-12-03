@@ -22,6 +22,7 @@ const PAGES = [
   "/network", "/network/topology", "/network/devices", "/network/clients", "/network/networks", "/network/path", "/network/vpn",
   "/security", "/updates", "/jobs", "/cluster", "/settings", "/settings?tab=notifications", "/settings?tab=users",
   "/settings?tab=signin", "/settings?tab=ai", "/settings?tab=api", "/settings?tab=connections", "/settings?tab=general",
+  "/settings?tab=entry", "/apps/kuma",
 ];
 
 test("every page of the online demo has its data", async ({ page }) => {

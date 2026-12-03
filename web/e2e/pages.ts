@@ -17,6 +17,7 @@ export const PAGES = [
   "/apps/new",
   "/apps/write",
   "/apps/mqtt-broker",
+  "/apps/kuma",
   "/apps/install/whoami",
   "/network",
   "/network/topology",
@@ -29,7 +30,7 @@ export const PAGES = [
   "/updates",
   "/jobs",
   "/cluster",
-  ...["automation", "ai", "connections", "api", "notifications", "secrets", "users", "signin", "recovery", "offsite", "general"].map(
+  ...["automation", "ai", "connections", "api", "notifications", "secrets", "entry", "users", "signin", "recovery", "offsite", "general"].map(
     (tab) => `/settings?tab=${tab}`,
   ),
 ];
