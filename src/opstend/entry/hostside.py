@@ -135,4 +135,6 @@ def apply(rules: HostRules, path: Path = STATE) -> str:
         else:
             path.write_text(previous)
         raise
-    return f"{len(rules.reach)} way(s) out for the entry, {len(rules.guards)} guarded port(s); {done}"
+    return (
+        f"{len(rules.reach)} way(s) out for the entry, {len(rules.guards)} guarded port(s); {done}"
+    )

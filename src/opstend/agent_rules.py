@@ -406,7 +406,27 @@ def _run(args: list[str]) -> None:
     raise refuse("podman run needs an image")
 
 
+# The public entry: Caddy checks a configuration and loads it, both from standard input
+# and inside its own container. Nothing else is ever run inside a container.
+ENTRY_ADMIN = "unix//tmp/caddy-admin.sock"
+ENTRY_COMMANDS = (
+    ["caddy", "validate", "--config", "-"],
+    ["caddy", "reload", "--config", "-", "--address", ENTRY_ADMIN],
+)
+CONTAINER_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,80}")
+
+
+def _exec(args: list[str]) -> None:
+    if len(args) < 3 or args[0] != "-i" or not CONTAINER_NAME.fullmatch(args[1]):
+        raise refuse("podman exec is not allowed through the agent")
+    if args[2:] not in ENTRY_COMMANDS:
+        raise refuse("inside a container only the public entry checks and loads its configuration")
+
+
 def _podman(args: list[str]) -> None:
+    if args[:1] == ["exec"]:
+        _exec(args[1:])
+        return
     # `run` and `create` accept only the options listed above; what follows their
     # image belongs to the container.
     command = next((a for a in args if not a.startswith("-")), "")

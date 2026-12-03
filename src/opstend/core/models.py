@@ -383,6 +383,8 @@ class Publication(Stored):
     # Where its certificate comes from: the ACME CA of the entry, or Caddy's own CA.
     certificate: str = "acme"
     max_upload_mb: int = 1024
+    # Browsers are told to use HTTPS only (HSTS): set once a certificate was seen working.
+    hsts: bool = False
     state: PublicationState = PublicationState.LIVE
     status: PublicationStatus = Field(default_factory=PublicationStatus)
     created_by: str = "system"

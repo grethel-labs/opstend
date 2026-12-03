@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import Field, field_validator
 
@@ -19,7 +20,9 @@ from opstend.i18n import tr
 class Exposure(StrEnum):
     INTERNAL = "internal"  # only other services of this workload
     LAN = "lan"  # reachable from the local networks
-    PUBLIC = "public"  # published through the HTTPS proxy
+    # Meant for the internet: served under a host name by the public entry, if there
+    # is one. Without an entry it is reachable from the local networks only.
+    PUBLIC = "public"
 
 
 class PortSpec(Model):
@@ -63,6 +66,10 @@ class ServiceSpec(Model):
     user: str | None = None
     read_only: bool = True
     depends_on: list[str] = Field(default_factory=list)
+    # Capabilities beyond the few every container gets. Only the one that lets a
+    # program bind ports below 1024 inside its own network: some images mark their
+    # program as needing it and do not start without.
+    capabilities: list[Literal["NET_BIND_SERVICE"]] = Field(default_factory=list)
 
     @field_validator("name")
     @classmethod

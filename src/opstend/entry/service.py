@@ -1,0 +1,896 @@
+"""The public entry at work: from the publications to what runs on the hosts.
+
+Everything an entry does is derived from what the cluster stores: the entry
+applications, the publications and where the applications run. `desired()` is that
+derivation, a pure function; `sync()` makes the hosts match it. A change is therefore
+always "change what is stored, then sync", and its way back is "restore what was
+stored, then sync".
+
+`sync()` in order:
+
+1. Firewall rules on the hosts involved (`opstend entry-apply`): the single addresses
+   an entry may reach, and which addresses may open an application's public port.
+2. Ways through the VPN hub for an entry on a node at another site.
+3. A network shared by the entry and an application on the same host.
+4. Caddy checks the new configuration and, only then, loads it. A configuration Caddy
+   refuses changes nothing: the one in use stays.
+5. Shared networks nobody needs any more are removed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import ipaddress
+import json
+import logging
+import re
+import secrets as pysecrets
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from urllib.parse import urlsplit
+
+from opstend.adapters.runner import Runner
+from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
+from opstend.core.store import Store
+from opstend.deploy.spec import Exposure
+from opstend.entry import caddy, preflight
+from opstend.entry.hostside import Guard, HostRules, Reach
+from opstend.i18n import tr
+from opstend.system_services import Slot
+from opstend.workloads.models import Connection, Workload
+
+log = logging.getLogger("opstend.entry")
+
+OPSTEND = "/opt/opstend/current/bin/opstend"
+PROVIDER = "entry.provider"  # store meta: "external" while a reverse proxy of your own is used
+APPLIED = "entry.applied"  # store meta: digests of what the hosts were given last
+ADAPTER = "caddy"
+SERVICE = "server"
+LINK_REASON = "public entry"
+MAX_ENTRIES = 2
+GONE = ("removed", "expired", "draft")
+CADDY_ISSUER = "Caddy Local Authority"
+CHECK_EVERY = timedelta(minutes=5)
+
+
+class EntryError(RuntimeError):
+    """Something a person can act on; the text is shown as it is."""
+
+
+@dataclass
+class Ctx:
+    """What the entry needs from the node it runs on."""
+
+    store: Store
+    write: Callable[[dict[str, Any]], Awaitable[Any]]
+    runner: Callable[[str], Runner]  # host id -> the agent of that host
+    adapters: Callable[[], dict[str, Any]]
+    vpn: Callable[[], Any] | None = None  # () -> SiteVpn
+    live: bool = True  # False: the demo, where no host exists
+    probe_image: str = ""
+    wait: float = 90.0  # how long a certificate may take
+    resolver: preflight.Resolver = preflight.resolve
+
+
+# --- what is stored ---------------------------------------------------------------------
+
+
+def entries(store: Store, adapters: dict[str, Any], without: str | None = None) -> list[Workload]:
+    """The applications that fill the slot, oldest first. `without` leaves one out:
+    the entry that is about to be removed.
+    """
+    out = []
+    for doc in store.list("workload"):
+        adapter = adapters.get(doc.get("adapter") or "")
+        if adapter is None or Slot.PUBLIC_ENTRY not in adapter.provides:
+            continue
+        if doc["id"] == without:
+            continue
+        if doc.get("state") in GONE or doc.get("environment") == "sandbox":
+            continue
+        out.append(Workload.model_validate(doc))
+    return sorted(out, key=lambda w: (w.created_at, w.id))
+
+
+def provider(store: Store, adapters: dict[str, Any]) -> str:
+    if entries(store, adapters):
+        return "managed"
+    return "external" if store.meta(PROVIDER) == "external" else "none"
+
+
+def publications(store: Store) -> list[Publication]:
+    return sorted(
+        (Publication.model_validate(d) for d in store.list("publication")),
+        key=lambda p: p.hostname,
+    )
+
+
+def of_workload(store: Store, workload_id: str) -> list[Publication]:
+    return [p for p in publications(store) if p.workload_id == workload_id]
+
+
+def live_for(store: Store, workload_id: str) -> list[Publication]:
+    return [p for p in of_workload(store, workload_id) if p.state == PublicationState.LIVE]
+
+
+def live_by_workload(store: Store) -> dict[str, list[str]]:
+    """Application -> its public entries that are live."""
+    out: dict[str, list[str]] = {}
+    for p in publications(store):
+        if p.state == PublicationState.LIVE and p.workload_id:
+            out.setdefault(p.workload_id, []).append(p.id)
+    return out
+
+
+def options_of(entry: Workload) -> caddy.Options:
+    s = entry.settings
+    return caddy.Options(
+        acme_directory=str(s.get("acme_directory") or caddy.LETS_ENCRYPT),
+        acme_email=str(s.get("acme_email") or ""),
+        acme_roots=bool(str(s.get("acme_root") or "").strip()),
+        status_path=str(s.get("status_path") or ""),
+    )
+
+
+def public_addresses(entry: Workload) -> list[str]:
+    out = []
+    for part in re.split(r"[,\s]+", str(entry.settings.get("public_addresses") or "")):
+        try:
+            out.append(str(ipaddress.IPv4Address(part)))
+        except ValueError:
+            continue
+    return out
+
+
+def new_status_path() -> str:
+    return pysecrets.token_hex(16)
+
+
+def _hosts(store: Store) -> dict[str, Host]:
+    return {d["id"]: Host.model_validate(d) for d in store.list("host")}
+
+
+def _port(w: Workload, service: str | None, port: int | None) -> Any:
+    for s in w.services:
+        if s.name == service:
+            for p in s.ports:
+                if p.container == port and p.protocol == "tcp":
+                    return p
+    return None
+
+
+def offered(w: Workload) -> list[dict[str, Any]]:
+    """Ports of an application that can get a public entry: those it offers outside."""
+    return [
+        {
+            "service": s.name,
+            "port": p.container,
+            "exposure": str(p.exposure),
+            "hostname": p.hostname,
+        }
+        for s in w.services
+        for p in s.ports
+        if p.protocol == "tcp" and p.exposure in (Exposure.LAN, Exposure.PUBLIC)
+    ]
+
+
+def target_of(w: Workload, host: Host | None, port: int) -> str:
+    """Where a reverse proxy sends requests for this port."""
+    return f"{w.bind(host.address) if host else '?'}:{port}"
+
+
+def new_id(store: Store, hostname: str) -> str:
+    base = "pub-" + re.sub(r"[^a-z0-9]+", "-", hostname).strip("-")[:50]
+    taken = {d["id"] for d in store.list("publication")}
+    return next(c for n in range(1000) if (c := base if not n else f"{base}-{n}") not in taken)
+
+
+# --- what should be -------------------------------------------------------------------
+
+
+@dataclass
+class Desired:
+    configs: dict[str, dict[str, Any]] = field(default_factory=dict)  # entry id -> Caddy
+    rules: dict[str, HostRules] = field(default_factory=dict)  # host id -> firewall
+    links: dict[str, list[Connection]] = field(default_factory=dict)  # entry id -> paths
+    passages: list[tuple[str, str, int]] = field(default_factory=list)  # peer, target, port
+    problems: dict[str, str] = field(default_factory=dict)  # publication id -> why not
+
+    def digests(self) -> dict[str, Any]:
+        return {
+            "configs": {k: caddy.digest(v) for k, v in sorted(self.configs.items())},
+            "hosts": {
+                k: caddy.digest(v.model_dump(mode="json"))
+                for k, v in sorted(self.rules.items())
+                if not v.empty()
+            },
+            "links": {
+                k: caddy.digest([c.model_dump(mode="json") for c in v])
+                for k, v in sorted(self.links.items())
+                if v
+            },
+            "passages": caddy.digest(sorted(self.passages)) if self.passages else "",
+        }
+
+
+def _private(address: str) -> bool:
+    try:
+        return not ipaddress.ip_address(address).is_global
+    except ValueError:
+        return False
+
+
+def _tunnel_sources(store: Store, entry_host: str, app_host: str) -> tuple[str | None, list[str]]:
+    """For an entry on a VPN peer: its tunnel address, and the addresses its requests
+    arrive from at an application's host.
+    """
+    vpn = store.get("vpn", "site")
+    if not vpn:
+        return None, []
+    nodes = {n["id"]: n for n in store.list("node")}
+    node = next((n for n in nodes.values() if n.get("host_id") == entry_host), None)
+    peer = next((p for p in vpn.get("peers", []) if node and p.get("node_id") == node["id"]), None)
+    if peer is None:
+        return None, []
+    sources = [str(peer["address"])]
+    hub = nodes.get(vpn.get("hub_node") or "")
+    if hub and hub.get("host_id") != app_host:
+        # Through the hub into the local network: the hub's own address is what arrives.
+        with contextlib.suppress(ValueError):
+            sources.append(str(ipaddress.IPv4Address(hub.get("address"))))
+    return str(peer["address"]), sources
+
+
+def _restricted(store: Store, tunnel: str) -> bool:
+    vpn = store.get("vpn", "site") or {}
+    peer = next((p for p in vpn.get("peers", []) if p.get("address") == tunnel), None)
+    return peer is not None and peer.get("access", "cluster") == "cluster"
+
+
+def desired(store: Store, adapters: dict[str, Any], without: str | None = None) -> Desired:
+    """What every entry serves and what the hosts must allow for it."""
+    out = Desired()
+    found = [e for e in entries(store, adapters, without) if e.host_id]
+    hosts = _hosts(store)
+    workloads = {d["id"]: Workload.model_validate(d) for d in store.list("workload")}
+    routes: dict[str, list[caddy.Route]] = {e.id: [] for e in found}
+    reach: dict[str, set[Reach]] = {}
+    guards: dict[str, dict[tuple[str, int], set[str]]] = {}
+    passages: set[tuple[str, str, int]] = set()
+    for e in found:
+        out.links[e.id] = []
+        # A certificate authority in a private network is a single way out as well.
+        url = urlsplit(options_of(e).acme_directory)
+        if url.hostname and _private(url.hostname) and e.host_id:
+            reach.setdefault(e.host_id, set()).add(
+                Reach(network=e.network_name, address=url.hostname, port=url.port or 443)
+            )
+    for p in publications(store):
+        if p.state != PublicationState.LIVE or not found:
+            continue
+        w = workloads.get(p.workload_id or "")
+        port = _port(w, p.service, p.port) if w else None
+        host = hosts.get((w.host_id if w else None) or "")
+        if w is None or port is None or host is None or w.state in GONE:
+            out.problems[p.id] = str(tr("The application or its port no longer exists."))
+            continue
+        if w.closed_off is not None:
+            out.problems[p.id] = str(tr("The application is closed off."))
+            continue
+        bind = w.bind(host.address)
+        sources: set[str] = set()
+        for e in found:
+            entry_host = hosts.get(e.host_id or "")
+            if entry_host is None:
+                continue
+            if e.host_id == w.host_id:
+                # Same host: a network of their own, nothing passes the host.
+                upstream = f"{w.id}-{p.service}:{p.port}"
+                out.links[e.id].append(
+                    Connection(
+                        to_workload=w.id,
+                        to_service=str(p.service),
+                        port=int(p.port or 0),
+                        reason=LINK_REASON,
+                    )
+                )
+            else:
+                upstream = f"{bind}:{p.port}"
+                reach.setdefault(entry_host.id, set()).add(
+                    Reach(network=e.network_name, address=bind, port=int(p.port or 0))
+                )
+                sources.add(entry_host.address)
+                tunnel, arriving = _tunnel_sources(store, entry_host.id, host.id)
+                sources.update(arriving)
+                if tunnel and _restricted(store, tunnel):
+                    passages.add((tunnel, bind, int(p.port or 0)))
+            routes[e.id].append(
+                caddy.Route(
+                    hostname=p.hostname,
+                    upstream=upstream,
+                    ranges=tuple(p.access),
+                    certificate=p.certificate,
+                    hsts=p.hsts and p.certificate != "internal",
+                    max_upload_mb=p.max_upload_mb,
+                )
+            )
+        if port.exposure == Exposure.PUBLIC:
+            # Meant for the entry: nobody else opens this port while the entry serves it.
+            valid = set()
+            for s in sources:
+                try:
+                    valid.add(str(ipaddress.IPv4Address(s)))
+                except ValueError:
+                    continue
+            guards.setdefault(host.id, {}).setdefault((bind, int(p.port or 0)), set()).update(valid)
+    for e in found:
+        # Unique per (application, service): one path carries every port of it.
+        seen: set[tuple[str, str]] = set()
+        unique = []
+        for c in sorted(out.links[e.id], key=lambda c: (c.to_workload, c.to_service, c.port)):
+            if (c.to_workload, c.to_service) not in seen:
+                seen.add((c.to_workload, c.to_service))
+                unique.append(c)
+        out.links[e.id] = unique
+        out.configs[e.id] = caddy.config(routes[e.id], options_of(e))
+    for host_id in set(reach) | set(guards):
+        out.rules[host_id] = HostRules(
+            reach=sorted(reach.get(host_id, set()), key=lambda r: (r.network, r.address, r.port)),
+            guards=[
+                Guard(address=address, port=port, sources=tuple(sorted(allowed)))
+                for (address, port), allowed in sorted(guards.get(host_id, {}).items())
+            ],
+        )
+    out.passages = sorted(passages)
+    return out
+
+
+def applied(store: Store) -> dict[str, Any]:
+    try:
+        return dict(json.loads(store.meta(APPLIED) or "{}"))
+    except ValueError:
+        return {}
+
+
+def stale(store: Store, adapters: dict[str, Any]) -> bool:
+    """Whether the hosts were given something else than what is stored now."""
+    if not entries(store, adapters) and not applied(store):
+        return False
+    return desired(store, adapters).digests() != {
+        k: applied(store).get(k) for k in ("configs", "hosts", "links", "passages")
+    }
+
+
+# --- making the hosts match -------------------------------------------------------------
+
+
+def _container(entry: Workload) -> str:
+    return entry.container(SERVICE)
+
+
+async def _load(ctx: Ctx, entry: Workload, document: dict[str, Any]) -> None:
+    """Caddy checks the configuration, then loads it. Its own answer decides."""
+    if not entry.host_id:
+        raise EntryError(tr("The public entry has no host."))
+    runner = ctx.runner(entry.host_id)
+    text = caddy.text(document).encode()
+    name = _container(entry)
+    for step, argv in (
+        ("validate", ["caddy", "validate", "--config", "-"]),
+        ("reload", ["caddy", "reload", "--config", "-", "--address", caddy.ADMIN]),
+    ):
+        res = await runner.run(
+            ["podman", "exec", "-i", name, *argv], input_data=text, check=False, timeout=120
+        )
+        if res.code != 0:
+            reason = _last_error(res.stderr or res.stdout)
+            if step == "validate":
+                raise EntryError(
+                    tr(
+                        "Caddy refused the new configuration; the one in use stays: {reason}",
+                        reason=reason,
+                    )
+                )
+            raise EntryError(
+                tr(
+                    "Caddy could not load the new configuration; the one in use stays: {reason}",
+                    reason=reason,
+                )
+            )
+
+
+def _last_error(output: str) -> str:
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    for line in reversed(lines):
+        if line.startswith("Error:") or '"level":"error"' in line:
+            return line[:400]
+    return (lines[-1] if lines else "no answer")[:400]
+
+
+def _link(entry: Workload, c: Connection) -> str:
+    return f"opstend-link-{entry.id}-{c.to_workload}"
+
+
+async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
+    if not entry.host_id:
+        return
+    runner = ctx.runner(entry.host_id)
+    for c in links:
+        link = _link(entry, c)
+        await runner.run(
+            ["podman", "network", "create", "--internal", "--label",
+             f"opstend.workload={entry.id}", "--ignore", link],
+            check=False, timeout=60,
+        )  # fmt: skip
+        for argv in (
+            ["podman", "network", "connect", "--alias", f"{c.to_workload}-{c.to_service}",
+             link, f"{c.to_workload}-{c.to_service}"],
+            ["podman", "network", "connect", link, _container(entry)],
+        ):  # fmt: skip
+            res = await runner.run(argv, check=False, timeout=60)
+            if res.code != 0 and "already" not in (res.stderr or "").lower():
+                raise EntryError(
+                    tr(
+                        "The entry could not be connected to {target}: {reason}",
+                        target=f"{c.to_workload}/{c.to_service}",
+                        reason=(res.stderr or "").strip()[-300:],
+                    )
+                )
+
+
+async def _detach(
+    ctx: Ctx, entry: Workload, before: list[Connection], now: list[Connection]
+) -> None:
+    if not entry.host_id:
+        return
+    keep = {_link(entry, c) for c in now}
+    runner = ctx.runner(entry.host_id)
+    for c in before:
+        link = _link(entry, c)
+        if link not in keep:
+            await runner.run(["podman", "network", "rm", "-f", link], check=False, timeout=60)
+
+
+async def _host_rules(ctx: Ctx, host_id: str, rules: HostRules) -> None:
+    res = await ctx.runner(host_id).run(
+        [OPSTEND, "entry-apply"],
+        input_data=rules.model_dump_json().encode(),
+        check=False,
+        timeout=120,
+    )
+    if res.code != 0:
+        raise EntryError((res.stderr or res.stdout).strip()[-300:] or "entry-apply failed")
+
+
+async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dict[str, Any]:
+    """Make the hosts match what is stored. With `strict` off, a host that cannot be
+    given its firewall rules does not stop the entry from loading its configuration
+    (withdrawing must work while an application's host is away).
+    """
+    adapters = ctx.adapters()
+    want = desired(ctx.store, adapters, without)
+    digests = want.digests()
+    was = applied(ctx.store)
+    found = {e.id: e for e in entries(ctx.store, adapters, without)}
+    failed: dict[str, str] = {}
+    if ctx.live:
+        for host_id in sorted(set(want.rules) | set(was.get("hosts", {}))):
+            rules = want.rules.get(host_id, HostRules())
+            try:
+                await _host_rules(ctx, host_id, rules)
+            except Exception as exc:
+                if strict:
+                    raise EntryError(
+                        tr(
+                            "The firewall of {host} could not be set: {reason}",
+                            host=host_id,
+                            reason=str(exc)[:300],
+                        )
+                    ) from exc
+                failed[host_id] = str(exc)[:300]
+                digests["hosts"].pop(host_id, None)
+        if ctx.vpn is not None and (want.passages or was.get("passages")):
+            from opstend.vpn.manager import Passage
+
+            wanted = [Passage(peer=a, target=b, port=c) for a, b, c in want.passages]
+            try:
+                await ctx.vpn().set_passages(wanted)
+            except Exception as exc:
+                if strict:
+                    raise EntryError(
+                        tr(
+                            "The way through the VPN could not be set: {reason}",
+                            reason=str(exc)[:300],
+                        )
+                    ) from exc
+                failed["vpn"] = str(exc)[:300]
+                digests["passages"] = was.get("passages", "")
+    for entry in found.values():
+        before = [c for c in entry.connections if c.reason == LINK_REASON]
+        now = want.links.get(entry.id, [])
+        if ctx.live:
+            await _attach(ctx, entry, now)
+            await _load(ctx, entry, want.configs[entry.id])
+            await _detach(ctx, entry, before, now)
+        if before != now:
+            doc = ctx.store.get("workload", entry.id)
+            if doc is not None:
+                others = [c for c in entry.connections if c.reason != LINK_REASON]
+                doc["connections"] = [c.model_dump(mode="json") for c in [*others, *now]]
+                await ctx.write({"op": "put", "kind": "workload", "id": entry.id, "data": doc})
+    if digests != {k: was.get(k) for k in digests}:
+        await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(digests)})
+    return {"entries": sorted(found), "failed": failed, "problems": want.problems}
+
+
+# --- looking from the entry node ----------------------------------------------------------
+
+
+@dataclass
+class Probe:
+    serving: bool  # the entry answers for the name with something of an application
+    code: int = 0
+    until: datetime | None = None
+    issuer: str = ""
+    error: str = ""
+
+
+def parse_probe(stdout: str, stderr: str, exit_code: int) -> Probe:
+    """What curl saw (`-v`, with the status code as the last line of its output)."""
+    code_text = stdout.strip().rpartition("\n")[2].strip()
+    code = int(code_text) if code_text.isdigit() else 0
+    until, issuer = None, ""
+    for line in stderr.splitlines():
+        line = line.strip().removeprefix("*").strip()
+        if line.lower().startswith("expire date:"):
+            raw = line.partition(":")[2].strip()
+            try:
+                until = datetime.strptime(raw, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=UTC)
+            except ValueError:
+                until = None
+        elif line.lower().startswith("issuer:"):
+            issuer = line.partition(":")[2].strip()
+    if exit_code != 0 and code == 0:
+        last = next(
+            (x.strip() for x in reversed(stderr.splitlines()) if x.strip().startswith("curl:")),
+            "",
+        )
+        return Probe(False, 0, until, issuer, last[:300] or f"curl exit {exit_code}")
+    return Probe(code != caddy.NO_ROUTE and code != 0, code, until, issuer)
+
+
+def _probe_argv(entry: Workload, image: str, hostname: str) -> list[str]:
+    return [
+        "podman", "run", "--rm", "--network", entry.network_name, "--cap-drop=ALL", image,
+        "-sS", "-k", "-v", "--max-time", "10", "-o", "/dev/null", "-w", "\n%{http_code}",
+        "--connect-to", f"{hostname}:{caddy.HTTPS_PORT}:{SERVICE}:{caddy.HTTPS_PORT}",
+        f"https://{hostname}/",
+    ]  # fmt: skip
+
+
+def _image(ctx: Ctx) -> str:
+    if ctx.probe_image:
+        return ctx.probe_image
+    from opstend.workloads.manager import PROBE_IMAGE
+
+    return PROBE_IMAGE
+
+
+async def probe(ctx: Ctx, entry: Workload, hostname: str) -> Probe:
+    """Ask the entry for `hostname`, from a container in the entry's own network."""
+    if not ctx.live:
+        doc = next((p for p in publications(ctx.store) if p.hostname == hostname), None)
+        if doc is None or doc.state != PublicationState.LIVE:
+            return Probe(False, caddy.NO_ROUTE)
+        internal = doc.certificate == "internal"
+        return Probe(
+            True,
+            200,
+            datetime.now(UTC) + (timedelta(days=5) if internal else timedelta(days=61)),
+            "CN=Caddy Local Authority - ECC Intermediate" if internal else "C=US, O=Let's Encrypt, CN=E7",
+        )  # fmt: skip
+    if not entry.host_id:
+        return Probe(False, error="no host")
+    res = await ctx.runner(entry.host_id).run(
+        _probe_argv(entry, _image(ctx), hostname), check=False, timeout=90
+    )
+    return parse_probe(res.stdout, res.stderr, res.code)
+
+
+async def requests(ctx: Ctx, entry: Workload) -> dict[str, int]:
+    """Requests per host name since the entry started."""
+    path = options_of(entry).status_path
+    if not ctx.live or not path or not entry.host_id:
+        return {}
+    res = await ctx.runner(entry.host_id).run(
+        ["podman", "run", "--rm", "--network", entry.network_name, "--cap-drop=ALL", _image(ctx),
+         "-sS", "--max-time", "10", f"http://{SERVICE}:{caddy.STATUS_PORT}/{path}"],
+        check=False, timeout=90,
+    )  # fmt: skip
+    return caddy.requests_by_host(res.stdout) if res.code == 0 else {}
+
+
+async def _why_no_certificate(ctx: Ctx, entry: Workload, hostname: str) -> str:
+    """Caddy's last complaint about a name, from its log."""
+    if not ctx.live or not entry.host_id:
+        return ""
+    res = await ctx.runner(entry.host_id).run(
+        ["podman", "logs", "--tail", "300", _container(entry)], check=False, timeout=60
+    )
+    for line in reversed((res.stdout + "\n" + res.stderr).splitlines()):
+        if hostname in line and '"level":"error"' in line:
+            try:
+                doc = json.loads(line)
+            except ValueError:
+                return line[:400]
+            return str(doc.get("error") or doc.get("problem") or doc.get("msg"))[:400]
+    return ""
+
+
+async def _serving(ctx: Ctx, hostname: str, want: bool, wait: float) -> tuple[bool, str]:
+    """Whether every entry does (or does no longer) serve the name, looked at from the
+    entry node. Waits for a certificate when the name should be served.
+    """
+    found = entries(ctx.store, ctx.adapters())
+    if not found:
+        return True, ""
+    last = ""
+    deadline = asyncio.get_running_loop().time() + (wait if ctx.live else 0)
+    while True:
+        results = [await probe(ctx, e, hostname) for e in found]
+        if all(r.serving == want for r in results):
+            return True, ""
+        last = next((r.error for r in results if r.error), "")
+        if asyncio.get_running_loop().time() >= deadline:
+            break
+        await asyncio.sleep(3)
+    if want:
+        last = await _why_no_certificate(ctx, found[0], hostname) or last
+    return False, last
+
+
+# --- the jobs -------------------------------------------------------------------------
+
+
+def _doc(ctx: Ctx, pub_id: str) -> dict[str, Any]:
+    doc = ctx.store.get("publication", pub_id)
+    if doc is None:
+        raise EntryError(tr("This public entry no longer exists."))
+    return doc
+
+
+async def _put(ctx: Ctx, doc: dict[str, Any]) -> None:
+    await ctx.write({"op": "put", "kind": "publication", "id": doc["id"], "data": doc})
+
+
+async def _restore(ctx: Ctx, pub_id: str, before: dict[str, Any] | None) -> None:
+    if before is None:
+        await ctx.write({"op": "delete", "kind": "publication", "id": pub_id})
+    else:
+        await _put(ctx, before)
+
+
+def _fill(ctx: Ctx, doc: dict[str, Any]) -> dict[str, Any]:
+    """Where a publication leads, from where its application is now."""
+    adapters = ctx.adapters()
+    w_doc = ctx.store.get("workload", doc.get("workload_id") or "")
+    if w_doc is None:
+        raise EntryError(tr("The application no longer exists."))
+    w = Workload.model_validate(w_doc)
+    if _port(w, doc.get("service"), doc.get("port")) is None:
+        raise EntryError(tr("The application does not offer this port."))
+    host = _hosts(ctx.store).get(w.host_id or "")
+    found = entries(ctx.store, adapters)
+    doc["service_id"] = f"wl-{w.id}"
+    doc["target"] = target_of(w, host, int(doc["port"]))
+    doc["proxy_host"] = (found[0].host_id if found else None) or ""
+    doc["public"] = not doc.get("access")
+    doc["tls"] = True
+    return doc
+
+
+async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
+    """Carry out one step of a job. Each change is: store it, then sync."""
+    managed = bool(entries(ctx.store, ctx.adapters()))
+    if action == "entry.apply":
+        return await sync(ctx)
+    if action == "entry.release":
+        # Before an entry is removed: nothing on the hosts keeps pointing at it.
+        return await sync(ctx, strict=False, without=p["workload"])
+    pub_id = p["publication"]
+    before = ctx.store.get("publication", pub_id)
+    if action == "publication.publish":
+        doc = dict(p["document"]) if p.get("document") else dict(_doc(ctx, pub_id))
+        doc["id"] = pub_id
+        doc["state"] = PublicationState.LIVE
+        doc["status"] = {}
+        doc["hsts"] = False
+        doc = Publication.model_validate(_fill(ctx, doc)).model_dump(mode="json")
+        if provider(ctx.store, ctx.adapters()) == "none":
+            raise EntryError(
+                tr("There is no public entry. Set one up under Settings, System services.")
+            )
+        taken = {x.hostname for x in publications(ctx.store) if x.id != pub_id}
+        if doc["hostname"] in taken:
+            raise EntryError(tr("{name} is used by another entry.", name=doc["hostname"]))
+        await _put(ctx, doc)
+    elif action == "publication.withdraw":
+        doc = dict(_doc(ctx, pub_id))
+        doc["state"] = PublicationState.WITHDRAWN
+        await _put(ctx, doc)
+    elif action == "publication.remove":
+        _doc(ctx, pub_id)
+        await ctx.write({"op": "delete", "kind": "publication", "id": pub_id})
+    else:
+        raise RuntimeError(f"unknown action {action}")
+    if managed:
+        try:
+            await sync(ctx, strict=action == "publication.publish")
+        except Exception:
+            # Nothing half done: what was stored before counts again.
+            await _restore(ctx, pub_id, before)
+            raise
+    return {"before": before, "hostname": (before or {}).get("hostname") or p.get("hostname")}
+
+
+async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
+    adapters = ctx.adapters()
+    if action in ("entry.apply", "entry.release"):
+        return action == "entry.release" or not stale(ctx.store, adapters)
+    doc = ctx.store.get("publication", p["publication"]) or result.get("before") or {}
+    hostname = str(doc.get("hostname") or "")
+    if not entries(ctx.store, adapters):
+        # A reverse proxy of your own: OpsTend only keeps the list.
+        return True
+    want = action == "publication.publish"
+    ok, why = await _serving(ctx, hostname, want, ctx.wait if want else 20.0)
+    if not ok and want:
+        raise EntryError(
+            tr(
+                "{name} does not answer through the entry: {reason}",
+                name=hostname,
+                reason=why or tr("no certificate yet"),
+            )
+        )
+    if ok and want:
+        await observe(ctx, only=p["publication"])
+    return ok
+
+
+async def undo(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
+    if not action.startswith("publication."):
+        return
+    await _restore(ctx, p["publication"], result.get("before"))
+    if entries(ctx.store, ctx.adapters()):
+        await sync(ctx, strict=False)
+
+
+async def follow(ctx: Ctx, workload_id: str) -> dict[str, Any]:
+    """After an application was built again, moved or removed: the entry looks at where
+    it is now. Never fails the job it follows: if it does not work, the entry counts as
+    out of date and OpsTend brings it up to date by itself.
+    """
+    adapters = ctx.adapters()
+    found = entries(ctx.store, adapters)
+    if not found:
+        return {}
+    if not of_workload(ctx.store, workload_id) and all(e.id != workload_id for e in found):
+        return {}
+    try:
+        return await sync(ctx, strict=False)
+    except Exception as exc:
+        log.warning("the public entry could not follow %s: %s", workload_id, exc)
+        await ctx.write(
+            {"op": "meta", "key": APPLIED, "value": json.dumps({"failed": str(exc)[:300]})}
+        )
+        return {}
+
+
+# --- watching -------------------------------------------------------------------------
+
+
+async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int:
+    """Look at every live publication from the entry node and keep what was seen.
+    A certificate from the entry's authority seen working turns on HSTS for that name
+    (the next sync loads it). Returns how many publications changed.
+    """
+    adapters = ctx.adapters()
+    found = entries(ctx.store, adapters)
+    now = datetime.now(UTC)
+    changed = 0
+    counts: dict[str, int] | None = None
+    for pub in publications(ctx.store):
+        if only is not None and pub.id != only:
+            continue
+        if pub.state != PublicationState.LIVE:
+            continue
+        last = pub.status.checked_at
+        if not force and only is None and last and now - last < CHECK_EVERY:
+            continue
+        status = PublicationStatus(checked_at=now)
+        if not found:
+            status.serving = None
+        else:
+            entry = found[0]
+            v4, _v6 = await ctx.resolver(pub.hostname) if ctx.live else ([], [])
+            host = _hosts(ctx.store).get(entry.host_id or "")
+            accepted = [*public_addresses(entry), *([host.address] if host else [])]
+            status.addresses = v4
+            if not ctx.live:
+                status.addresses = public_addresses(entry)[:1] or accepted[:1]
+                status.dns_ok = True
+            elif v4:
+                known = bool(public_addresses(entry)) or not (host and _private(host.address))
+                status.dns_ok = (
+                    True if all(a in accepted for a in v4) else (False if known else None)
+                )
+            else:
+                status.dns_ok = False
+            seen = await probe(ctx, entry, pub.hostname)
+            status.serving = seen.serving
+            status.certificate_until = seen.until
+            status.certificate_issuer = seen.issuer
+            if not seen.serving:
+                why = seen.error or await _why_no_certificate(ctx, entry, pub.hostname)
+                status.error = why or str(tr("The entry does not answer for this name."))
+            if counts is None:
+                counts = await requests(ctx, entry)
+            status.requests = counts.get(pub.hostname, 0) if ctx.live else pub.status.requests
+        problem = desired(ctx.store, adapters).problems.get(pub.id)
+        if problem:
+            status.error = problem
+        doc = ctx.store.get("publication", pub.id)
+        if doc is None:
+            continue
+        hsts = pub.hsts or bool(
+            pub.certificate != "internal"
+            and status.serving
+            and status.certificate_until
+            and status.certificate_until > now
+            and CADDY_ISSUER not in status.certificate_issuer
+        )
+        doc["status"] = status.model_dump(mode="json")
+        doc["hsts"] = hsts
+        await _put(ctx, doc)
+        changed += 1
+    return changed
+
+
+# --- what the pages show ----------------------------------------------------------------
+
+
+def overview(store: Store, adapters: dict[str, Any]) -> dict[str, Any]:
+    hosts = _hosts(store)
+    found = entries(store, adapters)
+    return {
+        "provider": provider(store, adapters),
+        "entries": [
+            {
+                "workload": e.id,
+                "name": e.name,
+                "host": e.host_id,
+                "host_name": hosts[e.host_id].name if e.host_id in hosts else e.host_id,
+                "address": hosts[e.host_id].address if e.host_id in hosts else "",
+                "state": e.state,
+                "acme_directory": options_of(e).acme_directory,
+                "lets_encrypt": options_of(e).acme_directory == caddy.LETS_ENCRYPT,
+                "acme_email": options_of(e).acme_email,
+                "own_root": options_of(e).acme_roots,
+                "public_addresses": public_addresses(e),
+            }
+            for e in found
+        ],
+        "can_add": len(found) < MAX_ENTRIES,
+        "stale": stale(store, adapters),
+        "publications": len(store.list("publication")),
+    }
+
+
+def shown(store: Store, pub: Publication, names: dict[str, str]) -> dict[str, Any]:
+    out = pub.model_dump(mode="json")
+    out["url"] = f"https://{pub.hostname}"
+    out["workload_name"] = names.get(pub.workload_id or "", pub.workload_id or pub.service_id)
+    return out

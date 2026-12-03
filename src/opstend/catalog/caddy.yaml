@@ -1,0 +1,150 @@
+id: caddy
+name: Public entry (Caddy)
+version: "1.0.0"
+description: The one door from outside. Serves your applications under their host names over HTTPS and gets their certificates.
+category: network
+homepage: https://caddyserver.com
+provides: [public-entry]
+services:
+  - name: server
+    image: docker.io/library/caddy:2.11.9-alpine
+    ports:
+      - {container: 80, exposure: public}
+      - {container: 443, exposure: public}
+    volumes:
+      # Certificates and the account keys at the certificate authority.
+      - {name: data, path: /data, backup: true}
+      # The configuration Caddy loaded last, which it starts with again.
+      - {name: config, path: /config, backup: true}
+      - {name: logs, path: /var/log/caddy, backup: false}
+    health: {kind: tcp, port: 443}
+    memory_mb: 256
+    read_only: true
+    user: "0"
+    # The image marks its program as one that binds ports below 1024.
+    capabilities: [NET_BIND_SERVICE]
+    # OpsTend writes the whole configuration and loads it through the admin socket
+    # inside the container; after a restart Caddy resumes what it loaded last.
+    command: [caddy, run, --config, /etc/caddy/opstend.json, --resume]
+settings:
+  - {name: acme_directory, label: Certificate authority (ACME directory), type: string, default: "https://acme-v02.api.letsencrypt.org/directory", help: "Let's Encrypt, or any authority that speaks ACME (RFC 8555), such as your own step-ca."}
+  - {name: acme_email, label: Contact e-mail for the certificate authority, type: string, default: "", help: Optional. The authority writes to it before a certificate runs out.}
+  - {name: acme_root, label: Root certificate of your own authority (PEM), type: string, default: "", help: Only for an authority that public lists do not know.}
+  - {name: public_addresses, label: Public addresses of this entry, type: string, default: "", help: "Where host names must point: the address the internet reaches this entry at, such as your router's. Several separated by commas."}
+  - {name: status_path, label: Path of the request counters, type: string, required: true, help: Made up by OpsTend when it sets the entry up.}
+files:
+  - service: server
+    path: /etc/caddy/acme-roots.pem
+    content: "{acme_root}\n"
+  # What Caddy starts with the very first time: no application, every name refused.
+  - service: server
+    path: /etc/caddy/opstend.json
+    content: |
+      {
+       "admin": {
+        "listen": "unix//tmp/caddy-admin.sock"
+       },
+       "apps": {
+        "http": {
+         "metrics": {
+          "per_host": true
+         },
+         "servers": {
+          "entry": {
+           "idle_timeout": "5m",
+           "listen": [
+            ":443"
+           ],
+           "logs": {},
+           "max_header_bytes": 65536,
+           "protocols": [
+            "h1",
+            "h2"
+           ],
+           "read_header_timeout": "10s",
+           "routes": [
+            {
+             "handle": [
+              {
+               "body": "No application is published under this name.\n",
+               "handler": "static_response",
+               "status_code": 421
+              }
+             ]
+            }
+           ],
+           "strict_sni_host": true,
+           "tls_connection_policies": [
+            {}
+           ]
+          },
+          "status": {
+           "automatic_https": {
+            "disable": true
+           },
+           "listen": [
+            ":9180"
+           ],
+           "routes": [
+            {
+             "handle": [
+              {
+               "handler": "metrics"
+              }
+             ],
+             "match": [
+              {
+               "path": [
+                "/{status_path}"
+               ]
+              }
+             ],
+             "terminal": true
+            },
+            {
+             "handle": [
+              {
+               "body": "",
+               "handler": "static_response",
+               "status_code": 404
+              }
+             ]
+            }
+           ]
+          }
+         }
+        }
+       },
+       "logging": {
+        "logs": {
+         "access": {
+          "encoder": {
+           "format": "json"
+          },
+          "include": [
+           "http.log.access"
+          ],
+          "writer": {
+           "filename": "/var/log/caddy/access.log",
+           "output": "file",
+           "roll_keep": 5,
+           "roll_keep_days": 30,
+           "roll_size_mb": 20
+          }
+         },
+         "default": {
+          "exclude": [
+           "http.log.access"
+          ]
+         }
+        }
+       }
+      }
+resources: {cpus: 1.0, memory_mb: 256, storage_gb: 2}
+network: {egress: internet}
+tests:
+  - {name: The entry accepts connections, service: server, port: 443, path: tcp}
+backup_paths: [/data, /config]
+notes:
+  - An entry is either open to everyone or limited to address ranges. It does not ask people to sign in; the application does that itself.
+architectures: [amd64, arm64]

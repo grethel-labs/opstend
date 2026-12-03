@@ -1,0 +1,315 @@
+"""What is checked before an application gets a public entry.
+
+Each check says what is wrong and what to do about it. Checks that block stop the
+publication before a job exists; the others are warnings shown with the job, because
+OpsTend cannot tell from inside a network what the internet sees (a router that does
+not route its own public address back in, for instance).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import re
+import socket
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from opstend.i18n import tr
+
+LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
+PORTS = (80, 443)
+
+Resolver = Callable[[str], Awaitable[tuple[list[str], list[str]]]]
+Prober = Callable[[str, int], Awaitable[bool]]
+
+
+@dataclass
+class Check:
+    id: str
+    ok: bool
+    text: str
+    todo: str = ""  # what to do when it is not ok
+    blocking: bool = True
+
+    def dump(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "ok": self.ok,
+            "text": self.text,
+            "todo": self.todo,
+            "blocking": self.blocking and not self.ok,
+        }
+
+
+@dataclass
+class Entry:
+    """What a preflight needs to know about the entry."""
+
+    name: str  # of the entry node
+    address: str  # the node's own address
+    public: list[str] = field(default_factory=list)  # entered by a person
+    running: bool = True
+
+    def accepted(self) -> list[str]:
+        """Addresses a host name may point to."""
+        return list(dict.fromkeys([*self.public, self.address]))
+
+    def wanted(self) -> str:
+        """The address to name in a DNS record: the public one when it is known."""
+        if self.public:
+            return self.public[0]
+        return self.address
+
+
+def hostname_problem(name: str) -> str | None:
+    """Why `name` cannot be published, or None. Names are lowercase DNS names."""
+    if name != name.strip().lower():
+        return tr("Write the host name in lowercase letters, without spaces.")
+    if "*" in name:
+        return tr(
+            "A name with * stands for many names. Publish each name on its own, "
+            "so that every application has exactly one."
+        )
+    if len(name) > 253 or "." not in name.strip("."):
+        return tr("A full host name is needed, such as media.example.org.")
+    try:
+        ipaddress.ip_address(name)
+    except ValueError:
+        pass
+    else:
+        return tr("An address is not a host name. Certificates are issued for names.")
+    if name.endswith(".") or not all(LABEL.fullmatch(label) for label in name.split(".")):
+        return tr(
+            "{name} is not a valid host name: letters, digits and dashes, separated by dots.",
+            name=name,
+        )
+    if name.split(".")[-1].isdigit():
+        return tr("A full host name is needed, such as media.example.org.")
+    return None
+
+
+def ranges_problem(ranges: list[str]) -> str | None:
+    for value in ranges:
+        try:
+            ipaddress.ip_network(value, strict=False)
+        except ValueError:
+            return tr(
+                "{value} is not an address range. Write it like 192.168.1.0/24 or 10.8.0.5.",
+                value=value,
+            )
+    return None
+
+
+def normal_ranges(ranges: list[str]) -> list[str]:
+    return sorted({str(ipaddress.ip_network(v, strict=False)) for v in ranges})
+
+
+async def resolve(name: str) -> tuple[list[str], list[str]]:
+    """IPv4 and IPv6 addresses of a name, as this node's resolver sees them."""
+    loop = asyncio.get_running_loop()
+    v4: list[str] = []
+    v6: list[str] = []
+    for family, found in ((socket.AF_INET, v4), (socket.AF_INET6, v6)):
+        try:
+            infos = await loop.getaddrinfo(name, None, family=family, type=socket.SOCK_STREAM)
+        except (socket.gaierror, OSError):
+            continue
+        found.extend(sorted({str(info[4][0]) for info in infos}))
+    return v4, v6
+
+
+async def answers(address: str, port: int, timeout: float = 4.0) -> bool:
+    """Whether something accepts TCP connections there."""
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(address, port), timeout)
+    except (OSError, TimeoutError):
+        return False
+    writer.close()
+    return True
+
+
+def _is_private(address: str) -> bool:
+    try:
+        return not ipaddress.ip_address(address).is_global
+    except ValueError:
+        return False
+
+
+async def run(
+    hostname: str,
+    *,
+    certificate: str,
+    entry: Entry | None,
+    taken: dict[str, str],
+    resolver: Resolver = resolve,
+    prober: Prober = answers,
+) -> list[Check]:
+    """Every check for publishing `hostname`. `taken` maps the host names in use to
+    the application each belongs to.
+    """
+    checks: list[Check] = []
+    problem = hostname_problem(hostname)
+    checks.append(
+        Check("name", problem is None, problem or tr("{name} is a valid host name.", name=hostname))
+    )
+    if hostname in taken:
+        checks.append(
+            Check(
+                "unique",
+                False,
+                tr("{name} already leads to {app}.", name=hostname, app=taken[hostname]),
+                tr("Choose another name, or remove that entry first."),
+            )
+        )
+    if entry is None:
+        checks.append(
+            Check(
+                "entry",
+                False,
+                tr("There is no public entry yet."),
+                tr("Set one up under Settings, System services."),
+            )
+        )
+        return checks
+    if not entry.running:
+        checks.append(
+            Check(
+                "entry",
+                False,
+                tr("The public entry on {node} is not running.", node=entry.name),
+                tr("Start it on its page under Applications."),
+            )
+        )
+    if problem is not None:
+        return checks
+    v4, v6 = await resolver(hostname)
+    acme = certificate != "internal"
+    accepted = entry.accepted()
+    if not v4:
+        checks.append(
+            Check(
+                "dns",
+                False,
+                tr("{name} does not lead anywhere yet.", name=hostname),
+                tr(
+                    "Create a DNS record of type A for {name} that points to {address}.",
+                    name=hostname,
+                    address=entry.wanted(),
+                ),
+                blocking=acme,
+            )
+        )
+    elif all(a in accepted for a in v4):
+        checks.append(
+            Check(
+                "dns",
+                True,
+                tr(
+                    "{name} points to the entry ({addresses}).",
+                    name=hostname,
+                    addresses=", ".join(v4),
+                ),
+            )
+        )
+    elif not entry.public and _is_private(entry.address) and not all(map(_is_private, v4)):
+        # Behind a router: the name points to an address OpsTend cannot see from inside.
+        checks.append(
+            Check(
+                "dns",
+                False,
+                tr(
+                    "{name} points to {addresses}. OpsTend cannot tell whether that is the "
+                    "public address of the network {node} is in.",
+                    name=hostname,
+                    addresses=", ".join(v4),
+                    node=entry.name,
+                ),
+                tr(
+                    "Check that this is your router's public address, and enter it in "
+                    "the settings of the public entry so that OpsTend can check it."
+                ),
+                blocking=False,
+            )
+        )
+    else:
+        checks.append(
+            Check(
+                "dns",
+                False,
+                tr(
+                    "{name} points to {addresses}, not to the entry.",
+                    name=hostname,
+                    addresses=", ".join(v4),
+                ),
+                tr(
+                    "Change the DNS record of type A for {name} so that it points to {address}.",
+                    name=hostname,
+                    address=entry.wanted(),
+                ),
+                blocking=acme,
+            )
+        )
+    if v6:
+        checks.append(
+            Check(
+                "dns6",
+                False,
+                tr(
+                    "{name} also has an IPv6 address ({addresses}). The entry answers over "
+                    "IPv4 only, and a certificate authority may try IPv6 first.",
+                    name=hostname,
+                    addresses=", ".join(v6),
+                ),
+                tr("Remove the DNS record of type AAAA for {name}.", name=hostname),
+                blocking=acme,
+            )
+        )
+    for target in v4[:1]:
+        closed = [port for port in PORTS if not await prober(target, port)]
+        if closed:
+            checks.append(
+                Check(
+                    "ports",
+                    False,
+                    tr(
+                        "From here, {address} does not answer on port {ports}.",
+                        address=target,
+                        ports=" / ".join(str(p) for p in closed),
+                    ),
+                    tr(
+                        "If a router is in front of {node}: forward TCP ports 80 and 443 to "
+                        "{address}. Some routers do not answer their own public address "
+                        "from inside; then this check cannot tell.",
+                        node=entry.name,
+                        address=entry.address,
+                    ),
+                    blocking=False,
+                )
+            )
+        else:
+            checks.append(
+                Check(
+                    "ports",
+                    True,
+                    tr("Ports 80 and 443 answer at {address}.", address=target),
+                )
+            )
+    return checks
+
+
+def blocking(checks: list[Check]) -> list[Check]:
+    return [c for c in checks if not c.ok and c.blocking]
+
+
+def listeners(ss_output: str) -> set[int]:
+    """TCP ports something listens on, from `ss -Htln`."""
+    out = set()
+    for line in ss_output.splitlines():
+        fields = line.split()
+        if len(fields) >= 4 and fields[0] == "LISTEN":
+            port = fields[3].rpartition(":")[2]
+            if port.isdigit():
+                out.add(int(port))
+    return out

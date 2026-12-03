@@ -201,6 +201,7 @@ class Adapter(Model):
             devices=self.devices,
             network=self.network,
             tests=[t.model_dump() for t in self.tests],
+            listen_all=Slot.PUBLIC_ENTRY in self.provides,
         )
 
 

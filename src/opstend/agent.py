@@ -40,6 +40,7 @@ OPSTEND_COMMANDS = (
     "service-address",
     "isolate",
     "router-apply",
+    "entry-apply",
     "backup-delete",
     "offsite",
 )

@@ -108,6 +108,19 @@ REBUILDS = frozenset(
         "workload.configure",
     }
 )
+# What the public entry carries out (see opstend.entry.service).
+ENTRY_ACTIONS = frozenset(
+    {
+        "entry.apply",
+        "entry.release",
+        "publication.publish",
+        "publication.withdraw",
+        "publication.remove",
+    }
+)
+ENTRY_REVERSIBLE = frozenset({"publication.publish", "publication.withdraw", "publication.remove"})
+# After these the public entry looks again at where the application is.
+ENTRY_FOLLOWS = REBUILDS | {"workload.remove"}
 # Actions whose own endpoint checks what they may be given. Creating them as free-form
 # jobs would skip those checks, so `POST /api/jobs` refuses them.
 OWN_ENDPOINT = frozenset(
@@ -116,6 +129,8 @@ OWN_ENDPOINT = frozenset(
         "cluster.remove_node",
         "cluster.replace_node",
         "opstend.self_update",
+        "entry.release",
+        "publication.publish",
         "vpn.access",
         "vpn.move",
         "workload.backup",
@@ -150,6 +165,23 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
         "Change settings of {workload}: {names}. First tried on a copy of its data",
         workload=_name(store, "workload", p["workload"]),
         names=", ".join(sorted([*p["settings"], *p["secrets"]])),
+    )
+
+
+def _publish_effect(store: Store, p: dict[str, Any]) -> str:
+    doc = p.get("document") or store.get("publication", p["publication"]) or {}
+    app = _name(store, "workload", doc.get("workload_id"))
+    if doc.get("access"):
+        return tr(
+            "Publish {app} under https://{hostname}, only for {ranges}",
+            app=app,
+            hostname=doc.get("hostname"),
+            ranges=", ".join(doc["access"]),
+        )
+    return tr(
+        "Publish {app} under https://{hostname}, open to everyone who knows the name",
+        app=app,
+        hostname=doc.get("hostname"),
     )
 
 
@@ -282,6 +314,28 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             lambda p: tr(
                 "Withdraw public access ({hostname})",
                 hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+            ),
+        ),
+        "publication.publish": (Category.NETWORK, lambda p: _publish_effect(store, p)),
+        "publication.remove": (
+            Category.NETWORK,
+            lambda p: tr(
+                "Remove the public entry {hostname}: the name no longer leads to the application",
+                hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+            ),
+        ),
+        "entry.apply": (
+            Category.RESTART,
+            lambda p: tr(
+                "Bring the public entry up to date: its configuration is checked, then "
+                "loaded without dropping connections"
+            ),
+        ),
+        "entry.release": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Take {name} out of service: firewall rules and paths made for it are removed",
+                name=w(p),
             ),
         ),
         "workload.backup": (
@@ -550,6 +604,14 @@ def _backup_facts(p: dict[str, Any], s: Store) -> Any:
     return [record.get("state"), doc.get("host_id"), doc.get("services"), doc.get("environment")]
 
 
+def _publication_facts(p: dict[str, Any], s: Store) -> Any:
+    """What a person decided about; what OpsTend merely observed is left out."""
+    doc = s.get("publication", p["publication"])
+    if doc is None:
+        return None
+    return {k: v for k, v in doc.items() if k not in ("status", "hsts", "i18n")}
+
+
 def _removal_facts(p: dict[str, Any], s: Store) -> Any:
     """What the preview showed: the node, what runs on it and what it keeps."""
     node = s.get("node", p["node"]) or {}
@@ -607,7 +669,9 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         ),
         None,
     ),
-    "publication.withdraw": lambda p, s: s.get("publication", p["publication"]),
+    "publication.withdraw": lambda p, s: _publication_facts(p, s),
+    "publication.publish": lambda p, s: _publication_facts(p, s),
+    "publication.remove": lambda p, s: _publication_facts(p, s),
     "host.patch": lambda p, s: sorted(
         u["id"] for u in s.list("update") if u["target"] == p["host"]
     ),
@@ -629,10 +693,6 @@ def not_live_because(action: str) -> str:
         "unifi.firewall_block": tr(
             "Changing UniFi devices has not been tested against real UniFi hardware yet. Add the "
             "rule in the UniFi app; OpsTend sees the change."
-        ),
-        "publication.withdraw": tr(
-            "OpsTend cannot manage public entries on real systems. To shut an application off "
-            "from the internet, close it off on its page."
         ),
     }
     return str(
@@ -658,7 +718,6 @@ def _unavailable(action: str) -> Callable[[dict[str, Any]], str]:
 NOT_YET_LIVE = frozenset(
     {
         "host.bridge_vlan_aware",
-        "publication.withdraw",
         "unifi.firewall_block",
         "unifi.port_vlans",
     }
@@ -714,6 +773,7 @@ class DemoBackend:
         self.builds: Any = None  # set by the runtime: the adapter builder
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
+        self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
         self.secret_access: Any = None  # the demo has no OpenBao
         self.router: Any = None  # the demo's routers are only its data
 
@@ -733,6 +793,8 @@ class DemoBackend:
             return await self.remove_node(p["node"])
         if action.startswith("secrets."):
             return dict(await self.secrets(action, p))
+        if action in ENTRY_ACTIONS:
+            return dict(await self.entry("run", action, p, {}))
         if action in ("router.block", "router.unblock"):
             rid = f"router:{p['host']}:{p['source']}:{p['target']}"
             if action == "router.block":
@@ -861,10 +923,6 @@ class DemoBackend:
                 if u["target"] == p["node"]:
                     s.delete("update", u["id"])
             return {}
-        if action == "publication.withdraw":
-            before = s.get("publication", p["publication"])
-            s.delete("publication", p["publication"])
-            return {"before": before}
         return {}
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
@@ -971,11 +1029,11 @@ class DemoBackend:
                 x["index"] == p["port"] and p["add_vlan"] in x["tagged_vlans"]
                 for x in dev.get("ports", [])
             )
-        if action == "publication.withdraw":
-            return self.store.get("publication", p["publication"]) is None
+        if action in ENTRY_ACTIONS:
+            return bool(await self.entry("verify", action, p, result))
         return True
 
-    reversible = frozenset({"guest.power", "publication.withdraw", "workload.close"})
+    reversible = frozenset({"guest.power", "workload.close", *ENTRY_REVERSIBLE})
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
         if action == "workload.close" and "previous" in result:
@@ -986,8 +1044,8 @@ class DemoBackend:
             g = self._guest(p["guest"])
             g["state"] = result["before"]
             self.store.put("guest", p["guest"], g)
-        if action == "publication.withdraw" and result.get("before"):
-            self.store.put("publication", p["publication"], result["before"])
+        if action in ENTRY_ACTIONS:
+            await self.entry("undo", action, p, result)
 
 
 # --- live backend ------------------------------------------------------------
@@ -1015,6 +1073,7 @@ class LiveBackend:
         self.builds: Any = None  # set by the runtime: the adapter builder
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
+        self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
 
     async def _secrets_first(self, workload_id: str) -> None:
@@ -1077,6 +1136,13 @@ class LiveBackend:
         raise RuntimeError(tr("OpsTend roles are still assigned to {node}.", node=node_id))
 
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
+        result = await self._call(action, p)
+        if action in ENTRY_FOLLOWS and p.get("workload") and self.entry is not None:
+            # The public entry follows an application that was built again or moved.
+            await self.entry("follow", action, p, result)
+        return result
+
+    async def _call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         if action in REBUILDS and p.get("workload"):
             await self._secrets_first(p["workload"])
             if self.secret_access is not None:
@@ -1086,6 +1152,8 @@ class LiveBackend:
             return dict(await self.remove_node(p["node"]))
         if action.startswith("secrets."):
             return dict(await self.secrets(action, p))
+        if action in ENTRY_ACTIONS:
+            return dict(await self.entry("run", action, p, {}))
         if action in ("router.block", "router.unblock"):
             router = self.router(p["host"])
             change = router.block if action == "router.block" else router.unblock
@@ -1572,6 +1640,8 @@ class LiveBackend:
             return await self._back(p, result)
         if action.startswith("secrets."):
             return bool(await self.secrets("verify:" + action, p))
+        if action in ENTRY_ACTIONS:
+            return bool(await self.entry("verify", action, p, result))
         if action in ("router.block", "router.unblock"):
             blocks = await self.router(p["host"])._blocks()
             there = any(b.source == p["source"] and b.target == p["target"] for b in blocks)
@@ -1600,13 +1670,16 @@ class LiveBackend:
 
     reversible = frozenset(
         {"adapter.build", "vpn.access", "unifi.port_profile", "workload.close", "secrets.move",
-         "router.block", "router.unblock"}
+         "router.block", "router.unblock", *ENTRY_REVERSIBLE}
     )  # fmt: skip
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
         if action == "secrets.move":
             back = "builtin" if p["to"] == "openbao" else "openbao"
             await self.secrets("secrets.move", {"to": back})
+            return
+        if action in ENTRY_ACTIONS:
+            await self.entry("undo", action, p, result)
             return
         if action in ("router.block", "router.unblock") and "before" in result:
             from opstend.network.router import Block

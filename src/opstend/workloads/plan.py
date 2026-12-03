@@ -146,6 +146,7 @@ class Candidate:
 
 
 # What every managed host already listens on: SSH, OpsTend's web app and cluster port.
+EVERY_ADDRESS = "0.0.0.0"  # noqa: S104 - the public entry listens on every address
 TAKEN_PORTS = {(22, "tcp"): "SSH", (8443, "tcp"): "OpsTend", (47471, "tcp"): "OpsTend"}
 
 
@@ -165,16 +166,17 @@ def port_conflicts(w: Workload, host: Host, others: list[Workload]) -> list[str]
     here = w.bind(host.address)
     out = []
     for port, protocol in published(w):
-        if here == host.address and (port, protocol) in TAKEN_PORTS:
+        if here in (host.address, EVERY_ADDRESS) and (port, protocol) in TAKEN_PORTS:
             out.append(
                 tr("port {port} is used by {name}", port=port, name=TAKEN_PORTS[(port, protocol)])
             )
         for other in others:
+            there = other.bind(host.address)
             if (
                 other.id != w.id
                 and other.host_id == host.id
                 and other.state not in ("removed", "expired", "draft")
-                and other.bind(host.address) == here
+                and (there == here or EVERY_ADDRESS in (there, here))
                 and (port, protocol) in published(other)
             ):
                 out.append(tr("port {port} is used by {name}", port=port, name=other.name))
@@ -287,6 +289,9 @@ def image_of(w: Workload, s: ServiceSpec) -> str | None:
     return w.pins.get(s.name) or s.image
 
 
+BASE_CAPABILITIES = ("CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE")
+
+
 def service_args(
     w: Workload,
     s: ServiceSpec,
@@ -314,7 +319,7 @@ def service_args(
         "--cap-drop=ALL",
         # Enough for images that start as root and drop to their own user. Inside the
         # user namespace these never touch the host: root there is an unprivileged ID here.
-        "--cap-add=CHOWN,SETUID,SETGID,FOWNER,DAC_OVERRIDE",
+        "--cap-add=" + ",".join([*BASE_CAPABILITIES, *sorted(set(s.capabilities))]),
         UNPRIVILEGED_PORTS,
         "--security-opt=no-new-privileges",
         "--userns=auto",
