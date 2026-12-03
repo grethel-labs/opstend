@@ -141,6 +141,7 @@ async def scan_with_service(
         for owner in owners:
             out += advisories.findings(report, f"workload/{owner}")
             out += advisories.gaps(report, f"workload/{owner}", ref)
+            out += advisories.notes(report, f"workload/{owner}", ref)
     return out, coverage
 
 

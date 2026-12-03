@@ -37,6 +37,8 @@ from opstend.security import scanner
 CHUNK = 1000
 SMALLEST = 50
 WAIT_MAX = 60.0  # how long a "too many requests" answer may ask OpsTend to wait
+UNMAPPED = "unmapped:"  # coverage label of what the service cannot map to any data
+OS_PACKAGES = {"rpm", "deb", "apk", "alpm"}  # package URL types of distributions
 # A package every Debian mirror knows flaws of: asked to prove that answers are real.
 # Asked to prove that a service answers: a package of each kind of host OpsTend
 # manages, in a version that has known flaws. The first one the service mirrors is used.
@@ -442,6 +444,28 @@ def gaps(report: Report, target: str, what: str = "") -> list[Finding]:
     for c in report.coverage:
         if c.source != "none":
             continue
+        if c.ecosystem.startswith(UNMAPPED):
+            kind = c.ecosystem.removeprefix(UNMAPPED)
+            if kind.split("/")[0] in OS_PACKAGES:
+                out.append(
+                    scanner.coverage_gap(
+                        target,
+                        tr(
+                            "No vulnerability data exists for {count} system packages of "
+                            "{what} ({kind}): nothing is known about them.",
+                            count=c.packages,
+                            what=what or target,
+                            kind=kind,
+                        ),
+                        part=f"packages:{c.ecosystem}:{what}",
+                        advice=tr(
+                            "OSV has no data for this distribution (Fedora and Arch Linux are "
+                            "two of them). Keep it up to date: which known flaws its packages "
+                            "have cannot be told."
+                        ),
+                    )
+                )
+            continue
         out.append(
             scanner.coverage_gap(
                 target,
@@ -452,11 +476,48 @@ def gaps(report: Report, target: str, what: str = "") -> list[Finding]:
                     count=c.packages,
                     what=what or target,
                 ),
-                part=f"packages:{c.ecosystem}",
+                part=f"packages:{c.ecosystem}:{what}",
                 advice=tr(
                     "Add {ecosystem} to the data the service mirrors, or let it ask osv.dev for "
                     "what it does not have. OSV itself has no data for Fedora and Arch Linux.",
                     ecosystem=c.ecosystem,
+                ),
+            )
+        )
+    return out
+
+
+def notes(report: Report, target: str, what: str = "") -> list[Finding]:
+    """Contents the service cannot map to any vulnerability data and that are not the
+    packages of a distribution (it counts them under labels that start with
+    `unmapped:`): a package URL of a kind OSV has no ecosystem for, an entry without
+    package URL. No source knows more about them, so this is said once per kind, as a
+    low finding; packages of a distribution without data are a gap (see `gaps`).
+    """
+    out = []
+    for c in report.coverage:
+        if c.source != "none" or not c.ecosystem.startswith(UNMAPPED):
+            continue
+        kind = c.ecosystem.removeprefix(UNMAPPED)
+        if kind.split("/")[0] in OS_PACKAGES:
+            continue
+        out.append(
+            Finding(
+                id="note-" + scanner.gap_id(target, f"{c.ecosystem}:{what}").removeprefix("gap-"),
+                target=target,
+                kind=FindingKind.CONFIGURATION,
+                severity=Severity.LOW,
+                title=tr("Contents that no vulnerability data covers"),
+                detail=tr(
+                    "{count} entries of {what} cannot be looked up: there is no "
+                    "vulnerability data for contents of this kind ({kind}).",
+                    count=c.packages,
+                    what=what or target,
+                    kind=kind,
+                ),
+                recommendation=tr(
+                    "No source of vulnerability data knows more about them. Keep the image "
+                    "up to date."
                 ),
             )
         )
