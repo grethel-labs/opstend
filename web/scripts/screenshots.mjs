@@ -19,10 +19,10 @@ const shots = [
   // name, path, wait, action, both themes
   ["operations", "/", 1500, null, true],
   ["topology", "/network/topology?layers=physical,network", 6000, null, true],
-  ["zorec", "/network", 1500, (p) => zorec(p, "Erreicht laptop-anna den drucker?"), true],
+  ["zorec", "/network", 1500, (p) => zorec(p, "Does laptop-anna reach the printer?"), true],
   ["install", "/apps/install/jellyfin", 1500, async (p) => {
     for (let i = 0; i < 4; i++) {
-      await p.getByRole("button", { name: "Weiter" }).click();
+      await p.getByRole("button", { name: "Next" }).click();
       await p.waitForTimeout(500);
     }
     await p.waitForTimeout(3000);
@@ -37,23 +37,23 @@ const shots = [
   }, false],
   ["cluster", "/cluster", 1200, null, false],
   ["add-host", "/infra/add", 1200, async (p) => {
-    await p.getByRole("button", { name: /In meinem Netz/ }).click();
-    await p.getByTestId("candidates").getByText("raspi-keller").waitFor();
+    await p.getByRole("button", { name: /In my network/ }).click();
+    await p.getByTestId("candidates").getByText("raspi-cellar").waitFor();
     await p.waitForTimeout(800);
   }, false],
   // Adds an external host to the demo first, so the VPN page has something to show.
   ["vpn", "/infra/add", 1200, async (p) => {
-    await p.getByRole("button", { name: /Externer Host/ }).click();
+    await p.getByRole("button", { name: /External host/ }).click();
     await p.locator('input[name="external-address"]').fill("10.20.10.57");
-    await p.getByRole("button", { name: "Weiter" }).click();
-    await p.getByRole("button", { name: "Ja, das ist mein Host" }).click();
+    await p.getByRole("button", { name: "Next" }).click();
+    await p.getByRole("button", { name: "Yes, this is my host" }).click();
     await p.locator('input[name="ssh-password"]').fill("one-time-password");
-    await p.getByRole("button", { name: "Host hinzufügen" }).click();
-    await p.getByRole("link", { name: "VPN anzeigen" }).click({ timeout: 30_000 });
+    await p.getByRole("button", { name: "Add the host" }).click();
+    await p.getByRole("link", { name: "Show the VPN" }).click({ timeout: 30_000 });
     await p.waitForTimeout(1500);
   }, false],
   ["move", "/apps/mqtt-broker", 2500, async (p) => {
-    await p.getByRole("button", { name: "Auf anderen Host umziehen" }).click();
+    await p.getByRole("button", { name: "Move to another host" }).click();
     const dialog = p.getByTestId("move-dialog");
     await dialog.locator('input[name="move-host"]:not([disabled])').first().check();
     await dialog.locator('input[name="fixed-address"]').fill("10.20.10.60/24");

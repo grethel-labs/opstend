@@ -69,21 +69,26 @@ def test_placeholders_match():
 
 def test_stored_texts_render_in_the_readers_language():
     job = Job(
-        title=tr("Restart {service}", service="Sensorik"),
+        title=tr("Restart {service}", service="Sensors"),
         category="restart",
         target="x",
-        steps=[Step(action="a", effect=tr("Shut down {guest}", guest="fotos"))],
+        steps=[Step(action="a", effect=tr("Shut down {guest}", guest="photos"))],
     )
     data = job.model_dump(mode="json")
-    assert data["title"] == "Restart Sensorik"
-    assert i18n.localize(data, "de")["title"] == "Sensorik neu starten"
-    assert i18n.localize(data, "de")["steps"][0]["effect"] == "fotos herunterfahren"
-    assert i18n.localize(data, "en")["title"] == "Restart Sensorik"
+    assert data["title"] == "Restart Sensors"
+    assert i18n.localize(data, "de")["title"] == i18n.translate("Restart {service}", "de").format(
+        service="Sensors"
+    )
+    assert i18n.localize(data, "de")["steps"][0]["effect"] == i18n.translate(
+        "Shut down {guest}", "de"
+    ).format(guest="photos")
+    assert i18n.localize(data, "en")["title"] == "Restart Sensors"
 
 
 def test_language_choice():
     assert i18n.pick("de-DE,de;q=0.9") == "de"
-    assert i18n.pick("fr-FR") == "en"
+    assert i18n.pick("fr-FR") == "fr"
+    assert i18n.pick("ja-JP") == "en", "anything else is English"
     assert i18n.pick(None, preferred="de") == "de"
     assert "en" in i18n.languages() and "de" in i18n.languages()
 

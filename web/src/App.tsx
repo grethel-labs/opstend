@@ -2,6 +2,7 @@ import { asset, ONLINE_DEMO } from "./mode";
 import { useEffect, useMemo, useState } from "react";
 import { api, offline, onLive, setCsrf, type Device, type Guest, type Host, type Session } from "./api";
 import { Icon } from "./components/Icon";
+import { pickLang } from "./languages";
 import { Zorec } from "./components/Zorec";
 import type { FleetState } from "./components/mascot/status";
 import { useSession, applyTheme, go, href, LangContext, loadCatalog, type Catalog, SessionContext, storedTheme, useData, useRoute, useT, type Lang, type Theme } from "./lib";
@@ -39,7 +40,7 @@ export function App() {
     refresh();
     applyTheme(storedTheme());
   }, []);
-  const lang: Lang = session?.lang ?? navigator.language.slice(0, 2);
+  const lang: Lang = session?.lang ?? pickLang(navigator.language);
   useEffect(() => {
     if (session) loadCatalog(lang).then(setCatalog);
   }, [session, lang]);
@@ -94,7 +95,7 @@ function Shell() {
     { path: "/apps", icon: "box", label: t("Applications") },
     { path: "/network", icon: "network", label: t("Network") },
     { group: t("Care"), path: "/security", icon: "shield", label: t("Security") },
-    { path: "/updates", icon: "refresh", label: "Updates" },
+    { path: "/updates", icon: "refresh", label: t("Updates") },
     { path: "/jobs", icon: "list", label: t("Jobs and log") },
     { group: "OpsTend", path: "/cluster", icon: "cluster", label: t("Cluster and roles") },
     { path: "/settings", icon: "settings", label: t("Settings") },

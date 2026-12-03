@@ -104,17 +104,17 @@ def test_podman_and_virsh_parsing():
     ps = json.dumps(
         [
             {
-                "Names": ["sensorik"],
+                "Names": ["sensors"],
                 "State": "running",
                 "Image": "ghcr.io/x/s:1",
-                "Labels": {"opstend.service": "sensorik", "other": "x"},
+                "Labels": {"opstend.service": "sensors", "other": "x"},
                 "Networks": ["svc"],
             }
         ]
     )
     g = linux.parse_podman_ps(ps, "linux:host-b")[0]
     assert g.kind == GuestKind.CONTAINER and g.state == GuestState.RUNNING
-    assert g.tags == ["opstend.service=sensorik"]
+    assert g.tags == ["opstend.service=sensors"]
     vms = linux.parse_virsh_list(
         " Id   Name     State\n-----------------------\n 1    dev-vm   running\n"
         " -    old-vm   shut off\n"
@@ -184,13 +184,19 @@ def pve_handler(calls):
                     "type": "qemu",
                     "node": "nuc-a",
                     "vmid": 101,
-                    "name": "medien",
+                    "name": "media",
                     "status": "running",
                     "maxcpu": 2,
                     "maxmem": 4 * 1024**3,
                     "tags": "media;prod",
                 },
-                {"type": "lxc", "node": "nuc-a", "vmid": 102, "name": "fotos", "status": "stopped"},
+                {
+                    "type": "lxc",
+                    "node": "nuc-a",
+                    "vmid": 102,
+                    "name": "photos",
+                    "status": "stopped",
+                },
             ],
             "/nodes/nuc-a/network": [
                 {
@@ -315,7 +321,7 @@ UNIFI = {
     "/proxy/network/api/s/default/stat/device": [
         {
             "mac": "AA:00:00:00:00:01",
-            "name": "sw-werkstatt",
+            "name": "sw-workshop",
             "type": "usw",
             "model": "USW-Lite-8-PoE",
             "state": 1,

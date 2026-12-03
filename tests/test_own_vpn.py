@@ -241,9 +241,9 @@ async def test_step_texts_stay_translatable():
     )
     task, _ = await run_own(req, Ssh())
     step = i18n.localize(task.model_dump(mode="json"), "de")["steps"][3]["detail"]
-    assert step.startswith("WireGuard läuft") and "DNS-Einstellung wird nicht übernommen" in step, (
-        step
-    )
+    up = i18n.translate("WireGuard is up with the address {address}.", "de").split("{")[0]
+    dns = i18n.translate("The DNS setting is not applied; the host keeps its own DNS.", "de")
+    assert step.startswith(up) and dns in step, step
 
 
 async def test_a_server_address_that_is_also_a_node_is_explained():

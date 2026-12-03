@@ -590,7 +590,10 @@ async def test_every_node_shows_what_needs_a_person():
     from opstend import i18n
 
     shown = i18n.localize(follower.incidents, "de")
-    assert shown[0]["title"] == "Braucht dich." and shown[0]["state"] == "needs_operator"
+    assert (
+        shown[0]["title"] == i18n.translate("Needs you.", "de")
+        and shown[0]["state"] == "needs_operator"
+    )
     await leader._publish_incidents([])
     assert leader.incidents == []
 

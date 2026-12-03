@@ -104,10 +104,10 @@ export function Operations() {
       )}
 
       <div className="grid cols-4">
-        <Kpi label="Hosts" value={c.hosts} hint={t("{hosts_ok} healthy", { hosts_ok: c.hosts_ok })} onClick={() => go("/infra")} />
+        <Kpi label={t("Hosts")} value={c.hosts} hint={t("{hosts_ok} healthy", { hosts_ok: c.hosts_ok })} onClick={() => go("/infra")} />
         <Kpi label={t("VMs and containers")} value={c.guests} hint={t("{guests_running} running", { guests_running: c.guests_running })} onClick={() => go("/infra?tab=guests")} />
         <Kpi label={t("Security")} value={c.findings_high} hint={t("important findings")} onClick={() => go("/security")} />
-        <Kpi label="Updates" value={c.updates} hint={t("{updates_security} security", { updates_security: c.updates_security })} onClick={() => go("/updates")} />
+        <Kpi label={t("Updates")} value={c.updates} hint={t("{updates_security} security", { updates_security: c.updates_security })} onClick={() => go("/updates")} />
       </div>
 
       <div className="grid split">

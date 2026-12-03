@@ -19,6 +19,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from enum import StrEnum
+from pathlib import Path
 from typing import Any, TypeGuard
 
 from mcp import types as mcp_types
@@ -178,33 +179,49 @@ EDIT_RULES = """- Opening a page or pointing at something is never an action; us
 Only use the listed actions. Leave the block out if no change is needed."""
 
 
-NAV_TARGETS: list[tuple[tuple[str, ...], str, str]] = [
-    (("topolog", "netzwerkplan", "network map"), "#/network/topology", "Topology"),
-    (("netz", "network", "wlan", "wifi", "vlan"), "#/network", "Network"),
-    (("sicherheit", "security", "schwachstell"), "#/security", "Security"),
-    (("update", "aktualis"), "#/updates", "Updates"),
-    (("anwendung", "app", "dienst", "service"), "#/apps", "Applications"),
-    (
-        (
-            "host",
-            "server",
-            "infrastr",
-            "vm",
-            "maschin",
-            "container",
-            "gast",
-            "gäst",
-            "systeme",
-            "systems",
-        ),
-        "#/infra",
-        "Systems",
-    ),
-    (("job", "aufgab", "auftr"), "#/jobs", "Jobs"),
-    (("cluster", "node", "knoten"), "#/cluster", "Cluster"),
-    (("einstell", "setting", "ki", " ai"), "#/settings", "Settings"),
-    (("betrieb", "operation", "übersicht", "overview", "start"), "#/", "Operations"),
+# Words by which the rules recognise a question, in every language of the app (data,
+# not code: words.json next to this file).
+WORDS: dict[str, Any] = json.loads((Path(__file__).parent / "words.json").read_text())
+
+
+def _any(intent: str | dict[str, list[str]]) -> str:
+    """One alternation of an intent's words in every language: `(a|b|c)`."""
+    entry = WORDS[intent] if isinstance(intent, str) else intent
+    return "(" + "|".join(w for words in entry.values() for w in words) + ")"
+
+
+NAV_TARGETS: list[tuple[re.Pattern[str], str, str]] = [
+    (re.compile(_any(t["words"])), t["route"], t["label"]) for t in WORDS["targets"]
 ]
+
+
+def _systems_named(fleet: Fleet, words: list[str]) -> list[tuple[str, str, str]]:
+    """The machines a question names, in the order it names them. Whole names count
+    first; a part of a name only when the question names fewer than two whole ones, and
+    only from four letters, so that short words ("the", "den") do not match "thermo-yard".
+    """
+
+    def matches(word: str, whole: bool) -> list[tuple[str, str, str]]:
+        found = []
+        for kind, oid, name in fleet.find(word):
+            if kind not in ("guest", "host", "client"):
+                continue
+            exact = word.lower() in (name.lower(), oid.lower(), oid.lower().rsplit(":", 1)[-1])
+            if exact or not whole:
+                found.append((kind, oid, name))
+        return found
+
+    def collect(lenient: bool) -> list[tuple[str, str, str]]:
+        hits: list[tuple[str, str, str]] = []
+        for word in words:
+            found = matches(word, whole=True)
+            if not found and lenient and len(word) >= 4:
+                found = matches(word, whole=False)
+            hits += [hit for hit in found if hit not in hits]
+        return hits
+
+    named = collect(lenient=False)
+    return named if len(named) >= 2 else collect(lenient=True)
 
 
 def path_diagram(src: str, dst: str, steps: list[str], reachable: bool) -> str:
@@ -220,7 +237,7 @@ def path_diagram(src: str, dst: str, steps: list[str], reachable: bool) -> str:
     return "\n".join(lines)
 
 
-NAV_COMMAND = re.compile(r"^(öffne|oeffne|zeig\w*|geh\w* zu|open|show|go to)\s+(.+)$")
+NAV_COMMAND = re.compile(r"^" + _any("navigate") + r"\s+(.+)$")
 PARAMLESS = {"rollout.plan"}
 
 LANGUAGE_NAMES = {
@@ -505,8 +522,8 @@ class Zorec:
         nav = NAV_COMMAND.match(ql)
         if nav and self.can(Capability.GUIDE):
             wanted = nav.group(2).strip(" ?.!")
-            for keys, route, label in NAV_TARGETS:
-                if any(k in wanted for k in keys):
+            for pattern, route, label in NAV_TARGETS:
+                if pattern.search(wanted):
                     return Answer(
                         tr("Here is {page}.", page=tr(label)),
                         "rules",
@@ -515,13 +532,8 @@ class Zorec:
         diag = self._diagnose(q, ql, mode)
         if diag:
             return diag
-        if re.search(r"(erreich|reach|verbindung|path|pfad|komm\w* .* an)", ql):
-            words = re.findall(r"[\w.:-]{3,}", q)
-            hits: list[tuple[str, str, str]] = []
-            for w in words:
-                for kind, oid, name in f.find(w):
-                    if (kind, oid, name) not in hits and kind in ("guest", "host", "client"):
-                        hits.append((kind, oid, name))
+        if re.search(_any("reach"), ql):
+            hits = _systems_named(f, re.findall(r"[\w.:-]{3,}", q))
             if len(hits) >= 2:
                 src, dst = hits[0], hits[1]
                 path = explain(f.graph, src[1], dst[1])
@@ -553,7 +565,7 @@ class Zorec:
                     if self.can(Capability.GUIDE) and len(hops) > 1
                     else [],
                 )
-        if re.search(r"(störung|stoerung|problem|incident|was ist los|status|kaputt|down)", ql):
+        if re.search(_any("incidents"), ql):
             jobs = self.engine.list(open_only=True)
             waiting = [j for j in jobs if j.state == JobState.AWAITING_APPROVAL]
             crit = [i for i in f.insights if i.severity in ("critical", "high")]
@@ -582,7 +594,7 @@ class Zorec:
             if not lines:
                 lines.append(tr("All quiet. No open incidents or decisions."))
             return Answer(" ".join(lines), "rules", [Link(tr("Open operations"), "#/")])
-        if re.search(r"(update|aktualis|patch|firmware)", ql):
+        if re.search(_any("updates"), ql):
             ups = f.updates()
             sec = [u for u in ups if u.security]
             fw = [d for d in f.devices() if d.upgrade_to]
@@ -604,7 +616,7 @@ class Zorec:
                 else []
             )
             return Answer(text, "rules", [Link("Updates", "#/updates")], actions)
-        if re.search(r"(sicherheit|security|cve|schwachstell|vulnerab|lücke)", ql):
+        if re.search(_any("security"), ql):
             items = sorted(f.findings(), key=lambda x: SEV_ORDER[Severity(x.severity)])[:5]
             if not items:
                 return Answer(
@@ -622,7 +634,7 @@ class Zorec:
                 "rules",
                 [Link(tr("Security"), "#/security")],
             )
-        if re.search(r"(netz|network|vlan|wlan|wifi|switch|port|kabel)", ql):
+        if re.search(_any("network"), ql):
             ins = f.insights[:5]
             if not ins:
                 return Answer(
@@ -644,11 +656,11 @@ class Zorec:
                 [Link(tr("Network"), "#/network")],
                 actions,
             )
-        m = re.search(r"(wo läuft|wo laeuft|where (does|is)) (.+?)\??$", ql)
+        m = re.search(_any("where_runs") + r" (.+?)\??$", ql)
         if m:
-            hits = f.find(m.group(3).strip())
+            hits = f.find(m.group(2).strip())
             if hits:
-                kind, oid, name = hits[0]
+                _kind, oid, name = hits[0]
                 guest = next((g for g in f.guests() if g.id == oid), None)
                 host = next((h for h in f.hosts() if guest and h.id == guest.host_id), None)
                 where = f"{host.name} ({host.site})" if host else oid
@@ -661,7 +673,7 @@ class Zorec:
                     else [],
                 )
         url = re.search(r"https?://\S+\.git|https?://(github|gitlab|codeberg)\.\S+", q)
-        if url or re.search(r"(deploy|neuer dienst|installier|einrichten)", ql):
+        if url or re.search(_any("deploy"), ql):
             text = tr(
                 "Give me the repository URL. I read the Compose file or Containerfile, propose a configuration and show you what will happen before anything starts."
             )
@@ -736,10 +748,7 @@ class Zorec:
 
     def _diagnose(self, q: str, ql: str, mode: Mode) -> Answer | None:
         """Without a model: 'why did X fail?' -> the commands that show status and log."""
-        if not re.search(
-            r"(warum|wieso|why|was ist mit|what.s wrong).*(ausgefallen|fail|down|kaputt|läuft nicht|laeuft nicht|broken|crash)",
-            ql,
-        ):
+        if not re.search(_any("why") + ".*" + _any("broken"), ql):
             return None
         if not self.can(Capability.EXECUTE) or self.run_mode == "off":
             return None

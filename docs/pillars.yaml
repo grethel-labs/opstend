@@ -20,7 +20,7 @@ pillars:
         - Machines elsewhere join through OpsTend's own WireGuard service (movable, fails over by itself), your own VPN server, or any VPN they are already in.
         - Several nodes share the work; the cluster survives the loss of its leader. Proxmox nodes can be joined into an HA cluster.
         - Machines can be removed; their certificate is refused from then on. Certificates renew themselves.
-        - One web app for phone and desktop, German and English. Its browser tests run in Chromium, Firefox and Safari's engine (on Linux, not on real Macs, iPhones or Windows PCs).
+        - One web app for phone and desktop, in English, German, French, Italian and Spanish. Its browser tests run in Chromium, Firefox and Safari's engine (on Linux, not on real Macs, iPhones or Windows PCs).
         - Network modules share one interface. A Linux machine that routes between networks shows its networks, VLANs and DHCP clients, and traffic between them is blocked or allowed again as a job.
       missing:
         - UniFi is connected through the configuration file and tested only against recorded data.
@@ -36,13 +36,61 @@ pillars:
         - Rechner an anderen Orten verbinden sich über OpsTends eigenes WireGuard (umziehbar, mit selbstständiger Ausfallübernahme), deinen eigenen VPN-Server oder ein VPN, in dem sie schon sind.
         - Mehrere Knoten teilen sich die Arbeit; der Cluster übersteht den Ausfall seines Leaders. Proxmox-Knoten lassen sich zu einem HA-Cluster verbinden.
         - Rechner lassen sich entfernen; ihr Zertifikat wird danach abgewiesen. Zertifikate erneuern sich selbst.
-        - Eine Web-App für Handy und Desktop, auf Deutsch und Englisch. Ihre Browser-Tests laufen in Chromium, Firefox und Safaris Browser-Engine (unter Linux, nicht auf echten Macs, iPhones oder Windows-PCs).
+        - Eine Web-App für Handy und Desktop, auf Englisch, Deutsch, Französisch, Italienisch und Spanisch. Ihre Browser-Tests laufen in Chromium, Firefox und Safaris Browser-Engine (unter Linux, nicht auf echten Macs, iPhones oder Windows-PCs).
         - Netzwerkmodule haben eine gemeinsame Schnittstelle. Ein Linux-Rechner, der zwischen Netzen routet, zeigt seine Netze, VLANs und DHCP-Clients, und Verkehr zwischen ihnen wird als Auftrag gesperrt oder wieder erlaubt.
       missing:
         - UniFi wird über die Konfigurationsdatei angebunden und ist nur gegen aufgezeichnete Daten getestet.
         - Vorerst verwaltet OpsTend nur Linux. Windows- und macOS-Rechner werden nicht verwaltet; von ihnen aus bedienst du OpsTend im Browser.
         - Rechte je Standort (wer welchen Standort bedienen darf).
         - Netzwerktechnik außer UniFi und Linux-Routern (OpenWrt, OPNsense, MikroTik).
+    fr:
+      title: "Un seul parc, sur tous les sites"
+      short: "Serveurs, mini-PC, VM et conteneurs à la maison, au bureau et sur un VPS sont exploités comme un seul système depuis une application simple."
+      works:
+        - "Ajoutez des machines Linux (toute distribution et architecture) et Proxmox VE par recherche réseau, une connexion, un fichier (`opstend apply`) ou l'API."
+        - "Une machine d'un autre site ne fait qu'exécuter : elle reçoit les mêmes mises à jour, sauvegardes et applications, ne peut rien décider pour les autres et ne détient ni les données du cluster ni la clé de ses secrets."
+        - "Les machines distantes se connectent par le service WireGuard d'OpsTend (déplaçable, avec basculement automatique), par votre propre serveur VPN, ou par tout VPN dont elles font déjà partie."
+        - "Plusieurs nœuds se partagent le travail ; le cluster survit à la perte de son leader. Les nœuds Proxmox peuvent être réunis en cluster HA."
+        - "Les machines peuvent être retirées ; leur certificat est ensuite refusé. Les certificats se renouvellent d'eux-mêmes."
+        - "Une seule application web pour le téléphone et l'ordinateur, en anglais, allemand, français, italien et espagnol. Ses tests de navigateur tournent dans Chromium, Firefox et le moteur de Safari (sous Linux, pas sur de vrais Mac, iPhone ou PC Windows)."
+        - "Les modules réseau partagent une même interface. Une machine Linux qui route entre des réseaux affiche ses réseaux, VLAN et clients DHCP, et le trafic entre eux est bloqué ou de nouveau autorisé par une tâche."
+      missing:
+        - "UniFi est relié par le fichier de configuration et testé uniquement sur des données enregistrées."
+        - "Pour l'instant, OpsTend ne gère que Linux. Les machines Windows et macOS ne sont pas gérées ; elles servent à utiliser OpsTend dans le navigateur."
+        - "Des droits par site (qui peut exploiter quel lieu)."
+        - "Les équipements réseau autres qu'UniFi et les routeurs Linux (OpenWrt, OPNsense, MikroTik)."
+    it:
+      title: "Un'unica flotta, su tutte le sedi"
+      short: "Server, mini PC, VM e container a casa, in ufficio e su un VPS sono gestiti come un unico sistema da un'app semplice."
+      works:
+        - "Aggiungi macchine Linux (qualsiasi distribuzione e architettura) e Proxmox VE tramite ricerca in rete, un accesso, un file (`opstend apply`) o l'API."
+        - "Una macchina in un'altra sede si limita a eseguire: riceve gli stessi aggiornamenti, backup e applicazioni, non può decidere nulla sulle altre e non custodisce né i dati del cluster né la chiave dei suoi segreti."
+        - "Le macchine altrove si collegano tramite il servizio WireGuard di OpsTend (spostabile, con failover automatico), il tuo server VPN o qualsiasi VPN di cui fanno già parte."
+        - "Più nodi si dividono il lavoro; il cluster sopravvive alla perdita del suo leader. I nodi Proxmox possono essere uniti in un cluster HA."
+        - "Le macchine possono essere rimosse; da quel momento il loro certificato viene rifiutato. I certificati si rinnovano da soli."
+        - "Un'unica app web per telefono e desktop, in inglese, tedesco, francese, italiano e spagnolo. I suoi test nel browser girano in Chromium, Firefox e nel motore di Safari (su Linux, non su veri Mac, iPhone o PC Windows)."
+        - "I moduli di rete condividono un'unica interfaccia. Una macchina Linux che instrada tra reti mostra le sue reti, VLAN e client DHCP, e il traffico tra di esse viene bloccato o di nuovo consentito come operazione."
+      missing:
+        - "UniFi è collegato tramite il file di configurazione e provato solo su dati registrati."
+        - "Per ora OpsTend gestisce solo Linux. Le macchine Windows e macOS non vengono gestite; servono per usare OpsTend nel browser."
+        - "Diritti per sede (chi può gestire quale luogo)."
+        - "Apparati di rete diversi da UniFi e dai router Linux (OpenWrt, OPNsense, MikroTik)."
+    es:
+      title: "Una sola flota, en todas las sedes"
+      short: "Servidores, mini PC, VM y contenedores en casa, en la oficina y en un VPS se gestionan como un solo sistema desde una aplicación sencilla."
+      works:
+        - "Añade máquinas Linux (cualquier distribución y arquitectura) y Proxmox VE mediante búsqueda en la red, un inicio de sesión, un archivo (`opstend apply`) o la API."
+        - "Una máquina en otra sede solo ejecuta: recibe las mismas actualizaciones, copias de seguridad y aplicaciones, no puede decidir nada sobre las demás y no guarda ni los datos del clúster ni la clave de sus secretos."
+        - "Las máquinas en otros lugares se conectan mediante el servicio WireGuard de OpsTend (movible, con conmutación automática), tu propio servidor VPN o cualquier VPN en la que ya estén."
+        - "Varios nodos se reparten el trabajo; el clúster sobrevive a la pérdida de su líder. Los nodos Proxmox pueden unirse en un clúster de HA."
+        - "Las máquinas se pueden retirar; a partir de entonces se rechaza su certificado. Los certificados se renuevan solos."
+        - "Una sola aplicación web para el teléfono y el escritorio, en inglés, alemán, francés, italiano y español. Sus pruebas de navegador se ejecutan en Chromium, Firefox y el motor de Safari (en Linux, no en Mac, iPhone ni PC con Windows reales)."
+        - "Los módulos de red comparten una misma interfaz. Una máquina Linux que enruta entre redes muestra sus redes, VLAN y clientes DHCP, y el tráfico entre ellas se bloquea o se vuelve a permitir como una tarea."
+      missing:
+        - "UniFi se conecta mediante el archivo de configuración y solo se ha probado con datos grabados."
+        - "Por ahora OpsTend solo gestiona Linux. Las máquinas Windows y macOS no se gestionan; sirven para manejar OpsTend en el navegador."
+        - "Derechos por sede (quién puede gestionar qué lugar)."
+        - "Equipos de red distintos de UniFi y los routers Linux (OpenWrt, OPNsense, MikroTik)."
 
   - id: self-maintenance
     status: partly
@@ -84,6 +132,63 @@ pillars:
         - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
         - Auf deinen eigenen Rechnern ist jedes Backup eine volle Kopie; nur die Kopien außer Haus speichern bloß Änderungen.
         - Öffentliche Zugänge automatisch zurücknehmen.
+    fr:
+      title: "Les serveurs et les applications s'entretiennent d'eux-mêmes"
+      short: "OpsTend remarque les problèmes et les corrige de lui-même, dans le cadre de règles, de budgets et d'un arrêt d'urgence que vous maîtrisez."
+      works:
+        - "Chaque nœud vérifie ses applications toutes les 30 secondes ; après trois échecs, OpsTend les redémarre, ou les redéploie quand des éléments ont disparu."
+        - "Les nœuds en panne cèdent leurs rôles aux nœuds en bonne santé ; le service VPN se déplace de lui-même."
+        - "Analyses de sécurité des hôtes Linux, classées selon ce qui est activement exploité ; les mises à jour de sécurité s'exécutent comme tâches dans la fenêtre de maintenance. Les mises à jour sont recherchées et installées sur Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine et Arch, testées avec de vraies mises à jour sur des machines de laboratoire."
+        - "OpsTend se met à jour depuis l'application, un contrôleur à la fois et le dirigeant en dernier, avec vérification de signature et retour en arrière si la nouvelle version ne répond pas. Testé sur des machines de laboratoire avec deux versions publiées."
+        - "La sauvegarde la plus récente de chaque application est copiée vers un stockage hors du parc (S3 ou SFTP), chiffrée, en n'envoyant que ce qui a changé, et peut être récupérée. Testé avec S3 et SFTP sur des machines de laboratoire."
+        - "OpsTend enregistre son propre état, chiffré pour un code de récupération que vous seul détenez, sur chaque nœud et, si un stockage hors site est configuré, hors du parc. Avec un seul contrôleur restant, il continue ; sans aucun, il est restauré sur une nouvelle machine. Les applications dont les données ont disparu ne sont jamais démarrées à vide. Les deux voies ont été testées sur des machines de laboratoire, y compris après la perte d'un site entier."
+        - "Les applications sont sauvegardées chaque nuit vers un autre hôte, avec un arrêt de quelques secondes au plus pour de petites données ; OpsTend restaure la sauvegarde la plus récente dans un bac à sable isolé pour prouver qu'elle fonctionne, et peut ramener une application à n'importe quelle sauvegarde."
+        - "Les applications se mettent à jour d'elles-mêmes - images reconstruites et versions correctives dans la fenêtre de maintenance, versions plus récentes après demande. Chaque version doit d'abord fonctionner sur une copie des données ; si elle échoue en réel, les données et l'ancienne version exacte reviennent. Testé en réel, y compris une migration de base de données."
+        - "Quand un hôte a disparu depuis 10 minutes, ses applications peuvent démarrer sur un autre hôte à partir de leurs sauvegardes, après demande ou d'elles-mêmes. Un hôte qui revient arrête son ancienne copie et garde ses données. Testé en éteignant une machine."
+      missing:
+        - "Sur Alpine, Arch et openSUSE, les mises à jour de sécurité ne peuvent pas être distinguées ; Alpine et openSUSE installent donc toutes les mises à jour d'elles-mêmes, Arch vous attend. Chaque machine peut être réglée autrement."
+        - "Une mise à jour d'hôte qui échoue n'est pas annulée."
+        - "La lecture des notes de version et des avis de sécurité des applications."
+        - "Sur vos propres machines, chaque sauvegarde est une copie complète ; seules les copies hors du parc ne conservent que ce qui a changé."
+        - "Le retrait automatique de l'accès public."
+    it:
+      title: "Server e applicazioni si curano da soli"
+      short: "OpsTend nota i problemi e li risolve da solo, entro regole, budget e un interruttore di emergenza che controlli tu."
+      works:
+        - "Ogni nodo verifica le sue applicazioni ogni 30 secondi; dopo tre errori OpsTend le riavvia, oppure le distribuisce di nuovo quando mancano delle parti."
+        - "I nodi guasti cedono i loro ruoli a quelli sani; il servizio VPN si sposta da solo."
+        - "Scansioni di sicurezza degli host Linux, ordinate per ciò che viene sfruttato attivamente; gli aggiornamenti di sicurezza girano come operazioni nella finestra di manutenzione. Gli aggiornamenti vengono cercati e installati su Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine e Arch, provati con aggiornamenti reali su macchine di laboratorio."
+        - "OpsTend si aggiorna dall'app, un controller alla volta e il leader per ultimo, con verifica della firma e ritorno indietro quando la nuova versione non risponde. Provato su macchine di laboratorio con due versioni pubblicate."
+        - "Il backup più recente di ogni applicazione viene copiato su uno storage fuori dalla flotta (S3 o SFTP), cifrato, inviando solo ciò che è cambiato, e può essere recuperato. Provato con S3 e SFTP su macchine di laboratorio."
+        - "OpsTend salva il proprio stato, cifrato per un codice di ripristino che hai solo tu, su ogni nodo e, con uno storage fuori sede configurato, fuori dalla flotta. Con un solo controller rimasto continua; senza nessuno viene ripristinato su una nuova macchina. Le applicazioni i cui dati sono spariti non vengono mai avviate vuote. Entrambe le vie provate su macchine di laboratorio, anche dopo la perdita di un'intera sede."
+        - "Le applicazioni vengono salvate ogni notte su un altro host, con una pausa di pochi secondi al massimo per dati piccoli; OpsTend ripristina il backup più recente in una sandbox isolata per dimostrare che funziona, e può riportare un'applicazione a qualsiasi backup."
+        - "Le applicazioni si aggiornano da sole - immagini ricostruite e versioni correttive nella finestra di manutenzione, versioni più recenti dopo aver chiesto. Ogni versione deve prima funzionare su una copia dei dati; se fallisce sul serio, tornano i dati e l'esatta versione precedente. Provato dal vivo, inclusa una migrazione del database."
+        - "Quando un host è sparito da 10 minuti, le sue applicazioni possono partire su un altro host dai loro backup, dopo aver chiesto o da sole. Un host che torna ferma la sua vecchia copia e conserva i suoi dati. Provato spegnendo una macchina."
+      missing:
+        - "Su Alpine, Arch e openSUSE gli aggiornamenti di sicurezza non si possono distinguere; Alpine e openSUSE installano quindi da soli tutti gli aggiornamenti, Arch ti aspetta. Ogni macchina può essere impostata diversamente."
+        - "Un aggiornamento dell'host non riuscito non viene annullato."
+        - "La lettura delle note di rilascio e degli avvisi di sicurezza delle applicazioni."
+        - "Sulle tue macchine ogni backup è una copia completa; solo le copie fuori dalla flotta conservano ciò che è cambiato."
+        - "Il ritiro automatico dell'accesso pubblico."
+    es:
+      title: "Los servidores y las aplicaciones se cuidan solos"
+      short: "OpsTend detecta los problemas y los arregla por sí solo, dentro de reglas, presupuestos y un interruptor de emergencia que controlas tú."
+      works:
+        - "Cada nodo comprueba sus aplicaciones cada 30 segundos; tras tres fallos, OpsTend las reinicia, o las vuelve a desplegar cuando faltan partes."
+        - "Los nodos caídos ceden sus roles a los sanos; el servicio VPN se mueve por sí solo."
+        - "Análisis de seguridad de los hosts Linux, ordenados por lo que se explota activamente; las actualizaciones de seguridad se ejecutan como tareas en la ventana de mantenimiento. Las actualizaciones se buscan e instalan en Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine y Arch, probadas con actualizaciones reales en máquinas de laboratorio."
+        - "OpsTend se actualiza desde la aplicación, un controlador cada vez y el líder al final, con comprobación de firma y vuelta atrás si la nueva versión no responde. Probado en máquinas de laboratorio con dos versiones publicadas."
+        - "La copia de seguridad más reciente de cada aplicación se copia a un almacenamiento fuera de la flota (S3 o SFTP), cifrada, enviando solo lo que ha cambiado, y se puede recuperar. Probado con S3 y SFTP en máquinas de laboratorio."
+        - "OpsTend guarda su propio estado, cifrado para un código de recuperación que solo tienes tú, en cada nodo y, con un almacenamiento fuera de las instalaciones configurado, fuera de la flota. Con un solo controlador restante sigue funcionando; sin ninguno, se restaura en una máquina nueva. Las aplicaciones cuyos datos han desaparecido nunca se inician vacías. Ambas vías probadas en máquinas de laboratorio, también tras perder una sede entera."
+        - "Las aplicaciones se copian cada noche a otro host, con una parada de unos pocos segundos como máximo para datos pequeños; OpsTend restaura la copia más reciente en un sandbox aislado para demostrar que funciona, y puede devolver una aplicación a cualquier copia."
+        - "Las aplicaciones se actualizan solas: imágenes reconstruidas y versiones de corrección en la ventana de mantenimiento, versiones nuevas tras preguntar. Cada versión debe funcionar primero en una copia de los datos; si falla de verdad, vuelven los datos y la versión anterior exacta. Probado en real, incluida una migración de base de datos."
+        - "Cuando un host lleva 10 minutos desaparecido, sus aplicaciones pueden iniciarse en otro host desde sus copias de seguridad, tras preguntar o por sí solas. Un host que vuelve detiene su copia antigua y conserva sus datos. Probado apagando una máquina."
+      missing:
+        - "En Alpine, Arch y openSUSE no se pueden distinguir las actualizaciones de seguridad; Alpine y openSUSE instalan por eso todas las actualizaciones solas, Arch te espera. Cada máquina se puede configurar de otra forma."
+        - "Una actualización fallida del host no se revierte."
+        - "La lectura de notas de versión y avisos de seguridad de las aplicaciones."
+        - "En tus propias máquinas cada copia de seguridad es una copia completa; solo las copias fuera de la flota guardan lo que ha cambiado."
+        - "La retirada automática del acceso público."
 
   - id: adapters
     status: partly
@@ -109,6 +214,39 @@ pillars:
       missing:
         - Software, die erst aus Quellcode gebaut werden muss; Adapter nutzen veröffentlichte Container-Images.
         - Dokumentation auf anderen Webseiten lesen; das Wichtige fügst du in den Bau ein.
+    fr:
+      title: "N'importe quel logiciel, grâce à des adaptateurs écrits par l'IA"
+      short: "Un adaptateur relie un logiciel à OpsTend, pour qu'il puisse être installé, surveillé, mis à jour, sauvegardé, piloté et adapté comme tout le reste. L'IA l'écrit."
+      works:
+        - "Un modèle écrit l'adaptateur à partir d'un dépôt GitHub ou d'instructions collées, l'exécute dans un bac à sable isolé et l'améliore d'après les résultats jusqu'à ce que ses vérifications réussissent. Une personne l'approuve avant qu'il ne fonctionne en exploitation. Testé avec un modèle Qwen local sur de vrais hôtes, par exemple Miniflux avec sa base de données."
+        - "Un catalogue sélectionné ; chaque adaptateur décrit paramètres, ressources, appareils, accès réseau et vérifications de santé. Les vérifications pilotent la surveillance et la réparation."
+        - "Sans IA, un premier brouillon à partir des fichiers de conteneur d'un dépôt, fait selon des règles fixes."
+        - "Les adaptateurs portent ce qu'il faut pour faire tourner le logiciel ensuite - quelles données sauvegarder, jusqu'où les mises à jour peuvent aller et quelles commandes de maintenance il propose. Les paramètres peuvent être modifiés après coup, d'abord essayés sur une copie des données."
+      missing:
+        - "Les logiciels qui doivent être compilés depuis les sources ; les adaptateurs utilisent des images de conteneur publiées."
+        - "La lecture de documentation sur d'autres sites web ; collez l'essentiel dans la construction."
+    it:
+      title: "Qualsiasi software, tramite adattatori scritti dall'IA"
+      short: "Un adattatore collega un software a OpsTend, così che possa essere installato, monitorato, aggiornato, salvato, controllato e adattato come tutto il resto. Lo scrive l'IA."
+      works:
+        - "Un modello scrive l'adattatore a partire da un repository GitHub o da istruzioni incollate, lo esegue in una sandbox isolata e lo migliora in base ai risultati finché le sue verifiche non riescono. Una persona lo approva prima che venga messo in esercizio. Provato con un modello Qwen locale su host reali, ad esempio Miniflux con il suo database."
+        - "Un catalogo selezionato; ogni adattatore descrive impostazioni, risorse, dispositivi, accesso alla rete e verifiche di salute. Le verifiche guidano monitoraggio e riparazione."
+        - "Senza IA, una prima bozza dai file dei container di un repository, fatta con regole fisse."
+        - "Gli adattatori contengono ciò che serve per far girare il software in seguito - quali dati salvare, fin dove possono arrivare gli aggiornamenti e quali comandi di manutenzione offre. Le impostazioni si possono cambiare dopo, provandole prima su una copia dei dati."
+      missing:
+        - "Software che deve essere compilato dai sorgenti; gli adattatori usano immagini di container pubblicate."
+        - "La lettura della documentazione su altri siti web; incolla ciò che conta nella build."
+    es:
+      title: "Cualquier software, mediante adaptadores escritos por IA"
+      short: "Un adaptador conecta un software con OpsTend, para que se pueda instalar, vigilar, actualizar, copiar, controlar y adaptar como todo lo demás. Lo escribe la IA."
+      works:
+        - "Un modelo escribe el adaptador a partir de un repositorio de GitHub o de instrucciones pegadas, lo ejecuta en un sandbox aislado y lo mejora según los resultados hasta que pasan sus comprobaciones. Una persona lo aprueba antes de que funcione en producción. Probado con un modelo Qwen local en hosts reales, por ejemplo Miniflux con su base de datos."
+        - "Un catálogo seleccionado; cada adaptador describe ajustes, recursos, dispositivos, acceso a la red y comprobaciones de salud. Las comprobaciones guían la vigilancia y la reparación."
+        - "Sin IA, un primer borrador a partir de los archivos de contenedor de un repositorio, hecho con reglas fijas."
+        - "Los adaptadores llevan lo necesario para ejecutar el software después: qué datos copiar, hasta dónde pueden llegar las actualizaciones y qué comandos de mantenimiento ofrece. Los ajustes se pueden cambiar después, probándolos primero en una copia de los datos."
+      missing:
+        - "Software que hay que compilar desde el código fuente; los adaptadores usan imágenes de contenedor publicadas."
+        - "La lectura de documentación en otros sitios web; pega lo importante en la construcción."
 
   - id: isolation
     status: works
@@ -134,6 +272,39 @@ pillars:
       missing:
         - VMs und Container, die du selbst in Proxmox oder libvirt anlegst, nutzen deine Netze so, wie du sie eingerichtet hast.
         - Eine Kernel-Lücke, die aus einem Container ausbricht, überwindet auch diese Grenze; Software, der du gar nicht traust, gehört in eine VM.
+    fr:
+      title: "Des environnements isolés – une intrusion reste à l'intérieur"
+      short: "Les logiciels s'exécutent encapsulés, pour qu'une application compromise ne puisse pas atteindre le système qui l'entoure."
+      works:
+        - "Chaque application tourne dans des conteneurs avec leur propre espace de noms utilisateur, sans privilèges, avec des limites de ressources et son propre réseau."
+        - "Un pare-feu de l'hôte ferme ce réseau - vers son hôte, seulement le DNS ; aucun accès à votre réseau local, à vos VPN ou aux autres applications sauf si vous l'autorisez, et jamais à son propre hôte."
+        - "L'accès sortant peut être limité à des hôtes nommés ; les appareils comme les GPU ou l'USB nécessitent votre approbation."
+        - "Les machines d'autres sites n'atteignent qu'OpsTend par son VPN, sauf si vous autorisez davantage. Les secrets sont chiffrés et leur clé peut être remplacée ; l'application web tourne sans root."
+      missing:
+        - "Les VM et conteneurs que vous créez vous-même dans Proxmox ou libvirt utilisent vos réseaux tels que vous les avez configurés."
+        - "Une faille du noyau qui sort d'un conteneur franchit aussi cette frontière ; exécutez dans une VM les logiciels en lesquels vous n'avez aucune confiance."
+    it:
+      title: "Ambienti isolati – un'intrusione resta dentro"
+      short: "Il software gira incapsulato, così che un'applicazione compromessa non possa raggiungere il sistema intorno."
+      works:
+        - "Ogni applicazione gira in container con il proprio user namespace, senza privilegi, con limiti di risorse e una propria rete."
+        - "Un firewall dell'host chiude quella rete - verso il suo host solo DNS; nessun accesso alla tua rete locale, alle VPN o ad altre applicazioni se non lo consenti, e mai al proprio host."
+        - "L'accesso in uscita può essere limitato a host con nome; dispositivi come GPU o USB richiedono la tua approvazione."
+        - "Le macchine in altre sedi raggiungono solo OpsTend tramite la sua VPN, a meno che tu non consenta di più. I segreti sono cifrati e la loro chiave può essere sostituita; l'app web gira senza root."
+      missing:
+        - "Le VM e i container che crei tu in Proxmox o libvirt usano le tue reti come le hai configurate."
+        - "Una falla del kernel che esce da un container supera anche questo confine; esegui in una VM il software di cui non ti fidi affatto."
+    es:
+      title: "Entornos aislados: una intrusión se queda dentro"
+      short: "El software se ejecuta encapsulado, para que una aplicación comprometida no pueda llegar al sistema que la rodea."
+      works:
+        - "Cada aplicación se ejecuta en contenedores con su propio espacio de nombres de usuario, sin privilegios, con límites de recursos y su propia red."
+        - "Un cortafuegos del host cierra esa red: hacia su host, solo DNS; sin acceso a tu red local, a tus VPN ni a otras aplicaciones salvo que lo permitas, y nunca a su propio host."
+        - "El acceso saliente se puede limitar a hosts con nombre; dispositivos como GPU o USB necesitan tu aprobación."
+        - "Las máquinas de otras sedes solo llegan a OpsTend a través de su VPN, salvo que permitas más. Los secretos están cifrados y su clave se puede sustituir; la aplicación web se ejecuta sin root."
+      missing:
+        - "Las VM y los contenedores que creas tú en Proxmox o libvirt usan tus redes tal como las configuraste."
+        - "Un fallo del núcleo que escape de un contenedor también rompe esta frontera; ejecuta en una VM el software en el que no confíes en absoluto."
 
   - id: control
     status: works
@@ -163,3 +334,42 @@ pillars:
         - Andere KI-Programme verbinden sich über das Model Context Protocol, in der aktuellen und den früheren Versionen. Sie können lesen, Zorec fragen und Aufträge vorbereiten; freigeben oder Geheimnisse sehen können sie nicht.
       missing:
         - Rechte je Standort - eine Rolle gilt für die ganze Flotte. Passkeys.
+    fr:
+      title: "Vous gardez le contrôle, avec ou sans IA"
+      short: "Chaque modification est une tâche que vous pouvez lire avant qu'elle n'ait lieu. L'assistant Zorec aide, mais rien ne dépend d'un modèle de langage."
+      works:
+        - "Aperçu, approbation (par vous ou votre règle), exécution, vérification et annulation pour chaque modification, avec un journal infalsifiable."
+        - "Règles d'automatisation avec budgets, pauses, fenêtres de maintenance et arrêt d'urgence."
+        - "Zorec explique, montre, remplit et prépare des tâches, avec des modèles locaux ou des fournisseurs cloud, et avec les autorisations que vous choisissez. Les modèles capables d'appeler des outils consultent eux-mêmes les faits, par les mêmes outils que les autres programmes d'IA ; chaque modification est un bouton sur lequel vous appuyez puis que vous approuvez."
+        - "D'autres programmes d'IA se connectent par le Model Context Protocol, versions actuelle et précédentes, pour consulter, interroger Zorec et préparer des tâches ; ils ne peuvent pas en approuver une ni voir un secret."
+        - "La connexion peut exiger un second facteur d'une application d'authentification, avec des codes de récupération."
+        - "Votre téléphone est averti des problèmes et des décisions en attente - dans le navigateur (Web Push), par ntfy, par e-mail ou par un webhook ; une modification en attente peut être approuvée directement depuis le message, une fois, par un lien signé."
+        - "Chacun a son propre compte (lecteur, opérateur ou administrateur) ; les modifications d'un compte valent immédiatement sur chaque nœud."
+      missing:
+        - "Des droits par site - un rôle vaut pour tout le parc. Les clés d'accès (passkeys)."
+    it:
+      title: "Il controllo resta a te, con o senza IA"
+      short: "Ogni modifica è un'operazione che puoi leggere prima che avvenga. L'assistente Zorec aiuta, ma nulla dipende da un modello linguistico."
+      works:
+        - "Anteprima, approvazione (tua o della tua regola), esecuzione, verifica e annullamento per ogni modifica, con un registro a prova di manomissione."
+        - "Regole di automazione con budget, pause, finestre di manutenzione e un interruttore di emergenza."
+        - "Zorec spiega, mostra, compila e prepara operazioni, con modelli locali o provider cloud, e con le autorizzazioni che scegli tu. I modelli che possono chiamare strumenti consultano da sé i fatti, tramite gli stessi strumenti che ricevono gli altri programmi di IA; ogni modifica è un pulsante che premi e poi approvi."
+        - "Altri programmi di IA si collegano tramite il Model Context Protocol, versione attuale e precedenti, per consultare, chiedere a Zorec e preparare operazioni; non possono approvarne una né vedere un segreto."
+        - "L'accesso può richiedere un secondo fattore da un'app di autenticazione, con codici di ripristino."
+        - "Il tuo telefono viene avvisato di problemi e decisioni in sospeso - nel browser (Web Push), tramite ntfy, per e-mail o con un webhook; una modifica in attesa può essere approvata direttamente dal messaggio, una volta, tramite un link firmato."
+        - "Ognuno ha il proprio account (osservatore, operatore o amministratore); le modifiche a un account valgono subito su ogni nodo."
+      missing:
+        - "Diritti per sede - un ruolo vale per l'intera flotta. Le passkey."
+    es:
+      title: "Tú mantienes el control, con o sin IA"
+      short: "Cada cambio es una tarea que puedes leer antes de que ocurra. El asistente Zorec ayuda, pero nada depende de un modelo de lenguaje."
+      works:
+        - "Vista previa, aprobación (tuya o de tu política), ejecución, comprobación y reversión para cada cambio, con un registro a prueba de manipulaciones."
+        - "Reglas de automatización con presupuestos, pausas, ventanas de mantenimiento y un interruptor de emergencia."
+        - "Zorec explica, muestra, rellena y prepara tareas, con modelos locales o proveedores en la nube, y con los permisos que elijas. Los modelos que pueden llamar a herramientas consultan los hechos por sí mismos, con las mismas herramientas que reciben otros programas de IA; cada cambio es un botón que pulsas y luego apruebas."
+        - "Otros programas de IA se conectan mediante el Model Context Protocol, versión actual y anteriores, para consultar, preguntar a Zorec y preparar tareas; no pueden aprobar ninguna ni ver un secreto."
+        - "El inicio de sesión puede exigir un segundo factor de una aplicación de autenticación, con códigos de recuperación."
+        - "Tu teléfono recibe avisos de problemas y decisiones pendientes: en el navegador (Web Push), por ntfy, por correo electrónico o con un webhook; un cambio pendiente se puede aprobar directamente desde el mensaje, una vez, mediante un enlace firmado."
+        - "Cada persona tiene su propia cuenta (observador, operador o administrador); los cambios en una cuenta valen al momento en todos los nodos."
+      missing:
+        - "Derechos por sede: un rol vale para toda la flota. Las llaves de acceso (passkeys)."

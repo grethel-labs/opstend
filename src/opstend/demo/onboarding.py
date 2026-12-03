@@ -18,7 +18,7 @@ SCAN: list[dict[str, Any]] = [
     {
         "address": "10.20.10.66",
         "kind": "opstend-node",
-        "name": "kammer",
+        "name": "storeroom",
         "os": None,
         "detail": {"state": "fresh", "version": "0.6.0"},
         "managed": None,
@@ -26,7 +26,7 @@ SCAN: list[dict[str, Any]] = [
     {
         "address": "10.20.10.31",
         "kind": "proxmox",
-        "name": "pve-neu",
+        "name": "pve-new",
         "os": None,
         "detail": {"server": "pve-api-daemon/3.0"},
         "managed": None,
@@ -42,7 +42,7 @@ SCAN: list[dict[str, Any]] = [
     {
         "address": "10.20.10.57",
         "kind": "linux",
-        "name": "raspi-keller",
+        "name": "raspi-cellar",
         "os": "Raspberry Pi OS",
         "detail": {"ssh": "SSH-2.0-OpenSSH_9.2p1 Raspbian-2+deb12u3"},
         "managed": None,
@@ -50,7 +50,7 @@ SCAN: list[dict[str, Any]] = [
     {
         "address": "10.20.10.1",
         "kind": "unifi",
-        "name": "gw-werkstatt",
+        "name": "gw-workshop",
         "os": None,
         "detail": {"version": "9.4.19"},
         "managed": "unifi",
@@ -115,7 +115,7 @@ class DemoSession:
         self.address = address
         self.delay = delay
         found = next((s for s in SCAN if s["address"] == address), None)
-        self.hostname = str(found["name"]) if found else "edge-neu"
+        self.hostname = str(found["name"]) if found else "edge-new"
         self.join_args: list[str] = []
 
     async def run(
@@ -158,7 +158,7 @@ class DemoSession:
             address=address,
             version=self.rt.version,
             state=NodeState.HEALTHY,
-            site="external" if external else "Werkstatt",
+            site="external" if external else "Workshop",
             labels={"external": "yes", "voter": "no"} if external else {},
             capacity=Resources(cpu_cores=4, memory_mb=8192, disk_gb=120),
             usage=Usage(cpu_pct=3, memory_mb=620),
@@ -201,7 +201,7 @@ async def connect_node(rt: Any, address: str, name: str, progress: Any) -> dict[
     """The demo's version of connecting a freshly installed OpsTend."""
     from opstend.i18n import tr
 
-    name = name or "kammer"
+    name = name or "storeroom"
     steps = (
         (tr("Check the new OpsTend"), tr("{name}, version {version}", name=name, version="0.6.0")),
         (tr("Hand over a one-time connection code"), tr("The node accepted it and restarts")),

@@ -1,0 +1,24 @@
+{
+ "_about": "Questions Zorec's rules must understand without a language model, in every language of the app. tests/test_zorec.py asks each one; tests/test_i18n.py checks that every language is here.",
+ "open_topology": {
+  "en": "Open the topology",
+  "de": "Öffne die Topologie",
+  "fr": "Ouvre la topologie",
+  "it": "Apri la topologia",
+  "es": "Abre la topología"
+ },
+ "show_security": {
+  "en": "Show me the security",
+  "de": "Zeige mir die Sicherheit",
+  "fr": "Montre-moi la sécurité",
+  "it": "Mostrami la sicurezza",
+  "es": "Muéstrame la seguridad"
+ },
+ "reach_printer": {
+  "en": "Does laptop-anna reach the printer?",
+  "de": "Erreicht laptop-anna den printer?",
+  "fr": "Est-ce que laptop-anna atteint le printer ?",
+  "it": "laptop-anna raggiunge il printer?",
+  "es": "¿laptop-anna llega al printer?"
+ }
+}

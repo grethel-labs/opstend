@@ -1,4 +1,5 @@
 // Thin API client: JSON, CSRF header, typed errors and a live event stream.
+import type { Lang } from "./languages";
 import * as online from "./demo/online";
 import { ONLINE_DEMO } from "./mode";
 
@@ -7,7 +8,7 @@ export type Session = {
   name?: string;
   role?: "viewer" | "operator" | "admin";
   csrf?: string;
-  lang?: "de" | "en";
+  lang?: Lang;
   demo: boolean;
   version: string;
   site?: string;

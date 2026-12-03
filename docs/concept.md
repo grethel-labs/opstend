@@ -1,6 +1,6 @@
 # What OpsTend is
 
-[Deutsch](de/konzept.md)
+**English** · [Deutsch](de/konzept.md) · [Français](fr/concept.md) · [Italiano](it/concept.md) · [Español](es/concept.md)
 
 **OpsTend is a self-managing system for a fleet of computers.** Servers, mini PCs, virtual
 machines and containers – at home, in the office, on a rented server – run as one system.
@@ -36,7 +36,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Machines elsewhere join through OpsTend's own WireGuard service (movable, fails over by itself), your own VPN server, or any VPN they are already in.
 - Several nodes share the work; the cluster survives the loss of its leader. Proxmox nodes can be joined into an HA cluster.
 - Machines can be removed; their certificate is refused from then on. Certificates renew themselves.
-- One web app for phone and desktop, German and English. Its browser tests run in Chromium, Firefox and Safari's engine (on Linux, not on real Macs, iPhones or Windows PCs).
+- One web app for phone and desktop, in English, German, French, Italian and Spanish. Its browser tests run in Chromium, Firefox and Safari's engine (on Linux, not on real Macs, iPhones or Windows PCs).
 - Network modules share one interface. A Linux machine that routes between networks shows its networks, VLANs and DHCP clients, and traffic between them is blocked or allowed again as a job.
 
 **Not yet**

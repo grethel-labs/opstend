@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-<p align="center"><a href="README.md">English</a> · <b>Deutsch</b></p>
+<p align="center"><a href="README.md">English</a> · <b>Deutsch</b> · <a href="README.fr.md">Français</a> · <a href="README.it.md">Italiano</a> · <a href="README.es.md">Español</a></p>
 
 <p align="center">
   <b>Eine Rechnerflotte, die sich selbst pflegt – über alle deine Standorte.</b>
@@ -205,7 +205,7 @@ opstend apply -f cluster.yaml   # wie eine Compose-Datei: zeigt den Plan, dann w
 
 Releases sind mit Sigstore signiert; OpsTend aktualisiert sich im Wartungsfenster selbst und
 geht zurück, wenn die neue Version nicht gesund ist. Schritt für Schritt:
-[Einrichten und verbinden](https://grethel-labs.github.io/opstend/guide/de/start/).
+[Einrichten und verbinden](https://grethel-labs.github.io/opstend/guide/de/start.html).
 
 ## Wie es gebaut ist
 

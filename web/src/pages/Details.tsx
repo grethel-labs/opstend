@@ -91,7 +91,7 @@ export function HostDetail({ id }: { id: string }) {
             ))}
             {data.bridges.length === 0 && <Empty>–</Empty>}
           </Card>
-          <Card title="Updates" flush>
+          <Card title={t("Updates")} flush>
             {data.update_mode && <UpdateModeChoice hostId={h.id} mode={data.update_mode} canChange={isAdmin} onChange={reload} />}
             {h.platform === "linux" && isAdmin && <RouterChoice hostId={h.id} />}
             {data.updates.length === 0 && <Empty>{t("Up to date.")}</Empty>}
@@ -211,9 +211,9 @@ export function GuestDetail({ id }: { id: string }) {
           {!g.template && caps.includes("power") && POWER.filter((p) => p.when.includes(g.state) && !(p.action === "suspend" && g.kind === "lxc")).map((p) => (
             <button key={p.action} className={`btn${p.action === "stop" ? " danger" : ""}`} onClick={() => job("power", { action: p.action })}><Icon name={p.icon} />{t(p.en)}</button>
           ))}
-          {caps.includes("snapshot") && <button className="btn" onClick={() => { setValue(`vor-${new Date().toISOString().slice(0, 10)}`); setDlg("snapshot"); }}><Icon name="camera" />Snapshot</button>}
+          {caps.includes("snapshot") && <button className="btn" onClick={() => { setValue(`before-${new Date().toISOString().slice(0, 10)}`); setDlg("snapshot"); }}><Icon name="camera" />Snapshot</button>}
           {caps.includes("backup") && <button className="btn" onClick={() => job("backup", { destination: "local" })}><Icon name="download" />{t("Back up")}</button>}
-          {caps.includes("clone") && <button className="btn" onClick={() => { setValue(`${g.name}-kopie`); setDlg("clone"); }}><Icon name="copy" />{g.template ? t("New from template") : t("Clone")}</button>}
+          {caps.includes("clone") && <button className="btn" onClick={() => { setValue(`${g.name}-copy`); setDlg("clone"); }}><Icon name="copy" />{g.template ? t("New from template") : t("Clone")}</button>}
           {caps.includes("migrate") && <button className="btn" onClick={() => setDlg("migrate")}><Icon name="move" />{t("Move")}</button>}
         </div>
       )}
@@ -237,7 +237,7 @@ export function GuestDetail({ id }: { id: string }) {
             </table></div>
           </Card>
           {h.platform === "proxmox" && !g.template && <HaCard guestId={g.id} />}
-          <Card title="Snapshots" flush>
+          <Card title={t("Snapshots")} flush>
             {g.snapshots.length === 0 && <Empty>{t("No snapshots.")}</Empty>}
             {g.snapshots.map((s) => (
               <div key={s.name} className="item">

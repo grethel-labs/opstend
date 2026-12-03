@@ -58,6 +58,15 @@ extra:
     - name: Deutsch
       link: /opstend/de/index.html
       lang: de
+    - name: Français
+      link: /opstend/fr/index.html
+      lang: fr
+    - name: Italiano
+      link: /opstend/it/index.html
+      lang: it
+    - name: Español
+      link: /opstend/es/index.html
+      lang: es
 
 extra_javascript:
   - javascripts/language.js
@@ -66,6 +75,9 @@ nav:
   - Start:
       - Overview: index.md
       - Übersicht (Deutsch): de/index.md
+      - Vue d'ensemble (Français): fr/index.md
+      - Panoramica (Italiano): it/index.md
+      - Resumen (Español): es/index.md
       - Try the demo: https://grethel-labs.github.io/opstend/demo/
   - Guide (English):
       - Set up and connect: guide/en/start.md
@@ -83,9 +95,30 @@ nav:
       - Zorec, Einstellungen, API: guide/de/settings.md
       - Zorecs Gesten: de/zorec.md
       - Begriffe: de/begriffe.md
+  - Guide (Français):
+      - Configurer et connecter: guide/fr/start.md
+      - Ajouter votre propre service: guide/fr/services.md
+      - Exploitation quotidienne: guide/fr/daily.md
+      - Réseau et clusters: guide/fr/network.md
+      - Zorec, paramètres, API: guide/fr/settings.md
+  - Guida (Italiano):
+      - Configurare e collegare: guide/it/start.md
+      - Aggiungere il tuo servizio: guide/it/services.md
+      - Uso quotidiano: guide/it/daily.md
+      - Rete e cluster: guide/it/network.md
+      - Zorec, impostazioni, API: guide/it/settings.md
+  - Guía (Español):
+      - Configurar y conectar: guide/es/start.md
+      - Añadir tu propio servicio: guide/es/services.md
+      - Operación diaria: guide/es/daily.md
+      - Red y clústeres: guide/es/network.md
+      - Zorec, ajustes, API: guide/es/settings.md
   - Concepts / Verstehen:
       - What OpsTend is: concept.md
       - Was OpsTend ist: de/konzept.md
+      - Ce qu'est OpsTend: fr/concept.md
+      - Che cos'è OpsTend: it/concept.md
+      - Qué es OpsTend: es/concept.md
       - Zielbild: de/zielbild.md
       - Aufbau-Szenarien / setups: reference/scenarios.md
       - Target architecture: target-architecture.md
@@ -94,6 +127,9 @@ nav:
       - Threat model: threat-model.md
       - Compatibility: compatibility.md
       - Kompatibilität: de/kompatibilitaet.md
+      - Compatibilité: fr/compatibilite.md
+      - Compatibilità: it/compatibilita.md
+      - Compatibilidad: es/compatibilidad.md
   - Operate / Betrieb:
       - Adapters built with AI: adapters.md
       - AI programs (MCP): mcp.md
@@ -114,3 +150,4 @@ nav:
       - Node configuration: reference/config.md
       - Command line: reference/cli.md
       - How these docs stay current: documentation.md
+      - Translations: translations.md

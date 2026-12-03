@@ -297,7 +297,7 @@ def build(
                 a_port=c.port,
                 label=f"P{c.port}"
                 if c.wired and c.port
-                else (f"{c.signal_dbm} dBm" if c.signal_dbm else "WLAN"),
+                else (f"{c.signal_dbm} dBm" if c.signal_dbm else "Wi-Fi"),
                 native_vlan=c.vlan,
             )
         )

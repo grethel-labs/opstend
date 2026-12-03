@@ -339,16 +339,16 @@ def test_only_what_a_person_set_can_be_changed():
     ):
         with pytest.raises(ValueError):
             configure.changed_settings(w, adapter, values, secrets)
-    plain, names = configure.changed_settings(w, adapter, {"title": "Neu"}, {"mail_password": "pw"})
+    plain, names = configure.changed_settings(w, adapter, {"title": "New"}, {"mail_password": "pw"})
     assert names == ["mail_password"]
     assert [s.name for s in configure.recomposed(adapter, {"title"})] == ["mail_url"]
     new = configure.reconfigured(
         w, adapter, plain, {"mail_password": "s-mail", "mail_url": "s-url"}
     )
     web = {e.name: e for e in new.services[1].env}
-    assert web["TITLE"].value == "Neu" and web["MAIL_PASSWORD"].secret
+    assert web["TITLE"].value == "New" and web["MAIL_PASSWORD"].secret
     assert new.secrets["POSTGRES_PASSWORD"] == "s-db" and new.secrets["MAIL_URL"] == "s-url"
-    assert new.files[0]["content"] == "title=Neu {x}" and w.settings.get("title") is None
+    assert new.files[0]["content"] == "title=New {x}" and w.settings.get("title") is None
 
 
 def test_a_command_runs_beside_the_service_with_the_same_walls():

@@ -497,16 +497,20 @@ export function Zorec({ fleet }: { fleet: FleetState | null }) {
     }
   }
 
+  // The rules answer these without a model; tests/test_zorec.py asks each in every language.
   const suggestions: Record<string, string[]> = {
     "/": [t("What is going on?"), t("Which updates are available?"), t("What should I do first?")],
     "/network": [t("Anything odd in the network?"), t("Show me the topology")],
     "/security": [t("How is security?"), t("Explain the most urgent finding")],
     "/updates": [t("Which updates are available?")],
+  };
+  // These need a language model, so they are offered only with one.
+  const modelSuggestions: Record<string, string[]> = {
     "/apps": [t("Which application fits for monitoring?"), t("How are my applications isolated?")],
     "/settings": [t("Which permissions does Zorec need for night-time fixes?")],
   };
   const section = "/" + (route.path.split("/")[1] ?? "");
-  const chips = suggestions[section] ?? suggestions["/"];
+  const chips = (ai?.mode === "model" ? modelSuggestions[section] : undefined) ?? suggestions[section] ?? suggestions["/"];
   // The gestures follow what happens; only the catalog of faces is ever shown.
   const shown: Gesture = gesture === "listening" && ai && !ai.enabled && log.length === 0 ? "setup" : gesture;
   const modelLabel = ai?.mode === "model" ? (ai.model ?? ai.reason) : t("rule based");

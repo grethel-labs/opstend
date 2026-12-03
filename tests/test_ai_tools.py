@@ -200,7 +200,7 @@ def test_a_viewer_sees_no_tool_that_prepares_and_cannot_call_one(client):
 
 def test_a_prepared_job_waits_for_a_person_and_everything_is_noted(client):
     mcp = Mcp(client, access(client))
-    guests = mcp.call("list_vms_and_containers", search="fotos")[2]["result"]["entries"]
+    guests = mcp.call("list_vms_and_containers", search="photos")[2]["result"]["entries"]
     failed, text, found = mcp.call(
         "prepare_vm_or_container_action",
         id=guests[0]["id"],

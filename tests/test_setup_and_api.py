@@ -153,7 +153,7 @@ async def test_apply_creates_what_is_missing_and_then_changes_nothing(tmp_path, 
             ],
             "proxmox": [
                 {
-                    "name": "pve-neu",
+                    "name": "pve-new",
                     "address": "10.20.10.31",
                     "fingerprint": "7C:1E:" + ":".join(["A4"] * 30),
                     "password": {"env": "PVE_PASSWORD"},
@@ -174,7 +174,7 @@ async def test_apply_creates_what_is_missing_and_then_changes_nothing(tmp_path, 
             first = await engine.plan(api, file, tmp_path)
             assert [(c.name, c.op) for c in first] == [
                 ("minipc", "create"),
-                ("pve-neu", "create"),
+                ("pve-new", "create"),
                 ("wer-bin-ich", "create"),
                 ("mqtt-broker", "move"),
             ]

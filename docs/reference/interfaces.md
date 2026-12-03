@@ -53,7 +53,7 @@ interface must update this page.
 
 ## Not yet
 
-After 1.0 (see the [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md)):
+Not built (see the [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md)):
 **WebAuthn** passkeys, **ACME** certificates, **SNMP** and **LLDP** for network devices,
 and moving UniFi reads to Ubiquiti's official Network API once it covers what OpsTend
 reads and can be tested on real hardware.

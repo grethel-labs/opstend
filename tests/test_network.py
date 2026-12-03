@@ -36,7 +36,7 @@ def fixture(port_vlans=(20,), rules=None, iot_isolated=False):
     )
     sw = Device(
         id="unifi:sw",
-        name="sw-werkstatt",
+        name="sw-workshop",
         kind=DeviceKind.SWITCH,
         mac="aa:01",
         uplink_mac="aa:00",
@@ -73,7 +73,7 @@ def fixture(port_vlans=(20,), rules=None, iot_isolated=False):
         host_id=host.id,
         kind=GuestKind.VM,
         native_id="101",
-        name="medien",
+        name="media",
         state=GuestState.RUNNING,
         nics=[Nic(name="net0", mac="bc:24:00:00:00:01", bridge="vmbr0", vlan=30)],
     )

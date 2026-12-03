@@ -1868,14 +1868,14 @@ class Runtime:
                 base = doc["usage"]["cpu_pct"]
                 doc["usage"]["cpu_pct"] = round(min(98, max(2, base + random.uniform(-4, 4))), 1)  # noqa: S311
                 self.store.put("host", doc["id"], doc)
-        sensor = self.store.get("service", "sensorik")
+        sensor = self.store.get("service", "sensors")
         result = (
             ProbeResult.HEALTHY
             if sensor and sensor.get("health") == "ok"
             else ProbeResult.UNHEALTHY
         )
-        self.probes.setdefault("sensorik", []).append(result)
-        self.probes["sensorik"] = self.probes["sensorik"][-10:]
+        self.probes.setdefault("sensors", []).append(result)
+        self.probes["sensors"] = self.probes["sensors"][-10:]
         self.publish({"type": "tick"})
 
     async def _seed_demo_jobs(self) -> None:
@@ -1899,14 +1899,14 @@ class Runtime:
                 break
         await self.engine.preview(
             Job(
-                title="Firmware 7.2.123 auf sw-werkstatt",
+                title="Firmware 7.2.123 on sw-workshop",
                 category="upgrade",
                 target="unifi:sw",
-                reason="Neue Firmware behebt PoE-Abschaltungen unter Last",
+                reason="New firmware fixes PoE shutdowns under load",
                 requested_by="zorec",
                 steps=[Step(action="unifi.device_upgrade", params={"device": "unifi:sw"})],
             )
         )
         for _ in range(3):
-            self.probes.setdefault("sensorik", []).append(ProbeResult.UNHEALTHY)
+            self.probes.setdefault("sensors", []).append(ProbeResult.UNHEALTHY)
         await self._reconcile()

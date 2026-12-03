@@ -131,7 +131,7 @@ async def form_cluster(rt: Any, name: str, ids: list[str], progress: Progress) -
                 "corosync": name,
                 "urls": [u for d in docs for u in d.get("urls", [])],
                 "members": [d["name"] for d in docs],
-                "site": "Werkstatt",
+                "site": "Workshop",
             },
         }
     )

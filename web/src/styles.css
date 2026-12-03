@@ -324,6 +324,12 @@ body.console-expanded .zorec-fab { display: none; }
 .steps li.done .dot { background: var(--ok-soft); color: var(--ok); }
 .join-row { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 360px); gap: 10px; align-items: center; }
 @media (max-width: 700px) { .join-row { grid-template-columns: minmax(0, 1fr); } }
+/* Long labels (French, Italian, Spanish) wrap on a phone instead of pushing the page wider. */
+@media (max-width: 600px) {
+  .btn { white-space: normal; max-width: 100%; text-align: start; }
+  .seg { flex-wrap: wrap; max-width: 100%; }
+  .seg button { flex: 1 1 auto; }
+}
 .checks.single { grid-template-columns: minmax(0, 1fr); }
 .facts dl { display: grid; grid-template-columns: minmax(140px, max-content) minmax(0, 1fr); gap: 6px 16px; margin: 0; }
 .facts dt { color: var(--muted); } .facts dd { margin: 0; overflow-wrap: anywhere; }

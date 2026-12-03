@@ -2077,7 +2077,7 @@
  "Changing a bridge reconfigures the network of the whole host, and OpsTend has not done this on a real Proxmox host yet. Turn on \"VLAN aware\" for the bridge in Proxmox under System, Network; OpsTend sees the change.": "Eine Bridge zu ändern stellt das Netz des ganzen Hosts um, und OpsTend hat das auf einem echten Proxmox-Host noch nicht getan. Schalte \"VLAN aware\" für die Bridge in Proxmox unter System, Netzwerk ein; OpsTend sieht die Änderung.",
  "Changing UniFi devices has not been tested against real UniFi hardware yet. Change the port profile in the UniFi app; OpsTend sees the change.": "Änderungen an UniFi-Geräten sind noch nicht an echter UniFi-Hardware getestet. Ändere das Port-Profil in der UniFi-App; OpsTend sieht die Änderung.",
  "Changing UniFi devices has not been tested against real UniFi hardware yet. Add the rule in the UniFi app; OpsTend sees the change.": "Änderungen an UniFi-Geräten sind noch nicht an echter UniFi-Hardware getestet. Lege die Regel in der UniFi-App an; OpsTend sieht die Änderung.",
- "Public entries are planned after version 1.0. To shut an application off from the internet now, close it off on its page.": "Öffentliche Eingänge sind für nach Version 1.0 geplant. Um eine Anwendung jetzt vom Internet abzuschneiden, schotte sie auf ihrer Seite ab.",
+ "OpsTend cannot manage public entries on real systems. To shut an application off from the internet, close it off on its page.": "OpsTend kann öffentliche Eingänge auf echten Systemen nicht verwalten. Um eine Anwendung vom Internet abzuschneiden, schotte sie auf ihrer Seite ab.",
  "Not possible from OpsTend yet:": "Mit OpsTend noch nicht möglich:",
  "OpsTend runs published images; {services} would have to be built first.": "OpsTend startet veröffentlichte Images; {services} müsste erst gebaut werden.",
  "A change that waits for approval comes with a link. It shows the change; one press approves or rejects it, once, within four hours. Changes that need an administrator are never approved this way. Turning this off makes every link sent so far invalid.": "Eine Änderung, die auf Freigabe wartet, kommt mit einem Link. Er zeigt die Änderung; ein Druck gibt sie frei oder lehnt sie ab, einmal, innerhalb von vier Stunden. Änderungen, die eine Administratorin oder einen Administrator brauchen, werden nie so freigegeben. Ausschalten macht jeden bisher gesendeten Link ungültig.",
@@ -2254,5 +2254,11 @@
  "Also outside the fleet, with the backups of your applications: {to}, {when}.": "Auch außerhalb der Flotte, mit den Backups deiner Anwendungen: {to}, {when}.",
  "The copy could not go outside the fleet ({to}): {reason}": "Die Kopie kam nicht außerhalb der Flotte an ({to}): {reason}",
  "All copies are at one place. If it is lost (fire, theft, a broken single machine), so are they. Set up Off-site: the newest copy then goes along with the backups of your applications. Or download it now and then and keep it elsewhere.": "Alle Kopien liegen an einem Ort. Geht er verloren (Brand, Diebstahl, ein defekter einzelner Rechner), sind sie es auch. Richte „Außer Haus“ ein: Die neueste Kopie geht dann mit den Backups deiner Anwendungen mit. Oder lade sie ab und zu herunter und bewahre sie woanders auf.",
- "A sandbox {name} exists already. Remove it under Sandboxes, or go back and choose another short name.": "Eine Sandbox {name} gibt es schon. Entferne sie unter Sandboxen oder geh zurück und wähle einen anderen Kurznamen."
+ "A sandbox {name} exists already. Remove it under Sandboxes, or go back and choose another short name.": "Eine Sandbox {name} gibt es schon. Entferne sie unter Sandboxen oder geh zurück und wähle einen anderen Kurznamen.",
+ "Clients": "Clients",
+ "Voter": "Voter",
+ "Snapshots": "Snapshots",
+ "The online demo cannot do this: no server runs here. `opstend demo` on your machine can.": "Das geht in der Online-Demo nicht: Hier läuft kein Server. Lokal geht alles mit `opstend demo`.",
+ "Wi-Fi": "WLAN",
+ "Port {port}": "Port {port}"
 }

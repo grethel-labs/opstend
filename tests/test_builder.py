@@ -281,7 +281,7 @@ async def test_repository_files_come_from_one_commit():
         "https://example.org/a/b",
         "https://github.com/../x",
         "https://github.com/a/..",
-        "https://github.com/ä/x",
+        "https://github.com/\u00e4/x",
         "http://169.254.169.254/",
     ):
         with pytest.raises(ValueError):

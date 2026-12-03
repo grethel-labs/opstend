@@ -1,0 +1,65 @@
+{
+ "_about": "Words by which Zorec's rules recognise a question without a language model, per language of the app (web/src/languages.json). Each entry is a regular-expression fragment matched against the lower-cased question. tests/test_i18n.py checks that every language has every entry.",
+ "navigate": {"en": ["open", "show", "go to"], "de": ["öffne", "oeffne", "zeig\\w*", "geh\\w* zu"], "fr": ["ouvre", "ouvrir", "montre(?:-moi)?", "affiche", "va à", "aller à"], "it": ["apri", "mostra(?:mi)?", "vai a"], "es": ["abre", "abrir", "muestra(?:me)?", "muéstrame", "ve a", "ir a"]},
+ "targets": [
+   {
+    "route": "#/network/topology",
+    "label": "Topology",
+    "words": {"en": ["topolog", "network map"], "de": ["topolog", "netzwerkplan"], "fr": ["topolog", "carte du réseau"], "it": ["topolog", "mappa di rete"], "es": ["topolog", "mapa de red"]}
+   },
+   {
+    "route": "#/network",
+    "label": "Network",
+    "words": {"en": ["network", "wifi", "vlan"], "de": ["netz", "wlan", "vlan"], "fr": ["réseau", "wifi", "vlan"], "it": ["\\bret[ei]\\b", "wifi", "vlan"], "es": ["\\bred(?:es)?\\b", "wifi", "vlan"]}
+   },
+   {
+    "route": "#/security",
+    "label": "Security",
+    "words": {"en": ["security"], "de": ["sicherheit", "schwachstell"], "fr": ["sécurité", "vulnérab"], "it": ["sicurezza", "vulnerab"], "es": ["seguridad", "vulnerab"]}
+   },
+   {
+    "route": "#/updates",
+    "label": "Updates",
+    "words": {"en": ["update"], "de": ["update", "aktualis"], "fr": ["mise à jour", "mises à jour"], "it": ["aggiorn"], "es": ["actualiza"]}
+   },
+   {
+    "route": "#/apps",
+    "label": "Applications",
+    "words": {"en": ["app", "service"], "de": ["anwendung", "app", "dienst"], "fr": ["application", "app", "service"], "it": ["applicazion", "app", "servizi"], "es": ["aplicaci", "app", "servicio"]}
+   },
+   {
+    "route": "#/infra",
+    "label": "Systems",
+    "words": {"en": ["host", "server", "infrastr", "vm", "machine", "container", "systems"], "de": ["host", "server", "infrastr", "vm", "maschin", "container", "gast", "gäst", "systeme"], "fr": ["hôte", "serveur", "infrastr", "vm", "machine", "conteneur", "systèmes"], "it": ["host", "server", "infrastr", "vm", "macchin", "container", "sistemi"], "es": ["host", "servidor", "infraestr", "vm", "máquina", "contenedor", "sistemas"]}
+   },
+   {
+    "route": "#/jobs",
+    "label": "Jobs",
+    "words": {"en": ["job"], "de": ["aufgab", "auftr"], "fr": ["tâche"], "it": ["operazion"], "es": ["tarea"]}
+   },
+   {
+    "route": "#/cluster",
+    "label": "Cluster",
+    "words": {"en": ["cluster", "node"], "de": ["cluster", "knoten"], "fr": ["cluster", "nœud", "noeud"], "it": ["cluster", "nodo", "nodi"], "es": ["clúster", "cluster", "nodo"]}
+   },
+   {
+    "route": "#/settings",
+    "label": "Settings",
+    "words": {"en": ["setting", "\\bai\\b"], "de": ["einstell", "\\bki\\b"], "fr": ["paramètre", "\\bia\\b"], "it": ["impostazion", "\\bia\\b"], "es": ["ajuste", "\\bia\\b"]}
+   },
+   {
+    "route": "#/",
+    "label": "Operations",
+    "words": {"en": ["operation", "overview", "start"], "de": ["betrieb", "übersicht", "start"], "fr": ["exploitation", "vue d'ensemble", "accueil"], "it": ["operatività", "panoramica", "inizio"], "es": ["operación", "resumen", "inicio"]}
+   }
+  ],
+ "reach": {"en": ["reach", "path"], "de": ["erreich", "verbindung", "pfad", "komm\\w* .* an"], "fr": ["joindre", "atteindre", "atteint", "chemin"], "it": ["raggiung", "percorso"], "es": ["llega", "llegar", "alcanza", "ruta"]},
+ "incidents": {"en": ["problem", "incident", "status", "down", "going on", "do first"], "de": ["störung", "stoerung", "problem", "was ist (?:gerade )?los", "kaputt", "zuerst"], "fr": ["problème", "incident", "état", "en panne", "se passe", "commencer", "d'abord"], "it": ["problem", "guast", "stato", "cosa succede", "per prima", "prima cosa"], "es": ["problema", "incidencia", "estado", "caído", "qué pasa", "pasando", "primero"]},
+ "updates": {"en": ["update", "patch", "firmware"], "de": ["update", "aktualis"], "fr": ["mise à jour", "mises à jour", "correctif"], "it": ["aggiorn", "patch"], "es": ["actualiza", "parche"]},
+ "security": {"en": ["security", "cve", "vulnerab", "finding", "urgent"], "de": ["sicherheit", "schwachstell", "lücke", "befund", "dringend"], "fr": ["sécurité", "faille", "vulnérab", "constat", "urgent"], "it": ["sicurezza", "vulnerab", "rilievo", "urgente"], "es": ["seguridad", "vulnerab", "hallazgo", "urgente"]},
+ "network": {"en": ["network", "vlan", "wifi", "switch", "port", "cable"], "de": ["netz", "wlan", "kabel"], "fr": ["réseau", "câble"], "it": ["\\bret[ei]\\b", "cavo"], "es": ["\\bred(?:es)?\\b", "cable"]},
+ "where_runs": {"en": ["where does", "where is"], "de": ["wo läuft", "wo laeuft"], "fr": ["où tourne", "où est", "où se trouve"], "it": ["dove gira", "dov'è", "dove si trova"], "es": ["dónde se ejecuta", "dónde está", "donde esta"]},
+ "deploy": {"en": ["deploy", "new service", "install"], "de": ["neuer dienst", "installier", "einrichten"], "fr": ["déployer", "nouveau service", "installer"], "it": ["distribui", "nuovo servizio", "installa"], "es": ["desplegar", "nuevo servicio", "instalar"]},
+ "why": {"en": ["why", "what.s wrong"], "de": ["warum", "wieso", "was ist mit"], "fr": ["pourquoi", "qu'est-ce qui ne va pas"], "it": ["perché", "cosa non va"], "es": ["por qué", "qué le pasa"]},
+ "broken": {"en": ["fail", "down", "broken", "crash"], "de": ["ausgefallen", "kaputt", "läuft nicht", "laeuft nicht"], "fr": ["panne", "échoue", "plant", "ne marche pas"], "it": ["guast", "non funziona", "si blocca", "crash"], "es": ["falla", "caído", "no funciona", "se cae"]}
+}

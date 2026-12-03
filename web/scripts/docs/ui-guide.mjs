@@ -1,6 +1,6 @@
 // Build the annotated user guide (docs/guide/, not committed) from the running app.
 //
-//   node web/scripts/docs/ui-guide.mjs              screenshots with numbered marks, de + en
+//   node web/scripts/docs/ui-guide.mjs              screenshots with numbered marks, in every language
 //   node web/scripts/docs/ui-guide.mjs --text-only  only the pages, for checking the site
 //
 // It starts its own demo, so build the web app first (npm run build).
@@ -8,20 +8,23 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { ROOT } from "./lib.mjs";
 import { areas, framing, openView, views } from "./guide-pages.mjs";
+import { LANGUAGES, say } from "./lang.mjs";
 
 const textOnly = process.argv.includes("--text-only");
 const OUT = `${ROOT}docs/guide`;
-const german = JSON.parse(await readFile(`${ROOT}src/opstend/locales/de.json`, "utf8"));
-const LANGS = {
-  de: {
-    locale: "de-DE", title: "Anleitung", other: "en",
-    note: "Die Bilder entstehen bei jeder Veröffentlichung neu aus der aktuellen App (Demo-Daten). Jede Nummer im Bild ist darunter erklärt.",
-  },
-  en: {
-    locale: "en-US", title: "User guide", other: "de",
-    note: "The pictures are made from the current app (demo data) at every release. Each number in a picture is explained below it.",
-  },
+const catalogs = {};
+async function catalogOf(lang) {
+  if (lang === "en") return {};
+  catalogs[lang] ??= JSON.parse(await readFile(`${ROOT}src/opstend/locales/${lang}.json`, "utf8"));
+  return catalogs[lang];
+}
+const LANGS = Object.fromEntries(LANGUAGES.map((l) => [l.code, l]));
+const NOTE = {
+  en: "The pictures are made from the current app (demo data) at every release. Each number in a picture is explained below it.",
 };
+// One demo per language, side by side: 8093 upwards, leaving out 8095 and 8096 (used by
+// the online demo and its tests).
+const PORTS = Object.fromEntries(Object.keys(LANGS).map((code, i) => [code, 8093 + i + (i >= 2 ? 2 : 0)]));
 
 /** Number each element: an outline and a badge, inside its dialog if it is in one. */
 async function annotate(page, elements) {
@@ -72,7 +75,7 @@ const stop = (demo) => {
 
 async function pictures(lang) {
   const { chromium } = await import("@playwright/test");
-  const port = lang === "de" ? 8093 : 8094;
+  const port = PORTS[lang];
   const demo = await startDemo(port);
   const browser = await chromium.launch();
   try {
@@ -82,7 +85,7 @@ async function pictures(lang) {
         deviceScaleFactor: 1.5, serviceWorkers: "block", reducedMotion: "reduce",
       });
       const page = await context.newPage();
-      const marks = await openView(page, view, lang, german);
+      const marks = await openView(page, view, lang, await catalogOf(lang));
       await page.waitForTimeout(600);
       await annotate(page, marks);
       await page.screenshot({ path: `${OUT}/${lang}/img/${view.id}.png` });
@@ -96,14 +99,15 @@ async function pictures(lang) {
 }
 
 function page(lang, area) {
-  const info = LANGS[lang];
-  const parts = [`# ${areas[area][lang]}`, "", `[${info.other === "de" ? "Deutsch" : "English"}](../${info.other}/${area}.md)`, "", info.note, ""];
-  if (framing[area]) parts.push(framing[area].lead[lang], "");
+  const others = Object.values(LANGS).map((l) => (l.code === lang ? `**${l.name}**` : `[${l.name}](../${l.code}/${area}.md)`)).join(" · ");
+  const parts = [`# ${say(areas[area], lang)}`, "", others, "", say(NOTE, lang), ""];
+  if (framing[area] && framing[area].lead.en) parts.push(say(framing[area].lead, lang), "");
   for (const view of views.filter((v) => v.area === area)) {
-    parts.push(`## ${view.title[lang]}`, "", view.intro[lang], "", `![${view.title[lang]}](img/${view.id}.png)`, "");
-    parts.push(...view.marks.map((mark, i) => `${i + 1}. ${mark[lang]}`), "");
+    const title = say(view.title, lang);
+    parts.push(`## ${title}`, "", say(view.intro, lang), "", `![${title}](img/${view.id}.png)`, "");
+    parts.push(...view.marks.map((mark, i) => `${i + 1}. ${say(mark, lang)}`), "");
   }
-  if (framing[area]) parts.push(framing[area].tail[lang], "");
+  if (framing[area] && framing[area].tail.en) parts.push(say(framing[area].tail, lang), "");
   return parts.join("\n");
 }
 

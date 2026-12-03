@@ -202,10 +202,10 @@ async def demo_console(target: str, send: Send, receive: Receive) -> None:
         "uptime": " 14:02:11 up 12 days,  3:41,  1 user,  load average: 0.21, 0.18, 0.15",
         "df -h": "Filesystem      Size  Used Avail Use% Mounted on\r\n/dev/sda2        64G   19G   42G  31% /",
         "free -m": "               total        used        free\r\nMem:            7872        2210        4011",
-        "podman ps -a --filter name=sensorik": "CONTAINER ID  IMAGE                              STATUS                    NAMES\n8c1d22f0a913  ghcr.io/werkstatt/sensorik:2.4.1   Exited (1) 4 minutes ago  sensorik",
-        "podman logs --tail 30 sensorik": "2026-11-28T13:58:02 sensorik 2.4.1 starting\n2026-11-28T13:58:02 opening serial port /dev/ttyUSB0\n2026-11-28T13:58:02 error: /dev/ttyUSB0: no such device (was the USB adapter unplugged or not passed to the container?)\n2026-11-28T13:58:02 exiting with status 1",
+        "podman ps -a --filter name=sensors": "CONTAINER ID  IMAGE                              STATUS                    NAMES\n8c1d22f0a913  ghcr.io/workshop/sensors:2.4.1   Exited (1) 4 minutes ago  sensors",
+        "podman logs --tail 30 sensors": "2026-11-28T13:58:02 sensors 2.4.1 starting\n2026-11-28T13:58:02 opening serial port /dev/ttyUSB0\n2026-11-28T13:58:02 error: /dev/ttyUSB0: no such device (was the USB adapter unplugged or not passed to the container?)\n2026-11-28T13:58:02 exiting with status 1",
         "podman ps": "CONTAINER ID  IMAGE                               STATUS        NAMES\r\n3f2a9c1d0b77  docker.io/louislam/uptime-kuma:2   Up 3 days     kuma-app",
-        "systemctl --failed": "  UNIT              LOAD   ACTIVE SUB    DESCRIPTION\r\n● sensorik.service loaded failed failed Sensor bridge",
+        "systemctl --failed": "  UNIT              LOAD   ACTIVE SUB    DESCRIPTION\r\n● sensors.service loaded failed failed Sensor bridge",
     }
     await send(f"Demo console on {name}. Try: {', '.join(canned)}\r\n{prompt}".encode())
     line = ""
@@ -410,14 +410,14 @@ def cluster_screen_routes(app: FastAPI, rt: Runtime) -> None:
 # --- one command for Zorec in the chat --------------------------------------------------
 
 DEMO_OUTPUT = {
-    "podman ps -a --filter name=sensorik": "CONTAINER ID  IMAGE                              STATUS                    NAMES\n8c1d22f0a913  ghcr.io/werkstatt/sensorik:2.4.1   Exited (1) 4 minutes ago  sensorik",
-    "podman logs --tail 30 sensorik": "2026-11-28T13:58:02 sensorik 2.4.1 starting\n2026-11-28T13:58:02 opening serial port /dev/ttyUSB0\n2026-11-28T13:58:02 error: /dev/ttyUSB0: no such device (was the USB adapter unplugged or not passed to the container?)\n2026-11-28T13:58:02 exiting with status 1",
+    "podman ps -a --filter name=sensors": "CONTAINER ID  IMAGE                              STATUS                    NAMES\n8c1d22f0a913  ghcr.io/workshop/sensors:2.4.1   Exited (1) 4 minutes ago  sensors",
+    "podman logs --tail 30 sensors": "2026-11-28T13:58:02 sensors 2.4.1 starting\n2026-11-28T13:58:02 opening serial port /dev/ttyUSB0\n2026-11-28T13:58:02 error: /dev/ttyUSB0: no such device (was the USB adapter unplugged or not passed to the container?)\n2026-11-28T13:58:02 exiting with status 1",
     "uptime": " 14:02:11 up 12 days,  3:41,  1 user,  load average: 0.21, 0.18, 0.15",
     "df -h": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda2        64G   19G   42G  31% /",
     "free -m": "               total        used        free\nMem:            7872        2210        4011",
-    "systemctl --failed": "  UNIT              LOAD   ACTIVE SUB    DESCRIPTION\n● sensorik.service loaded failed failed Sensor bridge",
-    "systemctl status sensorik": "× sensorik.service - Sensor bridge\n     Active: failed (Result: exit-code)\n    Process: 4211 ExecStart=/usr/local/bin/sensorik (code=exited, status=1/FAILURE)",
-    "journalctl -u sensorik -n 20 --no-pager": "sensorik[4211]: error: cannot open /dev/ttyUSB0: No such file or directory\nsystemd[1]: sensorik.service: Failed with result 'exit-code'.",
+    "systemctl --failed": "  UNIT              LOAD   ACTIVE SUB    DESCRIPTION\n● sensors.service loaded failed failed Sensor bridge",
+    "systemctl status sensors": "× sensors.service - Sensor bridge\n     Active: failed (Result: exit-code)\n    Process: 4211 ExecStart=/usr/local/bin/sensors (code=exited, status=1/FAILURE)",
+    "journalctl -u sensors -n 20 --no-pager": "sensors[4211]: error: cannot open /dev/ttyUSB0: No such file or directory\nsystemd[1]: sensors.service: Failed with result 'exit-code'.",
     "podman ps": "CONTAINER ID  IMAGE                               STATUS        NAMES\n3f2a9c1d0b77  docker.io/louislam/uptime-kuma:2   Up 3 days     kuma-app",
 }
 

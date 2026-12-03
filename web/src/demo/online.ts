@@ -3,12 +3,16 @@
 // previewed and approved and appear to run; everything else that would change
 // something says that the online demo cannot do it.
 import type { Job } from "../api";
+import { pickLang, type Lang } from "../languages";
+
+/** A text in the recorded language, from the catalog recorded with it. */
+const t = (text: string, catalog: Record<string, string>) => catalog[text] ?? text;
 
 type Answer = { status: number; body: unknown };
 type Recording = { catalog: Record<string, string>; get: Record<string, Answer>; write: Record<string, Answer> };
 type Emit = (event: { type: string }) => void;
 
-let lang = (localStorage.getItem("opstend-demo-lang") ?? navigator.language.slice(0, 2)) === "de" ? "de" : "en";
+let lang: Lang = pickLang(localStorage.getItem("opstend-demo-lang") ?? navigator.language);
 const loaded = new Map<string, Promise<Recording>>();
 const jobs = new Map<string, Job>(); // jobs made or changed in this tab
 let emit: Emit = () => undefined;
@@ -51,13 +55,9 @@ export function writeKey(method: string, path: string, body: unknown): string {
   return `${method} ${key(path)}${asks ? ` ${String(asks)}` : ""}`;
 }
 
-const sorry = () => ({
+const sorry = (catalog: Record<string, string>) => ({
   status: 409,
-  body: {
-    detail: lang === "de"
-      ? "Das geht in der Online-Demo nicht: Hier läuft kein Server. Lokal geht alles mit `opstend demo`."
-      : "The online demo cannot do this: no server runs here. `opstend demo` on your machine can.",
-  },
+  body: { detail: t("The online demo cannot do this: no server runs here. `opstend demo` on your machine can.", catalog) },
 });
 
 function run(job: Job) {
@@ -89,7 +89,7 @@ export async function answer(method: string, path: string, body: unknown): Promi
     const found = data.get[wanted] ?? data.get[wanted.split("?")[0]];
     if (!found) {
       misses.push(wanted);
-      return sorry();
+      return sorry(data.catalog);
     }
     if (wanted.split("?")[0] === "/api/jobs" && Array.isArray(found.body)) {
       return { status: 200, body: withJobs(found.body as Job[]) };
@@ -97,7 +97,7 @@ export async function answer(method: string, path: string, body: unknown): Promi
     return found;
   }
   if (method === "PUT" && wanted === "/api/session/lang") {
-    lang = (body as { lang: string }).lang === "de" ? "de" : "en";
+    lang = pickLang((body as { lang: string }).lang);
     localStorage.setItem("opstend-demo-lang", lang);
     return (await recording()).get["/api/session"];
   }
@@ -105,7 +105,7 @@ export async function answer(method: string, path: string, body: unknown): Promi
   if (decision) {
     const recorded = data.get[`/api/jobs/${decision[1]}`]?.body as { job?: Job } & Job | undefined;
     const job = jobs.get(decision[1]) ?? recorded?.job ?? recorded;
-    if (!job) return sorry();
+    if (!job) return sorry(data.catalog);
     if (decision[2] === "approve") run(job);
     else {
       jobs.set(job.id, { ...job, state: "rejected" });
@@ -114,7 +114,7 @@ export async function answer(method: string, path: string, body: unknown): Promi
     return { status: 200, body: jobs.get(job.id) };
   }
   const found = data.write[writeKey(method, path, body)];
-  if (!found) return sorry();
+  if (!found) return sorry(data.catalog);
   const made = found.body as Partial<Job> | null;
   if (made && typeof made === "object" && made.id && made.fingerprint && made.steps) {
     jobs.set(made.id, made as Job);

@@ -1,0 +1,141 @@
+# Ce qu'est OpsTend
+
+[English](../concept.md) · [Deutsch](../de/konzept.md) · **Français** · [Italiano](../it/concept.md) · [Español](../es/concept.md)
+
+**OpsTend est un système qui gère lui-même un parc de machines.** Serveurs, mini-PC,
+machines virtuelles et conteneurs – à la maison, au bureau, sur un serveur loué –
+fonctionnent comme un seul système. Il se surveille lui-même, répare, met à jour et
+protège ce qui y tourne, et ne vous demande que lorsqu'une personne doit décider.
+
+Le but : exploiter de nombreuses machines sur plusieurs sites ne doit pas demander plus
+d'efforts qu'une seule :
+
+1. **Vous ajoutez une machine.** Elle rejoint le parc et prend sa part du travail.
+2. **Vous ajoutez un logiciel.** Un adaptateur – écrit avec l'IA – le relie à OpsTend :
+   installation, paramètres, surveillance, mises à jour, sauvegardes, pilotage et
+   adaptation à votre environnement.
+3. **Le parc s'en occupe.** Les problèmes sont remarqués et corrigés, dans le cadre de vos règles.
+4. **Une intrusion reste à l'intérieur.** Les logiciels tournent isolés et n'atteignent
+   pas le système qui les entoure.
+
+![L'idée : une application, un cluster qui observe, décide et agit, des sites avec des applications isolées et leurs adaptateurs](../diagrams/concept-light.svg)
+
+L'image montre l'idée. Où en est chaque partie aujourd'hui figure ci-dessous – cette liste
+est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vrais systèmes.
+
+<!-- generated:pillars (scripts/docs_reference.py) -->
+
+<a id="fleet"></a>
+
+## Un seul parc, sur tous les sites
+
+*✅ fonctionne* · Serveurs, mini-PC, VM et conteneurs à la maison, au bureau et sur un VPS sont exploités comme un seul système depuis une application simple.
+
+**Ce qui fonctionne aujourd'hui**
+
+- Ajoutez des machines Linux (toute distribution et architecture) et Proxmox VE par recherche réseau, une connexion, un fichier (`opstend apply`) ou l'API.
+- Une machine d'un autre site ne fait qu'exécuter : elle reçoit les mêmes mises à jour, sauvegardes et applications, ne peut rien décider pour les autres et ne détient ni les données du cluster ni la clé de ses secrets.
+- Les machines distantes se connectent par le service WireGuard d'OpsTend (déplaçable, avec basculement automatique), par votre propre serveur VPN, ou par tout VPN dont elles font déjà partie.
+- Plusieurs nœuds se partagent le travail ; le cluster survit à la perte de son leader. Les nœuds Proxmox peuvent être réunis en cluster HA.
+- Les machines peuvent être retirées ; leur certificat est ensuite refusé. Les certificats se renouvellent d'eux-mêmes.
+- Une seule application web pour le téléphone et l'ordinateur, en anglais, allemand, français, italien et espagnol. Ses tests de navigateur tournent dans Chromium, Firefox et le moteur de Safari (sous Linux, pas sur de vrais Mac, iPhone ou PC Windows).
+- Les modules réseau partagent une même interface. Une machine Linux qui route entre des réseaux affiche ses réseaux, VLAN et clients DHCP, et le trafic entre eux est bloqué ou de nouveau autorisé par une tâche.
+
+**Pas encore**
+
+- UniFi est relié par le fichier de configuration et testé uniquement sur des données enregistrées.
+- Pour l'instant, OpsTend ne gère que Linux. Les machines Windows et macOS ne sont pas gérées ; elles servent à utiliser OpsTend dans le navigateur.
+- Des droits par site (qui peut exploiter quel lieu).
+- Les équipements réseau autres qu'UniFi et les routeurs Linux (OpenWrt, OPNsense, MikroTik).
+
+<a id="self-maintenance"></a>
+
+## Les serveurs et les applications s'entretiennent d'eux-mêmes
+
+*🟡 en partie* · OpsTend remarque les problèmes et les corrige de lui-même, dans le cadre de règles, de budgets et d'un arrêt d'urgence que vous maîtrisez.
+
+**Ce qui fonctionne aujourd'hui**
+
+- Chaque nœud vérifie ses applications toutes les 30 secondes ; après trois échecs, OpsTend les redémarre, ou les redéploie quand des éléments ont disparu.
+- Les nœuds en panne cèdent leurs rôles aux nœuds en bonne santé ; le service VPN se déplace de lui-même.
+- Analyses de sécurité des hôtes Linux, classées selon ce qui est activement exploité ; les mises à jour de sécurité s'exécutent comme tâches dans la fenêtre de maintenance. Les mises à jour sont recherchées et installées sur Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine et Arch, testées avec de vraies mises à jour sur des machines de laboratoire.
+- OpsTend se met à jour depuis l'application, un contrôleur à la fois et le dirigeant en dernier, avec vérification de signature et retour en arrière si la nouvelle version ne répond pas. Testé sur des machines de laboratoire avec deux versions publiées.
+- La sauvegarde la plus récente de chaque application est copiée vers un stockage hors du parc (S3 ou SFTP), chiffrée, en n'envoyant que ce qui a changé, et peut être récupérée. Testé avec S3 et SFTP sur des machines de laboratoire.
+- OpsTend enregistre son propre état, chiffré pour un code de récupération que vous seul détenez, sur chaque nœud et, si un stockage hors site est configuré, hors du parc. Avec un seul contrôleur restant, il continue ; sans aucun, il est restauré sur une nouvelle machine. Les applications dont les données ont disparu ne sont jamais démarrées à vide. Les deux voies ont été testées sur des machines de laboratoire, y compris après la perte d'un site entier.
+- Les applications sont sauvegardées chaque nuit vers un autre hôte, avec un arrêt de quelques secondes au plus pour de petites données ; OpsTend restaure la sauvegarde la plus récente dans un bac à sable isolé pour prouver qu'elle fonctionne, et peut ramener une application à n'importe quelle sauvegarde.
+- Les applications se mettent à jour d'elles-mêmes - images reconstruites et versions correctives dans la fenêtre de maintenance, versions plus récentes après demande. Chaque version doit d'abord fonctionner sur une copie des données ; si elle échoue en réel, les données et l'ancienne version exacte reviennent. Testé en réel, y compris une migration de base de données.
+- Quand un hôte a disparu depuis 10 minutes, ses applications peuvent démarrer sur un autre hôte à partir de leurs sauvegardes, après demande ou d'elles-mêmes. Un hôte qui revient arrête son ancienne copie et garde ses données. Testé en éteignant une machine.
+
+**Pas encore**
+
+- Sur Alpine, Arch et openSUSE, les mises à jour de sécurité ne peuvent pas être distinguées ; Alpine et openSUSE installent donc toutes les mises à jour d'elles-mêmes, Arch vous attend. Chaque machine peut être réglée autrement.
+- Une mise à jour d'hôte qui échoue n'est pas annulée.
+- La lecture des notes de version et des avis de sécurité des applications.
+- Sur vos propres machines, chaque sauvegarde est une copie complète ; seules les copies hors du parc ne conservent que ce qui a changé.
+- Le retrait automatique de l'accès public.
+
+<a id="adapters"></a>
+
+## N'importe quel logiciel, grâce à des adaptateurs écrits par l'IA
+
+*🟡 en partie* · Un adaptateur relie un logiciel à OpsTend, pour qu'il puisse être installé, surveillé, mis à jour, sauvegardé, piloté et adapté comme tout le reste. L'IA l'écrit.
+
+**Ce qui fonctionne aujourd'hui**
+
+- Un modèle écrit l'adaptateur à partir d'un dépôt GitHub ou d'instructions collées, l'exécute dans un bac à sable isolé et l'améliore d'après les résultats jusqu'à ce que ses vérifications réussissent. Une personne l'approuve avant qu'il ne fonctionne en exploitation. Testé avec un modèle Qwen local sur de vrais hôtes, par exemple Miniflux avec sa base de données.
+- Un catalogue sélectionné ; chaque adaptateur décrit paramètres, ressources, appareils, accès réseau et vérifications de santé. Les vérifications pilotent la surveillance et la réparation.
+- Sans IA, un premier brouillon à partir des fichiers de conteneur d'un dépôt, fait selon des règles fixes.
+- Les adaptateurs portent ce qu'il faut pour faire tourner le logiciel ensuite - quelles données sauvegarder, jusqu'où les mises à jour peuvent aller et quelles commandes de maintenance il propose. Les paramètres peuvent être modifiés après coup, d'abord essayés sur une copie des données.
+
+**Pas encore**
+
+- Les logiciels qui doivent être compilés depuis les sources ; les adaptateurs utilisent des images de conteneur publiées.
+- La lecture de documentation sur d'autres sites web ; collez l'essentiel dans la construction.
+
+<a id="isolation"></a>
+
+## Des environnements isolés – une intrusion reste à l'intérieur
+
+*✅ fonctionne* · Les logiciels s'exécutent encapsulés, pour qu'une application compromise ne puisse pas atteindre le système qui l'entoure.
+
+**Ce qui fonctionne aujourd'hui**
+
+- Chaque application tourne dans des conteneurs avec leur propre espace de noms utilisateur, sans privilèges, avec des limites de ressources et son propre réseau.
+- Un pare-feu de l'hôte ferme ce réseau - vers son hôte, seulement le DNS ; aucun accès à votre réseau local, à vos VPN ou aux autres applications sauf si vous l'autorisez, et jamais à son propre hôte.
+- L'accès sortant peut être limité à des hôtes nommés ; les appareils comme les GPU ou l'USB nécessitent votre approbation.
+- Les machines d'autres sites n'atteignent qu'OpsTend par son VPN, sauf si vous autorisez davantage. Les secrets sont chiffrés et leur clé peut être remplacée ; l'application web tourne sans root.
+
+**Pas encore**
+
+- Les VM et conteneurs que vous créez vous-même dans Proxmox ou libvirt utilisent vos réseaux tels que vous les avez configurés.
+- Une faille du noyau qui sort d'un conteneur franchit aussi cette frontière ; exécutez dans une VM les logiciels en lesquels vous n'avez aucune confiance.
+
+<a id="control"></a>
+
+## Vous gardez le contrôle, avec ou sans IA
+
+*✅ fonctionne* · Chaque modification est une tâche que vous pouvez lire avant qu'elle n'ait lieu. L'assistant Zorec aide, mais rien ne dépend d'un modèle de langage.
+
+**Ce qui fonctionne aujourd'hui**
+
+- Aperçu, approbation (par vous ou votre règle), exécution, vérification et annulation pour chaque modification, avec un journal infalsifiable.
+- Règles d'automatisation avec budgets, pauses, fenêtres de maintenance et arrêt d'urgence.
+- Zorec explique, montre, remplit et prépare des tâches, avec des modèles locaux ou des fournisseurs cloud, et avec les autorisations que vous choisissez. Les modèles capables d'appeler des outils consultent eux-mêmes les faits, par les mêmes outils que les autres programmes d'IA ; chaque modification est un bouton sur lequel vous appuyez puis que vous approuvez.
+- D'autres programmes d'IA se connectent par le Model Context Protocol, versions actuelle et précédentes, pour consulter, interroger Zorec et préparer des tâches ; ils ne peuvent pas en approuver une ni voir un secret.
+- La connexion peut exiger un second facteur d'une application d'authentification, avec des codes de récupération.
+- Votre téléphone est averti des problèmes et des décisions en attente - dans le navigateur (Web Push), par ntfy, par e-mail ou par un webhook ; une modification en attente peut être approuvée directement depuis le message, une fois, par un lien signé.
+- Chacun a son propre compte (lecteur, opérateur ou administrateur) ; les modifications d'un compte valent immédiatement sur chaque nœud.
+
+**Pas encore**
+
+- Des droits par site - un rôle vaut pour tout le parc. Les clés d'accès (passkeys).
+
+<!-- /generated:pillars -->
+
+## Ce qu'OpsTend n'est pas
+
+- Pas un tableau de bord qui ne montre que des graphiques : il agit, et chaque action est vérifiée.
+- Pas une plateforme cloud ou Kubernetes générale : fait pour les homelabs, les petits
+  bureaux et les petits parcs, sur des machines Linux ordinaires et Proxmox.
+- Pas dépendant d'un fabricant ni d'un service d'IA : le parc tourne aussi sans modèle de
+  langage ; l'IA rend les choses plus faciles.

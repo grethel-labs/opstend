@@ -223,10 +223,10 @@ setup:                     # only used while the installation is fresh
     password: {env: OPSTEND_ADMIN_PASSWORD}
 
 nodes:                     # freshly installed OpsTend machines to connect
-  - name: keller
+  - name: cellar
     address: 192.168.1.21
     fingerprint: "AB:CD:…"            # opstend fingerprint https 192.168.1.21
-    setup_code: {env: KELLER_CODE}    # sudo opstend setup-code
+    setup_code: {env: CELLAR_CODE}    # sudo opstend setup-code
 
 hosts:                     # Linux machines to install over SSH
   - name: minipc
@@ -316,7 +316,7 @@ def scenarios_page() -> str:
         sites = len({m.site for m in s.machines})
         rows.append(
             [
-                f"**{s.title_de}**<br>{s.title_en}",
+                f"**{s.title}**",
                 f"{len(s.machines)} / {sites}",
                 f"{len(f.voters)}" + (f" (+{len(f.managed)} managed)" if f.managed else ""),
                 yes[f.lose_any_machine],
@@ -348,10 +348,6 @@ def scenarios_page() -> str:
             "applications go); `tests/test_scenarios.py` checks them in every pull request. They",
             "say nothing about real networks, latency or hardware: the last column says what ran on",
             "real machines. Other mixes follow the same rules.",
-            "",
-            "*Die Spalten: Maschinen/Orte · Stimmen · übersteht den Ausfall einer beliebigen",
-            "Maschine / eines ganzen Orts · Apps starten woanders · Backups auf einer anderen",
-            "Maschine / an einem anderen Ort · auf echten Maschinen gelaufen.*",
             "",
             table(head, rows),
             "",
@@ -661,19 +657,19 @@ def cli_page() -> str:
 
 # --- what OpsTend is for (docs/pillars.yaml) -------------------------------------
 
-STATUS = {
-    "en": {"works": "✅ works", "partly": "🟡 partly", "early": "🟠 early stage"},
-    "de": {"works": "✅ funktioniert", "partly": "🟡 teilweise", "early": "🟠 Anfang gemacht"},
-}
-WORDS = {
-    "en": {"idea": "The idea", "today": "Today", "works": "Works today", "missing": "Not yet"},
-    "de": {"idea": "Die Idee", "today": "Heute", "works": "Das geht heute", "missing": "Noch nicht"},
-}
+# Every language of the app; the words of tables and headings in each are data.
+LANGS = tuple(item["code"] for item in json.loads((ROOT / "web/src/languages.json").read_text()))
+_WORDS = yaml.safe_load((ROOT / "docs/words.yaml").read_text())
+STATUS = {lang: {key: text[lang] for key, text in _WORDS["status"].items()} for lang in LANGS}
+WORDS = {lang: {key: text[lang] for key, text in _WORDS["words"].items()} for lang in LANGS}
+# Where each language's page "What OpsTend is" lives.
+CONCEPT = {lang: "docs/concept.md" if lang == "en" else "docs/de/konzept.md" if lang == "de"
+           else f"docs/{lang}/concept.md" for lang in LANGS}
 # What the actions that only run in the demo would do (see actions.NOT_YET_LIVE).
 DEMO_ONLY = {
     "host.bridge_vlan_aware": "make a Proxmox bridge VLAN-aware (not yet tried on a real host; "
     "the page says how to do it in Proxmox)",
-    "publication.withdraw": "withdraw a public entry (public entries come after 1.0; close an "
+    "publication.withdraw": "withdraw a public entry (public entries are not built; close an "
     "application off instead)",
     "unifi.firewall_block": "add a UniFi firewall rule (needs real UniFi hardware to test)",
     "unifi.port_vlans": "change the VLANs of a UniFi port (needs real UniFi hardware to test)",
@@ -686,9 +682,12 @@ def pillars() -> list[dict[str, Any]]:
         if p["status"] not in STATUS["en"]:
             problems.append(f"pillars.yaml: unknown status {p['status']} for {p['id']}")
         for key in ("works", "missing"):
-            if len(p["en"][key]) != len(p["de"][key]):
-                problems.append(f"pillars.yaml: {p['id']}.{key} differs between en and de")
-            for lang in ("en", "de"):
+            for lang in LANGS[1:]:
+                if lang not in p:
+                    problems.append(f"pillars.yaml: {p['id']} has no {lang} part")
+                elif len(p["en"][key]) != len(p[lang][key]):
+                    problems.append(f"pillars.yaml: {p['id']}.{key} differs between en and {lang}")
+            for lang in (lang for lang in LANGS if lang in p):
                 problems.extend(
                     f"pillars.yaml: {p['id']}.{lang}.{key} has an item that YAML read as "
                     f"{type(item).__name__} (a ': ' in it?); write it as plain text"
@@ -745,7 +744,8 @@ CATALOG_START = "<!-- generated:catalog (scripts/docs_reference.py) -->"
 CATALOG_END = "<!-- /generated:catalog -->"
 
 
-READMES = {"en": "README.md", "de": "README.de.md"}  # each links to the other at the top
+READMES = {lang: "README.md" if lang == "en" else f"README.{lang}.md" for lang in LANGS}
+
 
 
 def readme_with_catalog(readme: str, lang: str = "en") -> str:
@@ -756,24 +756,24 @@ def readme_with_catalog(readme: str, lang: str = "en") -> str:
     if CATALOG_START not in readme or CATALOG_END not in readme:
         problems.append(f"{name} lacks the generated catalog markers")
         return readme
-    german = json.loads((ROOT / "src/opstend/locales/de.json").read_text()) if lang == "de" else {}
+    words = json.loads((ROOT / f"src/opstend/locales/{lang}.json").read_text()) if lang != "en" else {}
     rows = [
-        [f"[{a.name}]({a.homepage})" if a.homepage else a.name, german.get(a.description, a.description)]
+        [f"[{a.name}]({a.homepage})" if a.homepage else a.name, words.get(a.description, a.description)]
         for a in sorted(load_builtin().values(), key=lambda a: a.name.lower())
     ]
-    head = ["Application", "What it does"] if lang == "en" else ["Anwendung", "Was sie tut"]
+    head = [WORDS[lang]["application"], WORDS[lang]["what_it_does"]]
     before = readme.split(CATALOG_START)[0]
     after = readme.split(CATALOG_END)[1]
     return f"{before}{CATALOG_START}\n\n{table(head, rows)}\n\n{CATALOG_END}{after}"
 
 
 def readme(lang: str) -> str:
-    name, other = READMES[lang], READMES["de" if lang == "en" else "en"]
+    name = READMES[lang]
     text = readme_with_catalog((ROOT / name).read_text(), lang)
-    if f'href="{other}"' not in text[:600]:
-        problems.append(f"{name} must link to {other} at the top (the language switch)")
-    page = "docs/concept.md" if lang == "en" else "docs/de/konzept.md"
-    return fill(text, "pillars", pillar_table(lang, page), name)
+    for other in READMES.values():
+        if other != name and f'href="{other}"' not in text[:900]:
+            problems.append(f"{name} must link to {other} at the top (the language switch)")
+    return fill(text, "pillars", pillar_table(lang, CONCEPT[lang]), name)
 
 
 def main() -> int:
@@ -790,10 +790,8 @@ def main() -> int:
         "cli.md": cli_page(),
     }
     written = {
-        "README.md": readme("en"),
-        "README.de.md": readme("de"),
-        "docs/concept.md": fill((ROOT / "docs/concept.md").read_text(), "pillars", pillar_sections("en"), "docs/concept.md"),
-        "docs/de/konzept.md": fill((ROOT / "docs/de/konzept.md").read_text(), "pillars", pillar_sections("de"), "docs/de/konzept.md"),
+        **{READMES[lang]: readme(lang) for lang in LANGS},
+        **{CONCEPT[lang]: fill((ROOT / CONCEPT[lang]).read_text(), "pillars", pillar_sections(lang), CONCEPT[lang]) for lang in LANGS},
         "ROADMAP.md": fill((ROOT / "ROADMAP.md").read_text(), "status", roadmap_status(), "ROADMAP.md"),
     }
     if problems:

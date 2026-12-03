@@ -27,7 +27,7 @@ def grow(store: Store, hosts: int, apps: int = 50) -> None:
         base: dict[str, Any] = rng.choice(host_examples)
         name = f"srv-{n:03d}"
         host_id = f"linux:{name}"
-        site = ("Werkstatt", "Büro", "Rechenzentrum")[n % 3]
+        site = ("Workshop", "Office", "Datacenter")[n % 3]
         usage = dict(base["usage"])
         usage["cpu_pct"] = round(rng.uniform(2, 95), 1)
         store.put(

@@ -43,13 +43,13 @@ def host(i, mem=16384, devices=(), arch="amd64", platform=Platform.LINUX):
 def test_catalog_adapters_instantiate():
     assert {"jellyfin", "vaultwarden", "paperless", "whoami"} <= set(CATALOG)
     w = CATALOG["vaultwarden"].instantiate(
-        "vault", "Tresor", {"signups": True}, {"admin_token": "s1"}
+        "vault", "Safe", {"signups": True}, {"admin_token": "s1"}
     )
     env = {e.name: e for e in w.services[0].env}
     assert env["SIGNUPS_ALLOWED"].value == "true" and env["ADMIN_TOKEN"].secret
     assert w.secrets == {"ADMIN_TOKEN": "s1"}
     with pytest.raises(ValueError):
-        CATALOG["vaultwarden"].instantiate("vault", "Tresor", {}, {})
+        CATALOG["vaultwarden"].instantiate("vault", "Safe", {}, {})
     with pytest.raises(ValueError):  # without a password nobody could sign in
         CATALOG["mosquitto"].instantiate("mqtt", "MQTT", {}, {})
     mq = CATALOG["mosquitto"].instantiate("mqtt", "MQTT", {}, {"password": "s2"})
@@ -58,7 +58,7 @@ def test_catalog_adapters_instantiate():
 
 
 def test_internal_workload_gets_internal_network_and_ingress_forwarder():
-    w = CATALOG["vaultwarden"].instantiate("vault", "Tresor", {}, {"admin_token": "s1"})
+    w = CATALOG["vaultwarden"].instantiate("vault", "Safe", {}, {"admin_token": "s1"})
     plan = podman_plan(w, "10.0.0.5", [])
     argvs = [c.argv for c in plan]
     assert [
@@ -80,7 +80,7 @@ def test_internal_workload_gets_internal_network_and_ingress_forwarder():
 
 
 def test_allowlist_egress_uses_proxy_and_internet_egress_publishes_directly():
-    w = CATALOG["jellyfin"].instantiate("media", "Medien", {}, {})
+    w = CATALOG["jellyfin"].instantiate("media", "Media", {}, {})
     plan = podman_plan(w, "10.0.0.5", [])
     proxy_cfg = next(c for c in plan if c.stdin_text and "dstdomain" in c.stdin_text)
     assert "api.themoviedb.org" in proxy_cfg.stdin_text
