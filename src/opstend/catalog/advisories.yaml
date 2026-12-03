@@ -1,0 +1,43 @@
+# The vulnerability data service (https://github.com/grethel-labs/advisories).
+#
+# Source: written for OpsTend on 3 December 2026 from the source code of the service
+# (version 0.1.0, before its first release): its settings, its port and the hosts it
+# downloads from. On that day the service had published neither an image nor its own
+# adapter (integration/opstend/adapter.yaml), so this is NOT a vendored copy, and the
+# image below is named without a digest. While that is so, OpsTend refuses to run the
+# service on real systems (opstend.vulndata.pinned); tests/test_vulnerability_data.py
+# says what a vendored copy must contain.
+id: advisories
+name: Advisories
+version: "0.1.0"
+description: Vulnerability data service with its own copy of the OSV database, the CISA KEV catalog and the EPSS scores, so that security scans need no internet.
+category: security
+homepage: https://github.com/grethel-labs/advisories
+provides: [vulnerability-data]
+services:
+  - name: server
+    image: ghcr.io/grethel-labs/advisories:0.1.0
+    ports: [{container: 8080, exposure: lan}]
+    volumes: [{name: data, path: /data, backup: false}]
+    env:
+      - {name: ADVISORIES_HOST, value: "0.0.0.0"}
+      - {name: ADVISORIES_DATA_DIR, value: /data}
+    health: {kind: http, path: /healthz, port: 8080}
+    memory_mb: 1024
+    read_only: true
+settings:
+  - {name: api_key, label: Key for programs that ask the service, type: secret, required: true, generate: true, env: ADVISORIES_INITIAL_KEY, help: OpsTend makes one up and keeps it when it runs the service itself.}
+resources: {cpus: 1, memory_mb: 1024, storage_gb: 20}
+network:
+  egress: allowlist
+  egress_hosts:
+    - storage.googleapis.com
+    - www.cisa.gov
+    - epss.empiricalsecurity.com
+tests:
+  - {name: Service answers, service: server, port: 8080, path: /healthz, expect_status: [200]}
+backup_paths: []
+architectures: [amd64, arm64]
+notes:
+  - The first start downloads several gigabytes of vulnerability data; until that is done the service answers that it is not ready.
+  - Its data can be downloaded again, so it is not part of the backups.

@@ -91,6 +91,14 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/secrets/access` | admin | What each node may read in OpenBao by itself (the secrets of the applications on its machine), what a person granted it, and whether OpenBao knows the nodes |
 | `POST /api/secrets/grants` | admin (web app only) | Let a node read (or read and change) one area of OpenBao beyond its applications: `apps/<id>/`, or an area of your own under `opstend/` |
 | `POST /api/secrets/grants/remove` | admin (web app only) | Take a grant away: the node can no longer read there |
+| `GET /api/vulnerability-data` | viewer | Where the security scan gets its vulnerability data: built in (osv.dev, CISA KEV and EPSS asked directly), a service OpsTend runs, or your own; and what the last scan used and how old that data was |
+| `PUT /api/vulnerability-data` | admin | Choose whether the scan asks the public services directly while the service does not answer |
+| `POST /api/vulnerability-data/test` | admin | Ask a service for its status and send it one real query |
+| `PUT /api/vulnerability-data/external` | admin | Use a vulnerability data service that runs elsewhere |
+| `DELETE /api/vulnerability-data/external` | admin | Stop using your own service: the scan asks osv.dev, CISA KEV and EPSS directly again, and OpsTend forgets the key |
+| `POST /api/vulnerability-data/managed` | admin | Run the vulnerability data service on a host: one job with a preview |
+| `DELETE /api/vulnerability-data/managed` | admin | Go back to the built-in lookup and remove the service OpsTend runs, with the data it downloaded: one job with a preview |
+| `POST /api/security/scan` | operator | Ask for a security scan now instead of waiting for the next one (every six hours) |
 | `GET /api/identity/oidc` | admin | How signing in with an identity provider is set up, without the client secret, and the callback addresses to register there |
 | `PUT /api/identity/oidc` | admin (web app only) | Change how people sign in with an identity provider |
 | `POST /api/identity/oidc/test` | admin | Read the provider's discovery document and keys with these settings |
@@ -571,7 +579,7 @@ after a restart; in manual mode they are shown once, and a person unseals.
 
 Role: **admin (web app only)**.
 
-Body (`Managed`):
+Body (`opstend__api__secrets_api__Managed`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -596,7 +604,7 @@ move the secrets with `/api/secrets/move`.
 
 Role: **admin (web app only)**.
 
-Body (`External`):
+Body (`opstend__api__secrets_api__External`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -686,6 +694,92 @@ Body (`Revoke`):
 | --- | --- | --- | --- |
 | `node` | string | **required** |  |
 | `area` | string | **required** |  |
+
+## Vulnerability data
+
+### `GET /api/vulnerability-data`
+
+Where the security scan gets its vulnerability data: built in (osv.dev, CISA KEV
+and EPSS asked directly), a service OpsTend runs, or your own; and what the last
+scan used and how old that data was. Never the key.
+
+Role: **viewer**.
+
+### `PUT /api/vulnerability-data`
+
+Choose whether the scan asks the public services directly while the service
+does not answer.
+
+Role: **admin**.
+
+Body (`Options`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `fallback` | boolean | **required** | When the service does not answer: ask osv.dev, KEV and EPSS directly until it does |
+
+### `POST /api/vulnerability-data/test`
+
+Ask a service for its status and send it one real query. Without an address
+the service in use is tested with what is stored; the stored key is never sent
+to another address. Answers `ok`, how old its data is (`updated`, `age` in
+hours) and, when it fails, `problem` and `advice`. Saves nothing.
+
+Role: **admin**.
+
+Body (`Trial`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `address` | string |  | Empty: test the service in use |
+| `key` | string |  |  |
+| `ca_pem` | string |  |  |
+
+### `PUT /api/vulnerability-data/external`
+
+Use a vulnerability data service that runs elsewhere. It is tested at once
+(status and a real query); only a service that answers is saved. The key is
+stored encrypted and never shown again; a new address needs the key again.
+
+Role: **admin**.
+
+Body (`opstend__api__vulnerability_api__External`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `address` | string | **required** | https://host[:port]; plain http:// only inside your own network |
+| `key` | string |  | The key OpsTend sends. Left empty, the stored key stays |
+| `ca_pem` | string |  | Certificate authority to trust for this service (PEM), if not a public one. Left out while a service of yours is connected, the stored one stays |
+| `fallback` | boolean | `true` |  |
+
+### `DELETE /api/vulnerability-data/external`
+
+Stop using your own service: the scan asks osv.dev, CISA KEV and EPSS directly
+again, and OpsTend forgets the key.
+
+Role: **admin**.
+
+### `POST /api/vulnerability-data/managed`
+
+Run the vulnerability data service on a host: one job with a preview. It
+installs the application with a key OpsTend makes up, waits until its first load
+is complete (several gigabytes; the job says how far it is), asks it a real
+question and only then lets the scan use it. Until then nothing changes.
+
+Role: **admin**.
+
+Body (`opstend__api__vulnerability_api__Managed`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `host` | string |  | The host that runs the service. Left out, OpsTend chooses one with enough room |
+
+### `DELETE /api/vulnerability-data/managed`
+
+Go back to the built-in lookup and remove the service OpsTend runs, with the
+data it downloaded: one job with a preview.
+
+Role: **admin**.
 
 ## Backups outside the fleet
 
@@ -1915,9 +2009,20 @@ Body (`Decision`):
 
 ## Security
 
+### `POST /api/security/scan`
+
+Ask for a security scan now instead of waiting for the next one (every six
+hours). The leading node runs it; `GET /api/security` says when it is done. At
+most one every ten minutes: sooner, the answer is 429 with `Retry-After`.
+
+Role: **operator**.
+
 ### `GET /api/security`
 
-Findings (vulnerabilities and hardening), most severe and most likely exploited first.
+Findings (vulnerabilities and hardening), most severe and most likely exploited
+first. `resolved`: findings a later scan no longer found, kept for 30 days with
+`resolved_at`. `source`: where the vulnerability data of the last scan came from
+and how old it was.
 
 Role: **viewer**.
 

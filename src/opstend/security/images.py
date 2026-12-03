@@ -4,6 +4,10 @@ reaches.
 Every image is scanned once per run by Trivy, which runs as a container of a fixed
 digest on the leader's own machine: no scanner is installed on any machine, and the
 image is named by the digest that actually runs. Trivy keeps its database in a volume.
+
+With a vulnerability data service (see opstend.vulndata), Trivy only lists what an image
+contains, as a CycloneDX document and without downloading its vulnerability database;
+the service says which of it has known flaws.
 """
 
 from __future__ import annotations
@@ -13,7 +17,8 @@ import logging
 from typing import Any
 
 from opstend.core.models import Finding
-from opstend.security import scanner
+from opstend.i18n import tr
+from opstend.security import advisories, scanner
 
 log = logging.getLogger("opstend.security")
 
@@ -49,30 +54,94 @@ def command(ref: str) -> list[str]:
     ]  # fmt: skip
 
 
+def bom_command(ref: str) -> list[str]:
+    """List what an image contains as a CycloneDX document. With this format Trivy
+    does no security scanning and downloads no vulnerability database (Trivy 0.76,
+    "SBOM": `--format cyclonedx` disables security scanning).
+    """
+    return [
+        "podman", "run", "--rm", "--pull=missing", "-v", f"{CACHE}:/root/.cache",
+        TRIVY, "image", "--quiet", "--format", "cyclonedx", ref,
+    ]  # fmt: skip
+
+
+def _not_scanned(
+    ref: str, owners: list[str], reason: str, advice: str | None = None
+) -> list[Finding]:
+    return [
+        scanner.coverage_gap(
+            f"workload/{w}",
+            tr("Image {image} not scanned: {reason}", image=ref, reason=reason),
+            part=f"image:{ref}",
+            advice=advice
+            or tr(
+                "Check that the leading node can pull this image from its registry; the next "
+                "scan tries again."
+            ),
+        )
+        for w in owners
+    ]
+
+
+async def _trivy(runner: Any, argv: list[str], ref: str) -> tuple[dict[str, Any] | None, str]:
+    """Trivy's JSON answer for one image, or why there is none."""
+    result = await runner.run(argv, check=False, timeout=1800)
+    if result.code != 0 or not result.stdout.strip():
+        reason = (result.stderr.strip().splitlines() or ["no answer"])[-1][:200]
+        log.warning("could not scan %s: %s", ref, reason)
+        return None, reason
+    try:
+        return scanner.load_trivy_json(result.stdout), ""
+    except (ValueError, json.JSONDecodeError):
+        return None, "unreadable report"
+
+
 async def scan(runner: Any, workloads: list[dict[str, Any]]) -> list[Finding]:
     """Findings for every application, each finding on `workload/<id>`."""
     out: list[Finding] = []
     for ref, owners in images(workloads).items():
-        result = await runner.run(command(ref), check=False, timeout=1800)
-        if result.code != 0 or not result.stdout.strip():
-            reason = (result.stderr.strip().splitlines() or ["no answer"])[-1][:200]
-            log.warning("could not scan %s: %s", ref, reason)
-            out += [
-                scanner.coverage_gap(f"workload/{w}", f"Image {ref} not scanned: {reason}")
-                for w in owners
-            ]
-            continue
-        try:
-            report = scanner.load_trivy_json(result.stdout)
-        except (ValueError, json.JSONDecodeError):
-            out += [
-                scanner.coverage_gap(f"workload/{w}", f"Image {ref}: unreadable report")
-                for w in owners
-            ]
+        report, reason = await _trivy(runner, command(ref), ref)
+        if report is None:
+            out += _not_scanned(ref, owners, reason)
             continue
         for owner in owners:
             out += scanner.parse_trivy(report, f"workload/{owner}")
     return out
+
+
+async def scan_with_service(
+    runner: Any, workloads: list[dict[str, Any]], service: advisories.Client
+) -> tuple[list[Finding], list[advisories.Coverage]]:
+    """The same with a vulnerability data service: Trivy lists the contents of each
+    image, the service says what is known about them. Raises `advisories.Unavailable`
+    when the service fails; an image that cannot be listed is a gap of its applications.
+    """
+    out: list[Finding] = []
+    coverage: list[advisories.Coverage] = []
+    for ref, owners in images(workloads).items():
+        bom, reason = await _trivy(runner, bom_command(ref), ref)
+        if bom is None or bom.get("bomFormat") != "CycloneDX":
+            out += _not_scanned(ref, owners, reason or "not a CycloneDX document")
+            continue
+        try:
+            report = await service.report_bom(bom)
+        except advisories.Unavailable as exc:
+            # The service answers, but not for this document: a gap of this image only.
+            if not isinstance(exc, advisories.TooLarge) and exc.status != 422:
+                raise
+            out += _not_scanned(
+                ref,
+                owners,
+                tr("the vulnerability data service did not take its list of contents ({reason})",
+                   reason=exc.reason),
+                tr("Look at the logs of the service; the next scan tries again."),
+            )  # fmt: skip
+            continue
+        coverage += report.coverage
+        for owner in owners:
+            out += advisories.findings(report, f"workload/{owner}")
+            out += advisories.gaps(report, f"workload/{owner}", ref)
+    return out, coverage
 
 
 def reached_from_the_internet(

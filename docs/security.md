@@ -162,13 +162,34 @@ belong to the application named in the preview, and nothing is started a second 
 while its host answers. Removing nodes and changing the VPN need an administrator's
 approval.
 
-## Vulnerabilities in applications
+## Vulnerabilities in hosts and applications
 
-Every six hours the leader scans the image of every running application with Trivy. The
-scanner runs as a container of a fixed digest on the leader's own machine, so no scanner
-is installed anywhere, and each image is named by the digest that actually runs. Its
-database lives in the volume `opstend-trivy-cache`. An image that cannot be scanned
-shows up as *Security scan incomplete* on its application instead of looking clean.
+Every six hours the leader scans every managed Linux host and the image of every running
+application; **Scan now** on the Security page starts a scan in between (at most once in
+ten minutes), and a host is looked at again when a job has installed its updates.
+
+Where the knowledge about flaws comes from is a system service, described in
+[Vulnerability data](vulnerability-data.md):
+
+- **Built in** (default): the leader asks osv.dev, the CISA KEV catalog and the EPSS API
+  itself. The names and versions of installed packages leave your network for that.
+  Images are scanned by Trivy, which runs as a container of a fixed digest on the
+  leader's own machine, so no scanner is installed anywhere, and each image is named by
+  the digest that actually runs. Its database lives in the volume `opstend-trivy-cache`.
+- **A vulnerability data service**, run by OpsTend or your own: the scan asks only that
+  service. For images Trivy then only lists the contents (a CycloneDX document) and
+  downloads no database. Nothing of the scan leaves your network; a fleet without
+  internet can be scanned as long as the service has its data.
+
+What cannot be checked is never shown as clean: an image that cannot be scanned, a host
+that does not answer, a distribution the source has no data for (Fedora and Arch Linux
+have none anywhere) each show up as *Security scan incomplete* with the reason and what
+to do. When the service does not answer, one finding and one incident say since when and
+why; what was known stays, and the scan uses the built-in lookup meanwhile unless you
+turned that off.
+
+A finding keeps the day it was first seen. One that a later scan no longer finds is
+shown as fixed for 30 days.
 
 An application counts as reached from the internet when one of its ports is published to
 the public, or offered to the local network on a machine at another site (a rented

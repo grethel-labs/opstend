@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 
 from opstend.adapters.linux import Linux
 from opstend.adapters.runner import CommandError
 from opstend.core.models import Finding
-from opstend.security import scanner
+from opstend.i18n import tr
+from opstend.security import advisories, scanner
+from opstend.security.cache import Cache
 
 log = logging.getLogger("opstend.security")
 
@@ -20,47 +22,95 @@ class HostScan:
     target: str
     findings: list[Finding]
     complete: bool
+    coverage: list[advisories.Coverage] = field(default_factory=list)
 
 
-async def scan_host(host: Linux, client: httpx.AsyncClient) -> HostScan:
-    """Vulnerabilities (Trivy, else OSV) and hardening for one host."""
-    findings: list[Finding] = []
-    complete = True
+async def scan_host(
+    host: Linux,
+    client: httpx.AsyncClient,
+    *,
+    service: advisories.Client | None = None,
+    cache: Cache | None = None,
+) -> HostScan:
+    """Vulnerabilities and hardening for one host.
+
+    Built in: Trivy on the host if it is installed, else osv.dev. With `service`, the
+    list of installed packages goes to the vulnerability data service instead; when it
+    fails, `advisories.Unavailable` is raised and nothing of this host is decided.
+    """
     facts = await host.detect()
+    if service is not None:
+        found = await _with_service(host, facts.os, service)
+    else:
+        found = await _built_in(host, facts.os, client, cache)
+    try:
+        sshd = scanner.parse_sshd_t((await host.runner.run(["sshd", "-T"], check=False)).stdout)
+        nft = (await host.runner.run(["nft", "list", "ruleset"], check=False)).stdout
+        listening = scanner.parse_ss((await host.runner.run(["ss", "-Htlnp"], check=False)).stdout)
+        auto = await _auto_updates(host)
+        found.findings += scanner.hardening_findings(host.host_id, sshd, nft, listening, auto)
+    except (CommandError, OSError, PermissionError) as exc:
+        found.complete = False
+        found.findings.append(
+            scanner.coverage_gap(
+                host.host_id,
+                tr("Hardening checks failed: {error}", error=str(exc)),
+                part="hardening",
+                advice=tr("Check that OpsTend's agent runs on this host and can be reached."),
+            )
+        )
+    return found
+
+
+async def _built_in(
+    host: Linux, os_release: dict[str, str], client: httpx.AsyncClient, cache: Cache | None
+) -> HostScan:
     trivy = await host.runner.run(
         ["trivy", "rootfs", "--quiet", "--scanners", "vuln", "--format", "json", "/"],
         check=False,
         timeout=1800,
     )
     if trivy.code == 0 and trivy.stdout.strip():
-        findings += scanner.parse_trivy(scanner.load_trivy_json(trivy.stdout), host.host_id)
-    else:
-        ecosystem, packages = await host.installed()
-        osv_eco = scanner.osv_ecosystem(ecosystem, facts.os)
-        if osv_eco and packages:
-            try:
-                findings += await scanner.osv_scan(client, osv_eco, packages, host.host_id)
-            except httpx.HTTPError as exc:
-                complete = False
-                findings.append(scanner.coverage_gap(host.host_id, f"OSV not reachable: {exc}"))
-        else:
-            complete = False
-            findings.append(
-                scanner.coverage_gap(
-                    host.host_id,
-                    f"No vulnerability source for {facts.os.get('PRETTY_NAME', 'this OS')}",
-                )
-            )
+        report = scanner.load_trivy_json(trivy.stdout)
+        return HostScan(host.host_id, scanner.parse_trivy(report, host.host_id), True)
+    ecosystem, packages = await host.installed()
+    osv_eco = scanner.osv_ecosystem(ecosystem, os_release)
+    if not osv_eco or not packages:
+        return HostScan(host.host_id, [scanner.no_source(host.host_id, os_release)], False)
     try:
-        sshd = scanner.parse_sshd_t((await host.runner.run(["sshd", "-T"], check=False)).stdout)
-        nft = (await host.runner.run(["nft", "list", "ruleset"], check=False)).stdout
-        listening = scanner.parse_ss((await host.runner.run(["ss", "-Htlnp"], check=False)).stdout)
-        auto = await _auto_updates(host)
-        findings += scanner.hardening_findings(host.host_id, sshd, nft, listening, auto)
-    except (CommandError, OSError, PermissionError) as exc:
-        complete = False
-        findings.append(scanner.coverage_gap(host.host_id, f"Hardening checks failed: {exc}"))
-    return HostScan(host.host_id, findings, complete)
+        found = await scanner.osv_scan(client, osv_eco, packages, host.host_id, cache)
+    except (httpx.HTTPError, ValueError) as exc:
+        gap = scanner.coverage_gap(
+            host.host_id,
+            tr("OSV not reachable: {error}", error=str(exc) or type(exc).__name__),
+            part="packages",
+            advice=tr(
+                "Let the leading node reach api.osv.dev, or connect a vulnerability data "
+                "service under Applications, System services."
+            ),
+        )
+        return HostScan(host.host_id, [gap], False)
+    return HostScan(host.host_id, found, True)
+
+
+async def _with_service(
+    host: Linux, os_release: dict[str, str], service: advisories.Client
+) -> HostScan:
+    ecosystem, packages = await host.installed()
+    osv_eco = scanner.osv_ecosystem(ecosystem, os_release)
+    if not osv_eco or not packages:
+        return HostScan(host.host_id, [scanner.no_source(host.host_id, os_release)], False)
+    report = await service.report(
+        [{"ecosystem": osv_eco, "name": name, "version": version} for name, version in packages]
+    )
+    name = os_release.get("PRETTY_NAME") or osv_eco
+    gaps = advisories.gaps(report, host.host_id, name)
+    return HostScan(
+        host.host_id,
+        [*advisories.findings(report, host.host_id), *gaps],
+        not gaps,
+        report.coverage,
+    )
 
 
 async def _auto_updates(host: Linux) -> bool:

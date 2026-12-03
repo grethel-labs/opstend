@@ -9,6 +9,7 @@ something to show.
 
 from __future__ import annotations
 
+import json
 import zlib
 from datetime import UTC, datetime, timedelta
 
@@ -939,6 +940,23 @@ FINDINGS = [
         title="Automatic security updates are off",
         recommendation="Let OpsTend apply security updates in the window",
     ),
+    # Fixed by an update two days ago: the page shows what was resolved.
+    Finding(
+        id="vul-nuc-c-curl",
+        target="linux:nuc-c",
+        kind=FindingKind.VULNERABILITY,
+        severity=Severity.MEDIUM,
+        title="CVE-2026-28190 in curl",
+        detail="A crafted redirect makes curl send credentials to another host.",
+        cve="CVE-2026-28190",
+        package="curl",
+        installed="8.5.0-2ubuntu10.6",
+        fixed="8.5.0-2ubuntu10.7",
+        epss=0.01,
+        first_seen=NOW - timedelta(days=9),
+        resolved_at=NOW - timedelta(days=2),
+        recommendation="Update curl to 8.5.0-2ubuntu10.7",
+    ),
 ]
 
 
@@ -959,6 +977,25 @@ def load(store: Store) -> None:
     put_all("node", NODES)
     put_all("update", UPDATES)
     put_all("finding", FINDINGS)
+    # The last security scan, as the built-in lookup leaves it.
+    scanned = datetime.now(UTC) - timedelta(hours=2)
+    store.set_meta(
+        "security.scan",
+        json.dumps(
+            {
+                "provider": "builtin",
+                "used": "builtin",
+                "started": (scanned - timedelta(minutes=3)).isoformat(),
+                "finished": scanned.isoformat(),
+                "data_updated": None,
+                "unreachable_since": None,
+                "problem": "",
+                "hosts": len(HOSTS),
+                "images": 9,
+                "incomplete": 0,
+            }
+        ),
+    )
     from opstend.system_services import Slot
     from opstend.workloads.catalog import Adapter, load_builtin
     from opstend.workloads.models import WorkloadState, sandbox_from

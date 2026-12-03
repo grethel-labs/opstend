@@ -182,7 +182,10 @@ TOOLS: tuple[Tool, ...] = (
         "security_findings",
         "Security findings",
         "Known weaknesses, the most urgent first: by severity, then by how likely they are "
-        "exploited. `findings_total` says how many there are in all.",
+        "exploited. `findings_total` says how many there are in all. `source` says where "
+        "the vulnerability data of the last scan came from (built in, or a vulnerability "
+        "data service) and how old it was; `resolved` lists what was fixed in the last "
+        "30 days.",
         "/api/security",
         items="findings",
         shown=25,

@@ -12,6 +12,7 @@ import yaml
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from opstend import vulndata
 from opstend.builder import draft as draft_rules
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
@@ -331,6 +332,8 @@ def routes(
                 409,
                 tr("A drafted adapter runs only in a sandbox until it passes and is approved."),
             )
+        if found.id == vulndata.ADAPTER and (reason := vulndata.not_installable(rt)):
+            raise HTTPException(409, reason)
         try:
             built = manager.build(req, found, secret_ids)
         except ValueError as exc:

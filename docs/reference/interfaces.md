@@ -47,7 +47,8 @@ interface must update this page.
 | Model service | [grethel-labs/inference](https://github.com/grethel-labs/inference): OpenAI-compatible | |
 | Secrets of applications | the **OpenBao / HashiCorp Vault HTTP API**: KV version 2, AppRole, Shamir unseal; TLS with the server certificate pinned | [Secrets and OpenBao](../secrets.md) |
 | Backups outside the fleet | **restic** repositories on the **S3 API** or **SFTP** | encrypted before they leave |
-| Vulnerability data | **OSV** schema and API, **CISA KEV** feed, **FIRST EPSS** API; Trivy | |
+| Vulnerability data: built in | the **OSV** API (`/v1/querybatch` with paging, `/v1/vulns`) and schema, **CVSS** 3.x vectors, the **CISA KEV** feed (conditional requests), the **FIRST EPSS** API; Trivy's JSON report for images | [Vulnerability data](../vulnerability-data.md) |
+| Vulnerability data: a service | [grethel-labs/advisories](https://github.com/grethel-labs/advisories): `POST /v1/report` with a list of packages (OSV ecosystem names) or a **CycloneDX** document (written by Trivy), `GET /v1/status`, `GET /readyz`; Bearer key, TLS with your own authority | tested against a stand-in for the service, not yet against the service itself |
 | Releases | the **GitHub REST API**; when its limit for addresses without an account is used up, the release pages (`releases/latest`) and their **Atom** feed (RFC 4287) | downloads are verified the same way |
 | Diagrams | **PlantUML** | |
 

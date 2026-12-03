@@ -523,6 +523,7 @@
         "ai-model",
         "credential-broker",
         "backups",
+        "vulnerability-data",
         "storage",
         "public-entry"
       ],

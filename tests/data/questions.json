@@ -20,5 +20,19 @@
   "fr": "Est-ce que laptop-anna atteint le printer ?",
   "it": "laptop-anna raggiunge il printer?",
   "es": "¿laptop-anna llega al printer?"
+ },
+ "vulnerability_data_source": {
+  "en": "Where does the vulnerability data come from?",
+  "de": "Woher kommen die Schwachstellendaten?",
+  "fr": "D'où viennent les données de vulnérabilités ?",
+  "it": "Da dove vengono i dati sulle vulnerabilità?",
+  "es": "¿De dónde vienen los datos de vulnerabilidades?"
+ },
+ "vulnerability_data_age": {
+  "en": "How old is the vulnerability data?",
+  "de": "Wie alt sind die Schwachstellendaten?",
+  "fr": "De quand datent les données de vulnérabilités ?",
+  "it": "Quanto sono vecchi i dati sulle vulnerabilità?",
+  "es": "¿Qué antigüedad tienen los datos de vulnerabilidades?"
  }
 }

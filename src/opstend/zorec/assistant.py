@@ -18,6 +18,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, TypeGuard
@@ -193,6 +194,13 @@ def _any(intent: str | dict[str, list[str]]) -> str:
 NAV_TARGETS: list[tuple[re.Pattern[str], str, str]] = [
     (re.compile(_any(t["words"])), t["route"], t["label"]) for t in WORDS["targets"]
 ]
+
+
+def _when(value: str | None) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value) if value else None
+    except ValueError:
+        return None
 
 
 def _systems_named(fleet: Fleet, words: list[str]) -> list[tuple[str, str, str]]:
@@ -522,6 +530,78 @@ class Zorec:
 
     # -- rules -----------------------------------------------------------
 
+    def _vulnerability_data(self) -> Answer:
+        """Where the security scan gets its data from and how old it is."""
+        from opstend.security import fleet as scan
+
+        shown = scan.shown(self.fleet.store)
+        if shown["provider"] == "managed":
+            lines = [
+                tr(
+                    "The security scan asks the vulnerability data service that OpsTend "
+                    "runs at {address}.",
+                    address=shown["address"],
+                )
+            ]
+        elif shown["provider"] == "external":
+            lines = [
+                tr(
+                    "The security scan asks your vulnerability data service at {address}.",
+                    address=shown["address"],
+                )
+            ]
+        else:
+            lines = [
+                tr(
+                    "The security scan asks osv.dev, the CISA KEV catalog and EPSS directly "
+                    "(the built-in lookup)."
+                )
+            ]
+        finished = _when(shown["finished"])
+        if finished is None:
+            lines.append(tr("No scan has finished yet."))
+        elif shown["used"] == "fallback":
+            lines.append(
+                tr(
+                    "At the last scan ({when:%Y-%m-%d %H:%M} UTC) the service did not answer; "
+                    "the scan asked the public services directly instead.",
+                    when=finished,
+                )
+            )
+        elif shown["used"] == "none":
+            lines.append(
+                tr(
+                    "At the last scan ({when:%Y-%m-%d %H:%M} UTC) the service did not answer; "
+                    "the findings are those of the last scan that worked.",
+                    when=finished,
+                )
+            )
+        elif shown["data_age_hours"] is not None:
+            lines.append(
+                tr(
+                    "The last scan finished {when:%Y-%m-%d %H:%M} UTC. The service last "
+                    "refreshed its data {hours} hours ago.",
+                    when=finished,
+                    hours=round(shown["data_age_hours"]),
+                )
+            )
+        else:
+            lines.append(
+                tr(
+                    "The last scan finished {when:%Y-%m-%d %H:%M} UTC; it asked for the data "
+                    "at that moment.",
+                    when=finished,
+                )
+            )
+        return Answer(
+            "\n".join(lines),
+            "rules",
+            [
+                Link(tr("Security"), "#/security"),
+                Link(tr("System services"), "#/apps?tab=system"),
+            ],
+        )
+
     def _rules(self, q: str, lang: str, mode: Mode) -> Answer | None:
         ql = q.lower()
         f = self.fleet
@@ -535,6 +615,8 @@ class Zorec:
                         "rules",
                         ui=[UiAction("navigate", route, label=tr(label))],
                     )
+        if re.search(_any("vulnerability_data"), ql):
+            return self._vulnerability_data()
         diag = self._diagnose(q, ql, mode)
         if diag:
             return diag
