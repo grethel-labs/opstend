@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import logging
 import secrets
 from collections.abc import Callable
@@ -396,18 +397,39 @@ def routes(
             | {"source": "ui"}
             for d in rt.store.list("integration")
         ]
-        configured = [
-            {
-                "id": f"config-{p.name}",
-                "type": "proxmox",
-                "name": p.name,
-                "cluster": p.cluster,
-                "urls": [p.url],
-                "source": "config",
-            }
-            for p in rt.config.integrations.proxmox
-        ]
-        return stored + configured
+        # From the configuration files of all nodes, not only the one answering.
+        names = {n["id"]: n.get("name", n["id"]) for n in rt.store.list("node")}
+        found: dict[str, dict[str, Any]] = {}
+        for node_id in sorted(names):
+            raw = rt.store.meta(rt.CONFIGURED + node_id) or "{}"
+            for entry in json.loads(raw).values():
+                item = found.setdefault(
+                    entry["cluster"],
+                    {
+                        "id": f"config-{entry['name']}",
+                        "type": "proxmox",
+                        "name": entry["name"],
+                        "cluster": entry["cluster"],
+                        "urls": [entry["url"]],
+                        "source": "config",
+                        "nodes": [],
+                    },
+                )
+                item["nodes"].append(names[node_id])
+        for p in rt.config.integrations.proxmox:
+            found.setdefault(
+                p.cluster,
+                {
+                    "id": f"config-{p.name}",
+                    "type": "proxmox",
+                    "name": p.name,
+                    "cluster": p.cluster,
+                    "urls": [p.url],
+                    "source": "config",
+                    "nodes": [rt.config.node.name],
+                },
+            )
+        return stored + list(found.values())
 
     @app.delete("/api/integrations/{integration_id}")
     async def remove_integration(integration_id: str, s: Any = Depends(admin)) -> dict[str, bool]:

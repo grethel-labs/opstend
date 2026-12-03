@@ -32,6 +32,11 @@ class Integrations:
     local: set[str] = field(default_factory=set)  # host ids of this node's own machine
     # Integrations added in the web app: id -> (document hash, compute prefix, adapter)
     stored: dict[str, tuple[str, str, Proxmox]] = field(default_factory=dict)
+    # Proxmox from this node's configuration file: compute prefix -> what other nodes may
+    # know about it (the token stays in the file, on this node).
+    configured: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Prefixes whose last collection failed; their documents stay as they were.
+    missed: set[str] = field(default_factory=set)
 
     def refresh(self, docs: list[dict[str, Any]], reveal: Callable[[str], str]) -> None:
         """Apply integrations from the replicated store, changing the maps in place."""
@@ -84,6 +89,12 @@ class Integrations:
                 continue
             out.proxmox.append(pve)
             out.compute[f"pve:{p.cluster}:"] = pve
+            out.configured[f"pve:{p.cluster}:"] = {
+                "name": p.name,
+                "cluster": p.cluster,
+                "url": p.url,
+                "site": p.site,
+            }
         if config.node.manage_self and not any(lx.local for lx in config.integrations.linux):
             from opstend.agent import AgentRunner
 
@@ -129,20 +140,39 @@ class Integrations:
             _merge(merged, await self.linux[host_id].inventory())
         return _kinds(merged)
 
-    async def collect(self) -> dict[str, dict[str, dict[str, Any]]]:
-        """Everything else: Proxmox, UniFi and Linux hosts reached over SSH (leader only)."""
+    @staticmethod
+    def prefix_of(pve: Proxmox) -> str:
+        return f"pve:{pve.cluster}:"
+
+    async def collect_proxmox(self, prefixes: set[str]) -> dict[str, dict[str, dict[str, Any]]]:
+        """Only the Proxmox clusters with these prefixes. A cluster that does not answer
+        is noted in `missed`."""
         merged = Inventory()
+        self.missed = set()
         for pve in self.proxmox:
+            prefix = self.prefix_of(pve)
+            if prefix not in prefixes:
+                continue
             try:
                 inv = await pve.inventory()
             except Exception as exc:
-                log.warning("proxmox inventory failed: %s", exc)
+                log.warning("proxmox inventory of %s failed: %s", prefix.rstrip(":"), exc)
+                self.missed.add(prefix)
                 continue
             _merge(merged, inv)
+        return _kinds(merged)
+
+    async def collect(self, skip: set[str] | None = None) -> dict[str, dict[str, dict[str, Any]]]:
+        """Everything else: Proxmox, UniFi and Linux hosts reached over SSH (leader only).
+        Proxmox clusters in `skip` are read by another node."""
+        wanted = {self.prefix_of(pve) for pve in self.proxmox} - (skip or set())
+        out = await self.collect_proxmox(wanted)
+        merged = Inventory()
         for host_id, lx in self.linux.items():
             if host_id not in self.local:
                 _merge(merged, await lx.inventory())
-        out = _kinds(merged)
+        for kind, docs in _kinds(merged).items():
+            out[kind].update(docs)
         devices: dict[str, Any] = {}
         clients: dict[str, Any] = {}
         networks: dict[str, Any] = {}

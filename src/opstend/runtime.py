@@ -1838,24 +1838,83 @@ class Runtime:
             running = False
         return sorted(self.integrations.local) if running else []
 
+    CONFIGURED = "inventory.configured."
+
+    def configured_collectors(self) -> dict[str, str]:
+        """Which node reads each Proxmox cluster that is set up in configuration files:
+        the leader if its own file has it, else the first healthy node that has it.
+        A leader without the entry must not make the cluster's machines disappear.
+        """
+        healthy = {
+            n["id"]
+            for n in self.store.list("node")
+            if n.get("state") in ("healthy", None) and not n.get("removed")
+        }
+        healthy.add(self.config.node.id)
+        candidates: dict[str, list[str]] = {}
+        for node_id in sorted(healthy):
+            for prefix in json.loads(self.store.meta(self.CONFIGURED + node_id) or "{}"):
+                candidates.setdefault(prefix, []).append(node_id)
+        for prefix in self.integrations.configured:
+            candidates.setdefault(prefix, [])
+            if self.config.node.id not in candidates[prefix]:
+                candidates[prefix].append(self.config.node.id)
+        leader = self.raft.leader_id
+        return {
+            prefix: leader if leader in nodes else min(nodes)
+            for prefix, nodes in candidates.items()
+            if nodes
+        }
+
+    async def _announce_configured(self) -> None:
+        """Tell the cluster which Proxmox clusters this node's configuration file holds."""
+        value = json.dumps(self.integrations.configured, sort_keys=True)
+        key = self.CONFIGURED + self.config.node.id
+        if (self.store.meta(key) or "{}") != value:
+            await self.write({"op": "meta", "key": key, "value": value})
+
     async def _collect(self) -> None:
-        """Leader: read the shared integrations; machines reported by their nodes stay."""
+        """Leader: read the shared integrations; machines reported by their nodes stay, and
+        so do those of a Proxmox cluster another node reads or that did not answer."""
         self.refresh_integrations()
-        snapshot = await self.integrations.collect()
+        collectors = self.configured_collectors()
+        elsewhere = {p for p, node in collectors.items() if node != self.config.node.id}
+        snapshot = await self.integrations.collect(skip=elsewhere)
         await network_modules.collect(self, snapshot)
         keep = sorted({n["host_id"] for n in self.store.list("node") if n.get("host_id")})
+        keep += sorted(p.rstrip(":") for p in elsewhere | self.integrations.missed)
         for kind, docs in snapshot.items():
             await self.write({"op": "replace", "kind": kind, "docs": docs, "keep": keep})
         self.publish({"type": "tick"})
 
     async def _collect_own(self) -> None:
-        """Every node: report its own machine, replacing only that machine's documents."""
+        """Every node: report its own machine, replacing only that machine's documents;
+        and read the Proxmox clusters of its configuration file that it is chosen for."""
+        await self._announce_configured()
+        if self.raft.role != Role.LEADER:
+            await self._collect_configured()
         scope = self.own_hosts()
         if not scope:
             return
         snapshot = await self.integrations.collect_own()
         for kind, docs in snapshot.items():
             await self.write({"op": "replace", "kind": kind, "docs": docs, "scope": scope})
+
+    async def _collect_configured(self) -> None:
+        mine = {
+            prefix
+            for prefix, node in self.configured_collectors().items()
+            if node == self.config.node.id and prefix in self.integrations.configured
+        }
+        if not mine:
+            return
+        snapshot = await self.integrations.collect_proxmox(mine)
+        scope = sorted(p.rstrip(":") for p in mine - self.integrations.missed)
+        if not scope:
+            return
+        for kind, docs in snapshot.items():
+            await self.write({"op": "replace", "kind": kind, "docs": docs, "scope": scope})
+        self.publish({"type": "tick"})
 
     async def _demo_tick(self) -> None:
         """Keep the demo alive: nodes report, usage moves, the sensor keeps failing."""

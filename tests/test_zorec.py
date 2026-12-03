@@ -491,16 +491,16 @@ def test_a_question_names_a_machine_once_even_if_it_is_host_and_guest():
     from opstend.zorec.assistant import _systems_named, path_diagram
 
     known = [
-        ("host", "linux:lab-1", "lab-1"),
-        ("guest", "pve:101", "lab-1"),
-        ("host", "linux:lab-2", "lab-2"),
-        ("guest", "pve:102", "lab-2"),
+        ("host", "linux:app-1", "app-1"),
+        ("guest", "pve:101", "app-1"),
+        ("host", "linux:app-2", "app-2"),
+        ("guest", "pve:102", "app-2"),
     ]
     fleet = SimpleNamespace(
         find=lambda word: [hit for hit in known if word.lower() in hit[2]],
-        graph=SimpleNamespace(twins={"linux:lab-1": "pve:101", "linux:lab-2": "pve:102"}),
+        graph=SimpleNamespace(twins={"linux:app-1": "pve:101", "linux:app-2": "pve:102"}),
     )
-    named = _systems_named(fleet, ["Can", "lab-1", "reach", "lab-2"])
-    assert [oid for _, oid, _ in named] == ["linux:lab-1", "linux:lab-2"]
+    named = _systems_named(fleet, ["Can", "app-1", "reach", "app-2"])
+    assert [oid for _, oid, _ in named] == ["linux:app-1", "linux:app-2"]
     assert "#lightyellow" in path_diagram("a", "b", ["step"], reachable=True, known=False)
     assert "#pink" in path_diagram("a", "b", ["step"], reachable=False)
