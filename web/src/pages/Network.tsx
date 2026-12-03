@@ -238,7 +238,7 @@ function PathCheck({ data }: { data: NetworkData }) {
   const [src, setSrc] = useState(params.get("src") ?? "");
   const [dst, setDst] = useState(params.get("dst") ?? "");
   const [port, setPort] = useState("");
-  const [result, setResult] = useState<{ reachable: boolean; steps: string[]; hops: string[] } | null>(null);
+  const [result, setResult] = useState<{ reachable: boolean; known?: boolean; steps: string[]; hops: string[] } | null>(null);
   const options = [
     ...data.clients.filter((c) => c.name).map((c) => ({ id: `client:${c.mac}`, label: `${c.name} (Client)` })),
     ...(guests ?? []).filter((g) => !g.template).map((g) => ({ id: g.id, label: `${g.name} (${g.kind.toUpperCase()})` })),
@@ -263,8 +263,10 @@ function PathCheck({ data }: { data: NetworkData }) {
         {!result && <p className="muted">{t("Choose source and target.")}</p>}
         {result && (
           <div className="stack">
-            <Pill state={result.reachable ? "ok" : "critical"}>{result.reachable ? t("reachable") : t("not reachable")}</Pill>
-            <ol className="steps">{result.steps.map((s, i) => <li key={i}><span className={`dot ${result.reachable || i < result.steps.length - 1 ? "done" : "failed"}`}>{i + 1}</span><div>{s}</div></li>)}</ol>
+            {result.known === false
+              ? <Pill state="unknown">{t("cannot be checked")}</Pill>
+              : <Pill state={result.reachable ? "ok" : "critical"}>{result.reachable ? t("reachable") : t("not reachable")}</Pill>}
+            <ol className="steps">{result.steps.map((s, i) => <li key={i}><span className={`dot ${result.known === false ? "" : result.reachable || i < result.steps.length - 1 ? "done" : "failed"}`}>{i + 1}</span><div>{s}</div></li>)}</ol>
           </div>
         )}
       </Card>

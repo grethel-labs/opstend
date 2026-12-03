@@ -220,11 +220,16 @@ def _systems_named(fleet: Fleet, words: list[str]) -> list[tuple[str, str, str]]
             hits += [hit for hit in found if hit not in hits]
         return hits
 
-    named = collect(lenient=False)
-    return named if len(named) >= 2 else collect(lenient=True)
+    def once(hits: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
+        """A machine that is a Linux host and a guest of a hypervisor counts once."""
+        twins = {fleet.graph.twins[oid] for _, oid, _ in hits if oid in fleet.graph.twins}
+        return [hit for hit in hits if hit[1] not in twins]
+
+    named = once(collect(lenient=False))
+    return named if len(named) >= 2 else once(collect(lenient=True))
 
 
-def path_diagram(src: str, dst: str, steps: list[str], reachable: bool) -> str:
+def path_diagram(src: str, dst: str, steps: list[str], reachable: bool, known: bool = True) -> str:
     """A PlantUML activity of a network path, for the side panel."""
 
     def esc(text: str) -> str:
@@ -232,7 +237,8 @@ def path_diagram(src: str, dst: str, steps: list[str], reachable: bool) -> str:
 
     lines = ["@startuml", f":{esc(src)};"]
     lines += [f":{esc(step)};" for step in steps[:12]]
-    lines.append(f":{esc(dst)};" if reachable else f"#pink:{esc(dst)};")
+    colour = "#lightyellow" if not known else "" if reachable else "#pink"
+    lines.append(f"{colour}:{esc(dst)};")
     lines.append("@enduml")
     return "\n".join(lines)
 
@@ -539,7 +545,13 @@ class Zorec:
                 path = explain(f.graph, src[1], dst[1])
                 steps = "\n".join(f"• {s}" for s in path.steps)
                 verdict = (
-                    tr("{source} reaches {target}.", source=src[2], target=dst[2])
+                    tr(
+                        "OpsTend cannot check the whole way from {source} to {target}.",
+                        source=src[2],
+                        target=dst[2],
+                    )
+                    if not path.known
+                    else tr("{source} reaches {target}.", source=src[2], target=dst[2])
                     if path.reachable
                     else tr("{source} does not reach {target}.", source=src[2], target=dst[2])
                 )
@@ -556,7 +568,9 @@ class Zorec:
                     ui=[
                         UiAction(
                             "diagram",
-                            value=path_diagram(src[2], dst[2], list(path.steps), path.reachable),
+                            value=path_diagram(
+                                src[2], dst[2], list(path.steps), path.reachable, path.known
+                            ),
                             label=tr(
                                 "Path from {source} to {target}", source=src[2], target=dst[2]
                             ),

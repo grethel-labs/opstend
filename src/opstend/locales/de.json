@@ -2262,5 +2262,10 @@
  "The online demo cannot do this: no server runs here. `opstend demo` on your machine can.": "Das geht in der Online-Demo nicht: Hier läuft kein Server. Lokal geht alles mit `opstend demo`.",
  "Wi-Fi": "WLAN",
  "Port {port}": "Port {port}",
- "{failed}. The last repair: {error}": "{failed}. Die letzte Reparatur: {error}"
+ "{failed}. The last repair: {error}": "{failed}. Die letzte Reparatur: {error}",
+ "both are in the network {network}": "beide liegen im Netz {network}",
+ "OpsTend does not know the switches on the way": "OpsTend kennt die Switches auf dem Weg nicht",
+ "OpsTend does not know how {name} is connected, so it cannot check the way": "OpsTend weiß nicht, wie {name} angeschlossen ist, und kann den Weg deshalb nicht prüfen",
+ "OpsTend cannot check the whole way from {source} to {target}.": "OpsTend kann den Weg von {source} zu {target} nicht vollständig prüfen.",
+ "cannot be checked": "nicht prüfbar"
 }
