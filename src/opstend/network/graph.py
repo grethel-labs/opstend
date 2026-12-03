@@ -60,6 +60,8 @@ class NetworkGraph:
     networks: list[Network] = field(default_factory=list)
     firewall: list[FirewallRule] = field(default_factory=list)
     mac_owner: dict[str, str] = field(default_factory=dict)
+    # A Linux host that is also a guest of a managed hypervisor: host id -> guest id.
+    twins: dict[str, str] = field(default_factory=dict)
 
     def add(self, v: Vertex) -> None:
         self.vertices.setdefault(v.id, v)
@@ -202,6 +204,22 @@ def build(
                 )
             )
 
+    # One machine known twice: managed as a Linux host and seen as a guest of a hypervisor.
+    for h in hosts:
+        same = [
+            gu
+            for gu in guests
+            if gu.host_id != h.id and any(h.address in nic.ips for nic in gu.nics if h.address)
+        ] or [
+            gu
+            for gu in guests
+            if gu.host_id != h.id
+            and gu.name.lower() == h.name.lower()
+            and not any(nic.ips for nic in gu.nics)
+        ]
+        if len(same) == 1:
+            g.twins[h.id] = same[0].id
+
     # Device uplinks: the most reliable source.
     for d in devices:
         if d.uplink_mac and d.uplink_mac in by_mac:
@@ -317,16 +335,18 @@ def build(
 def l2_path(g: NetworkGraph, src: str, dst: str, vlan: int | None) -> list[str] | None:
     """Layer-2 path that carries `vlan` end to end, or None."""
     want = vlan or 1
-    queue: deque[list[str]] = deque([[src]])
+    queue: deque[tuple[list[str], str]] = deque([([src], "")])
     seen = {src}
     while queue:
-        path = queue.popleft()
+        path, came_by = queue.popleft()
         here = path[-1]
         if here == dst:
             return path
         for nxt, e in g.neighbors(here):
             if nxt in seen or e.kind in ("vpn", "publish", "uplink"):
                 continue
+            if came_by == "bridge" and e.kind == "bridge" and g.vertices[here].kind == "host":
+                continue  # a host does not switch between its own bridges
             carries = (
                 (not e.vlans and e.native_vlan is None)
                 or want in e.vlans
@@ -337,7 +357,7 @@ def l2_path(g: NetworkGraph, src: str, dst: str, vlan: int | None) -> list[str] 
             if not carries:
                 continue
             seen.add(nxt)
-            queue.append([*path, nxt])
+            queue.append(([*path, nxt], e.kind))
     return None
 
 
@@ -371,6 +391,9 @@ class PathExplanation:
     reachable: bool
     hops: list[str]
     steps: list[str]
+    # False when OpsTend lacks the knowledge to check the whole way: `reachable` is then
+    # what follows from the part it knows, not a statement about the network.
+    known: bool = True
 
 
 ENDPOINTS = ("host", "guest", "client")
@@ -392,7 +415,9 @@ def resolve(g: NetworkGraph, wanted: str) -> list[str]:
         if text in (v.id.lower(), v.name.lower(), v.id.lower().rsplit(":", 1)[-1])
     ]
     machines = [v for v in found if v.kind in ENDPOINTS]
-    return sorted(v.id for v in (machines or found))
+    ids = sorted(v.id for v in (machines or found))
+    twins = {g.twins[i] for i in ids if i in g.twins}
+    return [i for i in ids if i not in twins]
 
 
 def explain(g: NetworkGraph, src: str, dst: str, port: int | None = None) -> PathExplanation:
@@ -434,19 +459,64 @@ def explain(g: NetworkGraph, src: str, dst: str, port: int | None = None) -> Pat
 
     svlan, snet = vlan_and_net(src)
     dvlan, dnet = vlan_and_net(dst)
+    # The links of a machine known twice hang on its guest.
+    a, b = g.twins.get(src, src), g.twins.get(dst, dst)
+
+    def hops(path: list[str]) -> list[str]:
+        return [*([src] if a != src else []), *path, *([dst] if b != dst else [])]
+
     steps: list[str] = []
+    unwired = [v for v in (a, b) if not g.neighbors(v)]
+    if unwired:
+        # OpsTend knows the machine but not its switches: say what follows from the
+        # networks alone, and that the way itself is unchecked.
+        if snet is None or dnet is None:
+            name = g.vertices[src if snet is None else dst].name
+            return PathExplanation(
+                False,
+                [],
+                [
+                    tr(
+                        "OpsTend does not know how {name} is connected, so it cannot check the way",
+                        name=name,
+                    )
+                ],
+                known=False,
+            )
+        if snet is dnet:
+            steps.append(tr("both are in the network {network}", network=snet.name))
+        else:
+            allowed, why = firewall_decision(g, snet, dnet, port)
+            steps.append(tr("gateway: {why}", why=why))
+            if not allowed:
+                return PathExplanation(False, [], steps)
+        steps.append(tr("OpsTend does not know the switches on the way"))
+        return PathExplanation(True, [], steps, known=False)
     if (svlan or 1) == (dvlan or 1):
-        path = l2_path(g, src, dst, svlan)
+        path = l2_path(g, a, b, svlan)
         if path:
             steps.append(tr("same VLAN {vlan}: switched directly", vlan=svlan or 1))
-            return PathExplanation(True, path, steps)
+            return PathExplanation(True, hops(path), steps)
+        if (svlan is None and snet is None) or (dvlan is None and dnet is None):
+            name = g.vertices[src if (svlan is None and snet is None) else dst].name
+            return PathExplanation(
+                False,
+                [],
+                [
+                    tr(
+                        "OpsTend does not know how {name} is connected, so it cannot check the way",
+                        name=name,
+                    )
+                ],
+                known=False,
+            )
         return PathExplanation(
             False, [], [tr("no link carries VLAN {vlan} between them", vlan=svlan or 1)]
         )
     gw = next((v.id for v in g.vertices.values() if v.kind == "gateway"), None)
     if gw is None:
-        return PathExplanation(False, [], [tr("different VLANs and no gateway known")])
-    first = l2_path(g, src, gw, svlan)
+        return PathExplanation(False, [], [tr("different VLANs and no gateway known")], known=False)
+    first = l2_path(g, a, gw, svlan)
     if not first:
         return PathExplanation(
             False, [], [tr("source cannot reach the gateway in VLAN {vlan}", vlan=svlan or 1)]
@@ -462,7 +532,7 @@ def explain(g: NetworkGraph, src: str, dst: str, port: int | None = None) -> Pat
     steps.append(tr("gateway: {why}", why=why))
     if not allowed:
         return PathExplanation(False, first, steps)
-    second = l2_path(g, gw, dst, dvlan)
+    second = l2_path(g, gw, b, dvlan)
     if not second:
         steps.append(tr("no link carries VLAN {vlan} to the target", vlan=dvlan or 1))
         return PathExplanation(False, first, steps)
@@ -473,4 +543,4 @@ def explain(g: NetworkGraph, src: str, dst: str, port: int | None = None) -> Pat
             network=dnet.name if dnet else "?",
         )
     )
-    return PathExplanation(True, first + second[1:], steps)
+    return PathExplanation(True, hops(first + second[1:]), steps)

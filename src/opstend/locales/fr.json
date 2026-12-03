@@ -2262,5 +2262,10 @@
  "“All traffic” was narrowed to your local networks ({networks}), so the host keeps its own internet connection.": "« Tout le trafic » a été restreint à vos réseaux locaux ({networks}), pour que l'hôte garde sa propre connexion à internet.",
  "Wi-Fi": "Wi-Fi",
  "Port {port}": "Port {port}",
- "{failed}. The last repair: {error}": "{failed}. La dernière réparation : {error}"
+ "{failed}. The last repair: {error}": "{failed}. La dernière réparation : {error}",
+ "both are in the network {network}": "les deux sont dans le réseau {network}",
+ "OpsTend does not know the switches on the way": "OpsTend ne connaît pas les commutateurs sur le chemin",
+ "OpsTend does not know how {name} is connected, so it cannot check the way": "OpsTend ne sait pas comment {name} est raccordé et ne peut donc pas vérifier le chemin",
+ "OpsTend cannot check the whole way from {source} to {target}.": "OpsTend ne peut pas vérifier tout le chemin de {source} à {target}.",
+ "cannot be checked": "invérifiable"
 }

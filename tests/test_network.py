@@ -166,3 +166,81 @@ def test_plantuml_has_hooks_and_marks_problems():
     assert "Allow VLAN 30" in src
     assert plantuml.hook_id("9abc") == "n_9abc"
     assert len(plantuml.hook_id("x" * 200)) <= 64
+
+
+def linux_fleet(nets=()):
+    """Two VMs on one hypervisor bridge and one on another, each also managed as a Linux
+    host; plus a Linux server OpsTend knows only by its address. No switch is known."""
+    hypervisor = Host(id="pve:n1", name="n1", platform=Platform.PROXMOX, address="10.94.0.1")
+    guests, hosts = [], [hypervisor]
+    for number, (name, bridge, address) in enumerate(
+        (
+            ("lab-1", "vmbr0", "10.94.0.11"),
+            ("lab-2", "vmbr0", "10.94.0.12"),
+            ("ext-1", "vmbr1", "10.213.0.2"),
+        ),
+        start=1,
+    ):
+        guests.append(
+            Guest(
+                id=f"pve:{100 + number}",
+                host_id="pve:n1",
+                kind=GuestKind.VM,
+                native_id=str(100 + number),
+                name=name,
+                state=GuestState.RUNNING,
+                nics=[Nic(name="net0", mac=f"bc:24:11:00:00:0{number}", bridge=bridge)],
+            )
+        )
+        hosts.append(Host(id=f"linux:{name}", name=name, platform=Platform.LINUX, address=address))
+    hosts.append(Host(id="linux:bare", name="bare", platform=Platform.LINUX, address="10.94.0.30"))
+    hosts.append(Host(id="linux:far", name="far", platform=Platform.LINUX, address="192.0.2.7"))
+    bridges = [Bridge(host_id="pve:n1", name=name, vlan_aware=False) for name in ("vmbr0", "vmbr1")]
+    return graph.build(
+        devices=[], clients=[], networks=list(nets), firewall=[], hosts=hosts, guests=guests,
+        bridges=bridges,
+    )  # fmt: skip
+
+
+def test_a_machine_that_is_host_and_guest_is_one_system():
+    """Regression, found in the lab: "Can lab-1 reach lab-2?" was answered with
+    "lab-1 does not reach lab-1", because the VM and the Linux host of the same name
+    counted as two systems, and the host has no links of its own."""
+    g = linux_fleet()
+    assert g.twins == {
+        "linux:lab-1": "pve:101",
+        "linux:lab-2": "pve:102",
+        "linux:ext-1": "pve:103",
+    }
+    assert graph.resolve(g, "lab-1") == ["linux:lab-1"]
+    assert graph.resolve(g, "LAB-2") == ["linux:lab-2"]
+    way = graph.explain(g, "lab-1", "lab-2")
+    assert way.reachable and way.known
+    assert way.hops[0] == "linux:lab-1" and way.hops[-1] == "linux:lab-2"
+    assert "pve:n1/vmbr0" in way.hops
+
+
+def test_a_host_does_not_switch_between_its_bridges():
+    """Two bridges of one hypervisor are two networks, not one."""
+    g = linux_fleet()
+    assert graph.l2_path(g, "pve:101", "pve:103", None) is None
+    assert graph.l2_path(g, "pve:101", "pve:102", None) is not None
+
+
+def test_what_opstend_cannot_check_is_not_called_unreachable():
+    """Regression: a server known only by its address was "not reachable" from everything.
+    Not knowing the switches is not the same as a blocked way."""
+    lan = Network(id="lan", name="LAN", subnet="10.94.0.0/24")
+    g = linux_fleet(nets=[lan])
+    same_network = graph.explain(g, "bare", "lab-1")
+    assert same_network.reachable and not same_network.known
+    assert "LAN" in same_network.steps[0] and len(same_network.steps) == 2
+    no_network = graph.explain(g, "bare", "far")
+    assert not no_network.known and "far" in no_network.steps[0]
+    other_bridge = graph.explain(g, "lab-1", "ext-1")
+    assert not other_bridge.known and not other_bridge.reachable
+    assert "ext-1" in other_bridge.steps[0]
+    nothing_known = graph.explain(linux_fleet(), "bare", "lab-1")
+    assert not nothing_known.known and not nothing_known.reachable
+    # What is known stays a plain answer.
+    assert graph.explain(g, "lab-1", "lab-2").known
