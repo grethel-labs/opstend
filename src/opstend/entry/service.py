@@ -911,13 +911,20 @@ async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any
     want = action == "publication.publish"
     ok, why = await _serving(ctx, hostname, want, ctx.wait if want else 20.0)
     if not ok and want:
+        # The job engine takes back the steps before a failed one, not the failed one:
+        # a name that does not answer is taken back here, so nothing half done stays.
+        with contextlib.suppress(Exception):
+            await undo(ctx, action, p, result)
         raise EntryError(
             tr(
-                "{name} does not answer through the entry: {reason}",
+                "{name} does not answer through the entry and was taken back: {reason}",
                 name=hostname,
                 reason=why or tr("no certificate yet"),
             )
         )
+    if not ok:
+        # It stays withdrawn in what is stored; OpsTend keeps trying to make the entry match.
+        raise EntryError(tr("{name} still answers through the entry.", name=hostname))
     if ok and want:
         await observe(ctx, only=p["publication"])
     return ok

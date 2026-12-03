@@ -1032,6 +1032,14 @@ def load(store: Store) -> None:
     for wl in (kuma, mqtt, sandbox, push, entry):
         wl.tests = [{**t, "ok": True, "detail": "200"} for t in wl.tests]
         store.put("workload", wl.id, wl.model_dump(mode="json"))
+    # The entry serves exactly what is stored: nothing to bring up to date.
+    import json
+
+    from opstend.entry import service as entry_service
+
+    store.set_meta(
+        entry_service.APPLIED, json.dumps(entry_service.desired(store, catalog).digests())
+    )
     from opstend.demo import backups
 
     store.replace_kind("backup", {})

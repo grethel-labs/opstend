@@ -1,0 +1,489 @@
+"""The public entry through the API: every change is a job a person approves, each
+role does what it may, and what the pages show follows what is published.
+"""
+
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from opstend import actions
+from opstend.ai_tools.bridge import _As
+from opstend.api.app import build_app
+from opstend.api.auth import Role, Session
+from opstend.config import Config
+from opstend.core.jobs import Job, Step
+from opstend.core.models import Finding
+from opstend.core.policy import Governor, Policy
+from opstend.core.store import Store
+from opstend.entry import service
+from opstend.runtime import Runtime
+from opstend.security import images
+from opstend.selfmanage.reconciler import Observations, Reconciler
+from opstend.workloads.models import Workload
+from test_access_matrix import accounts, required  # noqa: F401
+from test_users import ADMIN_PW, PW, add, signed_in
+
+KUMA = {"workload": "kuma", "service": "app", "port": 3001, "hostname": "kuma.workshop.example"}
+STATUS = "pub-status-workshop-example"
+
+
+@pytest.fixture
+def client():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as c:
+        s = c.get("/api/session", headers={"accept-language": "en"}).json()
+        c.headers["x-csrf-token"] = s["csrf"]
+        c.rt = rt  # type: ignore[attr-defined]
+        yield c
+
+
+def finish(c, response, expect="succeeded"):
+    assert response.status_code == 200, response.text
+    job = response.json()
+    assert job["state"] == "awaiting_approval", "nothing happens before a person agrees"
+    done = c.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
+    assert done.status_code == 200, done.text
+    for _ in range(200):
+        job = c.get(f"/api/jobs/{job['id']}").json()["job"]
+        if job["state"] in ("succeeded", "failed", "rolled_back"):
+            break
+        time.sleep(0.02)
+    assert job["state"] == expect, [(s["effect"], s["state"], s.get("error")) for s in job["steps"]]
+    return job
+
+
+def names(c):
+    return {p["hostname"]: p for p in c.get("/api/publications").json()}
+
+
+# --- reading ------------------------------------------------------------------------------
+
+
+def test_the_slot_shows_what_fills_it_and_every_public_entry_with_its_state(client):
+    state = client.get("/api/public-entry").json()
+    assert state["provider"] == "managed" and state["can_add"] and not state["stale"]
+    [entry] = state["entries"]
+    assert entry["host"] == "linux:edge-01" and entry["lets_encrypt"]
+    assert entry["public_addresses"] == ["203.0.113.10"]
+    assert "linux:edge-01" not in [h["id"] for h in state["hosts"]], "one entry per host"
+    assert "status_path" not in str(state), "the counters' path is nobody's business"
+    listed = names(client)
+    status, push = listed["status.workshop.example"], listed["push.workshop.example"]
+    assert status["public"] and status["state"] == "live" and status["workload_name"]
+    assert status["status"]["dns_ok"] and status["status"]["certificate_until"]
+    assert not push["public"] and push["access"] and push["certificate"] == "internal"
+    slot = next(s for s in client.get("/api/system-services").json() if s["slot"] == "public-entry")
+    assert slot["link"] == "/settings?tab=entry" and "2" in slot["detail"]
+
+
+def test_an_application_shows_its_entries_its_ports_and_how_it_is_reached(client):
+    kuma = client.get("/api/workloads/kuma/publications").json()
+    assert kuma["provider"] == "managed" and not kuma["is_entry"]
+    assert [p["hostname"] for p in kuma["publications"]] == ["status.workshop.example"]
+    assert {k: kuma["ports"][0][k] for k in ("service", "port")} == {"service": "app", "port": 3001}
+    itself = client.get("/api/workloads/entry/publications").json()
+    assert itself["is_entry"] and itself["ports"] == []
+    lines = " ".join(x["text"] for x in client.get("/api/workloads/kuma").json()["isolation"])
+    assert "status.workshop.example" in lines
+    door = " ".join(x["text"] for x in client.get("/api/workloads/entry").json()["isolation"])
+    assert "This is the public entry" in door and "80 and 443" in door
+    assert client.get("/api/workloads/nothing/publications").status_code == 404
+
+
+# --- the checks before publishing -------------------------------------------------------
+
+
+def test_the_preflight_names_what_is_wrong_and_what_to_do(client):
+    good = client.post("/api/publications/preflight", json={"hostname": "New.Workshop.Example"})
+    assert good.json()["ok"] and good.json()["hostname"] == "new.workshop.example"
+    assert {c["id"] for c in good.json()["checks"]} >= {"name", "dns"}
+    wild = client.post("/api/publications/preflight", json={"hostname": "*.workshop.example"})
+    assert not wild.json()["ok"] and "many names" in wild.json()["checks"][0]["text"]
+    used = client.post("/api/publications/preflight", json={"hostname": "status.workshop.example"})
+    check = next(c for c in used.json()["checks"] if c["id"] == "unique")
+    assert not check["ok"] and check["todo"]
+
+
+@pytest.mark.parametrize(
+    ("change", "code", "text"),
+    [
+        ({"hostname": "*.workshop.example"}, 422, "many names"),
+        ({"hostname": "status.workshop.example"}, 422, "already leads to"),
+        ({"port": 9}, 422, "does not offer this port"),
+        ({"access": ["the office"]}, 422, "not an address range"),
+        ({"workload": "nothing"}, 404, "not found"),
+        ({"workload": "entry", "service": "server", "port": 443}, 422, "itself"),
+        ({"certificate": "self-signed"}, 422, ""),
+        ({"forward_auth": True}, 422, ""),
+    ],
+)
+def test_what_cannot_be_published_is_refused_with_the_reason(client, change, code, text):
+    before = names(client)
+    r = client.post("/api/publications", json={**KUMA, **change})
+    assert r.status_code == code and text in r.text
+    assert names(client) == before
+
+
+# --- publishing, withdrawing, removing ----------------------------------------------------
+
+
+def test_publishing_is_a_job_that_says_who_can_open_the_name(client):
+    r = client.post("/api/publications", json=KUMA)
+    job = r.json()
+    assert job["category"] == "network" and job["target"] == "workload/kuma"
+    assert job["title"] == "Publish Uptime Kuma under kuma.workshop.example"
+    assert "open to everyone who knows the name" in job["steps"][0]["effect"]
+    assert "kuma.workshop.example" not in names(client), "a preview changes nothing"
+    finish(client, r)
+    made = names(client)["kuma.workshop.example"]
+    assert made["state"] == "live" and made["public"] and made["proxy_host"] == "linux:edge-01"
+    assert made["target"].endswith(":3001") and made["status"]["serving"]
+    limited = client.post(
+        "/api/publications",
+        json={**KUMA, "hostname": "inside.workshop.example", "access": ["192.168.1.7/24"],
+              "certificate": "internal"},
+    )  # fmt: skip
+    assert "only for 192.168.1.0/24" in limited.json()["steps"][0]["effect"]
+    finish(client, limited)
+    inside = names(client)["inside.workshop.example"]
+    assert not inside["public"] and inside["access"] == ["192.168.1.0/24"]
+
+
+def test_withdrawing_runs_live_keeps_the_entry_and_can_be_published_again(client):
+    assert "publication.withdraw" not in actions.NOT_YET_LIVE
+    job = finish(client, client.post(f"/api/publications/{STATUS}/withdraw"))
+    assert "status.workshop.example" in job["steps"][0]["effect"]
+    assert names(client)["status.workshop.example"]["state"] == "withdrawn"
+    lines = " ".join(x["text"] for x in client.get("/api/workloads/kuma").json()["isolation"])
+    assert "status.workshop.example" not in lines
+    assert client.post(f"/api/publications/{STATUS}/withdraw").status_code == 409
+    finish(client, client.post(f"/api/publications/{STATUS}/restore"))
+    assert names(client)["status.workshop.example"]["state"] == "live"
+    assert client.post(f"/api/publications/{STATUS}/restore").status_code == 409
+    finish(client, client.delete(f"/api/publications/{STATUS}"))
+    assert "status.workshop.example" not in names(client)
+    assert client.delete(f"/api/publications/{STATUS}").status_code == 404
+
+
+def test_a_name_that_does_not_answer_afterwards_is_taken_back(client, monkeypatch):
+    async def silent(ctx, hostname, want, wait):
+        return (not want), "no valid A records found"
+
+    monkeypatch.setattr(service, "_serving", silent)
+    job = finish(client, client.post("/api/publications", json=KUMA), expect="failed")
+    assert "no valid A records" in job["steps"][0]["error"]
+    assert "was taken back" in job["steps"][0]["error"]
+    assert "kuma.workshop.example" not in names(client), "nothing half done stays"
+    # Publishing a withdrawn name again that does not answer: withdrawn as it was.
+    monkeypatch.undo()
+    finish(client, client.post(f"/api/publications/{STATUS}/withdraw"))
+    monkeypatch.setattr(service, "_serving", silent)
+    finish(client, client.post(f"/api/publications/{STATUS}/restore"), expect="failed")
+    assert names(client)["status.workshop.example"]["state"] == "withdrawn"
+
+
+def test_a_withdrawal_that_did_not_take_fails_and_stays_withdrawn_in_what_is_stored(
+    client, monkeypatch
+):
+    async def still_there(ctx, hostname, want, wait):
+        return want, ""
+
+    monkeypatch.setattr(service, "_serving", still_there)
+    job = finish(client, client.post(f"/api/publications/{STATUS}/withdraw"), expect="failed")
+    assert "still answers through the entry" in job["steps"][0]["error"]
+    assert names(client)["status.workshop.example"]["state"] == "withdrawn"
+
+
+def test_a_later_step_that_fails_takes_the_publication_back(client):
+    """The way back the job engine uses: every completed step of a job is undone."""
+    rt = client.rt
+    doc = service.document(
+        rt.store, Workload.model_validate(rt.store.get("workload", "kuma")), service="app",
+        port=3001, hostname="kuma.workshop.example", access=[], certificate="acme",
+        max_upload_mb=1024, user="anna",
+    )  # fmt: skip
+    steps = [
+        Step(action="publication.publish", params={"publication": doc["id"], "document": doc}),
+        Step(action="publication.withdraw", params={"publication": STATUS}),
+        Step(action="publication.remove", params={"publication": "pub-nothing"}),
+    ]
+
+    async def prepared():
+        return await rt.engine.preview(
+            Job(title="t", category="network", target="workload/kuma", steps=steps,
+                requested_by="anna")
+        )  # fmt: skip
+
+    job = client.portal.call(prepared) if hasattr(client, "portal") else None
+    assert job is not None
+    r = client.post(f"/api/jobs/{job.id}/approve", json={"fingerprint": job.fingerprint})
+    assert r.status_code == 200, r.text
+    for _ in range(200):
+        state = client.get(f"/api/jobs/{job.id}").json()["job"]
+        if state["state"] in ("succeeded", "failed", "rolled_back"):
+            break
+        time.sleep(0.02)
+    assert state["state"] == "rolled_back", [(s["state"], s.get("error")) for s in state["steps"]]
+    assert "kuma.workshop.example" not in names(client)
+    assert names(client)["status.workshop.example"]["state"] == "live"
+
+
+# --- the slot -------------------------------------------------------------------------------
+
+
+def test_removing_the_entry_is_one_job_and_then_nothing_is_published(client):
+    r = client.delete("/api/public-entry/entry")
+    assert [s["action"] for s in r.json()["steps"]] == ["entry.release", "workload.remove"]
+    assert "stop answering" in r.json()["reason"]
+    finish(client, r)
+    state = client.get("/api/public-entry").json()
+    assert state["provider"] == "none" and state["entries"] == []
+    assert client.post("/api/publications", json=KUMA).status_code == 409
+    assert client.post("/api/public-entry/apply").status_code == 409
+    assert client.delete("/api/public-entry/entry").status_code == 404
+    # Without an entry nothing is reached from the internet through one.
+    kuma = client.get("/api/workloads/kuma/publications").json()
+    assert kuma["provider"] == "none" and kuma["publications"], "the list is kept"
+    slot = next(s for s in client.get("/api/system-services").json() if s["slot"] == "public-entry")
+    assert "local network only" in slot["detail"]
+
+
+def test_setting_up_an_entry_is_one_job_with_its_ports_and_its_authority(client):
+    finish(client, client.delete("/api/public-entry/entry"))
+    host = client.get("/api/public-entry").json()["hosts"][0]["id"]
+    body = {
+        "host": host, "acme_directory": "https://ca.workshop.example/acme/acme/directory",
+        "acme_root": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
+        "acme_email": "ops@workshop.example", "public_addresses": ["203.0.113.7"],
+    }  # fmt: skip
+    assert client.post("/api/public-entry", json={**body, "acme_root": "MIIB"}).status_code == 422
+    bad = client.post("/api/public-entry", json={**body, "public_addresses": ["router"]})
+    assert bad.status_code == 422 and "not an IPv4 address" in bad.text
+    assert client.post("/api/public-entry", json={**body, "host": "linux:none"}).status_code == 404
+    r = client.post("/api/public-entry", json=body)
+    assert r.json()["steps"][-1]["action"] == "entry.apply", "the names are loaded at the end"
+    assert "80 and 443" in r.json()["reason"]
+    finish(client, r)
+    state = client.get("/api/public-entry").json()
+    [entry] = state["entries"]
+    assert entry["host"] == host and not entry["lets_encrypt"] and entry["own_root"]
+    assert entry["acme_directory"] == body["acme_directory"]
+    assert client.post("/api/public-entry", json=body).status_code == 409, "one per host"
+    # A second entry takes the authority of the first, whatever is sent.
+    other = client.get("/api/public-entry").json()["hosts"][0]["id"]
+    finish(client, client.post("/api/public-entry", json={"host": other}))
+    second = client.get("/api/public-entry").json()
+    assert [e["acme_directory"] for e in second["entries"]] == [body["acme_directory"]] * 2
+    assert not second["can_add"]
+    third = second["hosts"][0]["id"] if second["hosts"] else "linux:host-b"
+    assert client.post("/api/public-entry", json={"host": third}).status_code == 409
+
+
+def test_a_reverse_proxy_of_your_own_only_gets_the_list(client):
+    refused = client.put("/api/public-entry/external", json={"enabled": True})
+    assert refused.status_code == 409 and "Remove it first" in refused.text
+    finish(client, client.delete("/api/public-entry/entry"))
+    state = client.put("/api/public-entry/external", json={"enabled": True}).json()
+    assert state["provider"] == "external"
+    finish(client, client.post("/api/publications", json=KUMA))
+    made = names(client)["kuma.workshop.example"]
+    assert made["state"] == "live" and made["target"].endswith(":3001")
+    # OpsTend counts the application as reached from the internet all the same.
+    live = [p for p in client.rt.store.list("publication") if p["workload_id"] == "kuma"]
+    reached = images.reached_from_the_internet(client.rt.store.list("workload"), [], live)
+    assert "workload/kuma" in reached
+    slot = next(s for s in client.get("/api/system-services").json() if s["slot"] == "public-entry")
+    assert "reverse proxy" in slot["detail"]
+    assert (
+        client.put("/api/public-entry/external", json={"enabled": False}).json()["provider"]
+        == "none"
+    )
+
+
+def test_loading_again_is_a_job_too(client):
+    job = finish(client, client.post("/api/public-entry/apply"))
+    assert job["steps"][0]["action"] == "entry.apply" and "without dropping" in job["title"]
+
+
+# --- an application installed with a port for the public -------------------------------
+
+
+def test_the_install_preview_says_what_happens_with_and_without_an_entry(client):
+    rt = client.rt
+    adapter = rt.adapters()["whoami"].model_dump(mode="json")
+    adapter["id"] = "hello"
+    adapter["services"][0]["ports"][0].update(exposure="public", hostname="hello.workshop.example")
+    rt.store.put("adapter", "hello", adapter)
+    ask = {"adapter": "hello", "id": "hello", "name": "Hello", "host": "linux:host-b",
+           "settings": {}}  # fmt: skip
+    tried = client.post("/api/workloads/preview", json=ask).json()["isolation"]
+    assert "hello.workshop.example" not in str(tried), "a sandbox is never published"
+    ask["environment"] = "production"
+    shown = client.post("/api/workloads/preview", json=ask)
+    assert shown.status_code == 200, shown.text
+    lines = " ".join(x["text"] for x in shown.json()["isolation"])
+    assert "hello.workshop.example is published: open to everyone" in lines
+    job = client.post("/api/workloads", json=ask).json()
+    assert job["steps"][-1]["action"] == "publication.publish"
+    finish(client, client.delete("/api/public-entry/entry"))
+    ask["id"] = "hello-2"
+    shown = client.post("/api/workloads/preview", json=ask)
+    lines = " ".join(x["text"] for x in shown.json()["isolation"])
+    assert "There is no public entry: hello.workshop.example is not published" in lines
+    assert "local network only" in lines
+    job = client.post("/api/workloads", json=ask).json()
+    assert "publication.publish" not in [s["action"] for s in job["steps"]]
+
+
+# --- who may do what ----------------------------------------------------------------------
+
+ROLES = {
+    ("GET", "/api/public-entry"): "viewer",
+    ("POST", "/api/public-entry"): "admin",
+    ("DELETE", "/api/public-entry/{workload_id}"): "admin",
+    ("PUT", "/api/public-entry/external"): "admin",
+    ("POST", "/api/public-entry/apply"): "operator",
+    ("GET", "/api/publications"): "viewer",
+    ("GET", "/api/workloads/{workload_id}/publications"): "viewer",
+    ("POST", "/api/publications/preflight"): "operator",
+    ("POST", "/api/publications"): "operator",
+    ("POST", "/api/publications/{pub_id}/withdraw"): "operator",
+    ("POST", "/api/publications/{pub_id}/restore"): "operator",
+    ("DELETE", "/api/publications/{pub_id}"): "operator",
+}
+
+
+def test_every_route_of_the_entry_declares_who_may_call_it(accounts):  # noqa: F811
+    app, _ = accounts
+    found = {
+        (method, route.path): required(route)
+        for route in app.routes
+        if hasattr(route, "dependant")
+        and (route.path.startswith(("/api/public-entry", "/api/publications"))
+             or route.path.endswith("/publications"))
+        for method in route.methods - {"HEAD", "OPTIONS"}
+    }  # fmt: skip
+    assert found.keys() == ROLES.keys()
+    assert {k: sorted(v)[0].split()[0] for k, v in found.items()} == ROLES
+
+
+@pytest.fixture
+def no_checks(monkeypatch):
+    """The checks of a name ask the DNS of the real world; these tests are about roles."""
+
+    async def nothing(ctx, hostname, certificate="acme", exclude=None):
+        return []
+
+    monkeypatch.setattr(service, "checks", nothing)
+
+
+def test_roles_hold_on_every_route_of_the_entry(accounts, no_checks):  # noqa: F811
+    app, rt = accounts
+    boss = signed_in(app, "boss", ADMIN_PW)
+    add(boss, "vera", "viewer")
+    add(boss, "otto", "operator")
+    vera, otto = signed_in(app, "vera", PW, "10.1.0.4"), signed_in(app, "otto", PW, "10.1.0.5")
+    stranger = TestClient(app, client=("10.1.0.9", 4000))
+    for (method, path), role in ROLES.items():
+        url = path.replace("{workload_id}", "kuma").replace("{pub_id}", STATUS)
+        assert stranger.request(method, url, json={}).status_code in (401, 403), (method, path)
+        if role != "viewer":
+            assert vera.request(method, url, json={}).status_code == 403, (method, path)
+        if role == "admin":
+            assert otto.request(method, url, json={}).status_code == 403, (method, path)
+    assert vera.get("/api/publications").status_code == 200
+    assert vera.get("/api/workloads/kuma/publications").status_code == 200
+    # An operator prepares a public entry; that is a job like any other.
+    made = otto.post("/api/publications", json=KUMA)
+    assert made.status_code == 200 and made.json()["state"] == "awaiting_approval"
+    assert all(d["hostname"] != KUMA["hostname"] for d in rt.store.list("publication"))
+
+
+def test_a_model_prepares_a_public_entry_but_never_approves_or_sets_the_slot_up(
+    accounts,  # noqa: F811
+    no_checks,
+):
+    app, rt = accounts
+    session = Session("t", "boss", "Boss", Role.ADMIN, "c", float("inf"), ai=True)
+    model = TestClient(_As(app, session), client=("10.1.0.6", 4000))
+    for method, url in (
+        ("POST", "/api/public-entry"),
+        ("DELETE", "/api/public-entry/entry"),
+        ("PUT", "/api/public-entry/external"),
+    ):
+        body = {"host": "linux:host-b", "enabled": True}
+        assert model.request(method, url, json=body).status_code in (403, 422), url
+    assert service.provider(rt.store, dict(rt.adapters())) == "managed"
+    made = model.post("/api/publications", json=KUMA)
+    assert made.status_code == 200, made.text
+    job = made.json()
+    decided = model.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
+    assert decided.status_code == 403
+    withdrawn = model.post(f"/api/publications/{STATUS}/withdraw").json()
+    assert (
+        model.post(
+            f"/api/jobs/{withdrawn['id']}/approve", json={"fingerprint": withdrawn["fingerprint"]}
+        ).status_code
+        == 403
+    )
+    assert {d["hostname"]: d["state"] for d in rt.store.list("publication")}[
+        "status.workshop.example"
+    ] == "live"
+
+
+# --- what OpsTend proposes by itself ------------------------------------------------------
+
+
+def propose(**seen):
+    engine = type("E", (), {"list": lambda *a, **k: []})()
+    return Reconciler(Governor(Policy()), engine).propose(Observations(**seen))
+
+
+def test_an_exploited_flaw_behind_a_public_entry_withdraws_the_entry_not_the_application():
+    flaw = Finding(id="f1", kind="vulnerability", target="workload/kuma", title="t",
+                   severity="critical", cve="CVE-2024-1", kev=True, exposed=True)  # fmt: skip
+    found = propose(findings=[flaw], public_entries={"kuma": ["pub-a", "pub-b"]},
+                    names={"kuma": "Uptime Kuma"})  # fmt: skip
+    [p] = [p for p in found if p.category == "quarantine"]
+    assert p.urgent and p.target == "workload/kuma"
+    assert p.steps == [
+        Step(action="publication.withdraw", params={"publication": "pub-a"}),
+        Step(action="publication.withdraw", params={"publication": "pub-b"}),
+    ]
+    assert "Uptime Kuma" in p.title and "CVE-2024-1" in str(p.reason)
+    # Without an entry the application itself is closed off, as before.
+    [other] = [p for p in propose(findings=[flaw]) if p.category == "quarantine"]
+    assert other.steps[0].action == "workload.close"
+
+
+def test_an_entry_that_is_out_of_date_is_brought_up_to_date():
+    [p] = [p for p in propose(entry_stale=True) if p.key == "entry:apply"]
+    assert p.steps == [Step(action="entry.apply", params={})] and not p.urgent
+    assert not [p for p in propose() if p.key == "entry:apply"]
+
+
+def test_the_runtime_tells_the_reconciler_what_is_published(client):
+    rt = client.rt
+    ctx = rt.entry_ctx()
+    assert service.live_by_workload(rt.store) == {
+        "kuma": [STATUS],
+        "push": ["pub-push-workshop-example"],
+    }
+    # What the scan counts as reached from the internet follows the entries.
+    nodes = [n.model_dump(mode="json") for n in rt.fleet().nodes()]
+    live = rt.store.list("publication")
+    entries = {e.id for e in service.entries(rt.store, ctx.adapters())}
+    reached = images.reached_from_the_internet(rt.store.list("workload"), nodes, live, entries)
+    assert {"workload/kuma", "workload/entry"} <= reached
+    assert "workload/push" not in reached, "limited to private ranges"
+
+
+def test_withdrawing_is_described_and_reversible_like_every_live_action():
+    described = actions.descriptions(Store())
+    for action in ("publication.publish", "publication.withdraw", "publication.remove",
+                   "entry.apply", "entry.release"):  # fmt: skip
+        assert action in described and action not in actions.NOT_YET_LIVE
+    assert {"publication.publish", "publication.withdraw", "publication.remove"} <= set(
+        actions.ENTRY_REVERSIBLE
+    )
