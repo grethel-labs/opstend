@@ -179,30 +179,50 @@ def parse_checkupdates(text: str) -> list[dict[str, Any]]:
 # --- installed packages (security scans) --------------------------------------
 
 INSTALLED = {
-    "apt": ["dpkg-query", "-W", "-f", "${Package}\t${Version}\t${Architecture}\n"],
+    # Debian, Ubuntu and Alpine keep their advisories under the source package: libssl3t64
+    # is fixed as openssl. The lists name the source package and its version.
+    "apt": [
+        "dpkg-query",
+        "-W",
+        "-f",
+        "${Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\n",
+    ],
     "dnf": ["rpm", "-qa", "--qf", "%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\n"],
     "zypper": ["rpm", "-qa", "--qf", "%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\n"],
-    "apk": ["apk", "info", "-v"],
+    "apk": ["apk", "list", "--installed"],
     "pacman": ["pacman", "-Q"],
 }
+APK_LINE = re.compile(r"^(\S+?)-(\d[^-\s]*-r\d+)\s+\S+\s+\{([^}]+)\}")
 
 ECOSYSTEM = {"apt": "Debian", "dnf": "Red Hat", "zypper": "SUSE", "apk": "Alpine", "pacman": "Arch"}
 
 
 def parse_installed(manager: str, text: str) -> list[tuple[str, str]]:
-    pkgs = []
+    """(name, version) of what is installed, as the advisories of the distribution name it:
+    source packages on Debian, Ubuntu and Alpine, each once."""
+    pkgs: list[tuple[str, str]] = []
     for line in text.splitlines():
         if not line.strip():
             continue
         if manager in ("apt", "dnf", "zypper"):
             parts = line.split("\t")
-            if len(parts) >= 2:
-                version = parts[1][2:] if parts[1].startswith("0:") else parts[1]
-                pkgs.append((parts[0], version))
+            if len(parts) >= 5 and parts[3].strip():
+                name, version = parts[3].strip(), parts[4].strip() or parts[1]
+            elif len(parts) >= 2:
+                name, version = parts[0], parts[1]
+            else:
+                continue
+            version = version[2:] if version.startswith("0:") else version
+            if (name, version) not in pkgs:
+                pkgs.append((name, version))
         elif manager == "apk":
-            m = re.match(r"^(.+?)-(\d[^-]*-r\d+)$", line.strip())
-            if m:
-                pkgs.append((m.group(1), m.group(2)))
+            m = APK_LINE.match(line.strip())
+            if m and (m.group(3), m.group(2)) not in pkgs:
+                pkgs.append((m.group(3), m.group(2)))
+            elif not m:
+                plain = re.match(r"^(.+?)-(\d[^-]*-r\d+)$", line.strip())
+                if plain and (plain.group(1), plain.group(2)) not in pkgs:
+                    pkgs.append((plain.group(1), plain.group(2)))
         elif manager == "pacman":
             parts = line.split()
             if len(parts) == 2:
