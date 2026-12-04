@@ -42,7 +42,7 @@ def known(meta: str | None) -> dict[str, Any]:
 def behind(version: str, latest: str) -> bool:
     try:
         return bool(version) and bool(latest) and newer(latest, version)
-    except ValueError:  # a build that names itself otherwise: nothing to offer
+    except ValueError:  # a build whose version is not SemVer: nothing to offer
         return False
 
 
