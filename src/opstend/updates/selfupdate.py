@@ -53,7 +53,9 @@ class UpdateError(RuntimeError):
     pass
 
 
-_SEMVER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
+# Build metadata after "+" (a build of your own, such as 1.2.3+mine.1) is part of the
+# version but does not change its order (SemVer 2.0.0, section 10).
+_SEMVER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$")
 
 
 def parse_version(text: str) -> tuple[int, int, int, tuple[Any, ...]]:
