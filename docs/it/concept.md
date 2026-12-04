@@ -71,7 +71,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - Un aggiornamento dell'host non riuscito non viene annullato.
 - La lettura delle note di rilascio e degli avvisi di sicurezza delle applicazioni.
 - Sulle tue macchine ogni backup è una copia completa; solo le copie fuori dalla flotta conservano ciò che è cambiato.
-- Il ritiro automatico dell'accesso pubblico.
+- Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico. Il ritiro dell'accesso pubblico da parte di OpsTend stesso è costruito e provato, ma non ha girato sulle macchine del laboratorio.
 
 <a id="adapters"></a>
 

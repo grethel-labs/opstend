@@ -59,6 +59,16 @@ class Peer(Stored):
     access: Access = Access.CLUSTER
 
 
+class Passage(Stored):
+    """A single port that a peer limited to OpsTend may reach through the hub: where
+    the public entry on that peer sends the requests of a publication.
+    """
+
+    peer: str  # tunnel address of the peer
+    target: str
+    port: int
+
+
 class Vpn(Stored):
     id: str = DOC
     subnet: str
@@ -69,6 +79,7 @@ class Vpn(Stored):
     public_key: str
     networks: list[str] = Field(default_factory=list)  # local networks peers may reach
     peers: list[Peer] = Field(default_factory=list)
+    passages: list[Passage] = Field(default_factory=list)
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
     moved_at: str | None = None
     # Set while a move is running (replicated, so every leader sees it); the drift
@@ -153,6 +164,9 @@ def hub_config(
         forward=True,
         restricted=[p.address for p in vpn.peers if p.access == Access.CLUSTER],
         cluster_targets=[vpn.hub_address, *(targets or [])],
+        passages=[
+            system.Passage(source=p.peer, target=p.target, port=p.port) for p in vpn.passages
+        ],
     )
 
 
@@ -178,9 +192,10 @@ def route_config(vpn: Vpn) -> system.SystemConfig:
 
 
 async def apply_on(runner: Runner, cfg: system.SystemConfig) -> str:
-    result = await runner.run(
-        [BIN, "vpn-apply"], input_data=cfg.model_dump_json().encode(), timeout=600
-    )
+    # A node of an earlier version refuses fields it does not know: name passages only
+    # when there are any.
+    text = cfg.model_dump_json(exclude=None if cfg.passages else {"passages"})
+    result = await runner.run([BIN, "vpn-apply"], input_data=text.encode(), timeout=600)
     return result.stdout.strip()
 
 
@@ -384,6 +399,17 @@ class SiteVpn:
         await self.save(vpn)
         return before
 
+    async def set_passages(self, passages: list[Passage]) -> bool:
+        """The single ports restricted peers may reach; True when something changed."""
+        vpn = self.load()
+        wanted = sorted(passages, key=lambda p: (p.peer, p.target, p.port))
+        if vpn is None or vpn.passages == wanted:
+            return False
+        vpn.passages = wanted
+        await apply_on(self.runner_for(vpn.hub_node), self.hub(vpn, self.private_key()))
+        await self.save(vpn)
+        return True
+
     async def remove_peer(self, name: str) -> Vpn:
         vpn = self._require()
         vpn.peers = [p for p in vpn.peers if p.name != name]
@@ -489,8 +515,7 @@ class SiteVpn:
                     else route_config(vpn)
                 )
                 # A hub also drifts when nodes or a peer's access changed.
-                access = {"restricted": cfg.restricted, "cluster_targets": cfg.cluster_targets}
-                stale = want == system.Role.HUB and state.get("access") != access
+                stale = want == system.Role.HUB and state.get("access") != system.access_of(cfg)
                 if state.get("role") != want or stale:
                     if want == system.Role.HUB:  # keep the live endpoints of the peers
                         live = {

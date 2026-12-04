@@ -66,8 +66,11 @@ artifacts = ["src/opstend/api/static/**"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-q -n auto -m \"not cluster\""
-markers = ["cluster: multi-process cluster test (slow)"]
+addopts = "-q -n auto -m \"not cluster and not entry\""
+markers = [
+    "cluster: multi-process cluster test (slow)",
+    "entry: the public entry against real Caddy and a real ACME authority (needs the binaries)",
+]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 

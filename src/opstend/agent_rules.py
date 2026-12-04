@@ -335,6 +335,7 @@ RUN_OPTIONS = {
     "--net": True, "--cap-add": True, "--cap-drop": True, "--security-opt": True,
     "--userns": True, "--volume": True, "-v": True, "--mount": True,
     "--volumes-from": True, "--device": True, "--log-driver": True, "--umask": True,
+    "--timeout": True,  # seconds after which Podman stops the container
 }  # fmt: skip
 SAFE_CAPS = {"CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE", "NET_BIND_SERVICE"}
 VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
@@ -354,6 +355,8 @@ def _run_value(name: str, value: str) -> None:
         caps = {c.strip().upper().removeprefix("CAP_") for c in value.split(",")}
         if not caps <= SAFE_CAPS:
             raise refuse(f"containers may not get {', '.join(sorted(caps - SAFE_CAPS))}")
+    if name == "--timeout" and not re.fullmatch(r"[0-9]{1,5}", value):
+        raise refuse("--timeout takes seconds")
     if name == "--security-opt" and value not in ("no-new-privileges", "no-new-privileges=true"):
         raise refuse(f"--security-opt {value[:40]} is not allowed through the agent")
     if name == "--userns" and not value.startswith(("auto", "container:")):
@@ -406,7 +409,29 @@ def _run(args: list[str]) -> None:
     raise refuse("podman run needs an image")
 
 
+# The public entry: Caddy says its version, checks a configuration and loads it, both
+# from standard input and inside its own container. Nothing else is ever run inside a
+# container.
+ENTRY_ADMIN = "unix//tmp/caddy-admin.sock"
+ENTRY_COMMANDS = (
+    ["caddy", "version"],
+    ["caddy", "validate", "--config", "-"],
+    ["caddy", "reload", "--config", "-", "--address", ENTRY_ADMIN],
+)
+CONTAINER_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,80}")
+
+
+def _exec(args: list[str]) -> None:
+    if len(args) < 3 or args[0] != "-i" or not CONTAINER_NAME.fullmatch(args[1]):
+        raise refuse("podman exec is not allowed through the agent")
+    if args[2:] not in ENTRY_COMMANDS:
+        raise refuse("inside a container only the public entry checks and loads its configuration")
+
+
 def _podman(args: list[str]) -> None:
+    if args[:1] == ["exec"]:
+        _exec(args[1:])
+        return
     # `run` and `create` accept only the options listed above; what follows their
     # image belongs to the container.
     command = next((a for a in args if not a.startswith("-")), "")

@@ -401,6 +401,14 @@
           },
           "title": "Depends On",
           "type": "array"
+        },
+        "capabilities": {
+          "items": {
+            "const": "NET_BIND_SERVICE",
+            "type": "string"
+          },
+          "title": "Capabilities",
+          "type": "array"
         }
       },
       "required": [

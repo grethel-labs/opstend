@@ -72,7 +72,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Ein fehlgeschlagenes Host-Update wird nicht zurückgerollt.
 - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
 - Auf deinen eigenen Rechnern ist jedes Backup eine volle Kopie; nur die Kopien außer Haus speichern bloß Änderungen.
-- Öffentliche Zugänge automatisch zurücknehmen.
+- Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS. Öffentliche Zugänge selbst zurücknehmen ist gebaut und geprüft, aber auf Lab-Maschinen nicht gelaufen.
 
 <a id="adapters"></a>
 

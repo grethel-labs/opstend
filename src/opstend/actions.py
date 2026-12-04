@@ -98,6 +98,7 @@ def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
 # Actions that take an application down and build it up again; they need its secrets.
 REBUILDS = frozenset(
     {
+        "entry.image",
         "workload.close",
         "workload.reopen",
         "workload.deploy",
@@ -108,6 +109,22 @@ REBUILDS = frozenset(
         "workload.configure",
     }
 )
+# What the public entry carries out (see opstend.entry.service).
+ENTRY_ACTIONS = frozenset(
+    {
+        "entry.apply",
+        "entry.image",
+        "entry.release",
+        "publication.publish",
+        "publication.withdraw",
+        "publication.remove",
+    }
+)
+ENTRY_REVERSIBLE = frozenset(
+    {"entry.image", "publication.publish", "publication.withdraw", "publication.remove"}
+)
+# After these the public entry looks again at where the application is.
+ENTRY_FOLLOWS = REBUILDS | {"workload.remove"}
 # Actions whose own endpoint checks what they may be given. Creating them as free-form
 # jobs would skip those checks, so `POST /api/jobs` refuses them.
 OWN_ENDPOINT = frozenset(
@@ -119,6 +136,9 @@ OWN_ENDPOINT = frozenset(
         "model_service.forget",
         "model_service.start",
         "opstend.self_update",
+        "entry.image",
+        "entry.release",
+        "publication.publish",
         "vpn.access",
         "vpn.move",
         "vulnerability_data.load",
@@ -165,6 +185,40 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
         "Change settings of {workload}: {names}. First tried on a copy of its data",
         workload=_name(store, "workload", p["workload"]),
         names=", ".join(sorted([*p["settings"], *p["secrets"]])),
+    )
+
+
+def _image_effect(store: Store, p: dict[str, Any]) -> str:
+    name = _name(store, "workload", p["workload"])
+    if not p.get("image"):
+        return tr(
+            "Run {name} from the image OpsTend provides again. First tried on a copy of "
+            "its data; the names it serves do not answer for a moment",
+            name=name,
+        )
+    return tr(
+        "Run {name} from your own image {image} (Caddy {version}). First tried on a copy "
+        "of its data; the names it serves do not answer for a moment",
+        name=name,
+        image=p["image"],
+        version=p.get("version") or "?",
+    )
+
+
+def _publish_effect(store: Store, p: dict[str, Any]) -> str:
+    doc = p.get("document") or store.get("publication", p["publication"]) or {}
+    app = _name(store, "workload", doc.get("workload_id"))
+    if doc.get("access"):
+        return tr(
+            "Publish {app} under https://{hostname} - only for {ranges}",
+            app=app,
+            hostname=doc.get("hostname"),
+            ranges=", ".join(doc["access"]),
+        )
+    return tr(
+        "Publish {app} under https://{hostname} - open to everyone who knows the name",
+        app=app,
+        hostname=doc.get("hostname"),
     )
 
 
@@ -297,6 +351,29 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             lambda p: tr(
                 "Withdraw public access ({hostname})",
                 hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+            ),
+        ),
+        "publication.publish": (Category.NETWORK, lambda p: _publish_effect(store, p)),
+        "publication.remove": (
+            Category.NETWORK,
+            lambda p: tr(
+                "Remove the public entry {hostname}: the name no longer leads to the application",
+                hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+            ),
+        ),
+        "entry.apply": (
+            Category.RESTART,
+            lambda p: tr(
+                "Bring the public entry up to date: its configuration is checked, then "
+                "loaded while requests in progress finish"
+            ),
+        ),
+        "entry.image": (Category.DEPLOY, lambda p: _image_effect(store, p)),
+        "entry.release": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Take {name} out of service: firewall rules and paths made for it are removed",
+                name=w(p),
             ),
         ),
         "workload.backup": (
@@ -672,6 +749,14 @@ def _backup_facts(p: dict[str, Any], s: Store) -> Any:
     return [record.get("state"), doc.get("host_id"), doc.get("services"), doc.get("environment")]
 
 
+def _publication_facts(p: dict[str, Any], s: Store) -> Any:
+    """What a person decided about; what OpsTend merely observed is left out."""
+    doc = s.get("publication", p["publication"])
+    if doc is None:
+        return None
+    return {k: v for k, v in doc.items() if k not in ("status", "hsts", "i18n")}
+
+
 def _removal_facts(p: dict[str, Any], s: Store) -> Any:
     """What the preview showed: the node, what runs on it and what it keeps."""
     node = s.get("node", p["node"]) or {}
@@ -737,7 +822,13 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         ),
         None,
     ),
-    "publication.withdraw": lambda p, s: s.get("publication", p["publication"]),
+    # Another image or host since the preview: the check no longer fits.
+    "entry.image": lambda p, s: {
+        k: (s.get("workload", p["workload"]) or {}).get(k) for k in ("services", "host_id")
+    },
+    "publication.withdraw": lambda p, s: _publication_facts(p, s),
+    "publication.publish": lambda p, s: _publication_facts(p, s),
+    "publication.remove": lambda p, s: _publication_facts(p, s),
     "host.patch": lambda p, s: sorted(
         u["id"] for u in s.list("update") if u["target"] == p["host"]
     ),
@@ -759,10 +850,6 @@ def not_live_because(action: str) -> str:
         "unifi.firewall_block": tr(
             "Changing UniFi devices has not been tested against real UniFi hardware yet. Add the "
             "rule in the UniFi app; OpsTend sees the change."
-        ),
-        "publication.withdraw": tr(
-            "OpsTend cannot manage public entries on real systems. To shut an application off "
-            "from the internet, close it off on its page."
         ),
     }
     return str(
@@ -788,7 +875,6 @@ def _unavailable(action: str) -> Callable[[dict[str, Any]], str]:
 NOT_YET_LIVE = frozenset(
     {
         "host.bridge_vlan_aware",
-        "publication.withdraw",
         "unifi.firewall_block",
         "unifi.port_vlans",
     }
@@ -846,6 +932,7 @@ class DemoBackend:
         self.builds: Any = None  # set by the runtime: the adapter builder
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
+        self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # the demo has no OpenBao
@@ -867,6 +954,8 @@ class DemoBackend:
             return await self.remove_node(p["node"])
         if action.startswith("secrets."):
             return dict(await self.secrets(action, p))
+        if action in ENTRY_ACTIONS:
+            return dict(await self.entry("run", action, p, {}))
         if action.startswith("model_service."):
             return dict(await self.model_service(action, p))
         if action.startswith("vulnerability_data."):
@@ -1001,10 +1090,6 @@ class DemoBackend:
                 if u["target"] == p["node"]:
                     s.delete("update", u["id"])
             return {}
-        if action == "publication.withdraw":
-            before = s.get("publication", p["publication"])
-            s.delete("publication", p["publication"])
-            return {"before": before}
         return {}
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
@@ -1119,18 +1204,18 @@ class DemoBackend:
                 x["index"] == p["port"] and p["add_vlan"] in x["tagged_vlans"]
                 for x in dev.get("ports", [])
             )
-        if action == "publication.withdraw":
-            return self.store.get("publication", p["publication"]) is None
+        if action in ENTRY_ACTIONS:
+            return bool(await self.entry("verify", action, p, result))
         return True
 
     reversible = frozenset(
         {
             "guest.power",
-            "publication.withdraw",
             "workload.close",
             "model_service.connect",
             "model_service.forget",
             "vulnerability_data.use",
+            *ENTRY_REVERSIBLE,
         }
     )
 
@@ -1149,8 +1234,8 @@ class DemoBackend:
             g = self._guest(p["guest"])
             g["state"] = result["before"]
             self.store.put("guest", p["guest"], g)
-        if action == "publication.withdraw" and result.get("before"):
-            self.store.put("publication", p["publication"], result["before"])
+        if action in ENTRY_ACTIONS:
+            await self.entry("undo", action, p, result)
 
 
 # --- live backend ------------------------------------------------------------
@@ -1178,6 +1263,7 @@ class LiveBackend:
         self.builds: Any = None  # set by the runtime: the adapter builder
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
+        self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
@@ -1242,6 +1328,13 @@ class LiveBackend:
         raise RuntimeError(tr("OpsTend roles are still assigned to {node}.", node=node_id))
 
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
+        result = await self._call(action, p)
+        if action in ENTRY_FOLLOWS and p.get("workload") and self.entry is not None:
+            # The public entry follows an application that was built again or moved.
+            await self.entry("follow", action, p, result)
+        return result
+
+    async def _call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         if action in REBUILDS and p.get("workload"):
             await self._secrets_first(p["workload"])
             if self.secret_access is not None:
@@ -1251,6 +1344,8 @@ class LiveBackend:
             return dict(await self.remove_node(p["node"]))
         if action.startswith("secrets."):
             return dict(await self.secrets(action, p))
+        if action in ENTRY_ACTIONS:
+            return dict(await self.entry("run", action, p, {}))
         if action.startswith("model_service."):
             return dict(await self.model_service(action, p))
         if action.startswith("vulnerability_data."):
@@ -1752,6 +1847,8 @@ class LiveBackend:
             return await self._back(p, result)
         if action.startswith("secrets."):
             return bool(await self.secrets("verify:" + action, p))
+        if action in ENTRY_ACTIONS:
+            return bool(await self.entry("verify", action, p, result))
         if action.startswith("model_service."):
             return bool(await self.model_service("verify:" + action, p))
         if action.startswith("vulnerability_data."):
@@ -1785,7 +1882,7 @@ class LiveBackend:
     reversible = frozenset(
         {"adapter.build", "vpn.access", "unifi.port_profile", "workload.close", "secrets.move",
          "router.block", "router.unblock", "model_service.connect", "model_service.forget",
-         "vulnerability_data.use"}
+         "vulnerability_data.use", *ENTRY_REVERSIBLE}
     )  # fmt: skip
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
@@ -1798,6 +1895,11 @@ class LiveBackend:
         if action == "secrets.move":
             back = "builtin" if p["to"] == "openbao" else "openbao"
             await self.secrets("secrets.move", {"to": back})
+            return
+        if action in (
+            "entry.image", "publication.publish", "publication.withdraw", "publication.remove"
+        ):  # fmt: skip
+            await self.entry("undo", action, p, result)
             return
         if action in ("router.block", "router.unblock") and "before" in result:
             from opstend.network.router import Block

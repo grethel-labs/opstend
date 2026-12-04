@@ -112,6 +112,23 @@ class Route(BaseModel):
         return str(ipaddress.IPv4Address(v))
 
 
+class Passage(BaseModel):
+    """One way through the hub for a peer that may otherwise reach only OpsTend: the
+    public entry on that peer reaches an application's published port.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source: str  # the peer's tunnel address
+    target: str
+    port: int = Field(ge=1, le=65535)
+
+    @field_validator("source", "target")
+    @classmethod
+    def _address(cls, v: str) -> str:
+        return str(ipaddress.IPv4Address(v))
+
+
 class SystemConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -125,6 +142,8 @@ class SystemConfig(BaseModel):
     # Hub: peers (tunnel addresses) that may only talk to OpsTend, and where it listens.
     restricted: list[str] = Field(default_factory=list, max_length=256)
     cluster_targets: list[str] = Field(default_factory=list, max_length=256)
+    # Hub: single ports that restricted peers may reach besides OpsTend.
+    passages: list[Passage] = Field(default_factory=list, max_length=256)
     routes: list[Route] = Field(default_factory=list, max_length=64)
 
     @field_validator("private_key")
@@ -196,9 +215,18 @@ def _restrictions(cfg: SystemConfig, chain: str) -> str:
     lines = [f"{peers} ct state established,related accept"]
     if chain == "input":  # to the hub itself
         lines += [f"{peers} icmp type echo-request accept", f"{peers} {ports} accept"]
-    elif cfg.cluster_targets:  # through the hub: only to OpsTend nodes
-        targets = ", ".join(cfg.cluster_targets)
-        lines.append(f"{peers} ip daddr {{ {targets} }} {ports} accept")
+    else:  # through the hub: only to OpsTend nodes, and where a passage leads
+        if cfg.cluster_targets:
+            targets = ", ".join(cfg.cluster_targets)
+            lines.append(f"{peers} ip daddr {{ {targets} }} {ports} accept")
+        for p in sorted(set(cfg.passages), key=lambda p: (p.source, p.target, p.port)):
+            if p.source in cfg.restricted:
+                # The address the peer used, also when the port is forwarded to a
+                # container on this very host.
+                lines.append(
+                    f'iifname "{IFACE}" ip saddr {p.source} '
+                    f"ct original ip daddr {p.target} tcp dport {p.port} accept"
+                )
     lines.append(f"{peers} drop")
     return "".join(f"\n    {line}" for line in lines)
 
@@ -582,11 +610,24 @@ def parse_dump(dump: str) -> list[dict[str, str | int | None]]:
     return peers
 
 
+def access_of(cfg: SystemConfig) -> dict[str, object]:
+    """What a hub lets restricted peers reach, as its status reports it. Passages are
+    named only when there are any, so a hub of an earlier version compares equal.
+    """
+    out: dict[str, object] = {
+        "restricted": cfg.restricted,
+        "cluster_targets": cfg.cluster_targets,
+    }
+    if cfg.passages:
+        out["passages"] = sorted(f"{p.source}>{p.target}:{p.port}" for p in set(cfg.passages))
+    return out
+
+
 def status() -> dict[str, object]:
     cfg = read_config()
     out: dict[str, object] = {"role": cfg.role if cfg else "off", "peers": []}
     if cfg and cfg.role == Role.HUB:
-        out["access"] = {"restricted": cfg.restricted, "cluster_targets": cfg.cluster_targets}
+        out["access"] = access_of(cfg)
     if shutil.which("wg"):
         res = _run(["wg", "show", IFACE, "dump"], check=False)
         if res.returncode == 0:

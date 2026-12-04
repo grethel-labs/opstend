@@ -18,6 +18,7 @@ from opstend.core.jobs import Job, Step
 from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
 from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
+from opstend.entry import service as entry_service
 from opstend.i18n import tr, translate
 from opstend.selfmanage import recovery
 from opstend.system_services import role_of
@@ -33,6 +34,7 @@ from opstend.workloads.catalog import (
     secret_values,
 )
 from opstend.workloads.models import (
+    ENTRY_LINK,
     BackupPolicy,
     Connection,
     Environment,
@@ -287,18 +289,29 @@ def routes(
 
     # -- workloads -----------------------------------------------------------
 
+    def published_names() -> dict[str, list[str]]:
+        """Application -> the host names the public entry serves for it now."""
+        out: dict[str, list[str]] = {}
+        if entry_service.provider(rt.store, dict(rt.adapters())) == "none":
+            return out
+        for p in entry_service.publications(rt.store):
+            if p.state == "live" and p.workload_id:
+                out.setdefault(p.workload_id, []).append(p.hostname)
+        return out
+
     @app.get("/api/workloads")
     async def list_workloads(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
         """Installed applications with their host and what isolates them."""
         names = {h.id: h.name for h in hosts()}
         down = silent_hosts()
+        served = published_names()
         return [
             {
                 **translated_checks(dump(w)),
                 "host_name": names.get(w.host_id or ""),
                 # What it said last no longer holds while nobody hears from its host.
                 "host_down": w.host_id in down,
-                "isolation": isolation_summary(w),
+                "isolation": isolation_summary(w, published=served.get(w.id)),
                 "role": role_of(rt.adapters(), w),
             }
             for w in workloads()
@@ -316,14 +329,16 @@ def routes(
         address = next((h.address for h in hosts() if h.id == w.host_id), None)
         return {
             "workload": shown,
-            "isolation": isolation_summary(w, address),
+            "isolation": isolation_summary(w, address, published_names().get(w.id)),
             "guests": dump(guests),
             "jobs": dump([j for j in rt.engine.list() if j.target == f"workload/{w.id}"][:10]),
             "adapter": localized(found.model_dump(mode="json")) if found else None,
             "host": dump(next((h for h in hosts() if h.id == w.host_id), None)),
         }
 
-    def resolve(req: manager.InstallRequest, secret_ids: dict[str, str]) -> tuple[Workload, Any]:
+    def resolve(
+        req: manager.InstallRequest, secret_ids: dict[str, str], own_route: bool = False
+    ) -> tuple[Workload, Any]:
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
@@ -331,6 +346,12 @@ def routes(
             raise HTTPException(
                 409,
                 tr("A drafted adapter runs only in a sandbox until it passes and is approved."),
+            )
+        if req.adapter == entry_service.ADAPTER and not own_route:
+            # Its own route checks the host's ports, the certificate authority and the
+            # image, and only an administrator opens a host to the internet.
+            raise HTTPException(
+                409, tr("The public entry is set up under Settings, Public access.")
             )
         if (
             vulndata.SLOT in (found.provides or [])
@@ -357,6 +378,9 @@ def routes(
             raise HTTPException(404, tr("Adapter not found"))
         w, adapter_def = resolve(req, manager.secret_placeholders(found))
         result: dict[str, Any] = manager.preview(w, adapter_def, hosts(), workloads())
+        # What happens to ports meant for the public, with and without an entry.
+        _, notes = await entry_service.steps_for(rt.entry_ctx(), w, "")
+        result["isolation"] = [*result["isolation"], *({"ok": False, "text": n} for n in notes)]
         return result
 
     @app.post("/api/workloads")
@@ -373,9 +397,11 @@ def routes(
         *,
         title: str | None = None,
         deploy: dict[str, Any] | None = None,
+        images: dict[str, str] | None = None,
     ) -> Any:
         """Install, with further steps after the deployment in the same job. `deploy`
-        adds parameters to the deployment step, `title` names the job.
+        adds parameters to the deployment step, `title` names the job, `images` replaces
+        the image of a service; the route that passes it has checked it.
         """
         found = rt.adapters().get(req.adapter)
         if found is None:
@@ -385,7 +411,12 @@ def routes(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         secret_ids = {name: manager.new_secret_id(req.id, name) for name in values}
-        w, adapter_def = resolve(req, secret_ids)
+        # Only the entry's own route ends with its configuration being loaded.
+        from_entry = any(step.action == "entry.apply" for step in then or [])
+        w, adapter_def = resolve(req, secret_ids, own_route=from_entry)
+        for service in w.services:
+            if images and service.name in images:
+                service.image = images[service.name]
         info = manager.preview(w, adapter_def, hosts(), workloads())
         if info["host"] is None:
             raise HTTPException(409, info["problems"][0])
@@ -414,6 +445,9 @@ def routes(
             if w.environment == Environment.SANDBOX
             else tr("Install {name}", name=w.name)
         )
+        # Ports declared for the public with a host name are published in the same
+        # job, if there is an entry and the name is ready; the reason says what happens.
+        publish, notes = await entry_service.steps_for(rt.entry_ctx(), w, s.user)
         return await job(
             title,
             f"workload/{w.id}",
@@ -423,9 +457,15 @@ def routes(
                     params={**(deploy or {}), "workload": w.id, "host": w.host_id},
                 ),
                 *(then or []),
+                *(Step(action="publication.publish", params=p) for p in publish),
             ],
             s.user,
-            reason=sentences(x["text"] for x in info["isolation"][:3]),
+            reason=" ".join(
+                [
+                    sentences(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
+                    *notes,
+                ]
+            ),
         )
 
     app.state.install_with = install_with
@@ -461,8 +501,9 @@ def routes(
         out = []
         if w.state not in (WorkloadState.RUNNING, WorkloadState.STOPPED, WorkloadState.TESTING):
             out.append(tr("Only running or stopped workloads can be moved."))
+        # The public entry follows an application wherever it goes; its paths do not count.
         if w.connections or any(
-            c.to_workload == w.id
+            c.to_workload == w.id and c.reason != ENTRY_LINK
             for x in workloads()
             if x.state != WorkloadState.REMOVED
             for c in x.connections
@@ -905,15 +946,17 @@ def routes(
                     "data": prod.model_dump(mode="json"),
                 }
             )
+            publish, notes = await entry_service.steps_for(rt.entry_ctx(), prod, s.user)
             return await job(
                 tr("Take {name} into operation", name=prod.name),
                 f"workload/{prod.id}",
                 [
                     Step(action="workload.deploy", params={"workload": prod.id, "host": w.host_id}),
                     Step(action="workload.remove", params={"workload": w.id, "purge": True}),
+                    *(Step(action="publication.publish", params=p) for p in publish),
                 ],
                 s.user,
-                reason=tr("All checks passed in the sandbox."),
+                reason=" ".join([str(tr("All checks passed in the sandbox.")), *notes]),
             )
         if body.action == "sandbox":
             sbx = sandbox_from(w, body.hours)

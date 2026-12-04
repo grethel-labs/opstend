@@ -139,6 +139,7 @@ nav:
       - Wiederherstellung nach Ausfall: de/wiederherstellung.md
       - Backups: backups.md
       - Secrets and OpenBao: secrets.md
+      - Publishing an application: publishing.md
       - Vulnerability data: vulnerability-data.md
       - Application updates: app-updates.md
       - When a host fails: resilience.md

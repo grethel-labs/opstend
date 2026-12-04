@@ -84,6 +84,10 @@ class NetworkPolicy(Stored):
         return value
 
 
+# The reason of a path the public entry made for itself (see opstend.entry.service).
+ENTRY_LINK = "public entry"
+
+
 class Connection(Stored):
     """An explicit path: services of this workload may reach `service:port` of another."""
 
@@ -155,6 +159,9 @@ class Workload(Localized):
     devices: list[DeviceRequest] = Field(default_factory=list)
     network: NetworkPolicy = Field(default_factory=NetworkPolicy)
     connections: list[Connection] = Field(default_factory=list)
+    # Published ports listen on every address of the host, not only on the one the
+    # cluster knows: the public entry, whose host may have a public address as well.
+    listen_all: bool = False
     expires_at: datetime | None = None  # sandboxes only
     # Closed off (see workloads.closeoff): what each port was, to open it again.
     closed_off: dict[str, dict[str, dict[str, Any]]] | None = None
@@ -182,7 +189,9 @@ class Workload(Localized):
 
     def bind(self, host_address: str) -> str:
         """Where published ports listen: the workload's own address, or the host's."""
-        return self.address.split("/")[0] if self.address else host_address
+        if self.address:
+            return self.address.split("/")[0]
+        return "0.0.0.0" if self.listen_all else host_address  # noqa: S104
 
     @property
     def network_name(self) -> str:

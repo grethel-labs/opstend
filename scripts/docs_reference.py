@@ -81,6 +81,7 @@ GROUPS = [
     ("System services", ("/api/system-services",)),
     ("Disaster recovery", ("/api/disaster", "/api/data-key")),
     ("Secrets and OpenBao", ("/api/secrets",)),
+    ("Public entry", ("/api/public-entry", "/api/publications")),
     ("Model service", ("/api/model-service",)),
     ("Vulnerability data", ("/api/vulnerability-data",)),
     ("Backups outside the fleet", ("/api/offsite",)),
@@ -388,7 +389,7 @@ ADAPTER_DOCS = {
     "Adapter.category": "Groups the catalog, e.g. `monitoring`, `media`, `iot`, `productivity`",
     "Adapter.homepage": "The software's website",
     "Adapter.status": "Set by OpsTend: `curated` (built in), `draft`, `tested` (passed its sandbox) or `approved`. Ignored when you import a file.",
-    "Adapter.provides": "Slots this software fills for the whole system; then it counts as a **system service**. Only a person can set it; a model's value is dropped.",
+    "Adapter.provides": "Slots this software fills for the whole system; then it counts as a **system service**. Only a person can set it; a model's value is dropped. `public-entry` cannot be claimed by an adapter of your own; see the [slot contract](interfaces.md#public-entry).",
     "Adapter.services": "The containers, 1 to 6. Their names must be unique; `egress` is reserved.",
     "Adapter.settings": "What a person chooses when installing, and the secrets the software needs",
     "Adapter.files": "Small configuration files written into a container before it starts",
@@ -416,10 +417,11 @@ ADAPTER_DOCS = {
     "ServiceSpec.user": NOT_APPLIED + " Containers use the image's user, in their own user namespace without capabilities.",
     "ServiceSpec.read_only": "The container's own files cannot be changed (volumes and `/tmp` can). Set `false` only if the software needs it.",
     "ServiceSpec.depends_on": "Services that must be started first",
+    "ServiceSpec.capabilities": "Capabilities beyond the few every container gets. Only `NET_BIND_SERVICE` is accepted: for images whose program is marked as binding ports below 1024 and does not start without.",
     "PortSpec.container": "Port inside the container",
     "PortSpec.protocol": "`tcp` or `udp`",
-    "PortSpec.exposure": "`internal`: only this application's services. `lan`: also your networks. `public` is refused in drafts and behaves like `lan` today (there is no public proxy yet).",
-    "PortSpec.hostname": "Name for public access (planned)",
+    "PortSpec.exposure": "`internal`: only this application's services. `lan`: also your networks. `public`: meant for the internet. With a public entry (see [Publishing an application](../publishing.md)) and a `hostname` it is published when the application is installed, and its port is then open to the entry only; without an entry it is reachable from your networks only. Refused in drafts.",
+    "PortSpec.hostname": "Host name the public entry serves this port under, such as `media.example.org`",
     "VolumeSpec.name": "A plain name; the volume is called `<application>-<name>`",
     "VolumeSpec.path": "Where it appears in the container. System paths are refused.",
     "VolumeSpec.backup": "Whether backups contain it. Set `false` only for caches.",
@@ -671,8 +673,6 @@ CONCEPT = {lang: "docs/concept.md" if lang == "en" else "docs/de/konzept.md" if 
 DEMO_ONLY = {
     "host.bridge_vlan_aware": "make a Proxmox bridge VLAN-aware (not yet tried on a real host; "
     "the page says how to do it in Proxmox)",
-    "publication.withdraw": "withdraw a public entry (public entries are not built; close an "
-    "application off instead)",
     "unifi.firewall_block": "add a UniFi firewall rule (needs real UniFi hardware to test)",
     "unifi.port_vlans": "change the VLANs of a UniFi port (needs real UniFi hardware to test)",
 }

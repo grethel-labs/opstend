@@ -1,0 +1,63 @@
+{
+ "admin": {
+  "listen": "unix//tmp/caddy-admin.sock"
+ },
+ "apps": {
+  "http": {
+   "servers": {
+    "entry": {
+     "idle_timeout": "5m",
+     "listen": [
+      ":443"
+     ],
+     "logs": {},
+     "max_header_bytes": 65536,
+     "protocols": [
+      "h1",
+      "h2"
+     ],
+     "read_header_timeout": "10s",
+     "routes": [
+      {
+       "handle": [
+        {
+         "body": "No application is published under this name.\n",
+         "handler": "static_response",
+         "status_code": 421
+        }
+       ]
+      }
+     ],
+     "strict_sni_host": true,
+     "tls_connection_policies": [
+      {}
+     ]
+    }
+   }
+  }
+ },
+ "logging": {
+  "logs": {
+   "access": {
+    "encoder": {
+     "format": "json"
+    },
+    "include": [
+     "http.log.access"
+    ],
+    "writer": {
+     "filename": "/var/log/caddy/access.log",
+     "output": "file",
+     "roll_keep": 5,
+     "roll_keep_days": 30,
+     "roll_size_mb": 20
+    }
+   },
+   "default": {
+    "exclude": [
+     "http.log.access"
+    ]
+   }
+  }
+ }
+}

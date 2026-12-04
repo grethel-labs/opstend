@@ -31,6 +31,7 @@ import httpx
 from opstend import i18n, vulndata
 from opstend.core.models import Finding, FindingKind, Severity
 from opstend.core.store import Store
+from opstend.entry import service as entry_service
 from opstend.i18n import tr
 from opstend.security import advisories, images, scanner
 from opstend.security.cache import Cache
@@ -366,10 +367,32 @@ def feed_notice(name: str, error: str) -> Finding:
 
 
 def exposure(rt: Runtime) -> scanner.Exposure:
-    fleet = rt.fleet()
-    public = {f"service/{p.service_id}" for p in fleet.publications() if p.public}
-    public |= {p.proxy_host for p in fleet.publications() if p.public}
-    public |= images.reached_from_the_internet(rt.store.list("workload"), rt.store.list("node"))
+    """What the internet reaches. Facts, not labels: the public entries that are live
+    now and open to addresses outside private networks, the application behind each,
+    and the host the entry runs on. With a reverse proxy of your own OpsTend does not
+    know which machine that is, so no host is named for it.
+    """
+    adapters = dict(rt.adapters())
+    entry_apps = entry_service.entries(rt.store, adapters)
+    provider = entry_service.provider(rt.store, adapters)
+    # Without an entry and without a proxy of your own, nothing serves a name: public
+    # entries that are still stored (their entry was removed) reach nobody.
+    served = provider != "none"
+    live = [
+        p
+        for p in rt.fleet().publications()
+        if served and p.state == "live" and images.open_to_the_internet(p.access)
+    ]
+    public = {f"service/{p.service_id}" for p in live}
+    if provider != "external":
+        public |= {p.proxy_host for p in live if p.proxy_host}
+    public |= {e.host_id for e in entry_apps if e.host_id}
+    public |= images.reached_from_the_internet(
+        rt.store.list("workload"),
+        rt.store.list("node"),
+        rt.store.list("publication") if served else [],
+        {e.id for e in entry_apps},
+    )
     return scanner.Exposure(public, set())
 
 

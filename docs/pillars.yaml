@@ -112,7 +112,7 @@ pillars:
         - A failed host update is not rolled back.
         - Reading release notes and security advisories of applications.
         - On your own machines every backup is a full copy; only the copies outside the fleet keep what changed.
-        - Withdrawing public access automatically.
+        - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. Withdrawing public access by itself is built and tested, but has not run on lab machines.
     de:
       title: Server und Anwendungen warten sich selbst
       short: OpsTend bemerkt Probleme und behebt sie selbst, innerhalb von Regeln, Budgets und einem Notaus, die du festlegst.
@@ -131,7 +131,7 @@ pillars:
         - Ein fehlgeschlagenes Host-Update wird nicht zurückgerollt.
         - Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
         - Auf deinen eigenen Rechnern ist jedes Backup eine volle Kopie; nur die Kopien außer Haus speichern bloß Änderungen.
-        - Öffentliche Zugänge automatisch zurücknehmen.
+        - Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS. Öffentliche Zugänge selbst zurücknehmen ist gebaut und geprüft, aber auf Lab-Maschinen nicht gelaufen.
     fr:
       title: "Les serveurs et les applications s'entretiennent d'eux-mêmes"
       short: "OpsTend remarque les problèmes et les corrige de lui-même, dans le cadre de règles, de budgets et d'un arrêt d'urgence que vous maîtrisez."
@@ -150,7 +150,7 @@ pillars:
         - "Une mise à jour d'hôte qui échoue n'est pas annulée."
         - "La lecture des notes de version et des avis de sécurité des applications."
         - "Sur vos propres machines, chaque sauvegarde est une copie complète ; seules les copies hors du parc ne conservent que ce qui a changé."
-        - "Le retrait automatique de l'accès public."
+        - "Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public. Le retrait de l'accès public par OpsTend lui-même est construit et testé, mais n'a pas tourné sur les machines du labo."
     it:
       title: "Server e applicazioni si curano da soli"
       short: "OpsTend nota i problemi e li risolve da solo, entro regole, budget e un interruttore di emergenza che controlli tu."
@@ -169,7 +169,7 @@ pillars:
         - "Un aggiornamento dell'host non riuscito non viene annullato."
         - "La lettura delle note di rilascio e degli avvisi di sicurezza delle applicazioni."
         - "Sulle tue macchine ogni backup è una copia completa; solo le copie fuori dalla flotta conservano ciò che è cambiato."
-        - "Il ritiro automatico dell'accesso pubblico."
+        - "Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico. Il ritiro dell'accesso pubblico da parte di OpsTend stesso è costruito e provato, ma non ha girato sulle macchine del laboratorio."
     es:
       title: "Los servidores y las aplicaciones se cuidan solos"
       short: "OpsTend detecta los problemas y los arregla por sí solo, dentro de reglas, presupuestos y un interruptor de emergencia que controlas tú."
@@ -188,7 +188,7 @@ pillars:
         - "Una actualización fallida del host no se revierte."
         - "La lectura de notas de versión y avisos de seguridad de las aplicaciones."
         - "En tus propias máquinas cada copia de seguridad es una copia completa; solo las copias fuera de la flota guardan lo que ha cambiado."
-        - "La retirada automática del acceso público."
+        - "Publicar una aplicación a través de un nodo de entrada se ha ejecutado en las máquinas del laboratorio, con una autoridad de certificación propia del laboratorio, no con Let's Encrypt ni DNS público. La retirada del acceso público por el propio OpsTend está construida y probada, pero no se ha ejecutado en las máquinas del laboratorio."
 
   - id: adapters
     status: partly

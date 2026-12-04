@@ -8,12 +8,21 @@ is not in the file is ever removed.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from opstend.client import ApiError, Client, normalize_fingerprint
-from opstend.declare.schema import App, File, Host, NewNode, Proxmox, ProxmoxCluster
+from opstend.declare.schema import (
+    App,
+    File,
+    Host,
+    NewNode,
+    Proxmox,
+    ProxmoxCluster,
+    Publication,
+    PublicEntry,
+)
 
 
 @dataclass
@@ -35,6 +44,8 @@ class State:
     hosts: list[dict[str, Any]]
     integrations: list[dict[str, Any]]
     workloads: list[dict[str, Any]]
+    entry: dict[str, Any] = field(default_factory=dict)
+    publications: list[dict[str, Any]] = field(default_factory=list)
 
 
 async def current(client: Client) -> State:
@@ -44,6 +55,8 @@ async def current(client: Client) -> State:
         hosts=await client.get("/api/hosts"),
         integrations=await client.get("/api/integrations"),
         workloads=await client.get("/api/workloads"),
+        entry=await client.get("/api/public-entry"),
+        publications=await client.get("/api/publications"),
     )
 
 
@@ -248,6 +261,103 @@ def _app_change(wanted: App, file: File, state: State, base: Path) -> Change:
     return Change("apps", wanted.id, "create", f"install {wanted.app} on {where}", run)
 
 
+def _entry_changes(wanted: PublicEntry, state: State) -> list[Change]:
+    """One change per host the entry should run on, or the switch to a proxy of your own."""
+    if wanted.external:
+        if state.entry.get("provider") == "external":
+            return [Change("public_entry", "external", "unchanged", "your own reverse proxy")]
+
+        async def switch(client: Client) -> None:
+            await client.request("PUT", "/api/public-entry/external", {"enabled": True})
+
+        return [Change("public_entry", "external", "create", "use your own reverse proxy", switch)]
+    out = []
+    running = {e.get("host_name"): e for e in state.entry.get("entries", [])}
+    running |= {e.get("host"): e for e in state.entry.get("entries", [])}
+    default = state.entry.get("default_image") or ""
+    for name in wanted.hosts:
+        if name in running:
+            found = running[name]
+            if wanted.image is not None and found.get("image") != (wanted.image or default):
+
+                async def switch_image(client: Client, entry: str = found["workload"]) -> None:
+                    path = f"/api/public-entry/{entry}/image"
+                    await client.run_job(await client.request("PUT", path, {"image": wanted.image}))
+
+                what = wanted.image or "the image OpsTend provides"
+                out.append(
+                    Change("public_entry", name, "move", f"run Caddy from {what}", switch_image)
+                )
+                continue
+            detail = f"{found.get('state')} on {found.get('host_name')}"
+            out.append(Change("public_entry", name, "unchanged", detail))
+            continue
+
+        async def run(client: Client, name: str = name) -> None:
+            body: dict[str, Any] = {
+                "host": _host_id(await current(client), name),
+                "acme_email": wanted.acme_email,
+                "acme_root": wanted.acme_root,
+                "public_addresses": wanted.public_addresses,
+            }
+            if wanted.acme_directory:
+                body["acme_directory"] = wanted.acme_directory
+            if wanted.image:
+                body["image"] = wanted.image
+            await client.run_job(await client.post("/api/public-entry", body))
+
+        authority = wanted.acme_directory or "Let's Encrypt"
+        detail = f"run Caddy; certificates from {authority}"
+        if wanted.image:
+            detail += f"; your own image {wanted.image}"
+        out.append(Change("public_entry", name, "create", detail, run))
+    return out
+
+
+def _publication_change(wanted: Publication, state: State) -> Change:
+    found = next((p for p in state.publications if p["hostname"] == wanted.hostname), None)
+    if found:
+        if found.get("workload_id") != wanted.app:
+            detail = f"leads to {found.get('workload_id')}; not replaced"
+            return Change("publications", wanted.hostname, "differs", detail)
+        if sorted(found.get("access") or []) != sorted(wanted.access):
+            detail = "who may open it differs; remove it and publish again"
+            return Change("publications", wanted.hostname, "differs", detail)
+        if found.get("state") != "live":
+            return Change(
+                "publications", wanted.hostname, "differs", "withdrawn; restore it in the web app"
+            )
+        return Change("publications", wanted.hostname, "unchanged", f"live for {wanted.app}")
+
+    async def run(client: Client) -> None:
+        offered = (await client.get(f"/api/workloads/{wanted.app}/publications"))["ports"]
+        ports = [
+            o
+            for o in offered
+            if wanted.service in (None, o["service"]) and wanted.port in (None, o["port"])
+        ]
+        if len(ports) != 1:
+            raise ValueError(
+                f"publications.{wanted.hostname}: {wanted.app} offers {len(ports)} matching "
+                "ports; name 'service' and 'port'"
+            )
+        job = await client.post(
+            "/api/publications",
+            {
+                "workload": wanted.app,
+                "service": ports[0]["service"],
+                "port": ports[0]["port"],
+                "hostname": wanted.hostname,
+                "access": wanted.access,
+                "certificate": wanted.certificate,
+            },
+        )
+        await client.run_job(job)
+
+    who = ", ".join(wanted.access) if wanted.access else "anyone"
+    return Change("publications", wanted.hostname, "create", f"publish {wanted.app} for {who}", run)
+
+
 async def plan(client: Client, file: File, base: Path) -> list[Change]:
     """What `apply` would do, in the order it would do it."""
     state = await current(client)
@@ -257,6 +367,8 @@ async def plan(client: Client, file: File, base: Path) -> list[Change]:
         *(_proxmox_change(p, state, base) for p in file.proxmox),
         *(_cluster_change(c, file, state, base) for c in file.proxmox_clusters),
         *(_app_change(a, file, state, base) for a in file.apps),
+        *(_entry_changes(file.public_entry, state) if file.public_entry else []),
+        *(_publication_change(p, state) for p in file.publications),
     ]
 
 
