@@ -88,6 +88,27 @@ def _fid(*parts: str) -> str:
 
 def parse_trivy(report: dict[str, Any], target: str) -> list[Finding]:
     out = []
+    system = (report.get("Metadata") or {}).get("OS") or {}
+    if system.get("EOSL"):
+        name = f"{system.get('Family', '?')} {system.get('Name', '')}".strip()
+        out.append(
+            Finding(
+                id="eol-" + gap_id(target, f"os:{name}").removeprefix("gap-"),
+                target=target,
+                kind=FindingKind.CONFIGURATION,
+                severity=Severity.HIGH,
+                title=tr("{system} gets no security updates any more", system=name),
+                detail=tr(
+                    "Trivy reports that {system} has reached the end of its support: its "
+                    "packages are no longer fixed.",
+                    system=name,
+                ),
+                recommendation=tr(
+                    "Move to a release of the distribution that is still supported; for an "
+                    "application, use an image built on one."
+                ),
+            )
+        )
     for result in report.get("Results", []) or []:
         for v in result.get("Vulnerabilities", []) or []:
             sev = str(v.get("Severity", "MEDIUM")).lower()

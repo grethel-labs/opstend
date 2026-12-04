@@ -107,7 +107,11 @@ async def _with_service(
     gaps = advisories.gaps(report, host.host_id, name)
     return HostScan(
         host.host_id,
-        [*advisories.findings(report, host.host_id), *gaps],
+        [
+            *advisories.findings(report, host.host_id),
+            *gaps,
+            *advisories.unsupported(report, host.host_id, name),
+        ],
         not gaps,
         report.coverage,
     )

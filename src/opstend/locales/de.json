@@ -2418,5 +2418,10 @@
  "Show what the mirror holds": "Zeigen, was die Kopie enthält",
  "Lists every ecosystem with its number of records and the age of its data.": "Listet jedes Ökosystem mit der Zahl seiner Einträge und dem Alter seiner Daten.",
  "List the API keys": "API-Schlüssel auflisten",
- "Shows names, scopes and state. Keys themselves are stored as hashes and cannot be shown.": "Zeigt Namen, Rechte und Zustand. Die Schlüssel selbst sind nur als Hash gespeichert und können nicht angezeigt werden."
+ "Shows names, scopes and state. Keys themselves are stored as hashes and cannot be shown.": "Zeigt Namen, Rechte und Zustand. Die Schlüssel selbst sind nur als Hash gespeichert und können nicht angezeigt werden.",
+ "{ecosystem} gets no security advisories any more": "{ecosystem} bekommt keine Sicherheitsmeldungen mehr",
+ "The newest advisory for {ecosystem} is from {date}. Its {count} packages in {what} are probably no longer fixed, and new flaws in them are not recorded, so few findings do not mean they are safe.": "Die neueste Sicherheitsmeldung für {ecosystem} ist vom {date}. Seine {count} Pakete in {what} werden wahrscheinlich nicht mehr korrigiert, und neue Lücken darin werden nicht erfasst; wenige Funde heißen also nicht, dass sie sicher sind.",
+ "Move to a release of the distribution that is still supported; for an application, use an image built on one.": "Wechsle auf eine Version der Distribution, die noch unterstützt wird; für eine Anwendung nimm ein Image, das auf einer solchen aufbaut.",
+ "{system} gets no security updates any more": "{system} bekommt keine Sicherheitsupdates mehr",
+ "Trivy reports that {system} has reached the end of its support: its packages are no longer fixed.": "Trivy meldet, dass die Unterstützung für {system} beendet ist: Seine Pakete werden nicht mehr korrigiert."
 }

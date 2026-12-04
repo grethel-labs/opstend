@@ -91,6 +91,8 @@ class Coverage:
     source: str  # mirror | upstream | none
     updated: datetime | None
     packages: int = 0
+    # The newest advisory the mirror holds for exactly this release (services from 0.2).
+    newest: datetime | None = None
 
 
 @dataclass
@@ -130,6 +132,7 @@ def parse_report(data: Any) -> Report:
                 packages=int(item.get("packages") or 0)
                 if isinstance(item.get("packages"), int)
                 else 0,
+                newest=moment(item.get("newest")),
             )
         )
     return Report([f for f in data["findings"] if isinstance(f, dict)], coverage)
@@ -518,6 +521,48 @@ def notes(report: Report, target: str, what: str = "") -> list[Finding]:
                 recommendation=tr(
                     "No source of vulnerability data knows more about them. Keep the image "
                     "up to date."
+                ),
+            )
+        )
+    return out
+
+
+# A release without a new advisory for this long has most likely lost its security support.
+SILENT_DAYS = 365
+
+
+def unsupported(
+    report: Report, target: str, what: str = "", now: datetime | None = None
+) -> list[Finding]:
+    """A distribution release that has had no new advisory for a year: few findings then
+    mean that nobody looks any more, not that it is safe."""
+    now = now or datetime.now(UTC)
+    out = []
+    for c in report.coverage:
+        if c.source != "mirror" or c.newest is None or ":" not in c.ecosystem:
+            continue
+        newest = c.newest if c.newest.tzinfo else c.newest.replace(tzinfo=UTC)
+        if (now - newest).days < SILENT_DAYS:
+            continue
+        out.append(
+            Finding(
+                id="eol-" + scanner.gap_id(target, f"{c.ecosystem}:{what}").removeprefix("gap-"),
+                target=target,
+                kind=FindingKind.CONFIGURATION,
+                severity=Severity.HIGH,
+                title=tr("{ecosystem} gets no security advisories any more", ecosystem=c.ecosystem),
+                detail=tr(
+                    "The newest advisory for {ecosystem} is from {date}. Its {count} packages "
+                    "in {what} are probably no longer fixed, and new flaws in them are not "
+                    "recorded, so few findings do not mean they are safe.",
+                    ecosystem=c.ecosystem,
+                    date=newest.date().isoformat(),
+                    count=c.packages,
+                    what=what or target,
+                ),
+                recommendation=tr(
+                    "Move to a release of the distribution that is still supported; for an "
+                    "application, use an image built on one."
                 ),
             )
         )
