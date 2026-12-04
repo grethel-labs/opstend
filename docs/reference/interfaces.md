@@ -248,7 +248,9 @@ What stays yours: certificates, the proxy's own configuration and updates, passi
 the `Host` header and WebSocket upgrades, and that the proxy can reach `upstream` (a
 port offered to the local network is bound to its host's address; OpsTend sets no
 firewall rule for a proxy it does not run). OpsTend does not look at what the proxy
-serves; it counts every application in the list as reached from the internet.
+serves; it counts every application in the list as reached from the internet. Without
+an entry and without *I run a reverse proxy myself* the list is empty (`provider` is
+`none`): public entries that are still stored are served by nothing.
 
 ## Not yet
 

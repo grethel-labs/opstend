@@ -67,7 +67,9 @@ Each failed check says what to do, for example which DNS record to create.
 - At home, **forward TCP ports 80 and 443** on your router to the entry's host.
 - A host with a public address somewhere else (a rented server) needs no forwarding. It
   reaches applications at home through [OpsTend's VPN](network-modules.md); OpsTend opens
-  exactly the one address and port each publication needs.
+  exactly the one address and port each publication needs. OpsTend knows such a host
+  only by its address inside the VPN: enter its public address under **Public address
+  of this entry**, otherwise the checks cannot tell whether a name points to it.
 
 Port 80 only redirects to HTTPS and answers the certificate authority's check. Before
 the first name is published, the entry answers on port 443 only.
@@ -92,7 +94,9 @@ OpsTend. If you run an authority of your own, use it through ACME instead.
 An authority in a private network (an address such as `192.168.1.30`, or a name that
 leads to one) is otherwise out of reach for a sealed-in container. OpsTend opens the way
 to exactly that address and port for the entry. For a name, the leading node looks it
-up; the entry's host must get the same answer.
+up; the entry's host must get the same answer. The authority may also run on the
+entry's own host, if it listens on that host's address itself; a container there whose
+port is only forwarded is not reached.
 
 Certificates, their keys and the account at the authority are in the entry's volumes
 and part of its [backup](backups.md).
@@ -147,6 +151,12 @@ and tells you.
 
 Closing an application off, moving it or removing it is followed by the entry: it no
 longer sends requests where nothing should answer.
+
+**Removing the entry itself** takes its firewall rules and its ways through the VPN
+from the hosts first, then the container and its data, certificates included. The
+public entries stay in the list, shown as not served: nothing answers for them, and
+OpsTend no longer counts their applications as reached from the internet. An entry you
+set up later serves them again, with new certificates.
 
 ## What is logged and counted
 

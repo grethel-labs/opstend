@@ -612,7 +612,10 @@ async def test_what_the_watch_sees_when_a_name_stops_answering():
     await service.observe(world.ctx, force=True)
     seen = world.stored()["status"]
     assert seen["serving"] is False and seen["dns_ok"] is False
-    assert seen["addresses"] == ["198.51.100.9"] and "TLS alert" in seen["error"]
+    # Found in the lab: the page showed the error of the connection ("TLS alert") where
+    # the entry's log had the reason the certificate authority gave.
+    assert seen["addresses"] == ["198.51.100.9"]
+    assert "no valid A records" in seen["error"] and "TLS alert" not in seen["error"]
     assert world.stored()["hsts"] is False
 
 
@@ -650,3 +653,46 @@ def test_the_slot_says_what_fills_it():
     world.store.put("workload", "old", removed)
     assert [e.id for e in service.entries(world.store, CATALOG)] == ["entry"]
     assert timedelta(minutes=1) < service.CHECK_EVERY
+
+
+async def test_publishing_loads_hsts_in_the_same_job_once_the_certificate_was_seen():
+    """Found in the lab: the name was published, HSTS was noted, and the entry then
+    counted as out of date until OpsTend brought it up to date in a job of its own."""
+    world = World(entry(), app("media", HOME))
+    done = await world.publish()
+    assert "Strict-Transport-Security" not in json.dumps(world.hosts.loaded)
+    assert await service.verify(world.ctx, "publication.publish", done["p"], done["result"])
+    assert world.stored()["hsts"] is True
+    assert "Strict-Transport-Security" in json.dumps(world.hosts.loaded)
+    assert not service.stale(world.store, CATALOG)
+
+
+async def test_an_entry_that_is_being_set_up_is_not_brought_up_to_date_yet():
+    """Found in the lab: between the preview of setting the entry up and its container
+    running, OpsTend tried to load a configuration and failed with "no such container"."""
+    world = World({**entry(), "state": "deploying"}, app("media", HOME))
+    assert service.stale(world.store, CATALOG), "nothing was given to any host yet"
+    assert not service.due(world.store, CATALOG)
+    assert not service.overview(world.store, CATALOG)["stale"]
+    doc = world.store.get("workload", "entry")
+    world.store.put("workload", "entry", {**doc, "state": "running"})
+    assert service.due(world.store, CATALOG)
+    await service.run(world.ctx, "entry.apply", {})
+    assert not service.due(world.store, CATALOG)
+
+
+async def test_when_the_last_entry_goes_no_name_is_shown_as_answering():
+    """Found in the lab: for minutes after the entry was removed, its public entries
+    still showed the certificate and "answers" that were seen through it."""
+    world = World(entry(), app("media", HOME))
+    done = await world.publish()
+    await service.verify(world.ctx, "publication.publish", done["p"], done["result"])
+    assert world.stored()["status"]["serving"] is True
+    await service.run(world.ctx, "entry.release", {"workload": "entry"})
+    after = world.stored()
+    assert after["state"] == "live", "kept: the next entry serves it again"
+    assert after["status"]["serving"] is None and not after["status"]["certificate_until"]
+    # With an entry again, the watch does not wait for its next round to look.
+    assert await service.observe(world.ctx) == 1
+    assert world.stored()["status"]["serving"] is True
+    assert await service.observe(world.ctx) == 0

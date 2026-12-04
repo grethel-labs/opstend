@@ -42,7 +42,7 @@ from opstend.i18n import tr
 from opstend.system_services import Slot
 from opstend.workloads.isolation import PRIVATE_4
 from opstend.workloads.models import ENTRY_LINK as LINK_REASON
-from opstend.workloads.models import Connection, Workload
+from opstend.workloads.models import Connection, Workload, WorkloadState
 
 log = logging.getLogger("opstend.entry")
 
@@ -231,11 +231,13 @@ async def checks(
     if found:
         first = found[0]
         host = _hosts(ctx.store).get(first.host_id or "")
+        tunnel, _ = _tunnel_sources(ctx.store, first.host_id or "", "")
         entry = preflight.Entry(
             name=host.name if host else first.id,
             address=host.address if host else "",
             public=public_addresses(first),
             running=first.state in ("running", "deploying"),
+            tunnel=bool(host and tunnel and host.address == tunnel),
         )
     if ctx.live:
         return await preflight.run(
@@ -603,6 +605,17 @@ def stale(store: Store, adapters: dict[str, Any]) -> bool:
     }
 
 
+def due(store: Store, adapters: dict[str, Any]) -> bool:
+    """Whether the entry should be brought up to date now: it is out of date, and every
+    entry runs. One that is being set up, moved, updated or restored has no container to
+    load anything into, and the job that does that looks at the entry when it is done;
+    one that is stopped or failed has to run again first.
+    """
+    if any(e.state != WorkloadState.RUNNING for e in entries(store, adapters)):
+        return False
+    return stale(store, adapters)
+
+
 # --- making the hosts match -------------------------------------------------------------
 
 
@@ -869,6 +882,9 @@ def external_routes(store: Store, adapters: dict[str, Any]) -> list[dict[str, An
     A name that is withdrawn, or whose application is gone, stopped being offered or
     closed off, is not in the list: the proxy must stop serving it.
     """
+    if provider(store, adapters) == "none":
+        # Nothing serves a name: public entries that are still stored wait for an entry.
+        return []
     hosts = _hosts(store)
     workloads = {d["id"]: Workload.model_validate(d) for d in store.list("workload")}
     out = []
@@ -1089,6 +1105,21 @@ def _fill(ctx: Ctx, doc: dict[str, Any]) -> dict[str, Any]:
     return doc
 
 
+async def _nothing_serves(ctx: Ctx) -> None:
+    """The last entry goes: what was seen of each name through it is no longer true.
+    The public entries stay stored and are served again by the next entry.
+    """
+    now = datetime.now(UTC)
+    for pub in publications(ctx.store):
+        doc = ctx.store.get("publication", pub.id)
+        if doc is None or pub.state != PublicationState.LIVE:
+            continue
+        doc["status"] = PublicationStatus(checked_at=now, requests=pub.status.requests).model_dump(
+            mode="json"
+        )
+        await _put(ctx, doc)
+
+
 async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
     """Carry out one step of a job. Each change is: store it, then sync."""
     managed = bool(entries(ctx.store, ctx.adapters()))
@@ -1096,7 +1127,10 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
         return await sync(ctx)
     if action == "entry.release":
         # Before an entry is removed: nothing on the hosts keeps pointing at it.
-        return await sync(ctx, strict=False, without=p["workload"])
+        result = await sync(ctx, strict=False, without=p["workload"])
+        if not entries(ctx.store, ctx.adapters(), without=p["workload"]):
+            await _nothing_serves(ctx)
+        return result
     if action == "entry.image":
         return await _use_image(ctx, p["workload"], str(p.get("image") or ""))
     pub_id = p["publication"]
@@ -1187,6 +1221,14 @@ async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any
         raise EntryError(tr("{name} still answers through the entry.", name=hostname))
     if ok and want:
         await observe(ctx, only=p["publication"])
+        if stale(ctx.store, adapters):
+            # The certificate was seen working, which turns on HSTS for the name: it is
+            # loaded now, as part of this job. If that fails, the name stays published
+            # and the entry counts as out of date.
+            try:
+                await sync(ctx, strict=False)
+            except Exception as exc:
+                log.warning("HSTS for %s is not loaded yet: %s", hostname, exc)
     return ok
 
 
@@ -1245,7 +1287,9 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
         if pub.state != PublicationState.LIVE or (only is not None and pub.id != only):
             return False
         last = pub.status.checked_at
-        return bool(force or only is not None or not last or now - last >= CHECK_EVERY)
+        # Never seen through an entry (it was set up a moment ago): look at once.
+        unknown = bool(found) and pub.status.serving is None
+        return bool(force or only is not None or not last or unknown or now - last >= CHECK_EVERY)
 
     every = publications(ctx.store)
     if not any(due(pub) for pub in every):
@@ -1286,7 +1330,8 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
             status.certificate_until = seen.until
             status.certificate_issuer = seen.issuer
             if not seen.serving:
-                why = seen.error or await _why_no_certificate(ctx, entry, pub.hostname)
+                # What the certificate authority said tells more than a failed connection.
+                why = await _why_no_certificate(ctx, entry, pub.hostname) or seen.error
                 status.error = why or str(tr("The entry does not answer for this name."))
             status.requests = counted if ctx.live else pub.status.requests
         problem = desired(ctx.store, adapters).problems.get(pub.id)
@@ -1342,7 +1387,7 @@ def overview(store: Store, adapters: dict[str, Any]) -> dict[str, Any]:
             for e in found
         ],
         "can_add": len(found) < MAX_ENTRIES,
-        "stale": stale(store, adapters),
+        "stale": due(store, adapters),
         "publications": len(store.list("publication")),
     }
 

@@ -1666,7 +1666,7 @@ class Runtime:
             updates=fleet.updates(),
             publications={p.service_id: p.id for p in fleet.publications()},
             public_entries=entry_service.live_by_workload(self.store),
-            entry_stale=not self.demo and entry_service.stale(self.store, dict(self.adapters())),
+            entry_stale=not self.demo and entry_service.due(self.store, dict(self.adapters())),
             workloads=self.store.list("workload"),
             backups=self.store.list("backup"),
             app_updates=self.store.list("app_update"),

@@ -642,6 +642,17 @@ def test_the_scan_counts_what_is_published_now_and_where_the_entry_runs(client):
     assert {"workload/entry", "linux:edge-01"} <= reached
 
 
+def test_without_an_entry_nothing_is_served_and_nothing_counts_as_reached(client):
+    """Found in the lab: after the entry was removed, its public entries stayed in what
+    is stored, and the scan went on counting their applications as reached."""
+    finish(client, client.delete("/api/public-entry/entry"))
+    assert names(client)["status.workshop.example"]["state"] == "live", "kept for a new entry"
+    reached = fleet.exposure(client.rt).public
+    assert not {"service/wl-kuma", "workload/kuma", "workload/entry", "linux:edge-01"} & reached
+    listed = client.get("/api/public-entry/routes").json()
+    assert listed["provider"] == "none" and listed["routes"] == []
+
+
 def test_with_a_reverse_proxy_of_your_own_the_scan_names_no_host(client):
     finish(client, client.delete("/api/public-entry/entry"))
     client.put("/api/public-entry/external", json={"enabled": True})
