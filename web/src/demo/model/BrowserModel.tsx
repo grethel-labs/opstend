@@ -124,6 +124,7 @@ export default function BrowserModel(props: {
           {!done && <button className="btn small ghost" onClick={() => running.current?.abort()}><Icon name="stop" size={14} />{t("Stop")}</button>}
           {done && !removed && state.stored && <button className="btn small ghost" onClick={drop}><Icon name="close" size={14} />{t("Remove the model from this device")}</button>}
           {removed && <span className="small muted" role="status">{t("The model was removed from this device.")}</span>}
+          {state.notKept && <span className="small muted" data-testid="browser-model-not-kept">{t("This browser did not keep the model ({error}), so it runs from memory and is downloaded again next time. A private window often has too little room.", { error: state.notKept })}</span>}
         </div>
       </div>
     );

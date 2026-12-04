@@ -57,7 +57,10 @@ discarded and never reaches the engine.
    built-in ChatML template instead of the one in the file.
 4. **Checked again on every load.** The file is kept in this site's Cache Storage, so a
    second visit does not download it again; before each load all checks run again and a
-   stored file that fails them is removed.
+   stored file that fails them is removed. The file is checked in memory before it is
+   offered to the browser's storage. A browser that does not keep it (a private window
+   often has too little room) still runs it from memory and says so; the next visit
+   downloads it again.
 
 **Remove the model from this device** (under the offer and under every answer) deletes
 it. Clearing this site's data in the browser does the same.

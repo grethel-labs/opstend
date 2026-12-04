@@ -2,13 +2,13 @@
 // responsive while 400 MB are hashed. It answers one request at a time; the page stops
 // a download by ending the worker.
 import { CACHE, MODEL } from "./spec";
-import { download, open, StoreError, type Progress } from "./store";
+import { download, memoryStore, open, StoreError, type Progress } from "./store";
 
 export type Request = { type: "status" } | { type: "prepare"; download: boolean } | { type: "remove" };
 export type Reply =
   | { type: "status"; stored: boolean }
   | { type: "progress"; progress: Progress }
-  | { type: "ready"; blob: Blob }
+  | { type: "ready"; blob: Blob; kept: boolean; why: string }
   | { type: "missing" }
   | { type: "removed" }
   | { type: "error"; code: StoreError["code"]; message: string };
@@ -42,16 +42,35 @@ async function handle(request: Request) {
     if ("caches" in self) await caches.delete(CACHE);
     return send({ type: "removed" });
   }
-  const store = await cache();
-  let blob = await open(MODEL, store, report);
-  if (!blob) {
-    if (!request.download) return send({ type: "missing" });
-    await room();
-    await download(MODEL, store, fetch, report);
-    blob = await open(MODEL, store, report);
+  // A browser that will not keep the file (a private window, too little room) still
+  // runs it: the file is downloaded into memory, checked, and only then offered to the
+  // browser's storage.
+  let store: Cache | null = null;
+  let why = "";
+  try {
+    store = await cache();
+  } catch (e) {
+    why = String((e as Error).message ?? e);
   }
+  const found = store ? await open(MODEL, store, report) : null;
+  if (found) return send({ type: "ready", blob: found, kept: true, why: "" });
+  if (!request.download) return send({ type: "missing" });
+  const held = memoryStore();
+  await download(MODEL, held, fetch, report);
+  const blob = await open(MODEL, held, report);
   if (!blob) throw new StoreError("storage", "the file was not kept");
-  send({ type: "ready", blob });
+  let kept = false;
+  if (store) {
+    try {
+      await room();
+      await store.put(MODEL.url, new Response(blob, { headers: { "content-type": "application/octet-stream", "content-length": String(MODEL.size) } }));
+      kept = true;
+    } catch (e) {
+      await store.delete(MODEL.url).catch(() => undefined);
+      why = String((e as Error).message ?? e);
+    }
+  }
+  send({ type: "ready", blob, kept, why });
 }
 
 scope.onmessage = (e) => {
