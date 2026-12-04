@@ -32,8 +32,9 @@ import shutil
 import subprocess
 import sys
 import time
+import zipfile
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -121,6 +122,35 @@ def pick_release(releases: list[dict[str, Any]], channel: str = "stable") -> Rel
         if best is None or newer(cand.version, best.version):
             best = cand
     return best
+
+
+LOCKED = "opstend/service/locked/"
+
+
+def tested_versions(wheel: Path, work: Path, uv: str, env: dict[str, str]) -> list[str]:
+    """`-c <file>` naming every dependency at the version the release was tested with
+    (its uv.lock travels in the package); nothing for an older package without one.
+    """
+    with zipfile.ZipFile(wheel) as z:
+        if LOCKED + "uv.lock" not in z.namelist():
+            return []
+        if work.exists():
+            shutil.rmtree(work)
+        work.mkdir(parents=True)
+        for name in ("uv.lock", "pyproject.toml"):
+            (work / name).write_bytes(z.read(LOCKED + name))
+    out = work / "constraints.txt"
+    subprocess.run(
+        [uv, "export", "-q", "--frozen", "--no-dev", "--no-emit-project", "--no-hashes",
+         "--extra", "signing", "--project", str(work), "-o", str(out)],
+        check=True,
+        env=env,
+    )  # fmt: skip
+    return ["-c", str(out)]
+
+
+def two_weeks_ago() -> str:
+    return (datetime.now(UTC) - timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def expected_hash(sums: str, name: str) -> str:
@@ -425,11 +455,22 @@ class SelfUpdater:
             if platform.machine().startswith("armv7")
             else []
         )
-        subprocess.run(
-            [uv, "pip", "install", "-q", *extra, f"{path}[signing]"],
-            check=True,
-            env={**env, "VIRTUAL_ENV": str(dest)},
-        )
+        # Every dependency at the version the release was tested with; a package that came
+        # out an hour ago never reaches a node.
+        pins = tested_versions(path, work / "locked", uv, env)
+        target = {**env, "VIRTUAL_ENV": str(dest)}
+        install = [uv, "pip", "install", "-q", *extra]
+        try:
+            subprocess.run([*install, *pins, f"{path}[signing]"], check=True, env=target)
+        except subprocess.CalledProcessError:
+            # piwheels builds for armv7 can lag behind: there, versions at least two weeks old.
+            if not (extra and pins):
+                raise
+            subprocess.run(
+                [*install, "--exclude-newer", two_weeks_ago(), f"{path}[signing]"],
+                check=True,
+                env=target,
+            )
         # Keep the package: hosts added through this node get exactly this version.
         (dest / "wheel").mkdir(exist_ok=True)
         shutil.copy2(path, dest / "wheel" / rel.wheel_name)
