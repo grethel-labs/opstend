@@ -59,14 +59,14 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
   decision can be approved from the notification through a signed one-time link.
 - [x] Per machine: which updates install by themselves.
 - [x] OpsTend as an MCP server; Zorec calls tools; the model service in its own repository.
-- [ ] **Vulnerability data as a slot:** built in (osv.dev, KEV and EPSS asked directly),
+- [x] **Vulnerability data as a slot:** built in (osv.dev, KEV and EPSS asked directly),
   or from the vulnerability service
   ([grethel-labs/advisories](https://github.com/grethel-labs/advisories): the OSV API
   over a local mirror, with KEV and EPSS), run by OpsTend or elsewhere; with the service
   the search works without internet.
-- [ ] **Public entries:** an application published through HTTPS from an entry node,
+- [x] **Public entries:** an application published through HTTPS from an entry node,
   certificates by ACME, withdrawing live.
-- [ ] **The model service run by OpsTend:** grethel-labs/inference as the managed
+- [x] **The model service run by OpsTend:** grethel-labs/inference as the managed
   provider of the AI model slot, models from a fixed table, installed without AI.
 - [ ] **The services at their own 1.0:** advisories and inference, each tested on lab
   machines.
@@ -314,6 +314,9 @@ later as a managed system).
 | Site VPN for external hosts (WireGuard hub with virtual address, move, failover) | done | unit tests; **live** behind a NAT lab router: planned move 0.6–0.8 s without tunnel traffic (4 of 4), failover after a hard stop of the hub's VM 86 s |
 | Proxmox HA clusters (join nodes, per-guest HA with checks) | done | contract + browser tests; **live** on nested PVE 9.3: cluster formed from the app, HA guest restarted on another node about 2 minutes after its node was killed |
 | Moving applications between hosts (pre-copy, short stop, rollback, fixed address) | done | unit tests incl. two agents over sockets; **live**: Uptime Kuma with 150 MB data, checksum identical, 5 s unreachable on its fixed address, address restored after reboot; rollback seen on a real failure |
+| Vulnerability data as a slot (built in, or the advisories service run by OpsTend or elsewhere) | done | unit + API tests; **live** on 2026-12-04 with OpsTend 0.42.3: advisories 0.2.0 run by OpsTend on a lab node, a full scan of five hosts and eleven application images through the service in 20 s, every target checked, data 2.8 hours old |
+| Public entries (Caddy on an entry node, ACME, withdrawing live) | done | unit tests, real Caddy against Pebble in CI; **live** on a build of the branch (see PR #138) and again on 2026-12-04 with OpsTend 0.42.3: entry set up on the node at another site, an application at home published, HTTPS answered, HTTP redirected with 308, security headers; withdrawn (no connection), restored, removed (no connection, nothing left). Not live: Let's Encrypt with public DNS, a router forwarding 80/443 |
+| The model service run by OpsTend (grethel-labs/inference from its adapter, models from a fixed table, or the AI gateway) | done | unit + API + browser tests; **live** on development builds of PR #139: inference 0.1.0 with qwen3-0.6b installed in one job, Zorec answered with it, going back restored the previous models; on 2026-12-04 with OpsTend 0.42.3: the AI gateway 0.2.0 as the model service, Zorec connected through it |
 
 ### Lab reference (verified on 2026-11-28)
 
