@@ -2404,5 +2404,19 @@
  "OpsTend does not know the switches on the way": "OpsTend ne connaît pas les commutateurs sur le chemin",
  "OpsTend does not know how {name} is connected, so it cannot check the way": "OpsTend ne sait pas comment {name} est raccordé et ne peut donc pas vérifier le chemin",
  "OpsTend cannot check the whole way from {source} to {target}.": "OpsTend ne peut pas vérifier tout le chemin de {source} à {target}.",
- "cannot be checked": "invérifiable"
+ "cannot be checked": "invérifiable",
+ "Answers which known vulnerabilities affect a list of packages, from a local mirror of OSV, CISA KEV and FIRST EPSS data.": "Indique quelles vulnérabilités connues touchent une liste de paquets, à partir d'une copie locale des données OSV, CISA KEV et FIRST EPSS.",
+ "Installed at the first start as the admin key named \"initial\". Clients send it as \"Authorization: Bearer <key>\". At least 24 characters.": "Installée au premier démarrage comme clé d'administration nommée \"initial\". Les programmes l'envoient sous la forme \"Authorization: Bearer <key>\". Au moins 24 caractères.",
+ "Ecosystems to mirror": "Écosystèmes à copier",
+ "OSV ecosystem names, separated by commas. Fewer ecosystems need less disk and time.": "Noms des écosystèmes OSV, séparés par des virgules. Moins d'écosystèmes demandent moins de disque et de temps.",
+ "Time between refreshes": "Délai entre deux mises à jour",
+ "For example 30m, 6h or 1d. 0 switches the schedule off.": "Par exemple 30m, 6h ou 1d. 0 désactive le calendrier.",
+ "The service answers": "Le service répond",
+ "Calls without a key are refused": "Les appels sans clé sont refusés",
+ "Refresh the data now": "Mettre les données à jour maintenant",
+ "Downloads what changed since the last refresh. Does nothing if a refresh is running.": "Télécharge ce qui a changé depuis la dernière mise à jour. Ne fait rien si une mise à jour est en cours.",
+ "Show what the mirror holds": "Montrer ce que contient la copie",
+ "Lists every ecosystem with its number of records and the age of its data.": "Liste chaque écosystème avec son nombre d'entrées et l'âge de ses données.",
+ "List the API keys": "Lister les clés d'API",
+ "Shows names, scopes and state. Keys themselves are stored as hashes and cannot be shown.": "Affiche les noms, les droits et l'état. Les clés elles-mêmes sont stockées sous forme de hachage et ne peuvent pas être affichées."
 }

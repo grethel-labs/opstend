@@ -2404,5 +2404,19 @@
  "OpsTend does not know the switches on the way": "OpsTend non conosce gli switch lungo il percorso",
  "OpsTend does not know how {name} is connected, so it cannot check the way": "OpsTend non sa come è collegato {name} e quindi non può verificare il percorso",
  "OpsTend cannot check the whole way from {source} to {target}.": "OpsTend non può verificare l'intero percorso da {source} a {target}.",
- "cannot be checked": "non verificabile"
+ "cannot be checked": "non verificabile",
+ "Answers which known vulnerabilities affect a list of packages, from a local mirror of OSV, CISA KEV and FIRST EPSS data.": "Indica quali vulnerabilità note riguardano un elenco di pacchetti, da una copia locale dei dati di OSV, CISA KEV e FIRST EPSS.",
+ "Installed at the first start as the admin key named \"initial\". Clients send it as \"Authorization: Bearer <key>\". At least 24 characters.": "Installata al primo avvio come chiave di amministrazione di nome \"initial\". I programmi la inviano come \"Authorization: Bearer <key>\". Almeno 24 caratteri.",
+ "Ecosystems to mirror": "Ecosistemi da copiare",
+ "OSV ecosystem names, separated by commas. Fewer ecosystems need less disk and time.": "Nomi degli ecosistemi OSV, separati da virgole. Meno ecosistemi richiedono meno disco e meno tempo.",
+ "Time between refreshes": "Tempo tra due aggiornamenti",
+ "For example 30m, 6h or 1d. 0 switches the schedule off.": "Per esempio 30m, 6h o 1d. 0 disattiva la pianificazione.",
+ "The service answers": "Il servizio risponde",
+ "Calls without a key are refused": "Le chiamate senza chiave vengono rifiutate",
+ "Refresh the data now": "Aggiorna i dati ora",
+ "Downloads what changed since the last refresh. Does nothing if a refresh is running.": "Scarica ciò che è cambiato dall'ultimo aggiornamento. Non fa nulla se un aggiornamento è in corso.",
+ "Show what the mirror holds": "Mostra cosa contiene la copia",
+ "Lists every ecosystem with its number of records and the age of its data.": "Elenca ogni ecosistema con il numero delle voci e l'età dei dati.",
+ "List the API keys": "Elenca le chiavi API",
+ "Shows names, scopes and state. Keys themselves are stored as hashes and cannot be shown.": "Mostra nomi, permessi e stato. Le chiavi stesse sono salvate come hash e non si possono mostrare."
 }

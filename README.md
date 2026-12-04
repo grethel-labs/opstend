@@ -104,6 +104,7 @@ Each runs sealed in, with the devices and network access you allow – try it in
 
 | Application | What it does |
 | --- | --- |
+| [Advisories](https://github.com/grethel-labs/advisories) | Answers which known vulnerabilities affect a list of packages, from a local mirror of OSV, CISA KEV and FIRST EPSS data. |
 | [Gitea](https://gitea.com) | Git hosting with issues, pull requests and packages. |
 | [Home Assistant](https://www.home-assistant.io) | Home automation for lights, sensors and devices. |
 | [Jellyfin](https://jellyfin.org) | Media server for films, series, music and photos. |

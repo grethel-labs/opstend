@@ -105,6 +105,7 @@ zuerst in einer Sandbox aus.
 
 | Anwendung | Was sie tut |
 | --- | --- |
+| [Advisories](https://github.com/grethel-labs/advisories) | Beantwortet, welche bekannten Schwachstellen eine Liste von Paketen betreffen, aus einer lokalen Kopie der Daten von OSV, CISA KEV und FIRST EPSS. |
 | [Gitea](https://gitea.com) | Git-Hosting mit Issues, Pull Requests und Paketen. |
 | [Home Assistant](https://www.home-assistant.io) | Hausautomation für Licht, Sensoren und Geräte. |
 | [Jellyfin](https://jellyfin.org) | Medienserver für Filme, Serien, Musik und Fotos. |
