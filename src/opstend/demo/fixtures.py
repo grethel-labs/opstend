@@ -995,7 +995,10 @@ def load(store: Store) -> None:
     put_all("client", CLIENTS, key="mac")
     put_all("tunnel", TUNNELS)
     put_all("publication", PUBLICATIONS)
-    put_all("node", NODES)
+    # The nodes were made when this module was imported; a demo started later must not
+    # find them silent (30 s marks a node suspect) before its first tick.
+    seen = datetime.now(UTC)
+    put_all("node", [n.model_copy(update={"last_seen": seen}) for n in NODES])
     put_all("update", UPDATES)
     put_all("finding", FINDINGS)
     # The last security scan, as the built-in lookup leaves it.
