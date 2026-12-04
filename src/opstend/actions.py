@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import shlex
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -25,6 +26,8 @@ from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.workloads import closeoff
+
+log = logging.getLogger("opstend.actions")
 
 
 class Backend(Protocol):
@@ -125,6 +128,15 @@ ENTRY_REVERSIBLE = frozenset(
 )
 # After these the public entry looks again at where the application is.
 ENTRY_FOLLOWS = REBUILDS | {"workload.remove"}
+# After these the vulnerability data slot reads the connection of the service it uses
+# again (a new authority when its data was lost, a new address when it moved).
+VULNERABILITY_FOLLOWS = REBUILDS - {"workload.deploy"}
+# Steps of the slot that are undone, and the key their result needs for it.
+VULNERABILITY_UNDO = {
+    "vulnerability_data.use": "before",
+    "vulnerability_data.https": "before",
+    "vulnerability_data.connect": "workload",
+}
 # Actions whose own endpoint checks what they may be given. Creating them as free-form
 # jobs would skip those checks, so `POST /api/jobs` refuses them.
 OWN_ENDPOINT = frozenset(
@@ -141,6 +153,8 @@ OWN_ENDPOINT = frozenset(
         "publication.publish",
         "vpn.access",
         "vpn.move",
+        "vulnerability_data.connect",
+        "vulnerability_data.https",
         "vulnerability_data.load",
         "vulnerability_data.use",
         "workload.backup",
@@ -165,10 +179,25 @@ ADMIN_ONLY = frozenset(
         "model_service.forget",
         "vpn.access",
         "vpn.move",
+        "vulnerability_data.connect",
+        "vulnerability_data.https",
         "vulnerability_data.load",
         "vulnerability_data.use",
     }
 )
+
+
+async def follow_vulnerability(slot: Any, action: str, p: dict[str, Any]) -> None:
+    """After an application was built again: the vulnerability data slot reads its
+    connection again if it is the service the scan uses. A failure is logged and left
+    to the scan, which says that the service cannot be reached and what to do.
+    """
+    if action not in VULNERABILITY_FOLLOWS or not p.get("workload") or slot is None:
+        return
+    try:
+        await slot("vulnerability_data.follow", {"workload": p["workload"]})
+    except Exception as exc:  # the change itself succeeded
+        log.warning("reading the connection of %s again failed: %s", p["workload"], exc)
 
 
 def own_secrets(store: Store, workload_id: str, secret_ids: dict[str, str]) -> None:
@@ -569,6 +598,22 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 workload=w(p),
             ),
         ),
+        "vulnerability_data.https": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Switch {workload} to HTTPS only, with a certificate for the address OpsTend "
+                "reaches it at. First tried on a copy of its data",
+                workload=w(p),
+            ),
+        ),
+        "vulnerability_data.connect": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Read the address and the certificate authority of {workload} from the "
+                "application itself; from then on OpsTend trusts only that authority for it",
+                workload=w(p),
+            ),
+        ),
         "vulnerability_data.load": (
             Category.DEPLOY,
             lambda p: tr(
@@ -802,6 +847,14 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         k: (s.get("workload", p["workload"]) or {}).get(k)
         for k in ("services", "settings", "secrets", "host_id")
     },
+    # What is switched to HTTPS is the application as it runs and its adapter as it is.
+    "vulnerability_data.https": lambda p, s: [
+        {
+            k: (s.get("workload", p["workload"]) or {}).get(k)
+            for k in ("services", "settings", "secrets", "host_id", "address")
+        },
+        getattr(adapter_of(s, p["workload"]), "version", None),
+    ],
     "workload.update": lambda p, s: {
         **{
             k: (s.get("workload", p["workload"]) or {}).get(k)
@@ -1229,6 +1282,8 @@ class DemoBackend:
             "workload.close",
             "model_service.connect",
             "model_service.forget",
+            "vulnerability_data.connect",
+            "vulnerability_data.https",
             "vulnerability_data.use",
             *ENTRY_REVERSIBLE,
         }
@@ -1238,7 +1293,11 @@ class DemoBackend:
         if action in ("model_service.connect", "model_service.forget") and "before" in result:
             await self.model_service("undo:" + action, result)
             return
-        if action == "vulnerability_data.use" and "before" in result:
+        if (
+            action in ("vulnerability_data.use", "vulnerability_data.https",
+                       "vulnerability_data.connect")
+            and VULNERABILITY_UNDO[action] in result
+        ):  # fmt: skip
             await self.vulnerability("undo:" + action, result)
             return
         if action == "workload.close" and "previous" in result:
@@ -1347,6 +1406,7 @@ class LiveBackend:
         if action in ENTRY_FOLLOWS and p.get("workload") and self.entry is not None:
             # The public entry follows an application that was built again or moved.
             await self.entry("follow", action, p, result)
+        await follow_vulnerability(self.vulnerability, action, p)
         return result
 
     async def _call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
@@ -1899,14 +1959,19 @@ class LiveBackend:
     reversible = frozenset(
         {"adapter.build", "vpn.access", "unifi.port_profile", "workload.close", "secrets.move",
          "router.block", "router.unblock", "model_service.connect", "model_service.forget",
-         "vulnerability_data.use", *ENTRY_REVERSIBLE}
+         "vulnerability_data.connect", "vulnerability_data.https", "vulnerability_data.use",
+         *ENTRY_REVERSIBLE}
     )  # fmt: skip
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
         if action in ("model_service.connect", "model_service.forget") and "before" in result:
             await self.model_service("undo:" + action, result)
             return
-        if action == "vulnerability_data.use" and "before" in result:
+        if (
+            action in ("vulnerability_data.use", "vulnerability_data.https",
+                       "vulnerability_data.connect")
+            and VULNERABILITY_UNDO[action] in result
+        ):  # fmt: skip
             await self.vulnerability("undo:" + action, result)
             return
         if action == "secrets.move":

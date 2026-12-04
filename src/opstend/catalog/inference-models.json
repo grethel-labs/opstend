@@ -1,7 +1,7 @@
 {
   "_vendored": [
-    "Vendored unchanged from https://github.com/grethel-labs/inference, release 0.1.0 (asset models-table.json),",
-    "models/table.json at commit ae1bb965cc58a4df770f01a5df0bbddeab3010e3; only this key was added.",
+    "Vendored unchanged from https://github.com/grethel-labs/inference, release 0.3.0 (asset models-table.json),",
+    "models/table.json at commit 78c03917311b5173fef4d3cedd80f66a08032217; only this key was added.",
     "Replace it as a whole with the copy of a later release; do not edit it here."
   ],
   "schema": 1,
@@ -15,6 +15,7 @@
       "file": "Qwen3-0.6B-Q4_K_M.gguf",
       "size": 396705472,
       "sha256": "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
+      "template": "qwen3",
       "license": "apache-2.0",
       "context": 4096,
       "context_max": 40960,
@@ -39,6 +40,7 @@
       "file": "Qwen3.5-4B-Q4_K_M.gguf",
       "size": 2740937888,
       "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+      "template": "qwen3.5",
       "license": "apache-2.0",
       "context": 32768,
       "context_max": 262144,
@@ -61,6 +63,7 @@
       "file": "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
       "size": 22853663008,
       "sha256": "55983c5a75a1ab969824077b3bb3de4146e82a9234072b48ad4e8f92ad3fe9f1",
+      "template": "qwen3.6",
       "license": "apache-2.0",
       "context": 262144,
       "context_max": 262144,

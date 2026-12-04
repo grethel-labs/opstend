@@ -399,10 +399,12 @@ def routes(
         title: str | None = None,
         deploy: dict[str, Any] | None = None,
         images: dict[str, str] | None = None,
+        host_settings: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     ) -> Any:
         """Install, with further steps after the deployment in the same job. `deploy`
         adds parameters to the deployment step, `title` names the job, `images` replaces
-        the image of a service; the route that passes it has checked it.
+        the image of a service; the route that passes it has checked it. `host_settings`
+        gives settings that depend on the host the application lands on.
         """
         found = rt.adapters().get(req.adapter)
         if found is None:
@@ -421,6 +423,14 @@ def routes(
         info = manager.preview(w, adapter_def, hosts(), workloads())
         if info["host"] is None:
             raise HTTPException(409, info["problems"][0])
+        if host_settings is not None:
+            extra = host_settings(rt.store.get("host", info["host"]) or {})
+            if extra:
+                req = req.model_copy(update={"settings": {**req.settings, **extra}})
+                w, adapter_def = resolve(req, secret_ids, own_route=from_entry)
+                for service in w.services:
+                    if images and service.name in images:
+                        service.image = images[service.name]
         w.host_id = info["host"]
         w.created_by = s.user
         for name, value in values.items():
