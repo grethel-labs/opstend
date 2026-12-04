@@ -24,6 +24,7 @@ from opstend.config import Config
 from opstend.runtime import Runtime
 from opstend.workloads import manager
 from opstend.workloads.catalog import Adapter, load_builtin
+from opstend.zorec.providers import Kind, ProviderConfig
 
 
 def _authority() -> str:
@@ -676,3 +677,31 @@ async def test_going_back_restores_the_model_and_the_fallback_used_before(monkey
     assert rt.ai.active == result["provider"] and rt.ai.fallback == "cellar"
     await ms.forget(rt, {"workload": "inference"})
     assert (rt.ai.active, rt.ai.fallback) == ("cellar", "attic")
+
+
+async def test_without_a_model_a_gateway_s_model_in_your_network_is_taken(monkeypatch):
+    seen: list = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.path == "/v1/models":
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"id": "codex:default", "class": "subscription"},
+                        {"id": "local:qwen3.5-4b", "class": "local"},
+                        {"id": "subscription:high", "alias": True},
+                    ]
+                },
+            )
+        assert json.loads(request.content)["model"] == "local:qwen3.5-4b"
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
+
+    monkeypatch.setattr(ms, "transport", httpx.MockTransport(handle))
+    cfg = ProviderConfig(id="gw", label="Gateway", kind=Kind.OPENAI, url="https://gw:9445/v1")
+    result = await ms.check(cfg, "k" * 48)
+    assert seen[0] == "https://gw:9445/v1/models?scope=cloud"
+    assert cfg.model == "local:qwen3.5-4b"
+    assert result["models"] == ["local:qwen3.5-4b", "codex:default"], "never an alias"
+    assert cfg.model_classes == {"local:qwen3.5-4b": "local", "codex:default": "subscription"}
