@@ -654,6 +654,49 @@ test("an application is published under a name after its checks, withdrawn and p
   await expect(made).toHaveCount(0);
 });
 
+test("Caddy runs from an image of one's own, named by its digest, and from OpsTend's again", async ({ page }) => {
+  const own = `registry.workshop.example/ops/caddy@sha256:${"5e".repeat(32)}`;
+  await page.goto("/#/settings?tab=entry");
+  const card = page.getByTestId("entry-node-edge-01");
+  await expect(page.getByTestId("entry-image-edge-01")).toContainText("Caddy 2.11.9");
+  await expect(page.getByTestId("entry-image-edge-01")).toContainText("the image OpsTend provides");
+  await card.getByRole("button", { name: "Change the image" }).click();
+  await expect(card).toContainText("Updates of this image are yours");
+  // A tag alone can point to another image tomorrow: refused, with the reason.
+  await card.locator('input[name="entry-new-image"]').fill("registry.workshop.example/ops/caddy:2");
+  await card.getByRole("button", { name: "Prepare" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Name the image by its digest");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await card.locator('input[name="entry-new-image"]').fill(own);
+  await card.getByRole("button", { name: "Prepare" }).click();
+  await expect(page.getByRole("dialog")).toContainText("from your own image");
+  await expect(page.getByRole("dialog")).toContainText("copy of its data");
+  await expect(page.getByRole("dialog")).toContainText("OpsTend offers no updates");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
+
+  await page.goto("/#/settings?tab=entry");
+  await expect(page.getByTestId("entry-image-edge-01")).toContainText("your own image");
+  await expect(page.getByTestId("entry-image-edge-01")).toContainText(own);
+  await expect(card).toContainText("OpsTend offers no updates for an image of your own");
+  await expect(page.getByTestId("entry-status.workshop.example")).toContainText("open to everyone");
+  await card.getByRole("button", { name: "Change the image" }).click();
+  await card.getByRole("button", { name: "Use the image OpsTend provides" }).click();
+  await expect(page.getByRole("dialog")).toContainText("the image OpsTend provides again");
+  await page.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
+  await page.goto("/#/settings?tab=entry");
+  await expect(page.getByTestId("entry-image-edge-01")).toContainText("the image OpsTend provides");
+
+  // The catalog sends people here instead of installing the entry like an application.
+  await page.goto("/#/apps?tab=catalog");
+  const caddy = page.locator(".app-card", { hasText: "Caddy" });
+  await expect(caddy.getByRole("link", { name: "Set up public access" })).toBeVisible();
+  await expect(caddy.getByRole("link", { name: "Install" })).toHaveCount(0);
+});
+
 test("without an entry nothing is published, and setting one up is one job", async ({ page }) => {
   await page.goto("/#/settings?tab=entry");
   await page.getByTestId("entry-node-edge-01").getByRole("button", { name: "Remove this entry" }).click();
@@ -675,6 +718,10 @@ test("without an entry nothing is published, and setting one up is one job", asy
   await form.getByText("Another authority that speaks ACME").click();
   await form.locator('input[name="entry-directory"]').fill("https://ca.workshop.example/acme/acme/directory");
   await form.locator('input[name="entry-addresses"]').fill("203.0.113.10");
+  // OpsTend's image is the default; an image of one's own is a choice of the same form.
+  await expect(form.getByText("The image OpsTend provides")).toBeVisible();
+  await form.getByText("An image of my own").click();
+  await form.locator('input[name="entry-image"]').fill(`registry.workshop.example/ops/caddy@sha256:${"5e".repeat(32)}`);
   await form.getByRole("button", { name: "Prepare" }).click();
   await expect(page.getByRole("dialog")).toContainText("Public entry");
   await page.getByRole("button", { name: "Approve and run" }).click();
@@ -684,6 +731,7 @@ test("without an entry nothing is published, and setting one up is one job", asy
   await page.goto("/#/settings?tab=entry");
   await expect(page.getByTestId("entry-provider")).toHaveText("Caddy, run by OpsTend");
   await expect(page.getByTestId("entry-node-edge-01")).toContainText("ca.workshop.example");
+  await expect(page.getByTestId("entry-image-edge-01")).toContainText("your own image");
   await expect(page.getByTestId("entry-status.workshop.example")).toContainText("open to everyone");
   await expect(page.getByRole("heading", { name: "Run a second entry" })).toBeVisible();
 });

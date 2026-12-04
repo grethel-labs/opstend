@@ -6,6 +6,7 @@ import { href, useCan, useData, useLang, useT } from "../lib";
 type Entry = {
   workload: string; name: string; host: string; host_name: string; address: string; state: string;
   acme_directory: string; lets_encrypt: boolean; acme_email: string; own_root: boolean; public_addresses: string[];
+  image: string; own_image: boolean; caddy_version: string;
 };
 type EntryState = {
   provider: "none" | "managed" | "external";
@@ -15,6 +16,7 @@ type EntryState = {
   publications: number;
   hosts: { id: string; name: string; address: string }[];
   default_directory: string;
+  default_image: string;
 };
 type Seen = {
   checked_at: string | null; addresses: string[]; dns_ok: boolean | null; serving: boolean | null;
@@ -136,6 +138,12 @@ export function PublicEntrySettings() {
               <span className="muted">{e.public_addresses.length
                 ? t("Host names must point to {addresses}.", { addresses: e.public_addresses.join(", ") })
                 : t("Host names must point to {addresses}.", { addresses: e.address })}</span>
+              <span className="muted" data-testid={`entry-image-${e.host_name}`} style={{ overflowWrap: "anywhere" }}>
+                Caddy {e.caddy_version} · {e.own_image ? t("your own image") : t("the image OpsTend provides")}
+                {e.own_image && <> · <span className="mono">{e.image}</span></>}
+              </span>
+              {e.own_image && <span className="muted">{t("OpsTend offers no updates for an image of your own: a newer one is your choice.")}</span>}
+              {isAdmin && <EntryImage entry={e} start={flow.start} />}
               {isAdmin && <div className="row"><button className="btn small danger" onClick={() => flow.start(() => api.del<Job>(`/api/public-entry/${e.workload}`))}>{t("Remove this entry")}</button></div>}
             </div>
           ))}
@@ -155,6 +163,30 @@ export function PublicEntrySettings() {
   );
 }
 
+const IMAGE_EXAMPLE = "registry.example.org/caddy@sha256:…";
+
+/** Run an entry from an image of your own, another one, or OpsTend's again. */
+function EntryImage({ entry, start }: { entry: Entry; start: Start }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [image, setImage] = useState("");
+  const use = (chosen: string) => start(() => api.put<Job>(`/api/public-entry/${entry.workload}/image`, { image: chosen }));
+  if (!open) return <div className="row"><button className="btn small" onClick={() => setOpen(true)}>{t("Change the image")}</button></div>;
+  return (
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); use(image.trim()); }}>
+      <label className="lbl">{t("Image, named by its digest")}
+        <input className="field mono" name="entry-new-image" placeholder={IMAGE_EXAMPLE} value={image} onChange={(e) => setImage(e.target.value)} required />
+        <span className="help">{t("Before anything changes, OpsTend checks on the entry's host that the image contains Caddy 2 and that Caddy in it accepts the configuration OpsTend writes. Updates of this image are yours.")}</span>
+      </label>
+      <div className="row">
+        <button className="btn primary small">{t("Prepare")}</button>
+        {entry.own_image && <button type="button" className="btn small" onClick={() => use("")}>{t("Use the image OpsTend provides")}</button>}
+        <button type="button" className="btn small" onClick={() => setOpen(false)}>{t("Cancel")}</button>
+      </div>
+    </form>
+  );
+}
+
 function RunEntry({ state, start }: { state: EntryState; start: Start }) {
   const t = useT();
   const second = state.entries.length > 0;
@@ -164,9 +196,12 @@ function RunEntry({ state, start }: { state: EntryState; start: Start }) {
   const [root, setRoot] = useState("");
   const [email, setEmail] = useState("");
   const [addresses, setAddresses] = useState("");
+  const [ownImage, setOwnImage] = useState(false);
+  const [image, setImage] = useState("");
   const chosen = state.hosts.find((h) => h.id === (host || state.hosts[0]?.id));
   const body = () => ({
     host: chosen?.id,
+    ...(!second && ownImage ? { image: image.trim() } : {}),
     ...(second ? {} : { acme_directory: own && directory ? directory.trim() : state.default_directory, acme_root: own ? root : "", acme_email: email.trim() }),
     public_addresses: addresses.split(/[\s,]+/).filter(Boolean),
   });
@@ -198,6 +233,21 @@ function RunEntry({ state, start }: { state: EntryState; start: Start }) {
           </>
         )}
         {!second && <label className="lbl">{t("Contact e-mail (optional)")}<input className="field" type="email" name="entry-email" value={email} onChange={(e) => setEmail(e.target.value)} /><span className="help">{t("The authority writes to it before a certificate runs out.")}</span></label>}
+        {!second && (
+          <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
+            <legend className="lbl">{t("Which Caddy runs?")}</legend>
+            <label className="chk"><input type="radio" name="entry-image-choice" checked={!ownImage} onChange={() => setOwnImage(false)} />{t("The image OpsTend provides")}</label>
+            <span className="help">{t("The official Caddy image. OpsTend keeps it up to date.")}</span>
+            <label className="chk"><input type="radio" name="entry-image-choice" checked={ownImage} onChange={() => setOwnImage(true)} />{t("An image of my own")}</label>
+            <span className="help">{t("For example Caddy built with plugins, or a copy in your own registry.")}</span>
+          </fieldset>
+        )}
+        {!second && ownImage && (
+          <label className="lbl">{t("Image, named by its digest")}
+            <input className="field mono" name="entry-image" placeholder={IMAGE_EXAMPLE} value={image} onChange={(e) => setImage(e.target.value)} required />
+            <span className="help">{t("Before anything changes, OpsTend checks on the entry's host that the image contains Caddy 2 and that Caddy in it accepts the configuration OpsTend writes. Updates of this image are yours.")}</span>
+          </label>
+        )}
         <label className="lbl">{t("Public address of this entry (optional)")}
           <input className="field mono" name="entry-addresses" placeholder="203.0.113.7" value={addresses} onChange={(e) => setAddresses(e.target.value)} />
           <span className="help">{t("The address the internet reaches this entry at, usually your router's. With it OpsTend can check that a host name points to the right place.")}</span>

@@ -25,7 +25,7 @@ type Connection = { to_workload: string; to_service: string; port: number; reaso
 type Adapter = {
   id: string; name: string; version: string; description: string; category: string; status: string; homepage: string | null;
   services: Svc[]; settings: Setting[]; resources: { cpus: number; memory_mb: number; storage_gb: number };
-  devices: DeviceReq[]; network: Network; architectures: string[]; notes: string[]; installed?: boolean; origin: string | null; actions?: ActionSpec[];
+  devices: DeviceReq[]; network: Network; architectures: string[]; notes: string[]; installed?: boolean; provides?: string[]; origin: string | null; actions?: ActionSpec[];
 };
 type Test = { name: string; ok?: boolean; detail?: string };
 type Workload = {
@@ -137,7 +137,8 @@ export function Apps() {
                   {a.devices.length > 0 && <span className="pill plain">{a.devices.map((d) => d.kind.toUpperCase()).join(", ")}</span>}
                   {a.installed && <span className="pill ok">{t("Installed")}</span>}
                 </div>
-                {canAct && <a className="btn primary small" href={href(`/apps/install/${a.id}`)}>{a.status === "draft" || a.status === "tested" ? t("Try it in a sandbox") : t("Install")}</a>}
+                {canAct && !a.provides?.includes("public-entry") && <a className="btn primary small" href={href(`/apps/install/${a.id}`)}>{a.status === "draft" || a.status === "tested" ? t("Try it in a sandbox") : t("Install")}</a>}
+                {a.provides?.includes("public-entry") && <a className="btn small" href={href("/settings?tab=entry")}>{t("Set up public access")}</a>}
                 {isAdmin && a.status === "tested" && <button className="btn small" onClick={() => api.post(`/api/catalog/${a.id}/approve`, {}).then(reloadCatalog)}><Icon name="check" size={14} />{t("Approve the adapter")}</button>}
               </div>
             ))}
