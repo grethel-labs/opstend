@@ -4,10 +4,12 @@ role does what it may, and what the pages show follows what is published.
 
 import time
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from opstend import actions
+from opstend.adapters.linux import Linux
 from opstend.ai_tools.bridge import _As
 from opstend.api.app import build_app
 from opstend.api.auth import Role, Session
@@ -18,11 +20,12 @@ from opstend.core.policy import Governor, Policy
 from opstend.core.store import Store
 from opstend.entry import service
 from opstend.runtime import Runtime
-from opstend.security import images
+from opstend.security import fleet, images
 from opstend.selfmanage.reconciler import Observations, Reconciler
 from opstend.workloads.models import Workload
 from test_access_matrix import accounts, required  # noqa: F401
 from test_users import ADMIN_PW, PW, add, signed_in
+from test_vulnerability_data import Machine, Public
 
 KUMA = {"workload": "kuma", "service": "app", "port": 3001, "hostname": "kuma.workshop.example"}
 STATUS = "pub-status-workshop-example"
@@ -621,3 +624,59 @@ def test_withdrawing_is_described_and_reversible_like_every_live_action():
     assert {"publication.publish", "publication.withdraw", "publication.remove",
             "entry.image"} <= set(actions.ENTRY_REVERSIBLE)  # fmt: skip
     assert "entry.image" in actions.OWN_ENDPOINT, "only its own route, which checks the image"
+
+
+# --- the security scan ranks by what the internet reaches ---------------------------------
+
+
+def test_the_scan_counts_what_is_published_now_and_where_the_entry_runs(client):
+    rt = client.rt
+    reached = fleet.exposure(rt).public
+    assert {"service/wl-kuma", "workload/kuma", "workload/entry", "linux:edge-01"} <= reached
+    assert not {"service/wl-push", "workload/push"} & reached, "limited to private ranges"
+    assert "linux:nuc-c" not in reached, "the application's host is behind the entry"
+    # Withdrawn: the application is no longer reached, the entry and its host still are.
+    finish(client, client.post(f"/api/publications/{STATUS}/withdraw"))
+    reached = fleet.exposure(rt).public
+    assert not {"service/wl-kuma", "workload/kuma"} & reached
+    assert {"workload/entry", "linux:edge-01"} <= reached
+
+
+def test_with_a_reverse_proxy_of_your_own_the_scan_names_no_host(client):
+    finish(client, client.delete("/api/public-entry/entry"))
+    client.put("/api/public-entry/external", json={"enabled": True})
+    finish(client, client.post("/api/publications", json=KUMA))
+    reached = fleet.exposure(client.rt).public
+    assert {"service/wl-kuma", "workload/kuma"} <= reached
+    assert not [x for x in reached if x.startswith("linux:")], "OpsTend does not know the proxy"
+    assert "workload/entry" not in reached
+
+
+async def test_a_flaw_on_the_host_of_the_entry_ranks_above_the_same_flaw_elsewhere(
+    tmp_path, monkeypatch
+):
+    """The whole path of the scan (`security.fleet.run`): the same exploited flaw on
+    two hosts is critical only where the internet arrives."""
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+
+    async def write(command):
+        rt.store.apply(command)
+
+    rt.write = write
+    rt.demo = False
+    rt.data_dir = tmp_path
+    for doc in rt.store.list("finding"):
+        rt.store.delete("finding", doc["id"])
+    rt.machines = {
+        host: Linux(host, address, Machine())
+        for host, address in (("linux:edge-01", "10.0.0.8"), ("linux:host-b", "10.0.0.9"))
+    }
+    rt.integrations.local = {"linux:edge-01"}
+    monkeypatch.setattr(fleet, "transport", httpx.MockTransport(Public()))
+    await fleet.run(rt)
+    found = {f.target: f for f in rt.fleet().findings() if f.cve == "CVE-2026-1000"}
+    at_the_entry, inside = found["linux:edge-01"], found["linux:host-b"]
+    assert at_the_entry.kev and inside.kev
+    assert at_the_entry.exposed and at_the_entry.severity == "critical"
+    assert "reachable from the internet" in at_the_entry.recommendation
+    assert not inside.exposed and inside.severity == "high"
