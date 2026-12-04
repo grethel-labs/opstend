@@ -320,7 +320,7 @@ class OpenAICompatible:
         Aliases and models the administrator hid are left out: OpsTend names models itself.
         """
         # Only one of the known classes goes into the address, never text from elsewhere.
-        query = SCOPES[scope] if scope else ""
+        query = next((q for name, q in SCOPES.items() if name == scope), "")
         try:
             resp = await self.client.get(f"{self.url}/models{query}", headers=self.headers)
         except httpx.HTTPError as exc:
