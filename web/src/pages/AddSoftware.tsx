@@ -191,7 +191,7 @@ export function BuildDetail({ id }: { id: string }) {
   const words = useWords();
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
-  const { data, error: loadError, reload } = useData<Build>(`/api/adapter-builds/${id}`, LIVE);
+  const { data, error: loadError, reload } = useData<Build>(`/api/adapter-builds/${encodeURIComponent(id)}`, LIVE);
   const [hint, setHint] = useState("");
   const [error, setError] = useState<string | null>(null);
   // Stay on the build: its attempts are what there is to follow.
@@ -199,7 +199,7 @@ export function BuildDetail({ id }: { id: string }) {
   if (loadError && !data) return <Card><Empty>{loadError}</Empty></Card>;
   if (!data) return <Loading />;
 
-  const goOn = (allow: string[] = []) => flow.start(async () => (await api.post<{ job: Job }>(`/api/adapter-builds/${id}/continue`, { allow_images: allow, hint })).job);
+  const goOn = (allow: string[] = []) => flow.start(async () => (await api.post<{ job: Job }>(`/api/adapter-builds/${encodeURIComponent(id)}/continue`, { allow_images: allow, hint })).job);
   async function act(call: () => Promise<unknown>) {
     setError(null);
     try {
@@ -225,7 +225,7 @@ export function BuildDetail({ id }: { id: string }) {
       </div>
       {data.message && <div className={data.state === "passed" ? "banner ok" : "banner warn"}>{data.message}</div>}
       {error && <div className="banner warn">{error}</div>}
-      {data.state === "running" && canAct && <div className="row"><button className="btn" onClick={() => act(() => api.post(`/api/adapter-builds/${id}/cancel`, {}))}><Icon name="stop" />{t("Cancel the build")}</button></div>}
+      {data.state === "running" && canAct && <div className="row"><button className="btn" onClick={() => act(() => api.post(`/api/adapter-builds/${encodeURIComponent(id)}/cancel`, {}))}><Icon name="stop" />{t("Cancel the build")}</button></div>}
 
       {data.adapter && (
         <Card title={approved ? t("Approved adapter") : t("Check before you approve")}>
@@ -255,7 +255,7 @@ export function BuildDetail({ id }: { id: string }) {
             <input name="hint" className="field" value={hint} onChange={(e) => setHint(e.target.value)} placeholder={t("e.g. the web interface listens on port 9000")} /></label>
           <div className="row" style={{ marginTop: 8 }}>
             <button className="btn" disabled={correcting && !hint.trim()} onClick={() => goOn()}><Icon name="refresh" />{data.state === "needs-input" || correcting ? t("Write a different draft") : t("Try again")}</button>
-            <button className="btn ghost" onClick={() => act(async () => { await api.del(`/api/adapter-builds/${id}`); go("/apps/new"); })}>{t("Delete this build")}</button>
+            <button className="btn ghost" onClick={() => act(async () => { await api.del(`/api/adapter-builds/${encodeURIComponent(id)}`); go("/apps/new"); })}>{t("Delete this build")}</button>
           </div>
         </Card>
       )}
