@@ -251,7 +251,7 @@ class AISettings(Model):
         permission to send fleet data out."""
         if not self.allowed(Capability.EXTERNAL):
             return Reach.LOCAL
-        return self.selection.reach
+        return Reach(self.selection.reach)  # stored settings give the text
 
 
 def leaves_network(cfg: ProviderConfig) -> bool:

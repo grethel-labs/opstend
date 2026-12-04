@@ -638,12 +638,19 @@ async def test_the_search_stays_within_its_reach_and_the_administrators_choice()
             return await real.catalog(scope)
 
     fake = Gateway(gw, [])
+    # As stored: the settings come back from JSON, the reach as text.
+    ai = AISettings.model_validate(ai.model_dump(mode="json"))
+    gw = ai.provider("gw")
+    fake = Gateway(gw, [])
     # Without the permission to send fleet data out, only local models are tried.
     decision = await selection.search(ai, {"gw": fake})
     assert seen[-1].endswith("scope=local") and decision["reach"] == Reach.LOCAL
     assert [r["model"] for r in decision["results"]] == ["local:qwen3.5-4b"]
     ai.capabilities[Capability.EXTERNAL] = True
     ai.selection.reach = Reach.SUBSCRIPTION
+    ai = AISettings.model_validate(ai.model_dump(mode="json"))  # as stored: the reach is text
+    assert isinstance(ai.selection.reach, str)
+    fake = Gateway(ai.provider("gw"), [])
     decision = await selection.search(ai, {"gw": fake})
     tried = [r["model"] for r in decision["results"]]
     assert tried == ["codex:gpt-6.2-sol", "local:qwen3.5-4b"], "rated best first, astra left out"
