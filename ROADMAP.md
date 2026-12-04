@@ -114,8 +114,136 @@ is not tested well enough. Already known: the storage pool (grethel-labs/storage
 FreeIPA and authentik run by OpsTend, passkeys (need a domain name), rights per site,
 applications that belong together, OpenWrt/OPNsense/MikroTik and SNMP/LLDP, incremental
 local backups, release notes and advisories of applications, QDevice and ZFS
-replication, building from source, reading documentation on the web, acceptance on real
-hardware.
+replication, reading documentation on the web, acceptance on real hardware.
+
+### Decided for after 1.0
+
+On 3 December 2026 OpsTend was compared with similar projects: Proxmox Datacenter
+Manager, Cloudron and YunoHost, Coolify and Dokploy, Foreman/Katello, Uyuni and Rudder,
+remote management tools, and AI agents for home labs. None of them combines preview,
+approval, readback and rollback across hypervisor, Linux, network and applications, so
+that core stays OpsTend's own; around it, OpsTend builds on existing projects instead of
+writing its own. The owner let the decisions be taken by one rule: **what is convenient
+and what is safe are combined; where they cannot be, it is a setting, and the safe choice
+is the default.** Each item is done only when it runs in the lab.
+
+**Ways in**
+
+- **Ansible collection** `grethel_labs.opstend`, in its own public repository with its
+  own versions, published on Ansible Galaxy. It uses only the documented API with an API
+  token; every call becomes a job. `--check` shows the preview, a second run without
+  changes changes nothing. Approval in a playbook: wait (default), fail or detach.
+  Modules for the whole desired state, hosts and their updates, Proxmox, applications,
+  their backups and secrets (set, never read), jobs, policy, users and tokens,
+  notifications, network rules, OpsTend's own update and questions to Zorec; a dynamic
+  inventory of the fleet; an event source for Event-Driven Ansible that checks the
+  webhook signature; roles that install the first node and join further ones. Tested
+  with `ansible-test`, against `opstend demo`, against the OpenAPI description of every
+  supported version, with Molecule on Debian, Ubuntu and AlmaLinux, and in the lab.
+  Built in three steps: `apply`, `info`, inventory and the roles first; hosts,
+  applications, backups, secrets and jobs second; Zorec, events and the rest third.
+- **What the API needs for it:** a preview that leaves no waiting job; the job engine's
+  idempotency key accepted from callers; an endpoint for everything the app can do.
+- **API tokens never approve a job they created.** Instead each token gets its own rules
+  for what runs without a person; by default nothing that changes something.
+- **A command line for people:** `opstend login`, then hosts, apps, jobs, updates and
+  security as in the app, `opstend jobs approve`, `opstend ask` for Zorec; tables for
+  people, `--output json` for scripts; checked against the OpenAPI description.
+- **Desired state from Git:** OpsTend fetches the `apply` file from a repository with a
+  read-only key; every new commit becomes a job with a preview, approved by the rules.
+  Changes made in the app are shown as a difference; OpsTend never writes to the
+  repository. What a file leaves out is only removed where it says so, with approval.
+  Secrets stay in OpenBao. Requiring signed commits is a setting, off by default,
+  because every change goes through preview and approval anyway.
+- **Alerts in:** Alertmanager webhooks and CloudEvents 1.0, a token per source, matched
+  to a host or application as an incident, closed when the source resolves it.
+  OpsTend also ships alert rules for Prometheus and Grafana dashboards for its own
+  metrics, checked with `promtool`.
+
+**Building on existing projects**
+
+- **Hardening checks with OpenSCAP** profiles from the distribution instead of OpsTend's
+  own rules; OpsTend's own rules stay where no profile exists (Alpine, Arch).
+- **Whole-VM backups from Proxmox Backup Server:** OpsTend shows each VM's last backup,
+  reports VMs without one, starts one before risky jobs where no snapshot is possible,
+  and restores each VM once a month in a network without connections to see it start.
+  No backup format of its own.
+- **Signatures of container images** (Sigstore) are checked whenever the publisher
+  signs; requiring them is a setting per application.
+- **The audit trail out** through syslog over TLS (RFC 5424, RFC 5425) or OpenTelemetry
+  logs, resent from where it stopped, with each entry's checksum so that the receiver
+  can verify the chain.
+- **The own Raft implementation stays** (no extra service on every node); a soak with
+  injected failures runs every night, and a checker shows from the recorded runs that no
+  two nodes ever held different committed entries.
+
+**Safer when it acts on its own**
+
+- **Rings on top of today's rollout waves:** each host and application is early, normal
+  (default) or late, with a waiting time between rings; a failed check or an incident in
+  an earlier ring stops the later ones.
+- **A snapshot before a VM's own updates:** taken, updated, rebooted if needed and
+  checked at once; a failed check returns the VM to the snapshot. On bare metal only
+  with btrfs or ZFS; otherwise the page says that a failed host update is not rolled
+  back.
+- **Zorec at the shell keeps every mode** (off, confirm, read-only, everything not
+  blocked). Added: where a fixed action exists, Zorec proposes the job instead of the
+  command; before the first changing command on a VM in the highest mode OpsTend takes a
+  snapshot and offers to return to it; the mode is chosen per host, separately for
+  console and chat, confirm by default, and the highest mode on a controller has to be
+  switched on for it.
+- **Approval by a second person** for chosen kinds of actions: on by default for
+  deleting with data, opening to the internet and changing roles once there are two
+  administrators; off with one. The person who created a job does not approve it.
+
+**More software**
+
+- **A larger, tested catalog:** templates from other collections are read in, completed
+  into adapters, tried sealed, approved by a person and tested every night in the lab
+  (start, back up, restore, update from the previous version). Each entry shows when and
+  with which version it last passed, and its source. Only collections whose licence
+  allows it; checking the licences comes first.
+- **A public adapter register:** a repository with an adapter and test data per
+  application; a pull request starts the schema check and a sealed trial; the index is
+  signed and checked like releases. Open to contributions from the start, in three
+  tiers: checked by Grethel Labs, from the community, your own; which tiers an
+  installation offers is a setting, only the checked ones by default. The app can save
+  your own adapter as a file for a pull request; it uploads nothing by itself.
+- **Building from a repository:** Buildah in a sealed sandbox that reaches only the
+  package sources it names, images in a registry run by OpsTend as a system service,
+  scanned by Trivy before they start, rolled out through the normal application update;
+  a branch can get its own preview environment with a copy of the data.
+
+**Proof**
+
+- **A monthly report** as PDF and JSON: time from release to installation of security
+  updates per host, open findings by urgency, hardening per host, the last passed
+  restore per application and VM, who approved what and what ran by the rules,
+  incidents and repairs. It helps with auditors and insurers; it is not a certification.
+
+**A single server**
+
+- Setup asks for the size; with one server it asks for a backup target outside or warns
+  clearly that everything depends on one disk, and the warning stays on the overview
+  until a target is set.
+- A nightly lab test: install one server, start an application, back up outside, delete
+  the server, restore on a new one.
+- Growing from one to two to three servers without rebuilding is tested and described:
+  the second server becomes the backup target, the third gives a majority.
+- A page that says what one server gives and what it does without.
+
+**Order of work** after the 1.0 list above: the API additions and the command line;
+the Ansible collection (first step) and desired state from Git; rings with snapshots,
+the audit trail out, alerts in and the nightly soak; the catalog and the adapter
+register; whole-VM backups, the report with OpenSCAP, the second person and image
+signatures; building from a repository and the rest of the collection. Only when someone
+asks: SCIM 2.0 (accounts locked at once instead of at the next sign-in) and a provider
+for OpenTofu and Terraform (it would bring Go into the project; desired state from Git
+covers the same wish).
+
+**Decided against:** managing Windows and macOS workstations (a product of its own) and
+Kubernetes as OpsTend's base (too heavy for a single server; a cluster can be connected
+later as a managed system).
 
 ## Built
 
