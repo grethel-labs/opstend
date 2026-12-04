@@ -15,9 +15,10 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
-from test_entry_host import IP, SUDO, Root, namespace, own_address, sudo
+from test_entry_host import CURL, IP, SUDO, Root, namespace, own_address, sudo
 
 from opstend.builder import trial
 from opstend.core.store import Store
@@ -119,6 +120,18 @@ def here():
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         ),
     ]  # fmt: skip
+    lan = ["ip", "netns", "exec", "opstend-rlan", "curl", "-sS", "-o", "/dev/null"]
+    for _ in range(60):  # until both servers listen
+        up_lan = sudo(*lan, f"http://{LAN_CLIENT}:{PORT}/", check_=False).returncode == 0
+        up_host = (
+            subprocess.run(
+                [CURL, "-sS", "-o", "/dev/null", f"http://{address}:{PORT}/"], capture_output=True
+            ).returncode
+            == 0
+        )
+        if up_lan and up_host:
+            break
+        time.sleep(0.5)
     try:
         yield address
     finally:
