@@ -212,8 +212,36 @@ if [ ! -x "$REL/bin/opstend" ] || [ -n "$WHEEL_FILE" ]; then
   [ -x "$REL/bin/python" ] || "$PREFIX/bin/uv" venv -q --python "$PYTHON" "$REL"
   EXTRA_INDEX=""
   [ "$ARCH" = "armv7" ] && EXTRA_INDEX="--extra-index-url https://www.piwheels.org/simple"
+  # Every dependency at the version this release was tested with (its uv.lock travels in
+  # the package); a package that came out an hour ago never reaches a node.
+  CONSTRAINTS=""
+  if "$REL/bin/python" -I - "$TMP/$WHEEL" "$TMP/locked" <<'PY'
+import pathlib, sys, zipfile
+wheel, out = sys.argv[1], pathlib.Path(sys.argv[2])
+with zipfile.ZipFile(wheel) as z:
+    names = set(z.namelist())
+    if "opstend/service/locked/uv.lock" not in names:
+        sys.exit(1)
+    out.mkdir(parents=True, exist_ok=True)
+    for name in ("uv.lock", "pyproject.toml"):
+        (out / name).write_bytes(z.read(f"opstend/service/locked/{name}"))
+PY
+  then
+    "$PREFIX/bin/uv" export -q --frozen --no-dev --no-emit-project --no-hashes --extra signing \
+      --project "$TMP/locked" -o "$TMP/constraints.txt" || die "could not read the versions this release was tested with"
+    CONSTRAINTS="-c $TMP/constraints.txt"
+  else
+    say "this package names no tested versions; taking the newest that fit"
+  fi
   # shellcheck disable=SC2086
-  VIRTUAL_ENV="$REL" "$PREFIX/bin/uv" pip install -q --reinstall-package opstend $EXTRA_INDEX "$TMP/${WHEEL}[signing]"
+  if ! VIRTUAL_ENV="$REL" "$PREFIX/bin/uv" pip install -q --reinstall-package opstend $EXTRA_INDEX $CONSTRAINTS "$TMP/${WHEEL}[signing]"; then
+    # piwheels builds for armv7 can lag behind: there, versions at least two weeks old.
+    if [ "$ARCH" != "armv7" ] || [ -z "$CONSTRAINTS" ]; then die "installing $WHEEL failed"; fi
+    say "the tested versions are not all built for armv7 yet; taking ones at least two weeks old"
+    # shellcheck disable=SC2086
+    VIRTUAL_ENV="$REL" "$PREFIX/bin/uv" pip install -q --reinstall-package opstend $EXTRA_INDEX \
+      --exclude-newer "$("$REL/bin/python" -I -c 'import datetime as d; print((d.datetime.now(d.UTC) - d.timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ"))')" "$TMP/${WHEEL}[signing]" || die "installing $WHEEL failed"
+  fi
 fi
 # Keep the package: this node installs hosts you add with exactly the same version.
 if [ -f "$TMP/${WHEEL:-}" ]; then

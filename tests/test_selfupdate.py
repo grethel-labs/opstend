@@ -331,3 +331,43 @@ def test_without_the_api_the_release_pages_tell_the_newest_release():
     # Not a limit, a real refusal: still an error to show.
     client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(403, text="no")))
     assert "403" in releases.look(client=client)["error"]
+
+
+def _wheel(path: Path, with_lock: bool) -> Path:
+    import zipfile
+
+    root = Path(__file__).resolve().parents[1]
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("opstend/__init__.py", "")
+        if with_lock:
+            z.write(root / "uv.lock", "opstend/service/locked/uv.lock")
+            z.write(root / "pyproject.toml", "opstend/service/locked/pyproject.toml")
+    return path
+
+
+def test_an_update_takes_every_dependency_at_its_tested_version(tmp_path: Path):
+    import os
+    import re
+    import shutil
+
+    from opstend.updates.selfupdate import tested_versions
+
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv is not installed")
+    root = Path(__file__).resolve().parents[1]
+    pins = tested_versions(
+        _wheel(tmp_path / "w.whl", True), tmp_path / "locked", uv, dict(os.environ)
+    )
+    assert pins[0] == "-c"
+    named = Path(pins[1]).read_text()
+    locked = re.search(r'name = "fastapi"\nversion = "([^"]+)"', (root / "uv.lock").read_text())
+    assert locked and f"fastapi=={locked.group(1)}" in named
+    assert "cryptography==" in named  # the extra "signing" is pinned too
+    assert "opstend" not in re.findall(r"^([a-z0-9_.-]+)==", named, re.M)
+
+
+def test_an_older_package_without_tested_versions_installs_as_before(tmp_path: Path):
+    from opstend.updates.selfupdate import tested_versions
+
+    assert tested_versions(_wheel(tmp_path / "w.whl", False), tmp_path / "locked", "uv", {}) == []

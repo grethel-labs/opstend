@@ -237,6 +237,8 @@ jobs:
       - run: uv build --wheel
       - name: The wheel contains the web app
         run: python3 -c "import zipfile,glob,sys; z=zipfile.ZipFile(glob.glob('dist/*.whl')[0]); sys.exit(0 if 'opstend/api/static/index.html' in z.namelist() else 1)"
+      - name: The wheel names the versions it was tested with
+        run: python3 -c "import zipfile,glob,sys; n=zipfile.ZipFile(glob.glob('dist/*.whl')[0]).namelist(); sys.exit(0 if {'opstend/service/locked/uv.lock','opstend/service/locked/pyproject.toml'} <= set(n) else 1)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
