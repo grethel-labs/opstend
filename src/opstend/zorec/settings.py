@@ -183,10 +183,19 @@ class Prefer(StrEnum):
     LOCAL = "local"
 
 
+class Reach(StrEnum):
+    """Which models the automatic search may choose, by where they run."""
+
+    LOCAL = "local"  # only models in your network
+    SUBSCRIPTION = "subscription"  # and models of your subscriptions
+    CLOUD = "cloud"  # and cloud APIs
+
+
 class Selection(Model):
     """Automatic model search: tests listed models with a fixed suite in the maintenance window."""
 
     enabled: bool = False
+    reach: Reach = Reach.LOCAL
     auto_switch: bool = True
     prefer: Prefer = Prefer.QUALITY
     include: list[str] = Field(default_factory=list)  # glob patterns; empty: all
@@ -233,9 +242,27 @@ class AISettings(Model):
         cfg = self.provider(provider_id)
         if not self.enabled or cfg is None or not self.allowed(Capability.ANSWER):
             return None
-        if not cfg.local and not self.allowed(Capability.EXTERNAL):
+        if leaves_network(cfg) and not self.allowed(Capability.EXTERNAL):
             return None
         return cfg
+
+    def reach(self) -> Reach:
+        """The models the search may choose: never beyond your network without the
+        permission to send fleet data out."""
+        if not self.allowed(Capability.EXTERNAL):
+            return Reach.LOCAL
+        return self.selection.reach
+
+
+def leaves_network(cfg: ProviderConfig) -> bool:
+    """Whether questions to this source's model leave your network. A source in your
+    network that says where each model runs (the AI gateway) counts by its model; a
+    model it has not described counts as leaving."""
+    if not cfg.local:
+        return True
+    if cfg.model_classes:
+        return cfg.model_classes.get(cfg.model or "", "cloud") != "local"
+    return False
 
 
 def status(settings: AISettings) -> dict[str, Any]:

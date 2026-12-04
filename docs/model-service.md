@@ -6,7 +6,7 @@ drafted adapters. The model comes from one of three places, all under
 
 | Where | What OpsTend does |
 | --- | --- |
-| A cloud API (Claude, OpenAI, Gemini, Mistral, OpenRouter) or a subscription | sends names, states and findings there once you allow it; never secrets |
+| A cloud API with a key (Claude, OpenAI, Gemini, Mistral, OpenRouter) | sends names, states and findings there once you allow it; never secrets |
 | A model server you run (Ollama, vLLM, llama.cpp, LM Studio, the model service) | talks to it in your network, with its address, key and certificate authority |
 | **A model service run by OpsTend** | installs [grethel-labs/inference](https://github.com/grethel-labs/inference), or an image of your own, on a host of yours, waits for its model, checks it and lets Zorec use it |
 
@@ -142,6 +142,35 @@ is `http://<host>:8080/v1`, plain HTTP in your network. It has no model table ei
 the application reserves the adapter's 4 GB, and the job waits for port 8080 to open,
 at most two hours. llama.cpp names the model it serves after the file it loaded, so
 Zorec uses the model the server offers first.
+
+## Subscriptions and the automatic choice
+
+OpsTend itself talks to a cloud API only with an API key. A subscription (a ChatGPT
+plan through Codex, a Google account, Ollama's cloud models) is signed in once in an
+**AI gateway**, an application in your network with its own management page, which
+offers every model it has behind one OpenAI-compatible API. The AI gateway of
+grethel-labs/inference is one; it is an adapter with `provides: [ai-model]`, so it runs
+like any [model server of your own](#your-own-model-server). OpsTend does not run a
+subscription's command line tool on its nodes. A source of the kind `cli` from an earlier
+version stays in the settings, says so on its card and is not used.
+
+A gateway says for each model where it runs (`class`: `local`, `subscription` or
+`cloud`, see the [contract](reference/interfaces.md#ai-model-run-by-opstend)). OpsTend
+records this when it checks the source and counts each model on its own:
+
+- A `local` model stays in your network.
+- A `subscription` or `cloud` model sends what Zorec asks out of your network. Zorec
+  uses it only with the permission *send fleet data out of your network*. A model the
+  gateway did not describe counts the same way.
+
+**Automatic model search** (**Settings → Zorec & AI → Automatic model search**):
+**Models from** chooses *Only my network*, *My network and subscriptions* or *Also cloud
+APIs*. OpsTend asks the gateway for exactly those (`GET /v1/models?scope=…`). Without the
+permission to send fleet data out, only models in your network are tried, whatever is
+chosen. The search names models by their full id (for example `local:qwen3.5-4b`),
+never by an alias such as `subscription:high`: it tests each model itself and decides.
+It leaves out models the gateway's administrator hid or kept out of automatic choices,
+and tries the models the gateway rates highest first.
 
 ## Going back
 

@@ -566,3 +566,98 @@ def test_a_question_names_a_machine_once_even_if_it_is_host_and_guest():
     assert [oid for _, oid, _ in named] == ["linux:app-1", "linux:app-2"]
     assert "#lightyellow" in path_diagram("a", "b", ["step"], reachable=True, known=False)
     assert "#pink" in path_diagram("a", "b", ["step"], reachable=False)
+
+
+# --- the AI gateway: models that say where they run ----------------------------------
+
+GATEWAY_MODELS = {
+    "object": "list",
+    "data": [
+        {"id": "local:qwen3.5-4b", "class": "local", "scores": {"performance": 40}},
+        {"id": "codex:gpt-6.2-sol", "class": "subscription", "scores": {"performance": 90}},
+        {"id": "codex:gpt-6.2-astra", "class": "subscription", "in_aliases": False},
+        {"id": "anthropic:claude-x", "class": "cloud", "scores": {"performance": 95}},
+        {"id": "local:old", "class": "local", "visible": False},
+        {"id": "subscription:high", "alias": True, "resolves_to": "codex:gpt-6.2-sol"},
+    ],
+}
+
+
+def _gateway(seen: list):
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        scope = request.url.params.get("scope", "local")
+        allowed = {"local": ("local",), "subscription": ("local", "subscription")}.get(
+            scope, ("local", "subscription", "cloud")
+        )
+        data = [m for m in GATEWAY_MODELS["data"] if m.get("class", "local") in allowed]
+        return httpx.Response(200, json={"object": "list", "data": data})
+
+    return httpx.MockTransport(handle)
+
+
+async def test_the_gateway_says_where_each_model_runs():
+    from opstend.zorec.providers import OpenAICompatible
+
+    seen: list = []
+    provider = OpenAICompatible(cfg(url="https://gw/v1"), "k", _gateway(seen))
+    listed = {m.id: m for m in await provider.catalog(scope="cloud")}
+    assert seen == ["https://gw/v1/models?scope=cloud"]
+    assert "subscription:high" not in listed, "OpsTend names models itself, never an alias"
+    assert "local:old" not in listed, "a model the administrator hid is not offered"
+    assert listed["codex:gpt-6.2-sol"].cls == "subscription"
+    assert listed["codex:gpt-6.2-sol"].performance == 90
+    assert listed["codex:gpt-6.2-astra"].auto is False
+    assert await provider.models() == ["local:qwen3.5-4b"], "without a scope: the server's default"
+
+
+def test_a_model_of_the_gateway_that_leaves_the_network_needs_the_permission():
+    classes = {"local:qwen3.5-4b": "local", "codex:gpt-6.2-sol": "subscription"}
+    gw = cfg(id="gw", url="https://gw/v1", model_classes=classes, model="local:qwen3.5-4b")
+    ai = AISettings(enabled=True, providers=[gw], active="gw")
+    assert ai.usable("gw") is not None, "a local model of the gateway stays in your network"
+    for model in ("codex:gpt-6.2-sol", "something:new"):
+        gw.model = model
+        assert ai.usable("gw") is None, f"{model} sends questions out of your network"
+    ai.capabilities[Capability.EXTERNAL] = True
+    assert ai.usable("gw") is not None
+
+
+async def test_the_search_stays_within_its_reach_and_the_administrators_choice():
+    from opstend.zorec.providers import OpenAICompatible
+    from opstend.zorec.settings import Reach
+
+    seen: list = []
+    gw = cfg(id="gw", url="https://gw/v1", model="local:qwen3.5-4b")
+    ai = AISettings(enabled=True, providers=[gw], active="gw")
+    ai.selection.reach = Reach.CLOUD
+    real = OpenAICompatible(gw, "k", _gateway(seen))
+
+    class Gateway(Fake):
+        async def catalog(self, scope=None):
+            return await real.catalog(scope)
+
+    fake = Gateway(gw, [])
+    # Without the permission to send fleet data out, only local models are tried.
+    decision = await selection.search(ai, {"gw": fake})
+    assert seen[-1].endswith("scope=local") and decision["reach"] == Reach.LOCAL
+    assert [r["model"] for r in decision["results"]] == ["local:qwen3.5-4b"]
+    ai.capabilities[Capability.EXTERNAL] = True
+    ai.selection.reach = Reach.SUBSCRIPTION
+    decision = await selection.search(ai, {"gw": fake})
+    tried = [r["model"] for r in decision["results"]]
+    assert tried == ["codex:gpt-6.2-sol", "local:qwen3.5-4b"], "rated best first, astra left out"
+    assert decision["best"]["model"] == "codex:gpt-6.2-sol"
+    updated = selection.apply(ai, decision)
+    assert updated.provider("gw").model == "codex:gpt-6.2-sol"
+    assert updated.provider("gw").model_classes["codex:gpt-6.2-sol"] == "subscription"
+
+
+def test_a_subscription_through_a_command_line_tool_says_where_it_went():
+    from opstend.zorec.providers import CLI_GONE, PRESETS, ProviderError, build
+
+    assert not [p for p in PRESETS.values() if p.kind == Kind.CLI]
+    old = cfg(id="chatgpt", kind=Kind.CLI, command="codex", url=None, local=False)
+    with pytest.raises(ProviderError, match="AI gateway"):
+        build(old)
+    assert "AI gateway" in CLI_GONE

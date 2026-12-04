@@ -1034,7 +1034,11 @@ async def check(cfg: ProviderConfig, key: str, strict: bool = True) -> dict[str,
     """
     service = OpenAICompatible(cfg, key, transport)
     try:
-        offered = await service.models()
+        # Every model the service has, wherever it runs (a server that does not know the
+        # scope lists them all); where each runs decides whether Zorec may send to it.
+        listed = await service.catalog(scope="cloud")
+        offered = [m.id for m in listed]
+        cfg.model_classes = {m.id: m.cls for m in listed if m.cls}
         if offered and (not cfg.model or (not strict and cfg.model not in offered)):
             cfg.model = offered[0]
             service = OpenAICompatible(cfg, key, transport)

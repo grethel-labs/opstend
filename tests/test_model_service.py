@@ -638,7 +638,7 @@ async def test_without_the_action_connection_the_first_model_offered_is_used(mon
     result = await ms.connect(
         rt, {"workload": "own-llama", "model": "", "url": "http://10.0.0.5:8080/v1"}
     )
-    assert seen[0] == ("GET", "http://10.0.0.5:8080/v1/models", "Bearer " + "k" * 48)
+    assert seen[0] == ("GET", "http://10.0.0.5:8080/v1/models?scope=cloud", "Bearer " + "k" * 48)
     cfg = rt.ai.provider(result["provider"])
     assert cfg.model == "qwen3-1.7b-q4" and cfg.ca_pem is None and rt.ai.active == cfg.id
     assert ms.load(rt).model == "qwen3-1.7b-q4"

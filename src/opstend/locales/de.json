@@ -155,7 +155,6 @@
  "Catalog": "Katalog",
  "Change": "Ändern",
  "Change theme": "Darstellung wechseln",
- "ChatGPT subscription (OpenAI Codex CLI)": "ChatGPT-Abo (OpenAI Codex CLI)",
  "Check": "Prüfen",
  "Check a path": "Pfad prüfen",
  "Check all nodes again": "Alle Knoten erneut prüfen",
@@ -469,7 +468,6 @@
  "Give a repository URL": "Gib eine Repository-URL an",
  "Give me the repository URL. I read the Compose file or Containerfile, propose a configuration and show you what will happen before anything starts.": "Gib mir die Repository-URL. Ich lese Compose- oder Containerfile, schlage eine Konfiguration vor und zeige dir vor dem Start, was passiert.",
  "Google Gemini API key": "Google-Gemini-API-Schlüssel",
- "Google account (Gemini CLI)": "Google-Konto (Gemini CLI)",
  "Graphics card": "Grafikkarte",
  "VM or container not found": "VM oder Container nicht gefunden",
  "VMs and containers": "VMs und Container",
@@ -524,8 +522,6 @@
  "Install firmware {upgrade_to}": "Firmware {upgrade_to} installieren",
  "Install for operation": "Für den Betrieb installieren",
  "Install security updates on {host}": "Sicherheitsupdates auf {host} installieren",
- "Install the Codex CLI on the node and sign in once in its console with `codex login --device-auth`. Check that your plan allows this use.": "Installiere die Codex CLI auf dem Knoten und melde dich einmal in dessen Konsole mit `codex login --device-auth` an. Prüfe, ob dein Abo diese Nutzung erlaubt.",
- "Install the Gemini CLI on the node and sign in once in its console. Check that your plan allows this use.": "Installiere die Gemini CLI auf dem Knoten und melde dich einmal in dessen Konsole an. Prüfe, ob dein Abo diese Nutzung erlaubt.",
  "Install updates on {host}": "Updates auf {host} installieren",
  "Install {len_ups} security updates on {obs_name_target}": "{len_ups} Sicherheitsupdates auf {obs_name_target} installieren",
  "Install {name}": "{name} installieren",
@@ -2533,5 +2529,11 @@
  "{adapter} cannot run as Zorec's model: {missing}": "{adapter} kann nicht als Zorecs Modell laufen: {missing}",
  "{model} is not a model name the service could take.": "{model} ist kein Modellname, den der Dienst annehmen könnte.",
  "{name} {version}, image {image}. If the registry refuses it, the job says so and nothing is started.": "{name} {version}, Image {image}. Verweigert die Registry es, sagt der Auftrag das, und nichts wird gestartet.",
- "{workload} stopped before its API answered. Its log ends with: {line}": "{workload} hat gestoppt, bevor seine API antwortete. Sein Log endet mit: {line}"
+ "{workload} stopped before its API answered. Its log ends with: {line}": "{workload} hat gestoppt, bevor seine API antwortete. Sein Log endet mit: {line}",
+ "Also cloud APIs": "Auch Cloud-APIs",
+ "Models from": "Modelle aus",
+ "My network and subscriptions": "Meinem Netzwerk und Abos",
+ "Only my network": "Nur meinem Netzwerk",
+ "OpsTend no longer runs a command line tool for a subscription on its nodes: run the AI gateway under Model service, sign in there and add it here as a source in your network.": "OpsTend führt für ein Abo kein Kommandozeilenwerkzeug mehr auf seinen Knoten aus: Starte das KI-Gateway unter Modelldienst, melde dich dort an und füge es hier als Quelle in deinem Netzwerk hinzu.",
+ "Subscriptions and cloud APIs receive what Zorec asks: allow sending fleet data out of your network under Permissions to let the search choose them.": "Abos und Cloud-APIs erhalten, was Zorec fragt: Erlaube unter Berechtigungen, Flottendaten aus deinem Netzwerk zu senden, damit die Suche sie wählen darf."
 }

@@ -7,12 +7,12 @@ import { ModelService } from "./ModelService";
 import { useCan, useData, useLang, useT, when } from "../lib";
 
 type Provider = {
-  id: string; label: string; kind: "openai" | "ollama" | "anthropic" | "cli"; preset?: string | null;
+  id: string; label: string; kind: "openai" | "ollama" | "anthropic" | "cli"; preset?: string | null; model_classes?: Record<string, string>;
   url?: string | null; model?: string | null; ca_pem?: string | null; context_tokens: number;
   max_reply_tokens: number; local: boolean; command?: string | null; timeout_s: number; has_key?: boolean;
 };
 type Selection = {
-  enabled: boolean; auto_switch: boolean; prefer: "quality" | "speed" | "local";
+  enabled: boolean; auto_switch: boolean; prefer: "quality" | "speed" | "local"; reach: "local" | "subscription" | "cloud";
   include: string[]; exclude: string[]; providers: string[]; max_candidates: number; interval_days: number;
 };
 type ExecMode = "off" | "confirm" | "read_only" | "auto";
@@ -157,7 +157,7 @@ export function AiSettings() {
             {data.presets.map((pr) => (
               <button key={pr.id} role="listitem" className="preset" onClick={() => addFrom(pr)}>
                 <b>{pr.label}</b>
-                <span className="small muted">{pr.local ? t("In your network") : pr.kind === "cli" ? t("Subscription") : t("Cloud API")}</span>
+                <span className="small muted">{pr.local ? t("In your network") : t("Cloud API")}</span>
                 {pr.note && <span className="small">{pr.note}</span>}
               </button>
             ))}
@@ -243,6 +243,19 @@ export function AiSettings() {
                 </button>
               ))}
             </div>
+          </div>
+          <div className="row">
+            <span className="lbl" id="selection-reach">{t("Models from")}</span>
+            <div className="seg" role="group" aria-labelledby="selection-reach">
+              {(["local", "subscription", "cloud"] as const).map((x) => (
+                <button key={x} name={`selection-reach-${x}`} aria-pressed={(draft.capabilities.external ? draft.selection.reach : "local") === x} disabled={x !== "local" && !draft.capabilities.external} onClick={() => set({ selection: { ...draft.selection, reach: x } })}>
+                  {{ local: t("Only my network"), subscription: t("My network and subscriptions"), cloud: t("Also cloud APIs") }[x]}
+                </button>
+              ))}
+            </div>
+          </div>
+          {!draft.capabilities.external && <p className="small muted">{t("Subscriptions and cloud APIs receive what Zorec asks: allow sending fleet data out of your network under Permissions to let the search choose them.")}</p>}
+          <div className="row">
             <label className="lbl">{t("Every (days)")}<input className="field" name="selection-interval" type="number" min={1} max={90} value={draft.selection.interval_days} onChange={(e) => set({ selection: { ...draft.selection, interval_days: Number(e.target.value) } })} /></label>
           </div>
           <div className="row">
@@ -283,6 +296,15 @@ export function AiSettings() {
       )}
     </div>
   );
+}
+
+// Whether questions to this source's model stay in your network: a source in your network
+// that says where each model runs (the AI gateway) counts by its model.
+function staysInside(p: Provider): boolean {
+  if (!p.local) return false;
+  const classes = p.model_classes ?? {};
+  if (!Object.keys(classes).length) return true;
+  return classes[p.model ?? ""] === "local";
 }
 
 function splitList(v: string) {
@@ -326,7 +348,8 @@ function ProviderRow(props: {
       <div className="row">
         <div style={{ flex: 1, minWidth: 0 }}>
           <b>{p.label}</b> {active && <Pill state="handling">{t("active")}</Pill>} {fallback && <Pill state="unknown">{t("fallback")}</Pill>}
-          <div className="small muted">{p.model || t("no model selected")} · {p.local ? t("in your network") : t("outside your network")} · {t("{n} tokens context", { n: p.context_tokens.toLocaleString() })}</div>
+          <div className="small muted">{p.model || t("no model selected")} · {staysInside(p) ? t("in your network") : t("outside your network")} · {t("{n} tokens context", { n: p.context_tokens.toLocaleString() })}</div>
+          {p.kind === "cli" && <div className="banner warn small" data-zorec="cli-gone">{t("OpsTend no longer runs a command line tool for a subscription on its nodes: run the AI gateway under Model service, sign in there and add it here as a source in your network.")}</div>}
         </div>
         {!active && <button className="btn small" onClick={() => props.onRole("active")}>{t("Use")}</button>}
         {!active && <button className="btn small ghost" onClick={() => props.onRole("fallback")}>{fallback ? t("No fallback") : t("As fallback")}</button>}

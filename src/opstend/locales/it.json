@@ -262,7 +262,6 @@
  "Changing UniFi devices has not been tested against real UniFi hardware yet. Add the rule in the UniFi app; OpsTend sees the change.": "La modifica dei dispositivi UniFi non è ancora stata provata su vero hardware UniFi. Aggiungi la regola nell'app UniFi; OpsTend vede la modifica.",
  "Changing UniFi devices has not been tested against real UniFi hardware yet. Change the port profile in the UniFi app; OpsTend sees the change.": "La modifica dei dispositivi UniFi non è ancora stata provata su vero hardware UniFi. Cambia il profilo della porta nell'app UniFi; OpsTend vede la modifica.",
  "Changing a bridge reconfigures the network of the whole host, and OpsTend has not done this on a real Proxmox host yet. Turn on \"VLAN aware\" for the bridge in Proxmox under System, Network; OpsTend sees the change.": "Modificare un bridge riconfigura la rete dell'intero host, e OpsTend non l'ha ancora fatto su un vero host Proxmox. Attiva \"VLAN aware\" per il bridge in Proxmox in Sistema, Rete; OpsTend vede la modifica.",
- "ChatGPT subscription (OpenAI Codex CLI)": "Abbonamento ChatGPT (OpenAI Codex CLI)",
  "Check": "Verifica",
  "Check a path": "Verifica un percorso",
  "Check all nodes again": "Verifica di nuovo tutti i nodi",
@@ -692,7 +691,6 @@
  "Go on": "Continua",
  "Go to Cluster and roles → Connect a node.": "Vai in Cluster e ruoli → Collega un nodo.",
  "Google Gemini API key": "Chiave API Google Gemini",
- "Google account (Gemini CLI)": "Account Google (Gemini CLI)",
  "Grant": "Concedi",
  "Granted": "Concesso",
  "Graphics card": "Scheda grafica",
@@ -777,8 +775,6 @@
  "Install firmware {upgrade_to}": "Installa il firmware {upgrade_to}",
  "Install for operation": "Installa per l'esercizio",
  "Install security updates on {host}": "Installa gli aggiornamenti di sicurezza su {host}",
- "Install the Codex CLI on the node and sign in once in its console with `codex login --device-auth`. Check that your plan allows this use.": "Installa la Codex CLI sul nodo e accedi una volta nella sua console con `codex login --device-auth`. Verifica che il tuo piano consenta questo uso.",
- "Install the Gemini CLI on the node and sign in once in its console. Check that your plan allows this use.": "Installa la Gemini CLI sul nodo e accedi una volta nella sua console. Verifica che il tuo piano consenta questo uso.",
  "Install the application again first; the copy then restores into it.": "Installa prima di nuovo l'applicazione; la copia viene poi ripristinata al suo interno.",
  "Install updates": "Installa aggiornamenti",
  "Install updates on {host}": "Installa gli aggiornamenti su {host}",
@@ -2533,5 +2529,11 @@
  "{adapter} cannot run as Zorec's model: {missing}": "{adapter} non può fare da modello di Zorec: {missing}",
  "{model} is not a model name the service could take.": "{model} non è un nome di modello che il servizio possa accettare.",
  "{name} {version}, image {image}. If the registry refuses it, the job says so and nothing is started.": "{name} {version}, immagine {image}. Se il registro la rifiuta, il lavoro lo dice e nulla viene avviato.",
- "{workload} stopped before its API answered. Its log ends with: {line}": "{workload} si è fermato prima che la sua API rispondesse. Il suo log termina con: {line}"
+ "{workload} stopped before its API answered. Its log ends with: {line}": "{workload} si è fermato prima che la sua API rispondesse. Il suo log termina con: {line}",
+ "Also cloud APIs": "Anche API cloud",
+ "Models from": "Modelli da",
+ "My network and subscriptions": "La mia rete e gli abbonamenti",
+ "Only my network": "Solo la mia rete",
+ "OpsTend no longer runs a command line tool for a subscription on its nodes: run the AI gateway under Model service, sign in there and add it here as a source in your network.": "OpsTend non esegue più uno strumento a riga di comando per un abbonamento sui suoi nodi: avvia il gateway IA in Servizio modelli, accedi lì e aggiungilo qui come fonte nella tua rete.",
+ "Subscriptions and cloud APIs receive what Zorec asks: allow sending fleet data out of your network under Permissions to let the search choose them.": "Abbonamenti e API cloud ricevono ciò che Zorec chiede: consenti l’invio dei dati della flotta fuori dalla tua rete in Permessi perché la ricerca possa sceglierli."
 }
