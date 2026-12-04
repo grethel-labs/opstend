@@ -1625,7 +1625,7 @@ class LiveBackend:
                 doc["state"] = "testing" if wl.environment == "sandbox" else "running"
             await self._save_workload(doc)
             if failed:
-                raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
+                raise RuntimeError(manager.checks_failed(failed))
             return {"later": True} if later else {}
         if action == "workload.move":
             return await self._move(wl, doc, p)
@@ -1674,7 +1674,7 @@ class LiveBackend:
             await manager.execute(plan, runner, self.vault)
         failed = [t for t in await manager.smoke_tests(wl, runner) if not t["ok"]]
         if failed:
-            raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
+            raise RuntimeError(manager.checks_failed(failed))
         # Judge the repaired application by new checks, not by the old failures.
         await self.write(
             {"op": "put", "kind": "service", "id": svc["id"], "data": {**svc, "checks": []}}

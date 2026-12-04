@@ -159,7 +159,7 @@ async def move(
             moved.tests = await manager.smoke_tests(moved, target.runner)
             failed = [t for t in moved.tests if not t["ok"]]
             if failed:
-                raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
+                raise RuntimeError(manager.checks_failed(failed))
             stats["restart_s"] = round(time.monotonic() - halted_at, 1)
     except BaseException as exc:
         log.warning("move of %s failed, going back: %s", current.id, exc)
