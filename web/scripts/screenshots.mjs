@@ -62,7 +62,7 @@ const shots = [
   ["proxmox-clusters", "/infra/clusters", 1500, null, false],
 ];
 for (const [scheme, suffix] of [["light", ""], ["dark", "-dark"]]) {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: scheme, locale: "de-DE" });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: scheme, locale: "en-US" });
   for (const [name, path, wait, action, both] of shots) {
     if (scheme === "dark" && !both) continue;
     const page = await context.newPage();
