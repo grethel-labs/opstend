@@ -863,8 +863,10 @@ test("ids taken from the address stay inside their own API path", async ({ page 
   // A crafted link cannot make the app read another endpoint with the visitor's session.
   await page.goto("/#/apps/write?from=..%2Ftokens");
   await expect.poll(() => asked).toContain("/api/catalog/..%2Ftokens/yaml");
-  await page.goto("/#/jobs/..%2Ftokens");
-  await expect.poll(() => asked).toContain("/api/jobs/..%2Ftokens");
+  for (const [view, api] of [["jobs", "jobs"], ["apps", "workloads"], ["apps/builds", "adapter-builds"], ["apps/install", "catalog"]]) {
+    await page.goto(`/#/${view}/..%2Ftokens`);
+    await expect.poll(() => asked).toContain(`/api/${api}/..%2Ftokens`);
+  }
   expect(asked).not.toContain("/api/tokens");
   expect(asked).not.toContain("/api/tokens/yaml");
 });

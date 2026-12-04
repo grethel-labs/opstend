@@ -188,7 +188,7 @@ function WorkloadTable({ rows, empty, lang }: { rows: Workload[]; empty: string;
 
 export function InstallWizard({ adapterId }: { adapterId: string }) {
   const t = useT();
-  const { data: adapter } = useData<Adapter>(`/api/catalog/${adapterId}`, []);
+  const { data: adapter } = useData<Adapter>(`/api/catalog/${encodeURIComponent(adapterId)}`, []);
   const { data: existing } = useData<Workload[]>("/api/workloads", []);
   const [step, setStep] = useState(0);
   const [id, setId] = useState(adapterId);
@@ -430,7 +430,7 @@ export function WorkloadDetail({ id }: { id: string }) {
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
   const flow = useJobFlow();
-  const { data } = useData<Detail>(`/api/workloads/${id}`);
+  const { data } = useData<Detail>(`/api/workloads/${encodeURIComponent(id)}`);
   const [editNet, setEditNet] = useState(false);
   const [moving, setMoving] = useState(false);
   const [net, setNet] = useState<Network | null>(null);
