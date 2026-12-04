@@ -651,3 +651,28 @@ def test_the_example_in_the_docs_meets_the_contract():
     fit = ms.contract(Adapter.model_validate(yaml.safe_load(example.group(1))))
     assert fit.ok, fit.missing
     assert (fit.service, fit.port, fit.model_kind, fit.connection) == ("server", 8080, "text", None)
+
+
+async def test_going_back_restores_the_model_and_the_fallback_used_before(monkeypatch):
+    """With a fallback already set, the model used before still becomes the fallback, and
+    removing the service brings back both as they were. Found in the lab."""
+    rt, _ = _live(monkeypatch, Logs([""]))
+    doc = rt.store.get("workload", "inference")
+    rt.store.put("workload", "inference", {**doc, "state": "running"})
+    printed = json.dumps({"api": "openai", "url": "https://10.0.0.5:9444/v1",
+                          "models": [{"id": "qwen3.5-4b", "default": True}]})  # fmt: skip
+
+    class Ops:
+        async def run_command(self, workload, command, service):
+            return f"{printed}\n"
+
+    rt.backend.backup_ops = Ops
+    monkeypatch.setattr(ms, "transport", _service([]))
+    ai = rt.ai.model_copy(deep=True)
+    ai.providers.append(ai.provider("cellar").model_copy(update={"id": "attic", "label": "Attic"}))
+    ai.active, ai.fallback = "cellar", "attic"
+    await rt.save_ai(ai)
+    result = await ms.connect(rt, {"workload": "inference", "model": "qwen3.5-4b"})
+    assert rt.ai.active == result["provider"] and rt.ai.fallback == "cellar"
+    await ms.forget(rt, {"workload": "inference"})
+    assert (rt.ai.active, rt.ai.fallback) == ("cellar", "attic")

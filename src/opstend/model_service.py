@@ -100,6 +100,9 @@ class Managed(BaseModel):
     provider: str
     model: str
     address: str = ""
+    # What Zorec used before the service, put back when the service goes.
+    previous_active: str | None = None
+    previous_fallback: str | None = None
 
 
 def load(rt: Runtime) -> Managed | None:
@@ -1137,15 +1140,29 @@ async def connect(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     await rt.write({"op": "put", "kind": "secret", "id": cfg.secret_id, "data": sealed})
     new = ai.model_copy(deep=True)
     new.providers = [*(x for x in new.providers if x.id != pid), cfg]
+    previous = load(rt)
+    kept = previous if previous and previous.workload == doc["id"] else None
+    was_active = kept.previous_active if kept else (before.active if p.get("use", True) else None)
+    was_fallback = kept.previous_fallback if kept else before.fallback
     if p.get("use", True):
-        if new.active and new.active != pid and not new.fallback:
+        # The model Zorec uses now stays as the fallback, as the step says.
+        if new.active and new.active != pid:
             new.fallback = new.active
         new.active = pid
         # The demo's service does not really answer: there, Zorec stays as it was.
         new.enabled = new.enabled or not rt.demo
     await rt.save_ai(new)
-    previous = load(rt)
-    await save(rt, Managed(workload=doc["id"], provider=pid, model=wanted, address=cfg.url or ""))
+    await save(
+        rt,
+        Managed(
+            workload=doc["id"],
+            provider=pid,
+            model=wanted,
+            address=cfg.url or "",
+            previous_active=was_active,
+            previous_fallback=was_fallback,
+        ),
+    )
     rt.publish({"type": "zorec.settings"})
     return {
         "workload": doc["id"],
@@ -1178,6 +1195,14 @@ async def forget(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
             new.fallback = None
         if new.active == pid:
             new.active, new.fallback = new.fallback, None
+        # Back to what Zorec used before the service, where those sources still exist.
+        mine = managed if managed and managed.provider == pid else None
+        if mine and mine.previous_active and new.provider(mine.previous_active):
+            new.active = mine.previous_active
+            fallback = mine.previous_fallback
+            new.fallback = (
+                fallback if fallback and fallback != new.active and new.provider(fallback) else None
+            )
         await rt.save_ai(new)
         if gone.secret_id and rt.store.get("secret", gone.secret_id) is not None:
             await rt.write({"op": "delete", "kind": "secret", "id": gone.secret_id})
