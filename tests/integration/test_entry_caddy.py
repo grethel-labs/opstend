@@ -464,11 +464,17 @@ async def test_security_headers_are_set_unless_the_application_sets_its_own(lab)
 
 
 async def test_hsts_comes_only_after_the_certificate_was_seen_working(lab):
-    assert "strict-transport-security" not in lab.curl("media.test.example")[1]
-    assert lab.stored("media.test.example")["hsts"], "seen working when it was published"
-    assert service.stale(lab.store, CATALOG)
-    await service.run(lab.ctx, "entry.apply", {})
-    assert await service.verify(lab.ctx, "entry.apply", {}, {})
+    p = lab.new("later.test.example")
+    result = await service.run(lab.ctx, "publication.publish", p)
+    # Served, but nobody has looked at the certificate yet: no promise to browsers.
+    assert (await service._serving(lab.ctx, "later.test.example", True, 60))[0]
+    assert "strict-transport-security" not in lab.curl("later.test.example")[1]
+    assert not lab.stored("later.test.example")["hsts"]
+    # The job's check sees it working, and loads the header as part of the same job.
+    assert await service.verify(lab.ctx, "publication.publish", p, result)
+    assert lab.stored("later.test.example")["hsts"]
+    assert not service.stale(lab.store, CATALOG)
+    assert lab.curl("later.test.example")[1]["strict-transport-security"] == caddy.HSTS
     assert lab.curl("media.test.example")[1]["strict-transport-security"] == caddy.HSTS
 
 
