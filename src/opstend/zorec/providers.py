@@ -19,6 +19,7 @@ become job previews that a person (or the policy) approves.
 from __future__ import annotations
 
 import json
+import re
 import ssl
 import time
 from dataclasses import dataclass, field
@@ -78,6 +79,21 @@ class ProviderConfig(Model):
         if parts.username or parts.password or parts.query or parts.fragment:
             raise ValueError("put keys in the API key field, not in the address")
         return value.rstrip("/")
+
+
+# An API address as it may reach a request: http(s), a host name, an IPv4 or a bracketed
+# IPv6 address, an optional port and a plain path (no credentials, query or fragment).
+_API_URL = re.compile(
+    r"https?://(?:[\w.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?(?:/[\w.~%!$&'()*+,;=:@/-]*)?"
+)
+
+
+def api_url(value: str) -> str:
+    """The address a client may send to, checked once more where the client is made."""
+    url = value.rstrip("/")
+    if _API_URL.fullmatch(url):
+        return url
+    raise ProviderError(f"{url[:120]} is not a plain http:// or https:// API address")
 
 
 @dataclass
@@ -303,7 +319,7 @@ class OpenAICompatible:
         if not cfg.url:
             raise ProviderError("an API address is required")
         self.config = cfg
-        self.url = cfg.url.rstrip("/")
+        self.url = api_url(cfg.url)
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self.client = _client(cfg, transport)
 
@@ -320,7 +336,7 @@ class OpenAICompatible:
         Aliases and models the administrator hid are left out: OpsTend names models itself.
         """
         # Only one of the known classes goes into the address, never text from elsewhere.
-        query = next((q for name, q in SCOPES.items() if name == scope), "")
+        query = SCOPES.get(scope or "", "")
         try:
             resp = await self.client.get(f"{self.url}/models{query}", headers=self.headers)
         except httpx.HTTPError as exc:
@@ -447,7 +463,7 @@ class Ollama:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.config = cfg
-        self.url = (cfg.url or "http://localhost:11434").rstrip("/")
+        self.url = api_url(cfg.url or "http://localhost:11434")
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self.client = _client(cfg, transport)
 

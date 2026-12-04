@@ -716,3 +716,29 @@ async def test_the_fallback_answers_when_the_active_model_may_not_be_used():
     await rt.save_ai(ai)
     z = rt.zorec()
     assert z.provider.config.id == "gw" and z.fallback.config.id == "home"
+
+
+def test_only_a_plain_api_address_reaches_a_request():
+    from opstend.zorec.providers import ProviderError, api_url
+
+    for good in (
+        "http://localhost:11434",
+        "https://api.openai.com/v1/",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "http://10.20.10.5:8080/v1",
+        "http://[fd00::5]:9445/v1",
+        "http://model_box.lan:8000/v1",
+    ):
+        assert api_url(good) == good.rstrip("/")
+    for bad in (
+        "ftp://host/v1",
+        "http://user:pw@host/v1",
+        "http://host/v1?x=1",
+        "http://host/v1#top",
+        "http://host:99999999/v1",
+        "http://host/v 1",
+        "http://host\n.evil/v1",
+        "javascript:alert(1)",
+    ):
+        with pytest.raises(ProviderError):
+            api_url(bad)
