@@ -82,6 +82,8 @@ GROUPS = [
     ("Disaster recovery", ("/api/disaster", "/api/data-key")),
     ("Secrets and OpenBao", ("/api/secrets",)),
     ("Public entry", ("/api/public-entry", "/api/publications")),
+    ("Model service", ("/api/model-service",)),
+    ("Vulnerability data", ("/api/vulnerability-data",)),
     ("Backups outside the fleet", ("/api/offsite",)),
     ("Overview and events", ("/api/overview", "/api/events", "/api/stream")),
     ("Adding hosts", ("/api/onboarding", "/api/integrations")),
@@ -750,6 +752,7 @@ READMES = {lang: "README.md" if lang == "en" else f"README.{lang}.md" for lang i
 
 def readme_with_catalog(readme: str, lang: str = "en") -> str:
     """The README with its application table built from the curated catalog."""
+    from opstend import vulndata
     from opstend.workloads.catalog import load_builtin
 
     name = READMES[lang]
@@ -760,6 +763,8 @@ def readme_with_catalog(readme: str, lang: str = "en") -> str:
     rows = [
         [f"[{a.name}]({a.homepage})" if a.homepage else a.name, words.get(a.description, a.description)]
         for a in sorted(load_builtin().values(), key=lambda a: a.name.lower())
+        # Listed once OpsTend can run it: its image must be named by digest.
+        if a.id != vulndata.ADAPTER or vulndata.pinned(a)
     ]
     head = [WORDS[lang]["application"], WORDS[lang]["what_it_does"]]
     before = readme.split(CATALOG_START)[0]

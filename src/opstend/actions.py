@@ -12,7 +12,7 @@ import asyncio
 import json
 import shlex
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 import httpx
@@ -132,12 +132,17 @@ OWN_ENDPOINT = frozenset(
         "adapter.build",
         "cluster.remove_node",
         "cluster.replace_node",
+        "model_service.connect",
+        "model_service.forget",
+        "model_service.start",
         "opstend.self_update",
         "entry.image",
         "entry.release",
         "publication.publish",
         "vpn.access",
         "vpn.move",
+        "vulnerability_data.load",
+        "vulnerability_data.use",
         "workload.backup",
         "workload.configure",
         "workload.delete_backup",
@@ -153,7 +158,17 @@ OWN_ENDPOINT = frozenset(
     }
 )
 # Only administrators may approve these, whoever prepared them.
-ADMIN_ONLY = frozenset({"cluster.remove_node", "vpn.access", "vpn.move"})
+ADMIN_ONLY = frozenset(
+    {
+        "cluster.remove_node",
+        "model_service.connect",
+        "model_service.forget",
+        "vpn.access",
+        "vpn.move",
+        "vulnerability_data.load",
+        "vulnerability_data.use",
+    }
+)
 
 
 def own_secrets(store: Store, workload_id: str, secret_ids: dict[str, str]) -> None:
@@ -470,6 +485,106 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 else tr("Move the secrets of applications back into OpsTend's own store")
             ),
         ),
+        "model_service.start": (
+            Category.DEPLOY,
+            lambda p: (
+                tr(
+                    "Wait until {workload} answers on port {port}, up to {time}; it may "
+                    "download its model first. Then run its checks",
+                    workload=w(p),
+                    port=p.get("port") or "?",
+                    time=(
+                        tr("{minutes} minutes", minutes=p.get("minutes") or 0)
+                        if int(p.get("minutes") or 0) < 120
+                        else tr("{hours} hours", hours=-(-int(p.get("minutes") or 0) // 60))
+                    ),
+                )
+                if not p.get("size")
+                else tr(
+                    "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
+                    "{minutes} minutes; the job shows how far the download is. Then run its "
+                    "checks",
+                    workload=w(p),
+                    model=p.get("name") or p["model"],
+                    size=p.get("size") or "?",
+                    minutes=p.get("minutes") or 0,
+                )
+                if int(p.get("minutes") or 0) < 120
+                else tr(
+                    "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
+                    "{hours} hours; the job shows how far the download is. Then run its checks",
+                    workload=w(p),
+                    model=p.get("name") or p["model"],
+                    size=p.get("size") or "?",
+                    hours=-(-int(p.get("minutes") or 0) // 60),
+                )
+            ),
+        ),
+        "model_service.connect": (
+            Category.DEPLOY,
+            lambda p: (
+                (
+                    tr(
+                        "Ask {workload} at {address} for its models and one short answer, then "
+                        "let Zorec use {model}; a model Zorec uses now stays as the fallback",
+                        workload=w(p),
+                        address=p["url"],
+                        model=p.get("model") or tr("the first model it offers"),
+                    )
+                    if p.get("use", True)
+                    else tr(
+                        "Ask {workload} at {address} for its models and one short answer, then "
+                        "add it to Zorec's model sources",
+                        workload=w(p),
+                        address=p["url"],
+                    )
+                )
+                if p.get("url")
+                else tr(
+                    "Fetch the connection data of {workload}, ask it for its models and one "
+                    "short answer, then let Zorec use {model}; a model Zorec uses now stays "
+                    "as the fallback",
+                    workload=w(p),
+                    model=p.get("model") or "?",
+                )
+                if p.get("use", True)
+                else tr(
+                    "Fetch the connection data of {workload}, ask it for its models and one "
+                    "short answer, then add it to Zorec's model sources",
+                    workload=w(p),
+                )
+            ),
+        ),
+        "model_service.forget": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Zorec stops using the model service {workload}; OpsTend forgets its key",
+                workload=w(p),
+            ),
+        ),
+        "vulnerability_data.load": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Wait until {workload} has loaded its vulnerability data for the first time "
+                "(several gigabytes, this can take long); the security scan keeps using what "
+                "it uses now",
+                workload=w(p),
+            ),
+        ),
+        "vulnerability_data.use": (
+            Category.DEPLOY,
+            lambda p: (
+                tr(
+                    "Ask {workload} a real question, then let the security scan use it",
+                    workload=w({"workload": p["settings"].get("workload", "")}),
+                )
+                if p["settings"].get("provider") == "managed"
+                else tr(
+                    "Let the security scan ask osv.dev, the CISA KEV catalog and EPSS "
+                    "directly again"
+                )
+            ),
+        ),
         "router.block": (
             Category.NETWORK,
             lambda p: tr(
@@ -500,6 +615,13 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             lambda p: (
                 tr("Test {workload} in a sandbox on {host}", workload=w(p), host=wh(p))
                 if (store.get("workload", p["workload"]) or {}).get("environment") == "sandbox"
+                else tr(
+                    "Deploy {workload} on {host}; its own checks follow once its first start "
+                    "is complete",
+                    workload=w(p),
+                    host=wh(p),
+                )
+                if p.get("later")
                 else tr("Deploy {workload} on {host}", workload=w(p), host=wh(p))
             ),
         ),
@@ -646,6 +768,11 @@ def _removal_facts(p: dict[str, Any], s: Store) -> Any:
     ]
 
 
+def _ai_facts(s: Store) -> list[Any]:
+    ai = json.loads(s.meta("zorec") or "{}")
+    return [sorted(p.get("id", "") for p in ai.get("providers") or []), ai.get("active")]
+
+
 FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "cluster.remove_node": _removal_facts,
     "adapter.build": _build_facts,
@@ -673,6 +800,9 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         for k in ("services", "host_id", "environment")
     },
     "workload.delete_backup": _backup_facts,
+    # Zorec's model sources as they were previewed: what the step changes.
+    "model_service.connect": lambda p, s: _ai_facts(s),
+    "model_service.forget": lambda p, s: _ai_facts(s),
     "workload.offsite_push": _backup_facts,
     "workload.offsite_fetch": lambda p, s: [p.get("snapshot"), s.get("node", p["node"]) and True],
     "workload.deploy": lambda p, s: {
@@ -764,7 +894,9 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
             describe: Callable[[dict[str, Any]], str] = describe,
         ) -> FunctionAction:
             async def execute(params: dict[str, Any], ctx: Context) -> dict[str, Any]:
-                if action == "host.reboot":  # it must know whether it rebooted already
+                # host.reboot must know whether it rebooted already; a long first start
+                # or load says on its job how far it is.
+                if action in ("host.reboot", "model_service.start", "vulnerability_data.load"):
                     params = {**params, "job": ctx.job.id}
                 return await backend.call(action, params)
 
@@ -801,6 +933,8 @@ class DemoBackend:
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
         self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
+        self.model_service: Any = None  # set by the runtime: (action, params) -> result
+        self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # the demo has no OpenBao
         self.router: Any = None  # the demo's routers are only its data
 
@@ -822,6 +956,10 @@ class DemoBackend:
             return dict(await self.secrets(action, p))
         if action in ENTRY_ACTIONS:
             return dict(await self.entry("run", action, p, {}))
+        if action.startswith("model_service."):
+            return dict(await self.model_service(action, p))
+        if action.startswith("vulnerability_data."):
+            return dict(await self.vulnerability(action, p))
         if action in ("router.block", "router.unblock"):
             rid = f"router:{p['host']}:{p['source']}:{p['target']}"
             if action == "router.block":
@@ -911,9 +1049,11 @@ class DemoBackend:
             ]
             for uid in done:
                 s.delete("update", uid)
+            # Fixed, not forgotten: the page shows what an update resolved.
+            now = datetime.now(UTC).isoformat()
             for f in s.list("finding"):
                 if f["target"] == p["host"] and f["kind"] == "vulnerability":
-                    s.delete("finding", f["id"])
+                    s.put("finding", f["id"], {**f, "resolved_at": f.get("resolved_at") or now})
             return {"installed": done}
         if action == "unifi.port_vlans":
             dev = s.get("device", p["device"]) or {}
@@ -991,6 +1131,10 @@ class DemoBackend:
                         tags=[f"opstend.workload={doc['id']}"],
                     ),
                 )
+            if p.get("later"):  # its checks follow in a later step of the job
+                doc["state"] = "deploying"
+                s.put("workload", doc["id"], doc)
+                return {"later": True}
             doc["tests"] = [{**t, "ok": True, "detail": "200"} for t in doc.get("tests", [])]
             doc["state"] = "testing" if doc.get("environment") == "sandbox" else "running"
             s.put("workload", doc["id"], doc)
@@ -1040,6 +1184,10 @@ class DemoBackend:
         return {}
 
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
+        if action.startswith("model_service."):
+            return bool(await self.model_service("verify:" + action, p))
+        if action.startswith("vulnerability_data."):
+            return bool(await self.vulnerability("verify:" + action, p))
         if action == "guest.power":
             want = {
                 "start": "running",
@@ -1060,9 +1208,24 @@ class DemoBackend:
             return bool(await self.entry("verify", action, p, result))
         return True
 
-    reversible = frozenset({"guest.power", "workload.close", *ENTRY_REVERSIBLE})
+    reversible = frozenset(
+        {
+            "guest.power",
+            "workload.close",
+            "model_service.connect",
+            "model_service.forget",
+            "vulnerability_data.use",
+            *ENTRY_REVERSIBLE,
+        }
+    )
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
+        if action in ("model_service.connect", "model_service.forget") and "before" in result:
+            await self.model_service("undo:" + action, result)
+            return
+        if action == "vulnerability_data.use" and "before" in result:
+            await self.vulnerability("undo:" + action, result)
+            return
         if action == "workload.close" and "previous" in result:
             doc = self.store.get("workload", p["workload"]) or {}
             closeoff.reopen(doc, result["previous"])
@@ -1101,6 +1264,8 @@ class LiveBackend:
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
         self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
+        self.model_service: Any = None  # set by the runtime: (action, params) -> result
+        self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
 
     async def _secrets_first(self, workload_id: str) -> None:
@@ -1181,6 +1346,10 @@ class LiveBackend:
             return dict(await self.secrets(action, p))
         if action in ENTRY_ACTIONS:
             return dict(await self.entry("run", action, p, {}))
+        if action.startswith("model_service."):
+            return dict(await self.model_service(action, p))
+        if action.startswith("vulnerability_data."):
+            return dict(await self.vulnerability(action, p))
         if action in ("router.block", "router.unblock"):
             router = self.router(p["host"])
             change = router.block if action == "router.block" else router.unblock
@@ -1411,10 +1580,15 @@ class LiveBackend:
                     raise RuntimeError(data_is_gone(gone))
             doc.update(state="deploying", host_id=host_id)
             await self._save_workload(doc)
+            # A first start that takes long (a model service downloads gigabytes first):
+            # here only that it started and that its way out works; a later step of the
+            # same job waits for it and runs its own checks.
+            later = bool(p.get("later"))
             try:
                 plan = podman_plan(wl, wl.bind(host.address), devices, peers)
                 await manager.execute(plan, runner, self.vault)
-                doc["tests"] = await manager.smoke_tests(wl, runner)
+                checked = wl.model_copy(update={"tests": []}) if later else wl
+                doc["tests"] = await manager.smoke_tests(checked, runner)
             except Exception as exc:
                 doc.update(state="failed", message=str(exc)[:500])
                 await self._save_workload(doc)
@@ -1426,12 +1600,18 @@ class LiveBackend:
             failed = [t for t in doc["tests"] if not t["ok"]]
             if failed:
                 doc["state"] = "failed"
+            elif later:
+                doc["state"] = "deploying"  # not watched until its own checks pass
+                doc["tests"] = wl.tests
+                doc["message"] = tr(
+                    "Started. Its first start takes long; its job shows how far it is."
+                )
             else:
                 doc["state"] = "testing" if wl.environment == "sandbox" else "running"
             await self._save_workload(doc)
             if failed:
                 raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
-            return {}
+            return {"later": True} if later else {}
         if action == "workload.move":
             return await self._move(wl, doc, p)
         names = [wl.container(s.name) for s in wl.services]
@@ -1669,6 +1849,10 @@ class LiveBackend:
             return bool(await self.secrets("verify:" + action, p))
         if action in ENTRY_ACTIONS:
             return bool(await self.entry("verify", action, p, result))
+        if action.startswith("model_service."):
+            return bool(await self.model_service("verify:" + action, p))
+        if action.startswith("vulnerability_data."):
+            return bool(await self.vulnerability("verify:" + action, p))
         if action in ("router.block", "router.unblock"):
             blocks = await self.router(p["host"])._blocks()
             there = any(b.source == p["source"] and b.target == p["target"] for b in blocks)
@@ -1697,10 +1881,17 @@ class LiveBackend:
 
     reversible = frozenset(
         {"adapter.build", "vpn.access", "unifi.port_profile", "workload.close", "secrets.move",
-         "router.block", "router.unblock", *ENTRY_REVERSIBLE}
+         "router.block", "router.unblock", "model_service.connect", "model_service.forget",
+         "vulnerability_data.use", *ENTRY_REVERSIBLE}
     )  # fmt: skip
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
+        if action in ("model_service.connect", "model_service.forget") and "before" in result:
+            await self.model_service("undo:" + action, result)
+            return
+        if action == "vulnerability_data.use" and "before" in result:
+            await self.vulnerability("undo:" + action, result)
+            return
         if action == "secrets.move":
             back = "builtin" if p["to"] == "openbao" else "openbao"
             await self.secrets("secrets.move", {"to": back})

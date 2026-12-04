@@ -12,6 +12,7 @@ import yaml
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from opstend import vulndata
 from opstend.builder import draft as draft_rules
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
@@ -352,6 +353,12 @@ def routes(
             raise HTTPException(
                 409, tr("The public entry is set up under Settings, Public access.")
             )
+        if (
+            vulndata.SLOT in (found.provides or [])
+            and req.environment != Environment.SANDBOX
+            and (reason := vulndata.not_installable(rt, found.id))
+        ):
+            raise HTTPException(409, reason)
         try:
             built = manager.build(req, found, secret_ids)
         except ValueError as exc:
@@ -387,10 +394,15 @@ def routes(
         req: manager.InstallRequest,
         s: Any,
         then: list[Step] | None = None,
+        *,
+        title: str | None = None,
+        deploy: dict[str, Any] | None = None,
         images: dict[str, str] | None = None,
     ) -> Any:
-        """Install, with further steps after the deployment in the same job. `images`
-        replaces the image of a service; the route that passes it has checked it."""
+        """Install, with further steps after the deployment in the same job. `deploy`
+        adds parameters to the deployment step, `title` names the job, `images` replaces
+        the image of a service; the route that passes it has checked it.
+        """
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
@@ -426,7 +438,7 @@ def routes(
             f"workload/{w.id}",
             detail={"adapter": w.adapter, "environment": w.environment},
         )
-        title = (
+        title = title or (
             tr("Test {name} in a sandbox", name=w.name)
             if w.environment == Environment.SANDBOX
             else tr("Install {name}", name=w.name)
@@ -438,7 +450,10 @@ def routes(
             title,
             f"workload/{w.id}",
             [
-                Step(action="workload.deploy", params={"workload": w.id, "host": w.host_id}),
+                Step(
+                    action="workload.deploy",
+                    params={**(deploy or {}), "workload": w.id, "host": w.host_id},
+                ),
                 *(then or []),
                 *(Step(action="publication.publish", params=p) for p in publish),
             ],

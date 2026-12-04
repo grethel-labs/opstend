@@ -12,6 +12,10 @@
    ],
    "body": []
   },
+  "DELETE /api/model-service": {
+   "required": [],
+   "body": []
+  },
   "DELETE /api/offsite": {
    "required": [],
    "body": []
@@ -40,6 +44,14 @@
    "required": [
     "path:token_id"
    ],
+   "body": []
+  },
+  "DELETE /api/vulnerability-data/external": {
+   "required": [],
+   "body": []
+  },
+  "DELETE /api/vulnerability-data/managed": {
+   "required": [],
    "body": []
   },
   "GET /api/account/security": {
@@ -171,6 +183,16 @@
    ],
    "body": []
   },
+  "GET /api/model-service": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/model-service/choices": {
+   "required": [
+    "query:host"
+   ],
+   "body": []
+  },
   "GET /api/network": {
    "required": [],
    "body": []
@@ -284,6 +306,10 @@
    "body": []
   },
   "GET /api/vpn": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/vulnerability-data": {
    "required": [],
    "body": []
   },
@@ -720,6 +746,29 @@
     "reason"
    ]
   },
+  "POST /api/model-service": {
+   "required": [
+    "body:host",
+    "body:model"
+   ],
+   "body": [
+    "adapter",
+    "context",
+    "host",
+    "model",
+    "names",
+    "url",
+    "use"
+   ]
+  },
+  "POST /api/model-service/connect": {
+   "required": [],
+   "body": [
+    "url",
+    "use",
+    "workload"
+   ]
+  },
   "POST /api/network/blocks": {
    "required": [
     "body:source",
@@ -1025,6 +1074,10 @@
     "share"
    ]
   },
+  "POST /api/security/scan": {
+   "required": [],
+   "body": []
+  },
   "POST /api/session": {
    "required": [
     "body:password",
@@ -1108,6 +1161,20 @@
    ],
    "body": [
     "target"
+   ]
+  },
+  "POST /api/vulnerability-data/managed": {
+   "required": [],
+   "body": [
+    "host"
+   ]
+  },
+  "POST /api/vulnerability-data/test": {
+   "required": [],
+   "body": [
+    "address",
+    "ca_pem",
+    "key"
    ]
   },
   "POST /api/workloads": {
@@ -1385,6 +1452,25 @@
     "remove_second_factor",
     "role",
     "your_password"
+   ]
+  },
+  "PUT /api/vulnerability-data": {
+   "required": [
+    "body:fallback"
+   ],
+   "body": [
+    "fallback"
+   ]
+  },
+  "PUT /api/vulnerability-data/external": {
+   "required": [
+    "body:address"
+   ],
+   "body": [
+    "address",
+    "ca_pem",
+    "fallback",
+    "key"
    ]
   },
   "PUT /api/workloads/{workload_id}/backup-policy": {

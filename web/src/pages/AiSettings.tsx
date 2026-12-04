@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Loading, Pill } from "../components/ui";
+import { ModelService } from "./ModelService";
 import { useCan, useData, useLang, useT, when } from "../lib";
 
 type Provider = {
@@ -266,6 +267,9 @@ export function AiSettings() {
           )}
         </div>
       </Card>
+
+      {/* Below the settings above: while it loads, its height changes. */}
+      <ModelService />
       <GestureGallery />
 
       {(dirty || message) && (

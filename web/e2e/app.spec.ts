@@ -282,6 +282,65 @@ test("an application is installed into a sandbox with isolation preview", async 
   await expect(page.getByRole("cell", { name: /Whoami test service \(Sandbox\)/ })).toBeVisible();
 });
 
+test("the security page says where its data comes from, scans when asked and shows what was fixed", async ({ page }) => {
+  await page.goto("/#/security");
+  const source = page.getByTestId("scan-source");
+  await expect(source).toContainText("Vulnerability data:");
+  await expect(source).toContainText("OpsTend asked osv.dev, the CISA KEV catalog and EPSS directly");
+  await expect(source.getByRole("link", { name: "Change the source" })).toHaveAttribute("href", "#/apps?tab=system");
+  const fixed = page.locator("section.card", { has: page.getByRole("heading", { name: "Fixed in the last 30 days" }) });
+  await expect(fixed).toContainText("CVE-2026-28190 in curl");
+  await expect(fixed).toContainText("fixed");
+  await expect(page.locator("section.card", { has: page.getByRole("heading", { name: "Findings by urgency" }) })).not.toContainText("CVE-2026-28190");
+  // Asking twice within ten minutes: the second answer says when the next scan can start.
+  const scan = page.getByRole("button", { name: "Scan now" });
+  await scan.click();
+  await expect(scan).toBeEnabled({ timeout: 15_000 });
+  await scan.click();
+  await expect(source).toContainText(/The next one can start in \d+ minutes/);
+});
+
+test("vulnerability data is a system service: built in, run by OpsTend in one job, and back", async ({ page }) => {
+  await page.goto("/#/apps?tab=system");
+  await expect(page.locator("[data-zorec='slot-vulnerability-data']")).toContainText("Built in");
+  const card = page.getByTestId("vulnerability-data");
+  await expect(card).toContainText("Built in: OpsTend asks osv.dev, the CISA KEV catalog and EPSS itself");
+  await expect(card).toContainText("Fedora, Arch Linux");
+
+  // A service that cannot be reached is not saved, and the answer says what to do.
+  await page.locator("[name=vulnerability-address]").fill("https://advisories.invalid");
+  await page.locator("[name=vulnerability-key]").fill("not-a-real-key");
+  await page.getByRole("button", { name: "Test and save" }).click();
+  const tried = page.getByTestId("vulnerability-test");
+  await expect(tried).toContainText("cannot be used", { timeout: 30_000 });
+  await expect(tried).toContainText("Check that the service runs");
+  await expect(card).toContainText("Built in:");
+
+  // Let OpsTend run it: one job, which says what it waits for.
+  await page.getByRole("button", { name: "Prepare" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("has loaded its vulnerability data for the first time");
+  await expect(dialog).toContainText("Ask Advisories a real question, then let the security scan use it");
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+  await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
+  await page.goto("/#/apps?tab=system");
+  await expect(card).toContainText("A vulnerability data service that OpsTend runs", { timeout: 30_000 });
+  await card.getByRole("button", { name: "Test" }).click();
+  await expect(page.getByTestId("vulnerability-test").first()).toContainText("The service answers.");
+  await expect(card.getByRole("link", { name: /Advisories/ })).toBeVisible();
+  await expect(page.locator("[data-zorec='slot-vulnerability-data']")).toContainText("Run by OpsTend");
+  await expect(page.getByRole("checkbox", { name: "While the service does not answer, ask the public services directly" })).toBeChecked();
+
+  // And back: one job that also removes the application.
+  await page.getByRole("button", { name: "Go back to built in and remove the service" }).click();
+  await expect(dialog).toContainText("Remove Advisories");
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
+  await page.goto("/#/apps?tab=system");
+  await expect(card).toContainText("Built in:", { timeout: 30_000 });
+});
+
 test("theme toggles to dark and the app stays readable", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Change theme" }).click();
@@ -321,6 +380,51 @@ test("AI settings show what a permission adds before saving", async ({ page }) =
   await page.getByRole("button", { name: "Discard" }).click();
   await expect(diff).toHaveCount(0);
   await expect(page.getByText("gemma4:e2b-it-q4_K_M")).toBeVisible();
+});
+
+test("OpsTend runs the model service for Zorec in one job, and goes back in one", async ({ page }) => {
+  await page.goto("/#/settings?tab=ai");
+  const card = page.getByTestId("model-service");
+  await card.getByRole("combobox", { name: "Host" }).selectOption({ label: "nuc-c" });
+  // The model service of grethel-labs is the default; others meeting the contract may be chosen.
+  await expect(card.getByRole("combobox", { name: "Service" })).toHaveValue("inference");
+  // Only what fits this host is offered; the largest model meant for work is chosen.
+  const chosen = card.getByRole("radio", { name: /Qwen3.5 4B, Q4_K_M · on the CPU/ });
+  await expect(chosen).toBeChecked();
+  await expect(card.getByRole("radio", { name: /Qwen3 0.6B/ })).not.toBeChecked();
+  await expect(card).toContainText("For trying the installation: small and quick, not meant for work.");
+  // The GPU image needs a GPU nuc-c does not have: each of its models says why.
+  await card.getByRole("combobox", { name: "Service" }).selectOption("inference-vulkan");
+  await expect(card).toContainText("No model of the service fits on this host.");
+  await card.getByText(/Not possible on this host: 3/).click();
+  await expect(card).toContainText("no free gpu device");
+  await card.getByRole("combobox", { name: "Service" }).selectOption("inference");
+  await expect(chosen).toBeChecked();
+  await expect(card.locator("[name=model-service-names]")).toHaveValue("10.20.10.13");
+  await expect(card).toContainText("The first start downloads 2.7 GB before the service answers. The job waits up to 76 minutes");
+
+  await card.getByRole("button", { name: "Prepare" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Let OpsTend run the model service");
+  await expect(dialog).toContainText("its own checks follow once its first start is complete");
+  await expect(dialog).toContainText("has downloaded Qwen3.5 4B, Q4_K_M (2.7 GB) and answers, up to 76 minutes");
+  await expect(dialog).toContainText("then let Zorec use qwen3.5-4b");
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+  await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
+
+  await page.goto("/#/settings?tab=ai");
+  await expect(card).toContainText("Zorec would use this model; AI is off.", { timeout: 15_000 });
+  await expect(card.getByRole("link", { name: /Inference · nuc-c/ })).toBeVisible();
+  await expect(page.getByText(/qwen3.5-4b · in your network · 32,768 tokens context/)).toBeVisible();
+
+  await card.getByRole("button", { name: "Stop running the model service" }).click();
+  await expect(dialog).toContainText("Zorec stops using the model service Inference");
+  await expect(dialog).toContainText("Remove Inference");
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
+  await page.goto("/#/settings?tab=ai");
+  await expect(card.getByRole("button", { name: "Prepare" })).toBeVisible({ timeout: 15_000 });
 });
 
 test("full automation is one click and can be taken back", async ({ page }) => {

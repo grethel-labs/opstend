@@ -105,6 +105,19 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/publications/{pub_id}/withdraw` | operator | Stop serving a name without forgetting it: a job |
 | `POST /api/publications/{pub_id}/restore` | operator | Serve a withdrawn name again: the previewed job, which a person approves |
 | `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
+| `GET /api/model-service` | admin | The model service OpsTend runs for Zorec: the application, whether Zorec uses it, how far its first start is (`starting`: text and percent while the model downloads), the hosts that can run it and, if OpsTend cannot, why |
+| `POST /api/model-service` | admin | Let OpsTend run the model service: one job with a preview |
+| `DELETE /api/model-service` | admin | Stop running the model service: one job with a preview |
+| `GET /api/model-service/choices` | admin | For one host: every adapter that provides an AI model, whether it meets the contract for a model service OpsTend runs (`missing`: what it lacks, in plain words), and the models of each one that does: whether each fits (memory the model needs, or the adapter reserves, against the memory free there; a GPU render node for a GPU image), why not, how long its first start may take, and which is chosen first |
+| `POST /api/model-service/connect` | admin | Connect the model service OpsTend runs to Zorec again, for example after its model source was removed in the AI settings: one job that fetches the connection data, asks the service a real question and adds it |
+| `GET /api/vulnerability-data` | viewer | Where the security scan gets its vulnerability data: built in (osv.dev, CISA KEV and EPSS asked directly), a service OpsTend runs, or your own; and what the last scan used and how old that data was |
+| `PUT /api/vulnerability-data` | admin | Choose whether the scan asks the public services directly while the service does not answer |
+| `POST /api/vulnerability-data/test` | admin | Ask a service for its status and send it one real query |
+| `PUT /api/vulnerability-data/external` | admin | Use a vulnerability data service that runs elsewhere |
+| `DELETE /api/vulnerability-data/external` | admin | Stop using your own service: the scan asks osv.dev, CISA KEV and EPSS directly again, and OpsTend forgets the key |
+| `POST /api/vulnerability-data/managed` | admin | Run the vulnerability data service on a host: one job with a preview |
+| `DELETE /api/vulnerability-data/managed` | admin | Go back to the built-in lookup and remove the service OpsTend runs, with the data it downloaded: one job with a preview |
+| `POST /api/security/scan` | operator | Ask for a security scan now instead of waiting for the next one (every six hours) |
 | `GET /api/identity/oidc` | admin | How signing in with an identity provider is set up, without the client secret, and the callback addresses to register there |
 | `PUT /api/identity/oidc` | admin (web app only) | Change how people sign in with an identity provider |
 | `POST /api/identity/oidc/test` | admin | Read the provider's discovery document and keys with these settings |
@@ -585,7 +598,7 @@ after a restart; in manual mode they are shown once, and a person unseals.
 
 Role: **admin (web app only)**.
 
-Body (`Managed`):
+Body (`opstend__api__secrets_api__Managed`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -870,6 +883,167 @@ Role: **operator**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `pub_id` | path | string | yes |
+
+## Model service
+
+### `GET /api/model-service`
+
+The model service OpsTend runs for Zorec: the application, whether Zorec uses
+it, how far its first start is (`starting`: text and percent while the model
+downloads), the hosts that can run it and, if OpsTend cannot, why. Never the key.
+
+Role: **admin**.
+
+### `POST /api/model-service`
+
+Let OpsTend run the model service: one job with a preview. It installs the
+service from its curated adapter with a key OpsTend makes up, waits for the model
+download (the job says how far it is; as long as the size needs at 1 MB/s), runs
+its checks, fetches its address, certificate authority and models, asks it for one
+short answer with that key and authority, and only then adds it as Zorec's model
+source. Until then Zorec stays as it is.
+
+Role: **admin**.
+
+Body (`Run`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `host` | string | **required** | The host that runs the service |
+| `adapter` | string | `"inference"` | An adapter that provides an AI model and meets the contract (see `choices`): `inference` (on the CPU), `inference-vulkan` (on a GPU through Vulkan) or one of your own |
+| `model` | string |  | For an adapter with a model table or a list of models: one of them; otherwise what its setting `model` takes (empty: its default) |
+| `names` | string |  | The address or name clients use; it goes into the service's certificate. Several are separated by commas. Empty: the host's address |
+| `context` | integer |  | Context window in tokens; empty: the model table's value. A larger window needs more memory |
+| `url` | string |  | Only for an adapter without the action `connection`: the address of its OpenAI-compatible API, http:// or https://, at the host's address and the API port (empty: http://<host>:<port>/v1) |
+| `use` | boolean | `true` | Zorec uses the model from then on (and AI is turned on); a model it uses now stays as the fallback. False: it is only added to Zorec's model sources |
+
+### `DELETE /api/model-service`
+
+Stop running the model service: one job with a preview. Zorec stops using it
+(a fallback model it had takes over, otherwise it answers with rules), OpsTend
+forgets its key, and the application is removed with the models it downloaded.
+
+Role: **admin**.
+
+### `GET /api/model-service/choices`
+
+For one host: every adapter that provides an AI model, whether it meets the
+contract for a model service OpsTend runs (`missing`: what it lacks, in plain words),
+and the models of each one that does: whether each fits (memory the model needs, or
+the adapter reserves, against the memory free there; a GPU render node for a GPU
+image), why not, how long its first start may take, and which is chosen first.
+`gpu` says what the host reports: `yes` (AMD or Intel render node), `unknown`
+(another render node: a GPU image works only if its driver does) or `no`.
+Downloads nothing.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host` | query | string | yes |
+
+### `POST /api/model-service/connect`
+
+Connect the model service OpsTend runs to Zorec again, for example after its
+model source was removed in the AI settings: one job that fetches the connection
+data, asks the service a real question and adds it.
+
+Role: **admin**.
+
+Body (`Connect`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `workload` | string |  | The application; empty: the one installed |
+| `url` | string |  | Only for an adapter without the action `connection`: the address of its API; empty: the one used before, else http://<host>:<port>/v1 |
+| `use` | boolean | `true` |  |
+
+## Vulnerability data
+
+### `GET /api/vulnerability-data`
+
+Where the security scan gets its vulnerability data: built in (osv.dev, CISA KEV
+and EPSS asked directly), a service OpsTend runs, or your own; and what the last
+scan used and how old that data was. Never the key.
+
+Role: **viewer**.
+
+### `PUT /api/vulnerability-data`
+
+Choose whether the scan asks the public services directly while the service
+does not answer.
+
+Role: **admin**.
+
+Body (`Options`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `fallback` | boolean | **required** | When the service does not answer: ask osv.dev, KEV and EPSS directly until it does |
+
+### `POST /api/vulnerability-data/test`
+
+Ask a service for its status and send it one real query. Without an address
+the service in use is tested with what is stored; the stored key is never sent
+to another address. Answers `ok`, how old its data is (`updated`, `age` in
+hours) and, when it fails, `problem` and `advice`. Saves nothing.
+
+Role: **admin**.
+
+Body (`Trial`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `address` | string |  | Empty: test the service in use |
+| `key` | string |  |  |
+| `ca_pem` | string |  |  |
+
+### `PUT /api/vulnerability-data/external`
+
+Use a vulnerability data service that runs elsewhere. It is tested at once
+(status and a real query); only a service that answers is saved. The key is
+stored encrypted and never shown again; a new address needs the key again.
+
+Role: **admin**.
+
+Body (`opstend__api__vulnerability_api__External`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `address` | string | **required** | https://host[:port]; plain http:// only inside your own network |
+| `key` | string |  | The key OpsTend sends. Left empty, the stored key stays |
+| `ca_pem` | string |  | Certificate authority to trust for this service (PEM), if not a public one. Left out while a service of yours is connected, the stored one stays |
+| `fallback` | boolean | `true` |  |
+
+### `DELETE /api/vulnerability-data/external`
+
+Stop using your own service: the scan asks osv.dev, CISA KEV and EPSS directly
+again, and OpsTend forgets the key.
+
+Role: **admin**.
+
+### `POST /api/vulnerability-data/managed`
+
+Run the vulnerability data service on a host: one job with a preview. It
+installs the application with a key OpsTend makes up, waits until its first load
+is complete (several gigabytes; the job says how far it is), asks it a real
+question and only then lets the scan use it. Until then nothing changes.
+
+Role: **admin**.
+
+Body (`opstend__api__vulnerability_api__Managed`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `host` | string |  | The host that runs the service. Left out, OpsTend chooses one with enough room |
+| `adapter` | string |  | The adapter to run it from: any that offers vulnerability data and meets the slot's contract. Left out, the curated one (advisories) |
+
+### `DELETE /api/vulnerability-data/managed`
+
+Go back to the built-in lookup and remove the service OpsTend runs, with the
+data it downloaded: one job with a preview.
+
+Role: **admin**.
 
 ## Backups outside the fleet
 
@@ -2110,9 +2284,20 @@ Body (`Decision`):
 
 ## Security
 
+### `POST /api/security/scan`
+
+Ask for a security scan now instead of waiting for the next one (every six
+hours). The leading node runs it; `GET /api/security` says when it is done. At
+most one every ten minutes: sooner, the answer is 429 with `Retry-After`.
+
+Role: **operator**.
+
 ### `GET /api/security`
 
-Findings (vulnerabilities and hardening), most severe and most likely exploited first.
+Findings (vulnerabilities and hardening), most severe and most likely exploited
+first. `resolved`: findings a later scan no longer found, kept for 30 days with
+`resolved_at`. `source`: where the vulnerability data of the last scan came from
+and how old it was.
 
 Role: **viewer**.
 

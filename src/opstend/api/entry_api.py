@@ -230,7 +230,7 @@ def routes(
                 raise HTTPException(422, str(exc)) from exc
             images = {entry.SERVICE: chosen}
         return await request.app.state.install_with(
-            request_, s, [Step(action="entry.apply", params={})], images
+            request_, s, [Step(action="entry.apply", params={})], images=images
         )
 
     @app.put("/api/public-entry/{workload_id}/image")

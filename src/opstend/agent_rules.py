@@ -516,7 +516,9 @@ ZYPPER_OPTIONS = {**FLAGS(["-n", "-q", "--non-interactive", "--quiet"], False),
                   "--category": True}  # fmt: skip
 ZYPPER_VERBS = {"refresh", "update", "up", "patch", "install", "in", "list-updates", "lu",
                 "list-patches", "lp", "needs-rebooting", "patch-check"}  # fmt: skip
-APK_OPTIONS = FLAGS(["-q", "-u", "-v", "--no-cache", "--quiet", "--upgrade", "-U"], False)
+APK_OPTIONS = FLAGS(
+    ["-q", "-u", "-v", "--no-cache", "--quiet", "--upgrade", "-U", "--installed"], False
+)
 APK_VERBS = {"update", "upgrade", "add", "info", "list", "version"}
 FACTS = FLAGS(["-a", "-n", "-m", "-r", "-s", "-v", "-p", "-i", "-o", "-J", "-b", "-d", "-h",
                "-l", "-e", "-x", "--json", "--bytes", "--human"], False)  # fmt: skip

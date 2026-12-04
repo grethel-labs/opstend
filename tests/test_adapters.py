@@ -97,6 +97,26 @@ def test_installed_packages_parsing():
         ("bash", "5.2.26-3.fc41")
     ]
     assert linux.parse_installed("apk", "musl-1.2.5-r8\n") == [("musl", "1.2.5-r8")]
+
+
+def test_package_lists_name_the_source_packages():
+    """Regression, found in the lab: Debian's advisories name source packages, so
+    libssl3t64 was never matched against openssl's advisories."""
+    lines = (
+        "libssl3t64\t3.5.4-1~deb13u1\tamd64\topenssl\t3.5.4-1~deb13u1\n"
+        "openssl\t3.5.4-1~deb13u1\tamd64\topenssl\t3.5.4-1~deb13u1\n"
+        "libfoo1\t1.0-1+b2\tamd64\tfoo\t1.0-1\n"
+    )
+    assert linux.parse_installed("apt", lines) == [
+        ("openssl", "3.5.4-1~deb13u1"),
+        ("foo", "1.0-1"),
+    ]
+    apk = (
+        "libcrypto3-3.3.2-r0 x86_64 {openssl} (Apache-2.0) [installed]\n"
+        "libssl3-3.3.2-r0 x86_64 {openssl} (Apache-2.0) [installed]\n"
+        "musl-1.2.5-r0 x86_64 {musl} (MIT) [installed]\n"
+    )
+    assert linux.parse_installed("apk", apk) == [("openssl", "3.3.2-r0"), ("musl", "1.2.5-r0")]
     assert linux.parse_installed("pacman", "glibc 2.40+r16-1\n") == [("glibc", "2.40+r16-1")]
 
 

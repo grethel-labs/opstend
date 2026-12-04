@@ -217,6 +217,13 @@ installing everything is the way to close known holes, and doing nothing the alt
 Whatever a machine installs by itself runs in the maintenance window and follows the
 automation rules (kill switch, budgets).
 
+Which **known flaws** the installed packages have is a separate question, answered by
+the security scan (see [Vulnerability data](vulnerability-data.md)): for Debian, Ubuntu,
+Alpine, AlmaLinux, Rocky Linux, Red Hat Enterprise Linux, SUSE and openSUSE. For
+**Fedora** and **Arch Linux** nobody publishes data that can be checked package by
+package; these machines get their updates, and the Security page shows them as not
+checked.
+
 ### Rebooting a machine
 
 When an installed update takes effect only after a reboot (apt, dnf, zypper say so),

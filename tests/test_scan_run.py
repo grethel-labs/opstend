@@ -17,7 +17,7 @@ OUT = {
         "dpkg-query",
         "-W",
         "-f",
-        "${Package}\t${Version}\t${Architecture}\n",
+        "${Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\n",
     ): "openssl\t3.0.1\tarm64\n",
     ("sshd", "-T"): "passwordauthentication no\n",
     ("nft", "list", "ruleset"): "table inet f { chain input { policy drop; } }",

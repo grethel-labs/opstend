@@ -162,6 +162,68 @@ async def test_rules_navigate_without_a_model(zorec_parts, lang):
     assert a.source == "rules" and a.ui[0].target == "#/network/topology"
 
 
+@pytest.mark.parametrize("question", ["zorec_model", "zorec_model_where"])
+@pytest.mark.parametrize("lang", sorted(QUESTIONS["zorec_model"]))
+async def test_rules_say_which_model_zorec_uses_and_where_it_runs(zorec_parts, lang, question):
+    from opstend import model_service
+    from opstend.zorec.settings import AISettings
+
+    fleet, engine = zorec_parts
+    a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
+    assert a.source == "rules" and a.text.startswith("Zorec answers with rules"), a.text
+    assert [link.href for link in a.links] == ["#/settings?tab=ai"]
+    # The model service OpsTend runs: the model, the application, its host and address.
+    ai = AISettings.model_validate_json(fleet.store.meta("zorec"))
+    ai.providers.append(
+        cfg(id="inference", label="Inference", model="qwen3.5-4b", preset=model_service.PRESET,
+            url="https://10.20.10.13:9444/v1", local=True)
+    )  # fmt: skip
+    ai.enabled, ai.active = True, "inference"
+    fleet.store.set_meta("zorec", ai.model_dump_json())
+    fleet.store.put("workload", "inference", {"id": "inference", "name": "Inference",
+                                              "host_id": "linux:nuc-c"})  # fmt: skip
+    managed = model_service.Managed(workload="inference", provider="inference", model="qwen3.5-4b")
+    fleet.store.set_meta(model_service.CONFIG, managed.model_dump_json())
+    a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
+    assert a.text == (
+        "Zorec uses qwen3.5-4b from the model service OpsTend runs: Inference on nuc-c, at "
+        "https://10.20.10.13:9444/v1. Nothing leaves your network."
+    )
+    assert [link.href for link in a.links] == ["#/settings?tab=ai", "#/apps/inference"]
+
+
+@pytest.mark.parametrize("question", ["vulnerability_data_source", "vulnerability_data_age"])
+@pytest.mark.parametrize("lang", sorted(QUESTIONS["vulnerability_data_source"]))
+async def test_rules_say_where_vulnerability_data_comes_from_and_how_old_it_is(
+    zorec_parts, lang, question
+):
+    from datetime import UTC, datetime, timedelta
+
+    from opstend import vulndata
+    from opstend.security import fleet as scan
+
+    fleet, engine = zorec_parts
+    a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
+    assert a.source == "rules" and "osv.dev" in a.text, a.text
+    assert [link.href for link in a.links] == ["#/security", "#/apps?tab=system"]
+    # With a service: its address and the age of its data; never a key.
+    now = datetime.now(UTC)
+    settings = vulndata.Settings(provider="external", address="https://advisories.example")
+    fleet.store.set_meta(vulndata.CONFIG, settings.model_dump_json())
+    fleet.store.set_meta(scan.STATE, json.dumps({
+        "used": "service", "finished": now.isoformat(),
+        "data_updated": (now - timedelta(hours=5)).isoformat()}))  # fmt: skip
+    a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
+    first, second = a.text.split("\n")
+    assert first == (
+        "The security scan asks your vulnerability data service at https://advisories.example."
+    )
+    assert "5 hours" in second, a.text
+    fleet.store.set_meta(scan.STATE, json.dumps({"used": "fallback", "finished": now.isoformat()}))
+    a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
+    assert "did not answer" in a.text and "public services" in a.text
+
+
 async def test_fallback_provider_answers_when_the_first_fails(zorec_parts):
     from opstend.zorec.providers import ProviderError
 

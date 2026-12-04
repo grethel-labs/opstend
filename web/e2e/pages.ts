@@ -14,6 +14,7 @@ export const PAGES = [
   "/devices/unifi:ap1",
   "/apps",
   "/apps?tab=sandboxes",
+  "/apps?tab=system",
   "/apps/new",
   "/apps/write",
   "/apps/mqtt-broker",

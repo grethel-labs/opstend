@@ -1,13 +1,34 @@
-import type { Finding, Insight } from "../api";
+import { useState } from "react";
+import { api, type Finding, type Insight } from "../api";
 import { Card, Empty, Kpi, Loading, Pill } from "../components/ui";
-import { href, useData, useT } from "../lib";
+import { href, useCan, useData, useLang, useT, when } from "../lib";
+import { type ScanSource, useSourceLine } from "./VulnerabilityData";
 
 export function Security() {
   const t = useT();
-  const { data } = useData<{ findings: Finding[]; network: Insight[] }>("/api/security");
+  const lang = useLang();
+  const canScan = useCan("operator");
+  const line = useSourceLine();
+  const { data, reload } = useData<{ findings: Finding[]; network: Insight[]; resolved: Finding[]; source: ScanSource }>("/api/security");
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState("");
   if (!data) return <Loading />;
   const f = data.findings;
   const by = (k: Finding["kind"]) => f.filter((x) => x.kind === k);
+  const source = data.source;
+  const scanning = source.running || asking;
+  async function scan() {
+    setNote("");
+    setAsking(true);
+    try {
+      await api.post("/api/security/scan", {});
+      reload();
+    } catch (e) {
+      setNote(String((e as Error).message));
+    } finally {
+      setAsking(false);
+    }
+  }
   return (
     <>
       <div className="page-head">
@@ -15,6 +36,17 @@ export function Security() {
           <h1>{t("Security")}</h1>
           <p className="muted">{t("Independent scans of packages, images and hardening. Known exploitation (KEV), exploit probability (EPSS) and exposure set the order.")}</p>
         </div>
+        {canScan && (
+          <div className="row">
+            <button className="btn" disabled={scanning} onClick={scan}>{scanning ? t("Scanning …") : t("Scan now")}</button>
+          </div>
+        )}
+      </div>
+      <div className="stack" data-testid="scan-source">
+        <p className="small"><b>{t("Vulnerability data")}:</b> {line(source)} <a href={href("/apps?tab=system")}>{t("Change the source")}</a></p>
+        {source.incomplete > 0 && <p className="small muted">{t("{count} hosts or applications could not be checked completely; they are listed below as incomplete.", { count: source.incomplete })}</p>}
+        {source.problem && <div className="banner warn small">{source.problem}</div>}
+        {note && <div className="banner warn small">{note}</div>}
       </div>
       <div className="grid cols-4">
         <Kpi label={t("Critical or high")} value={f.filter((x) => ["critical", "high"].includes(x.severity)).length} />
@@ -41,6 +73,20 @@ export function Security() {
           </div>
         ))}
       </Card>
+      {data.resolved.length > 0 && (
+        <Card title={t("Fixed in the last 30 days")} sub={t("Findings a later scan no longer found.")} flush>
+          {data.resolved.map((x) => (
+            <div key={x.id} className="item" data-zorec={`fixed-${x.id}`}>
+              <div className="row between">
+                <span className="title">{x.title}</span>
+                <span className="pill ok plain">{t("fixed")}</span>
+              </div>
+              <span className="small">{x.target}{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
+              <span className="small muted">{t("Found {found}, fixed {fixed}", { found: when(x.first_seen, lang), fixed: when(x.resolved_at, lang) })}</span>
+            </div>
+          ))}
+        </Card>
+      )}
       {data.network.length > 0 && (
         <Card title={t("Network segmentation")} flush>
           {data.network.map((i) => <div key={i.id} className={`item sev-stripe ${i.severity}`}><span className="title">{i.title}</span><span className="muted small">{i.detail}</span><a className="small" href={href("/network/vlans")}>{t("View firewall")}</a></div>)}

@@ -32,6 +32,7 @@ class Slot(StrEnum):
     AI_MODEL = "ai-model"
     CREDENTIAL_BROKER = "credential-broker"
     BACKUPS = "backups"
+    VULNERABILITY_DATA = "vulnerability-data"
     STORAGE = "storage"
     PUBLIC_ENTRY = "public-entry"
 
@@ -55,6 +56,7 @@ def titles() -> dict[Slot, str]:
         Slot.AI_MODEL: tr("AI model"),
         Slot.CREDENTIAL_BROKER: tr("Credentials for AI"),
         Slot.BACKUPS: tr("Backups"),
+        Slot.VULNERABILITY_DATA: tr("Vulnerability data"),
         Slot.STORAGE: tr("Shared storage"),
         Slot.PUBLIC_ENTRY: tr("Public access"),
     }
@@ -141,6 +143,10 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
         tr("Every night to another host of the fleet."),
         "/apps",
     )
+    from opstend import vulndata
+
+    kind, sentence = vulndata.describe(rt)
+    found[Slot.VULNERABILITY_DATA] = (Provider(kind), sentence, "/security")
 
     channel = rt.notification_channel
     if channel.enabled:
@@ -160,7 +166,12 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
 
     active = rt.ai.usable(rt.ai.active)
     if active is not None:
-        managed = _served_by(rt, active.url or "", provided.get(Slot.AI_MODEL, []))
+        from opstend import model_service
+
+        runs = model_service.load(rt)
+        managed = (runs is not None and runs.provider == active.id) or _served_by(
+            rt, active.url or "", provided.get(Slot.AI_MODEL, [])
+        )
         found[Slot.AI_MODEL] = (
             Provider.MANAGED if managed else Provider.EXTERNAL,
             tr("Zorec uses {name}.", name=active.model or active.label),

@@ -133,11 +133,13 @@ nav:
   - Operate / Betrieb:
       - Adapters built with AI: adapters.md
       - AI programs (MCP): mcp.md
+      - Zorec's model, run by OpsTend: model-service.md
       - Disaster recovery: disaster-recovery.md
       - Wiederherstellung nach Ausfall: de/wiederherstellung.md
       - Backups: backups.md
       - Secrets and OpenBao: secrets.md
       - Publishing an application: publishing.md
+      - Vulnerability data: vulnerability-data.md
       - Application updates: app-updates.md
       - When a host fails: resilience.md
       - Notifications: notifications.md
