@@ -11,10 +11,12 @@ when you press **Look for new versions** on its page) and installs them safely.
 | Fix release | `2.2.3` → `2.2.5` | by itself, in the maintenance window |
 | Newer version | `2.2` → `2.3` | after you approve |
 | New major version | `2.x` → `3.x` | only when you choose it yourself |
+| Newer than the adapter allows by itself | `2.2` → `2.3` when its `update` field is `patch` | only when you choose it yourself |
 
 A newer version has to be a tag of the **same shape and variant**: `2.2.3` may become
 `2.2.5` or `2.3.0`, never `2.4` or `2.3.0-alpine`. Pre-releases are ignored. How far
-newer versions go (`patch`, `minor`, `none`) is set by the adapter's `update` field.
+newer versions go by themselves (`patch`, `minor`, `none`) is set by the adapter's `update`
+field. With `patch`, newer versions are still shown, for you to choose.
 Set **Install updates** on the application to *Always ask* or *Do not offer by itself*.
 "By itself" follows your automation policy: the rule for security patches for the first
 two kinds, the rule for upgrades (asks by default) for newer versions. The kill switch

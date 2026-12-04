@@ -16,6 +16,16 @@ const tag = (image: string) => {
   return name.slice(name.lastIndexOf(":") + 1);
 };
 
+/** The first number of a version tag ("v2.3.1" → 2), or null. */
+const major = (version: string) => {
+  const m = /^v?(\d+)/.exec(version);
+  return m ? Number(m[1]) : null;
+};
+
+/** A version offered only for a person to choose that keeps the major number: newer than
+ * the adapter lets in by itself, not a new major version. */
+const beyondLevel = (i: VersionItem) => i.kind === "major" && major(tag(i.current)) === major(tag(i.candidate));
+
 export function useKinds() {
   const t = useT();
   return { rebuild: t("Rebuilt (fixes)"), patch: t("Fix release"), minor: t("Newer version"), major: t("New major version") };
@@ -26,7 +36,7 @@ export function VersionLine({ item }: { item: VersionItem }) {
   const t = useT();
   const kinds = useKinds();
   return (
-    <span><b>{item.service}</b> <span className="mono">{item.kind === "rebuild" ? t("{version}, new image", { version: tag(item.current) }) : `${tag(item.current)} → ${tag(item.candidate)}`}</span> <span className="muted">· {kinds[item.kind]}</span></span>
+    <span><b>{item.service}</b> <span className="mono">{item.kind === "rebuild" ? t("{version}, new image", { version: tag(item.current) }) : `${tag(item.current)} → ${tag(item.candidate)}`}</span> <span className="muted">· {beyondLevel(item) ? kinds.minor : kinds[item.kind]}</span></span>
   );
 }
 
@@ -80,7 +90,7 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
         <div key={i.service + i.candidate} className="item small">
           <div className="row between"><VersionLine item={i} />{i.failed && <Pill state="failed">{t("Did not work")}</Pill>}</div>
           {i.failed && <span>{i.failed.reason}</span>}
-          {i.kind === "major" && !i.failed && <span className="muted">{t("Major versions often change how data is stored. Read the release notes first.")}</span>}
+          {i.kind === "major" && !i.failed && <span className="muted">{beyondLevel(i) ? t("This application installs only fix releases by itself. Read the release notes first.") : t("Major versions often change how data is stored. Read the release notes first.")}</span>}
           {canAct && <div><button className="btn small" onClick={() => update([i])}>{i.failed ? t("Try again") : t("Update")}</button></div>}
         </div>
       ))}

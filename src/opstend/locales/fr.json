@@ -901,6 +901,7 @@
  "Maintenance running": "Maintenance en cours",
  "Maintenance window": "Fenêtre de maintenance",
  "Major versions often change how data is stored. Read the release notes first.": "Les versions majeures changent souvent la façon dont les données sont stockées. Lisez d'abord les notes de version.",
+ "This application installs only fix releases by itself. Read the release notes first.": "Cette application n'installe d'elle-même que les versions correctives. Lis d'abord les notes de version.",
  "Majority: {v_2_1}": "Majorité : {v_2_1}",
  "Make a random one": "En générer un au hasard",
  "Make bridge {bridge} VLAN-aware": "Rendre le pont {bridge} compatible VLAN",
