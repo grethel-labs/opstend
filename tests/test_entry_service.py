@@ -41,6 +41,7 @@ class Hosts(Runner):
         self.issues = True  # whether a certificate arrives
         self.asked: list[dict] = []  # what was to be counted
         self.counts = True
+        self.version = "2.11.9"  # what Caddy in the entry's container reports
 
     def on(self, host_id: str) -> "Hosts":
         self.host = host_id
@@ -66,6 +67,8 @@ class Hosts(Runner):
             return answer(out="ok")
         if argv[:3] == ["podman", "exec", "-i"]:
             step = argv[5]
+            if step == "version":
+                return answer(out=f"v{self.version} h1:abc=\n")
             if self.refuse == step:
                 return answer(1, err='Error: loading http app module: unknown field "x"')
             if step == "reload":
@@ -373,7 +376,7 @@ async def test_publishing_sets_the_firewall_before_caddy_loads_and_caddy_checks_
         if argv[-1] == "entry-apply" or argv[:2] == ["podman", "exec"]
     ]
     assert order == [(EDGE, "entry-apply"), (HOME, "entry-apply"),
-                     (EDGE, "validate"), (EDGE, "reload")]  # fmt: skip
+                     (EDGE, "validate"), (EDGE, "reload"), (EDGE, "version")]  # fmt: skip
     validate = world.hosts.did("caddy", "validate")[0]
     assert validate == ["podman", "exec", "-i", "entry-server", "caddy", "validate",
                         "--config", "-"]  # fmt: skip

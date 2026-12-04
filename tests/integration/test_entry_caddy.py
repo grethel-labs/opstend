@@ -40,7 +40,7 @@ from cryptography.x509.oid import NameOID
 from opstend.adapters.runner import Result, Runner
 from opstend.core.models import Host, Platform
 from opstend.core.store import Store
-from opstend.entry import caddy, hostside, service
+from opstend.entry import caddy, hostside, image, service
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import Workload, WorkloadState
 
@@ -207,6 +207,9 @@ class Local(Runner):
             return Result(list(argv), 0, json.dumps(hostside.count(asked, str(lab.folder))), "")
         if argv[:3] == ["podman", "exec", "-i"]:
             real = [CADDY, *argv[5:]]
+        elif argv[:2] == ["podman", "run"] and "--connect-to" not in argv:
+            # The check of an image of one's own: what would run in a container of it.
+            real = [CADDY, *argv[argv.index("caddy") + 1 :]]
         elif argv[:2] == ["podman", "run"]:
             inside = argv[argv.index("--cap-drop=ALL") + 2 :]
             there = f"127.0.0.1:{lab.https}"
@@ -637,3 +640,23 @@ async def test_after_a_restart_caddy_serves_what_was_loaded_last(lab):
         await asyncio.sleep(0.2)
     assert lab.curl("media.test.example")[0] == 200, "names and certificates are kept"
     assert not service.stale(lab.store, CATALOG)
+
+
+async def test_real_caddy_passes_the_checks_of_an_image_and_names_what_it_refuses(lab):
+    """What OpsTend asks of an image of one's own, answered by the real Caddy: its
+    version, and the configuration of this entry - every name, both kinds of
+    certificate, limits and the log - without the one file only the entry has.
+    """
+    entry = service.entries(lab.store, CATALOG)[0]
+    own = "registry.test.example/ops/caddy@sha256:" + "c4" * 32
+    version = await service.check_image(lab.ctx, entry, own)
+    assert version.startswith("2.") and service.versions(lab.store) == {"entry": version}
+    config = service.desired(lab.store, CATALOG).configs["entry"]
+    assert "trusted_roots_pem_files" in json.dumps(config), "this entry has an authority of its own"
+    unknown = json.loads(json.dumps(config))
+    unknown["apps"]["http"]["servers"]["entry"]["a_field_of_a_later_caddy"] = True
+    with pytest.raises(image.Refused) as refused:
+        await image.check(lab.hosts, entry, own, unknown, CATALOG["caddy"])
+    assert "refuses the configuration OpsTend writes" in str(refused.value)
+    assert "a_field_of_a_later_caddy" in str(refused.value), "Caddy's own reason is passed on"
+    assert lab.curl("media.test.example")[0] == 200, "the running entry was not touched"

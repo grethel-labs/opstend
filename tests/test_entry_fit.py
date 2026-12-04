@@ -156,6 +156,7 @@ def test_the_file_takes_an_entry_or_a_proxy_of_your_own_and_full_host_names():
         {"public_entry": {"hosts": ["a"], "external": True}},
         {"public_entry": {"hosts": ["a", "b", "c"]}},
         {"public_entry": {"hosts": ["a"], "forward_auth": True}},
+        {"public_entry": {"hosts": ["a"], "image": "registry.example.org/caddy:2"}},
         {"publications": [{"hostname": "*.example.org", "app": "kuma"}]},
         {"publications": [{"hostname": "Status.example.org", "app": "kuma"}]},
         {"publications": [{"hostname": "a.example.org", "app": "kuma", "certificate": "none"}]},
@@ -219,6 +220,22 @@ async def test_apply_sets_the_entry_up_or_names_a_proxy_of_your_own(tmp_path):
             assert "Let's Encrypt" in changes[1].detail
             assert await asyncio.wait_for(engine.apply(api, changes, lambda _: None), 60) == 1
             assert len(service.entries(rt.store, dict(rt.adapters()))) == 2
+            # An image of your own in the file: the running entries are switched to it,
+            # and leaving the line out afterwards changes nothing.
+            mine = "registry.example.org/ops/caddy@sha256:" + "c4" * 32
+            hosts = {"hosts": ["edge-01", "host-b"]}
+            chosen = File.model_validate({**BASE, "public_entry": {**hosts, "image": mine}})
+            changes = await engine.plan(api, chosen, tmp_path)
+            assert [(c.name, c.op) for c in changes] == [("edge-01", "move"), ("host-b", "move")]
+            assert mine in changes[0].detail
+            assert await asyncio.wait_for(engine.apply(api, changes, lambda _: None), 60) == 2
+            found = service.entries(rt.store, dict(rt.adapters()))
+            assert [e.services[0].image for e in found] == [mine, mine]
+            assert [c.op for c in await engine.plan(api, chosen, tmp_path)] == ["unchanged"] * 2
+            silent = File.model_validate({**BASE, "public_entry": hosts})
+            assert [c.op for c in await engine.plan(api, silent, tmp_path)] == ["unchanged"] * 2
+            back = File.model_validate({**BASE, "public_entry": {**hosts, "image": ""}})
+            assert [c.op for c in await engine.plan(api, back, tmp_path)] == ["move", "move"]
             own = File.model_validate({**BASE, "public_entry": {"external": True}})
             [change] = await engine.plan(api, own, tmp_path)
             assert change.op == "create"

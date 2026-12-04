@@ -231,6 +231,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/public-entry/routes": {
+   "required": [],
+   "body": []
+  },
   "GET /api/publications": {
    "required": [],
    "body": []
@@ -893,6 +897,7 @@
     "acme_email",
     "acme_root",
     "host",
+    "image",
     "public_addresses"
    ]
   },
@@ -1333,6 +1338,14 @@
     "enabled"
    ]
   },
+  "PUT /api/public-entry/{workload_id}/image": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": [
+    "image"
+   ]
+  },
   "PUT /api/secrets/external": {
    "required": [
     "body:address",
@@ -1551,6 +1564,7 @@
   "apply:PublicEntry.acme_root",
   "apply:PublicEntry.external",
   "apply:PublicEntry.hosts",
+  "apply:PublicEntry.image",
   "apply:PublicEntry.public_addresses",
   "apply:Publication.access",
   "apply:Publication.app",

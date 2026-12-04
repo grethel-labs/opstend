@@ -31,7 +31,7 @@ from opstend.agent import check as allowed_by_the_agent
 from opstend.core.models import Host, Platform
 from opstend.core.store import Store
 from opstend.deploy.spec import EnvVar
-from opstend.entry import service
+from opstend.entry import image, service
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.plan import podman_plan
@@ -384,6 +384,52 @@ async def test_a_restarted_entry_serves_the_same_names_with_the_same_certificate
     machine.wait(lambda: machine.through_the_entry("media.test.example")[0] == 200, 60)
     assert machine.through_the_entry("far.test.example")[0] == 200
     assert not service.stale(machine.store, CATALOG)
+
+
+def by_digest(reference: str) -> str:
+    """The image as this host knows it by its digest."""
+    seen = sudo("podman", "image", "inspect", "--format", "{{index .RepoDigests 0}}", reference)
+    return seen.stdout.strip()
+
+
+async def test_the_entry_shows_the_version_caddy_in_its_container_reports(machine):
+    assert service.versions(machine.store) == {"entry": "2.11.9"}
+    shown = service.overview(machine.store, CATALOG)["entries"][0]
+    assert shown["caddy_version"] == "2.11.9" and not shown["own_image"]
+
+
+async def test_an_image_of_ones_own_is_checked_on_the_host_sealed_in_and_accepted(machine):
+    """The official image under its digest stands for an image of one's own: it is
+    fetched, asked for its version and given the configuration of the running entry -
+    with its names and Caddy's own authority - in containers sealed in like the entry.
+    """
+    entry = service.entries(machine.store, CATALOG)[0]
+    own = by_digest(entry.services[0].image)
+    assert "@sha256:" in own
+    before = sudo("podman", "ps", "-a", "--format", "{{.Names}}").stdout.split()
+    assert await service.check_image(machine.ctx, entry, own) == "2.11.9"
+    after = sudo("podman", "ps", "-a", "--format", "{{.Names}}").stdout.split()
+    assert sorted(after) == sorted(before), "the containers of the check are gone"
+    assert machine.through_the_entry("far.test.example")[0] == 200, "the entry was not touched"
+
+
+async def test_an_image_without_caddy_is_refused_on_the_host(machine):
+    not_caddy = by_digest(machine.media.services[0].image)
+    entry = service.entries(machine.store, CATALOG)[0]
+    with pytest.raises(image.Refused, match="does not answer the command caddy version"):
+        await service.check_image(machine.ctx, entry, not_caddy)
+    with pytest.raises(image.Refused, match="digest"):
+        await service.check_image(machine.ctx, entry, entry.services[0].image)
+
+
+async def test_a_configuration_the_image_does_not_know_is_refused_on_the_host(machine):
+    entry = service.entries(machine.store, CATALOG)[0]
+    own = by_digest(entry.services[0].image)
+    config = service.desired(machine.store, CATALOG).configs["entry"]
+    config["apps"]["http"]["servers"]["entry"]["a_field_of_a_later_caddy"] = True
+    runner = machine.ctx.runner(entry.host_id)
+    with pytest.raises(image.Refused, match="refuses the configuration OpsTend writes"):
+        await image.check(runner, entry, own, config, CATALOG["caddy"])
 
 
 async def test_releasing_the_entry_takes_its_rules_from_the_host(machine):

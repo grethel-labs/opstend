@@ -169,6 +169,16 @@ OWN = [
     # the public entry: Caddy checks and loads its configuration, read from stdin
     ["opstend", "entry-apply"],
     ["opstend", "entry-requests"],
+    ["podman", "exec", "-i", "entry-server", "caddy", "version"],
+    # An image of one's own for the entry is checked sealed in, without a network.
+    ["podman", "pull", "-q", "registry.example.org/caddy@sha256:" + "ab" * 32],
+    [
+        "podman", "run", "--rm", "-i", "--network", "none", "--cap-drop=ALL",
+        "--cap-add=CHOWN,SETUID,SETGID,FOWNER,DAC_OVERRIDE,NET_BIND_SERVICE",
+        "--security-opt=no-new-privileges", "--userns=auto", "--read-only",
+        "--tmpfs=/tmp:rw,size=64m", "--tmpfs=/data:rw,size=16m",
+        "registry.example.org/caddy@sha256:" + "ab" * 32, "caddy", "validate", "--config", "-",
+    ],
     ["podman", "exec", "-i", "entry-server", "caddy", "validate", "--config", "-"],
     [
         "podman", "exec", "-i", "entry-server", "caddy", "reload", "--config", "-",
@@ -304,6 +314,8 @@ ESCAPES = [
     ["podman", "exec", "x", "sh"],
     ["podman", "exec", "-i", "entry-server", "sh"],
     ["podman", "exec", "-i", "entry-server", "caddy", "run", "--config", "/tmp/x"],
+    ["podman", "exec", "-i", "entry-server", "caddy", "version", "--help"],
+    ["podman", "exec", "entry-server", "caddy", "version"],
     ["podman", "exec", "-i", "entry-server", "caddy", "validate", "--config", "/etc/shadow"],
     ["podman", "exec", "-i", "entry-server", "caddy", "reload", "--config", "-"],
     [

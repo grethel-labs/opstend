@@ -280,6 +280,135 @@ def test_setting_up_an_entry_is_one_job_with_its_ports_and_its_authority(client)
     assert client.post("/api/public-entry", json={"host": third}).status_code == 409
 
 
+OWN = "registry.workshop.example/ops/caddy@sha256:" + "5e" * 32
+
+
+def test_the_entry_shows_the_image_it_runs_and_caddys_version(client):
+    state = client.get("/api/public-entry").json()
+    [entry] = state["entries"]
+    assert entry["image"] == state["default_image"] == "docker.io/library/caddy:2.11.9-alpine"
+    assert not entry["own_image"] and entry["caddy_version"] == "2.11.9"
+
+
+def test_an_entry_is_set_up_with_an_image_of_your_own_named_by_its_digest(client):
+    finish(client, client.delete("/api/public-entry/entry"))
+    host = client.get("/api/public-entry").json()["hosts"][0]["id"]
+    for reference, word in (
+        ("registry.workshop.example/ops/caddy:2.11.9", "digest"),
+        ("caddy@sha256:" + "5e" * 32, "full image name"),
+        ("registry.workshop.example/ops/caddy@sha256:5e5e", "full image name"),
+    ):
+        refused = client.post("/api/public-entry", json={"host": host, "image": reference})
+        assert refused.status_code == 422 and word in refused.json()["detail"], reference
+    assert client.rt.store.get("workload", "entry")["state"] == "removed", "nothing was prepared"
+    finish(client, client.post("/api/public-entry", json={"host": host, "image": OWN}))
+    [entry] = client.get("/api/public-entry").json()["entries"]
+    assert entry["image"] == OWN and entry["own_image"] and entry["caddy_version"] == "2.11.9"
+    assert client.rt.store.get("workload", "entry")["services"][0]["image"] == OWN
+    # A second entry runs the same Caddy unless another image is named.
+    other = client.get("/api/public-entry").json()["hosts"][0]["id"]
+    finish(client, client.post("/api/public-entry", json={"host": other}))
+    assert [e["image"] for e in client.get("/api/public-entry").json()["entries"]] == [OWN, OWN]
+    # OpsTend offers no update for it.
+    assert client.get("/api/workloads/entry/updates").json()["items"] == []
+
+
+def test_an_image_the_host_refuses_stops_before_anything_is_stored(client, monkeypatch):
+    from opstend.entry import image as own_image
+
+    finish(client, client.delete("/api/public-entry/entry"))
+    host = client.get("/api/public-entry").json()["hosts"][0]["id"]
+    seen = []
+
+    async def refuse(ctx, entry, reference):
+        seen.append((entry.id, entry.host_id, entry.services[0].image, reference))
+        raise own_image.Refused("This image contains Caddy 1.0.5. OpsTend writes for Caddy 2.")
+
+    monkeypatch.setattr(service, "check_image", refuse)
+    jobs = len(client.get("/api/jobs").json())
+    refused = client.post("/api/public-entry", json={"host": host, "image": OWN})
+    assert refused.status_code == 422 and "Caddy 1.0.5" in refused.json()["detail"]
+    assert seen == [("entry", host, OWN, OWN)], "checked as the entry it would be, on its host"
+    assert len(client.get("/api/jobs").json()) == jobs
+    assert client.rt.store.get("workload", "entry")["state"] == "removed"
+    # The same for an entry that runs: nothing is prepared.
+    monkeypatch.undo()
+    finish(client, client.post("/api/public-entry", json={"host": host}))
+    monkeypatch.setattr(service, "check_image", refuse)
+    refused = client.put("/api/public-entry/entry/image", json={"image": OWN})
+    assert refused.status_code == 422 and "Caddy 1.0.5" in refused.json()["detail"]
+    assert not client.get("/api/public-entry").json()["entries"][0]["own_image"]
+
+
+def test_a_running_entry_is_switched_to_an_own_image_and_back_as_jobs(client):
+    assert client.put("/api/public-entry/kuma/image", json={"image": OWN}).status_code == 404
+    refused = client.put("/api/public-entry/entry/image", json={"image": "caddy:2"})
+    assert refused.status_code == 422 and "digest" in refused.json()["detail"]
+    assert client.put("/api/public-entry/entry/image", json={"image": ""}).status_code == 409
+    r = client.put("/api/public-entry/entry/image", json={"image": OWN})
+    job = r.json()
+    assert [s["action"] for s in job["steps"]] == ["entry.image", "entry.apply"]
+    assert OWN in job["title"] and "Caddy 2.11.9" in job["title"]
+    assert "copy of its data" in job["title"] and "no updates" in job["reason"]
+    finish(client, r)
+    [entry] = client.get("/api/public-entry").json()["entries"]
+    assert entry["image"] == OWN and entry["own_image"]
+    assert client.put("/api/public-entry/entry/image", json={"image": OWN}).status_code == 409
+    assert names(client)["status.workshop.example"]["state"] == "live", "what it serves stays"
+    # Back to the image OpsTend provides and keeps up to date.
+    back = client.put("/api/public-entry/entry/image", json={"image": ""})
+    assert "OpsTend provides" in back.json()["title"]
+    finish(client, back)
+    assert not client.get("/api/public-entry").json()["entries"][0]["own_image"]
+
+
+def test_a_switch_whose_configuration_does_not_load_goes_back_to_the_previous_image(
+    client, monkeypatch
+):
+    real = service.run
+
+    async def run(ctx, action, p):
+        if action == "entry.apply":
+            raise service.EntryError("Caddy refused the new configuration")
+        return await real(ctx, action, p)
+
+    monkeypatch.setattr(service, "run", run)
+    finish(client, client.put("/api/public-entry/entry/image", json={"image": OWN}), "rolled_back")
+    [entry] = client.get("/api/public-entry").json()["entries"]
+    assert not entry["own_image"] and entry["image"] == "docker.io/library/caddy:2.11.9-alpine"
+
+
+def test_the_image_of_an_entry_is_never_chosen_through_a_free_job_or_the_catalog(client):
+    step = {"action": "entry.image", "params": {"workload": "entry", "image": OWN}}
+    free = client.post("/api/jobs", json={"title": "x", "steps": [step]})
+    assert free.status_code in (400, 403, 409, 422), free.text
+    finish(client, client.delete("/api/public-entry/entry"))
+    for path in ("/api/workloads", "/api/workloads/preview"):
+        generic = client.post(path, json={"adapter": "caddy", "id": "entry-x", "name": "Entry",
+                                          "environment": "production"})  # fmt: skip
+        assert generic.status_code == 409 and "Public access" in generic.json()["detail"], path
+    assert client.rt.store.get("workload", "entry-x") is None
+
+
+def test_a_proxy_of_your_own_reads_the_list_in_a_fixed_form(client):
+    finish(client, client.delete("/api/public-entry/entry"))
+    client.put("/api/public-entry/external", json={"enabled": True})
+    listed = client.get("/api/public-entry/routes").json()
+    assert listed["format"] == 1 and listed["provider"] == "external"
+    by_name = {r["hostname"]: r for r in listed["routes"]}
+    assert set(by_name) == {"status.workshop.example", "push.workshop.example"}
+    status = by_name["status.workshop.example"]
+    assert set(status) == {"hostname", "upstream", "scheme", "application", "access",
+                           "max_upload_mb"}  # fmt: skip
+    assert status["scheme"] == "http" and status["access"] == []
+    host, _, port = status["upstream"].rpartition(":")
+    assert host.count(".") == 3 and port.isdigit()
+    assert by_name["push.workshop.example"]["access"], "who may open it is the proxy's to enforce"
+    # Withdrawn: gone from the list, which is how the proxy learns to stop serving it.
+    finish(client, client.post(f"/api/publications/{STATUS}/withdraw"))
+    assert "status.workshop.example" not in str(client.get("/api/public-entry/routes").json())
+
+
 def test_a_reverse_proxy_of_your_own_only_gets_the_list(client):
     refused = client.put("/api/public-entry/external", json={"enabled": True})
     assert refused.status_code == 409 and "Remove it first" in refused.text
@@ -345,6 +474,8 @@ ROLES = {
     ("POST", "/api/public-entry"): "admin",
     ("DELETE", "/api/public-entry/{workload_id}"): "admin",
     ("PUT", "/api/public-entry/external"): "admin",
+    ("GET", "/api/public-entry/routes"): "viewer",
+    ("PUT", "/api/public-entry/{workload_id}/image"): "admin",
     ("POST", "/api/public-entry/apply"): "operator",
     ("GET", "/api/publications"): "viewer",
     ("GET", "/api/workloads/{workload_id}/publications"): "viewer",
@@ -413,6 +544,7 @@ def test_a_model_prepares_a_public_entry_but_never_approves_or_sets_the_slot_up(
         ("POST", "/api/public-entry"),
         ("DELETE", "/api/public-entry/entry"),
         ("PUT", "/api/public-entry/external"),
+        ("PUT", "/api/public-entry/entry/image"),
     ):
         body = {"host": "linux:host-b", "enabled": True}
         assert model.request(method, url, json=body).status_code in (403, 422), url
@@ -484,8 +616,8 @@ def test_the_runtime_tells_the_reconciler_what_is_published(client):
 def test_withdrawing_is_described_and_reversible_like_every_live_action():
     described = actions.descriptions(Store())
     for action in ("publication.publish", "publication.withdraw", "publication.remove",
-                   "entry.apply", "entry.release"):  # fmt: skip
+                   "entry.apply", "entry.release", "entry.image"):  # fmt: skip
         assert action in described and action not in actions.NOT_YET_LIVE
-    assert {"publication.publish", "publication.withdraw", "publication.remove"} <= set(
-        actions.ENTRY_REVERSIBLE
-    )
+    assert {"publication.publish", "publication.withdraw", "publication.remove",
+            "entry.image"} <= set(actions.ENTRY_REVERSIBLE)  # fmt: skip
+    assert "entry.image" in actions.OWN_ENDPOINT, "only its own route, which checks the image"
