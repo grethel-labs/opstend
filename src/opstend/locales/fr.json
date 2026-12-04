@@ -593,7 +593,6 @@
  "Then package names and versions go to osv.dev until the service answers again.": "Alors les noms et versions des paquets vont à osv.dev jusqu'à ce que le service réponde de nouveau.",
  "This host could not be scanned: {error}": "Cet hôte n'a pas pu être analysé : {error}",
  "This version of OpsTend has no adapter for the vulnerability data service.": "Cette version d'OpsTend n'a pas d'adaptateur pour le service de données de vulnérabilités.",
- "This version of OpsTend names no image of the vulnerability data service by its digest, so it does not run it. Run the service yourself and connect it as an external one.": "Cette version d'OpsTend ne désigne aucune image du service de données de vulnérabilités par son condensé, elle ne le fait donc pas tourner. Faites tourner le service vous-même et connectez-le comme service externe.",
  "Until the load is complete, the scan keeps using what it uses now.": "Tant que le chargement n'est pas terminé, l'analyse continue d'utiliser ce qu'elle utilise maintenant.",
  "Update {package} to {version}": "Mettre à jour {package} vers {version}",
  "Use the built-in vulnerability lookup again": "Utiliser de nouveau la recherche de vulnérabilités intégrée",
@@ -2423,5 +2422,14 @@
  "The newest advisory for {ecosystem} is from {date}. Its {count} packages in {what} are probably no longer fixed, and new flaws in them are not recorded, so few findings do not mean they are safe.": "L'avis le plus récent pour {ecosystem} date du {date}. Ses {count} paquets dans {what} ne sont probablement plus corrigés et leurs nouvelles failles ne sont plus recensées : peu de résultats ne veut donc pas dire qu'ils sont sûrs.",
  "Move to a release of the distribution that is still supported; for an application, use an image built on one.": "Passez à une version de la distribution encore prise en charge ; pour une application, utilisez une image construite sur une telle version.",
  "{system} gets no security updates any more": "{system} ne reçoit plus de mises à jour de sécurité",
- "Trivy reports that {system} has reached the end of its support: its packages are no longer fixed.": "Trivy indique que {system} n'est plus pris en charge : ses paquets ne sont plus corrigés."
+ "Trivy reports that {system} has reached the end of its support: its packages are no longer fixed.": "Trivy indique que {system} n'est plus pris en charge : ses paquets ne sont plus corrigés.",
+ "It does not say that it provides vulnerability data.": "Il n'indique pas qu'il fournit des données de vulnérabilités.",
+ "Exactly one of its services must publish a port (the API).": "Exactement un de ses services doit publier un port (l'API).",
+ "Not every image is named by its digest.": "Toutes les images ne sont pas désignées par leur empreinte (digest).",
+ "It needs a setting {name} of type secret that OpsTend may generate and that the service accepts as its first key.": "Il lui faut un paramètre {name} de type secret qu'OpsTend peut générer et que le service accepte comme première clé.",
+ "No adapter {name} offers vulnerability data.": "Aucun adaptateur {name} ne fournit de données de vulnérabilités.",
+ "OpsTend cannot run {name} as the vulnerability data service: {problems} Run the service yourself and connect it as your own.": "OpsTend ne peut pas exécuter {name} comme service de données de vulnérabilités : {problems} Exécutez le service vous-même et connectez-le comme le vôtre.",
+ "It is not approved yet: it runs only in a sandbox.": "Il n'est pas encore approuvé : il ne s'exécute que dans un bac à sable.",
+ "default": "par défaut",
+ "{name} cannot be run by OpsTend: {problems}": "OpsTend ne peut pas exécuter {name} : {problems}"
 }

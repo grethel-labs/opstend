@@ -773,6 +773,7 @@ Body (`opstend__api__vulnerability_api__Managed`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `host` | string |  | The host that runs the service. Left out, OpsTend chooses one with enough room |
+| `adapter` | string |  | The adapter to run it from: any that offers vulnerability data and meets the slot's contract. Left out, the curated one (advisories) |
 
 ### `DELETE /api/vulnerability-data/managed`
 

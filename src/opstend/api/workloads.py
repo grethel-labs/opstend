@@ -332,7 +332,11 @@ def routes(
                 409,
                 tr("A drafted adapter runs only in a sandbox until it passes and is approved."),
             )
-        if found.id == vulndata.ADAPTER and (reason := vulndata.not_installable(rt)):
+        if (
+            vulndata.SLOT in (found.provides or [])
+            and req.environment != Environment.SANDBOX
+            and (reason := vulndata.not_installable(rt, found.id))
+        ):
             raise HTTPException(409, reason)
         try:
             built = manager.build(req, found, secret_ids)

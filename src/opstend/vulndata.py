@@ -47,7 +47,8 @@ SLOT = "vulnerability-data"
 CONFIG = "vulnerability-data.provider"  # store meta
 LOADING = "vulnerability-data.loading"  # store meta: how far a first load is
 KEY = "vulnerability-data-key"  # OpsTend's own secret: the key it sends
-ADAPTER = "advisories"
+ADAPTER = "advisories"  # the default; any adapter that meets the contract below may run
+SLOT = "vulnerability-data"
 KEY_SETTING = "api_key"  # the adapter's setting that takes the first key
 TARGET = "system/vulnerability-data"
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
@@ -135,8 +136,43 @@ def checked_address(rt: Runtime, address: str) -> str:
 # -- the curated adapter ---------------------------------------------------------------
 
 
-def adapter(rt: Runtime) -> Adapter | None:
-    return rt.catalog.get(ADAPTER)
+def candidates(rt: Runtime) -> list[Adapter]:
+    """Every adapter that offers the slot, curated or your own; the default first."""
+    found = [a for a in rt.adapters().values() if SLOT in (a.provides or [])]
+    return sorted(found, key=lambda a: (a.id != ADAPTER, a.name.lower()))
+
+
+def adapter(rt: Runtime, adapter_id: str | None = None) -> Adapter | None:
+    """The adapter OpsTend runs the service from: the one asked for, else the default."""
+    found = {a.id: a for a in candidates(rt)}
+    return found.get(adapter_id or ADAPTER)
+
+
+def contract_problems(found: Adapter, demo: bool = False) -> list[str]:
+    """What an adapter lacks to be run as the vulnerability data service (the contract
+    in docs/reference/interfaces.md); empty when it may run."""
+    from opstend.workloads.catalog import AdapterStatus
+
+    problems = []
+    if found.status not in (AdapterStatus.CURATED, AdapterStatus.APPROVED):
+        problems.append(tr("It is not approved yet: it runs only in a sandbox."))
+    if SLOT not in (found.provides or []):
+        problems.append(tr("It does not say that it provides vulnerability data."))
+    served = [s for s in found.services if s.ports]
+    if len(served) != 1:
+        problems.append(tr("Exactly one of its services must publish a port (the API)."))
+    if not demo and not pinned(found):
+        problems.append(tr("Not every image is named by its digest."))
+    key = next((s for s in found.settings if s.name == KEY_SETTING), None)
+    if key is None or key.type != "secret" or not key.generate or not key.env:
+        problems.append(
+            tr(
+                "It needs a setting {name} of type secret that OpsTend may generate and that "
+                "the service accepts as its first key.",
+                name=KEY_SETTING,
+            )
+        )
+    return problems
 
 
 def pinned(found: Adapter | None) -> bool:
@@ -146,23 +182,28 @@ def pinned(found: Adapter | None) -> bool:
     return found is not None and all(s.image and DIGEST.search(s.image) for s in found.services)
 
 
-def not_installable(rt: Runtime) -> str:
-    """Why OpsTend cannot run the service itself here, or ""."""
-    found = adapter(rt)
+def not_installable(rt: Runtime, adapter_id: str | None = None) -> str:
+    """Why OpsTend cannot run the service itself from this adapter, or ""."""
+    found = adapter(rt, adapter_id)
     if found is None:
+        if adapter_id:
+            return tr("No adapter {name} offers vulnerability data.", name=adapter_id)
         return tr("This version of OpsTend has no adapter for the vulnerability data service.")
-    if not pinned(found) and not rt.demo:
+    problems = contract_problems(found, rt.demo)
+    if problems:
         return tr(
-            "This version of OpsTend names no image of the vulnerability data service by its "
-            "digest, so it does not run it. Run the service yourself and connect it as an "
-            "external one."
+            "OpsTend cannot run {name} as the vulnerability data service: {problems} Run "
+            "the service yourself and connect it as your own.",
+            name=found.name,
+            problems=" ".join(problems),
         )
     return ""
 
 
 def port(found: Adapter) -> int:
-    """The port the service listens on, from its adapter."""
-    return int(found.services[0].ports[0].container)
+    """The port the service listens on, from its adapter: the one service with a port."""
+    served = next(s for s in found.services if s.ports)
+    return int(served.ports[0].container)
 
 
 def managed_address(rt: Runtime, workload_id: str) -> str:
@@ -216,6 +257,17 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "has_ca": bool(settings.ca_pem),
         "application": app,
         "not_installable": str(not_installable(rt)),
+        # Every adapter that offers the slot; one with problems is shown, not offered.
+        "adapters": [
+            {
+                "id": a.id,
+                "name": a.name,
+                "version": a.version,
+                "default": a.id == ADAPTER,
+                "problems": [str(x) for x in contract_problems(a, rt.demo)],
+            }
+            for a in candidates(rt)
+        ],
         "loading": i18n.localize(loading) if loading else None,
         "scan": fleet.shown(rt.store),
         # Stated plainly, wherever the data comes from (checked 3 December 2026).
