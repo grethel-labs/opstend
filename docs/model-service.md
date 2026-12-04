@@ -173,7 +173,8 @@ records this when it checks the source and counts each model on its own:
 - A `local` model stays in your network.
 - A `subscription` or `cloud` model sends what Zorec asks out of your network. Zorec
   uses it only with the permission *send fleet data out of your network*. A model the
-  gateway did not describe counts the same way.
+  gateway did not describe counts the same way. Without the permission, Zorec's fallback
+  answers, if it may.
 
 **Automatic model search** (**Settings → Zorec & AI → Automatic model search**):
 **Models from** chooses *Only my network*, *My network and subscriptions* or *Also cloud

@@ -215,6 +215,14 @@ REACHES = {
 }
 
 
+def _within(cfg: ProviderConfig, model: str, reach: Reach) -> bool:
+    """Whether a source's model is within reach, by what OpsTend last learnt of it: a
+    model a gateway did not describe counts as leaving your network."""
+    if cfg.model_classes:
+        return cfg.model_classes.get(model, "cloud") in REACHES[reach]
+    return ("local" if cfg.local else "cloud") in REACHES[reach]
+
+
 async def listing(provider: Provider, cfg: ProviderConfig, reach: Reach) -> list[ModelInfo]:
     """The models of a source the search may try. A source that says where its models run
     (the AI gateway) is asked for those within reach, without the administrator's
@@ -286,8 +294,8 @@ async def search(
         known = {i.id: i for i in listed}
         classes[cfg.id] = {i.id: i.cls for i in listed if i.cls}
         names = [i.id for i in listed if matches(i.id, sel.include, sel.exclude)]
-        if not names and cfg.model and not classes[cfg.id]:
-            names = [cfg.model]
+        if not names and cfg.model and _within(cfg, cfg.model, settings.reach()):
+            names = [cfg.model]  # a source that lists nothing still has its model
         names = sorted(names, key=lambda m: -_strength_of(known.get(m), m))[: sel.max_candidates]
         for model in names:
             results.append(await evaluate(provider, cfg, model, known.get(model)))

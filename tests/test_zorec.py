@@ -668,3 +668,51 @@ def test_a_subscription_through_a_command_line_tool_says_where_it_went():
     with pytest.raises(ProviderError, match="AI gateway"):
         build(old)
     assert "AI gateway" in CLI_GONE
+
+
+async def test_a_gateway_without_models_in_reach_is_not_tried_with_its_own_model():
+    from opstend.zorec.providers import OpenAICompatible
+    from opstend.zorec.settings import Reach
+
+    gw = cfg(id="gw", url="https://gw/v1", model="codex:gpt-6.2-sol")
+    gw.model_classes = {"codex:gpt-6.2-sol": "subscription"}
+    ai = AISettings(enabled=True, providers=[gw], active="gw")
+    ai.capabilities[Capability.EXTERNAL] = True
+    ai = AISettings.model_validate(ai.model_dump(mode="json"))
+    assert ai.selection.reach == Reach.LOCAL
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"object": "list", "data": []})  # nothing local
+
+    real = OpenAICompatible(ai.provider("gw"), "k", httpx.MockTransport(handle))
+
+    class Gateway(Fake):
+        async def catalog(self, scope=None):
+            return await real.catalog(scope)
+
+    decision = await selection.search(ai, {"gw": Gateway(ai.provider("gw"), [])})
+    assert decision["results"] == [], "its subscription model is out of reach"
+
+
+async def test_the_fallback_answers_when_the_active_model_may_not_be_used():
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+
+    async def write(command, patience=10.0):
+        return rt.store.apply(command)
+
+    rt.write = write  # one node, no cluster to agree
+    gw = cfg(id="gw", url="https://gw/v1", model="codex:gpt-6.2-sol",
+             model_classes={"codex:gpt-6.2-sol": "subscription"})  # fmt: skip
+    home = cfg(id="home", url="http://m/v1", model="qwen3.5-4b")
+    ai = AISettings(enabled=True, providers=[gw, home], active="gw", fallback="home")
+    await rt.save_ai(ai)
+    z = rt.zorec()
+    assert z.provider is not None and z.provider.config.id == "home", "no permission to send out"
+    assert z.fallback is None
+    ai.capabilities[Capability.EXTERNAL] = True
+    await rt.save_ai(ai)
+    z = rt.zorec()
+    assert z.provider.config.id == "gw" and z.fallback.config.id == "home"
