@@ -18,6 +18,7 @@ from opstend.i18n import tr
 from opstend.zorec.assistant import console_help
 from opstend.zorec.commands import Decision, classify, decide
 from opstend.zorec.providers import PRESETS, ProviderConfig, ProviderError, build
+from opstend.zorec.reasons import reason
 from opstend.zorec.settings import AISettings, Capability, catalog, status
 
 if TYPE_CHECKING:
@@ -184,13 +185,15 @@ def routes(
         try:
             provider = build(cfg, key)
         except ProviderError as exc:
-            return {"ok": False, "error": str(exc), "models": []}
+            return {"ok": False, "error": reason(exc, command=cfg.command or ""), "models": []}
+        # What the provider was given, so a reason can name it without repeating its words.
+        given = {"address": str(getattr(provider, "url", "")), "command": cfg.command or ""}
         models: list[str] = []
         error = None
         try:
             models = await provider.models()
         except ProviderError as exc:
-            error = str(exc)
+            error = reason(exc, **given)
         if not cfg.model and models:
             cfg.model = models[0]
         reply = None
@@ -201,7 +204,7 @@ def routes(
                 )
                 reply = {"text": r.text[:80], "model": r.model, "seconds": round(r.seconds, 1)}
             except ProviderError as exc:
-                error = str(exc)
+                error = reason(exc, **given)
         return {"ok": reply is not None, "error": error, "models": models, "reply": reply}
 
     @app.post("/api/zorec/selection", status_code=202)

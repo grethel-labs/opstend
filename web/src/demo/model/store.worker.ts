@@ -74,6 +74,9 @@ async function handle(request: Request) {
 }
 
 scope.onmessage = (e) => {
+  // Only the page that started this worker can post to it: its messages carry no origin
+  // (an empty string) or the page's own. Anything else is not a request of this app.
+  if (e.origin !== "" && e.origin !== self.location.origin) return;
   handle(e.data).catch((err: unknown) => {
     const code = err instanceof StoreError ? err.code : "network";
     send({ type: "error", code, message: String((err as Error)?.message ?? err) });

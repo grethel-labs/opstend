@@ -36,7 +36,8 @@ with a pinned host key (Linux).
   for 90 s down; roles move and the voter set follows the plan one member at a time.
 - **Enrollment** (`cluster/enrollment.py`, `cluster/node.py`): the first node
   creates the cluster CA. A join token carries the CA fingerprint, a one-time secret
-  and the issuer's address. The joining node pins the CA, proves the token with an
+  and the issuer's address. The joining node pins the CA, pins every request to the
+  issuer's web certificate once the CA has signed for it, proves the token with an
   HMAC over its certificate request and accepts only a certificate for its own key.
 - **Discovery** (`cluster/discovery.py`): beacons from new agents and scans of
   configured private subnets for Proxmox, UniFi and SSH.

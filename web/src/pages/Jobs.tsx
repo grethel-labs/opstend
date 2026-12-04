@@ -56,7 +56,7 @@ export function JobDetail({ id }: { id: string }) {
   const t = useT();
   const lang = useLang();
   const canAct = useCan("operator");
-  const { data, reload } = useData<{ job: Job; events: AuditEntry[] }>(`/api/jobs/${id}`);
+  const { data, reload } = useData<{ job: Job; events: AuditEntry[] }>(`/api/jobs/${encodeURIComponent(id)}`);
   const [error, setError] = useState<string | null>(null);
   if (!data) return <Loading />;
   const j = data.job;

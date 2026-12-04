@@ -14,6 +14,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
+from opstend import i18n
 from opstend.api.app import build_app
 from opstend.api.auth import hash_password
 from opstend.config import Config
@@ -266,3 +267,40 @@ def test_settings_refuse_what_cannot_be_safe():
         json.loads(oidc.Settings(issuer="https://idp.example/").model_dump_json())["issuer"]
         == "https://idp.example"
     )
+
+
+def test_trying_settings_names_what_is_wrong_in_the_readers_language(setup):
+    client, _, _ = setup
+    client.post("/api/session", json={"username": "boss", "password": "a long password!"})
+    client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+    client.put("/api/session/lang", json={"lang": "en"})
+    good = {"issuer": ISSUER, "client_id": "opstend"}
+    tried = client.post("/api/identity/oidc/test", json=good).json()
+    assert tried["ok"] is True and tried["keys"] == 1
+    bad = client.post("/api/identity/oidc/test", json={**good, "issuer": "http://idp.example"})
+    assert bad.json() == {
+        "ok": False,
+        "error": "issuer: The address of the provider (issuer) is an https address without a query.",
+    }
+    # Another provider answers: the reason, and nothing of the exception behind it.
+    other = client.post(
+        "/api/identity/oidc/test", json={**good, "issuer": "https://other.example"}
+    ).json()
+    assert other == {
+        "ok": False,
+        "error": f"The provider calls itself {ISSUER}, not https://other.example.",
+    }
+    client.put("/api/session/lang", json={"lang": "de"})
+    german = client.post("/api/identity/oidc/test", json={**good, "scopes": ["profile"]}).json()
+    de = i18n.catalog("de")
+    assert german["error"] == f"scopes: {de['The scopes include openid and contain no spaces.']}"
+    refused = client.put(
+        "/api/identity/oidc",
+        json={
+            "settings": {**good, "issuer": "http://idp.example"},
+            "your_password": "a long password!",
+        },
+    )
+    assert refused.status_code == 422
+    issuer = "The address of the provider (issuer) is an https address without a query."
+    assert refused.json()["detail"] == f"issuer: {de[issuer]}"

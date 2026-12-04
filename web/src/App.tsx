@@ -126,7 +126,7 @@ function Shell() {
     if (p.startsWith("/network")) return <Network />;
     if (p === "/security") return <Security />;
     if (p === "/updates") return <Updates />;
-    if (p.startsWith("/jobs/")) return <JobDetail id={p.slice(6)} />;
+    if (p.startsWith("/jobs/")) return <JobDetail id={decodeURIComponent(p.slice(6))} />;
     if (p === "/jobs") return <Jobs />;
     if (p === "/cluster") return <Cluster />;
     if (p === "/console") return <Console />;

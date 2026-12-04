@@ -83,7 +83,14 @@ def test_allowlist_egress_uses_proxy_and_internet_egress_publishes_directly():
     w = CATALOG["jellyfin"].instantiate("media", "Media", {}, {})
     plan = podman_plan(w, "10.0.0.5", [])
     proxy_cfg = next(c for c in plan if c.stdin_text and "dstdomain" in c.stdin_text)
-    assert "api.themoviedb.org" in proxy_cfg.stdin_text
+    acl = next(x for x in proxy_cfg.stdin_text.splitlines() if x.startswith("acl allowed "))
+    # Exactly the hosts the adapter names, each a whole entry of the proxy's list.
+    assert acl.split()[3:] == [
+        "api.themoviedb.org",
+        "image.tmdb.org",
+        "musicbrainz.org",
+        "repo.jellyfin.org",
+    ]
     server = next(c.argv for c in plan if "media-server" in c.argv and c.argv[1] == "run")
     assert "HTTPS_PROXY=http://egress:3128" in server
     kuma = CATALOG["uptime-kuma"].instantiate("kuma", "Kuma", {}, {})

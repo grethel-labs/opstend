@@ -119,6 +119,10 @@
    ],
    "body": []
   },
+  "GET /api/cluster/web-proof": {
+   "required": [],
+   "body": []
+  },
   "GET /api/data-key": {
    "required": [],
    "body": []

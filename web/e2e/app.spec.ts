@@ -839,3 +839,17 @@ test("without an entry nothing is published, and setting one up is one job", asy
   await expect(page.getByTestId("entry-status.workshop.example")).toContainText("open to everyone");
   await expect(page.getByRole("heading", { name: "Run a second entry" })).toBeVisible();
 });
+
+test("ids taken from the address stay inside their own API path", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (r) => asked.push(new URL(r.url()).pathname));
+  await page.goto("/#/apps/write?from=jellyfin");
+  await expect(page.locator('textarea[name="adapter-yaml"]')).toHaveValue(/^id: jellyfin$/m);
+  // A crafted link cannot make the app read another endpoint with the visitor's session.
+  await page.goto("/#/apps/write?from=..%2Ftokens");
+  await expect.poll(() => asked).toContain("/api/catalog/..%2Ftokens/yaml");
+  await page.goto("/#/jobs/..%2Ftokens");
+  await expect.poll(() => asked).toContain("/api/jobs/..%2Ftokens");
+  expect(asked).not.toContain("/api/tokens");
+  expect(asked).not.toContain("/api/tokens/yaml");
+});

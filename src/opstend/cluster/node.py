@@ -1,9 +1,10 @@
 """This node's cluster identity and the cluster endpoints.
 
 * The first node creates the cluster CA and issues itself a certificate.
-* Another node joins with a token: it checks the CA fingerprint in the token,
-  sends a certificate request with an HMAC proof to the issuing node's web
-  port, and receives its certificate, the CA and the peer list.
+* Another node joins with a token: it checks the CA fingerprint in the token and the
+  CA's signature over the issuing node's web certificate, sends a certificate request
+  with an HMAC proof to that web port, and receives its certificate, the CA and the
+  peer list.
 * Nodes talk Raft, forward writes to the leader and send heartbeats over the
   cluster port with mutual TLS. Only certificates from the cluster CA are
   accepted, and the certificate's node id must match the claimed sender.
@@ -34,6 +35,7 @@ from opstend.cluster.enrollment import (
     ClusterCA,
     EnrollmentError,
     check_answer,
+    check_web_certificate,
     key_pem,
     make_csr,
     new_key,
@@ -135,18 +137,30 @@ class Identity:
         server = ClusterCA.token_address(token)
         if not server:
             raise EnrollmentError("the token carries no address; create a new token in the web app")
-        async with httpx.AsyncClient(verify=False, timeout=15) as client:  # noqa: S501
-            # Trust on first use, pinned by the fingerprint inside the token.
-            ca_pem = (await client.get(f"https://{server}/api/cluster/ca")).content
-            ca_fp = _fingerprint(ca_pem)
-            if not ca_fp.startswith(fp):
-                raise EnrollmentError("the cluster CA does not match the token")
+        # The web port has a certificate of its own, so nothing in the token names it. It
+        # is read once, then every request is pinned to it, and nothing is sent until the
+        # cluster CA (pinned by the fingerprint in the token) has vouched for it.
+        seen = await _web_certificate_of(server)
         key = new_key()
         csr = make_csr(key, node_id, info.get("addresses", []))
-        # The web port may use any certificate, so nothing here relies on it. The proof
-        # binds the code to this request and to what we say about ourselves; the answer is
-        # accepted only with a signature of the pinned cluster CA, for this request.
-        async with httpx.AsyncClient(verify=False, timeout=15) as client:  # noqa: S501
+        async with httpx.AsyncClient(verify=pinned_context(seen), timeout=15) as client:
+            answer = await client.get(f"https://{server}/api/cluster/web-proof")
+            if answer.status_code != 200:
+                raise EnrollmentError(
+                    f"{server} cannot vouch for its web certificate ({_detail(answer)}); if the "
+                    "cluster runs an older OpsTend, update it first"
+                )
+            proof = answer.json()
+            ca_pem = str(proof.get("ca", "")).encode()
+            try:
+                ca_fp = _fingerprint(ca_pem)
+            except ValueError as exc:
+                raise EnrollmentError("the cluster sent no CA certificate") from exc
+            if not ca_fp.startswith(fp):
+                raise EnrollmentError("the cluster CA does not match the token")
+            check_web_certificate(ca_pem, seen, str(proof.get("signature", "")))
+            # The proof binds the code to this request and to what we say about ourselves;
+            # the answer is accepted only with a signature of the pinned CA, for this request.
             resp = await client.post(
                 f"https://{server}/api/cluster/join",
                 json={
@@ -179,6 +193,37 @@ class Identity:
         # node.crt marks a complete identity, so it is written last.
         self._write("node.crt", data["cert"].encode())
         return data
+
+
+async def _web_certificate_of(server: str) -> bytes:
+    """The certificate the web port at `server` presents, as PEM. Only read here; it is
+    trusted once the cluster CA vouches for it.
+    """
+    host, _, port = server.rpartition(":")
+    if not host or not port.isdigit():
+        raise EnrollmentError(f"the token's address {server} names no port")
+    try:
+        pem = await asyncio.to_thread(
+            ssl.get_server_certificate, (host.strip("[]"), int(port)), timeout=15
+        )
+    except (OSError, ssl.SSLError) as exc:
+        raise EnrollmentError(f"{server} cannot be reached ({type(exc).__name__})") from exc
+    return pem.encode()
+
+
+def pinned_context(cert_pem: bytes) -> ssl.SSLContext:
+    """Accepts exactly this certificate, whatever names it carries."""
+    ctx = ssl.create_default_context(cadata=cert_pem.decode())
+    ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN  # the leaf itself is the anchor
+    ctx.check_hostname = False  # pinned: the names of a pinned certificate add nothing
+    return ctx
+
+
+def _detail(resp: httpx.Response) -> str:
+    try:
+        return str(resp.json().get("detail", resp.status_code))[:200]
+    except ValueError:
+        return str(resp.status_code)
 
 
 def check_issued(ca_pem: bytes, cert_pem: bytes, key: Any, node_id: str) -> None:
@@ -264,6 +309,24 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
         if path is None or not path.exists():
             raise HTTPException(404, "no cluster yet")
         return Response(path.read_bytes(), media_type="application/x-pem-file")
+
+    @app.get("/api/cluster/web-proof")
+    async def cluster_web_proof() -> dict[str, str]:
+        """The cluster's CA certificate and its signature over this node's web certificate.
+        A joining node checks the CA against its connection code and the signature against
+        the certificate it is connected to, before it sends its request.
+        """
+        ca = rt.identity.ca() if rt.identity else None
+        if ca is None:
+            raise HTTPException(409, "this node cannot sign; send the request to a voter")
+        found = rt.web_certificate
+        try:
+            pem = found.read_bytes() if found is not None else b""
+        except OSError:
+            pem = b""
+        if not pem:
+            raise HTTPException(404, tr("This node does not serve its own certificate."))
+        return {"ca": ca.cert_pem.decode(), "signature": ca.sign_web_certificate(pem)}
 
     @app.post("/api/cluster/join")
     async def cluster_join(body: JoinRequest) -> dict[str, Any]:

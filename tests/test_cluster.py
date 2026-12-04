@@ -1,5 +1,6 @@
 import pytest
 
+from opstend import i18n
 from opstend.cluster import discovery
 from opstend.cluster.enrollment import ClusterCA, EnrollmentError, make_csr, new_key, pairing_code
 from opstend.cluster.rollout import (
@@ -120,7 +121,7 @@ def test_plan_orders_leaves_first_and_keeps_quorum():
 
 
 def test_plan_detects_cycles_and_quorum_loss():
-    with pytest.raises(PlanError):
+    with pytest.raises(PlanError) as cycle:
         plan(
             [
                 Target(id="a", name="a", kind=TargetKind.LINUX, depends_on=["b"]),
@@ -128,11 +129,37 @@ def test_plan_detects_cycles_and_quorum_loss():
             ],
             Constraints(),
         )
-    with pytest.raises(PlanError):
+    assert cycle.value.reason in (
+        "The dependencies run in a circle through a.",
+        "The dependencies run in a circle through b.",
+    )
+    with pytest.raises(PlanError) as quorum:
         plan(
             [Target(id="a", name="a", kind=TargetKind.LINUX, voter=True)],
             Constraints(voters_total=2),
         )
+    assert quorum.value.reason == (
+        "The controllers cannot be updated without losing the majority they need."
+    )
+    same = Target(id="a", name="a", kind=TargetKind.LINUX)
+    with pytest.raises(PlanError) as twice:
+        plan([same, same], Constraints())
+    assert twice.value.reason == "Two update targets have the same id."
+
+
+def test_a_plan_error_is_told_in_the_readers_language():
+    token = i18n.current.set("de")
+    try:
+        with pytest.raises(PlanError) as found:
+            plan(
+                [Target(id="a", name="a", kind=TargetKind.LINUX, voter=True)],
+                Constraints(voters_total=2),
+            )
+    finally:
+        i18n.current.reset(token)
+    said = "The controllers cannot be updated without losing the majority they need."
+    assert found.value.reason == i18n.catalog("de")[said]
+    assert i18n.localize(found.value.reason, "fr") == i18n.catalog("fr")[said]
 
 
 class FakeUpdater:
