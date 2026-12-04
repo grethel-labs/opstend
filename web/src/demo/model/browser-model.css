@@ -1,0 +1,7 @@
+.bm-offer { display: grid; gap: 6px; margin-top: 8px; padding: 8px; border-radius: 8px; background: var(--surface); justify-items: start; }
+.bm-offer .btn { max-width: 100%; white-space: normal; text-align: left; }
+.bm-progress { display: grid; gap: 4px; width: 100%; }
+.bm-progress progress { width: 100%; accent-color: var(--accent); }
+.bm-answer .typing { display: flex; gap: 4px; }
+.bm-actions { margin-top: 6px; flex-wrap: wrap; }
+.bm-reading { display: grid; gap: 6px; }

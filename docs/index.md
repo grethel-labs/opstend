@@ -8,7 +8,8 @@ secures what runs on them, and asks you only when a person should decide. Softwa
 through adapters, and runs sealed in.
 
 **[▶ Online demo](https://grethel-labs.github.io/opstend/demo/)** – the whole app with
-example data; nothing to install, no AI, nothing really changes.
+example data; nothing to install, nothing really changes. Zorec can answer with a small
+language model in your browser if you want ([what it downloads](online-demo.md)).
 
 ![Operations page](screenshots/operations.png)
 
