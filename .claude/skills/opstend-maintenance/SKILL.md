@@ -12,7 +12,8 @@ src/opstend/            Python package (one name everywhere)
   core/                 models, store, audit log, jobs, policy, windows
   cluster/              raft consensus, placement, enrollment, node, discovery, rollout
   adapters/             proxmox, linux (all distros/archs), unifi, safe runner
-  network/              unified graph, insights, excaliplant PlantUML
+  network/              network sources (sources/: contract, SNMP, OPNsense, OpenWrt,
+                        MikroTik, merge), unified graph, insights, excaliplant PlantUML
   security/ updates/ selfmanage/ deploy/ zorec/
   onboarding/ vpn/ proxmox/   add hosts, site WireGuard, Proxmox clusters and HA
   workloads/            catalog, isolated Podman plans, moving, backups, image registry

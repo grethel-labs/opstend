@@ -87,19 +87,19 @@ def test_classifiers():
 
 def fleet():
     return [
-        Target(id="gw", name="gateway", kind=TargetKind.UNIFI_GATEWAY, criticality=3),
+        Target(id="gw", name="gateway", kind=TargetKind.NETWORK_GATEWAY, criticality=3),
         Target(
             id="sw",
             name="core-switch",
-            kind=TargetKind.UNIFI_SWITCH,
+            kind=TargetKind.NETWORK_SWITCH,
             depends_on=["gw"],
             criticality=2,
         ),
         Target(
-            id="ap1", name="ap-living", kind=TargetKind.UNIFI_AP, depends_on=["sw"], criticality=0
+            id="ap1", name="ap-living", kind=TargetKind.NETWORK_AP, depends_on=["sw"], criticality=0
         ),
         Target(
-            id="ap2", name="ap-office", kind=TargetKind.UNIFI_AP, depends_on=["sw"], criticality=0
+            id="ap2", name="ap-office", kind=TargetKind.NETWORK_AP, depends_on=["sw"], criticality=0
         ),
         Target(id="n1", name="pve-a", kind=TargetKind.PROXMOX, voter=True, depends_on=["sw"]),
         Target(id="n2", name="pve-b", kind=TargetKind.PROXMOX, voter=True, depends_on=["sw"]),

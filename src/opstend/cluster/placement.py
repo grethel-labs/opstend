@@ -36,7 +36,7 @@ ROLES: tuple[RoleSpec, ...] = (
         "per-site",
         0.2,
         192,
-        description="Reads Proxmox, UniFi and Linux inventory of one site",
+        description="Reads Proxmox, Linux and network-source inventory of one site",
     ),
     RoleSpec("discovery", "per-site", 0.05, 64, description="Finds new nodes and devices"),
     RoleSpec("scanner", 1, 1.0, 1024, description="Security scans and threat feeds"),

@@ -130,7 +130,7 @@ export function Operations() {
             </div>
           </Card>
 
-          <Card title={t("Network insights")} sub={t("Found across UniFi, Proxmox and Linux")}
+          <Card title={t("Network insights")} sub={t("Found across network sources, Proxmox and Linux")}
             action={<a href={href("/network")} className="small">{t("See all")}</a>} flush>
             {data.insights.length === 0 && <Empty>{t("Nothing unusual.")}</Empty>}
             {data.insights.map((i) => (

@@ -1,39 +1,44 @@
-"""Network modules: one interface for what OpsTend reads from and changes in a network.
+"""Network sources at run time: which there are, reading them all, and what each reported.
 
-A module gives a snapshot in OpsTend's own models (devices with ports, networks,
-clients, firewall rules) and says which changes it can make (`capabilities`). Two exist:
+The contract is in `opstend.network.sources`. Sources come from three places:
 
-- **UniFi** (`opstend.adapters.unifi`): a UniFi Network controller. Reads; its changes
-  are not yet tried on real UniFi hardware and are shown as not possible.
-- **Linux router** (`opstend.network.router`): a Linux machine OpsTend manages that
-  routes between networks. Reads, and blocks or allows traffic between its networks.
+- the configuration file of the node that leads (`integrations.network`, and the
+  deprecated `integrations.unifi`);
+- the web app (kind `network_source` in the replicated store; secrets sealed);
+- Linux machines OpsTend manages that a person marked as routers (kind
+  `network_module`, so every node knows).
 
-Which Linux machines are routers is kept in the replicated store (kind
-`network_module`), so every node knows; the leader reads them with the rest of the
-inventory.
+The leader reads every source at once, merges what they report (`sources.merge`) and
+replaces the devices, networks, clients, firewall rules and port forwards in the store.
+A source that does not answer keeps what it reported last while this node leads. What
+each source last did is kept in the store (meta `network_sources`), so any node can
+show it.
 """
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
-from typing import TYPE_CHECKING, Any, Protocol
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
+from opstend.i18n import tr
 from opstend.network.router import SOURCE, LinuxRouter
+from opstend.network.sources import NetworkSource, SourceSnapshot, problem_of
+from opstend.network.sources import registry as source_types
+from opstend.network.sources.merge import Report, merge
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 log = logging.getLogger("opstend.network")
 
-KIND = "network_module"
-KINDS = ("device", "network", "client", "firewall")
-
-
-class NetworkModule(Protocol):
-    kind: str
-    capabilities: frozenset[str]
-
-    async def snapshot(self) -> dict[str, Any]: ...
+KIND = "network_module"  # Linux routers
+STORED = "network_source"  # sources added in the web app
+STATUS = "network_sources"  # meta: what each source last did
+KINDS = ("device", "network", "client", "firewall", "forward")
+TIMEOUT = 90.0
 
 
 def routers(rt: Runtime) -> list[dict[str, Any]]:
@@ -54,46 +59,128 @@ def router_for(rt: Runtime, host_id: str) -> LinuxRouter:
     )
 
 
-async def collect(rt: Runtime, snapshot: dict[str, dict[str, Any]]) -> None:
-    """Add what every router reports to the leader's snapshot (in place)."""
-    found = routers(rt)
-    stale = any(d.get("source") == SOURCE for k in KINDS for d in rt.store.list(k))
-    if not found and not stale:
-        return
-    for kind in KINDS:
-        # Without UniFi these kinds hold only what routers report.
-        snapshot.setdefault(kind, {})
-    for doc in found:
+def sources(rt: Runtime) -> list[NetworkSource]:
+    """Every source this node can read, in merge order (see `registry.RANK`)."""
+    if not rt.demo:
+        rt.integrations.refresh_network(rt.store.list(STORED), rt.vault.reveal)
+    found: list[NetworkSource] = list(rt.integrations.sources().values())
+    for doc in routers(rt):
         try:
-            snap = await router_for(rt, doc["host_id"]).snapshot()
-        except Exception as exc:
+            found.append(router_for(rt, doc["host_id"]))
+        except RuntimeError as exc:
             log.warning("router %s: %s", doc["host_id"], exc)
-            continue
-        for device in snap["devices"]:
-            snapshot["device"][device.id] = device.model_dump(mode="json")
-        for net in snap["networks"]:
-            snapshot["network"][net.id] = net.model_dump(mode="json")
-        for client in snap["clients"]:
-            snapshot["client"][client.mac] = client.model_dump(mode="json")
-        for rule in snap["firewall"]:
-            snapshot["firewall"][rule.id] = rule.model_dump(mode="json")
+    return sorted(found, key=lambda s: (source_types.RANK.get(s.type, 9), s.id))
+
+
+def origin_of(rt: Runtime, source: NetworkSource) -> str:
+    if source.type == SOURCE:
+        return "router"
+    return "app" if source.id in rt.integrations.stored_network else "file"
+
+
+async def _read(source: NetworkSource) -> tuple[SourceSnapshot | None, Exception | None]:
+    try:
+        return await asyncio.wait_for(source.snapshot(), TIMEOUT), None
+    except Exception as exc:  # reported per source; the others go on
+        log.warning("network source %s: %s", source.id, exc)
+        return None, exc
+
+
+def _counts(snap: SourceSnapshot) -> dict[str, int]:
+    return {
+        "devices": len(snap.devices), "networks": len(snap.networks),
+        "clients": len(snap.clients), "leases": len(snap.leases),
+        "firewall": len(snap.firewall), "forwards": len(snap.forwards),
+    }  # fmt: skip
+
+
+async def collect(rt: Runtime, snapshot: dict[str, dict[str, Any]]) -> None:
+    """Read every source, merge, and put the result into the leader's snapshot."""
+    found = sources(rt)
+    if not found and not any(rt.store.list(k) for k in KINDS):
+        return
+    last: dict[str, SourceSnapshot] = rt.integrations.last_network
+    results = await asyncio.gather(*(_read(s) for s in found))
+    reports: list[Report] = []
+    before = json.loads(rt.store.meta(STATUS) or "{}")
+    status: dict[str, dict[str, Any]] = {}
+    now = datetime.now(UTC).isoformat()
+    # Taken over from the deprecated key `integrations.unifi` of the configuration file.
+    deprecated = {f"conf-{source_types.slug(u.name)}" for u in rt.config.integrations.unifi}
+    for source, (snap, exc) in zip(found, results, strict=True):
+        if snap is not None:
+            last[source.id] = snap
+        used = snap or last.get(source.id)
+        if used is not None:
+            reports.append(Report(source.id, source.type, source.site, used))
+        entry = {
+            "id": source.id, "type": source.type, "name": source.name, "site": source.site,
+            "origin": origin_of(rt, source), "ok": exc is None,
+            "problem": problem_of(exc).value if exc is not None else None,
+            "gaps": list(snap.gaps) if snap is not None else [],
+            "counts": _counts(used) if used is not None else {},
+            "kept": exc is not None and used is not None,
+            "deprecated_key": "integrations.unifi" if source.id in deprecated else None,
+        }  # fmt: skip
+        if source.type == SOURCE:
+            entry["host_id"] = getattr(source, "host_id", None)
+        old = before.get(source.id) or {}
+        same = {k: v for k, v in old.items() if k != "since"} == entry
+        entry["since"] = old.get("since") if same and old.get("since") else now
+        status[source.id] = entry
+    merged = merge(reports)
+    snapshot.update(merged.docs())
+    if status != before:
+        await rt.write({"op": "meta", "key": STATUS, "value": json.dumps(status, sort_keys=True)})
+
+
+def _router_type() -> dict[str, Any]:
+    return {
+        "type": SOURCE, "label": tr("Linux router"),
+        "standard": tr("iproute2 JSON, the dnsmasq lease file, nftables"),
+        "reads": sorted(LinuxRouter.reads), "actions": sorted(LinuxRouter.actions),
+        "fields": [], "official": True,
+        "tested": tr("Tested in the lab on a Debian 13 machine routing between two VLANs."),
+        "https": False,
+    }  # fmt: skip
 
 
 def overview(rt: Runtime) -> list[dict[str, Any]]:
-    """Every network module and what it can change."""
-    out = [
-        {"id": f"unifi:{site}", "kind": "unifi", "name": f"UniFi ({site})", "capabilities": []}
-        for site in sorted(rt.integrations.unifi)
-    ]
+    """Every network source: what it is, what it reads and can change, how it went."""
+    kinds = {k: v.as_dict() for k, v in source_types.types().items()}
+    kinds[SOURCE] = _router_type()
+    status: dict[str, dict[str, Any]] = json.loads(rt.store.meta(STATUS) or "{}")
+    stored = {d["id"]: d for d in rt.store.list(STORED)}
     hosts = {h["id"]: h.get("name", h["id"]) for h in rt.store.list("host")}
-    for doc in routers(rt):
-        out.append(
-            {
-                "id": doc["id"],
-                "kind": SOURCE,
-                "host_id": doc["host_id"],
-                "name": hosts.get(doc["host_id"], doc["host_id"]),
-                "capabilities": sorted(LinuxRouter.capabilities),
-            }
+    out: dict[str, dict[str, Any]] = {}
+    for sid, entry in status.items():
+        if entry.get("origin") == "app" and sid not in stored:
+            continue  # removed since
+        if entry.get("origin") == "router" and not any(
+            d["host_id"] == entry.get("host_id") for d in routers(rt)
+        ):
+            continue
+        out[sid] = dict(entry)
+    for sid, doc in stored.items():
+        out.setdefault(sid, {
+            "id": sid, "type": doc["type"], "name": doc["name"], "site": doc.get("site"),
+            "origin": "app", "ok": None, "problem": None, "gaps": [], "counts": {},
+        })  # fmt: skip
+        out[sid]["address"] = (doc.get("values") or {}).get("url") or (doc.get("values") or {}).get(
+            "address"
         )
-    return out
+    for doc in routers(rt):
+        sid = f"{SOURCE}:{doc['host_id']}"
+        out.setdefault(sid, {
+            "id": sid, "type": SOURCE, "origin": "router", "host_id": doc["host_id"],
+            "site": "default", "ok": None, "problem": None, "gaps": [], "counts": {},
+        })  # fmt: skip
+        out[sid]["name"] = hosts.get(doc["host_id"], doc["host_id"])
+    for entry in out.values():
+        kind = kinds.get(entry["type"], {})
+        entry["kind"] = entry["type"]  # what earlier versions called it
+        entry["capabilities"] = kind.get("actions", [])
+        entry["about"] = {k: kind.get(k) for k in ("label", "standard", "reads", "actions",
+                                                    "tested", "official")}  # fmt: skip
+    order = {t: i for i, t in enumerate((*source_types.TYPES, SOURCE))}
+    return sorted(out.values(), key=lambda e: (order.get(e["type"], 9), str(e.get("name"))))

@@ -414,16 +414,16 @@ async def test_unifi_snapshot_maps_everything():
 
     u = Unifi("https://10.20.10.1", "opstend", "pw", transport=httpx.MockTransport(handler))
     snap = await u.snapshot()
-    assert [n.name for n in snap["networks"]] == ["LAN", "Server", "IoT"]
-    sw = snap["devices"][0]
+    assert [n.name for n in snap.networks] == ["LAN", "Server", "IoT"]
+    sw = snap.devices[0]
     assert sw.kind == DeviceKind.SWITCH and sw.upgrade_to == "7.2.1"
     p2 = sw.ports[1]
     assert p2.native_vlan == 1 and p2.tagged_vlans == [20] and p2.profile == "Server trunk"
     assert p2.max_speed_mbps == 1000 and p2.speed_mbps == 100
     assert p2.lldp and p2.lldp.chassis == "bc:24:11:ff:00:01"
     assert sw.ports[0].tagged_vlans == [20, 30]
-    assert snap["clients"][0].vlan is None and not snap["clients"][0].wired
-    assert snap["firewall"][0].src == "net:IoT" and snap["firewall"][0].action == "drop"
+    assert snap.clients[0].vlan is None and not snap.clients[0].wired
+    assert snap.firewall[0].src == "net:IoT" and snap.firewall[0].action == "drop"
     await u.power_cycle_port("AA:00:00:00:00:01", 2)
 
 

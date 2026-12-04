@@ -1,0 +1,30 @@
+{
+ "_note": "WRITTEN BY HAND from the OpenWrt 24.10 documentation (ubus, rpcd, netifd, luci-rpc and iwinfo) and the netifd and rpcd-mod-luci sources. Not recorded from a device. Keys are 'object method'.",
+ "session login": {"ubus_rpc_session": "c1ed6c7b025d0caca723a816fa61b668", "timeout": 300, "expires": 299, "acls": {}, "data": {"username": "opstend"}},
+ "system board": {"kernel": "6.6.86", "hostname": "ap-garden", "system": "ARMv8 Processor rev 4", "model": "Example AX3000", "board_name": "example,ax3000", "rootfs_type": "squashfs", "release": {"distribution": "OpenWrt", "version": "24.10.2", "revision": "r28739-d9340319c6", "target": "mediatek/filogic", "description": "OpenWrt 24.10.2 r28739-d9340319c6"}},
+ "network.device status": {
+  "lan1": {"external": false, "present": true, "type": "Network device", "up": true, "carrier": true, "devtype": "ethernet", "mtu": 1500, "macaddr": "94:83:c4:00:00:01", "speed": "1000F", "statistics": {"rx_errors": 0, "tx_errors": 0}},
+  "lan2": {"external": false, "present": true, "type": "Network device", "up": true, "carrier": true, "devtype": "ethernet", "mtu": 1500, "macaddr": "94:83:c4:00:00:01", "speed": "100F", "statistics": {"rx_errors": 17, "tx_errors": 0}},
+  "lan3": {"external": false, "present": true, "type": "Network device", "up": true, "carrier": false, "devtype": "ethernet", "mtu": 1500, "macaddr": "94:83:c4:00:00:01", "speed": "-1", "statistics": {"rx_errors": 0, "tx_errors": 0}},
+  "wan": {"external": false, "present": true, "type": "Network device", "up": true, "carrier": true, "devtype": "ethernet", "mtu": 1500, "macaddr": "94:83:c4:00:00:02", "speed": "1000F", "statistics": {"rx_errors": 0, "tx_errors": 0}},
+  "br-lan": {"external": false, "present": true, "type": "bridge", "up": true, "carrier": true, "devtype": "bridge", "mtu": 1500, "macaddr": "94:83:c4:00:00:01", "bridge-members": ["lan1", "lan2", "lan3"]},
+  "br-lan.30": {"external": false, "present": true, "type": "VLAN", "up": true, "carrier": true, "devtype": "8021q", "mtu": 1500, "macaddr": "94:83:c4:00:00:01"}
+ },
+ "network.interface dump": {"interface": [
+  {"interface": "lan", "up": true, "l3_device": "br-lan", "device": "br-lan", "proto": "static", "ipv4-address": [{"address": "192.0.2.1", "mask": 24}], "route": []},
+  {"interface": "iot", "up": true, "l3_device": "br-lan.30", "device": "br-lan.30", "proto": "static", "ipv4-address": [{"address": "198.51.100.1", "mask": 24}], "route": []},
+  {"interface": "wan", "up": true, "l3_device": "wan", "device": "wan", "proto": "dhcp", "ipv4-address": [{"address": "203.0.113.7", "mask": 24}], "route": [{"target": "0.0.0.0", "mask": 0, "nexthop": "203.0.113.1", "source": "203.0.113.7/32"}]},
+  {"interface": "loopback", "up": true, "l3_device": "lo", "proto": "static", "ipv4-address": [{"address": "127.0.0.1", "mask": 8}], "route": []}
+ ]},
+ "uci get": {"values": {
+  "cfg0a1b2c": {".anonymous": true, ".type": "bridge-vlan", ".name": "cfg0a1b2c", "device": "br-lan", "vlan": "1", "ports": ["lan1:t", "lan2:u*", "lan3:u*"]},
+  "cfg0d3e4f": {".anonymous": true, ".type": "bridge-vlan", ".name": "cfg0d3e4f", "device": "br-lan", "vlan": "30", "ports": ["lan1:t"]}
+ }},
+ "luci-rpc getDHCPLeases": {"dhcp_leases": [{"expires": 43000, "hostname": "printer", "macaddr": "00:11:32:20:00:01", "ipaddr": "192.0.2.60"}], "dhcp6_leases": []},
+ "luci-rpc getHostHints": {
+  "00:11:32:20:00:01": {"ipaddrs": ["192.0.2.60"], "ip6addrs": [], "name": "printer"},
+  "a4:83:e7:20:00:02": {"ipaddrs": ["192.0.2.70"], "ip6addrs": [], "name": "phone"}
+ },
+ "iwinfo devices": {"devices": ["phy0-ap0"]},
+ "iwinfo assoclist": {"results": [{"mac": "A4:83:E7:20:00:02", "signal": -61, "noise": -95, "inactive": 30, "rx": {"rate": 573500}, "tx": {"rate": 864800}}]}
+}

@@ -1,0 +1,36 @@
+{
+ "_note": "WRITTEN BY HAND from the OPNsense 26.7 API documentation and the controllers in opnsense/core (tag 26.7.10). Not recorded from a device. Keys are the paths OpsTend asks for.",
+ "/api/diagnostics/system/system_information": {"name": "fw.example.org", "versions": ["OPNsense 26.7.10-amd64", "FreeBSD 14.3-RELEASE-p4", "OpenSSL 3.0.17"], "updates": "0"},
+ "/api/interfaces/overview/interfaces_info": {"total": 4, "rowCount": 4, "current": 1, "rows": [
+  {"device": "igc0", "macaddr": "00:0d:b9:00:00:01", "status": "up", "identifier": "wan", "description": "WAN", "media": "1000baseT <full-duplex>", "ipv4": [{"ipaddr": "203.0.113.2/29"}], "gateways": ["203.0.113.1"], "vlan_tag": null},
+  {"device": "igc1", "macaddr": "00:0d:b9:00:00:02", "status": "up", "identifier": "lan", "description": "LAN", "media": "2500Base-T <full-duplex>", "ipv4": [{"ipaddr": "192.0.2.1/24"}], "gateways": [], "vlan_tag": null},
+  {"device": "vlan01", "macaddr": "00:0d:b9:00:00:02", "status": "up", "identifier": "opt1", "description": "IoT", "media": "", "ipv4": [{"ipaddr": "198.51.100.1/24"}], "gateways": [], "vlan_tag": "30"},
+  {"device": "igc2", "macaddr": "00:0d:b9:00:00:03", "status": "no carrier", "identifier": "", "description": "", "media": "", "ipv4": [], "gateways": [], "vlan_tag": null}
+ ]},
+ "/api/interfaces/vlan_settings/search_item": {"total": 2, "rowCount": 2, "current": 1, "rows": [
+  {"uuid": "8d1b0c53-0000-4000-8000-000000000001", "if": "igc1", "tag": "30", "pcp": "0", "descr": "IoT", "vlanif": "vlan01 [IoT]"},
+  {"uuid": "8d1b0c53-0000-4000-8000-000000000002", "if": "igc1", "tag": "40", "pcp": "0", "descr": "Guests", "vlanif": "vlan02 [Guests]"}
+ ]},
+ "/api/diagnostics/interface/get_arp": [
+  {"mac": "00:0d:b9:00:00:02", "ip": "192.0.2.1", "intf": "igc1", "expired": false, "expires": -1, "permanent": true, "type": "ethernet", "manufacturer": "", "hostname": "", "intf_description": "LAN"},
+  {"mac": "a4:83:e7:10:00:01", "ip": "192.0.2.50", "intf": "igc1", "expired": false, "expires": 1180, "permanent": false, "type": "ethernet", "manufacturer": "Apple", "hostname": "laptop.example.org", "intf_description": "LAN"},
+  {"mac": "ec:fa:bc:10:00:02", "ip": "198.51.100.20", "intf": "vlan01", "expired": false, "expires": 900, "permanent": false, "type": "ethernet", "manufacturer": "", "hostname": "", "intf_description": "IoT"}
+ ],
+ "/api/diagnostics/interface/get_ndp": [
+  {"mac": "a4:83:e7:10:00:01", "ip": "fe80::a683:e7ff:fe10:1", "intf": "igc1", "manufacturer": "Apple", "intf_description": "LAN"}
+ ],
+ "/api/kea/leases4/search": {"total": 1, "rowCount": 1, "current": 1, "rows": [
+  {"address": "198.51.100.20", "hwaddr": "ec:fa:bc:10:00:02", "valid_lifetime": "4000", "expire": "1796000000", "subnet_id": "2", "fqdn_fwd": "0", "fqdn_rev": "0", "hostname": "thermostat", "state": "0", "user_context": "", "if": "opt1", "if_descr": "IoT"}
+ ]},
+ "/api/dnsmasq/leases/search": "404",
+ "/api/firewall/alias/search_item": {"total": 1, "rowCount": 1, "current": 1, "rows": [
+  {"uuid": "a1", "enabled": "1", "name": "iot_net", "type": "network", "content": "198.51.100.0/24", "description": "IoT subnet"}
+ ]},
+ "/api/firewall/filter/search_rule": {"total": 2, "rowCount": 2, "current": 1, "rows": [
+  {"uuid": "f1", "enabled": "1", "sequence": "10", "action": "block", "quick": "1", "interface": "opt1", "direction": "in", "ipprotocol": "inet", "protocol": "any", "source_net": "iot_net", "destination_net": "lan", "destination_port": "", "description": "IoT may not reach LAN"},
+  {"uuid": "f2", "enabled": "1", "sequence": "20", "action": "pass", "quick": "1", "interface": "lan", "direction": "in", "ipprotocol": "inet", "protocol": "TCP", "source_net": "lan", "destination_net": "198.51.100.0/24", "destination_port": "443", "description": "LAN to IoT web"}
+ ]},
+ "/api/firewall/d_nat/search_rule": {"total": 1, "rowCount": 1, "current": 1, "rows": [
+  {"uuid": "n1", "disabled": "0", "interface": "wan", "protocol": "tcp", "destination.port": "8443", "target": "192.0.2.10", "local-port": "443", "descr": "Web server"}
+ ]}
+}

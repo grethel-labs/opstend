@@ -34,7 +34,7 @@ async def test_the_list_of_demo_only_actions_is_exact(monkeypatch):
     monkeypatch.setattr(actions.asyncio, "sleep", instant)
     _, backend, registry = live()
     missing = set()
-    for name in registry.names():
+    for name in {actions.canonical(n) for n in registry.names()}:
         try:
             await backend.call(name, Params())
         except Exception as exc:  # missing hosts and objects are expected
@@ -44,8 +44,43 @@ async def test_the_list_of_demo_only_actions_is_exact(monkeypatch):
         f"say so in NOT_YET_LIVE: {missing - actions.NOT_YET_LIVE}"
     )
     # Everything listed really is missing: remove it from the list once it works.
-    works = actions.NOT_YET_LIVE - missing - {"unifi.port_vlans", "unifi.firewall_block"}
+    works = actions.NOT_YET_LIVE - missing
     assert not works, f"these work now: {works}"
+
+
+async def test_network_changes_go_to_a_source_that_declares_them():
+    """UniFi is one source among several: a change goes to a source of the device that can
+    make it, and is refused already in the preview when none can."""
+    from opstend.network.sources import Action, ReadOnly
+
+    class Source(ReadOnly):
+        def __init__(self, sid, actions_):
+            self.id, self.type, self.name, self.site = sid, "test", sid, "default"
+            self.actions = frozenset(actions_)
+            self.done = []
+
+        async def act(self, action, target, params):
+            self.done.append((action, target["id"]))
+            return {}
+
+    snmp, unifi = Source("snmp-a", []), Source("unifi-a", [Action.DEVICE_RESTART])
+    store = Store()
+    store.put("device", "d1", {"id": "d1", "name": "sw", "mac": "aa:bb:cc:00:00:01",
+                               "sources": ["snmp-a", "unifi-a"], "site": "x"})  # fmt: skip
+    store.put("device", "d2", {"id": "d2", "name": "old", "mac": "aa:bb:cc:00:00:02",
+                               "sources": ["snmp-a"], "site": "x"})  # fmt: skip
+    backend = actions.LiveBackend(store, {}, lambda: {"snmp-a": snmp, "unifi-a": unifi}, {})
+    registry = ActionRegistry()
+    actions.register(registry, store, backend)
+    engine = Engine(store, AuditLog(), registry)
+    # The earlier name still works and runs the same action.
+    for name in ("network.device_restart", "unifi.device_restart"):
+        assert await backend.call(actions.canonical(name), {"device": "d1"}) == {}
+    assert unifi.done == [(Action.DEVICE_RESTART, "d1")] * 2
+    job = Job(title="t", category="power", target="d2",
+              steps=[Step(action="network.device_restart", params={"device": "d2"})])  # fmt: skip
+    with pytest.raises(JobError, match="No network source of old"):
+        await engine.preview(job)
 
 
 async def test_real_systems_refuse_them_before_anybody_approves():

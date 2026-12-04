@@ -46,8 +46,8 @@ def test_write_keys_name_what_is_asked_for(recorder):
     assert recorder.write_key("POST", "/api/workloads/w/actions", {"action": "stop"}) == (
         "POST /api/workloads/w/actions stop"
     )
-    steps = {"steps": [{"action": "unifi.device_upgrade"}]}
-    assert recorder.write_key("POST", "/api/jobs", steps) == "POST /api/jobs unifi.device_upgrade"
+    steps = {"steps": [{"action": "network.device_upgrade"}]}
+    assert recorder.write_key("POST", "/api/jobs", steps) == "POST /api/jobs network.device_upgrade"
     assert recorder.write_key("POST", "/api/network/insights/i/fix", None) == (
         "POST /api/network/insights/i/fix"
     )

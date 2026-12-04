@@ -5,6 +5,8 @@ import { Card, Dialog, Empty, HealthPill, Loading, Meter, Pill, useJobFlow } fro
 import { gb, go, href, pct, speed, useCan, useData, useLang, useT, when } from "../lib";
 import { GuestTable } from "./Infrastructure";
 import { ConsolePanel } from "../components/ConsolePanel";
+import { useSources } from "./NetworkSources";
+import { canDo } from "./Network";
 import { HaCard } from "../components/HaCard";
 
 function InsightList({ items }: { items: Insight[] }) {
@@ -108,16 +110,14 @@ export function HostDetail({ id }: { id: string }) {
 type Mode = "auto" | "security" | "all" | "manual";
 type UpdateMode = { chosen: Mode; effective: Mode; default: Mode; knows_security: boolean; manager: string; why: string };
 
-/** Which updates of this machine OpsTend installs by itself. */
-type Module = { id: string; kind: string; host_id?: string };
 
 /** Whether OpsTend treats this Linux machine as a router between networks. */
 function RouterChoice({ hostId }: { hostId: string }) {
   const t = useT();
-  const { data, reload } = useData<Module[]>("/api/network/modules", []);
+  const { data, reload } = useSources();
   const [problem, setProblem] = useState("");
   if (!data) return null;
-  const on = data.some((m) => m.kind === "linux-router" && m.host_id === hostId);
+  const on = data.some((m) => m.type === "linux-router" && m.host_id === hostId);
   async function change(enabled: boolean) {
     setProblem("");
     try {
@@ -308,9 +308,12 @@ export function DeviceDetail({ id }: { id: string }) {
   const canAct = useCan("operator");
   const flow = useJobFlow();
   const { data } = useData<{ devices: Device[]; insights: Insight[] }>("/api/network");
+  const { data: sources } = useSources();
   if (!data) return <Loading />;
   const d = data.devices.find((x) => x.id === id);
   if (!d) return <Empty>{t("Device not found.")}</Empty>;
+  const can = (action: string) => canDo(sources, d.sources, action);
+  const from = (sources ?? []).filter((s) => (d.sources ?? []).includes(s.id));
   const used = d.ports.reduce((s, p) => s + (p.poe_watts ?? 0), 0);
   const step = (action: string, params: Record<string, unknown>, title: string) =>
     flow.start(() => api.post<Job>("/api/jobs", { title, target: d.id, steps: [{ action, params: { device: d.id, ...params } }] }));
@@ -321,16 +324,17 @@ export function DeviceDetail({ id }: { id: string }) {
           <div className="eyebrow"><a href={href("/network/devices")}>{t("Network devices")}</a> · {d.site}</div>
           <h1>{d.name}</h1>
           <p className="muted">{d.model} · {d.address} · Firmware {d.firmware}</p>
+          {from.length > 0 && <p className="small muted" data-testid="device-sources">{t("Reported by")}: {from.map((s) => `${s.about.label ?? s.type}: ${s.name}`).join(", ")}</p>}
         </div>
         <div className="row">
           <HealthPill health={d.health} />
           <a className="btn" href={href(`/network/topology?focus=${encodeURIComponent(d.id)}`)}><Icon name="map" />{t("On the map")}</a>
         </div>
       </div>
-      {canAct && (
+      {canAct && (can("device_upgrade") || can("device_restart")) && (
         <div className="row">
-          {d.upgrade_to && <button className="btn primary" onClick={() => step("unifi.device_upgrade", {}, t("Firmware {upgrade_to} on {d_name}", { upgrade_to: d.upgrade_to, d_name: d.name }))}><Icon name="download" />{t("Install firmware {upgrade_to}", { upgrade_to: d.upgrade_to })}</button>}
-          <button className="btn" onClick={() => step("unifi.device_restart", {}, t("Restart {d_name}", { d_name: d.name }))}><Icon name="refresh" />{t("Restart")}</button>
+          {d.upgrade_to && can("device_upgrade") && <button className="btn primary" onClick={() => step("network.device_upgrade", {}, t("Firmware {upgrade_to} on {d_name}", { upgrade_to: d.upgrade_to, d_name: d.name }))}><Icon name="download" />{t("Install firmware {upgrade_to}", { upgrade_to: d.upgrade_to })}</button>}
+          {can("device_restart") && <button className="btn" onClick={() => step("network.device_restart", {}, t("Restart {d_name}", { d_name: d.name }))}><Icon name="refresh" />{t("Restart")}</button>}
         </div>
       )}
       <InsightList items={data.insights.filter((i) => i.objects.includes(d.id))} />
@@ -348,7 +352,7 @@ export function DeviceDetail({ id }: { id: string }) {
               <td className="num">{p.native_vlan ?? 1}{p.tagged_vlans.length ? ` + ${p.tagged_vlans.join(", ")}` : ""}<span className="sub">{p.profile ?? ""}</span></td>
               <td className="num">{p.poe_watts ? `${p.poe_watts} W` : "–"}</td>
               <td className="num">{p.rx_errors + p.tx_errors || "–"}</td>
-              <td>{canAct && p.poe_enabled && <button className="btn small" onClick={() => step("unifi.poe_cycle", { port: p.index }, t("Power-cycle port {p_index}", { p_index: p.index }))}>{t("PoE restart")}</button>}</td>
+              <td>{canAct && p.poe_enabled && can("poe_cycle") && <button className="btn small" onClick={() => step("network.poe_cycle", { port: p.index }, t("Power-cycle port {p_index}", { p_index: p.index }))}>{t("PoE restart")}</button>}</td>
             </tr>
           ))}</tbody>
         </table></div>
@@ -361,7 +365,9 @@ export function DeviceDetail({ id }: { id: string }) {
 export function ObjectRedirect({ id }: { id: string }) {
   useEffect(() => {
     const enc = encodeURIComponent(id);
-    if (id.startsWith("unifi:")) return go(`/devices/${enc}`);
+    // Network devices are named after the source that reports them best (unifi:, snmp:,
+    // opnsense:, openwrt:, mikrotik:, router:).
+    if (/^(unifi|snmp|opnsense|openwrt|mikrotik|router):/.test(id)) return go(`/devices/${enc}`);
     api.get(`/api/guests/${enc}`).then(() => go(`/guests/${enc}`), () => go(`/hosts/${enc}`));
   }, [id]);
   return <Loading />;

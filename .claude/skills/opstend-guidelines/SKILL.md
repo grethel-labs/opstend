@@ -45,7 +45,7 @@ code path does not back.
 6. **Secrets by reference.** Config points to files (mode 0600) or systemd
    credentials. Secrets never go into the replicated store, jobs, logs, Zorec context
    or the browser. Workload secrets are entered once and stored encrypted.
-7. **Pinned trust.** Proxmox and UniFi certificates are pinned at adoption; cluster
+7. **Pinned trust.** Proxmox and network-source certificates are pinned at adoption; cluster
    traffic is mutual TLS with the cluster CA; releases are verified with Sigstore and
    fail closed.
 8. **Zorec suggests, people decide.** Model output is data. Suggested actions are

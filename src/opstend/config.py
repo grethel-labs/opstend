@@ -7,13 +7,16 @@ systemd credentials.
 
 from __future__ import annotations
 
+import logging
 import os
 import socket
 from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+log = logging.getLogger("opstend.config")
 
 
 class Strict(BaseModel):
@@ -54,6 +57,8 @@ class ProxmoxIntegration(Strict):
 
 
 class UnifiIntegration(Strict):
+    """Deprecated: read as an entry of `integrations.network` with `type: unifi`."""
+
     name: str
     url: str
     username: str
@@ -74,10 +79,82 @@ class LinuxIntegration(Strict):
     local: bool = False
 
 
+class NetworkSourceConfig(Strict):
+    """A network source (see opstend.network.sources). Which fields count depends on
+    `type`; secrets are files."""
+
+    type: Literal["unifi", "snmp", "opnsense", "openwrt", "mikrotik"]
+    name: str
+    site: str = "default"
+    url: str | None = None
+    cert_file: str | None = None
+    username: str | None = None
+    password_file: str | None = None
+    api_key: str | None = None
+    api_secret_file: str | None = None
+    unifi_site: str = "default"
+    unifi_os: bool = True
+    address: str | None = None
+    port: int = Field(default=161, ge=1, le=65535)
+    version: Literal["2c", "3"] = "3"
+    community_file: str | None = None
+    user: str | None = None
+    auth_protocol: Literal["sha256", "sha512", "sha384", "sha224", "sha", "md5"] = "sha256"
+    auth_password_file: str | None = None
+    priv_protocol: Literal["aes128", "aes256", "aes192", "des", "none"] = "aes128"
+    priv_password_file: str | None = None
+    context: str = ""
+
+    @model_validator(mode="after")
+    def _complete(self) -> NetworkSourceConfig:
+        need = {
+            "unifi": ("url", "username", "password_file"),
+            "opnsense": ("url", "api_key", "api_secret_file"),
+            "openwrt": ("url", "username", "password_file"),
+            "mikrotik": ("url", "username", "password_file"),
+            "snmp": ("address", "community_file")
+            if self.version == "2c"
+            else ("address", "user", "auth_password_file"),
+        }[self.type]
+        empty = [k for k in need if not getattr(self, k)]
+        if empty:
+            raise ValueError(f"network source {self.name} ({self.type}) needs {', '.join(empty)}")
+        return self
+
+
 class Integrations(Strict):
     proxmox: list[ProxmoxIntegration] = Field(default_factory=list)
+    # Deprecated: still read, and taken over into `network` when loaded.
     unifi: list[UnifiIntegration] = Field(default_factory=list)
     linux: list[LinuxIntegration] = Field(default_factory=list)
+    network: list[NetworkSourceConfig] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _take_over_unifi(self) -> Integrations:
+        """Entries under the old key `unifi` become network sources of type unifi."""
+        names = {n.name for n in self.network}
+        for u in self.unifi:
+            if u.name in names:
+                continue
+            log.warning(
+                "integrations.unifi is deprecated: %s is read as a network source; "
+                "move it to integrations.network with type: unifi",
+                u.name,
+            )
+            self.network.append(
+                NetworkSourceConfig(
+                    type="unifi",
+                    name=u.name,
+                    site=u.site,
+                    url=u.url,
+                    username=u.username,
+                    password_file=u.password_file,
+                    unifi_site=u.unifi_site,
+                    unifi_os=u.unifi_os,
+                    cert_file=u.cert_file,
+                )
+            )
+        return self
 
 
 class ZorecConfig(Strict):

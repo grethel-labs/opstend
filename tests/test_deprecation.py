@@ -11,8 +11,21 @@ from opstend.config import Config
 from opstend.runtime import Runtime
 
 
-def test_nothing_is_deprecated_in_1_0() -> None:
-    assert deprecation.DEPRECATED == {}
+def test_only_the_list_of_network_modules_is_deprecated() -> None:
+    """Nothing was deprecated in 1.0; network modules became network sources since."""
+    assert set(deprecation.DEPRECATED) == {("GET", "/api/network/modules")}
+    assert deprecation.DEPRECATED[("GET", "/api/network/modules")].sunset is None
+
+
+def test_the_list_of_network_modules_says_it_is_deprecated() -> None:
+    app = build_app(Runtime(Config(), demo=True))
+    client = TestClient(app)
+    client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+    old = client.get("/api/network/modules")
+    assert old.status_code == 200 and old.headers["Deprecation"].startswith("@")
+    assert "Sunset" not in old.headers
+    assert old.json() == client.get("/api/network/sources").json()
+    assert app.openapi()["paths"]["/api/network/modules"]["get"]["deprecated"] is True
 
 
 def test_a_deprecated_operation_is_announced(monkeypatch: pytest.MonkeyPatch) -> None:

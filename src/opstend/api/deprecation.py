@@ -1,8 +1,8 @@
 """Operations that a later major version removes, announced in every answer.
 
 `Deprecation` (RFC 9745) says since when, `Sunset` (RFC 8594) from when on it is gone,
-and a `Link` with `rel="deprecation"` where to read about it. Nothing is deprecated in
-1.0 (docs/compatibility.md).
+and a `Link` with `rel="deprecation"` where to read about it. Nothing was deprecated in
+1.0; see docs/compatibility.md for what was since.
 """
 
 from __future__ import annotations
@@ -27,7 +27,12 @@ class Deprecated:
 
 
 # (method, path as declared) -> since when. Example: ("GET", "/api/old"): Deprecated(...)
-DEPRECATED: dict[tuple[str, str], Deprecated] = {}
+DEPRECATED: dict[tuple[str, str], Deprecated] = {
+    # Network modules became network sources; the list is the same.
+    ("GET", "/api/network/modules"): Deprecated(
+        since=date(2026, 12, 4), instead="GET /api/network/sources"
+    ),
+}
 
 
 def _at(day: date) -> datetime:

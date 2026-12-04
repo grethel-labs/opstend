@@ -35,7 +35,15 @@ not come back healthy is put back to its old version.
 An operation that is to be removed is marked in the API's answers with the `Deprecation`
 header ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), with `Sunset`
 ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) once a date is set, and with
-`deprecated` in the OpenAPI description. None is deprecated in 1.0.
+`deprecated` in the OpenAPI description. None was deprecated in 1.0. Since then:
+
+| Deprecated | Since | Instead | Sunset |
+| --- | --- | --- | --- |
+| `GET /api/network/modules` | 4 December 2026 | `GET /api/network/sources` (the same list) | none set |
+| configuration key `integrations.unifi` | 4 December 2026 | `integrations.network` with `type: unifi`; the old key is still read and taken over, with a warning in the log | none set |
+| action names `unifi.*` (for example `unifi.device_restart`) | 4 December 2026 | `network.*`; the old names run the new actions | none set |
+
+See [network sources](network-sources.md#earlier-names).
 
 ## Security
 
@@ -44,7 +52,8 @@ Report a vulnerability privately as described in
 
 ## What was not tested
 
-Everything above was tested on virtual machines in a lab. Changes on UniFi devices
-(shown as not possible, with the reason), arm64 servers, and real Macs and phones beyond
+Everything above was tested on virtual machines in a lab. Network sources other than
+Linux routers on real devices (UniFi, SNMP, OPNsense, OpenWrt and MikroTik were tested
+against recorded or hand-written answers and an SNMP simulator), arm64 servers, and real Macs and phones beyond
 the browser tests were not. See the
 [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).

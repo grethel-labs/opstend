@@ -177,8 +177,9 @@ secret in its own file under `/etc/opstend/secrets/` with mode 0600:
 - **Proxmox:** create a user `opstend@pve` and an API token; grant `PVEAuditor` for
   read-only, add `PVEVMAdmin` for power, snapshot and clone actions, `PVEDatastoreUser`
   for backups.
-- **UniFi:** create a local account with the role your features need (view-only for
-  inventory and insights).
+- **Network sources** (UniFi, SNMP, OPNsense, OpenWrt, MikroTik): under
+  `integrations.network`; what each needs on the device is in
+  [network sources](network-sources.md#what-each-kind-needs-on-the-device).
 - **Linux:** for this machine set `local: true`; for others create an `opstend` user
   with an SSH key and pin its host key in `/etc/opstend/known_hosts`.
 
