@@ -7,9 +7,10 @@ Kinds:
   own hardware such as Ollama, vLLM, llama.cpp or LM Studio.
 * ``ollama``: Ollama's native ``/api/chat``.
 * ``anthropic``: Claude through the official Anthropic SDK (``opstend[anthropic]``).
-* ``cli``: a subscription linked through the provider's own command line tool
-  (OpenAI Codex, Gemini CLI). The tool keeps its own sign-in on the node; OpsTend
-  never sees the credentials and only passes the prompt on stdin.
+* ``cli``: no longer run. Subscriptions (a ChatGPT plan, a Google account, Ollama's
+  cloud models) are signed in once in the AI gateway, an application OpsTend runs,
+  which offers them behind the OpenAI-compatible API (``openai`` above). A source of
+  this kind from an earlier version stays in the settings and says where it went.
 
 Providers only produce text. They never execute anything; actions Zorec suggests
 become job previews that a person (or the policy) approves.
@@ -17,15 +18,12 @@ become job previews that a person (or the policy) approves.
 
 from __future__ import annotations
 
-import asyncio
 import json
-import os
+import re
 import ssl
-import tempfile
 import time
 from dataclasses import dataclass, field
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
@@ -39,7 +37,13 @@ class Kind(StrEnum):
     OPENAI = "openai"
     OLLAMA = "ollama"
     ANTHROPIC = "anthropic"
-    CLI = "cli"
+    CLI = "cli"  # read from earlier versions only; see CLI_GONE
+
+
+CLI_GONE = (
+    "OpsTend no longer runs a command line tool for a subscription on its nodes: run the "
+    "AI gateway under Settings, Zorec & AI, Model service, and sign in there"
+)
 
 
 class ProviderConfig(Model):
@@ -56,7 +60,10 @@ class ProviderConfig(Model):
     context_tokens: int = Field(default=8192, ge=1024, le=2_000_000)
     max_reply_tokens: int = Field(default=800, ge=64, le=32000)
     local: bool = False  # data stays in your network
-    command: str | None = None  # cli: codex | gemini
+    command: str | None = None  # cli (earlier versions): codex | gemini
+    # Where each model of this source runs (MODEL_CLASSES), as the source said when
+    # OpsTend last listed its models; empty for a source that does not say.
+    model_classes: dict[str, str] = Field(default_factory=dict)
     timeout_s: int = Field(default=180, ge=10, le=900)
     temperature: float | None = Field(default=None, ge=0, le=2)
 
@@ -72,6 +79,21 @@ class ProviderConfig(Model):
         if parts.username or parts.password or parts.query or parts.fragment:
             raise ValueError("put keys in the API key field, not in the address")
         return value.rstrip("/")
+
+
+# An API address as it may reach a request: http(s), a host name, an IPv4 or a bracketed
+# IPv6 address, an optional port and a plain path (no credentials, query or fragment).
+_API_URL = re.compile(
+    r"https?://(?:[\w.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?(?:/[\w.~%!$&'()*+,;=:@/-]*)?"
+)
+
+
+def api_url(value: str) -> str:
+    """The address a client may send to, checked once more where the client is made."""
+    url = value.rstrip("/")
+    if _API_URL.fullmatch(url):
+        return url
+    raise ProviderError(f"{url[:120]} is not a plain http:// or https:// API address")
 
 
 @dataclass
@@ -137,6 +159,24 @@ class ToolProvider(Provider, Protocol):
 
 class ProviderError(RuntimeError):
     pass
+
+
+# Where a model runs, as the AI gateway says: in your network, through a subscription,
+# or at a cloud API. The last two send what Zorec asks out of your network.
+MODEL_CLASSES = ("local", "subscription", "cloud")
+SCOPES = {
+    "local": "?scope=local",
+    "subscription": "?scope=subscription",
+    "cloud": "?scope=cloud",
+}
+
+
+@dataclass(frozen=True)
+class ModelInfo:
+    id: str
+    cls: str | None = None  # one of MODEL_CLASSES, when the server says
+    auto: bool = True  # False: the administrator keeps it out of automatic choices
+    performance: float | None = None  # 0-100, when the server rates it
 
 
 class ToolsUnsupported(ProviderError):
@@ -243,30 +283,6 @@ PRESETS: dict[str, Preset] = {
             url="https://openrouter.ai/api/v1",
             docs="https://openrouter.ai/docs",
         ),
-        Preset(
-            "codex",
-            "ChatGPT subscription (OpenAI Codex CLI)",
-            Kind.CLI,
-            needs_key=False,
-            command="codex",
-            note=(
-                "Install the Codex CLI on the node and sign in once in its console with"
-                " `codex login --device-auth`. Check that your plan allows this use."
-            ),
-            docs="https://developers.openai.com/codex/noninteractive",
-        ),
-        Preset(
-            "gemini-cli",
-            "Google account (Gemini CLI)",
-            Kind.CLI,
-            needs_key=False,
-            command="gemini",
-            note=(
-                "Install the Gemini CLI on the node and sign in once in its console."
-                " Check that your plan allows this use."
-            ),
-            docs="https://geminicli.com/docs/cli/headless/",
-        ),
     )
 }
 
@@ -303,7 +319,7 @@ class OpenAICompatible:
         if not cfg.url:
             raise ProviderError("an API address is required")
         self.config = cfg
-        self.url = cfg.url.rstrip("/")
+        self.url = api_url(cfg.url)
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self.client = _client(cfg, transport)
 
@@ -312,13 +328,41 @@ class OpenAICompatible:
         return self.config.model or ""
 
     async def models(self) -> list[str]:
+        return sorted(m.id for m in await self.catalog())
+
+    async def catalog(self, scope: str | None = None) -> list[ModelInfo]:
+        """The models the server offers. A server that says more about them (the AI
+        gateway: class, scores, the administrator's choices) is read; any other gives ids.
+        Aliases and models the administrator hid are left out: OpsTend names models itself.
+        """
+        # Only one of the known classes goes into the address, never text from elsewhere.
+        query = SCOPES.get(scope or "", "")
         try:
-            resp = await self.client.get(f"{self.url}/models", headers=self.headers)
+            resp = await self.client.get(f"{self.url}/models{query}", headers=self.headers)
         except httpx.HTTPError as exc:
             raise _why(self.url, exc) from exc
         if resp.status_code != 200:
             raise ProviderError(f"listing models returned {resp.status_code}")
-        return sorted(str(m["id"]).removeprefix("models/") for m in resp.json().get("data", []))
+        found = []
+        for entry in resp.json().get("data", []):
+            if not isinstance(entry, dict) or "id" not in entry:
+                continue
+            if entry.get("alias") is True or entry.get("visible") is False:
+                continue
+            cls = entry.get("class")
+            scores = entry.get("scores")
+            performance = scores.get("performance") if isinstance(scores, dict) else None
+            found.append(
+                ModelInfo(
+                    id=str(entry["id"]).removeprefix("models/"),
+                    cls=cls if cls in MODEL_CLASSES else None,
+                    auto=entry.get("in_aliases") is not False,
+                    performance=float(performance)
+                    if isinstance(performance, (int, float)) and not isinstance(performance, bool)
+                    else None,
+                )
+            )
+        return sorted(found, key=lambda m: m.id)
 
     async def complete(
         self, system: str, messages: list[dict[str, str]], max_tokens: int | None = None
@@ -419,7 +463,7 @@ class Ollama:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.config = cfg
-        self.url = (cfg.url or "http://localhost:11434").rstrip("/")
+        self.url = api_url(cfg.url or "http://localhost:11434")
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self.client = _client(cfg, transport)
 
@@ -623,84 +667,6 @@ class Anthropic:
         )
 
 
-# --- subscriptions through the provider's own CLI --------------------------------------
-
-
-class Cli:
-    """Runs the official CLI without tools: read-only, no repository, prompt on stdin."""
-
-    COMMANDS = ("codex", "gemini")
-
-    def __init__(self, cfg: ProviderConfig) -> None:
-        if cfg.command not in self.COMMANDS:
-            raise ProviderError("unknown command line tool")
-        self.config = cfg
-
-    @property
-    def model(self) -> str:
-        return self.config.model or ""
-
-    async def models(self) -> list[str]:
-        # The CLIs pick a default for the plan; a model can be named explicitly.
-        return [self.config.model] if self.config.model else []
-
-    def _argv(self, out: str) -> list[str]:
-        model = ["-m", self.config.model] if self.config.model else []
-        if self.config.command == "codex":
-            return [
-                "codex",
-                "exec",
-                "--skip-git-repo-check",
-                "--sandbox",
-                "read-only",
-                *model,
-                "-o",
-                out,
-                "-",
-            ]
-        return ["gemini", *model, "--output-format", "json"]
-
-    async def complete(
-        self, system: str, messages: list[dict[str, str]], max_tokens: int | None = None
-    ) -> Reply:
-        prompt = "\n\n".join(
-            [system, *(f"{m['role'].upper()}: {m['content']}" for m in messages), "ASSISTANT:"]
-        )
-        start = time.monotonic()
-        with tempfile.TemporaryDirectory(prefix="opstend-zorec-") as tmp:
-            out = os.path.join(tmp, "reply.txt")
-            try:
-                proc = await asyncio.create_subprocess_exec(
-                    *self._argv(out),
-                    stdin=asyncio.subprocess.PIPE,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                    cwd=tmp,
-                )
-            except FileNotFoundError as exc:
-                raise ProviderError(f"{self.config.command} is not installed on this node") from exc
-            try:
-                stdout, stderr = await asyncio.wait_for(
-                    proc.communicate(prompt.encode()), self.config.timeout_s
-                )
-            except TimeoutError as exc:
-                proc.kill()
-                raise ProviderError("the model did not answer in time") from exc
-            if proc.returncode != 0:
-                tail = stderr.decode(errors="replace").strip().splitlines()[-1:] or ["failed"]
-                raise ProviderError(f"{self.config.command}: {tail[0][:200]}")
-            if self.config.command == "codex":
-                text = Path(out).read_text(encoding="utf-8") if os.path.exists(out) else ""
-            else:
-                try:
-                    text = json.loads(stdout.decode()).get("response", "")
-                except ValueError:
-                    text = stdout.decode(errors="replace")
-        return Reply(
-            text.strip(), self.model or self.config.command or "", seconds=time.monotonic() - start
-        )
-
-
 def build(
     cfg: ProviderConfig,
     api_key: str | None = None,
@@ -712,4 +678,4 @@ def build(
         return Ollama(cfg, api_key, transport)
     if cfg.kind == Kind.ANTHROPIC:
         return Anthropic(cfg, api_key)
-    return Cli(cfg)
+    raise ProviderError(CLI_GONE)

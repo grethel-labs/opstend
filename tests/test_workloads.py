@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -251,3 +252,67 @@ def test_a_reason_reads_as_sentences() -> None:
     assert (
         sentences(["Full internet access.", "Own network"]) == "Full internet access. Own network."
     )
+
+
+def test_a_generated_secret_is_shown_to_an_administrator_and_recorded():
+    from fastapi.testclient import TestClient
+
+    from opstend.api.app import build_app
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+    from opstend.workloads.catalog import load_builtin
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    found = load_builtin()["inference-gateway-remote"]
+    ids = {"admin_password": "gw-admin", "api_key": "gw-key"}
+    w = found.instantiate("gateway", found.name, {"names": "10.0.0.5"}, ids)
+    w.host_id, w.state = "linux:nuc-c", "running"
+    rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    for sid, value in (("gw-admin", "a" * 40), ("gw-key", "k" * 48)):
+        rt.store.put(
+            "secret", sid, rt.vault.inside(sid, value, label=sid, owner="workload/gateway")
+        )
+    with TestClient(build_app(rt)) as web:
+        web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
+        shown = web.post("/api/workloads/gateway/secrets/admin_password/reveal")
+        assert shown.status_code == 200 and shown.json()["value"] == "a" * 40
+        assert shown.headers["cache-control"] == "no-store"
+        # Only a secret OpsTend generated, of a setting the adapter has.
+        assert web.post("/api/workloads/gateway/secrets/names/reveal").status_code == 404
+        assert web.post("/api/workloads/gateway/secrets/nothing/reveal").status_code == 404
+        assert web.post("/api/workloads/gateway/secrets/secret_key/reveal").status_code == 404
+        # Never with an API token.
+        token = web.post("/api/tokens", json={"name": "t", "role": "admin"})
+        assert token.status_code == 201
+        web.cookies.clear()
+        refused = web.post(
+            "/api/workloads/gateway/secrets/admin_password/reveal",
+            headers={"Authorization": f"Bearer {token.json()['token']}"},
+        )
+        assert refused.status_code == 403
+    events = [e for e in rt.audit.entries() if e["action"] == "workload.secret.reveal"]
+    assert events and events[-1]["detail"] == {"setting": "admin_password"}
+
+
+def test_a_failed_command_says_the_reason_it_gave_even_when_a_warning_follows():
+    from opstend.workloads.update_ops import _said_error
+
+    reason = "no model is loaded " + "x" * 700 + " or reachable, sign in first"
+    out = json.dumps({"result": "failed", "error": reason})
+    assert _said_error(out) == reason, "from its start, not cut off by what followed"
+    assert _said_error(json.dumps({"error": {"message": "refused"}})) == "refused"
+    assert _said_error("plain text") == ""
+    assert _said_error("{not json") == ""
+    assert _said_error(json.dumps({"result": "ok"})) == ""
+
+
+def test_podman_s_note_about_the_tmpfs_is_not_part_of_a_command_s_output():
+    from opstend.workloads.update_ops import _TMPFS_NOTE
+
+    note = (
+        'time="2026-12-04T12:25:19Z" level=warning msg="Unable to match volume /tmp from '
+        'container 39067f2470f5a1a0af3822927d0f66cbf3e1ae388438677cef3a6505811434d9 for volumes-from"\n'
+    )
+    assert _TMPFS_NOTE.sub("", note + "real problem\n") == "real problem\n"
+    other = 'time="x" level=warning msg="something else"\n'
+    assert _TMPFS_NOTE.sub("", other) == other

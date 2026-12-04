@@ -466,13 +466,19 @@ class Runtime:
             caps = {Capability.GUIDE.value, Capability.PROPOSE.value} | (
                 {Capability.EXECUTE.value} if ai.allowed(Capability.EXECUTE) else set()
             )
+        active = self.provider
+        fallback = self._usable(ai.fallback) if ai.fallback != ai.active else None
+        if active is None:
+            # The active model may not be used now (no permission to send data out, or it
+            # is gone): the fallback is there for exactly that.
+            active, fallback = fallback, None
         return Zorec(
             self.fleet(),
             self.engine,
-            self.provider,
+            active,
             self.registry.names() + UI_ACTIONS,
             capabilities=caps,
-            fallback=self._usable(ai.fallback) if ai.fallback != ai.active else None,
+            fallback=fallback,
             events=self.audit.entries(limit=40),
             run_mode=ai.execution.chat,
             kill_switch=self.policy.kill_switch,

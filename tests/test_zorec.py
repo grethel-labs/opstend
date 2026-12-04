@@ -566,3 +566,179 @@ def test_a_question_names_a_machine_once_even_if_it_is_host_and_guest():
     assert [oid for _, oid, _ in named] == ["linux:app-1", "linux:app-2"]
     assert "#lightyellow" in path_diagram("a", "b", ["step"], reachable=True, known=False)
     assert "#pink" in path_diagram("a", "b", ["step"], reachable=False)
+
+
+# --- the AI gateway: models that say where they run ----------------------------------
+
+GATEWAY_MODELS = {
+    "object": "list",
+    "data": [
+        {"id": "local:qwen3.5-4b", "class": "local", "scores": {"performance": 40}},
+        {"id": "codex:gpt-6.2-sol", "class": "subscription", "scores": {"performance": 90}},
+        {"id": "codex:gpt-6.2-astra", "class": "subscription", "in_aliases": False},
+        {"id": "anthropic:claude-x", "class": "cloud", "scores": {"performance": 95}},
+        {"id": "local:old", "class": "local", "visible": False},
+        {"id": "subscription:high", "alias": True, "resolves_to": "codex:gpt-6.2-sol"},
+    ],
+}
+
+
+def _gateway(seen: list):
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        scope = request.url.params.get("scope", "local")
+        allowed = {"local": ("local",), "subscription": ("local", "subscription")}.get(
+            scope, ("local", "subscription", "cloud")
+        )
+        data = [m for m in GATEWAY_MODELS["data"] if m.get("class", "local") in allowed]
+        return httpx.Response(200, json={"object": "list", "data": data})
+
+    return httpx.MockTransport(handle)
+
+
+async def test_the_gateway_says_where_each_model_runs():
+    from opstend.zorec.providers import OpenAICompatible
+
+    seen: list = []
+    provider = OpenAICompatible(cfg(url="https://gw/v1"), "k", _gateway(seen))
+    listed = {m.id: m for m in await provider.catalog(scope="cloud")}
+    assert seen == ["https://gw/v1/models?scope=cloud"]
+    assert "subscription:high" not in listed, "OpsTend names models itself, never an alias"
+    assert "local:old" not in listed, "a model the administrator hid is not offered"
+    assert listed["codex:gpt-6.2-sol"].cls == "subscription"
+    assert listed["codex:gpt-6.2-sol"].performance == 90
+    assert listed["codex:gpt-6.2-astra"].auto is False
+    assert await provider.models() == ["local:qwen3.5-4b"], "without a scope: the server's default"
+
+
+def test_a_model_of_the_gateway_that_leaves_the_network_needs_the_permission():
+    classes = {"local:qwen3.5-4b": "local", "codex:gpt-6.2-sol": "subscription"}
+    gw = cfg(id="gw", url="https://gw/v1", model_classes=classes, model="local:qwen3.5-4b")
+    ai = AISettings(enabled=True, providers=[gw], active="gw")
+    assert ai.usable("gw") is not None, "a local model of the gateway stays in your network"
+    for model in ("codex:gpt-6.2-sol", "something:new"):
+        gw.model = model
+        assert ai.usable("gw") is None, f"{model} sends questions out of your network"
+    ai.capabilities[Capability.EXTERNAL] = True
+    assert ai.usable("gw") is not None
+
+
+async def test_the_search_stays_within_its_reach_and_the_administrators_choice():
+    from opstend.zorec.providers import OpenAICompatible
+    from opstend.zorec.settings import Reach
+
+    seen: list = []
+    gw = cfg(id="gw", url="https://gw/v1", model="local:qwen3.5-4b")
+    ai = AISettings(enabled=True, providers=[gw], active="gw")
+    ai.selection.reach = Reach.CLOUD
+    real = OpenAICompatible(gw, "k", _gateway(seen))
+
+    class Gateway(Fake):
+        async def catalog(self, scope=None):
+            return await real.catalog(scope)
+
+    fake = Gateway(gw, [])
+    # As stored: the settings come back from JSON, the reach as text.
+    ai = AISettings.model_validate(ai.model_dump(mode="json"))
+    gw = ai.provider("gw")
+    fake = Gateway(gw, [])
+    # Without the permission to send fleet data out, only local models are tried.
+    decision = await selection.search(ai, {"gw": fake})
+    assert seen[-1].endswith("scope=local") and decision["reach"] == Reach.LOCAL
+    assert [r["model"] for r in decision["results"]] == ["local:qwen3.5-4b"]
+    ai.capabilities[Capability.EXTERNAL] = True
+    ai.selection.reach = Reach.SUBSCRIPTION
+    ai = AISettings.model_validate(ai.model_dump(mode="json"))  # as stored: the reach is text
+    assert isinstance(ai.selection.reach, str)
+    fake = Gateway(ai.provider("gw"), [])
+    decision = await selection.search(ai, {"gw": fake})
+    tried = [r["model"] for r in decision["results"]]
+    assert tried == ["codex:gpt-6.2-sol", "local:qwen3.5-4b"], "rated best first, astra left out"
+    assert decision["best"]["model"] == "codex:gpt-6.2-sol"
+    updated = selection.apply(ai, decision)
+    assert updated.provider("gw").model == "codex:gpt-6.2-sol"
+    assert updated.provider("gw").model_classes["codex:gpt-6.2-sol"] == "subscription"
+
+
+def test_a_subscription_through_a_command_line_tool_says_where_it_went():
+    from opstend.zorec.providers import CLI_GONE, PRESETS, ProviderError, build
+
+    assert not [p for p in PRESETS.values() if p.kind == Kind.CLI]
+    old = cfg(id="chatgpt", kind=Kind.CLI, command="codex", url=None, local=False)
+    with pytest.raises(ProviderError, match="AI gateway"):
+        build(old)
+    assert "AI gateway" in CLI_GONE
+
+
+async def test_a_gateway_without_models_in_reach_is_not_tried_with_its_own_model():
+    from opstend.zorec.providers import OpenAICompatible
+    from opstend.zorec.settings import Reach
+
+    gw = cfg(id="gw", url="https://gw/v1", model="codex:gpt-6.2-sol")
+    gw.model_classes = {"codex:gpt-6.2-sol": "subscription"}
+    ai = AISettings(enabled=True, providers=[gw], active="gw")
+    ai.capabilities[Capability.EXTERNAL] = True
+    ai = AISettings.model_validate(ai.model_dump(mode="json"))
+    assert ai.selection.reach == Reach.LOCAL
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"object": "list", "data": []})  # nothing local
+
+    real = OpenAICompatible(ai.provider("gw"), "k", httpx.MockTransport(handle))
+
+    class Gateway(Fake):
+        async def catalog(self, scope=None):
+            return await real.catalog(scope)
+
+    decision = await selection.search(ai, {"gw": Gateway(ai.provider("gw"), [])})
+    assert decision["results"] == [], "its subscription model is out of reach"
+
+
+async def test_the_fallback_answers_when_the_active_model_may_not_be_used():
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+
+    async def write(command, patience=10.0):
+        return rt.store.apply(command)
+
+    rt.write = write  # one node, no cluster to agree
+    gw = cfg(id="gw", url="https://gw/v1", model="codex:gpt-6.2-sol",
+             model_classes={"codex:gpt-6.2-sol": "subscription"})  # fmt: skip
+    home = cfg(id="home", url="http://m/v1", model="qwen3.5-4b")
+    ai = AISettings(enabled=True, providers=[gw, home], active="gw", fallback="home")
+    await rt.save_ai(ai)
+    z = rt.zorec()
+    assert z.provider is not None and z.provider.config.id == "home", "no permission to send out"
+    assert z.fallback is None
+    ai.capabilities[Capability.EXTERNAL] = True
+    await rt.save_ai(ai)
+    z = rt.zorec()
+    assert z.provider.config.id == "gw" and z.fallback.config.id == "home"
+
+
+def test_only_a_plain_api_address_reaches_a_request():
+    from opstend.zorec.providers import ProviderError, api_url
+
+    for good in (
+        "http://localhost:11434",
+        "https://api.openai.com/v1/",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "http://10.20.10.5:8080/v1",
+        "http://[fd00::5]:9445/v1",
+        "http://model_box.lan:8000/v1",
+    ):
+        assert api_url(good) == good.rstrip("/")
+    for bad in (
+        "ftp://host/v1",
+        "http://user:pw@host/v1",
+        "http://host/v1?x=1",
+        "http://host/v1#top",
+        "http://host:99999999/v1",
+        "http://host/v 1",
+        "http://host\n.evil/v1",
+        "javascript:alert(1)",
+    ):
+        with pytest.raises(ProviderError):
+            api_url(bad)

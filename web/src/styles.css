@@ -480,3 +480,4 @@ p a:not(.btn), li > a:not(.btn) { text-decoration: underline; text-underline-off
 .grid > *, .card, .stack > *, main > * { min-width: 0; }
 /* Long commands and addresses break rather than push the page wider. */
 div.mono, p.mono, span.mono { overflow-wrap: anywhere; }
+.secret-value { display: block; margin-top: 4px; word-break: break-all; user-select: all; }

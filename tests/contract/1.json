@@ -1166,6 +1166,7 @@
   "POST /api/vulnerability-data/managed": {
    "required": [],
    "body": [
+    "adapter",
     "host"
    ]
   },
@@ -1239,6 +1240,13 @@
   },
   "POST /api/workloads/{workload_id}/check-updates": {
    "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/secrets/{name}/reveal": {
+   "required": [
+    "path:name",
     "path:workload_id"
    ],
    "body": []

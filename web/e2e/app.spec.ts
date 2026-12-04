@@ -382,6 +382,20 @@ test("AI settings show what a permission adds before saving", async ({ page }) =
   await expect(page.getByText("gemma4:e2b-it-q4_K_M")).toBeVisible();
 });
 
+test("the model search reaches beyond your network only with the permission to send data out", async ({ page }) => {
+  await page.goto("/#/settings?tab=ai");
+  const reach = page.getByRole("group", { name: "Models from" });
+  const external = page.locator("[name=cap-external]");
+  if (await external.isChecked()) await external.uncheck();
+  await expect(reach.getByRole("button", { name: "Only my network" })).toHaveAttribute("aria-pressed", "true");
+  await expect(reach.getByRole("button", { name: "Also cloud APIs" })).toBeDisabled();
+  await expect(page.getByText(/Subscriptions and cloud APIs receive what Zorec asks/)).toBeVisible();
+  await external.check();
+  await reach.getByRole("button", { name: "My network and subscriptions" }).click();
+  await expect(reach.getByRole("button", { name: "My network and subscriptions" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Discard" }).click();
+});
+
 test("OpsTend runs the model service for Zorec in one job, and goes back in one", async ({ page }) => {
   await page.goto("/#/settings?tab=ai");
   const card = page.getByTestId("model-service");
@@ -416,7 +430,8 @@ test("OpsTend runs the model service for Zorec in one job, and goes back in one"
   await page.goto("/#/settings?tab=ai");
   await expect(card).toContainText("Zorec would use this model; AI is off.", { timeout: 15_000 });
   await expect(card.getByRole("link", { name: /Inference · nuc-c/ })).toBeVisible();
-  await expect(page.getByText(/qwen3.5-4b · in your network · 32,768 tokens context/)).toBeVisible();
+  // The list of model sources is read again on its own schedule after the job.
+  await expect(page.getByText(/qwen3.5-4b · in your network · 32,768 tokens context/)).toBeVisible({ timeout: 15_000 });
 
   await card.getByRole("button", { name: "Stop running the model service" }).click();
   await expect(dialog).toContainText("Zorec stops using the model service Inference");
