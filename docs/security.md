@@ -202,6 +202,11 @@ it had. Both are ordinary jobs with a preview and a rollback.
 
 The secrets of applications can live in OpenBao instead of OpsTend's own store; see [Secrets and OpenBao](secrets.md).
 
+A secret OpsTend generated for an application (the password of its own page, for example)
+is shown only to an administrator signed in to the web app, never with an API token, one
+at a time under **Generated secrets** on the application's page. Each time is recorded in
+the audit log (`workload.secret.reveal`), and the answer is not cached.
+
 Secrets live in files under `/etc/opstend/secrets` (0600, owner `opstend`) or systemd
 credentials. They are never stored in the replicated state, jobs, logs or Zorec context.
 Join tokens are the exception: the one-time secret is replicated so any voter can

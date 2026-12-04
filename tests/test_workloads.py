@@ -251,3 +251,43 @@ def test_a_reason_reads_as_sentences() -> None:
     assert (
         sentences(["Full internet access.", "Own network"]) == "Full internet access. Own network."
     )
+
+
+def test_a_generated_secret_is_shown_to_an_administrator_and_recorded():
+    from fastapi.testclient import TestClient
+
+    from opstend.api.app import build_app
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+    from opstend.workloads.catalog import load_builtin
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    found = load_builtin()["inference-gateway-remote"]
+    ids = {"admin_password": "gw-admin", "api_key": "gw-key"}
+    w = found.instantiate("gateway", found.name, {"names": "10.0.0.5"}, ids)
+    w.host_id, w.state = "linux:nuc-c", "running"
+    rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    for sid, value in (("gw-admin", "a" * 40), ("gw-key", "k" * 48)):
+        rt.store.put(
+            "secret", sid, rt.vault.inside(sid, value, label=sid, owner="workload/gateway")
+        )
+    with TestClient(build_app(rt)) as web:
+        web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
+        shown = web.post("/api/workloads/gateway/secrets/admin_password/reveal")
+        assert shown.status_code == 200 and shown.json()["value"] == "a" * 40
+        assert shown.headers["cache-control"] == "no-store"
+        # Only a secret OpsTend generated, of a setting the adapter has.
+        assert web.post("/api/workloads/gateway/secrets/names/reveal").status_code == 404
+        assert web.post("/api/workloads/gateway/secrets/nothing/reveal").status_code == 404
+        assert web.post("/api/workloads/gateway/secrets/secret_key/reveal").status_code == 404
+        # Never with an API token.
+        token = web.post("/api/tokens", json={"name": "t", "role": "admin"})
+        assert token.status_code == 201
+        web.cookies.clear()
+        refused = web.post(
+            "/api/workloads/gateway/secrets/admin_password/reveal",
+            headers={"Authorization": f"Bearer {token.json()['token']}"},
+        )
+        assert refused.status_code == 403
+    events = [e for e in rt.audit.entries() if e["action"] == "workload.secret.reveal"]
+    assert events and events[-1]["detail"] == {"setting": "admin_password"}

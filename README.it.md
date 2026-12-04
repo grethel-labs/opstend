@@ -106,6 +106,9 @@ prima in una sandbox.
 | Applicazione | Cosa fa |
 | --- | --- |
 | [Advisories](https://github.com/grethel-labs/advisories) | Indica quali vulnerabilità note riguardano un elenco di pacchetti, da una copia locale dei dati di OSV, CISA KEV e FIRST EPSS. |
+| [AI gateway](https://github.com/grethel-labs/inference) | Un’API compatibile con OpenAI per modelli locali (llama.cpp sulla CPU), i tuoi abbonamenti (ChatGPT tramite Codex, Gemini, Ollama) e API cloud con una chiave, con una pagina di gestione. |
+| [AI gateway (GPU)](https://github.com/grethel-labs/inference) | Un’API compatibile con OpenAI per modelli locali (llama.cpp su una GPU tramite Vulkan), i tuoi abbonamenti (ChatGPT tramite Codex, Gemini, Ollama) e API cloud con una chiave, con una pagina di gestione. |
+| [AI gateway (no local models)](https://github.com/grethel-labs/inference) | Un’API compatibile con OpenAI per i tuoi abbonamenti (ChatGPT tramite Codex, Gemini, Ollama) e API cloud con una chiave, con una pagina di gestione. |
 | [Gitea](https://gitea.com) | Hosting Git con issue, pull request e pacchetti. |
 | [Home Assistant](https://www.home-assistant.io) | Domotica per luci, sensori e dispositivi. |
 | [Inference](https://github.com/grethel-labs/inference) | Modelli linguistici sul tuo hardware dietro un'API compatibile con OpenAI (llama.cpp). Gira sulla CPU. |

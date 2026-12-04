@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yaml
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import vulndata
@@ -133,6 +133,7 @@ def routes(
     admin: Callable[..., Any],
     dump: Callable[[Any], Any],
     fetch_repo: Callable[[str], Any],
+    interactive: Callable[..., Any],
 ) -> None:
     def workloads() -> list[Workload]:
         return [Workload.model_validate(d) for d in rt.store.list("workload")]
@@ -570,6 +571,30 @@ def routes(
                 if current.get(i["service"]) == i["current"]
             ],
         }
+
+    @app.post("/api/workloads/{workload_id}/secrets/{name}/reveal")
+    async def reveal_secret(
+        workload_id: str, name: str, response: Response, s: Any = Depends(interactive)
+    ) -> dict[str, str]:
+        """A secret OpsTend generated for an application, for a person who needs it (the
+        password of the application's own page). Only in the web app, by an administrator;
+        each time is recorded."""
+        w = get(workload_id)
+        adapter = rt.adapters().get(w.adapter or "")
+        setting = next(
+            (x for x in adapter.settings if x.name == name) if adapter else iter(()), None
+        )
+        if setting is None or setting.type != "secret" or not setting.generate:
+            raise HTTPException(404, tr("This application has no generated secret of that name."))
+        held = next((w.secrets.get(t.env) for t in setting.targets() if t.env in w.secrets), None)
+        if not held:
+            raise HTTPException(404, tr("This application has no generated secret of that name."))
+        value = await asyncio.to_thread(rt.vault.reveal, held)
+        rt.audit.record(
+            s.user, "workload.secret.reveal", f"workload/{w.id}", detail={"setting": name}
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return {"name": name, "value": value}
 
     @app.post("/api/workloads/{workload_id}/settings")
     async def change_settings(

@@ -27,7 +27,16 @@ Release **0.1.0** of the service, vendored unchanged into `src/opstend/catalog/`
 - `inference-models.json`: the model table of the same release - which models exist,
   their size, SHA-256 and the memory they need.
 
-Both images are named by tag **and** digest; OpsTend pulls by digest and runs a system
+Release **0.2.0** of the same repository adds the AI gateway, vendored the same way:
+
+- `inference-gateway.yaml`: the gateway with an engine on the CPU.
+- `inference-gateway-vulkan.yaml`: the gateway with an engine on a GPU through Vulkan.
+- `inference-gateway-remote.yaml`: the gateway alone, for subscriptions and cloud APIs.
+
+They are offered on the card but never chosen by themselves: the gateway pays off only
+when you sign in there (see [subscriptions](#subscriptions-and-the-automatic-choice)).
+
+All images are named by tag **and** digest; OpsTend pulls by digest and runs a system
 service only from an image named that way. The table is read from the copy that ships;
 nothing is downloaded to choose a model.
 
@@ -38,7 +47,7 @@ model, check the address clients use (the host's address by default; it goes int
 service's certificate) and **Prepare**. The preview lists every step; nothing changes
 before you approve it.
 
-1. **Deploy** the application with a key OpsTend makes up (sealed at once, never shown).
+1. **Deploy** the application with a key OpsTend makes up (sealed at once; an administrator can show it on the application's page, which is recorded).
    Only its way out is checked here: the first start downloads the model before the port
    opens.
 2. **Wait for the first start.** OpsTend reads the service's log and shows on the job,
@@ -149,8 +158,11 @@ OpsTend itself talks to a cloud API only with an API key. A subscription (a Chat
 plan through Codex, a Google account, Ollama's cloud models) is signed in once in an
 **AI gateway**, an application in your network with its own management page, which
 offers every model it has behind one OpenAI-compatible API. The AI gateway of
-grethel-labs/inference is one; it is an adapter with `provides: [ai-model]`, so it runs
-like any [model server of your own](#your-own-model-server). OpsTend does not run a
+grethel-labs/inference ships with OpsTend and is run from the same card; any other
+gateway that meets the contract runs like a [model server of your own](#your-own-model-server).
+Its management page (`https://<host>:9445/ui/`) opens with the password OpsTend
+generated: **Generated secrets → Show** on the application's page (administrators, in the web app; each time is recorded). The sign-ins are also actions of the
+application. OpsTend does not run a
 subscription's command line tool on its nodes. A source of the kind `cli` from an earlier
 version stays in the settings, says so on its card and is not used.
 

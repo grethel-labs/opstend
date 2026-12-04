@@ -705,3 +705,15 @@ async def test_without_a_model_a_gateway_s_model_in_your_network_is_taken(monkey
     assert cfg.model == "local:qwen3.5-4b"
     assert result["models"] == ["local:qwen3.5-4b", "codex:default"], "never an alias"
     assert cfg.model_classes == {"local:qwen3.5-4b": "local", "codex:default": "subscription"}
+
+
+def test_the_ai_gateway_is_offered_but_never_chosen_by_itself():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    for host in (_host(), _host(capacity={"cpu_cores": 16, "memory_mb": 65536})):
+        offered = ms.choices(rt, host)
+        ids = [a["id"] for a in offered["adapters"]]
+        assert set(ms.GATEWAYS) <= set(ids)
+        assert not [a for a in offered["adapters"] if a["preselected"] and a["id"] in ms.GATEWAYS]
+        assert not [
+            c for c in offered["choices"] if c["preselected"] and c["adapter"] in ms.GATEWAYS
+        ]

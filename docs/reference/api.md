@@ -168,6 +168,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/deploy` | operator | Deploy an analyzed application (see `/api/deploy/analyze`) |
 | `GET /api/workloads/{workload_id}/move-targets` | viewer | Hosts the application can move to, with free resources or the reason why not |
 | `GET /api/workloads/{workload_id}/backups` | viewer | The application's backups, newest first, what is backed up and where the next one would be kept |
+| `POST /api/workloads/{workload_id}/secrets/{name}/reveal` | admin (web app only) | A secret OpsTend generated for an application, for a person who needs it (the password of the application's own page) |
 | `POST /api/workloads/{workload_id}/settings` | operator | Change settings of an installed application |
 | `GET /api/workloads/{workload_id}/recovery` | viewer | Whether the application's host is gone, and from which backups it could start where |
 | `PUT /api/workloads/{workload_id}/recovery-policy` | operator | When the host is gone: `ask` (offer another host), `automatic` or `off` |
@@ -1503,6 +1504,19 @@ Role: **viewer**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `workload_id` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/secrets/{name}/reveal`
+
+A secret OpsTend generated for an application, for a person who needs it (the
+password of the application's own page). Only in the web app, by an administrator;
+each time is recorded.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+| `name` | path | string | yes |
 
 ### `POST /api/workloads/{workload_id}/settings`
 

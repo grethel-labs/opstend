@@ -105,6 +105,9 @@ Each runs sealed in, with the devices and network access you allow – try it in
 | Application | What it does |
 | --- | --- |
 | [Advisories](https://github.com/grethel-labs/advisories) | Answers which known vulnerabilities affect a list of packages, from a local mirror of OSV, CISA KEV and FIRST EPSS data. |
+| [AI gateway](https://github.com/grethel-labs/inference) | One OpenAI-compatible API for local models (llama.cpp on the CPU), your own subscriptions (ChatGPT through Codex, Gemini, Ollama) and cloud APIs with a key, with a management page. |
+| [AI gateway (GPU)](https://github.com/grethel-labs/inference) | One OpenAI-compatible API for local models (llama.cpp on a GPU through Vulkan), your own subscriptions (ChatGPT through Codex, Gemini, Ollama) and cloud APIs with a key, with a management page. |
+| [AI gateway (no local models)](https://github.com/grethel-labs/inference) | One OpenAI-compatible API for your own subscriptions (ChatGPT through Codex, Gemini, Ollama) and cloud APIs with a key, with a management page. |
 | [Gitea](https://gitea.com) | Git hosting with issues, pull requests and packages. |
 | [Home Assistant](https://www.home-assistant.io) | Home automation for lights, sensors and devices. |
 | [Inference](https://github.com/grethel-labs/inference) | Language models on your own hardware behind an OpenAI-compatible API (llama.cpp). Runs on the CPU. |
