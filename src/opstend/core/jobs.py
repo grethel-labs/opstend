@@ -49,7 +49,14 @@ class JobState(StrEnum):
 # Steps that may be run again after the node running them stopped: each first looks
 # at what is already so. Updating OpsTend ends with the leader restarting itself.
 RESUMABLE = frozenset(
-    {"opstend.self_update", "host.reboot", "vulnerability_data.load", "vulnerability_data.use"}
+    {
+        "opstend.self_update",
+        "host.reboot",
+        "model_service.start",
+        "model_service.connect",
+        "vulnerability_data.load",
+        "vulnerability_data.use",
+    }
 )
 
 TERMINAL = {

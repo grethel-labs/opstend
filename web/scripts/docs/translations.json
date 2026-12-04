@@ -952,5 +952,11 @@
   "fr": "Si *réduire les animations* est activé dans le système d'exploitation, les visages changent sans animation.",
   "it": "Con *riduci movimento* attivo nel sistema operativo, i volti cambiano senza animazione.",
   "es": "Con *reducir movimiento* activado en el sistema operativo, las caras cambian sin animación."
+ },
+ "Or OpsTend runs a model on a host of yours: one job from the download to Zorec using it. More: [Zorec's model](../../model-service.md).": {
+  "de": "Oder OpsTend betreibt ein Modell auf einem deiner Hosts: ein Auftrag vom Download, bis Zorec es nutzt. Mehr: [Zorecs Modell](../../model-service.md).",
+  "fr": "Ou OpsTend fait tourner un modèle sur un de vos hôtes : une tâche, du téléchargement jusqu'à son utilisation par Zorec. Plus : [le modèle de Zorec](../../model-service.md).",
+  "it": "Oppure OpsTend gestisce un modello su un tuo host: un solo lavoro dal download fino a quando Zorec lo usa. Altro: [il modello di Zorec](../../model-service.md).",
+  "es": "O OpsTend ejecuta un modelo en uno de tus hosts: un solo trabajo, desde la descarga hasta que Zorec lo usa. Más: [el modelo de Zorec](../../model-service.md)."
  }
 }

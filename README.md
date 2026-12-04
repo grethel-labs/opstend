@@ -107,6 +107,8 @@ Each runs sealed in, with the devices and network access you allow – try it in
 | [Advisories](https://github.com/grethel-labs/advisories) | Answers which known vulnerabilities affect a list of packages, from a local mirror of OSV, CISA KEV and FIRST EPSS data. |
 | [Gitea](https://gitea.com) | Git hosting with issues, pull requests and packages. |
 | [Home Assistant](https://www.home-assistant.io) | Home automation for lights, sensors and devices. |
+| [Inference](https://github.com/grethel-labs/inference) | Language models on your own hardware behind an OpenAI-compatible API (llama.cpp). Runs on the CPU. |
+| [Inference (GPU)](https://github.com/grethel-labs/inference) | Language models on your own hardware behind an OpenAI-compatible API (llama.cpp). Runs on a GPU through Vulkan. |
 | [Jellyfin](https://jellyfin.org) | Media server for films, series, music and photos. |
 | [Mosquitto MQTT](https://mosquitto.org) | MQTT broker for sensors and home automation. |
 | [OpenBao](https://openbao.org) | Secrets store (the open fork of Vault) for the secrets of your applications. |

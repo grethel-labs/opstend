@@ -108,6 +108,8 @@ primero en un sandbox.
 | [Advisories](https://github.com/grethel-labs/advisories) | Indica qué vulnerabilidades conocidas afectan a una lista de paquetes, a partir de una copia local de los datos de OSV, CISA KEV y FIRST EPSS. |
 | [Gitea](https://gitea.com) | Alojamiento Git con incidencias, pull requests y paquetes. |
 | [Home Assistant](https://www.home-assistant.io) | Domótica para luces, sensores y dispositivos. |
+| [Inference](https://github.com/grethel-labs/inference) | Modelos de lenguaje en tu propio hardware tras una API compatible con OpenAI (llama.cpp). Se ejecuta en la CPU. |
+| [Inference (GPU)](https://github.com/grethel-labs/inference) | Modelos de lenguaje en tu propio hardware tras una API compatible con OpenAI (llama.cpp). Se ejecuta en una GPU mediante Vulkan. |
 | [Jellyfin](https://jellyfin.org) | Servidor multimedia para películas, series, música y fotos. |
 | [Mosquitto MQTT](https://mosquitto.org) | Broker MQTT para sensores y domótica. |
 | [OpenBao](https://openbao.org) | Almacén de secretos (la bifurcación libre de Vault) para los secretos de tus aplicaciones. |

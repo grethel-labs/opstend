@@ -34,5 +34,19 @@
   "fr": "De quand datent les données de vulnérabilités ?",
   "it": "Quanto sono vecchi i dati sulle vulnerabilità?",
   "es": "¿Qué antigüedad tienen los datos de vulnerabilidades?"
+ },
+ "zorec_model": {
+  "en": "Which model does Zorec use?",
+  "de": "Welches Modell nutzt Zorec?",
+  "fr": "Quel modèle Zorec utilise-t-il ?",
+  "it": "Quale modello usa Zorec?",
+  "es": "¿Qué modelo usa Zorec?"
+ },
+ "zorec_model_where": {
+  "en": "Where does Zorec's model run?",
+  "de": "Wo läuft das Modell von Zorec?",
+  "fr": "Où tourne le modèle de Zorec ?",
+  "it": "Dove gira il modello di Zorec?",
+  "es": "¿Dónde se ejecuta el modelo de Zorec?"
  }
 }

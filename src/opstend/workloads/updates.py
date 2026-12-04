@@ -23,7 +23,13 @@ from pydantic import Field
 from opstend.adapters.runner import Runner
 from opstend.core.models import Localized, Stored, utcnow
 from opstend.workloads.models import Workload
-from opstend.workloads.registry import Registry, RegistryError, image_parts, parse_version
+from opstend.workloads.registry import (
+    Registry,
+    RegistryError,
+    image_parts,
+    parse_version,
+    tag_and_digest,
+)
 
 log = logging.getLogger("opstend.updates")
 
@@ -75,9 +81,16 @@ class AppUpdates(Localized):
 
 
 def reference(image: str) -> tuple[str, str]:
-    """("registry/name", tag) of an image; the tag is empty for digest references."""
+    """("registry/name", tag) of an image. An image pinned by digest keeps its tag
+    (`name:1.2@sha256:…`), so its version is still known; only a bare digest has none.
+    """
     registry, repository, suffix = image_parts(image)
-    return f"{registry}/{repository}", suffix[1:] if suffix.startswith(":") else ""
+    return f"{registry}/{repository}", tag_and_digest(suffix)[0]
+
+
+def pinned(image: str) -> bool:
+    """Whether the image is named by its digest: then exactly that image runs."""
+    return bool(tag_and_digest(image_parts(image)[2])[1])
 
 
 def _shape(tag: str) -> tuple[bool, int, str] | None:
@@ -178,7 +191,13 @@ async def find(
                         kind=kind,
                     )
                 )
-            if not any(kind != UpdateKind.MAJOR for kind, _ in versions) and level != "none":
+            # A tag that moved is offered as a rebuild, unless the image is pinned by
+            # its digest: then exactly that image is meant, and only a new version counts.
+            if (
+                not any(kind != UpdateKind.MAJOR for kind, _ in versions)
+                and level != "none"
+                and not pinned(service.image)
+            ):
                 running = w.pins.get(service.name) or service.image
                 known = await local_digests(runner, running)
                 latest = await registry.digest(service.image)

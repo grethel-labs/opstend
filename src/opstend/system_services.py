@@ -166,7 +166,12 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
 
     active = rt.ai.usable(rt.ai.active)
     if active is not None:
-        managed = _served_by(rt, active.url or "", provided.get(Slot.AI_MODEL, []))
+        from opstend import model_service
+
+        runs = model_service.load(rt)
+        managed = (runs is not None and runs.provider == active.id) or _served_by(
+            rt, active.url or "", provided.get(Slot.AI_MODEL, [])
+        )
         found[Slot.AI_MODEL] = (
             Provider.MANAGED if managed else Provider.EXTERNAL,
             tr("Zorec uses {name}.", name=active.model or active.label),

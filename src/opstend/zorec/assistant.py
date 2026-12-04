@@ -530,6 +530,20 @@ class Zorec:
 
     # -- rules -----------------------------------------------------------
 
+    def _model_in_use(self) -> Answer:
+        """Which model Zorec uses and where it runs, also when OpsTend runs it."""
+        from opstend import model_service
+        from opstend.zorec.settings import AISettings
+
+        store = self.fleet.store
+        raw = store.meta("zorec")
+        ai = AISettings.model_validate_json(raw) if raw else AISettings()
+        managed = model_service.managed_in(store)
+        links = [Link(tr("AI settings"), "#/settings?tab=ai")]
+        if managed and ai.active == managed.provider:
+            links.append(Link(tr("Application"), f"#/apps/{managed.workload}"))
+        return Answer(model_service.answer_text(ai, managed, store), "rules", links)
+
     def _vulnerability_data(self) -> Answer:
         """Where the security scan gets its data from and how old it is."""
         from opstend.security import fleet as scan
@@ -615,6 +629,8 @@ class Zorec:
                         "rules",
                         ui=[UiAction("navigate", route, label=tr(label))],
                     )
+        if re.search(_any("zorec_model"), ql):
+            return self._model_in_use()
         if re.search(_any("vulnerability_data"), ql):
             return self._vulnerability_data()
         diag = self._diagnose(q, ql, mode)

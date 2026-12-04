@@ -15,7 +15,7 @@ from opstend.runtime import Runtime
 from opstend.selfmanage import app_updates as planner
 from opstend.workloads import updates
 from opstend.workloads.plan import podman_plan
-from opstend.workloads.registry import RegistryError
+from opstend.workloads.registry import RegistryError, image_parts
 from opstend.workloads.update_ops import UpdateOps
 from opstend.workloads.updates import AppUpdates, Failure, ImageUpdate, newer
 from test_backups import Machine, app, at, cluster, puller, sides
@@ -82,6 +82,49 @@ async def test_a_rebuilt_tag_is_found_by_its_digest():
     assert [(i.service, i.kind) for i in rebuilt.items] == [("db", "rebuild"), ("web", "rebuild")]
     unknown = await updates.find(w, "minor", Registry({}), Host([]))
     assert not unknown.items  # without knowing what runs, nothing is claimed
+
+
+async def test_an_image_pinned_by_digest_keeps_its_version():
+    """Regression: `name:tag@digest` lost its tag, so the update check saw no version."""
+    image = f"ghcr.io/grethel-labs/inference:0.1.0@{D}"
+    assert image_parts(image) == ("ghcr.io", "grethel-labs/inference", f":0.1.0@{D}")
+    assert image_parts(f"ghcr.io/a/b@{D}") == ("ghcr.io", "a/b", f"@{D}")
+    assert updates.reference(image) == ("ghcr.io/grethel-labs/inference", "0.1.0")
+    assert updates.reference(f"ghcr.io/a/b@{D}") == ("ghcr.io/a/b", "")
+    assert updates.pinned(image) and not updates.pinned("ghcr.io/a/b:1")
+    w = app()
+    w.services[1].image = f"ghcr.io/acme/notes:2.1@{D}"
+    found = await updates.find(w, "minor", Registry({"notes": ["2.1", "2.2"]}), Host([OLD]))
+    assert [(i.service, i.kind, i.candidate) for i in found.items if i.service == "web"] == [
+        ("web", "minor", "ghcr.io/acme/notes:2.2")
+    ]
+    # Pinned: a tag that moved is no reason to replace the image that was chosen.
+    same = await updates.find(w, "minor", Registry({}), Host([OLD]))
+    assert [(i.service, i.kind) for i in same.items] == [("db", "rebuild")]
+    # Pulling stays by digest.
+    commands = [" ".join(c.argv) for c in podman_plan(w, "10.0.0.1", [])]
+    assert f"podman pull --quiet ghcr.io/acme/notes:2.1@{D}" in commands
+
+
+async def test_the_registry_is_asked_by_tag_also_for_a_pinned_image():
+    import httpx
+
+    from opstend.workloads.registry import Registry as Real
+
+    asked = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return httpx.Response(200, headers={"docker-content-digest": D})
+
+    async def public(host: str) -> bool:
+        return True
+
+    registry = Real(httpx.MockTransport(answer), public)
+    assert await registry.digest(f"ghcr.io/acme/notes:2.1@{OLD}") == D
+    assert asked == ["/v2/acme/notes/manifests/2.1"]
+    with pytest.raises(RegistryError):
+        await registry.digest(f"ghcr.io/acme/notes@{OLD}")
 
 
 def test_an_update_may_change_the_version_and_nothing_else():

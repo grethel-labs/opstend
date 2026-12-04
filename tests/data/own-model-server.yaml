@@ -1,0 +1,37 @@
+# A model server of one's own, as the contract in docs/reference/interfaces.md asks:
+# an OpenAI-compatible API on one port in your network, the image named by its digest,
+# a generated key, a model given as text, no model table and no action `connection`.
+id: own-llama
+name: Own llama.cpp server
+version: "1.0"
+description: llama.cpp's server with a model from Hugging Face.
+category: ai
+status: approved
+provides: [ai-model]
+services:
+  - name: server
+    image: registry.example/llama.cpp:server@sha256:1111111111111111111111111111111111111111111111111111111111111111
+    ports: [{container: 8080, exposure: lan}]
+    volumes: [{name: cache, path: /cache, backup: false}]
+    env:
+      - {name: LLAMA_ARG_HOST, value: 0.0.0.0}
+      - {name: LLAMA_CACHE, value: /cache}
+    memory_mb: 3072
+    cpus: 2
+settings:
+  - name: model
+    label: Model
+    type: string
+    default: ggml-org/Qwen3-1.7B-GGUF
+    env: LLAMA_ARG_HF_REPO
+  - name: api_key
+    label: Key
+    type: secret
+    generate: true
+    env: LLAMA_API_KEY
+resources: {cpus: 2, memory_mb: 3072, storage_gb: 4}
+network:
+  egress: allowlist
+  egress_hosts: [huggingface.co, "*.hf.co"]
+tests:
+  - {name: The API port accepts connections, service: server, port: 8080, path: tcp}

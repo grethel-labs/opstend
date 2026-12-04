@@ -10,7 +10,11 @@ export type VersionItem = {
 };
 export type Versions = { workload: string; name: string; policy: "automatic" | "ask" | "off"; checked_at: string | null; error: string; items: VersionItem[] };
 
-const tag = (image: string) => image.slice(image.lastIndexOf(":") + 1);
+/** The version of an image: its tag, also when it is pinned by digest (name:1.2@sha256:…). */
+const tag = (image: string) => {
+  const name = image.split("@")[0];
+  return name.slice(name.lastIndexOf(":") + 1);
+};
 
 export function useKinds() {
   const t = useT();

@@ -101,13 +101,15 @@ async function record(lang) {
     "/api/policy", "/api/integrations", "/api/notifications", "/api/users", "/api/identity/oidc", "/api/tokens", "/api/web-certificate",
     "/api/account/security", "/api/system-services", "/api/disaster", "/api/offsite", "/api/data-key", "/api/onboarding", "/api/onboarding/vpn-plan",
     "/api/proxmox", "/api/zorec/status", "/api/zorec/settings", "/api/zorec/selection",
-    "/api/push", "/api/secrets", "/api/secrets/access", "/api/vulnerability-data", "/api/network/modules",
+    "/api/push", "/api/secrets", "/api/secrets/access", "/api/model-service", "/api/vulnerability-data",
+    "/api/network/modules",
   ]) lists[path] = await read(path);
   const translations = lang === "en" ? {} : (await call("GET", `/api/i18n/${lang}`)).body;
   const ids = (value) => (Array.isArray(value) ? value : []).map((x) => x.id).filter(Boolean);
   const enc = encodeURIComponent;
 
   for (const id of ids(lists["/api/hosts"])) await read(`/api/hosts/${enc(id)}`);
+  for (const host of lists["/api/model-service"]?.hosts ?? []) await read(`/api/model-service/choices?host=${enc(host.id)}`);
   for (const id of ids(lists["/api/guests"])) {
     await read(`/api/guests/${enc(id)}`);
     await read(`/api/proxmox/guests/${enc(id)}/ha`);
