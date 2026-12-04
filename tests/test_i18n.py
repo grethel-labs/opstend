@@ -196,3 +196,16 @@ def test_texts_stored_by_earlier_versions_never_break_a_page():
     ):
         assert isinstance(i18n.render(broken, "de"), str)
     assert i18n.render({"t": "At {when:%H:%M}", "p": {"when": "soon"}}, "en") == "At soon"
+
+
+def test_a_text_built_again_from_a_stored_one_keeps_its_times():
+    """An incident takes the stored sentence of a finding; its time must stay a time."""
+    from datetime import UTC, datetime
+
+    from opstend import i18n
+
+    stored = i18n.tr(
+        "down since {since:%Y-%m-%d %H:%M} UTC", since=datetime(2026, 12, 4, 7, 6, tzinfo=UTC)
+    )
+    again = i18n.I18nStr(str(stored), stored.template, stored.meta()["p"])
+    assert i18n.render(again.meta(), "en") == "down since 2026-12-04 07:06 UTC"

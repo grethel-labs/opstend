@@ -105,6 +105,7 @@ primero en un sandbox.
 
 | Aplicación | Qué hace |
 | --- | --- |
+| [Advisories](https://github.com/grethel-labs/advisories) | Indica qué vulnerabilidades conocidas afectan a una lista de paquetes, a partir de una copia local de los datos de OSV, CISA KEV y FIRST EPSS. |
 | [Gitea](https://gitea.com) | Alojamiento Git con incidencias, pull requests y paquetes. |
 | [Home Assistant](https://www.home-assistant.io) | Domótica para luces, sensores y dispositivos. |
 | [Jellyfin](https://jellyfin.org) | Servidor multimedia para películas, series, música y fotos. |
