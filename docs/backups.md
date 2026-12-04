@@ -35,6 +35,14 @@ and its containers must stay up. A failed test shows what the application's log 
 and stays under **Operations → needs you** until a newer test passes or you delete that
 backup.
 
+The scheduled test takes the newest backup of the application as it runs now, never one
+an update made for itself. It never runs at the same time as another job on the same
+application: a test that falls into an update or a move waits for it, and an update or a
+move waits for a test that runs. When the waiting test finds its backup removed, or the
+application on other images than the backup, it is **skipped** and the job says why
+(*Skipped: the application was updated after this backup was made; its next backup is
+tested.*). A skipped test is no failure; the next backup is tested.
+
 ## Restoring
 
 **Restore** first backs up today's data, then puts back the data *and the version* of

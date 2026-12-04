@@ -2513,8 +2513,8 @@
  "It has several generated secrets and none named api_key, so OpsTend cannot tell which one is the client key.": "Er hat mehrere erzeugte Geheimnisse und keines heißt api_key, daher weiß OpsTend nicht, welches der Client-Schlüssel ist.",
  "It publishes a port to the internet; Zorec's model stays in your network.": "Er veröffentlicht einen Port ins Internet; Zorecs Modell bleibt in deinem Netz.",
  "It publishes {count} ports to your network; OpsTend cannot tell which one is the API.": "Er veröffentlicht {count} Ports in dein Netz; OpsTend weiß nicht, welcher die API ist.",
- "Its setting model must not be a secret.": "Seine Einstellung model darf kein Geheimnis sein.",
- "Its setting {setting} is required and has no default; OpsTend fills only model, names, context and the key.": "Seine Einstellung {setting} ist Pflicht und hat keinen Standardwert; OpsTend füllt nur model, names, context und den Schlüssel.",
+ "Its setting {setting} must not be a secret.": "Seine Einstellung {setting} darf kein Geheimnis sein.",
+ "Its setting {setting} is required and has no default; OpsTend fills only model (or local_model), names, context and the key.": "Seine Einstellung {setting} ist Pflicht und hat keinen Standardwert; OpsTend füllt nur model (oder local_model), names, context und den Schlüssel.",
  "No adapter that provides an AI model meets what OpsTend needs to run it. Run the service yourself and add it as a model server in your network.": "Kein Adapter, der ein KI-Modell bereitstellt, erfüllt, was OpsTend zum Betrieb braucht. Betreibe den Dienst selbst und füge ihn als Modellserver in deinem Netz hinzu.",
  "No service publishes a TCP port to your network for the API.": "Kein Dienst veröffentlicht einen TCP-Port für die API in dein Netz.",
  "OpenAI-compatible, at the host's address and port {port}. The adapter has no action connection, so OpsTend cannot ask the service where it is.": "OpenAI-kompatibel, unter der Adresse des Hosts und Port {port}. Der Adapter hat keine Aktion connection, daher kann OpsTend den Dienst nicht fragen, wo er ist.",
@@ -2552,7 +2552,7 @@
  "About {size} MB, downloaded once from Hugging Face. It runs on this device; nothing is sent anywhere.": "Etwa {size} MB, einmal von Hugging Face geladen. Es läuft auf diesem Gerät; nichts wird irgendwohin gesendet.",
  "This device may not have enough memory: the model needs about 1 GB while it runs, and the page may become slow or close.": "Dieses Gerät hat womöglich zu wenig Arbeitsspeicher: Das Modell braucht etwa 1 GB, solange es läuft, und die Seite kann langsam werden oder sich schließen.",
  "This browser did not keep the model on this device: {error}. A private window often has too little room.": "Dieser Browser hat das Modell nicht auf dem Gerät gespeichert: {error}. Ein privates Fenster hat oft zu wenig Platz.",
-  "This browser did not keep the model ({error}), so it runs from memory and is downloaded again next time. A private window often has too little room.": "Dieser Browser hat das Modell nicht gespeichert ({error}). Es läuft deshalb aus dem Arbeitsspeicher und wird beim nächsten Mal neu heruntergeladen. In einem privaten Fenster ist oft zu wenig Platz.",
+ "This browser did not keep the model ({error}), so it runs from memory and is downloaded again next time. A private window often has too little room.": "Dieser Browser hat das Modell nicht gespeichert ({error}). Es läuft deshalb aus dem Arbeitsspeicher und wird beim nächsten Mal neu heruntergeladen. In einem privaten Fenster ist oft zu wenig Platz.",
  "The model reads the example data first. On a phone or an older computer the first answer can take a few minutes; later ones are faster.": "Das Modell liest zuerst die Beispieldaten. Auf einem Handy oder älteren Rechner kann die erste Antwort einige Minuten dauern; spätere gehen schneller.",
  "A full host name is needed, such as media.example.org.": "Es braucht einen vollständigen Hostnamen, etwa media.example.org.",
  "A name of your own domain. Its DNS record must point to the entry before you publish.": "Ein Name aus deiner eigenen Domain. Sein DNS-Eintrag muss auf den Eingang zeigen, bevor du veröffentlichst.",
@@ -2810,5 +2810,12 @@
  "OpsTend made these when installing. Showing one is recorded in the audit log.": "OpsTend hat sie bei der Installation erzeugt. Jedes Anzeigen wird im Audit-Log festgehalten.",
  "Show": "Anzeigen",
  "This application has no generated secret of that name.": "Diese Anwendung hat kein erzeugtes Geheimnis mit diesem Namen.",
- "{address} is not a plain API address with http or https.": "{address} ist keine einfache API-Adresse mit http oder https."
+ "{address} is not a plain API address with http or https.": "{address} ist keine einfache API-Adresse mit http oder https.",
+ "Skipped: the application was being updated.": "Übersprungen: Die Anwendung wurde gerade aktualisiert.",
+ "Skipped: the application was being moved.": "Übersprungen: Die Anwendung wurde gerade umgezogen.",
+ "Skipped: the application was being changed.": "Übersprungen: Die Anwendung wurde gerade geändert.",
+ "Skipped: this backup was removed in the meantime.": "Übersprungen: Diese Sicherung wurde inzwischen entfernt.",
+ "Skipped: the application was updated after this backup was made; its next backup is tested.": "Übersprungen: Die Anwendung wurde nach dieser Sicherung aktualisiert; ihre nächste Sicherung wird getestet.",
+ "The memory includes {memory} MB for the services beside the model ({services}).": "Der Speicher enthält {memory} MB für die Dienste neben dem Modell ({services}).",
+ "the model it marks as its default": "das Modell, das er als Standard kennzeichnet"
 }

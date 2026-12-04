@@ -545,7 +545,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     "short answer, then let Zorec use {model}; a model Zorec uses now stays "
                     "as the fallback",
                     workload=w(p),
-                    model=p.get("model") or "?",
+                    model=p.get("model") or tr("the model it marks as its default"),
                 )
                 if p.get("use", True)
                 else tr(
@@ -1696,6 +1696,11 @@ class LiveBackend:
         from opstend.workloads import configure
 
         ops = self.backup_ops()
+        if action == "workload.verify_backup":
+            # Before the check below: a backup removed while the test waited is no error.
+            return dict(
+                await ops.restore_test(p["workload"], p["backup"], bool(p.get("scheduled")))
+            )
         if p.get("backup") and ops.record(p["backup"]).workload_id != p["workload"]:
             raise RuntimeError(tr("This backup belongs to another application."))
         if action == "workload.update":
@@ -1716,9 +1721,6 @@ class LiveBackend:
         if action == "workload.backup":
             record = await ops.backup(p["workload"], p.get("kind") or "manual")
             return {"backup": record.id, "bytes": record.bytes, "downtime_s": record.downtime_s}
-        if action == "workload.verify_backup":
-            await ops.verify(p["backup"])
-            return {"backup": p["backup"]}
         if action == "workload.restore":
             return await ops.restore(p["backup"])
         if action == "workload.offsite_push":

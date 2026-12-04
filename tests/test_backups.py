@@ -623,3 +623,239 @@ async def test_the_restore_test_is_not_held_back_by_the_backup_that_just_ran():
     later = NIGHT + timedelta(seconds=20)
     then = await reconciler.act(reconciler.propose(seen, later), later)
     assert [i.state for i in then] == ["handling"], then
+
+
+# --- restore tests and updates never overlap ------------------------------------------------
+# Regression (found in the lab): a restore test that was due while the application was
+# updated ran right after the image switch, on a backup that the update had removed or of
+# the images before it, and showed up as a failure.
+
+
+def _leader_with(store_docs=()):
+    from opstend.cluster.consensus import Role
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    rt.raft.role = Role.LEADER
+
+    async def put(command):
+        rt.store.apply(command)
+
+    rt.engine._writer = put
+    for kind, doc in store_docs:
+        rt.store.put(kind, doc.id, doc)
+    return rt
+
+
+def _replace(rt, name, execute):
+    from opstend.core.jobs import FunctionAction
+
+    rt.registry._actions[name] = FunctionAction(name, "x", describe=lambda p: name, execute=execute)
+
+
+async def _job(rt, action, by_person, **params):
+    from opstend.core.jobs import Job, Step
+
+    job = Job(title=action, category="x", target=f"workload/{params['workload']}",
+              steps=[Step(action=action, params=params)])  # fmt: skip
+    job = await rt.engine.preview(job, auto_approve=not by_person)
+    if by_person:
+        job = await rt.engine.approve(job.id, "admin", job.fingerprint)
+    return job.id
+
+
+async def _until_done(rt, *jobs):
+    from opstend.core.jobs import TERMINAL
+
+    for _ in range(100):
+        await rt.dispatch()
+        await asyncio.sleep(0.01)
+        if all(rt.engine.get(j).state in TERMINAL for j in jobs):
+            return
+    raise AssertionError([rt.engine.get(j).state for j in jobs])
+
+
+@pytest.mark.parametrize("update_removes_the_backup", [False, True])
+async def test_a_restore_test_due_during_an_update_waits_and_is_skipped_not_failed(
+    update_removes_the_backup,
+):
+    from opstend import i18n
+    from opstend.core.jobs import JobState, StepState
+
+    record = new_record(app())
+    record.kind, record.state = BackupKind.SCHEDULED, "complete"
+    rt = _leader_with([("workload", app()), ("backup", record)])
+    log, release = [], asyncio.Event()
+    ops = operations(log, rt.store, *sides(log), puller(log))
+
+    async def update(params, ctx):
+        log.append("update starts")
+        await release.wait()
+        doc = rt.store.get("workload", "notes")
+        doc["services"][1]["image"] = "ghcr.io/acme/notes:2.2"  # the switch
+        rt.store.put("workload", "notes", doc)
+        if update_removes_the_backup:
+            rt.store.delete("backup", record.id)
+        log.append("update ends")
+        return {}
+
+    async def restore_test(params, ctx):
+        log.append("restore test starts")
+        return await ops.restore_test(params["workload"], params["backup"], params["scheduled"])
+
+    _replace(rt, "workload.update", update)
+    _replace(rt, "workload.verify_backup", restore_test)
+    upd = await _job(rt, "workload.update", True, workload="notes", images={"web": "x:2.2"})
+    # As the planner makes it (see selfmanage.backups): scheduled, by policy.
+    test = await _job(rt, "workload.verify_backup", False, workload="notes",
+                      backup=record.id, scheduled=True)  # fmt: skip
+    await rt.dispatch()
+    await rt.dispatch()
+    await asyncio.sleep(0.02)
+    assert rt.engine.get(test).state == JobState.SCHEDULED, "it waits for the update"
+    assert log == ["update starts"]
+    release.set()
+    await _until_done(rt, upd, test)
+    assert log == ["update starts", "update ends", "restore test starts"]
+    done = rt.engine.get(test)
+    assert done.state == JobState.SUCCEEDED and done.steps[0].state == StepState.SKIPPED
+    said = (
+        "Skipped: this backup was removed in the meantime."
+        if update_removes_the_backup
+        else "Skipped: the application was updated after this backup was made; its next "
+        "backup is tested."
+    )
+    assert done.message == said and done.steps[0].output["skipped"] == said
+    shown = i18n.localize(rt.store.get("job", test), "de")["message"]
+    assert shown == i18n.translate(said, "de") != said, "kept as a template, shown translated"
+    if not update_removes_the_backup:
+        assert rt.store.get("backup", record.id)["restore_test"] is None, "nothing was tested"
+    # Nothing ran in a sandbox: no container, no copy.
+    assert not any(line.startswith(("a:", "b:", "copy")) for line in log)
+
+
+async def test_an_update_waits_for_a_restore_test_that_runs():
+    from opstend.core.jobs import JobState
+
+    record = new_record(app())
+    record.state = "complete"
+    rt = _leader_with([("workload", app()), ("backup", record)])
+    log, release = [], asyncio.Event()
+
+    async def restore_test(params, ctx):
+        log.append("restore test starts")
+        await release.wait()
+        log.append("restore test ends")
+        return {"backup": params["backup"]}
+
+    async def update(params, ctx):
+        log.append("update starts")
+        return {}
+
+    _replace(rt, "workload.verify_backup", restore_test)
+    _replace(rt, "workload.update", update)
+    test = await _job(rt, "workload.verify_backup", False, workload="notes",
+                      backup=record.id, scheduled=True)  # fmt: skip
+    await rt.dispatch()
+    await asyncio.sleep(0.02)
+    upd = await _job(rt, "workload.update", True, workload="notes", images={"web": "x:2.2"})
+    for _ in range(3):
+        await rt.dispatch()
+        await asyncio.sleep(0.01)
+    assert rt.engine.get(upd).state == JobState.SCHEDULED, "it waits for the restore test"
+    assert log == ["restore test starts"]
+    release.set()
+    await _until_done(rt, test, upd)
+    assert log == ["restore test starts", "restore test ends", "update starts"]
+    assert {rt.engine.get(j).state for j in (test, upd)} == {JobState.SUCCEEDED}
+
+
+@pytest.mark.parametrize(
+    ("state", "said"),
+    [
+        ("updating", "Skipped: the application was being updated."),
+        ("moving", "Skipped: the application was being moved."),
+        ("restoring", "Skipped: the application was being changed."),
+        ("running", None),
+    ],
+)
+async def test_a_restore_test_never_runs_into_a_change_of_the_application(state, said):
+    """Also when jobs overlap after all (one of an earlier leader may still be at work)."""
+    log = []
+    store, record = lab()
+    doc = store.get("workload", "notes")
+    store.put("workload", "notes", {**doc, "state": state})
+    ops = operations(log, store, *sides(log), puller(log))
+    for scheduled in (True, False):
+        assert ops.why_not_test("notes", record.id, scheduled) == (
+            said
+            if said or not scheduled
+            else "Skipped: the application was updated after this backup was made; its next "
+            "backup is tested."
+        )
+    if said:
+        found = await ops.restore_test("notes", record.id, scheduled=False)
+        assert found == {"backup": record.id, "skipped": said}
+        assert not log, "nothing ran"
+
+
+async def test_a_backup_a_person_wants_tested_is_tested_whatever_its_version():
+    log = []
+    store, record = lab()  # a backup of version 2.0; the application runs 2.1
+    ops = operations(log, store, *sides(log), puller(log))
+    assert ops.why_not_test("notes", record.id, scheduled=False) is None
+    store.delete("backup", record.id)
+    assert ops.why_not_test("notes", record.id, scheduled=True) == (
+        "Skipped: this backup was removed in the meantime."
+    )
+    with pytest.raises(RuntimeError, match="no longer exists"):
+        await ops.restore_test("notes", record.id, scheduled=False)
+    store.put("backup", record.id, record)
+    with pytest.raises(RuntimeError, match="another application"):
+        await ops.restore_test("kuma", record.id, scheduled=False)
+
+
+def test_the_scheduled_test_takes_the_newest_backup_of_the_application_as_it_runs():
+    from opstend.selfmanage import backups as plan
+
+    w = app()
+    older = made("scheduled", 2)
+    before_update = made("before-update", 0)  # an update's own copy, of today's images
+    old_version = made("scheduled", 1)
+    old_version.workload["services"][1]["image"] = "ghcr.io/acme/notes:2.0"
+    docs = [r.model_dump(mode="json") for r in (before_update, old_version, older)]
+    found = plan.propose([w.model_dump(mode="json")], docs, NOON, "Europe/Berlin", str)
+    steps = [p.steps[0] for p in found if p.steps]
+    assert [(s.action, s.params) for s in steps] == [
+        ("workload.verify_backup", {"workload": "notes", "backup": older.id, "scheduled": True})
+    ]
+    # Only backups of other images or an update's own: none is due for a scheduled test.
+    docs = [r.model_dump(mode="json") for r in (before_update, old_version)]
+    assert plan.propose([w.model_dump(mode="json")], docs, NOON, "Europe/Berlin", str) == []
+
+
+async def test_a_skipped_step_is_neither_read_back_nor_a_failure():
+    from opstend.core.audit import AuditLog
+    from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, Job, JobState, Step
+    from opstend.i18n import tr
+
+    read_back = []
+
+    async def skip(params, ctx):
+        return {"skipped": tr("Skipped: the application was being updated.")}
+
+    async def check(params, ctx, result):
+        read_back.append(params)
+        return False
+
+    registry = ActionRegistry()
+    registry.register(FunctionAction("t.skip", "x", describe=lambda p: "x", execute=skip,
+                                     check=check))  # fmt: skip
+    audit = AuditLog()
+    engine = Engine(Store(), audit, registry)
+    job = await engine.preview(Job(title="t", category="x", target="workload/notes",
+                                   steps=[Step(action="t.skip")]), auto_approve=True)  # fmt: skip
+    job = await engine.run(job.id)
+    assert job.state == JobState.SUCCEEDED and job.steps[0].state == "skipped"
+    assert job.message == "Skipped: the application was being updated."
+    assert job.i18n["message"]["t"] == "Skipped: the application was being updated."
+    assert read_back == []

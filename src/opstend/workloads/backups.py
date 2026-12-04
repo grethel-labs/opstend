@@ -97,6 +97,17 @@ class Backup(Localized):
         return Workload.model_validate(self.workload)
 
 
+def images(doc: dict[str, Any]) -> dict[str, str]:
+    """The image of each service of an application as stored (or as a backup keeps it).
+    A backup that kept no application (from an early version) says nothing: {}.
+    """
+    return {
+        str(s.get("name")): str(s.get("image"))
+        for s in doc.get("services") or []
+        if isinstance(s, dict)
+    }
+
+
 def data_volumes(w: Workload) -> dict[str, tuple[str, str]]:
     """Volumes worth keeping: full name -> (the adapter's name, container that owns it)."""
     owners = volume_owners(w)

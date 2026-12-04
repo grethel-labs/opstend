@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from opstend.builder import trial as trials
+from opstend.core.jobs import SKIP
 from opstend.core.models import Host, Node, NodeState, Platform, utcnow
 from opstend.core.store import Store
 from opstend.disaster import copies
@@ -233,6 +234,49 @@ class BackupOps:
                 "\n".join(f"--- {n}\n{text}" for n, text in outcome.logs.items()),
             )
         return outcome
+
+    def why_not_test(self, workload_id: str, backup_id: str, scheduled: bool) -> str | None:
+        """Why a restore test does not run now, or None. Then it is skipped, not failed:
+        nothing is wrong with the backup.
+
+        Jobs on one application never run at the same time (`Runtime.dispatch`), so a
+        restore test that was due while the application was updated or moved waits for
+        that job. When it runs afterwards, what it was meant to prove may be gone: the
+        backup was removed (an update removes its own copy of before), or the application
+        runs other images now, so the backup no longer shows whether today's application
+        comes back. A test that finds the application in the middle of a change (a job of
+        an earlier leader may still be at work) does not run either.
+        """
+        doc = self.store.get("workload", workload_id) or {}
+        state = doc.get("state")
+        if state == WorkloadState.UPDATING:
+            return tr("Skipped: the application was being updated.")
+        if state == WorkloadState.MOVING:
+            return tr("Skipped: the application was being moved.")
+        if state in (WorkloadState.BACKING_UP, WorkloadState.RESTORING, WorkloadState.DEPLOYING):
+            return tr("Skipped: the application was being changed.")
+        found = self.store.get(KIND, backup_id)
+        if found is None:
+            return tr("Skipped: this backup was removed in the meantime.") if scheduled else None
+        kept = backups.images(found.get("workload") or {})
+        if scheduled and doc and kept and kept != backups.images(doc):
+            return tr(
+                "Skipped: the application was updated after this backup was made; its next "
+                "backup is tested."
+            )
+        return None
+
+    async def restore_test(
+        self, workload_id: str, backup_id: str, scheduled: bool = False
+    ) -> dict[str, Any]:
+        """The job step: test restoring a backup, or say why not now (see `why_not_test`)."""
+        if reason := self.why_not_test(workload_id, backup_id, scheduled):
+            log.info("restore test of %s skipped: %s", backup_id, reason)
+            return {"backup": backup_id, SKIP: reason}
+        if self.record(backup_id).workload_id != workload_id:
+            raise RuntimeError(tr("This backup belongs to another application."))
+        await self.verify(backup_id)
+        return {"backup": backup_id}
 
     async def verify(self, backup_id: str) -> RestoreTest:
         record = self.record(backup_id)
