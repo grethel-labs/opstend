@@ -87,6 +87,12 @@ when all of the following hold:
    - `model`: the model to load. If it lists `options`, one of them is chosen; otherwise
      it is free text (letters, digits and `._:/@+-`, at most 200 characters). If there
      is no `model` setting, the service decides.
+   - `local_model`, only without `model`: the model a gateway's local engine loads at
+     start, chosen and sized the same way. A gateway names its models itself (for
+     example `local:qwen3.5-4b`), so Zorec does not ask for this value: it takes the
+     model the action `connection` marks as `default`. The memory OpsTend reserves is
+     what the model needs plus the memory of the services beside the one the setting
+     names with `service` (the gateway's own share).
    - `names` (string): the address or names clients use, for example for the service's
      own certificate. The host's address is the default.
    - `context` (number): the context window in tokens.
@@ -121,8 +127,10 @@ Optional extras, which only the adapters of grethel-labs have today:
 
 - **A model table** shipped with OpsTend (`catalog/inference-models.json`). It gives the
   download size and the memory each model needs. With it, OpsTend offers only models that
-  fit the host and reserves their memory plus 512 MB. Without it, the application
-  reserves the adapter's `resources`.
+  fit the host and reserves their memory plus 512 MB (plus a gateway's own share). It
+  serves the model service and the AI gateway with an engine (`inference-gateway`,
+  `inference-gateway-vulkan`). Without it, the application reserves the adapter's
+  `resources`.
 - **A start OpsTend reads in the log:** the download progress lines of the model service.
   With them, the job shows how far the download is, stops when it has not moved for 30
   minutes, and waits as long as the size needs at 1 MB/s plus 30 minutes. Without them,

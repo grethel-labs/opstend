@@ -69,6 +69,9 @@ GPU_ADAPTER = "inference-vulkan"  # chosen first when the host has a GPU OpsTend
 # by OpsTend"); every other required setting needs a default.
 KEY_SETTING = "api_key"
 MODEL_SETTING = "model"
+# A gateway's local engine: the model it loads at start. Filled and sized like `model`,
+# but the service names its models itself (`local:<id>`), so it is not what Zorec asks for.
+LOCAL_MODEL_SETTING = "local_model"
 NAMES_SETTING = "names"
 CONTEXT_SETTING = "context"
 CONNECTION = "connection"  # the adapter's action that prints the connection data
@@ -76,7 +79,14 @@ PRESET = "inference"  # how a model source made by this module is marked
 TABLE = CATALOG_DIR / "inference-models.json"
 # Extras for adapters OpsTend knows: their model table (size, memory per model) and the
 # lines their log says how far the first start is (`read_log`).
-TABLES = {"inference": TABLE, "inference-vulkan": TABLE}
+# The gateway's engine is the model service of the same repository; the table of 0.1.0
+# gives the same sizes and memory as the one of 0.2.0, which the gateway was released with.
+TABLES = {
+    "inference": TABLE,
+    "inference-vulkan": TABLE,
+    "inference-gateway": TABLE,
+    "inference-gateway-vulkan": TABLE,
+}
 LOG_FORMAT = frozenset({"inference", "inference-vulkan"})
 # The AI gateway: subscriptions and cloud connections besides local models. It is offered
 # but never chosen by itself: it is worth it only to someone who signs in there.
@@ -136,7 +146,7 @@ class Fit:
     service: str = ""  # the service with the API
     port: int = 0  # its port, published in your network
     key: Setting | None = None  # the generated secret that becomes the client key
-    model: Setting | None = None
+    model: Setting | None = None  # `model`, else a gateway's `local_model`
     names: Setting | None = None
     context: Setting | None = None
     connection: ControlAction | None = None
@@ -144,6 +154,23 @@ class Fit:
     @property
     def ok(self) -> bool:
         return not self.missing
+
+    @property
+    def local(self) -> bool:
+        """The model setting chooses what a local engine loads (`local_model`); the
+        service offers it under a name of its own, so Zorec takes the model the service
+        marks as its default.
+        """
+        return self.model is not None and self.model.name == LOCAL_MODEL_SETTING
+
+    def beside(self) -> tuple[int, list[str]]:
+        """Memory (MB) of the services beside the one that loads the model, and their
+        names: a gateway's own share. Nothing when the model setting names no service.
+        """
+        if self.model is None or not self.model.service:
+            return 0, []
+        others = [s for s in self.adapter.services if s.name != self.model.service]
+        return sum(s.memory_mb for s in others), [s.name for s in others]
 
     @property
     def model_kind(self) -> str:
@@ -214,20 +241,25 @@ def contract(found: Adapter) -> Fit:
         missing.append(why)
     by_name = {s.name: s for s in found.settings}
     for s in found.settings:
-        if s is key or s.name in (MODEL_SETTING, NAMES_SETTING, CONTEXT_SETTING):
+        if s is key or s.name in (
+            MODEL_SETTING,
+            LOCAL_MODEL_SETTING,
+            NAMES_SETTING,
+            CONTEXT_SETTING,
+        ):
             continue
         if s.required and s.default is None and not s.generate and not s.template:
             missing.append(
                 tr(
                     "Its setting {setting} is required and has no default; OpsTend fills only "
-                    "model, names, context and the key.",
+                    "model (or local_model), names, context and the key.",
                     setting=s.name,
                 )
             )
     action = next((a for a in found.actions if a.id == CONNECTION), None)
-    model = by_name.get(MODEL_SETTING)
+    model = by_name.get(MODEL_SETTING) or by_name.get(LOCAL_MODEL_SETTING)
     if model is not None and model.type == "secret":
-        missing.append(tr("Its setting model must not be a secret."))
+        missing.append(tr("Its setting {setting} must not be a secret.", setting=model.name))
         model = None
     names = by_name.get(NAMES_SETTING)
     context = by_name.get(CONTEXT_SETTING)
@@ -307,7 +339,9 @@ def entry(model_id: str, adapter_id: str = DEFAULT_ADAPTER) -> dict[str, Any] | 
 
 
 def model_setting(found: Adapter) -> Setting | None:
-    return next((s for s in found.settings if s.name == MODEL_SETTING), None)
+    """The setting that chooses the model: `model`, else a gateway's `local_model`."""
+    by_name = {s.name: s for s in found.settings}
+    return by_name.get(MODEL_SETTING) or by_name.get(LOCAL_MODEL_SETTING)
 
 
 def patience(model: dict[str, Any] | None) -> float:
@@ -364,11 +398,13 @@ def room(rt: Runtime, host_doc: dict[str, Any]) -> tuple[float, int]:
     return (found[0].free_cpu, found[0].free_memory_mb) if found else (0.0, 0)
 
 
-def resources(found: Adapter, model: dict[str, Any] | None, free_cpu: float) -> Any:
+def resources(
+    found: Adapter, model: dict[str, Any] | None, free_cpu: float, beside_mb: int = 0
+) -> Any:
     """What the application reserves: the memory the chosen model needs when a model
-    table says it (the adapter's own figure fits only its default model), otherwise the
-    adapter's; and the adapter's CPUs, or fewer on a smaller host - CPU time is shared,
-    memory is not.
+    table says it (the adapter's own figure fits only its default model), plus what the
+    services beside the engine need (a gateway's own share), otherwise the adapter's; and
+    the adapter's CPUs, or fewer on a smaller host - CPU time is shared, memory is not.
     """
     from opstend.workloads.models import Resources
 
@@ -377,7 +413,7 @@ def resources(found: Adapter, model: dict[str, Any] | None, free_cpu: float) -> 
         return found.resources.model_copy(update={"cpus": cpus})
     return Resources(
         cpus=cpus,
-        memory_mb=int(model["needs"]["memory_mb"]) + MARGIN_MB,
+        memory_mb=int(model["needs"]["memory_mb"]) + MARGIN_MB + beside_mb,
         storage_gb=max(found.resources.storage_gb, math.ceil(int(model["size"]) / 1e9) + 2),
     )
 
@@ -422,7 +458,7 @@ def candidate(
     placeholders = {s.name: f"preview-{s.name}" for s in found.settings if s.type == "secret"}
     values = settings_for(fit, model or "preview", host_doc.get("address") or "x")
     w = found.instantiate(wid, found.name, values, placeholders)
-    w.resources = resources(found, known, free_cpu)
+    w.resources = resources(found, known, free_cpu, fit.beside()[0])
     others = _others(rt, wid)
     host = Host.model_validate(host_doc)
     ranked = candidates(w, [host], [], reservations(others), found.architectures, others)
@@ -494,7 +530,10 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
     """For one host: every adapter that provides an AI model (with what it misses of the
     contract), and every model each one that meets it offers there, whether it fits, why
     not, and which is chosen first: the default adapter, the GPU image when the host has a
-    GPU OpsTend knows a driver for, and its largest model that fits and is meant for work.
+    GPU OpsTend knows a driver for. Within each adapter its largest model that fits and is
+    meant for work is chosen first (`preselected`), none when no such model fits; this
+    holds for an AI gateway's local model too, while the gateway itself is never chosen
+    first.
     """
     gpu = gpu_of(host_doc)
     _, free_mem = room(rt, host_doc)
@@ -527,6 +566,7 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
         if not fit.ok:
             continue
         kind = fit.model_kind
+        share, beside = fit.beside()
         rows: list[tuple[str, dict[str, Any] | None]]
         if kind == "table" and fit.model is not None:
             rows = [(m["id"], m) for m in table(found.id) if m["id"] in fit.model.options]
@@ -547,6 +587,15 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
             if known and known.get("purpose") == "test":
                 notes.append(
                     tr("For trying the installation: small and quick, not meant for work.")
+                )
+            if known and share:
+                notes.append(
+                    tr(
+                        "The memory includes {memory} MB for the services beside the model "
+                        "({services}).",
+                        memory=share,
+                        services=", ".join(beside),
+                    )
                 )
             out.append(
                 {
@@ -571,6 +620,7 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
                     "preselected": False,
                 }
             )
+    # The model chosen first: never a gateway, a GPU image only for a GPU OpsTend knows.
     usable = [
         c
         for c in out
@@ -580,17 +630,26 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
         and (not c["gpu"] or gpu == "yes")
     ]
     order = {DEFAULT_ADAPTER: 1, GPU_ADAPTER: 2 if gpu == "yes" else 0}
-    if usable:
-        best = max(
-            usable,
-            key=lambda c: (
-                order.get(c["adapter"], 0) > 0,
-                c["needs_memory_mb"],
-                order.get(c["adapter"], 0),
-            ),
-        )
+    best = max(
+        usable,
+        key=lambda c: (
+            order.get(c["adapter"], 0) > 0,
+            c["needs_memory_mb"],
+            order.get(c["adapter"], 0),
+        ),
+        default=None,
+    )
+    if best:
         best["preselected"] = True
-    chosen = next((c["adapter"] for c in out if c["preselected"]), None)
+    # Within each adapter that offers a list of models (an AI gateway's local model too):
+    # its largest model that fits and is meant for work, for when a person chooses it.
+    for a in adapters:
+        if a["model"] not in ("table", "select"):
+            continue
+        mine = [c for c in out if c["adapter"] == a["id"] and c["fits"] and c["purpose"] != "test"]
+        if mine:
+            max(mine, key=lambda c: c["needs_memory_mb"])["preselected"] = True
+    chosen = best["adapter"] if best else None
     chosen = chosen or next(
         (a["id"] for a in adapters if a["ok"] and a["id"] not in GATEWAYS), None
     )
