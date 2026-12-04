@@ -32,6 +32,15 @@ def test_versions():
     assert parse_version("v1.2.3-rc.2") < parse_version("1.2.3")
 
 
+def test_a_build_of_your_own_is_offered_the_next_release():
+    """Build metadata ("+…") does not hide newer releases and does not count as newer."""
+    from opstend.updates.releases import behind
+
+    assert behind("0.37.5+mine.6", "0.38.0") and newer("0.38.0", "0.37.5+mine.6")
+    assert not newer("0.38.0+mine", "0.38.0") and not newer("0.38.0", "0.38.0+mine")
+    assert parse_version("1.2.3-rc.1+b5") < parse_version("1.2.3")
+
+
 def test_release_needs_signature_and_respects_channel():
     releases = [rel("v0.4.0", complete=False), rel("v0.3.1"), rel("v0.5.0-rc.1", prerelease=True)]
     assert pick_release(releases).version == "0.3.1"
@@ -55,6 +64,15 @@ def test_layout_switch_is_atomic_and_prunes(tmp_path: Path):
     assert layout.active_version() == "0.4.0"
     layout.prune(keep=2)
     assert sorted(p.name for p in layout.releases.iterdir()) == ["0.3.0", "0.4.0"]
+
+
+def test_builds_of_your_own_are_pruned_like_releases(tmp_path: Path):
+    layout = Layout(tmp_path)
+    for v in ("0.37.5", "0.37.5+mine.1", "0.37.5+mine.2", "0.38.0"):
+        (layout.releases / v).mkdir(parents=True)
+    layout.switch("0.38.0")
+    layout.prune(keep=1)
+    assert [p.name for p in layout.releases.iterdir()] == ["0.38.0"]
 
 
 def test_the_command_is_found_by_sudo_on_every_distribution(tmp_path: Path):
