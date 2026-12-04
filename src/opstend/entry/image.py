@@ -21,24 +21,26 @@ import copy
 import re
 from typing import Any
 
-from opstend.adapters.runner import Runner
+from opstend.adapters.runner import CommandError, Result, Runner
 from opstend.entry import caddy
 from opstend.i18n import tr
 from opstend.workloads.models import Workload
 from opstend.workloads.plan import service_args
 
-# registry[:port]/path[:tag]@sha256:<64 hex digits>
-REFERENCE = re.compile(
-    r"(?P<registry>[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?)"
-    r"(?P<path>(/[a-z0-9]+([._-]+[a-z0-9]+)*)+)"
-    r"(:(?P<tag>[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}))?"
-    r"@sha256:[0-9a-f]{64}"
-)
+# registry[:port]/path[:tag]@sha256:<64 hex digits>, taken apart piece by piece: each
+# pattern looks at one piece and cannot be made slow by a long name.
+DIGEST = re.compile(r"[0-9a-f]{64}")
+REGISTRY = re.compile(r"[a-z0-9][a-z0-9.-]{0,252}(:[0-9]{1,5})?")
+PART = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
+TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
 # Options of a service's container that make it a service, not what seals it in. They
 # are left out of a check; each takes a value.
 NOT_FOR_A_CHECK = ("--name", "--label", "--network", "--volume", "--secret", "--publish",
                    "--log-opt", "--env")  # fmt: skip
+
+
+PATIENCE = 60  # seconds a check may run inside the image
 
 
 class Refused(ValueError):
@@ -54,9 +56,7 @@ def problem(reference: str) -> str | None:
                 "is what runs. A tag alone can point to another image tomorrow."
             )
         )
-    found = REFERENCE.fullmatch(reference)
-    registry = found.group("registry") if found else ""
-    if found is None or len(reference) > 400 or not ("." in registry or ":" in registry):
+    if not full_name(reference):
         return str(
             tr(
                 "This is not a full image name. Give the registry, the name and the "
@@ -65,6 +65,27 @@ def problem(reference: str) -> str | None:
             )
         )
     return None
+
+
+def full_name(reference: str) -> bool:
+    """Registry, name and digest, each well formed; a tag before the digest is allowed."""
+    if len(reference) > 400:
+        return False
+    name, _, digest = reference.partition("@sha256:")
+    if not DIGEST.fullmatch(digest):
+        return False
+    registry, _, path = name.partition("/")
+    last = path.rsplit("/", 1)[-1]
+    if ":" in last:
+        path, _, tag = path.rpartition(":")
+        if not TAG.fullmatch(tag):
+            return False
+    parts = path.split("/")
+    return bool(
+        REGISTRY.fullmatch(registry)
+        and ("." in registry or ":" in registry)
+        and all(PART.fullmatch(part) and part[-1].isalnum() for part in parts)
+    )
 
 
 def version_of(output: str) -> tuple[int, int, int] | None:
@@ -107,7 +128,9 @@ def sealed_argv(entry: Workload, image: str, command: list[str], stdin: bool = F
             continue
         keep.append(option)
     return [
-        "podman", "run", "--rm", *(["-i"] if stdin else []), "--network", "none", *keep,
+        "podman", "run", "--rm", *(["-i"] if stdin else []), "--network", "none",
+        # An image that ignores the command and starts something of its own is stopped.
+        f"--timeout={PATIENCE}", *keep,
         *(f"--tmpfs={v.path}:rw,size=16m" for v in service.volumes),
         image, *command,
     ]  # fmt: skip
@@ -135,6 +158,15 @@ def _reason(output: str) -> str:
     return (lines[-1] if lines else "no answer")[:400]
 
 
+async def _sealed(runner: Runner, argv: list[str], stdin: bytes | None = None) -> Result:
+    """Run one check. An image that does not come back in time counts as one that did
+    not answer; Podman has stopped and removed its container by then."""
+    try:
+        return await runner.run(argv, input_data=stdin, check=False, timeout=PATIENCE + 120)
+    except (TimeoutError, CommandError) as exc:
+        return Result(argv, 124, "", str(exc) or "it did not finish")
+
+
 async def check(
     runner: Runner, entry: Workload, image: str, config: dict[str, Any], adapter: Any
 ) -> str:
@@ -145,7 +177,10 @@ async def check(
     """
     if wrong := problem(image):
         raise Refused(wrong)
-    pulled = await runner.run(["podman", "pull", "-q", image], check=False, timeout=900)
+    try:
+        pulled = await runner.run(["podman", "pull", "-q", image], check=False, timeout=900)
+    except (TimeoutError, CommandError) as exc:
+        pulled = Result(["podman", "pull"], 124, "", str(exc) or "it did not finish")
     if pulled.code != 0:
         raise Refused(
             tr(
@@ -153,9 +188,7 @@ async def check(
                 reason=_reason(pulled.stderr or pulled.stdout),
             )
         )
-    seen = await runner.run(
-        sealed_argv(entry, image, ["caddy", "version"]), check=False, timeout=180
-    )
+    seen = await _sealed(runner, sealed_argv(entry, image, ["caddy", "version"]))
     version = version_of(seen.stdout) if seen.code == 0 else None
     if version is None:
         raise Refused(
@@ -176,11 +209,10 @@ async def check(
                 wanted=wanted,
             )
         )
-    checked = await runner.run(
+    checked = await _sealed(
+        runner,
         sealed_argv(entry, image, ["caddy", "validate", "--config", "-"], stdin=True),
-        input_data=caddy.text(for_check(config)).encode(),
-        check=False,
-        timeout=180,
+        caddy.text(for_check(config)).encode(),
     )
     if checked.code != 0:
         raise Refused(

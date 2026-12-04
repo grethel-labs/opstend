@@ -215,7 +215,7 @@ class PublicEntry(Strict):
     image: str | None = Field(
         default=None,
         max_length=400,
-        pattern=r"^(|[a-z0-9][a-z0-9._:/-]*(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?@sha256:[0-9a-f]{64})$",
+        pattern=r"^(|[a-z0-9][A-Za-z0-9._:/-]*@sha256:[0-9a-f]{64})$",
         description=(
             "An image of your own with Caddy 2, named by its digest "
             "(registry/name@sha256:…); it is checked before anything changes and OpsTend "

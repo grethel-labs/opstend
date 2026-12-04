@@ -68,6 +68,11 @@ def test_an_image_named_by_its_digest_is_taken(reference):
         ("registry.example.org/ops/caddy@sha256:abc", "full image name"),
         ("registry.example.org/ops/caddy@sha256:" + "AB" * 32, "full image name"),
         ("registry.example.org/ops/caddy --privileged@sha256:" + "ab" * 32, "full image name"),
+        ("registry.example.org//caddy@sha256:" + "ab" * 32, "full image name"),
+        ("registry.example.org/Ops/caddy@sha256:" + "ab" * 32, "full image name"),
+        ("registry.example.org/ops/caddy-@sha256:" + "ab" * 32, "full image name"),
+        ("registry.example.org/ops/caddy:@sha256:" + "ab" * 32, "full image name"),
+        ("registry.example.org/" + "a/" * 200 + "caddy@sha256:" + "ab" * 32, "full image name"),
         ("", "digest"),
     ],
 )
@@ -98,6 +103,7 @@ def test_a_check_runs_with_the_seal_of_the_entry_and_without_a_network():
         argv = image.sealed_argv(w, OWN, command, stdin=stdin)
         assert argv[:3] == ["podman", "run", "--rm"] and ("-i" in argv) == stdin
         assert argv[argv.index("--network") + 1] == "none"
+        assert "--timeout=60" in argv, "an image that ignores the command is stopped"
         assert all(option in argv for option in seal), "every option that seals the entry in"
         assert argv[-len(command) - 1 :] == [OWN, *command]
         # Nothing of the running entry: not its name, ports, volumes or files.
@@ -162,6 +168,20 @@ async def test_an_image_that_does_not_answer_caddy_version_is_refused(answer):
     with pytest.raises(image.Refused, match="does not answer the command caddy version"):
         await image.check(host, the_entry(), OWN, CONFIG, ADAPTER)
     assert host.steps() == ["pull", "version"], "the configuration is not even tried"
+
+
+async def test_an_image_that_never_comes_back_counts_as_one_that_did_not_answer():
+    class Hangs(Host):
+        async def run(self, argv, **kw):
+            if argv[-1] == "version":
+                self.calls.append((list(argv), None))
+                raise TimeoutError
+            return await super().run(argv, **kw)
+
+    host = Hangs()
+    with pytest.raises(image.Refused, match="does not answer the command caddy version"):
+        await image.check(host, the_entry(), OWN, CONFIG, ADAPTER)
+    assert host.steps() == ["pull", "version"]
 
 
 @pytest.mark.parametrize("found", ["v1.0.5 h1:x=", "v3.0.0 h1:x="])

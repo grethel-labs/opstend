@@ -173,7 +173,7 @@ OWN = [
     # An image of one's own for the entry is checked sealed in, without a network.
     ["podman", "pull", "-q", "registry.example.org/caddy@sha256:" + "ab" * 32],
     [
-        "podman", "run", "--rm", "-i", "--network", "none", "--cap-drop=ALL",
+        "podman", "run", "--rm", "-i", "--network", "none", "--timeout=60", "--cap-drop=ALL",
         "--cap-add=CHOWN,SETUID,SETGID,FOWNER,DAC_OVERRIDE,NET_BIND_SERVICE",
         "--security-opt=no-new-privileges", "--userns=auto", "--read-only",
         "--tmpfs=/tmp:rw,size=64m", "--tmpfs=/data:rw,size=16m",

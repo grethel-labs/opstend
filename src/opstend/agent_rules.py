@@ -335,6 +335,7 @@ RUN_OPTIONS = {
     "--net": True, "--cap-add": True, "--cap-drop": True, "--security-opt": True,
     "--userns": True, "--volume": True, "-v": True, "--mount": True,
     "--volumes-from": True, "--device": True, "--log-driver": True, "--umask": True,
+    "--timeout": True,  # seconds after which Podman stops the container
 }  # fmt: skip
 SAFE_CAPS = {"CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE", "NET_BIND_SERVICE"}
 VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
@@ -354,6 +355,8 @@ def _run_value(name: str, value: str) -> None:
         caps = {c.strip().upper().removeprefix("CAP_") for c in value.split(",")}
         if not caps <= SAFE_CAPS:
             raise refuse(f"containers may not get {', '.join(sorted(caps - SAFE_CAPS))}")
+    if name == "--timeout" and not re.fullmatch(r"[0-9]{1,5}", value):
+        raise refuse("--timeout takes seconds")
     if name == "--security-opt" and value not in ("no-new-privileges", "no-new-privileges=true"):
         raise refuse(f"--security-opt {value[:40]} is not allowed through the agent")
     if name == "--userns" and not value.startswith(("auto", "container:")):
