@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -291,3 +292,27 @@ def test_a_generated_secret_is_shown_to_an_administrator_and_recorded():
         assert refused.status_code == 403
     events = [e for e in rt.audit.entries() if e["action"] == "workload.secret.reveal"]
     assert events and events[-1]["detail"] == {"setting": "admin_password"}
+
+
+def test_a_failed_command_says_the_reason_it_gave_even_when_a_warning_follows():
+    from opstend.workloads.update_ops import _said_error
+
+    reason = "no model is loaded " + "x" * 700 + " or reachable, sign in first"
+    out = json.dumps({"result": "failed", "error": reason})
+    assert _said_error(out) == reason, "from its start, not cut off by what followed"
+    assert _said_error(json.dumps({"error": {"message": "refused"}})) == "refused"
+    assert _said_error("plain text") == ""
+    assert _said_error("{not json") == ""
+    assert _said_error(json.dumps({"result": "ok"})) == ""
+
+
+def test_podman_s_note_about_the_tmpfs_is_not_part_of_a_command_s_output():
+    from opstend.workloads.update_ops import _TMPFS_NOTE
+
+    note = (
+        'time="2026-12-04T12:25:19Z" level=warning msg="Unable to match volume /tmp from '
+        'container 39067f2470f5a1a0af3822927d0f66cbf3e1ae388438677cef3a6505811434d9 for volumes-from"\n'
+    )
+    assert _TMPFS_NOTE.sub("", note + "real problem\n") == "real problem\n"
+    other = 'time="x" level=warning msg="something else"\n'
+    assert _TMPFS_NOTE.sub("", other) == other
