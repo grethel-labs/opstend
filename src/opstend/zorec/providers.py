@@ -148,7 +148,11 @@ class ProviderError(RuntimeError):
 # Where a model runs, as the AI gateway says: in your network, through a subscription,
 # or at a cloud API. The last two send what Zorec asks out of your network.
 MODEL_CLASSES = ("local", "subscription", "cloud")
-SCOPES = {"local": "local", "subscription": "subscription", "cloud": "cloud"}
+SCOPES = {
+    "local": "?scope=local",
+    "subscription": "?scope=subscription",
+    "cloud": "?scope=cloud",
+}
 
 
 @dataclass(frozen=True)
@@ -316,9 +320,9 @@ class OpenAICompatible:
         Aliases and models the administrator hid are left out: OpsTend names models itself.
         """
         # Only one of the known classes goes into the address, never text from elsewhere.
-        params = {"scope": SCOPES[scope]} if scope else None
+        query = SCOPES[scope] if scope else ""
         try:
-            resp = await self.client.get(f"{self.url}/models", headers=self.headers, params=params)
+            resp = await self.client.get(f"{self.url}/models{query}", headers=self.headers)
         except httpx.HTTPError as exc:
             raise _why(self.url, exc) from exc
         if resp.status_code != 200:
