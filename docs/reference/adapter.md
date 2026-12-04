@@ -91,7 +91,7 @@ with all capabilities dropped, behind the host's workload firewall.
 | `category` | string | `"other"` | Groups the catalog, e.g. `monitoring`, `media`, `iot`, `productivity` |
 | `homepage` | string |  | The software's website |
 | `status` | AdapterStatus | `"curated"` | Set by OpsTend: `curated` (built in), `draft`, `tested` (passed its sandbox) or `approved`. Ignored when you import a file. |
-| `provides` | list of Slot |  | Slots this software fills for the whole system; then it counts as a **system service**. Only a person can set it; a model's value is dropped. |
+| `provides` | list of Slot |  | Slots this software fills for the whole system; then it counts as a **system service**. Only a person can set it; a model's value is dropped. `public-entry` cannot be claimed by an adapter of your own; see the [slot contract](interfaces.md#public-entry). |
 | `services` | list of ServiceSpec | **required** | The containers, 1 to 6. Their names must be unique; `egress` is reserved. |
 | `settings` | list of Setting |  | What a person chooses when installing, and the secrets the software needs |
 | `files` | list of ConfigFile |  | Small configuration files written into a container before it starts |

@@ -187,6 +187,7 @@ Either OpsTend runs it (`hosts`), or it is a reverse proxy of your own (`externa
 | `acme_email` | string |  | Contact address for the authority |
 | `acme_root` | string |  | Root certificate (PEM) of an authority of your own, such as step-ca |
 | `public_addresses` | list of string |  | IPv4 addresses the internet reaches the entry at (your router's, usually) |
+| `image` | string |  | An image of your own with Caddy 2, named by its digest (registry/name@sha256:…); it is checked before anything changes and OpsTend offers no updates for it. Empty: the image OpsTend provides. Left out: whatever the entry runs stays |
 
 ### Publication
 

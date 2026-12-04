@@ -387,7 +387,7 @@ ADAPTER_DOCS = {
     "Adapter.category": "Groups the catalog, e.g. `monitoring`, `media`, `iot`, `productivity`",
     "Adapter.homepage": "The software's website",
     "Adapter.status": "Set by OpsTend: `curated` (built in), `draft`, `tested` (passed its sandbox) or `approved`. Ignored when you import a file.",
-    "Adapter.provides": "Slots this software fills for the whole system; then it counts as a **system service**. Only a person can set it; a model's value is dropped.",
+    "Adapter.provides": "Slots this software fills for the whole system; then it counts as a **system service**. Only a person can set it; a model's value is dropped. `public-entry` cannot be claimed by an adapter of your own; see the [slot contract](interfaces.md#public-entry).",
     "Adapter.services": "The containers, 1 to 6. Their names must be unique; `egress` is reserved.",
     "Adapter.settings": "What a person chooses when installing, and the secrets the software needs",
     "Adapter.files": "Small configuration files written into a container before it starts",

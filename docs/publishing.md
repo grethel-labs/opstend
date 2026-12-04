@@ -21,6 +21,11 @@ local network, your VPN).
 
 Setting the entry up and removing it are one job each, with a preview, like every change.
 
+What OpsTend provides is only the default: Caddy can run from **an image of your own**,
+and any other proxy can be the entry as **your own reverse proxy**. Both are described
+below; the exact contract of each is in
+[Interfaces and standards](reference/interfaces.md#public-entry).
+
 ## What happens when you publish
 
 On the application's page, **Public entries → Add a public entry**: the port, the host
@@ -169,6 +174,53 @@ read-only. Caddy's admin interface listens on a Unix socket inside the container
 nothing outside can change its configuration, and OpsTend loads one by running
 `caddy reload` in the container.
 
+## An image of your own
+
+By default the entry runs the official Caddy image, and OpsTend offers its updates like
+those of any application. You can run Caddy from another image instead - one built with
+plugins, or a copy in your own registry: **Which Caddy runs?** when you set the entry
+up, or **Change the image** on a running entry.
+
+- Name the image **by its digest** (`registry.example.org/caddy@sha256:…`). A tag alone
+  is refused: it can point to another image tomorrow, and what was checked would no
+  longer be what runs.
+- When the job is prepared, OpsTend fetches the image on the entry's host and runs two
+  commands in it, sealed in like the entry itself and without a network: `caddy version`
+  (it must be Caddy 2) and `caddy validate` with the configuration this entry would get.
+  If either fails, nothing is prepared and the answer says why - for example that the
+  image contains Caddy 1, or which part of the configuration its Caddy does not know.
+- The image runs with the same seal as OpsTend's: read-only file system, the same
+  capabilities, the admin interface on the same Unix socket. The job loads the
+  configuration through that socket as its last step; if that fails, a new entry is
+  removed again and a switched one runs its previous image again.
+- Switching a running entry is tried on a copy of its data first; the names it serves
+  do not answer for a moment while it restarts.
+- The entry shows the image and the version Caddy in it reports.
+- **Updates of an image of your own are yours.** OpsTend offers none for it; to update,
+  build or copy the new image and change the entry to its digest. *Use the image
+  OpsTend provides* goes back to the default.
+
+An adapter of your own cannot be the public entry: everything but the image is part of
+how OpsTend keeps the entry sealed in, loads its configuration and backs it up.
+
+## Your own reverse proxy
+
+If you run nginx, Traefik, HAProxy or a Caddy that OpsTend should not manage, choose
+**I run a reverse proxy myself**. Public entries are then still added, withdrawn and
+removed in OpsTend, but OpsTend changes nothing on any host. Your proxy reads the list
+of host names and where each one leads:
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" https://opstend.example:8443/api/public-entry/routes
+```
+
+Each route has `hostname`, `upstream` (address and port, plain HTTP), `access` (address
+ranges that may open it; empty means anyone) and `max_upload_mb`. The list is complete:
+**a name that is not in it must not be served**. That is how a withdrawal reaches your
+proxy, so read the list regularly. Certificates, the proxy's configuration and its
+updates stay yours. The fields are defined in
+[Interfaces and standards](reference/interfaces.md#your-own-reverse-proxy).
+
 ## With a file
 
 ```yaml
@@ -176,6 +228,7 @@ public_entry:
   hosts: [edge-01]            # or: external: true
   acme_email: ops@example.org
   public_addresses: [203.0.113.7]
+  # image: registry.example.org/caddy@sha256:…   # an image of your own; leave out for OpsTend's
 publications:
   - hostname: media.example.org
     app: jellyfin

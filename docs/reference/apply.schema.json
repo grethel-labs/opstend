@@ -364,6 +364,21 @@
           "maxItems": 4,
           "title": "Public Addresses",
           "type": "array"
+        },
+        "image": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "pattern": "^(|[a-z0-9][a-z0-9._:/-]*(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?@sha256:[0-9a-f]{64})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "An image of your own with Caddy 2, named by its digest (registry/name@sha256:\u2026); it is checked before anything changes and OpsTend offers no updates for it. Empty: the image OpsTend provides. Left out: whatever the entry runs stays",
+          "title": "Image"
         }
       },
       "title": "PublicEntry",

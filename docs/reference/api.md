@@ -93,6 +93,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/secrets/grants/remove` | admin (web app only) | Take a grant away: the node can no longer read there |
 | `GET /api/public-entry` | viewer | What fills the slot "public access": nothing, Caddy run by OpsTend (on which hosts, with which certificate authority), or a reverse proxy of your own; and the hosts an entry can run on |
 | `POST /api/public-entry` | admin | Run the public entry (Caddy) on a host: one job with a preview |
+| `GET /api/public-entry/routes` | viewer | For a reverse proxy of your own: every host name to serve and the address and port to send its requests to (plain HTTP), who may open it (`access`: address ranges; empty means anyone) and the largest upload |
+| `PUT /api/public-entry/{workload_id}/image` | admin | Run an entry from an image of your own, another one, or (empty) the one OpsTend provides again: one job with a preview |
 | `DELETE /api/public-entry/{workload_id}` | admin | Remove an entry OpsTend runs: one job |
 | `PUT /api/public-entry/external` | admin | Say that a reverse proxy of your own is the public entry (or no longer) |
 | `POST /api/public-entry/apply` | operator | Check and load the entry's configuration again, and set the firewall rules that belong to it: a job |
@@ -728,6 +730,39 @@ Body (`Install`):
 | `acme_email` | string |  |  |
 | `acme_root` | string |  |  |
 | `public_addresses` | list of string |  |  |
+| `image` | string |  |  |
+
+### `GET /api/public-entry/routes`
+
+For a reverse proxy of your own: every host name to serve and the address
+and port to send its requests to (plain HTTP), who may open it (`access`: address
+ranges; empty means anyone) and the largest upload. The list is complete: a name
+that is not in it must not be served. Read it with an API token; `format` only
+changes when a field changes its meaning.
+
+Role: **viewer**.
+
+### `PUT /api/public-entry/{workload_id}/image`
+
+Run an entry from an image of your own, another one, or (empty) the one
+OpsTend provides again: one job with a preview. An image of your own is named
+by its digest and checked first on the entry's host - its Caddy version, and
+whether Caddy in it accepts the configuration OpsTend writes -; a refusal says
+what is wrong, and nothing changes. The switch is tried on a copy of the
+entry's data, and the previous image runs again if the new one fails. OpsTend
+offers no updates for an image of your own.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+Body (`Image`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `image` | string |  |  |
 
 ### `DELETE /api/public-entry/{workload_id}`
 

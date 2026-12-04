@@ -188,7 +188,9 @@ and a rollback.
 The entry is the one place of a fleet that is meant to be open to the internet, so it is
 built to hold little and to reach little.
 
-**What it is.** One container with Caddy from a pinned image, on a host you choose. It
+**What it is.** One container with Caddy, on a host you choose: from the official image in the
+version OpsTend's adapter names, or from an image of your own, which is named by its
+digest and checked before it runs ([slot contract](reference/interfaces.md#public-entry)). It
 runs like every application: its own user range, no new privileges, a read-only root
 file system, all capabilities dropped except those every container gets and
 `NET_BIND_SERVICE`, the only one an adapter can ask for. It holds the private keys of the
@@ -220,6 +222,14 @@ a refused configuration never replaces the one in use. The admin interface liste
 Unix socket inside the container, not on a network. OpsTend's root agent accepts the
 entry's firewall rules only as a validated list (addresses, ports, interface names),
 never as text for the firewall.
+
+**An image of your own.** The checks say that the image contains a Caddy 2 that accepts
+OpsTend's configuration and starts inside the seal. They do not say what else is in it.
+A plugin runs inside the same seal - it reaches no more of the host or the network than
+the entry may - but it sees every request of every published name and the certificates'
+keys. Use an image you built or trust. Its digest fixes what runs; OpsTend scans it for
+known vulnerabilities like every running image and offers no updates for it. With a
+reverse proxy of your own, none of this section holds: OpsTend seals nothing there.
 
 **What is not there.** The entry does not ask anyone to sign in, does not filter
 requests (no web application firewall) and does not limit how often an address may ask.
