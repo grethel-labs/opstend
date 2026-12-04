@@ -166,8 +166,6 @@ export function AiSettings() {
         )}
       </Card>
 
-      <ModelService />
-
       <Card title={t("Permissions")} sub={t("What Zorec may do. Each permission shows the functions it adds.")}>
         <div className="caps">
           {data.catalog.capabilities.map((c) => {
@@ -269,6 +267,9 @@ export function AiSettings() {
           )}
         </div>
       </Card>
+
+      {/* Below the settings above: while it loads, its height changes. */}
+      <ModelService />
       <GestureGallery />
 
       {(dirty || message) && (
