@@ -2292,6 +2292,7 @@
  "{count} attempts": "{count} tentativi",
  "{count} backups kept on it are lost to the fleet.": "{count} backup conservati lì sono persi per la flotta.",
  "{count} check(s) failed": "{count} verifica/he non riuscita/e",
+ "Failed checks: {checks}": "Controlli non riusciti: {checks}",
  "{count} decision open": "{count} decisione in sospeso",
  "{count} decisions open": "{count} decisioni in sospeso",
  "{count} of at most {max}": "{count} di al massimo {max}",

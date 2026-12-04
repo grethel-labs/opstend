@@ -1273,6 +1273,7 @@
  "{capacity_measured} hosts with current measurements": "{capacity_measured} Hosts mit aktuellen Messwerten",
  "{count} allowed hosts": "{count} erlaubte Hosts",
  "{count} check(s) failed": "{count} Prüfung(en) fehlgeschlagen",
+ "Failed checks: {checks}": "Fehlgeschlagene Prüfungen: {checks}",
  "{count} decision open": "{count} Entscheidung offen",
  "{count} decisions open": "{count} Entscheidungen offen",
  "{count} paths": "{count} Wege",

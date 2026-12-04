@@ -2292,6 +2292,7 @@
  "{count} attempts": "{count} tentatives",
  "{count} backups kept on it are lost to the fleet.": "{count} sauvegardes qui y étaient conservées sont perdues pour le parc.",
  "{count} check(s) failed": "{count} vérification(s) en échec",
+ "Failed checks: {checks}": "Vérifications échouées : {checks}",
  "{count} decision open": "{count} décision en attente",
  "{count} decisions open": "{count} décisions en attente",
  "{count} of at most {max}": "{count} sur {max} au plus",
