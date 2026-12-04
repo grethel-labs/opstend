@@ -174,18 +174,53 @@ async def scan_with_service(
 
 
 def reached_from_the_internet(
-    workloads: list[dict[str, Any]], nodes: list[dict[str, Any]]
+    workloads: list[dict[str, Any]],
+    nodes: list[dict[str, Any]],
+    publications: list[dict[str, Any]] | None = None,
+    entries: set[str] | None = None,
 ) -> set[str]:
-    """`workload/<id>` of applications the internet reaches: ports published to the
-    public, or offered to "the local network" on a machine at another site, which has
-    none in front of it (a rented server).
+    """`workload/<id>` of applications the internet reaches. These are facts, not the
+    label on a port:
+
+    * an application with a public entry that is live and open to addresses outside
+      private networks (through OpsTend's entry or a reverse proxy of your own),
+    * the public entry itself,
+    * an application that offers a port on a machine at another site, which has no
+      local network in front of it (a rented server).
+
+    A port declared `public` without an entry is reachable in the local network only.
     """
     abroad = {n.get("host_id") for n in nodes if (n.get("labels") or {}).get("external") == "yes"}
+    published = {
+        p.get("workload_id")
+        for p in publications or []
+        if p.get("state", "live") == "live" and open_to_the_internet(p.get("access") or [])
+    }
     out = set()
     for w in workloads:
         if w.get("state") == "removed":
             continue
         levels = {p.get("exposure") for s in w.get("services", []) for p in s.get("ports", [])}
-        if "public" in levels or ("lan" in levels and w.get("host_id") in abroad):
+        offers = bool(levels & {"lan", "public"})
+        if (
+            w["id"] in published
+            or w["id"] in (entries or set())
+            or (offers and w.get("host_id") in abroad)
+        ):
             out.add(f"workload/{w['id']}")
     return out
+
+
+def open_to_the_internet(ranges: list[str]) -> bool:
+    """Whether a public entry limited to `ranges` lets addresses of the internet in."""
+    import ipaddress
+
+    if not ranges:
+        return True
+    for value in ranges:
+        try:
+            if ipaddress.ip_network(value, strict=False).is_global:
+                return True
+        except ValueError:
+            continue
+    return False

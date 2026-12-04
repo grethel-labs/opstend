@@ -25,7 +25,7 @@ def close(doc: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
                 port["hostname"] = None
             before.setdefault(service["name"], {})[_key(port)] = kept
             port["exposure"] = "internal"
-    if before and "closed_off" not in doc:
+    if before and not doc.get("closed_off"):
         doc["closed_off"] = before  # kept, so that a person can open it again
     return before
 

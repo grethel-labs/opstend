@@ -22,9 +22,9 @@ const onlineDemo = {
   timeout: 180_000,
 };
 
-const app = { testIgnore: /(mobile|guide|online-demo|scale)\.spec\.ts/ };
+const app = { testIgnore: /(mobile|guide|online-demo.*|scale|\.unit)\.spec\.ts/ };
 // axe finds the same in every engine; the other engines run the app's own tests.
-const engines = { testIgnore: /(mobile|guide|online-demo|accessibility|scale)\.spec\.ts/ };
+const engines = { testIgnore: /(mobile|guide|online-demo.*|accessibility|scale|\.unit)\.spec\.ts/ };
 const phone = { testMatch: /mobile\.spec\.ts/ };
 const viewport = { width: 1440, height: 900 };
 
@@ -33,7 +33,9 @@ const chromium = [
   { name: "guide", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 }, baseURL: `http://127.0.0.1:${guidePort}` }, testMatch: /guide\.spec\.ts/ },
   { name: "phone", use: { ...devices["Pixel 7"] }, ...phone },
   { name: "large", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${largePort}` }, testMatch: /scale\.spec\.ts/ },
-  { name: "online-demo", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${onlinePort}/` }, testMatch: /online-demo\.spec\.ts/ },
+  { name: "online-demo", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${onlinePort}/` }, testMatch: /online-demo.*\.spec\.ts/ },
+  // Pure functions, run in Node: no browser and no server needed.
+  { name: "unit", testMatch: /\.unit\.spec\.ts/ },
 ];
 
 // The app itself is also tested in Firefox and in WebKit, the engine of Safari, each

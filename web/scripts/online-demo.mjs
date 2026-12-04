@@ -5,7 +5,7 @@
 //
 // Everything is recorded from the demo of exactly this commit, so it never drifts.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,6 +17,31 @@ const BASE = `http://127.0.0.1:${PORT}`;
 execFileSync("npx", ["vite", "build", "--base=./", `--outDir=${OUT}`, "--emptyOutDir"], {
   cwd: `${ROOT}web`, stdio: "inherit", env: { ...process.env, VITE_ONLINE_DEMO: "1" },
 });
+
+// GitHub Pages cannot send headers, so the demo carries its Content-Security-Policy in
+// the page. Beyond the app's own policy it allows what the optional model in the browser
+// needs: compiling WebAssembly ('wasm-unsafe-eval'), wllama's worker, which it starts
+// from a blob: URL, and fetching the pinned model file from Hugging Face, which
+// redirects to its CDN under hf.co (us.aws.cdn.hf.co when this was written).
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "worker-src 'self' blob:",
+  "connect-src 'self' https://huggingface.co https://*.hf.co",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+].join("; ");
+const page = `${OUT}/index.html`;
+writeFileSync(page, readFileSync(page, "utf8").replace(
+  '<meta charset="utf-8" />',
+  `<meta charset="utf-8" />\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`,
+));
+if (!readFileSync(page, "utf8").includes("Content-Security-Policy")) throw new Error("the policy did not go into index.html");
 
 // Each language is recorded from a fresh demo: recording makes jobs, and the second
 // language must not see those of the first.
@@ -102,7 +127,7 @@ async function record(lang) {
     "/api/account/security", "/api/system-services", "/api/disaster", "/api/offsite", "/api/data-key", "/api/onboarding", "/api/onboarding/vpn-plan",
     "/api/proxmox", "/api/zorec/status", "/api/zorec/settings", "/api/zorec/selection",
     "/api/push", "/api/secrets", "/api/secrets/access", "/api/model-service", "/api/vulnerability-data",
-    "/api/network/modules",
+    "/api/network/modules", "/api/public-entry", "/api/publications",
   ]) lists[path] = await read(path);
   const translations = lang === "en" ? {} : (await call("GET", `/api/i18n/${lang}`)).body;
   const ids = (value) => (Array.isArray(value) ? value : []).map((x) => x.id).filter(Boolean);
@@ -122,7 +147,7 @@ async function record(lang) {
     for (const may of [true, false]) await read(`/api/cluster/nodes/${enc(node.id)}/controller?may=${may}`);
   }
   for (const id of ids(lists["/api/workloads"])) {
-    for (const part of ["", "/backups", "/recovery", "/updates", "/move-targets"]) await read(`/api/workloads/${id}${part}`);
+    for (const part of ["", "/backups", "/recovery", "/updates", "/move-targets", "/publications"]) await read(`/api/workloads/${id}${part}`);
   }
   // Every way the network map can be asked for.
   const layers = ["access", "network", "physical"];

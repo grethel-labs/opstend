@@ -8,7 +8,8 @@ actualiza y protege lo que se ejecuta en ellos, y solo pregunta cuando debe deci
 persona. El software llega mediante adaptadores y se ejecuta aislado.
 
 **[▶ Demo en línea](https://grethel-labs.github.io/opstend/demo/)** – toda la aplicación con
-datos de ejemplo; nada que instalar, sin IA, nada cambia de verdad.
+datos de ejemplo; nada que instalar, nada cambia de verdad. Si quieres, Zorec responde con
+un modelo de lenguaje pequeño en tu navegador ([qué se descarga](../online-demo.md)).
 
 ![Página de operación](../screenshots/operations.png)
 

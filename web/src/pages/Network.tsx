@@ -1,4 +1,5 @@
 import { VpnTab } from "./Vpn";
+import { PublicEntries } from "./PublicEntry";
 import { useState } from "react";
 import { api, type Device, type Guest, type Host, type Insight, type Job } from "../api";
 import { Icon } from "../components/Icon";
@@ -13,7 +14,6 @@ type Rule = { id: string; name: string; action: string; src: string; dst: string
 type NetworkData = {
   devices: Device[]; clients: Client[]; networks: Net[]; firewall: Rule[]; insights: Insight[];
   tunnels: { id: string; name: string; a_host: string; b_host: string; up: boolean }[];
-  publications: { id: string; hostname: string; proxy_host: string; target: string; public: boolean }[];
 };
 
 export function Network() {
@@ -85,10 +85,7 @@ function NetOverview({ data }: { data: NetworkData }) {
           {data.tunnels.length === 0 && <Empty>–</Empty>}
           {data.tunnels.map((tn) => <div key={tn.id} className="item small"><div className="row between"><b>{tn.name}</b><Pill state={tn.up ? "ok" : "critical"}>{tn.up ? t("up") : t("down")}</Pill></div><span className="muted mono">{tn.a_host} ⇄ {tn.b_host}</span></div>)}
         </Card>
-        <Card title={t("Published services")} flush>
-          {data.publications.length === 0 && <Empty>{t("Nothing is reachable from outside.")}</Empty>}
-          {data.publications.map((p) => <div key={p.id} className="item small"><div className="row between"><b className="mono">{p.hostname}</b><span className={`pill ${p.public ? "warn" : "ok"} plain`}>{p.public ? t("public") : "VPN"}</span></div><span className="muted">{p.proxy_host} → {p.target}</span></div>)}
-        </Card>
+        <PublicEntries />
       </div>
       {flow.dialog}
     </>

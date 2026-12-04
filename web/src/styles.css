@@ -91,6 +91,7 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .eyebrow { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
 .eyebrow a { text-decoration: underline; text-underline-offset: 2px; }
+.banner a:not(.btn) { text-decoration: underline; text-underline-offset: 2px; }
 .banner { padding: 10px 14px; border-radius: 8px; background: var(--info-soft); color: var(--info); font-size: 0.9rem; }
 .banner.warn { background: var(--warn-soft); color: var(--warn); }
 .banner.info { background: var(--info-soft); color: var(--info); }

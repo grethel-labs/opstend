@@ -20,6 +20,18 @@
    "required": [],
    "body": []
   },
+  "DELETE /api/public-entry/{workload_id}": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "DELETE /api/publications/{pub_id}": {
+   "required": [
+    "path:pub_id"
+   ],
+   "body": []
+  },
   "DELETE /api/secrets/openbao": {
    "required": [],
    "body": []
@@ -237,6 +249,18 @@
    ],
    "body": []
   },
+  "GET /api/public-entry": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/public-entry/routes": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/publications": {
+   "required": [],
+   "body": []
+  },
   "GET /api/push": {
    "required": [],
    "body": []
@@ -310,6 +334,12 @@
    "body": []
   },
   "GET /api/workloads/{workload_id}/move-targets": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "GET /api/workloads/{workload_id}/publications": {
    "required": [
     "path:workload_id"
    ],
@@ -907,6 +937,61 @@
     "passwords"
    ]
   },
+  "POST /api/public-entry": {
+   "required": [
+    "body:host"
+   ],
+   "body": [
+    "acme_directory",
+    "acme_email",
+    "acme_root",
+    "host",
+    "image",
+    "public_addresses"
+   ]
+  },
+  "POST /api/public-entry/apply": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/publications": {
+   "required": [
+    "body:hostname",
+    "body:port",
+    "body:service",
+    "body:workload"
+   ],
+   "body": [
+    "access",
+    "certificate",
+    "hostname",
+    "max_upload_mb",
+    "port",
+    "service",
+    "workload"
+   ]
+  },
+  "POST /api/publications/preflight": {
+   "required": [
+    "body:hostname"
+   ],
+   "body": [
+    "certificate",
+    "hostname"
+   ]
+  },
+  "POST /api/publications/{pub_id}/restore": {
+   "required": [
+    "path:pub_id"
+   ],
+   "body": []
+  },
+  "POST /api/publications/{pub_id}/withdraw": {
+   "required": [
+    "path:pub_id"
+   ],
+   "body": []
+  },
   "POST /api/push/subscriptions": {
    "required": [
     "body:endpoint",
@@ -1320,6 +1405,22 @@
     "window"
    ]
   },
+  "PUT /api/public-entry/external": {
+   "required": [
+    "body:enabled"
+   ],
+   "body": [
+    "enabled"
+   ]
+  },
+  "PUT /api/public-entry/{workload_id}/image": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": [
+    "image"
+   ]
+  },
   "PUT /api/secrets/external": {
    "required": [
     "body:address",
@@ -1460,6 +1561,7 @@
   "adapter:Resources.memory_mb",
   "adapter:Resources.storage_gb",
   "adapter:ServiceSpec.build_context",
+  "adapter:ServiceSpec.capabilities",
   "adapter:ServiceSpec.command",
   "adapter:ServiceSpec.cpus",
   "adapter:ServiceSpec.depends_on",
@@ -1551,6 +1653,19 @@
   "apply:Proxmox.site",
   "apply:ProxmoxCluster.name",
   "apply:ProxmoxCluster.nodes",
+  "apply:PublicEntry.acme_directory",
+  "apply:PublicEntry.acme_email",
+  "apply:PublicEntry.acme_root",
+  "apply:PublicEntry.external",
+  "apply:PublicEntry.hosts",
+  "apply:PublicEntry.image",
+  "apply:PublicEntry.public_addresses",
+  "apply:Publication.access",
+  "apply:Publication.app",
+  "apply:Publication.certificate",
+  "apply:Publication.hostname",
+  "apply:Publication.port",
+  "apply:Publication.service",
   "apply:Secret.env",
   "apply:Secret.file",
   "apply:Setup.admin",
@@ -1568,6 +1683,8 @@
   "apply:opstend",
   "apply:proxmox",
   "apply:proxmox_clusters",
+  "apply:public_entry",
+  "apply:publications",
   "apply:setup",
   "config:agent",
   "config:agent.consoles",

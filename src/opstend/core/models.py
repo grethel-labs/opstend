@@ -345,17 +345,50 @@ class Tunnel(Stored):
     handshake_at: datetime | None = None
 
 
+class PublicationState(StrEnum):
+    LIVE = "live"  # the entry routes the name to the application
+    WITHDRAWN = "withdrawn"  # kept, but the entry no longer serves the name
+
+
+class PublicationStatus(Localized):
+    """What OpsTend last saw of a public entry, looked at from the entry node."""
+
+    checked_at: datetime | None = None
+    addresses: list[str] = Field(default_factory=list)  # what the name resolves to
+    dns_ok: bool | None = None  # None: could not be told
+    serving: bool | None = None  # the entry answers for the name over HTTPS
+    certificate_until: datetime | None = None
+    certificate_issuer: str = ""
+    requests: int | None = None  # since the entry last started
+    error: str = ""
+
+
 class Publication(Stored):
-    """A service made reachable from another network, usually via HTTPS."""
+    """An application made reachable under a host name through the public entry."""
 
     id: str
     hostname: str
     service_id: str
-    proxy_host: str
-    target: str
+    proxy_host: str  # host id of the (first) entry node
+    target: str  # where the entry sends requests: address:port
     tunnel_id: str | None = None
     tls: bool = True
-    public: bool = False
+    public: bool = False  # anyone may open it; False: only `access`
+    # The application and its port.
+    workload_id: str | None = None
+    service: str | None = None
+    port: int | None = None
+    # Address ranges that may open it; empty: anyone.
+    access: list[str] = Field(default_factory=list)
+    # Where its certificate comes from: the ACME CA of the entry, or Caddy's own CA.
+    certificate: str = "acme"
+    max_upload_mb: int = 1024
+    # Browsers are told to use HTTPS only (HSTS): set once a certificate was seen working.
+    hsts: bool = False
+    state: PublicationState = PublicationState.LIVE
+    status: PublicationStatus = Field(default_factory=PublicationStatus)
+    created_by: str = "system"
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 # --- Services and deployment ----------------------------------------------

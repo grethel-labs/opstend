@@ -72,7 +72,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 - Une mise à jour d'hôte qui échoue n'est pas annulée.
 - La lecture des notes de version et des avis de sécurité des applications.
 - Sur vos propres machines, chaque sauvegarde est une copie complète ; seules les copies hors du parc ne conservent que ce qui a changé.
-- Le retrait automatique de l'accès public.
+- Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public. Le retrait de l'accès public par OpsTend lui-même est construit et testé, mais n'a pas tourné sur les machines du labo.
 
 <a id="adapters"></a>
 

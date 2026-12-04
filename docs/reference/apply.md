@@ -88,6 +88,8 @@ apps:
 | `proxmox` | list of Proxmox |  |  |
 | `proxmox_clusters` | list of ProxmoxCluster |  |  |
 | `apps` | list of App |  |  |
+| `public_entry` | PublicEntry |  |  |
+| `publications` | list of Publication |  |  |
 
 ### Admin
 
@@ -171,6 +173,34 @@ Join standalone Proxmox nodes (listed under `proxmox`) into one HA cluster.
 | --- | --- | --- | --- |
 | `name` | string | **required** |  |
 | `nodes` | list of string | **required** | Names from `proxmox`; the first creates it |
+
+### PublicEntry
+
+The public entry: what serves applications under their host names over HTTPS.
+Either OpsTend runs it (`hosts`), or it is a reverse proxy of your own (`external`).
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `hosts` | list of string |  | Host names where OpsTend runs the entry (Caddy); one, or two |
+| `external` | boolean | `false` | A reverse proxy of your own is the entry; OpsTend only lists the routes |
+| `acme_directory` | string |  | ACME directory (RFC 8555) of the certificate authority; empty: Let's Encrypt |
+| `acme_email` | string |  | Contact address for the authority |
+| `acme_root` | string |  | Root certificate (PEM) of an authority of your own, such as step-ca |
+| `public_addresses` | list of string |  | IPv4 addresses the internet reaches the entry at (your router's, usually) |
+| `image` | string |  | An image of your own with Caddy 2, named by its digest (registry/name@sha256:…); it is checked before anything changes and OpsTend offers no updates for it. Empty: the image OpsTend provides. Left out: whatever the entry runs stays |
+
+### Publication
+
+An application's port served under a host name by the public entry.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `hostname` | string | **required** | Full host name in lowercase, for example media.example.org |
+| `app` | string | **required** | Id of the application, as under `apps` |
+| `service` | string |  | Service of the application; needed if it offers several ports |
+| `port` | integer |  |  |
+| `access` | list of string |  | Address ranges that may open it, such as 192.168.1.0/24; empty: anyone |
+| `certificate` | `acme` \\| `internal` | `"acme"` | `acme`: from the entry's certificate authority. `internal`: from Caddy's own authority, for names that are not public |
 
 ### Secret
 

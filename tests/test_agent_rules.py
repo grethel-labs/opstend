@@ -185,7 +185,43 @@ OWN = [
     [OPSTEND, "isolate"],
     [OPSTEND, "self-update", "--version", "1.0.0"],
     ["opstend", "vpn-apply"],
-]
+    # the public entry: Caddy checks and loads its configuration, read from stdin
+    ["opstend", "entry-apply"],
+    ["opstend", "entry-requests"],
+    ["podman", "exec", "-i", "entry-server", "caddy", "version"],
+    # An image of one's own for the entry is checked sealed in, without a network.
+    ["podman", "pull", "-q", "registry.example.org/caddy@sha256:" + "ab" * 32],
+    [
+        "podman", "run", "--rm", "-i", "--network", "none", "--timeout=60", "--cap-drop=ALL",
+        "--cap-add=CHOWN,SETUID,SETGID,FOWNER,DAC_OVERRIDE,NET_BIND_SERVICE",
+        "--security-opt=no-new-privileges", "--userns=auto", "--read-only",
+        "--tmpfs=/tmp:rw,size=64m", "--tmpfs=/data:rw,size=16m",
+        "registry.example.org/caddy@sha256:" + "ab" * 32, "caddy", "validate", "--config", "-",
+    ],
+    ["podman", "exec", "-i", "entry-server", "caddy", "validate", "--config", "-"],
+    [
+        "podman", "exec", "-i", "entry-server", "caddy", "reload", "--config", "-",
+        "--address", "unix//tmp/caddy-admin.sock",
+    ],
+    [
+        "podman", "network", "create", "--internal", "--label", "opstend.workload=entry",
+        "--ignore", "opstend-link-entry-media",
+    ],
+    [
+        "podman", "network", "connect", "--alias", "media-web", "opstend-link-entry-media",
+        "media-web",
+    ],
+    ["podman", "network", "connect", "opstend-link-entry-media", "entry-server"],
+    ["podman", "network", "disconnect", "-f", "opstend-link-entry-media", "entry-server"],
+    ["podman", "network", "rm", "opstend-link-entry-media"],
+    ["podman", "logs", "--tail", "300", "entry-server"],
+    [
+        "podman", "run", "--rm", "--network", "opstend-wl-entry", "--cap-drop=ALL",
+        "docker.io/curlimages/curl@sha256:" + "a" * 64, "-sS", "-k", "-v", "--max-time", "10",
+        "-o", "/dev/null", "-w", "\n%{http_code}", "--connect-to",
+        "media.example.org:443:server:443", "https://media.example.org/",
+    ],
+]  # fmt: skip
 
 ESCAPES = [
     # a program given by a path the service user could have written
@@ -295,6 +331,28 @@ ESCAPES = [
     ["python3", "-c", "import os"],
     # containers
     ["podman", "exec", "x", "sh"],
+    ["podman", "exec", "-i", "entry-server", "sh"],
+    ["podman", "exec", "-i", "entry-server", "caddy", "run", "--config", "/tmp/x"],
+    ["podman", "exec", "-i", "entry-server", "caddy", "version", "--help"],
+    ["podman", "exec", "entry-server", "caddy", "version"],
+    ["podman", "exec", "-i", "entry-server", "caddy", "validate", "--config", "/etc/shadow"],
+    ["podman", "exec", "-i", "entry-server", "caddy", "reload", "--config", "-"],
+    [
+        "podman",
+        "exec",
+        "-i",
+        "entry-server",
+        "caddy",
+        "reload",
+        "--config",
+        "-",
+        "--address",
+        "unix//run/podman/podman.sock",
+    ],
+    ["podman", "exec", "-i", "--privileged", "caddy", "validate", "--config", "-"],
+    ["podman", "exec", "--user", "0", "-i", "entry-server", "caddy", "validate", "--config", "-"],
+    ["podman", "exec", "-i", "-l", "caddy", "validate", "--config", "-"],
+    ["opstend", "entry-apply", "--file", "/etc/shadow"],
     ["podman", "container", "exec", "x", "sh"],
     ["podman", "--runtime", "/tmp/x", "ps"],
     ["podman", "--runtime=/tmp/x", "run", "img"],

@@ -36,6 +36,7 @@ from opstend.core.models import (
     Platform,
     Port,
     Publication,
+    PublicationStatus,
     Resources,
     RuleAction,
     Service,
@@ -596,18 +597,6 @@ GUESTS = [
         mem=128,
         used=35,
     ),
-    _vm(
-        "proxy",
-        "https-proxy",
-        GuestKind.CONTAINER,
-        "linux:edge-01",
-        None,
-        "10.31.0.10",
-        bridge="",
-        image="docker.io/library/caddy:2.10",
-        mem=256,
-        used=80,
-    ),
 ]
 
 SERVICES = [
@@ -617,8 +606,7 @@ SERVICES = [
         description="Jellyfin media library",
         guest_id="pve:home:101",
         health=Health.OK,
-        endpoints=["https://media.workshop.example"],
-        exposed=True,
+        endpoints=["http://10.20.20.21:8096"],
         version="10.11.2",
     ),
     Service(
@@ -674,14 +662,6 @@ SERVICES = [
         name="Zorec",
         description="Assistant with a local model",
         guest_id="linux:host-b:podman:zorec",
-        health=Health.OK,
-        core=True,
-    ),
-    Service(
-        id="proxy",
-        name="HTTPS-Proxy",
-        description="Published through edge-01",
-        guest_id="linux:edge-01:podman:proxy",
         health=Health.OK,
         core=True,
     ),
@@ -752,16 +732,57 @@ TUNNELS = [
     )
 ]
 
+# The public entry runs on edge-01 (see `load`): what it serves, and what OpsTend saw.
 PUBLICATIONS = [
     Publication(
-        id="pub-media",
-        hostname="media.workshop.example",
-        service_id="media",
+        id="pub-status-workshop-example",
+        hostname="status.workshop.example",
+        service_id="wl-kuma",
         proxy_host="linux:edge-01",
-        target="10.20.20.21:8096",
+        target="10.20.10.13:3001",
         tunnel_id="wg-edge",
         public=True,
-    )
+        workload_id="kuma",
+        service="app",
+        port=3001,
+        hsts=True,
+        created_by="anna",
+        created_at=NOW - timedelta(days=40),
+        status=PublicationStatus(
+            checked_at=NOW - timedelta(minutes=3),
+            addresses=["203.0.113.10"],
+            dns_ok=True,
+            serving=True,
+            certificate_until=NOW + timedelta(days=61),
+            certificate_issuer="C=US, O=Let's Encrypt, CN=E7",
+            requests=1284,
+        ),
+    ),
+    Publication(
+        id="pub-push-workshop-example",
+        hostname="push.workshop.example",
+        service_id="wl-push",
+        proxy_host="linux:edge-01",
+        target="10.20.10.12:80",
+        tunnel_id="wg-edge",
+        public=False,
+        workload_id="push",
+        service="ntfy",
+        port=80,
+        access=["10.20.0.0/16", "10.31.0.0/24"],
+        certificate="internal",
+        created_by="anna",
+        created_at=NOW - timedelta(days=12),
+        status=PublicationStatus(
+            checked_at=NOW - timedelta(minutes=3),
+            addresses=["203.0.113.10"],
+            dns_ok=True,
+            serving=True,
+            certificate_until=NOW + timedelta(days=5),
+            certificate_issuer="CN=Caddy Local Authority - ECC Intermediate",
+            requests=96,
+        ),
+    ),
 ]
 
 NODES = [
@@ -1039,9 +1060,29 @@ def load(store: Store) -> None:
     push = ntfy_adapter.instantiate("push", "ntfy", {}, {})
     push.host_id, push.state, push.created_by = "linux:host-b", WorkloadState.RUNNING, "anna"
     _containers(store, push)
-    for wl in (kuma, mqtt, sandbox, push):
+    # The public entry: Caddy on the machine with the public address.
+    entry = catalog["caddy"].instantiate(
+        "entry", "Public entry", {"public_addresses": "203.0.113.10"}, {}
+    )
+    entry.host_id, entry.state, entry.created_by = "linux:edge-01", WorkloadState.RUNNING, "anna"
+    _containers(store, entry)
+    for wl in (kuma, mqtt, sandbox, push, entry):
         wl.tests = [{**t, "ok": True, "detail": "200"} for t in wl.tests]
         store.put("workload", wl.id, wl.model_dump(mode="json"))
+    # The entry serves exactly what is stored: nothing to bring up to date.
+    from opstend.entry import service as entry_service
+
+    store.set_meta(
+        entry_service.APPLIED, json.dumps(entry_service.desired(store, catalog).digests())
+    )
+    # What Caddy in the entry reports, as the live watch would have noted it.
+    from opstend.entry import image as entry_image
+
+    store.set_meta(
+        entry_service.VERSIONS,
+        json.dumps({e.id: entry_image.default_version(catalog["caddy"])
+                    for e in entry_service.entries(store, catalog)}),
+    )  # fmt: skip
     from opstend.demo import backups
 
     store.replace_kind("backup", {})

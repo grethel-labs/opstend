@@ -79,6 +79,7 @@ nav:
       - Panoramica (Italiano): it/index.md
       - Resumen (Español): es/index.md
       - Try the demo: https://grethel-labs.github.io/opstend/demo/
+      - The online demo and its model: online-demo.md
   - Guide (English):
       - Set up and connect: guide/en/start.md
       - Add your own service: guide/en/services.md
@@ -138,6 +139,7 @@ nav:
       - Wiederherstellung nach Ausfall: de/wiederherstellung.md
       - Backups: backups.md
       - Secrets and OpenBao: secrets.md
+      - Publishing an application: publishing.md
       - Vulnerability data: vulnerability-data.md
       - Application updates: app-updates.md
       - When a host fails: resilience.md
