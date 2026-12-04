@@ -159,6 +159,11 @@ Tippe in einer Konsole eines Rechners oder Containers `@zorec` und eine Frage: E
 Bildschirm, erklärt und schlägt Befehle vor, die erst in deiner Shell laufen, wenn du Enter
 drückst.
 
+Zorec arbeitet auch als Infrastruktur-Agent in anderen Agentensystemen wie
+[Hermes Agent](https://hermes-agent.nousresearch.com/), Claude Code oder Codex: Sie stellen ihm
+Fragen oder übergeben ihm Aufgaben über MCP oder A2A, und jede Änderung wartet weiter auf deine
+Freigabe ([Zorec aus Hermes und anderen Agenten nutzen](docs/agents.md), englisch).
+
 Bring dein eigenes Modell mit: einen Server in deinem Netz (Ollama, llama.cpp, vLLM, LM Studio),
 einen API-Schlüssel für Claude, OpenAI, Gemini, Mistral oder OpenRouter oder ein Abo über die
 offiziellen Kommandozeilenwerkzeuge von Codex oder Gemini. Eine automatische Modellsuche prüft

@@ -32,6 +32,8 @@ class Tool:
     required: tuple[str, ...] = ()
     role: Role = Role.VIEWER
     changes: bool = False  # prepares a job
+    # May prepare jobs when asked to (ask_zorec with `prepare`); not read-only for clients.
+    may_prepare: bool = False
     items: str | None = None  # the list in the answer that `search` and `limit` narrow
     shown: int = 100  # how many of them, unless `limit` says otherwise
     fixed: dict[str, Any] = field(default_factory=dict)  # always sent in the body
@@ -306,12 +308,23 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "ask_zorec",
         "Ask Zorec",
-        "Ask Zorec, OpsTend's own assistant, a question about this fleet in plain language. "
-        "It answers from the live state and may suggest jobs; it changes nothing.",
+        "Ask Zorec, OpsTend's infrastructure agent, a question about this fleet or hand it a "
+        "task in plain language. It looks the live state up itself and answers. With "
+        "`prepare` (an access that may prepare changes) the changes it proposes come back "
+        "as jobs that wait until a person approves them in OpsTend; without it, as "
+        "proposals. It never runs or approves anything.",
         "POST",
-        "/api/zorec",
-        params={"question": _text("The question.", minLength=1, maxLength=2000)},
+        "/api/zorec/agent",
+        params={
+            "question": _text("The question or task.", minLength=1, maxLength=2000),
+            "prepare": {
+                "type": "boolean",
+                "description": "Prepare the jobs Zorec proposes, for a person to approve "
+                "(default false: only propose).",
+            },
+        },
         required=("question",),
+        may_prepare=True,
     ),
 )
 

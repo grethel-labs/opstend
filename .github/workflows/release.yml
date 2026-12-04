@@ -70,6 +70,10 @@ jobs:
         run: |
           mkdir release
           cp dist/* packaging/install.sh release/
+          # The plugin for Hermes Agent (and other Agent Plugins hosts): docs/agents.md.
+          sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"${VERSION}\"/" integrations/hermes/opstend/plugin.json
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+            -C integrations/hermes -czf release/opstend-hermes-plugin.tar.gz opstend
           # What is inside, as CycloneDX software bills of materials (signed with the rest).
           uv export --format cyclonedx1.5 --no-dev --no-emit-project -q -o "release/opstend-${VERSION}-python.cdx.json"
           (cd web && npx --yes @cyclonedx/cyclonedx-npm@7.0.1 --omit dev --output-format JSON --output-file "../release/opstend-${VERSION}-web.cdx.json")

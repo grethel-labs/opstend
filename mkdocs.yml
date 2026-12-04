@@ -134,6 +134,7 @@ nav:
   - Operate / Betrieb:
       - Adapters built with AI: adapters.md
       - AI programs (MCP): mcp.md
+      - Zorec in other agent systems: agents.md
       - Zorec's model, run by OpsTend: model-service.md
       - Disaster recovery: disaster-recovery.md
       - Wiederherstellung nach Ausfall: de/wiederherstellung.md

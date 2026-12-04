@@ -103,7 +103,7 @@ def test_no_tool_leads_to_an_approval_or_a_secret():
         if tool.method != "GET":
             assert tool.path in (
                 "/api/network/explain",
-                "/api/zorec",
+                "/api/zorec/agent",
                 "/api/workloads/{id}/actions",
                 "/api/guests/{id}/jobs",
                 "/api/rollouts",

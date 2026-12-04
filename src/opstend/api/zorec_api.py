@@ -6,7 +6,7 @@ import asyncio
 import json
 from collections.abc import Callable
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -15,6 +15,7 @@ from opstend.api.console_api import shell_on
 from opstend.core.policy import PRESETS as POLICY_PRESETS
 from opstend.core.policy import preset as policy_preset
 from opstend.i18n import tr
+from opstend.zorec import agents
 from opstend.zorec.assistant import console_help
 from opstend.zorec.commands import Decision, classify, decide
 from opstend.zorec.providers import PRESETS, ProviderConfig, ProviderError, build
@@ -50,6 +51,23 @@ class ConsoleQuestion(BaseModel):
     question: str = Field(max_length=2000)
     output: str = Field(default="", max_length=400_000)
     history: list[dict[str, str]] = Field(default_factory=list, max_length=12)
+
+
+class Turn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=8000)
+
+
+class AgentAsk(BaseModel):
+    question: str = Field(min_length=1, max_length=2000, description="The question or task")
+    prepare: bool = Field(
+        default=False,
+        description="Prepare the jobs Zorec proposes; they wait for a person's approval. "
+        "Needs an access that may prepare changes.",
+    )
+    history: list[Turn] = Field(
+        default_factory=list, max_length=20, description="Earlier turns of this conversation"
+    )
 
 
 def describe_target(rt: Runtime, target: str) -> str:
@@ -232,6 +250,41 @@ def routes(
         """The state and recent results of the automatic model search."""
         history = json.loads(rt.store.meta("zorec.selection") or "[]")
         return {"running": rt._selection_running, "history": history[-5:]}
+
+    limiter = agents.Limiter()
+
+    @app.post("/api/zorec/agent")
+    async def ask_for_an_agent(body: AgentAsk, s: Any = Depends(viewer)) -> Any:
+        """Zorec as an agent for other AI programs (MCP `ask_zorec`, A2A). Only an AI access
+        reaches it. Answers what the access may see; with `prepare` and an access that may
+        prepare changes, the jobs Zorec proposes are prepared and wait for a person's
+        approval. At most 20 questions per access in 5 minutes.
+        """
+        if not s.ai:
+            raise HTTPException(403, tr("This is for AI programs. People ask Zorec in the app."))
+        if not rt.ai.allowed(Capability.AGENTS):
+            raise HTTPException(
+                403,
+                tr("Zorec does not answer other AI programs. Allow it in Settings → Zorec & AI."),
+            )
+        if not limiter.allow(s.name):
+            raise HTTPException(
+                429,
+                tr(
+                    "Zorec answers at most {count} questions in {minutes} minutes for one AI access. Wait a moment.",
+                    count=limiter.limit,
+                    minutes=round(limiter.window / 60),
+                ),
+            )
+        return await agents.delegate(
+            app,
+            rt,
+            s,
+            body.question,
+            prepare=body.prepare,
+            history=[t.model_dump() for t in body.history],
+            dump=dump,
+        )
 
     @app.post("/api/zorec/console")
     async def console_question(body: ConsoleQuestion, s: Any = Depends(admin)) -> Any:

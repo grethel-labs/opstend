@@ -449,6 +449,7 @@ textarea.field { width: 100%; font-family: ui-monospace, monospace; font-size: 0
 .setup-how { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; }
 .copy code { display: block; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); overflow-wrap: anywhere; max-height: 96px; overflow-y: auto; }
+.copy code.block { white-space: pre; overflow-wrap: normal; overflow-x: auto; max-height: 280px; }
 .item .sub { display: block; color: var(--muted); font-size: 0.82rem; }
 
 /* --- system services and independent applications -----------------------------

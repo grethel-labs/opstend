@@ -156,6 +156,11 @@ panel and prepares jobs that run after your approval – with their progress rig
 In a host or container console, type `@zorec` and a question: it reads the screen, explains,
 and proposes commands that run in your shell only when you press Enter.
 
+Zorec also works as an infrastructure agent inside other agent systems such as
+[Hermes Agent](https://hermes-agent.nousresearch.com/), Claude Code or Codex: they ask it
+questions or hand it tasks over MCP or A2A, and every change still waits for your approval
+([Use Zorec from Hermes and other agents](docs/agents.md)).
+
 Bring your own model: a server in your network (Ollama, llama.cpp, vLLM, LM Studio), an API key
 for Claude, OpenAI, Gemini, Mistral or OpenRouter, or a subscription through the official Codex
 or Gemini command line tools. An automatic model search tests the models your providers offer

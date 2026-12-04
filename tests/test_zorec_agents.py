@@ -1,0 +1,404 @@
+"""Zorec for other AI agents: `ask_zorec` over MCP and Zorec as an A2A agent. The access
+decides what Zorec sees and prepares; a person approves; everything is limited and noted.
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from opstend.api.app import build_app
+from opstend.config import Config
+from opstend.runtime import Runtime
+from opstend.zorec import agents, assistant
+from opstend.zorec.providers import ProviderConfig, Reply, ToolCall
+from opstend.zorec.settings import Capability
+
+MODERN = "2026-07-28"
+
+
+class Model:
+    """A scripted model that can call tools."""
+
+    def __init__(self, *script, local=True):
+        self.config = ProviderConfig(
+            id="lab",
+            label="Lab",
+            kind="openai",
+            url="http://model/v1",
+            model="m",
+            context_tokens=64000,
+            local=local,
+        )
+        self.script, self.chats = list(script), []
+
+    @property
+    def model(self):
+        return self.config.model
+
+    async def models(self):
+        return [self.model]
+
+    async def chat(self, system, messages, tools, max_tokens=None):
+        self.chats.append({"system": system, "messages": list(messages), "tools": tools})
+        step = self.script.pop(0) if self.script else Reply("Nothing more.", "m")
+        return step(self.chats[-1]) if callable(step) else step
+
+    async def complete(self, system, messages, max_tokens=None):
+        return Reply("from the snapshot", self.model)
+
+
+def asks(name, arguments):
+    return Reply("", "m", tool_calls=[ToolCall("c1", name, arguments)])
+
+
+@pytest.fixture
+def client(monkeypatch):
+    assistant._no_tools.clear()
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as c:
+        s = c.get("/api/session", headers={"accept-language": "en"}).json()
+        c.headers["x-csrf-token"] = s["csrf"]
+        c.rt = rt  # type: ignore[attr-defined]
+
+        def use(model):
+            monkeypatch.setattr(type(rt), "provider", property(lambda _self: model))
+
+        c.use = use  # type: ignore[attr-defined]
+        yield c
+
+
+def access(client, name="hermes", role="operator"):
+    made = client.post("/api/tokens", json={"name": name, "role": role, "kind": "ai", "days": 1})
+    assert made.status_code == 201, made.text
+    return made.json()["token"]
+
+
+def mcp(client, token, name, agent="hermes-agent", **arguments):
+    """One tool call in the current MCP protocol, as another program sends it."""
+    meta = {
+        "io.modelcontextprotocol/protocolVersion": MODERN,
+        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientInfo": {"name": agent, "version": "0.23.3"},
+    }
+    response = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments, "_meta": meta},
+        },
+        headers={
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": MODERN,
+            "mcp-method": "tools/call",
+            "mcp-name": name,
+            "authorization": f"Bearer {token}",
+        },
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    return result["isError"], result["content"][0]["text"], result.get("structuredContent")
+
+
+def a2a(client, token, method, params=None, version="1.0"):
+    headers = {"authorization": f"Bearer {token}"} if token else {}
+    if version:
+        headers["a2a-version"] = version
+    return client.post(
+        "/a2a",
+        json={"jsonrpc": "2.0", "id": 7, "method": method, "params": params or {}},
+        headers=headers,
+    )
+
+
+def say(text, context=None):
+    message = {"messageId": "m1", "role": "ROLE_USER", "parts": [{"text": text}]}
+    if context:
+        message["contextId"] = context
+    return {"message": message}
+
+
+def photos(client):
+    return next(g for g in client.get("/api/guests").json() if g["name"] == "photos")
+
+
+def shutdown(client):
+    arguments = {"id": photos(client)["id"], "action": "power", "params": {"action": "shutdown"}}
+    return asks("prepare_vm_or_container_action", {**arguments, "label": "Shut photos down"})
+
+
+def jobs(client):
+    return {j["id"]: j for j in client.get("/api/jobs").json()}
+
+
+def noted(client, action="zorec.agent"):
+    return [e for e in client.rt.audit.entries() if e["action"] == action]
+
+
+# -- MCP: ask_zorec -----------------------------------------------------------------
+
+
+def test_a_task_becomes_jobs_that_wait_for_a_person_and_the_question_is_noted(client):
+    token = access(client)
+    model = Model(shutdown(client), Reply("I prepared shutting photos down.", "m"))
+    client.use(model)
+    before = set(jobs(client))
+    failed, text, found = mcp(
+        client, token, "ask_zorec", question="Shut photos down, please", prepare=True
+    )
+    assert not failed, text
+    result = found["result"]
+    assert result["mode"] == "prepare" and result["text"] == "I prepared shutting photos down."
+    (job,) = result["jobs"]
+    assert job["state"] == "awaiting_approval" and job["url"].endswith(f"/#/jobs/{job['id']}")
+    assert "approves it in OpsTend" in result["approval"]
+    made = jobs(client)
+    assert set(made) - before == {job["id"]}
+    assert made[job["id"]]["requested_by"] == "ai:hermes"
+    # Zorec was told that it answers a program, and that its jobs wait for a person.
+    assert "another AI program" in model.chats[0]["system"]
+    assert "approves it in OpsTend" in model.chats[0]["system"]
+    # It has no app and no shell here.
+    names = {t.name for t in model.chats[0]["tools"]}
+    assert not names & {"open_page", "highlight", "fill_field", "show_diagram", "propose_command"}
+    (entry,) = noted(client)
+    assert entry["actor"] == "ai:hermes"
+    assert entry["detail"]["access"] == "hermes"
+    assert entry["detail"]["agent"] == "hermes-agent 0.23.3"
+    assert entry["detail"]["via"] == "mcp"
+    assert entry["detail"]["jobs"] == [job["id"]] and entry["detail"]["model"] == "m"
+
+
+def test_the_access_cannot_approve_what_zorec_prepared(client):
+    token = access(client)
+    client.use(Model(shutdown(client), Reply("Prepared.", "m")))
+    job = mcp(client, token, "ask_zorec", question="Shut photos down", prepare=True)[2]["result"][
+        "jobs"
+    ][0]
+    bare = TestClient(client.app)
+    refused = bare.post(
+        f"/api/jobs/{job['id']}/approve", json={}, headers={"authorization": f"Bearer {token}"}
+    )
+    assert refused.status_code == 401
+    assert jobs(client)[job["id"]]["state"] == "awaiting_approval"
+
+
+def test_without_prepare_a_change_is_only_proposed(client):
+    token = access(client)
+    client.use(Model(Reply("Restarting would help.", "m")))
+    before = set(jobs(client))
+    failed, text, found = mcp(client, token, "ask_zorec", question="Why is photos slow?")
+    assert not failed, text
+    assert found["result"]["mode"] == "read" and found["result"]["jobs"] == []
+    assert set(jobs(client)) == before
+
+
+def test_a_look_only_access_never_prepares(client):
+    token = access(client, "reader", role="viewer")
+    model = Model(shutdown(client), Reply("No.", "m"))
+    client.use(model)
+    before = set(jobs(client))
+    failed, text, found = mcp(client, token, "ask_zorec", question="Shut photos down", prepare=True)
+    assert not failed, text
+    assert found["result"]["mode"] == "read" and found["result"]["jobs"] == []
+    assert not any(t.name.startswith("prepare_") for t in model.chats[0]["tools"])
+    assert set(jobs(client)) == before
+
+
+def test_proposals_from_the_rules_say_why_they_were_not_prepared(client):
+    """Without a model the rules answer; a viewer that asks for jobs is told it may only look."""
+    token = access(client, "reader", role="viewer")
+    failed, text, found = mcp(
+        client, token, "ask_zorec", question="Are there updates?", prepare=True
+    )
+    assert not failed, text
+    result = found["result"]
+    assert result["source"] == "rules" and "update" in result["text"].lower()
+    for proposal in result["proposals"]:
+        assert proposal["not_prepared"] == "This access may only look."
+    assert all(link["url"].startswith("http://testserver/") for link in result["links"])
+
+
+def test_the_annotation_says_ask_zorec_may_prepare(client):
+    token = access(client)
+    response = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+        headers={
+            "accept": "application/json, text/event-stream",
+            "authorization": f"Bearer {token}",
+            "mcp-protocol-version": "2025-11-25",
+        },
+    )
+    tools = {t["name"]: t for t in response.json()["result"]["tools"]}
+    assert tools["ask_zorec"]["annotations"]["readOnlyHint"] is False
+    assert "prepare" in tools["ask_zorec"]["inputSchema"]["properties"]
+
+
+def test_the_operator_can_turn_answering_agents_off(client):
+    token = access(client)
+    settings = client.get("/api/zorec/settings").json()["settings"]
+    settings["capabilities"][Capability.AGENTS] = False
+    assert client.put("/api/zorec/settings", json={"settings": settings}).status_code == 200
+    failed, text, _ = mcp(client, token, "ask_zorec", question="What is going on?")
+    assert failed and "403" in text and "does not answer other AI programs" in text
+    # Tools of OpsTend itself still work: only Zorec's answers are off.
+    assert not mcp(client, token, "fleet_overview")[0]
+
+
+def test_settings_stored_before_the_permission_existed_keep_answering(client):
+    stored = client.rt.ai.model_dump(mode="json")
+    del stored["capabilities"]["agents"]
+    from opstend.zorec.settings import AISettings
+
+    assert AISettings.model_validate(stored).allowed(Capability.AGENTS)
+
+
+def test_zorec_never_uses_a_model_outside_the_network_without_permission(client, monkeypatch):
+    """The provider chosen in the settings leaves the network, and sending data out is
+    not allowed: Zorec answers with rules, the cloud model is never asked."""
+    cloud = Model(Reply("from the cloud", "m"), local=False)
+    ai = client.rt.ai.model_copy(deep=True)
+    ai.enabled, ai.providers, ai.active = True, [cloud.config], "lab"
+    ai.capabilities[Capability.EXTERNAL] = False
+    monkeypatch.setattr(client.rt, "provider_for", lambda _cfg: cloud)
+    monkeypatch.setattr(type(client.rt), "ai", property(lambda _self: ai))
+    token = access(client)
+    failed, text, found = mcp(client, token, "ask_zorec", question="Are there updates?")
+    assert not failed, text
+    assert found["result"]["source"] == "rules" and cloud.chats == []
+    ai.capabilities[Capability.EXTERNAL] = True
+    found = mcp(client, token, "ask_zorec", question="Tell me a story about my machines")[2]
+    assert found["result"]["source"] == "model" and cloud.chats
+
+
+def test_each_access_has_a_limit(monkeypatch):
+    monkeypatch.setattr(agents, "QUESTIONS", 2)
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as c:
+        s = c.get("/api/session", headers={"accept-language": "en"}).json()
+        c.headers["x-csrf-token"] = s["csrf"]
+        one, other = access(c, "one"), access(c, "other")
+        assert not mcp(c, one, "ask_zorec", question="Are there updates?")[0]
+        assert not mcp(c, one, "ask_zorec", question="Are there updates?")[0]
+        failed, text, _ = mcp(c, one, "ask_zorec", question="Are there updates?")
+        assert failed and "429" in text and "at most 2 questions" in text
+        assert not mcp(c, other, "ask_zorec", question="Are there updates?")[0]
+
+
+def test_people_and_programs_each_have_their_own_way(client):
+    refused = client.post("/api/zorec/agent", json={"question": "Hi"})
+    assert refused.status_code == 403 and "for AI programs" in refused.json()["detail"]
+
+
+# -- A2A ------------------------------------------------------------------------------
+
+
+def test_the_agent_card_follows_a2a(client):
+    found = client.get("/.well-known/agent-card.json")
+    assert found.status_code == 200 and "max-age" in found.headers["cache-control"]
+    card = found.json()
+    for field in (
+        "name",
+        "description",
+        "supportedInterfaces",
+        "version",
+        "capabilities",
+        "defaultInputModes",
+        "defaultOutputModes",
+        "skills",
+    ):
+        assert card[field], field
+    assert card["supportedInterfaces"] == [
+        {"url": "http://testserver/a2a", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}
+    ]
+    assert card["capabilities"] == {"streaming": False, "pushNotifications": False}
+    assert card["securitySchemes"]["opstend"]["httpAuthSecurityScheme"]["scheme"] == "Bearer"
+    assert card["securityRequirements"] == [{"schemes": {"opstend": {"list": []}}}]
+    for skill in card["skills"]:
+        assert {"id", "name", "description", "tags"} <= set(skill)
+
+
+def test_a2a_needs_an_ai_access_and_version_1_0(client):
+    token, script = access(client), access_api(client)
+    assert a2a(client, None, "SendMessage", say("Hi")).status_code == 401
+    assert a2a(client, script, "SendMessage", say("Hi")).status_code == 401
+    old = a2a(client, token, "SendMessage", say("Hi"), version=None).json()
+    assert old["error"]["code"] == -32009
+    assert a2a(client, token, "SendMessage", say("Hi"), version="1.0").status_code == 200
+    foreign = client.post(
+        "/a2a",
+        json={"jsonrpc": "2.0", "id": 1, "method": "GetTask", "params": {"id": "x"}},
+        headers={
+            "authorization": f"Bearer {token}",
+            "a2a-version": "1.0",
+            "origin": "https://evil.example",
+        },
+    )
+    assert foreign.status_code == 403
+
+
+def access_api(client):
+    made = client.post("/api/tokens", json={"name": "script", "role": "operator", "kind": "api"})
+    return made.json()["token"]
+
+
+def test_a2a_hands_zorec_a_task_and_keeps_the_conversation(client):
+    token = access(client, "zorec-peer")
+    model = Model(shutdown(client), Reply("Prepared shutting photos down.", "m"))
+    client.use(model)
+    answer = a2a(client, token, "SendMessage", say("Shut photos down", context="c-1")).json()
+    task = answer["result"]["task"]
+    assert task["status"]["state"] == "TASK_STATE_COMPLETED" and task["contextId"] == "c-1"
+    text, data = task["artifacts"][0]["parts"]
+    assert text["text"].startswith("Prepared shutting photos down.")
+    assert "wait for a person's approval" in text["text"]
+    (job,) = data["data"]["jobs"]
+    assert jobs(client)[job["id"]]["state"] == "awaiting_approval"
+    assert jobs(client)[job["id"]]["requested_by"] == "ai:zorec-peer"
+    assert noted(client)[0]["detail"]["via"] == "a2a"
+    # The next message of the same conversation brings the earlier turn along.
+    model.script = [Reply("It is still waiting for approval.", "m")]
+    again = a2a(client, token, "SendMessage", say("And now?", context="c-1")).json()
+    assert again["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
+    sent = [m["content"] for m in model.chats[-1]["messages"] if isinstance(m.get("content"), str)]
+    assert "Shut photos down" in sent and any(s.startswith("Prepared shutting") for s in sent)
+    # Tasks can be read back by the same access, and by nobody else.
+    got = a2a(client, token, "GetTask", {"id": task["id"], "historyLength": 0}).json()
+    assert got["result"]["id"] == task["id"] and got["result"]["history"] == []
+    listed = a2a(client, token, "ListTasks", {"contextId": "c-1"}).json()["result"]
+    assert listed["totalSize"] == 2 and "artifacts" not in listed["tasks"][0]
+    other = access(client, "other")
+    assert a2a(client, other, "GetTask", {"id": task["id"]}).json()["error"]["code"] == -32001
+    assert a2a(client, token, "CancelTask", {"id": task["id"]}).json()["error"]["code"] == -32002
+
+
+def test_a2a_says_clearly_what_it_does_not_do(client):
+    token = access(client)
+    for method, code in (
+        ("SendStreamingMessage", -32004),
+        ("SubscribeToTask", -32004),
+        ("CreateTaskPushNotificationConfig", -32003),
+        ("GetExtendedAgentCard", -32007),
+        ("Approve", -32601),
+    ):
+        assert a2a(client, token, method, say("x")).json()["error"]["code"] == code, method
+    nothing = {"message": {"messageId": "m", "role": "ROLE_USER", "parts": [{"url": "x"}]}}
+    assert a2a(client, token, "SendMessage", nothing).json()["error"]["code"] == -32005
+    agent = {"message": {"messageId": "m", "role": "ROLE_AGENT", "parts": [{"text": "x"}]}}
+    assert a2a(client, token, "SendMessage", agent).json()["error"]["code"] == -32602
+
+
+def test_a2a_refusals_are_tasks_or_http_429(client, monkeypatch):
+    token = access(client)
+    settings = client.get("/api/zorec/settings").json()["settings"]
+    settings["capabilities"][Capability.AGENTS] = False
+    client.put("/api/zorec/settings", json={"settings": settings})
+    task = a2a(client, token, "SendMessage", say("Hi")).json()["result"]["task"]
+    assert task["status"]["state"] == "TASK_STATE_REJECTED"
+    assert "does not answer other AI programs" in task["status"]["message"]["parts"][0]["text"]
+    settings["capabilities"][Capability.AGENTS] = True
+    client.put("/api/zorec/settings", json={"settings": settings})
+    monkeypatch.setattr(agents.Limiter, "allow", lambda _self, _key: False)
+    limited = a2a(client, token, "SendMessage", say("Hi"))
+    assert limited.status_code == 429 and limited.headers["retry-after"] == "60"

@@ -160,6 +160,11 @@ Dans une console d'hôte ou de conteneur, tapez `@zorec` et une question : il li
 explique et propose des commandes qui ne s'exécutent dans votre shell que lorsque vous
 appuyez sur Entrée.
 
+Zorec travaille aussi comme agent d'infrastructure dans d'autres systèmes d'agents comme
+[Hermes Agent](https://hermes-agent.nousresearch.com/), Claude Code ou Codex : ils lui posent des
+questions ou lui confient des tâches via MCP ou A2A, et chaque modification attend toujours votre
+approbation ([Utiliser Zorec depuis Hermes et d'autres agents](docs/agents.md), en anglais).
+
 Apportez votre propre modèle : un serveur dans votre réseau (Ollama, llama.cpp, vLLM,
 LM Studio), une clé d'API pour Claude, OpenAI, Gemini, Mistral ou OpenRouter, ou un
 abonnement via les outils en ligne de commande officiels de Codex ou de Gemini. Une

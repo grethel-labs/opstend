@@ -158,6 +158,11 @@ avanzamento direttamente nella chat.
 In una console di host o container scrivi `@zorec` e una domanda: legge lo schermo, spiega
 e propone comandi che girano nella tua shell solo quando premi Invio.
 
+Zorec lavora anche come agente di infrastruttura dentro altri sistemi di agenti come
+[Hermes Agent](https://hermes-agent.nousresearch.com/), Claude Code o Codex: gli fanno domande o
+gli affidano compiti tramite MCP o A2A, e ogni modifica attende comunque la tua approvazione
+([Usare Zorec da Hermes e altri agenti](docs/agents.md), in inglese).
+
 Porta il tuo modello: un server nella tua rete (Ollama, llama.cpp, vLLM, LM Studio), una
 chiave API per Claude, OpenAI, Gemini, Mistral o OpenRouter, o un abbonamento tramite gli
 strumenti a riga di comando ufficiali di Codex o Gemini. Una ricerca automatica del modello

@@ -52,7 +52,7 @@ def spec(tool: Tool) -> types.Tool:
         input_schema=tool.input_schema(),
         annotations=types.ToolAnnotations(
             title=tool.title,
-            read_only_hint=not tool.changes,
+            read_only_hint=not (tool.changes or tool.may_prepare),
             destructive_hint=False,  # a change only ever waits for a person
             open_world_hint=False,
         ),
@@ -81,6 +81,10 @@ def build(
     ) -> types.CallToolResult:
         session = who(ctx)
         name, arguments = params.name, dict(params.arguments or {})
+        info = (params.meta or {}).get("io.modelcontextprotocol/clientInfo")
+        if session.via == "mcp" and isinstance(info, dict) and info.get("name"):
+            # The current protocol names the program in every request.
+            session.agent = f"{info['name']} {info.get('version', '')}".strip()[:80]
         ok = False
         try:
             if name in own:

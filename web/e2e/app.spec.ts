@@ -684,6 +684,26 @@ test("an AI program gets its own access, which cannot be an administrator", asyn
   await expect(row).toHaveCount(0);
 });
 
+test("Hermes Agent gets an AI access that looks, and the steps to paste", async ({ page }) => {
+  await page.goto("/#/settings?tab=api");
+  const card = page.getByTestId("agent-systems");
+  await expect(card.locator('select[name="agent-role"]')).toHaveValue("viewer");
+  await card.getByRole("button", { name: "Connect Hermes Agent" }).click();
+  const steps = page.getByTestId("hermes-steps");
+  await expect(steps).toContainText("OPSTEND_TOKEN=ot_");
+  await expect(steps).toContainText("1. Put the token");
+  await expect(steps).toContainText("mcp_servers:");
+  await expect(steps).toContainText('Authorization: "Bearer ${OPSTEND_TOKEN}"');
+  await expect(steps).toContainText("a2a_agents:");
+  await expect(steps).toContainText("opstend-hermes-plugin.tar.gz");
+  await page.getByRole("button", { name: "I saved it" }).click();
+  const row = page.locator(".item", { hasText: "hermes" });
+  await expect(row).toContainText("AI access");
+  await expect(row).toContainText("Look only");
+  await row.getByRole("button", { name: "Revoke" }).click();
+  await expect(row).toHaveCount(0);
+});
+
 test("an external host can use your own VPN instead", async ({ page }) => {
   await page.goto("/#/infra/add");
   await page.getByRole("button", { name: /External host/ }).click();

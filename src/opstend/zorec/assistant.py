@@ -133,6 +133,11 @@ Rules:
 TOOL_EDIT_RULE = """- To suggest a change, call the matching prepare_* tool: the person only gets a
   button. Say what the button would do; do not say it is done or prepared."""
 TOOL_READ_RULE = "- Read-only mode: do not suggest changes."
+TOOL_AGENT_EDIT_RULE = """- To suggest a change, call the matching prepare_* tool. After your answer it becomes a
+  job that waits until a person approves it in OpsTend. Say what it would do; never say it is
+  done."""
+AGENT_RULE = """- You answer another AI program that acts for a person, not a person in the app. Give
+  names, ids and states plainly; there are no pages, buttons or shell commands for it."""
 TOOL_UI_RULE = """- You can act in the app: open_page, highlight, fill_field and show_diagram.
   Pages: {pages}."""
 TOOL_RUN_RULE = """- To look into a machine or a container, use propose_command. {change} While you wait
@@ -940,14 +945,15 @@ class Zorec:
         lang: str,
         history: list[dict[str, str]],
         ruled: Answer | None,
+        agent: bool = False,
     ) -> Answer:
         """The model looks things up itself, with Zorec's tools over MCP."""
         found = Collected()
         local: list[server.Local] = []
-        rules = []
+        rules = [AGENT_RULE] if agent else []
         if mode == Mode.EDIT:
-            local += offers(toolbox, found)
-            rules.append(TOOL_EDIT_RULE)
+            local += offers(toolbox, found, agent=agent)
+            rules.append(TOOL_AGENT_EDIT_RULE if agent else TOOL_EDIT_RULE)
         else:
             rules.append(TOOL_READ_RULE)
         if self.can(Capability.GUIDE):
@@ -1078,7 +1084,9 @@ class Zorec:
         lang: str | None = None,
         history: list[dict[str, str]] | None = None,
         toolbox: Toolbox | None = None,
+        agent: bool = False,
     ) -> Answer:
+        """`agent`: the question comes from another AI program (see `zorec.agents`)."""
         question = question.strip()[:2000]
         lang = lang or i18n.current.get()
         if not self.can(Capability.PROPOSE):
@@ -1116,6 +1124,8 @@ class Zorec:
             if self.can(Capability.EXECUTE) and self.run_mode != "off"
             else "",
         )
+        if agent:
+            system += "\n" + AGENT_RULE
         reply = None
         error: ProviderError | None = None
         used: Provider | None = None
@@ -1123,7 +1133,7 @@ class Zorec:
             if toolbox is not None and uses_tools(provider):
                 try:
                     return await self._with_tools(
-                        provider, toolbox, question, page, mode, lang, history or [], ruled
+                        provider, toolbox, question, page, mode, lang, history or [], ruled, agent
                     )
                 except ToolsUnsupported as exc:
                     log.info("%s cannot call tools: %s", provider.model, exc)

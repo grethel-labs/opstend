@@ -13,7 +13,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from opstend.core.models import Model
 from opstend.i18n import tr
@@ -30,6 +30,7 @@ class Capability(StrEnum):
     ADAPTERS = "adapters"  # draft adapters from repositories and test them in sandboxes
     TRIAGE = "triage"  # explain new incidents and findings in the background
     EXECUTE = "execute"  # run shell commands on hosts and containers from the chat
+    AGENTS = "agents"  # answer other AI programs (MCP ask_zorec, A2A) with an AI access
 
 
 DEFAULT_CAPABILITIES: dict[str, bool] = {
@@ -42,7 +43,11 @@ DEFAULT_CAPABILITIES: dict[str, bool] = {
     Capability.ADAPTERS: True,
     Capability.TRIAGE: False,
     Capability.EXECUTE: False,
+    Capability.AGENTS: True,
 }
+
+# Answering other AI programs was on before it became a permission of its own.
+ADDED_LATER = (Capability.AGENTS,)
 
 REQUIRES: dict[str, list[str]] = {
     Capability.RUN: [Capability.PROPOSE],
@@ -164,6 +169,18 @@ def catalog() -> dict[str, Any]:
                 "risk": "high",
             },
             {
+                "id": Capability.AGENTS,
+                "label": tr("Work for other AI agents"),
+                "description": tr(
+                    "AI programs with an AI access (such as Hermes Agent or Claude Code) can ask Zorec and hand it tasks, over MCP or A2A. Zorec sees what the access may see; changes become jobs that a person approves."
+                ),
+                "features": [
+                    tr("ask_zorec for MCP programs"),
+                    tr("Zorec as an A2A agent"),
+                ],
+                "risk": "low",
+            },
+            {
                 "id": Capability.TRIAGE,
                 "label": tr("Explain in the background"),
                 "description": tr(
@@ -228,6 +245,14 @@ class AISettings(Model):
     capabilities: dict[str, bool] = Field(default_factory=lambda: dict(DEFAULT_CAPABILITIES))
     selection: Selection = Field(default_factory=Selection)
     execution: Execution = Field(default_factory=Execution)
+
+    @model_validator(mode="after")
+    def _new_permissions(self) -> AISettings:
+        # A permission added after settings were stored starts at its default; any other
+        # missing permission stays off, as before.
+        for cap in ADDED_LATER:
+            self.capabilities.setdefault(cap, DEFAULT_CAPABILITIES[cap])
+        return self
 
     def allowed(self, cap: Capability) -> bool:
         if not self.capabilities.get(cap, False):

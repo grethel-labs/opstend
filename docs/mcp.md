@@ -46,13 +46,13 @@ Browsers and programs that trusted the old certificate must then trust the new o
 | It can | It cannot |
 | --- | --- |
 | Read the state of systems, VMs and containers, applications, backups, network, security findings, updates, jobs, events and the cluster | Approve or reject any job, its own included |
-| Ask Zorec | See or set a password, key or any other secret |
+| Ask Zorec, or hand it a task ([Zorec in other agent systems](agents.md)) | See or set a password, key or any other secret |
 | With *prepare*: prepare jobs for applications, VMs and containers, update rollouts and network fixes. They wait until a person approves them | Install applications or change their settings (these take passwords), add or remove machines, manage users or tokens, open consoles, change settings |
 
 These rules do not depend on the model behaving well:
 
-- An AI access works **only** on `/mcp`. The REST API refuses it, so there is no other
-  route to the approval.
+- An AI access works **only** on `/mcp` (and on `/a2a`, [Zorec as an A2A agent](agents.md)).
+  The REST API refuses it, so there is no other route to the approval.
 - Each tool is a REST request made with the rights of that access, so the same checks
   apply as in the web app. An AI session never has more than the operator role, and the
   routes that approve refuse it even if a tool for them were ever added.

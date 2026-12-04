@@ -86,8 +86,11 @@ def _text(value: Any, limit: int) -> str:
     return str(value or "")[:limit]
 
 
-def offers(toolbox: Toolbox, found: Collected) -> list[server.Local]:
-    """Every changing tool the person may use, as an offer: a button, nothing else."""
+def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[server.Local]:
+    """Every changing tool the person may use, as an offer: a button, nothing else. For
+    another AI program (`agent`) an offer is prepared as a job after the answer
+    (`zorec.agents`), which a person then approves.
+    """
 
     def make(tool: Tool) -> server.Local:
         schema = tool.input_schema()
@@ -105,12 +108,22 @@ def offers(toolbox: Toolbox, found: Collected) -> list[server.Local]:
             found.offers.append(
                 {"title": label or tool.title, "tool": tool.name, "arguments": arguments}
             )
+            if agent:
+                return (
+                    "After your answer this becomes a job that waits for a person's approval "
+                    "in OpsTend. Nothing has happened yet."
+                )
             return "The person now has a button for this. Nothing has happened yet."
 
+        lead = (
+            "Becomes a job after your answer, which a person approves in OpsTend. "
+            if agent
+            else "Offers the person a button. Only if they press it is a job prepared, "
+            "which they then approve. "
+        )
         spec = types.Tool(
             name=tool.name,
-            description="Offers the person a button. Only if they press it is a job prepared, "
-            "which they then approve. " + tool.description.replace("It does NOT run: ", ""),
+            description=lead + tool.description.replace("It does NOT run: ", ""),
             input_schema=schema,
         )
         return server.Local(spec, offer)
