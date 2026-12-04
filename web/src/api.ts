@@ -154,6 +154,7 @@ export type Finding = {
   id: string; target: string; kind: string; severity: "low" | "medium" | "high" | "critical"; title: string;
   detail: string; cve: string | null; package: string | null; installed: string | null; fixed: string | null;
   kev: boolean; epss: number | null; exposed: boolean; recommendation: string | null;
+  first_seen: string; resolved_at: string | null;
 };
 
 export type Service = {

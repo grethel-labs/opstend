@@ -282,6 +282,65 @@ test("an application is installed into a sandbox with isolation preview", async 
   await expect(page.getByRole("cell", { name: /Whoami test service \(Sandbox\)/ })).toBeVisible();
 });
 
+test("the security page says where its data comes from, scans when asked and shows what was fixed", async ({ page }) => {
+  await page.goto("/#/security");
+  const source = page.getByTestId("scan-source");
+  await expect(source).toContainText("Vulnerability data:");
+  await expect(source).toContainText("OpsTend asked osv.dev, the CISA KEV catalog and EPSS directly");
+  await expect(source.getByRole("link", { name: "Change the source" })).toHaveAttribute("href", "#/apps?tab=system");
+  const fixed = page.locator("section.card", { has: page.getByRole("heading", { name: "Fixed in the last 30 days" }) });
+  await expect(fixed).toContainText("CVE-2026-28190 in curl");
+  await expect(fixed).toContainText("fixed");
+  await expect(page.locator("section.card", { has: page.getByRole("heading", { name: "Findings by urgency" }) })).not.toContainText("CVE-2026-28190");
+  // Asking twice within ten minutes: the second answer says when the next scan can start.
+  const scan = page.getByRole("button", { name: "Scan now" });
+  await scan.click();
+  await expect(scan).toBeEnabled({ timeout: 15_000 });
+  await scan.click();
+  await expect(source).toContainText(/The next one can start in \d+ minutes/);
+});
+
+test("vulnerability data is a system service: built in, run by OpsTend in one job, and back", async ({ page }) => {
+  await page.goto("/#/apps?tab=system");
+  await expect(page.locator("[data-zorec='slot-vulnerability-data']")).toContainText("Built in");
+  const card = page.getByTestId("vulnerability-data");
+  await expect(card).toContainText("Built in: OpsTend asks osv.dev, the CISA KEV catalog and EPSS itself");
+  await expect(card).toContainText("Fedora, Arch Linux");
+
+  // A service that cannot be reached is not saved, and the answer says what to do.
+  await page.locator("[name=vulnerability-address]").fill("https://advisories.invalid");
+  await page.locator("[name=vulnerability-key]").fill("not-a-real-key");
+  await page.getByRole("button", { name: "Test and save" }).click();
+  const tried = page.getByTestId("vulnerability-test");
+  await expect(tried).toContainText("cannot be used", { timeout: 30_000 });
+  await expect(tried).toContainText("Check that the service runs");
+  await expect(card).toContainText("Built in:");
+
+  // Let OpsTend run it: one job, which says what it waits for.
+  await page.getByRole("button", { name: "Prepare" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("has loaded its vulnerability data for the first time");
+  await expect(dialog).toContainText("Ask Advisories a real question, then let the security scan use it");
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+  await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
+  await page.goto("/#/apps?tab=system");
+  await expect(card).toContainText("A vulnerability data service that OpsTend runs", { timeout: 30_000 });
+  await card.getByRole("button", { name: "Test" }).click();
+  await expect(page.getByTestId("vulnerability-test").first()).toContainText("The service answers.");
+  await expect(card.getByRole("link", { name: /Advisories/ })).toBeVisible();
+  await expect(page.locator("[data-zorec='slot-vulnerability-data']")).toContainText("Run by OpsTend");
+  await expect(page.getByRole("checkbox", { name: "While the service does not answer, ask the public services directly" })).toBeChecked();
+
+  // And back: one job that also removes the application.
+  await page.getByRole("button", { name: "Go back to built in and remove the service" }).click();
+  await expect(dialog).toContainText("Remove Advisories");
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
+  await page.goto("/#/apps?tab=system");
+  await expect(card).toContainText("Built in:", { timeout: 30_000 });
+});
+
 test("theme toggles to dark and the app stays readable", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Change theme" }).click();

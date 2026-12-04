@@ -72,6 +72,8 @@ def _plain(value: Any) -> Any:
         return {"__time__": value.isoformat()}
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
+    if isinstance(value, dict) and value.keys() in ({"__time__"}, {"__i18n__"}):
+        return value  # already stored this way: a text built again from a stored one
     return str(value)
 
 

@@ -32,6 +32,7 @@ class Slot(StrEnum):
     AI_MODEL = "ai-model"
     CREDENTIAL_BROKER = "credential-broker"
     BACKUPS = "backups"
+    VULNERABILITY_DATA = "vulnerability-data"
     STORAGE = "storage"
     PUBLIC_ENTRY = "public-entry"
 
@@ -55,6 +56,7 @@ def titles() -> dict[Slot, str]:
         Slot.AI_MODEL: tr("AI model"),
         Slot.CREDENTIAL_BROKER: tr("Credentials for AI"),
         Slot.BACKUPS: tr("Backups"),
+        Slot.VULNERABILITY_DATA: tr("Vulnerability data"),
         Slot.STORAGE: tr("Shared storage"),
         Slot.PUBLIC_ENTRY: tr("Public access"),
     }
@@ -141,6 +143,10 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
         tr("Every night to another host of the fleet."),
         "/apps",
     )
+    from opstend import vulndata
+
+    kind, sentence = vulndata.describe(rt)
+    found[Slot.VULNERABILITY_DATA] = (Provider(kind), sentence, "/security")
 
     channel = rt.notification_channel
     if channel.enabled:

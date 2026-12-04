@@ -106,6 +106,7 @@ d'abord dans un bac à sable.
 
 | Application | Ce qu'elle fait |
 | --- | --- |
+| [Advisories](https://github.com/grethel-labs/advisories) | Indique quelles vulnérabilités connues touchent une liste de paquets, à partir d'une copie locale des données OSV, CISA KEV et FIRST EPSS. |
 | [Gitea](https://gitea.com) | Hébergement Git avec tickets, pull requests et paquets. |
 | [Home Assistant](https://www.home-assistant.io) | Domotique pour l'éclairage, les capteurs et les appareils. |
 | [Inference](https://github.com/grethel-labs/inference) | Modèles de langage sur votre propre matériel derrière une API compatible OpenAI (llama.cpp). Tourne sur le CPU. |

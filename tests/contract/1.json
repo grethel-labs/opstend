@@ -34,6 +34,14 @@
    ],
    "body": []
   },
+  "DELETE /api/vulnerability-data/external": {
+   "required": [],
+   "body": []
+  },
+  "DELETE /api/vulnerability-data/managed": {
+   "required": [],
+   "body": []
+  },
   "GET /api/account/security": {
    "required": [],
    "body": []
@@ -274,6 +282,10 @@
    "body": []
   },
   "GET /api/vpn": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/vulnerability-data": {
    "required": [],
    "body": []
   },
@@ -977,6 +989,10 @@
     "share"
    ]
   },
+  "POST /api/security/scan": {
+   "required": [],
+   "body": []
+  },
   "POST /api/session": {
    "required": [
     "body:password",
@@ -1060,6 +1076,20 @@
    ],
    "body": [
     "target"
+   ]
+  },
+  "POST /api/vulnerability-data/managed": {
+   "required": [],
+   "body": [
+    "host"
+   ]
+  },
+  "POST /api/vulnerability-data/test": {
+   "required": [],
+   "body": [
+    "address",
+    "ca_pem",
+    "key"
    ]
   },
   "POST /api/workloads": {
@@ -1321,6 +1351,25 @@
     "remove_second_factor",
     "role",
     "your_password"
+   ]
+  },
+  "PUT /api/vulnerability-data": {
+   "required": [
+    "body:fallback"
+   ],
+   "body": [
+    "fallback"
+   ]
+  },
+  "PUT /api/vulnerability-data/external": {
+   "required": [
+    "body:address"
+   ],
+   "body": [
+    "address",
+    "ca_pem",
+    "fallback",
+    "key"
    ]
   },
   "PUT /api/workloads/{workload_id}/backup-policy": {

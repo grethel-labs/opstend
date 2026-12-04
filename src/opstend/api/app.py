@@ -35,6 +35,7 @@ from opstend.api import (
     onboarding_api,
     proxmox_api,
     secrets_api,
+    vulnerability_api,
     zorec_api,
 )
 from opstend.api import disaster as disaster_api
@@ -71,6 +72,7 @@ from opstend.network import graph as netgraph
 from opstend.network import modules as network_modules
 from opstend.network import plantuml
 from opstend.runtime import Runtime
+from opstend.security import fleet as security_scan
 from opstend.updates import host_mode, releases
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
@@ -700,6 +702,7 @@ def build_app(rt: Runtime) -> FastAPI:
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)
     secrets_api.routes(app, rt, admin, interactive)
     model_service_api.routes(app, rt, admin)
+    vulnerability_api.routes(app, rt, viewer, operator, admin)
     identity_api.routes(app, rt, sessions, admin, interactive, set_cookie)
 
     @app.get("/api/web-certificate", tags=["API tokens"])
@@ -1156,13 +1159,19 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/security")
     async def security_view(_: Session = Depends(viewer)) -> dict[str, Any]:
-        """Findings (vulnerabilities and hardening), most severe and most likely exploited first."""
+        """Findings (vulnerabilities and hardening), most severe and most likely exploited
+        first. `resolved`: findings a later scan no longer found, kept for 30 days with
+        `resolved_at`. `source`: where the vulnerability data of the last scan came from
+        and how old it was.
+        """
         f = rt.fleet()
         order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
         findings = sorted(f.findings(), key=lambda x: (order[x.severity], -(x.epss or 0)))
         return {
             "findings": dump(findings),
             "network": [insight(i) for i in f.insights if i.code == "segmentation-open"],
+            "source": security_scan.shown(rt.store),
+            "resolved": dump(f.resolved_findings()),
         }
 
     def rollout_targets(only: list[str] | None) -> tuple[list[rollout.Target], dict[str, str]]:

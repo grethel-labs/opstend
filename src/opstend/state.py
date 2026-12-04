@@ -67,7 +67,13 @@ class Fleet:
         return self._all("service", Service)
 
     def findings(self) -> list[Finding]:
-        return self._all("finding", Finding)
+        """The open findings: what is there now."""
+        return [f for f in self._all("finding", Finding) if f.resolved_at is None]
+
+    def resolved_findings(self) -> list[Finding]:
+        """Findings a scan no longer found (fixed); kept for 30 days, newest first."""
+        gone = [f for f in self._all("finding", Finding) if f.resolved_at is not None]
+        return sorted(gone, key=lambda f: f.resolved_at or f.first_seen, reverse=True)
 
     def updates(self) -> list[Update]:
         found = self._all("update", Update)

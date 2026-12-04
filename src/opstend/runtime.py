@@ -32,6 +32,7 @@ from opstend import (
     notify,
     secretstore,
     setup,
+    vulndata,
     webpush,
 )
 from opstend.adapters.runner import Runner
@@ -52,7 +53,7 @@ from opstend.cluster.remote import Machines
 from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
 from opstend.core.audit import AuditLog
-from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, Step
+from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, Step, StepState
 from opstend.core.models import (
     Node,
     NodeState,
@@ -70,6 +71,7 @@ from opstend.i18n import tr
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
 from opstend.secrets import DataKey, Vault
+from opstend.security import fleet as security_scan
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
@@ -121,6 +123,11 @@ def _data_key(data: Path) -> DataKey:
     if not path.exists() and Identity(data).membership().get("founder") is False:
         return DataKey.generate()
     return DataKey.load_or_create(path)
+
+
+def _template(meta: dict[str, Any] | None, text: str) -> dict[str, Any]:
+    """The template and parameters of a stored text, for `I18nStr`."""
+    return {"template": (meta or {}).get("t", text), "params": (meta or {}).get("p", {})}
 
 
 def local_resources() -> tuple[Resources, Usage]:
@@ -233,6 +240,9 @@ class Runtime:
         self.backend.secrets = self.secrets_action
         self.backend.model_service = partial(model_service.action, self)
         self.backend.secret_access = lambda: secretstore.keep_nodes(self)
+        self.backend.vulnerability = partial(vulndata.action, self)
+        self._scan_lock = asyncio.Lock()
+        self._rescans: set[asyncio.Task[None]] = set()  # hosts looked at again after updates
         self.backend.router = lambda host_id: network_modules.router_for(self, host_id)
         if isinstance(self.backend, actions.DemoBackend):
             self.backend.vpn = self.vpn
@@ -636,12 +646,13 @@ class Runtime:
             self._tasks.append(
                 asyncio.create_task(self._loop(self._fence, 15.0, leader_only=False))
             )
-            self._tasks.append(asyncio.create_task(self._loop(self._scan, 6 * 3600.0)))
+            self._tasks.append(asyncio.create_task(self._loop(self._scan, security_scan.EVERY)))
             self._tasks.append(asyncio.create_task(self._loop(self._model_search, 1800.0)))
             if self.config.discovery_subnets:
                 self._tasks.append(asyncio.create_task(self._loop(self._discover, 900.0)))
             with contextlib.suppress(OSError):
                 self._beacons = await discovery.listen_beacons(self._on_beacon)
+        self._tasks.append(asyncio.create_task(self._loop(self._scan_when_asked, 2.0)))
         if self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._demo_tick, 5.0)))
         for _ in range(40):
@@ -1099,6 +1110,7 @@ class Runtime:
             *self._tasks,
             *(item[2] for item in self._active.values()),
             *self._views_under_way.values(),
+            *self._rescans,
         ]:
             task.cancel()
         self.raft.close()
@@ -1205,8 +1217,22 @@ class Runtime:
 
     def _job_done(self, job_id: str, task: asyncio.Task[Any]) -> None:
         self._active.pop(job_id, None)
-        if not task.cancelled() and task.exception() is not None:
+        if task.cancelled():
+            return
+        if task.exception() is not None:
             log.warning("job %s ended with an error: %s", job_id, task.exception())
+            return
+        job = task.result()
+        patched = {
+            str(step.params.get("host"))
+            for step in job.steps
+            if step.action == "host.patch" and step.state == StepState.DONE
+        }
+        # The demo marks the findings itself; real hosts are looked at again.
+        if patched and isinstance(self.backend, actions.LiveBackend):
+            again = asyncio.create_task(self._scan_hosts(patched))
+            self._rescans.add(again)
+            again.add_done_callback(self._rescans.discard)
 
     async def check_app_updates(self, workload_id: str) -> dict[str, Any]:
         """Look for newer versions of one application's images. Changes nothing."""
@@ -1620,6 +1646,8 @@ class Runtime:
                     "needs_operator",
                 )
             )
+        if (unreachable := self.vulnerability_data_incident()) is not None:
+            found.append(unreachable)
         await self._publish_incidents(found)
         self.publish({"type": "incidents"})
 
@@ -1756,45 +1784,49 @@ class Runtime:
                 doc["voter"] = flag
                 await self.write({"op": "put", "kind": "node", "id": doc["id"], "data": doc})
 
-    async def _scan(self) -> None:
-        """Security scans of every managed Linux host, prioritised by threat data and exposure."""
-        from opstend.security import images, scanner
-        from opstend.security.run import scan_host
-
-        findings = []
-        async with httpx.AsyncClient(timeout=60) as client:
-            feeds = scanner.ThreatFeeds(client)
-            try:
-                await feeds.refresh_kev()
-            except httpx.HTTPError as exc:
-                log.warning("CISA KEV not reachable: %s", exc)
-            for host in self.machines.values():
-                try:
-                    findings += (await scan_host(host, client)).findings
-                except Exception as exc:
-                    findings.append(scanner.coverage_gap(host.host_id, str(exc)))
-            own = next(iter(sorted(self.integrations.local)), None)
-            if own is not None and own in self.machines:
-                try:
-                    findings += await images.scan(
-                        self.machines[own].runner, self.store.list("workload")
-                    )
-                except Exception as exc:
-                    log.warning("the images of applications were not scanned: %s", exc)
-            try:
-                epss = await feeds.epss(f.cve for f in findings if f.cve)
-            except httpx.HTTPError:
-                epss = {}
-        fleet = self.fleet()
-        public = {f"service/{p.service_id}" for p in fleet.publications() if p.public}
-        public |= {p.proxy_host for p in fleet.publications() if p.public}
-        public |= images.reached_from_the_internet(
-            self.store.list("workload"), self.store.list("node")
+    def vulnerability_data_incident(self) -> Incident | None:
+        """While the vulnerability data service does not answer: the same sentences as
+        the finding of the scan, as an incident.
+        """
+        since = security_scan.state(self.store).get("unreachable_since")
+        notice = self.store.get("finding", security_scan.UNREACHABLE)
+        if not since or notice is None:
+            return None
+        texts = notice.get("i18n") or {}
+        return Incident(
+            "vulnerability-data-unreachable",
+            vulndata.TARGET,
+            i18n.I18nStr(notice["title"], **_template(texts.get("title"), notice["title"])),
+            i18n.I18nStr(notice["detail"], **_template(texts.get("detail"), notice["detail"])),
+            Severity(notice.get("severity", "medium")),
+            "needs_operator",
+            since=datetime.fromisoformat(since),
         )
-        ranked = scanner.prioritize(findings, feeds.kev, epss, scanner.Exposure(public, set()))
-        network = [i.finding() for i in fleet.insights]
-        docs = {f.id: f.model_dump(mode="json") for f in [*ranked, *network]}
-        await self.write({"op": "replace", "kind": "finding", "docs": docs})
+
+    async def _scan(self) -> None:
+        """Security scans of every managed Linux host and of the images of applications,
+        prioritised by threat data and exposure (see security.fleet).
+        """
+        async with self._scan_lock:
+            await vulndata.tidy(self)
+            await security_scan.run(self)
+        self.publish({"type": "tick"})
+
+    async def _scan_when_asked(self) -> None:
+        """A person asked for a scan (`POST /api/security/scan`): the leader runs it."""
+        if security_scan.requested(self.store) and not self._scan_lock.locked():
+            await self._scan()
+
+    async def _scan_hosts(self, hosts: set[str]) -> None:
+        """Look at these hosts again, so that what an update fixed does not stay on the
+        page until the next full scan.
+        """
+        try:
+            async with self._scan_lock:
+                await security_scan.run(self, only=hosts)
+            self.publish({"type": "tick"})
+        except Exception:
+            log.exception("could not scan %s again", ", ".join(sorted(hosts)))
 
     async def _discover(self) -> None:
         """Scan the configured private subnets for systems that are not managed yet."""

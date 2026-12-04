@@ -12,7 +12,7 @@ import asyncio
 import json
 import shlex
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 import httpx
@@ -121,6 +121,8 @@ OWN_ENDPOINT = frozenset(
         "opstend.self_update",
         "vpn.access",
         "vpn.move",
+        "vulnerability_data.load",
+        "vulnerability_data.use",
         "workload.backup",
         "workload.configure",
         "workload.delete_backup",
@@ -143,6 +145,8 @@ ADMIN_ONLY = frozenset(
         "model_service.forget",
         "vpn.access",
         "vpn.move",
+        "vulnerability_data.load",
+        "vulnerability_data.use",
     }
 )
 
@@ -481,6 +485,29 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 workload=w(p),
             ),
         ),
+        "vulnerability_data.load": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Wait until {workload} has loaded its vulnerability data for the first time "
+                "(several gigabytes, this can take long); the security scan keeps using what "
+                "it uses now",
+                workload=w(p),
+            ),
+        ),
+        "vulnerability_data.use": (
+            Category.DEPLOY,
+            lambda p: (
+                tr(
+                    "Ask {workload} a real question, then let the security scan use it",
+                    workload=w({"workload": p["settings"].get("workload", "")}),
+                )
+                if p["settings"].get("provider") == "managed"
+                else tr(
+                    "Let the security scan ask osv.dev, the CISA KEV catalog and EPSS "
+                    "directly again"
+                )
+            ),
+        ),
         "router.block": (
             Category.NETWORK,
             lambda p: tr(
@@ -782,8 +809,8 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
         ) -> FunctionAction:
             async def execute(params: dict[str, Any], ctx: Context) -> dict[str, Any]:
                 # host.reboot must know whether it rebooted already; a long first start
-                # says on its job how far it is.
-                if action in ("host.reboot", "model_service.start"):
+                # or load says on its job how far it is.
+                if action in ("host.reboot", "model_service.start", "vulnerability_data.load"):
                     params = {**params, "job": ctx.job.id}
                 return await backend.call(action, params)
 
@@ -820,6 +847,7 @@ class DemoBackend:
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
+        self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # the demo has no OpenBao
         self.router: Any = None  # the demo's routers are only its data
 
@@ -841,6 +869,8 @@ class DemoBackend:
             return dict(await self.secrets(action, p))
         if action.startswith("model_service."):
             return dict(await self.model_service(action, p))
+        if action.startswith("vulnerability_data."):
+            return dict(await self.vulnerability(action, p))
         if action in ("router.block", "router.unblock"):
             rid = f"router:{p['host']}:{p['source']}:{p['target']}"
             if action == "router.block":
@@ -930,9 +960,11 @@ class DemoBackend:
             ]
             for uid in done:
                 s.delete("update", uid)
+            # Fixed, not forgotten: the page shows what an update resolved.
+            now = datetime.now(UTC).isoformat()
             for f in s.list("finding"):
                 if f["target"] == p["host"] and f["kind"] == "vulnerability":
-                    s.delete("finding", f["id"])
+                    s.put("finding", f["id"], {**f, "resolved_at": f.get("resolved_at") or now})
             return {"installed": done}
         if action == "unifi.port_vlans":
             dev = s.get("device", p["device"]) or {}
@@ -1069,6 +1101,8 @@ class DemoBackend:
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
         if action.startswith("model_service."):
             return bool(await self.model_service("verify:" + action, p))
+        if action.startswith("vulnerability_data."):
+            return bool(await self.vulnerability("verify:" + action, p))
         if action == "guest.power":
             want = {
                 "start": "running",
@@ -1096,12 +1130,16 @@ class DemoBackend:
             "workload.close",
             "model_service.connect",
             "model_service.forget",
+            "vulnerability_data.use",
         }
     )
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
         if action in ("model_service.connect", "model_service.forget") and "before" in result:
             await self.model_service("undo:" + action, result)
+            return
+        if action == "vulnerability_data.use" and "before" in result:
+            await self.vulnerability("undo:" + action, result)
             return
         if action == "workload.close" and "previous" in result:
             doc = self.store.get("workload", p["workload"]) or {}
@@ -1141,6 +1179,7 @@ class LiveBackend:
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
+        self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
 
     async def _secrets_first(self, workload_id: str) -> None:
@@ -1214,6 +1253,8 @@ class LiveBackend:
             return dict(await self.secrets(action, p))
         if action.startswith("model_service."):
             return dict(await self.model_service(action, p))
+        if action.startswith("vulnerability_data."):
+            return dict(await self.vulnerability(action, p))
         if action in ("router.block", "router.unblock"):
             router = self.router(p["host"])
             change = router.block if action == "router.block" else router.unblock
@@ -1713,6 +1754,8 @@ class LiveBackend:
             return bool(await self.secrets("verify:" + action, p))
         if action.startswith("model_service."):
             return bool(await self.model_service("verify:" + action, p))
+        if action.startswith("vulnerability_data."):
+            return bool(await self.vulnerability("verify:" + action, p))
         if action in ("router.block", "router.unblock"):
             blocks = await self.router(p["host"])._blocks()
             there = any(b.source == p["source"] and b.target == p["target"] for b in blocks)
@@ -1741,12 +1784,16 @@ class LiveBackend:
 
     reversible = frozenset(
         {"adapter.build", "vpn.access", "unifi.port_profile", "workload.close", "secrets.move",
-         "router.block", "router.unblock", "model_service.connect", "model_service.forget"}
+         "router.block", "router.unblock", "model_service.connect", "model_service.forget",
+         "vulnerability_data.use"}
     )  # fmt: skip
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
         if action in ("model_service.connect", "model_service.forget") and "before" in result:
             await self.model_service("undo:" + action, result)
+            return
+        if action == "vulnerability_data.use" and "before" in result:
+            await self.vulnerability("undo:" + action, result)
             return
         if action == "secrets.move":
             back = "builtin" if p["to"] == "openbao" else "openbao"

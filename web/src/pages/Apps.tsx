@@ -10,6 +10,7 @@ import { Recovery } from "../components/Recovery";
 import { MoveDialog } from "../components/MoveDialog";
 import { RoleLegend, RolePill, type Role } from "../components/ServiceRole";
 import { SystemServices } from "./SystemServices";
+import { VulnerabilityData } from "./VulnerabilityData";
 import { Card, Dialog, Empty, HealthPill, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
 import { go, href, useCan, useData, useRoute, useT, when, useLang } from "../lib";
 
@@ -122,6 +123,7 @@ export function Apps() {
         { path: "/apps?tab=system", label: t("System services") },
       ]} />
       {tab === "system" && <SystemServices />}
+      {tab === "system" && <VulnerabilityData />}
       {tab === "catalog" && (
         !catalog ? <Loading /> : (
           <div className="app-grid">

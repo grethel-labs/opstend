@@ -105,6 +105,7 @@ primero en un sandbox.
 
 | Aplicación | Qué hace |
 | --- | --- |
+| [Advisories](https://github.com/grethel-labs/advisories) | Indica qué vulnerabilidades conocidas afectan a una lista de paquetes, a partir de una copia local de los datos de OSV, CISA KEV y FIRST EPSS. |
 | [Gitea](https://gitea.com) | Alojamiento Git con incidencias, pull requests y paquetes. |
 | [Home Assistant](https://www.home-assistant.io) | Domótica para luces, sensores y dispositivos. |
 | [Inference](https://github.com/grethel-labs/inference) | Modelos de lenguaje en tu propio hardware tras una API compatible con OpenAI (llama.cpp). Se ejecuta en la CPU. |

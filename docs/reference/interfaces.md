@@ -47,17 +47,19 @@ interface must update this page.
 | Model service run by OpsTend | [grethel-labs/inference](https://github.com/grethel-labs/inference) 0.1.0: **OpenAI Chat Completions** (`GET /v1/models`, `POST /v1/chat/completions`) over **TLS** with the service's own certificate authority, **Bearer** key (RFC 6750); connection data from `inference connect --format json`; images by **OCI** digest; models from **Hugging Face** over HTTPS, checked by **SHA-256** | the default; any adapter that meets the [ai-model contract](#ai-model-run-by-opstend) can take its place. [Model service](../model-service.md); the start is followed in the service's log, which has no standard format |
 | Secrets of applications | the **OpenBao / HashiCorp Vault HTTP API**: KV version 2, AppRole, Shamir unseal; TLS with the server certificate pinned | [Secrets and OpenBao](../secrets.md) |
 | Backups outside the fleet | **restic** repositories on the **S3 API** or **SFTP** | encrypted before they leave |
-| Vulnerability data | **OSV** schema and API, **CISA KEV** feed, **FIRST EPSS** API; Trivy | |
+| Vulnerability data: built in | the **OSV** API (`/v1/querybatch` with paging, `/v1/vulns`) and schema, **CVSS** 3.x vectors, the **CISA KEV** feed (conditional requests), the **FIRST EPSS** API; Trivy's JSON report for images | [Vulnerability data](../vulnerability-data.md) |
+| Vulnerability data: a service | [grethel-labs/advisories](https://github.com/grethel-labs/advisories): `POST /v1/report` with a list of packages (OSV ecosystem names) or a **CycloneDX** document (written by Trivy), `GET /v1/status`, `GET /readyz`; Bearer key, TLS with your own authority | tested against a stand-in for the service, not yet against the service itself |
 | Releases | the **GitHub REST API**; when its limit for addresses without an account is used up, the release pages (`releases/latest`) and their **Atom** feed (RFC 4287) | downloads are verified the same way |
 | Diagrams | **PlantUML** | |
 
 ## Slot contracts
 
-What an application must offer to fill a [system service slot](../target-architecture.md#slots-instead-of-fixed-dependencies)
-that OpsTend runs itself. The applications of grethel-labs are the default; an adapter
-of your own that meets the contract can be chosen in their place. OpsTend checks the
-contract in code (`opstend.model_service.contract`) and refuses an adapter that misses
-part of it, saying which part.
+What an application must offer to fill a [system service slot](../target-architecture.md#slots-instead-of-fixed-dependencies).
+The applications of grethel-labs are the default; an adapter of your own that meets the
+contract can be chosen in their place, and it says so with `provides: [<slot>]`. OpsTend
+checks the contract in code (`opstend.model_service.contract`,
+`opstend.vulndata.contract_problems`) and refuses an adapter that misses part of it,
+saying which part.
 
 ### ai-model, run by OpsTend
 
@@ -113,6 +115,42 @@ Optional extras, which only the adapters of grethel-labs have today:
   minutes, and waits as long as the size needs at 1 MB/s plus 30 minutes. Without them,
   the job waits for the API port to open: at most 2 hours, and it stops earlier when the
   container is gone or has stopped (four checks in a row, 15 seconds apart).
+
+### vulnerability-data
+
+**The API** (a service you connect, or one OpsTend runs). Every request carries
+`Authorization: Bearer <key>`; JSON in and out.
+
+| Request | What OpsTend needs from the answer |
+| --- | --- |
+| `GET /v1/status` | `ready` (boolean); `ecosystems[]` with `name` and `loaded` (boolean) and `updated` (RFC 3339); optional `progress` (0 to 1 or 0 to 100) while it loads |
+| `GET /readyz` | 200 when loaded, 503 while it loads (asked only when `/v1/status` has no `ready`) |
+| `POST /v1/report` with `{"packages": [{"ecosystem", "name", "version"}]}` | `findings[]` and `coverage[]`, below. Ecosystems are OSV names (`Debian:12`); names are source packages for Debian, Ubuntu and Alpine |
+| `POST /v1/report` with a CycloneDX JSON document (`bomFormat: "CycloneDX"`, as Trivy writes it) | the same, for its `components`: the contents of an image |
+
+- `findings[]`: `package{ecosystem, name, version}`, `cve` (or `id`), `summary`,
+  `severity{level: critical|high|medium|low|unknown}`, `fixed[]`,
+  `kev{listed}`, `epss{score}` (0 to 1) or `null`.
+- `coverage[]`: per ecosystem asked, `ecosystem`, `source` (`mirror`, `upstream` or
+  `none`: anything else counts as `none`), `updated`, `packages`, and optionally
+  `newest` (`YYYY-MM-DD`, the newest advisory of exactly this release; a release silent
+  for a year is reported as no longer supported). Contents it cannot look up are
+  counted under `unmapped:<purl type>`.
+- Errors: 401 or 403 for a wrong key, 413 for a request too large (OpsTend sends
+  halves), 429 with `Retry-After`, 503 while it loads, otherwise
+  `{"error": {"code", "message"}}`.
+- Before OpsTend uses a service it asks for an old `openssl` of a release the service
+  mirrors and expects findings.
+
+**An adapter OpsTend runs** must in addition:
+
+- be curated or approved (a draft runs only in a sandbox);
+- offer `vulnerability-data` in `provides`;
+- have exactly one service that publishes a port: the API above, plain HTTP inside the
+  application's sealed network or HTTPS;
+- name every image by its digest;
+- have a setting `api_key` of type `secret` with `generate: true` and an `env`: OpsTend
+  makes the key up, keeps it sealed, and the service accepts it as its first key.
 
 ## Not yet
 
