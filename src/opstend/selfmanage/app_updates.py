@@ -17,11 +17,11 @@ from opstend.core.policy import Category
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads.models import Environment, UpdatePolicy, Workload, WorkloadState
-from opstend.workloads.updates import FIXES, AppUpdates, UpdateKind
+from opstend.workloads.updates import FIXES, AppUpdates, UpdateKind, reference
 
 
 def _list(images: dict[str, str]) -> str:
-    return ", ".join(f"{s} {i.rsplit(':', 1)[-1]}" for s, i in sorted(images.items()))
+    return ", ".join(f"{s} {reference(i)[1]}" for s, i in sorted(images.items()))
 
 
 def propose(

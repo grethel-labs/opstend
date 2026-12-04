@@ -1098,9 +1098,14 @@ def load(store: Store) -> None:
     from opstend.workloads.updates import AppUpdates, ImageUpdate, UpdateKind
 
     store.replace_kind("app_update", {})
+    # Offered by digest, as the registry check offers them (the digests are made up).
     for wl, kind, newer in (
-        (kuma, UpdateKind.MAJOR, "docker.io/louislam/uptime-kuma:2"),
-        (mqtt, UpdateKind.REBUILD, str(mqtt.services[0].image)),
+        (kuma, UpdateKind.MAJOR, f"docker.io/louislam/uptime-kuma:2@sha256:{'2' * 64}"),
+        (
+            mqtt,
+            UpdateKind.REBUILD,
+            f"{str(mqtt.services[0].image).split('@')[0]}@sha256:{'3' * 64}",
+        ),
     ):
         service = wl.services[0]
         news = AppUpdates(

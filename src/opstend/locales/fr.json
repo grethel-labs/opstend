@@ -2817,5 +2817,6 @@
  "Skipped: this backup was removed in the meantime.": "Ignoré : cette sauvegarde a été supprimée entre-temps.",
  "Skipped: the application was updated after this backup was made; its next backup is tested.": "Ignoré : l'application a été mise à jour après cette sauvegarde ; sa prochaine sauvegarde sera testée.",
  "The memory includes {memory} MB for the services beside the model ({services}).": "La mémoire comprend {memory} Mo pour les services à côté du modèle ({services}).",
- "the model it marks as its default": "le modèle qu'il indique comme modèle par défaut"
+ "the model it marks as its default": "le modèle qu'il indique comme modèle par défaut",
+ "The preview is out of date: {versions} now point to other images than the ones approved. Nothing was changed; check for updates again and approve the new offer.": "L'aperçu n'est plus à jour : {versions} désignent maintenant d'autres images que celles approuvées. Rien n'a été modifié ; recherchez à nouveau les mises à jour et approuvez la nouvelle offre."
 }

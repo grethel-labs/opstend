@@ -34,6 +34,7 @@ from opstend.workloads.registry import (
 log = logging.getLogger("opstend.updates")
 
 KIND = "app_update"
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 LEVELS = ("none", "patch", "minor", "major")
 
 
@@ -183,11 +184,13 @@ async def find(
         try:
             versions = newer(tag, await registry.tags(service.image), level)
             for kind, candidate in versions:
+                # Offered by its digest: what a person approves is exactly what is pulled.
+                digest = await registry.digest(f"{name}:{candidate}")
                 found.items.append(
                     ImageUpdate(
                         service=service.name,
                         current=service.image,
-                        candidate=f"{name}:{candidate}",
+                        candidate=f"{name}:{candidate}@{digest}",
                         kind=kind,
                     )
                 )
@@ -206,7 +209,7 @@ async def find(
                         ImageUpdate(
                             service=service.name,
                             current=service.image,
-                            candidate=service.image,
+                            candidate=f"{name}:{tag}@{latest}",
                             kind=UpdateKind.REBUILD,
                         )
                     )
@@ -220,7 +223,13 @@ async def find(
 
 
 def updated(w: Workload, images: dict[str, str]) -> Workload:
-    """`w` with new images for some services. Only the version may change, never the image."""
+    """`w` with new images for some services. Only the version may change, never the image.
+
+    A new version comes with the digest it was offered with (`name:tag@sha256:…`), and
+    exactly that image is pulled, whatever the tag points to by then. An image that was
+    named by its digest (every system service's) stays named so. One that was named by
+    its tag alone keeps the tag, and the digest goes into its pins, which say what runs.
+    """
     out = w.model_copy(deep=True)
     services = {s.name: s for s in out.services}
     for name, image in images.items():
@@ -228,10 +237,42 @@ def updated(w: Workload, images: dict[str, str]) -> Workload:
         if service is None or not service.image:
             raise ValueError(f"no service {name}")
         repository, tag = reference(image)
+        digest = tag_and_digest(image_parts(image)[2])[1]
         if repository != reference(service.image)[0] or not tag:
             raise ValueError(f"{image} is not another version of {service.image}")
         if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag):
             raise ValueError(f"{tag} is not a version")
-        service.image = f"{repository}:{tag}"
-        out.pins.pop(name, None)  # take what the tag points to now
+        if digest and not DIGEST.fullmatch(digest):
+            raise ValueError(f"{digest} is not a digest")
+        if pinned(service.image):
+            if not digest:
+                raise ValueError(f"{image} is not named by its digest, as {service.image} is")
+            service.image = f"{repository}:{tag}@{digest}"
+            out.pins.pop(name, None)  # the image names what runs
+        elif digest:
+            service.image = f"{repository}:{tag}"
+            out.pins[name] = f"{repository}@{digest}"
+        else:  # a job from before versions were offered by digest
+            service.image = f"{repository}:{tag}"
+            out.pins.pop(name, None)  # take what the tag points to now
+    return out
+
+
+async def moved(images: dict[str, str], registry: Registry) -> list[str]:
+    """The new versions whose tag no longer points to the digest they were offered with:
+    the preview showed other bytes than the tag means now. One the registry cannot be
+    asked about is not counted: the digest still names exactly what was approved.
+    """
+    out = []
+    for service, image in sorted(images.items()):
+        tag, digest = tag_and_digest(image_parts(image)[2])
+        if not tag or not digest:
+            continue
+        try:
+            now = await registry.digest(image)
+        except RegistryError as exc:
+            log.info("could not ask whether %s moved: %s", image, exc)
+            continue
+        if now != digest:
+            out.append(f"{service} {tag}")
     return out
