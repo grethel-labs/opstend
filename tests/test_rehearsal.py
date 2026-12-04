@@ -137,7 +137,12 @@ async def test_an_update_is_tried_with_the_applications_allowlist_and_cleaned_up
     assert f"a: podman secret create --replace opstend-{sandbox}-egress-config -" in commands
     assert any(f"--name {sandbox}-egress" in c for c in commands), "its own outbound proxy"
     assert any(c.endswith(f"opstend-wl-{sandbox}-out") and "isolate=true" in c for c in commands)
-    assert any(f"podman start {sandbox}-egress" in c for c in commands)
+    # The proxy answers before the application starts: it downloads at its start.
+    started = at_line(log, f"podman start {sandbox}-egress")
+    asked = next(  # the fake host logs each probe as a check of the network
+        i for i, x in enumerate(log) if i > started and x == f"a: check opstend-wl-{sandbox}"
+    )
+    assert started < asked < at_line(log, f"podman start {sandbox}-web")
     # Everything of the copy is gone afterwards: containers, proxy, networks, volumes.
     for gone in (
         f"podman rm -f {sandbox}-egress",
@@ -526,3 +531,29 @@ def test_the_schema_offers_the_first_start():
     )
     assert "first_start" in schema["properties"]
     assert schema["$defs"]["FirstStart"]["properties"]["download_gb"]
+
+
+async def test_the_application_starts_only_once_its_proxy_answers(monkeypatch):
+    """Found in CI on a real host: squid prepares itself before it listens, and software
+    that downloads at its start stopped, which a copy counts as not stable."""
+    from opstend.workloads import move
+
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    asked: list[str] = []
+    answers = iter([7, 7, 0])
+
+    class Host:
+        async def run(self, argv, **_):
+            if argv[:2] == ["podman", "start"]:
+                asked.append(f"start {argv[2]}")
+            elif "telnet://egress:3128" in argv:
+                asked.append(f"probe {argv[argv.index('--network') + 1]}")
+                return Result(argv, next(answers), "", "")
+            return Result(argv, 0, "", "")
+
+    await move.start_all(Host(), ["x-egress", "x-db", "x-web"], "opstend-wl-x")
+    assert asked == ["start x-egress", *["probe opstend-wl-x"] * 3, "start x-db", "start x-web"]
+    asked.clear()
+    await move.start_all(Host(), ["x-db", "x-web"], "opstend-wl-x")
+    assert asked == ["start x-db", "start x-web"], "no proxy, nothing to wait for"

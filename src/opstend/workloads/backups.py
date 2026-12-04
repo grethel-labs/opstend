@@ -30,7 +30,7 @@ from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import first_start, manager
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
-from opstend.workloads.move import Pull, Side, _idmap, _running
+from opstend.workloads.move import Pull, Side, _idmap, _running, start_all
 from opstend.workloads.plan import (
     OPSTEND,
     container_names,
@@ -160,9 +160,8 @@ async def _still_running(runner: Runner, names: list[str]) -> bool:
     return len(await _running(runner, names)) < len(names)
 
 
-async def _start(runner: Runner, names: list[str], check: bool = True) -> None:
-    for name in names:
-        await runner.run(["podman", "start", name], check=check, timeout=300)
+async def _start(runner: Runner, w: Workload, check: bool = True) -> None:
+    await start_all(runner, container_names(w), w.network_name, check)
 
 
 async def create(
@@ -214,7 +213,7 @@ async def create(
             copied = True
         finally:
             if was_running and not (copied and leave_stopped):
-                await _start(source.runner, names, check=False)
+                await _start(source.runner, w, check=False)
                 record.downtime_s = round(time.monotonic() - stopped_at, 1)
         if was_running and not leave_stopped:
             await asyncio.sleep(3)
@@ -275,7 +274,7 @@ async def restore(
     names = container_names(w)
     await _stop(side.runner, names)
     await _fill(record, w, side, storage, pull)
-    await _start(side.runner, names)
+    await _start(side.runner, w)
     outcome = await trial.observe(w, side.runner, [], settle)
     if not outcome.ok:
         raise RuntimeError(outcome.error or tr("{count} check(s) failed", count=1))
@@ -379,7 +378,7 @@ async def try_out(
                 await _fill(record, copy, side, storage, pull)
             if production is not None:
                 await copy_caches(copy, production, side, pull)
-            await _start(side.runner, container_names(copy))
+            await _start(side.runner, copy)
             if seen_by is not None:
                 await first_start.follow(copy, side.runner, seen_by, say)
         except Exception as exc:
