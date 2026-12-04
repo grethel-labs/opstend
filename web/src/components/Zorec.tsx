@@ -1,12 +1,15 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, onLive, type Job } from "../api";
+import type { ModelAnswer } from "../demo/model/BrowserModel";
 import { go, href, useCan, useData, useRoute, useT } from "../lib";
+import { ONLINE_DEMO } from "../mode";
 import { Diagram } from "./Diagram";
 import { GESTURES, type Gesture } from "./mascot/art";
 import { Mascot, useGaze } from "./mascot/Mascot";
 import { moodFor, RECOVERY_MS, SLEEP_AFTER_MS, type FleetState, type Mood } from "./mascot/status";
 import { Icon } from "./Icon";
 import { Pill } from "./ui";
+import { Text } from "./ZorecText";
 
 type Ui = { kind: "navigate" | "highlight" | "fill" | "diagram"; target: string; value: string; label: string };
 type Answer = {
@@ -25,7 +28,13 @@ type Cmd = {
 type Msg = {
   id: string; role: "user" | "assistant"; text: string; answer?: Answer; done?: string[]; jobs?: string[];
   cmds?: Cmd[]; round?: number; note?: boolean; followed?: boolean;
+  /** Online demo: the question nothing was recorded for, and the browser model's answer. */
+  offline?: string; model?: ModelAnswer;
 };
+
+// Only the online demo build has it. The condition is written out so that the build of
+// the app drops the import and none of its files (the model engine is 30 MB) ship there.
+const BrowserModel = import.meta.env.VITE_ONLINE_DEMO === "1" ? lazy(() => import("../demo/model/BrowserModel")) : null;
 
 function targetLabel(target: string) {
   const [kind, ...rest] = target.split(":");
@@ -144,30 +153,6 @@ async function typeInto(el: HTMLElement, value: string) {
   }
   el.classList.add("zorec-filled");
   window.setTimeout(() => el.classList.remove("zorec-filled"), 4000);
-}
-
-// --- small markdown: paragraphs, bullets, **bold**, `code` ------------------------------
-
-function inline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) =>
-    part.startsWith("**") && part.endsWith("**") ? <b key={i}>{part.slice(2, -2)}</b>
-      : part.startsWith("`") && part.endsWith("`") ? <code key={i}>{part.slice(1, -1)}</code>
-        : <Fragment key={i}>{part}</Fragment>);
-}
-
-function Text({ text }: { text: string }) {
-  const blocks = text.trim().split(/\n{2,}/);
-  return (
-    <>
-      {blocks.map((block, i) => {
-        const lines = block.split("\n");
-        if (lines.every((l) => /^\s*([*•-]|\d+\.)\s+/.test(l))) {
-          return <ul key={i}>{lines.map((l, j) => <li key={j}>{inline(l.replace(/^\s*([*•-]|\d+\.)\s+/, ""))}</li>)}</ul>;
-        }
-        return <p key={i}>{lines.map((l, j) => <Fragment key={j}>{j > 0 && <br />}{inline(l)}</Fragment>)}</p>;
-      })}
-    </>
-  );
 }
 
 // --- the corner button's mood -------------------------------------------------------
@@ -471,7 +456,8 @@ export function Zorec({ fleet }: { fleet: FleetState | null }) {
       setGesture(answer.state || (cmds.some((c) => c.decision === "confirm") ? "awaiting-approval" : "answered"));
       if (cmds.length) await runAll(id, cmds);
     } catch (e) {
-      setLog((l) => [...l, { id: newId(), role: "assistant", text: String((e as Error).message) }]);
+      const offline = ONLINE_DEMO && e instanceof ApiError && e.body?.online_demo === true && !opts.note ? q : undefined;
+      setLog((l) => [...l, { id: newId(), role: "assistant", text: String((e as Error).message), offline }]);
       setGesture(failureGesture(e));
     }
   }
@@ -576,7 +562,12 @@ export function Zorec({ fleet }: { fleet: FleetState | null }) {
                   {m.answer.used && m.answer.used.length > 0 && <span> · {t("looked up")}: {m.answer.used.map((u) => t(u)).join(", ")}</span>}
                 </div>
               )}
-              <Text text={m.text} />
+              {m.offline && BrowserModel ? (
+                <Suspense fallback={<Text text={m.text} />}>
+                  <BrowserModel question={m.offline} sorry={m.text} answer={m.model} latest={m.id === log[log.length - 1]?.id}
+                    onAnswer={(model) => setLog((l) => l.map((x) => (x.id === m.id ? { ...x, model } : x)))} />
+                </Suspense>
+              ) : <Text text={m.text} />}
               {m.done && m.done.length > 0 && (
                 <ul className="did">{m.done.map((d, j) => <li key={j}><Icon name="check" size={12} />{d}</li>)}</ul>
               )}
