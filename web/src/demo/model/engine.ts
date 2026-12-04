@@ -40,7 +40,7 @@ export function realBackend(): Backend {
       return reply.type === "status" && reply.stored;
     },
     async prepare(download, report, signal) {
-      if (engine) return;
+      if (engine) return undefined;
       const reply = await ask({ type: "prepare", download }, report, signal);
       if (reply.type !== "ready") throw Object.assign(new Error("the model is not stored"), { code: "missing" });
       report({ phase: "load" });
@@ -51,6 +51,7 @@ export function realBackend(): Backend {
         throw Object.assign(new Error("stopped"), { code: "aborted" });
       }
       engine = loaded;
+      return { kept: reply.kept, why: reply.why };
     },
     async generate(prompt, onText, signal) {
       if (!engine) throw Object.assign(new Error("the model is not loaded"), { code: "engine" });

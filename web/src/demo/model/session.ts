@@ -9,7 +9,8 @@ export type Failure = "size" | "hash" | "layout" | "network" | "storage" | "keep
 
 export interface Backend {
   stored(): Promise<boolean>;
-  prepare(download: boolean, report: (step: Step) => void, signal: AbortSignal): Promise<void>;
+  /** Says whether the browser kept the file; nothing means it did (or it was kept before). */
+  prepare(download: boolean, report: (step: Step) => void, signal: AbortSignal): Promise<{ kept: boolean; why: string } | undefined | void>;
   generate(prompt: string, onText: (text: string) => void, signal: AbortSignal): Promise<void>;
   remove(): Promise<void>;
 }
@@ -21,12 +22,14 @@ export type State = {
   step: Step | null;
   failure: Failure | null;
   detail: string;
+  /** Why the browser did not keep a model that runs from memory now; "" if it did. */
+  notKept: string;
 };
 
 type Recorded = Record<string, { status: number; body: unknown }>;
 
 let backend: Backend | null = null;
-let state: State = { stored: null, phase: "idle", step: null, failure: null, detail: "" };
+let state: State = { stored: null, phase: "idle", step: null, failure: null, detail: "", notKept: "" };
 let stopping: AbortController | null = null;
 const listeners = new Set<() => void>();
 
@@ -72,8 +75,9 @@ export async function prepare(download: boolean): Promise<boolean> {
   stopping = new AbortController();
   set({ phase: "preparing", step: null, failure: null, detail: "" });
   try {
-    await (await engine()).prepare(download, (step) => set({ step }), stopping.signal);
-    set({ phase: "ready", stored: true, step: null });
+    const result = await (await engine()).prepare(download, (step) => set({ step }), stopping.signal);
+    const kept = !result || result.kept;
+    set({ phase: "ready", stored: kept, step: null, notKept: kept ? "" : result.why || "?" });
     return true;
   } catch (e) {
     const code = ((e as { code?: Failure }).code ?? "engine") as Failure;
@@ -92,7 +96,7 @@ export function cancel() {
 export async function remove() {
   stopping?.abort();
   await (await engine()).remove();
-  set({ stored: false, phase: "removed", step: null, failure: null, detail: "" });
+  set({ stored: false, phase: "removed", step: null, failure: null, detail: "", notKept: "" });
 }
 
 /** Streams an answer to `question` from the recorded data, in the demo's language. */

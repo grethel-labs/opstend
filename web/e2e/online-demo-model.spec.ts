@@ -36,7 +36,9 @@ async function standIn(page: Page, delay = 120) {
         report({ phase: "load" });
         await sleep(w.fakeDelay as number);
         if (signal.aborted) throw stopped();
+        if (w.refuseKeep) return { kept: false, why: "Unexpected internal error." };
         localStorage.setItem("fake-model", "1");
+        return undefined;
       },
       async generate(prompt: string, onText: (text: string) => void, signal: AbortSignal) {
         (w.prompts as string[]).push(prompt);
@@ -60,6 +62,21 @@ async function ask(page: Page, question: string) {
 }
 
 const prompts = (page: Page) => page.evaluate(() => (window as unknown as { prompts: string[] }).prompts);
+
+test("a browser that does not keep the model still runs it, and says it will download it again", async ({ page }) => {
+  await standIn(page, 20);
+  await page.addInitScript(() => ((window as unknown as Record<string, unknown>).refuseKeep = true));
+  await page.goto("./#/");
+  await ask(page, "Is anything wrong with my backups?");
+  await page.getByTestId("browser-model-offer").getByRole("button", { name: "Try Zorec with a small model in your browser" }).click();
+  const answer = page.getByTestId("browser-model-answer");
+  await expect(answer).toContainText("Two incidents are open.");
+  await expect(page.getByTestId("browser-model-not-kept")).toHaveText(
+    "This browser did not keep the model (Unexpected internal error.), so it runs from memory and is downloaded again next time. A private window often has too little room.",
+  );
+  await expect(answer.getByRole("button", { name: "Remove the model from this device" })).toHaveCount(0);
+  expect(await violations(page)).toEqual([]);
+});
 
 test("an unrecorded question offers the model in the browser; its answer is marked and proposes nothing", async ({ page }) => {
   await standIn(page);

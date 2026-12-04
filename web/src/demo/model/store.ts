@@ -17,6 +17,24 @@ export class StoreError extends Error {
 }
 
 type Store = Pick<Cache, "match" | "put" | "delete">;
+
+/** A store that holds the file in memory only: for browsers that will not keep it. */
+export function memoryStore(): Store {
+  const held = new Map<string, Blob>();
+  const key = (request: RequestInfo | URL) => String(request instanceof Request ? request.url : request);
+  return {
+    async match(request) {
+      const blob = held.get(key(request));
+      return blob ? new Response(blob) : undefined;
+    },
+    async put(request, response) {
+      held.set(key(request), await response.blob());
+    },
+    async delete(request) {
+      return held.delete(key(request));
+    },
+  };
+}
 type Report = (progress: Progress) => void;
 
 const CHUNK = 4 << 20;

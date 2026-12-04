@@ -6,7 +6,7 @@ import { buildContext, buildPrompt, clean, cleanAnswer, estimateTokens, language
 import { checkGguf, GgufError } from "../src/demo/model/gguf";
 import { Sha256 } from "../src/demo/model/sha256";
 import { MODEL, type ModelSpec } from "../src/demo/model/spec";
-import { download, open, StoreError, verify } from "../src/demo/model/store";
+import { download, memoryStore, open, StoreError, verify } from "../src/demo/model/store";
 
 const hex = async (data: Uint8Array) =>
   Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -126,6 +126,19 @@ test("the pinned file is downloaded, kept and handed out after a second check", 
   expect(blob?.size).toBe(data.length);
   expect(seen).toContain("download");
   expect(seen).toContain("verify");
+});
+
+test("in memory the file is checked the same way: a good one is handed out, a changed one never", async () => {
+  const data = gguf();
+  const spec = await specFor(data);
+  const held = memoryStore();
+  await download(spec, held, serve(data), () => undefined);
+  expect((await open(spec, held))?.size).toBe(data.length);
+  const changed = data.slice();
+  changed[changed.length - 50] ^= 1;
+  const other = memoryStore();
+  await expect(download(spec, other, serve(changed), () => undefined)).rejects.toMatchObject({ code: "hash" });
+  expect(await other.match(spec.url)).toBeUndefined();
 });
 
 test("a download with a wrong hash or size is refused and never kept", async () => {
