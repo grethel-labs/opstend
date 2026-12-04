@@ -12,6 +12,9 @@ dependencies = [
     "fastapi>=0.115",
     "httpx>=0.28",
     "mcp>=2.3,<3",
+    # 1.46.0 breaks FastAPI's built-in telemetry (every request fails). Earlier versions
+    # install their updates without the tested versions, so the package itself says it.
+    "opentelemetry-api<1.46",
     "pydantic>=2.9",
     "pyjwt[crypto]>=2.10",
     "pyyaml>=6.0.2",
