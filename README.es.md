@@ -114,6 +114,7 @@ primero en un sandbox.
 | [Mosquitto MQTT](https://mosquitto.org) | Broker MQTT para sensores y domótica. |
 | [OpenBao](https://openbao.org) | Almacén de secretos (la bifurcación libre de Vault) para los secretos de tus aplicaciones. |
 | [Paperless-ngx](https://docs.paperless-ngx.com) | Escanea, reconoce y archiva documentos. |
+| [Public entry (Caddy)](https://caddyserver.com) | La única puerta desde fuera. Sirve tus aplicaciones con sus nombres de host por HTTPS y obtiene sus certificados. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Supervisa sitios web y servicios y te avisa cuando fallan. |
 | [Vaultwarden](https://github.com/dani-garcia/vaultwarden) | Gestor de contraseñas compatible con las aplicaciones de Bitwarden. |
 | [Whoami test service](https://github.com/traefik/whoami) | Pequeño servicio web que muestra los detalles de las peticiones. Útil para probar redes y publicación. |

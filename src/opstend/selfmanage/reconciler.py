@@ -61,6 +61,10 @@ class Observations:
     # role -> nodes it is assigned to; None when no placement is known
     roles: dict[str, list[str]] | None = None
     publications: dict[str, str] = field(default_factory=dict)  # service id -> publication id
+    # application -> its public entries that are live (see opstend.entry)
+    public_entries: dict[str, list[str]] = field(default_factory=dict)
+    # The public entry was given something else than what is stored now.
+    entry_stale: bool = False
     names: dict[str, str] = field(default_factory=dict)  # object id -> display name
     workloads: list[dict[str, Any]] = field(default_factory=list)
     # Linux machine -> which updates OpsTend installs by itself (see updates.host_mode).
@@ -173,6 +177,29 @@ class Reconciler:
                 if app in closing:
                     continue
                 closing.add(app)
+                if obs.public_entries.get(app):
+                    # The entry is how the internet reaches it: closing that door is
+                    # enough, and the application keeps working inside.
+                    out.append(
+                        Proposal(
+                            Category.QUARANTINE,
+                            f.target,
+                            tr("Withdraw public access to {obs_name_service}",
+                               obs_name_service=obs.name(app)),
+                            tr(
+                                "{cve} is known to be exploited, and the internet reaches the "
+                                "application",
+                                cve=f.cve,
+                            ),
+                            [
+                                Step(action="publication.withdraw", params={"publication": pub})
+                                for pub in obs.public_entries[app]
+                            ],
+                            urgent=True,
+                            key=f"quarantine:{f.target}",
+                        )
+                    )  # fmt: skip
+                    continue
                 out.append(
                     Proposal(
                         Category.QUARANTINE,
@@ -214,6 +241,17 @@ class Reconciler:
                             key=f"quarantine:{service}",
                         )
                     )
+        if obs.entry_stale:
+            out.append(
+                Proposal(
+                    Category.RESTART,
+                    "entry/public",
+                    tr("Bring the public entry up to date"),
+                    tr("What the entry serves no longer matches the public entries"),
+                    [Step(action="entry.apply", params={})],
+                    key="entry:apply",
+                )
+            )
         for h in obs.hosts:
             if h.needs_reboot and h.platform == "linux":
                 out.append(

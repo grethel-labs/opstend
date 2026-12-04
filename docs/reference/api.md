@@ -91,6 +91,20 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/secrets/access` | admin | What each node may read in OpenBao by itself (the secrets of the applications on its machine), what a person granted it, and whether OpenBao knows the nodes |
 | `POST /api/secrets/grants` | admin (web app only) | Let a node read (or read and change) one area of OpenBao beyond its applications: `apps/<id>/`, or an area of your own under `opstend/` |
 | `POST /api/secrets/grants/remove` | admin (web app only) | Take a grant away: the node can no longer read there |
+| `GET /api/public-entry` | viewer | What fills the slot "public access": nothing, Caddy run by OpsTend (on which hosts, with which certificate authority), or a reverse proxy of your own; and the hosts an entry can run on |
+| `POST /api/public-entry` | admin | Run the public entry (Caddy) on a host: one job with a preview |
+| `GET /api/public-entry/routes` | viewer | For a reverse proxy of your own: every host name to serve and the address and port to send its requests to (plain HTTP), who may open it (`access`: address ranges; empty means anyone) and the largest upload |
+| `PUT /api/public-entry/{workload_id}/image` | admin | Run an entry from an image of your own, another one, or (empty) the one OpsTend provides again: one job with a preview |
+| `DELETE /api/public-entry/{workload_id}` | admin | Remove an entry OpsTend runs: one job |
+| `PUT /api/public-entry/external` | admin | Say that a reverse proxy of your own is the public entry (or no longer) |
+| `POST /api/public-entry/apply` | operator | Check and load the entry's configuration again, and set the firewall rules that belong to it: a job |
+| `GET /api/publications` | viewer | Every public entry: host name, application, who may open it, where its certificate comes from, and what OpsTend last saw (DNS, certificate, requests) |
+| `POST /api/publications` | operator | Publish a port of an application under a host name: the previewed job, which a person approves |
+| `GET /api/workloads/{workload_id}/publications` | viewer | The public entries of one application, the ports that can get one, and whether there is an entry at all |
+| `POST /api/publications/preflight` | operator | Check a host name before publishing: is it valid and free, does it point to the entry, do ports 80 and 443 answer |
+| `POST /api/publications/{pub_id}/withdraw` | operator | Stop serving a name without forgetting it: a job |
+| `POST /api/publications/{pub_id}/restore` | operator | Serve a withdrawn name again: the previewed job, which a person approves |
+| `DELETE /api/publications/{pub_id}` | operator | Remove a public entry for good: a job |
 | `GET /api/model-service` | admin | The model service OpsTend runs for Zorec: the application, whether Zorec uses it, how far its first start is (`starting`: text and percent while the model downloads), the hosts that can run it and, if OpsTend cannot, why |
 | `POST /api/model-service` | admin | Let OpsTend run the model service: one job with a preview |
 | `DELETE /api/model-service` | admin | Stop running the model service: one job with a preview |
@@ -699,6 +713,176 @@ Body (`Revoke`):
 | --- | --- | --- | --- |
 | `node` | string | **required** |  |
 | `area` | string | **required** |  |
+
+## Public entry
+
+### `GET /api/public-entry`
+
+What fills the slot "public access": nothing, Caddy run by OpsTend (on which
+hosts, with which certificate authority), or a reverse proxy of your own; and the
+hosts an entry can run on.
+
+Role: **viewer**.
+
+### `POST /api/public-entry`
+
+Run the public entry (Caddy) on a host: one job with a preview. Ports 80 and
+443 of that host then answer for the names you publish. A second entry on another
+host serves the same names. The certificate authority is Let's Encrypt unless
+another ACME directory (RFC 8555) is given, with its root certificate if public
+lists do not know it.
+
+Role: **admin**.
+
+Body (`Install`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `host` | string | **required** |  |
+| `acme_directory` | string | `"https://acme-v02.api.letsencrypt.org/directory"` |  |
+| `acme_email` | string |  |  |
+| `acme_root` | string |  |  |
+| `public_addresses` | list of string |  |  |
+| `image` | string |  |  |
+
+### `GET /api/public-entry/routes`
+
+For a reverse proxy of your own: every host name to serve and the address
+and port to send its requests to (plain HTTP), who may open it (`access`: address
+ranges; empty means anyone) and the largest upload. The list is complete: a name
+that is not in it must not be served. Read it with an API token; `format` only
+changes when a field changes its meaning.
+
+Role: **viewer**.
+
+### `PUT /api/public-entry/{workload_id}/image`
+
+Run an entry from an image of your own, another one, or (empty) the one
+OpsTend provides again: one job with a preview. An image of your own is named
+by its digest and checked first on the entry's host - its Caddy version, and
+whether Caddy in it accepts the configuration OpsTend writes -; a refusal says
+what is wrong, and nothing changes. The switch is tried on a copy of the
+entry's data, and the previous image runs again if the new one fails. OpsTend
+offers no updates for an image of your own.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+Body (`Image`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `image` | string |  |  |
+
+### `DELETE /api/public-entry/{workload_id}`
+
+Remove an entry OpsTend runs: one job. Its certificates go with it. If it was
+the last one, the names it served no longer answer; the public entries stay
+listed and work again when an entry is set up.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `PUT /api/public-entry/external`
+
+Say that a reverse proxy of your own is the public entry (or no longer).
+OpsTend then only lists, for each public entry, the host name and where to send
+its requests, and counts those applications as reached from the internet.
+
+Role: **admin**.
+
+Body (`opstend__api__entry_api__External`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | **required** |  |
+
+### `POST /api/public-entry/apply`
+
+Check and load the entry's configuration again, and set the firewall rules
+that belong to it: a job. Nothing changes if everything is up to date.
+
+Role: **operator**.
+
+### `GET /api/publications`
+
+Every public entry: host name, application, who may open it, where its
+certificate comes from, and what OpsTend last saw (DNS, certificate, requests).
+
+Role: **viewer**.
+
+### `POST /api/publications`
+
+Publish a port of an application under a host name: the previewed job, which
+a person approves. Checks that block (see `/api/publications/preflight`) refuse
+it with what to do; warnings are part of the job's reason.
+
+Role: **operator**.
+
+Body (`NewPublication`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `workload` | string | **required** |  |
+| `service` | string | **required** |  |
+| `port` | integer | **required** |  |
+| `hostname` | string | **required** |  |
+| `access` | list of string |  |  |
+| `certificate` | `acme` \\| `internal` | `"acme"` |  |
+| `max_upload_mb` | integer | `1024` |  |
+
+### `POST /api/publications/preflight`
+
+Check a host name before publishing: is it valid and free, does it point to
+the entry, do ports 80 and 443 answer. Each failed check says what to do. Nothing
+changes.
+
+Role: **operator**.
+
+Body (`Preflight`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `hostname` | string | **required** |  |
+| `certificate` | `acme` \\| `internal` | `"acme"` |  |
+
+### `POST /api/publications/{pub_id}/withdraw`
+
+Stop serving a name without forgetting it: a job. The entry is checked
+afterwards from its own node; the job can be rolled back.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `pub_id` | path | string | yes |
+
+### `POST /api/publications/{pub_id}/restore`
+
+Serve a withdrawn name again: the previewed job, which a person approves.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `pub_id` | path | string | yes |
+
+### `DELETE /api/publications/{pub_id}`
+
+Remove a public entry for good: a job. The name no longer leads to the
+application; its certificate stays with the entry until it runs out.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `pub_id` | path | string | yes |
 
 ## Model service
 
@@ -1314,6 +1498,17 @@ Body (`HaChange`):
 | `enable` | boolean | **required** |  |
 
 ## Applications
+
+### `GET /api/workloads/{workload_id}/publications`
+
+The public entries of one application, the ports that can get one, and
+whether there is an entry at all.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
 
 ### `POST /api/deploy/analyze`
 

@@ -184,6 +184,76 @@ class App(Strict):
     )
 
 
+class PublicEntry(Strict):
+    """The public entry: what serves applications under their host names over HTTPS.
+    Either OpsTend runs it (`hosts`), or it is a reverse proxy of your own (`external`).
+    """
+
+    hosts: list[str] = Field(
+        default_factory=list,
+        max_length=2,
+        description="Host names where OpsTend runs the entry (Caddy); one, or two",
+    )
+    external: bool = Field(
+        default=False,
+        description="A reverse proxy of your own is the entry; OpsTend only lists the routes",
+    )
+    acme_directory: str | None = Field(
+        default=None,
+        description="ACME directory (RFC 8555) of the certificate authority; empty: Let's Encrypt",
+    )
+    acme_email: str = Field(default="", description="Contact address for the authority")
+    acme_root: str = Field(
+        default="",
+        description="Root certificate (PEM) of an authority of your own, such as step-ca",
+    )
+    public_addresses: list[str] = Field(
+        default_factory=list,
+        max_length=4,
+        description="IPv4 addresses the internet reaches the entry at (your router's, usually)",
+    )
+    image: str | None = Field(
+        default=None,
+        max_length=400,
+        pattern=r"^(|[a-z0-9][A-Za-z0-9._:/-]*@sha256:[0-9a-f]{64})$",
+        description=(
+            "An image of your own with Caddy 2, named by its digest "
+            "(registry/name@sha256:…); it is checked before anything changes and OpsTend "
+            "offers no updates for it. Empty: the image OpsTend provides. Left out: "
+            "whatever the entry runs stays"
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _one(self) -> PublicEntry:
+        if self.external and self.hosts:
+            raise ValueError("public_entry: either 'hosts' or 'external', not both")
+        return self
+
+
+class Publication(Strict):
+    """An application's port served under a host name by the public entry."""
+
+    hostname: str = Field(
+        pattern=r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$",
+        description="Full host name in lowercase, for example media.example.org",
+    )
+    app: str = Field(description="Id of the application, as under `apps`")
+    service: str | None = Field(
+        default=None, description="Service of the application; needed if it offers several ports"
+    )
+    port: int | None = Field(default=None, ge=1, le=65535)
+    access: list[str] = Field(
+        default_factory=list,
+        description="Address ranges that may open it, such as 192.168.1.0/24; empty: anyone",
+    )
+    certificate: Literal["acme", "internal"] = Field(
+        default="acme",
+        description="`acme`: from the entry's certificate authority. `internal`: from Caddy's "
+        "own authority, for names that are not public",
+    )
+
+
 class File(Strict):
     opstend: Literal["opstend/v1"] = Field(description="Format version")
     setup: Setup | None = None
@@ -192,10 +262,17 @@ class File(Strict):
     proxmox: list[Proxmox] = Field(default_factory=list)
     proxmox_clusters: list[ProxmoxCluster] = Field(default_factory=list)
     apps: list[App] = Field(default_factory=list)
+    public_entry: PublicEntry | None = None
+    publications: list[Publication] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _unique(self) -> File:
-        for section, key in (("hosts", "name"), ("proxmox", "name"), ("apps", "id")):
+        for section, key in (
+            ("hosts", "name"),
+            ("proxmox", "name"),
+            ("apps", "id"),
+            ("publications", "hostname"),
+        ):
             values = [getattr(x, key) for x in getattr(self, section)]
             doubled = sorted({v for v in values if values.count(v) > 1})
             if doubled:

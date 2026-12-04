@@ -25,7 +25,7 @@ fallback), run by OpsTend, or your own external one.
 | Identity (users, groups, OIDC/LDAP) | own accounts *(exists)* | FreeIPA as directory, authentik for sign-in | any OIDC or LDAP provider |
 | Certificates and DNS | cluster CA for OpsTend only *(exists)* | FreeIPA | your CA and DNS |
 | Time | the operating system's | an NTP service | your NTP server |
-| Public entry | none | reverse proxy with sign-in | your proxy |
+| Public entry | none: nothing is published | Caddy on an entry node, open or limited to address ranges, without sign-in in front | your proxy |
 | AI model | none: Zorec works without *(exists)* | model service on your hardware | external API *(exists)* |
 
 1. **No chicken-and-egg.** Whatever restoring a service needs is never only inside it.

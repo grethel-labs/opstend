@@ -32,6 +32,7 @@ the last section.
 | --- | --- | --- |
 | 1 Network | HTTPS, CSRF header, rate limits, every API route requires a role (except signing in, the setup code and the cluster join proof); cluster port only with a certificate from the cluster CA | `test_access_matrix.py`, `test_restricted_nodes.py`, `test_cluster.py`, `test_join_answer.py` |
 | 2 Application | Own user namespace, no capabilities beyond a few harmless ones, `no-new-privileges`, firewall towards host and LAN (`opstend isolate`); image scans; an application with an exploited flaw that the internet reaches is offered to be closed off | `test_isolation.py`, `test_image_scans.py` |
+| 2 Application, published | The same, and: only the public entry is open to the internet; it reaches one address and port per publication; a port for the public accepts only the entry while it is published; a refused configuration is never loaded; an entry with an exploited flaw behind it is offered to be withdrawn | `test_entry_config.py`, `test_entry_service.py`, `test_entry_api.py`, CI job *Public entry* |
 | 3 Person | Role checked on every route against the account as it is *now*; changes of role or password end older sessions on every node; sensitive changes need the password again (or a fresh sign-in at the identity provider) | `test_access_matrix.py`, `test_users.py`, `test_oidc.py` |
 | 4 AI | An AI access works only on `/mcp`; at most the operator role whatever it claims; the approving routes refuse a model's session; Zorec offers changes as buttons a person presses | `test_access_matrix.py::test_a_model_never_acts_as_an_administrator_and_never_decides`, `test_ai_tools.py` |
 | 5 Remote machine | Holds only a view; carries out, never commands; refused on all cluster routes that change anything; a copy of a volume leaves a machine only with a one-time ticket | `test_restricted_nodes.py` |
@@ -84,6 +85,10 @@ with `/` mounted or `--privileged=true`, `podman --runtime`, a bind-mounted volu
 - **A kernel flaw** that breaks out of a container breaks the isolation of applications.
   Keep machines updated (OpsTend does this) and run software you do not trust at all in
   a VM.
+- **The public entry.** It is open to the internet on purpose. Whoever takes it over
+  reads and changes the traffic of the published names and holds their certificates'
+  keys ([Security](security.md#the-public-entry)). It does not replace an application's
+  own sign-in, and it does not slow down someone who asks very often.
 - **Phishing of a person.** A second factor or sign-in through your identity provider
   helps; an AI cannot approve anything.
 

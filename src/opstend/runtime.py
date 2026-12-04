@@ -67,6 +67,7 @@ from opstend.core.models import (
 from opstend.core.policy import DISRUPTIVE, Autonomy, Category, Governor, Policy, Verdict
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
+from opstend.entry import service as entry_service
 from opstend.i18n import tr
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
@@ -238,6 +239,7 @@ class Runtime:
         self.backend.builds = self.builds
         self.backend.remove_node = self.remove_node
         self.backend.secrets = self.secrets_action
+        self.backend.entry = self.entry_action
         self.backend.model_service = partial(model_service.action, self)
         self.backend.secret_access = lambda: secretstore.keep_nodes(self)
         self.backend.vulnerability = partial(vulndata.action, self)
@@ -625,6 +627,7 @@ class Runtime:
             asyncio.create_task(self._loop(self._follow_data_key, 3.0, leader_only=False))
         )
         if not self.demo:
+            self._tasks.append(asyncio.create_task(self._loop(self._watch_entry, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         if not self.demo:
@@ -1569,6 +1572,57 @@ class Runtime:
             return secretstore.where(self) in (p["to"], "none")
         raise RuntimeError(f"unknown action {action}")
 
+    def entry_ctx(self) -> entry_service.Ctx:
+        """What the public entry needs from this node (see opstend.entry.service)."""
+
+        def runner(host_id: str) -> Runner:
+            if self.demo:
+                return self.demo_runner
+            if host_id not in self.machines:
+                raise ConnectionError(f"OpsTend does not manage {host_id}")
+            return self.machines[host_id].runner
+
+        async def use_image(workload_id: str, image: str) -> None:
+            if isinstance(self.backend, actions.LiveBackend):
+                await self.backend.backup_ops().use_image(
+                    workload_id, {entry_service.SERVICE: image}
+                )
+                return
+            doc = self.store.get("workload", workload_id)  # the demo: nothing runs
+            if doc is not None:
+                doc["services"][0]["image"] = image
+                doc["pins"] = {}
+                await self.write({"op": "put", "kind": "workload", "id": workload_id, "data": doc})
+
+        return entry_service.Ctx(
+            store=self.store,
+            write=self.write,
+            runner=runner,
+            adapters=lambda: dict(self.adapters()),
+            vpn=self.vpn if self.load_vpn() is not None else None,
+            live=not self.demo,
+            use_image=use_image,
+        )
+
+    async def entry_action(
+        self, what: str, action: str, p: dict[str, Any], result: dict[str, Any]
+    ) -> Any:
+        """The jobs of the public entry, their checks and their way back."""
+        ctx = self.entry_ctx()
+        if what == "run":
+            return await entry_service.run(ctx, action, p)
+        if what == "verify":
+            return await entry_service.verify(ctx, action, p, result)
+        if what == "undo":
+            return await entry_service.undo(ctx, action, p, result)
+        if what == "follow":
+            return await entry_service.follow(ctx, p["workload"])
+        raise RuntimeError(f"unknown request {what}")
+
+    async def _watch_entry(self) -> None:
+        if self.store.list("publication"):
+            await entry_service.observe(self.entry_ctx())
+
     async def _watch_secrets(self) -> None:
         await asyncio.to_thread(secretstore.watch_sync, self)
         await secretstore.keep_nodes(self)
@@ -1611,6 +1665,8 @@ class Runtime:
             findings=fleet.findings(),
             updates=fleet.updates(),
             publications={p.service_id: p.id for p in fleet.publications()},
+            public_entries=entry_service.live_by_workload(self.store),
+            entry_stale=not self.demo and entry_service.due(self.store, dict(self.adapters())),
             workloads=self.store.list("workload"),
             backups=self.store.list("backup"),
             app_updates=self.store.list("app_update"),

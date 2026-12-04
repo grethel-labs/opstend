@@ -22,13 +22,18 @@ const PAGES = [
   "/network", "/network/topology", "/network/devices", "/network/clients", "/network/networks", "/network/path", "/network/vpn",
   "/security", "/updates", "/jobs", "/cluster", "/settings", "/settings?tab=notifications", "/settings?tab=users",
   "/settings?tab=signin", "/settings?tab=ai", "/settings?tab=api", "/settings?tab=connections", "/settings?tab=general",
+  "/settings?tab=entry", "/apps/kuma",
 ];
 
-test("every page of the online demo has its data", async ({ page }) => {
+test("every page of the online demo has its data and keeps to its Content-Security-Policy", async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.text().startsWith("CSP:") && errors.push(m.text()));
+  await page.addInitScript(() => document.addEventListener("securitypolicyviolation", (e) =>
+    console.error(`CSP: ${e.violatedDirective} ${e.blockedURI}`)));
   await page.goto("./#/");
+  await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute("content", /connect-src 'self' https:\/\/huggingface\.co/);
   await expect(page.locator('[data-zorec="online-demo"]')).toContainText("Online demo");
   for (const path of PAGES) {
     await page.goto(`./#${path}`);

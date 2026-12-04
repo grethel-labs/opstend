@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,web-certificate,plan,apply,fingerprint,check-config} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-requests,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,web-certificate,plan,apply,fingerprint,check-config} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,web-certificate,plan,apply,fingerprint,check-config}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-requests,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,web-certificate,plan,apply,fingerprint,check-config}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -25,6 +25,10 @@ positional arguments:
     isolate             rebuild the firewall around workload networks (root)
     router-apply        set the blocks between networks of this router (JSON on stdin,
                         root)
+    entry-apply         set the firewall rules of the public entry on this host (JSON on
+                        stdin, root)
+    entry-requests      count the requests in the public entry's access log (JSON on
+                        stdin, root)
     service-address     add or release a workload's fixed address (JSON on stdin, root)
     backup-delete       delete one backup from this host (JSON on stdin, root)
     offsite             copy backups to storage outside the fleet and back (JSON on
@@ -164,6 +168,24 @@ options:
 
 ```text
 usage: opstend router-apply [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend entry-apply`
+
+```text
+usage: opstend entry-apply [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend entry-requests`
+
+```text
+usage: opstend entry-requests [-h]
 
 options:
   -h, --help  show this help message and exit

@@ -8,7 +8,9 @@ surveille, répare, met à jour et protège ce qui y tourne, et ne demande que l
 personne doit décider. Les logiciels arrivent par des adaptateurs et tournent isolés.
 
 **[▶ Démo en ligne](https://grethel-labs.github.io/opstend/demo/)** – toute l'application
-avec des données d'exemple ; rien à installer, pas d'IA, rien ne change vraiment.
+avec des données d'exemple ; rien à installer, rien ne change vraiment. Si vous le
+souhaitez, Zorec répond avec un petit modèle de langage dans votre navigateur
+([ce qui est téléchargé](../online-demo.md)).
 
 ![Page d'exploitation](../screenshots/operations.png)
 
