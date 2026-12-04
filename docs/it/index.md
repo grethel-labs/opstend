@@ -8,7 +8,8 @@ aggiorna e protegge ciò che vi gira, e chiede qualcosa solo quando deve decider
 persona. Il software arriva tramite adattatori e gira isolato.
 
 **[▶ Demo online](https://grethel-labs.github.io/opstend/demo/)** – tutta l'app con dati di
-esempio; niente da installare, niente IA, nulla cambia davvero.
+esempio; niente da installare, nulla cambia davvero. Se vuoi, Zorec risponde con un piccolo
+modello linguistico nel tuo browser ([cosa viene scaricato](../online-demo.md)).
 
 ![Pagina Operatività](../screenshots/operations.png)
 

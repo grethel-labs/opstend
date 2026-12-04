@@ -8,7 +8,9 @@ aktualisiert und schützt, was darauf läuft, und nur fragt, wenn ein Mensch ent
 Software kommt über Adapter und läuft abgekapselt.
 
 **[▶ Online-Demo](https://grethel-labs.github.io/opstend/demo/)** – die ganze App mit
-Beispieldaten zum Durchklicken; nichts zu installieren, keine KI, nichts ändert sich wirklich.
+Beispieldaten zum Durchklicken; nichts zu installieren, nichts ändert sich wirklich. Wenn du
+willst, antwortet Zorec mit einem kleinen Sprachmodell in deinem Browser
+([was geladen wird](../online-demo.md)).
 
 ![Startseite Betrieb](../screenshots/operations.png)
 

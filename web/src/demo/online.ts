@@ -57,8 +57,14 @@ export function writeKey(method: string, path: string, body: unknown): string {
 
 const sorry = (catalog: Record<string, string>) => ({
   status: 409,
-  body: { detail: t("The online demo cannot do this: no server runs here. `opstend demo` on your machine can.", catalog) },
+  body: { detail: t("The online demo cannot do this: no server runs here. `opstend demo` on your machine can.", catalog), online_demo: true },
 });
+
+/** The language of the demo and what was recorded in it, for the model in the browser. */
+export async function recorded(): Promise<{ lang: Lang; get: Recording["get"] }> {
+  const data = await recording();
+  return { lang, get: data.get };
+}
 
 function run(job: Job) {
   const at = () => new Date().toISOString();

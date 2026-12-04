@@ -79,6 +79,7 @@ nav:
       - Panoramica (Italiano): it/index.md
       - Resumen (Español): es/index.md
       - Try the demo: https://grethel-labs.github.io/opstend/demo/
+      - The online demo and its model: online-demo.md
   - Guide (English):
       - Set up and connect: guide/en/start.md
       - Add your own service: guide/en/services.md
