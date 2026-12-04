@@ -411,7 +411,9 @@ def routes(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         secret_ids = {name: manager.new_secret_id(req.id, name) for name in values}
-        w, adapter_def = resolve(req, secret_ids, own_route=then is not None)
+        # Only the entry's own route ends with its configuration being loaded.
+        from_entry = any(step.action == "entry.apply" for step in then or [])
+        w, adapter_def = resolve(req, secret_ids, own_route=from_entry)
         for service in w.services:
             if images and service.name in images:
                 service.image = images[service.name]
