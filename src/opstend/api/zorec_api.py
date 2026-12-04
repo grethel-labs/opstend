@@ -185,11 +185,13 @@ def routes(
         try:
             provider = build(cfg, key)
         except ProviderError as exc:
-            return {"ok": False, "error": reason(exc, command=cfg.command or ""), "models": []}
+            address = (cfg.url or "").rstrip("/")
+            said = reason(exc, address=address, command=cfg.command or "")
+            return {"ok": False, "error": said, "models": []}
         # What the provider was given, so a reason can name it without repeating its words.
         given = {"address": str(getattr(provider, "url", "")), "command": cfg.command or ""}
         models: list[str] = []
-        error = None
+        error: str | None = None
         try:
             models = await provider.models()
         except ProviderError as exc:

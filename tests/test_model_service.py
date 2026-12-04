@@ -24,6 +24,7 @@ from opstend.config import Config
 from opstend.runtime import Runtime
 from opstend.workloads import manager
 from opstend.workloads.catalog import Adapter, load_builtin
+from opstend.zorec.providers import Kind, ProviderConfig
 
 
 def _authority() -> str:
@@ -638,7 +639,7 @@ async def test_without_the_action_connection_the_first_model_offered_is_used(mon
     result = await ms.connect(
         rt, {"workload": "own-llama", "model": "", "url": "http://10.0.0.5:8080/v1"}
     )
-    assert seen[0] == ("GET", "http://10.0.0.5:8080/v1/models", "Bearer " + "k" * 48)
+    assert seen[0] == ("GET", "http://10.0.0.5:8080/v1/models?scope=cloud", "Bearer " + "k" * 48)
     cfg = rt.ai.provider(result["provider"])
     assert cfg.model == "qwen3-1.7b-q4" and cfg.ca_pem is None and rt.ai.active == cfg.id
     assert ms.load(rt).model == "qwen3-1.7b-q4"
@@ -676,3 +677,43 @@ async def test_going_back_restores_the_model_and_the_fallback_used_before(monkey
     assert rt.ai.active == result["provider"] and rt.ai.fallback == "cellar"
     await ms.forget(rt, {"workload": "inference"})
     assert (rt.ai.active, rt.ai.fallback) == ("cellar", "attic")
+
+
+async def test_without_a_model_a_gateway_s_model_in_your_network_is_taken(monkeypatch):
+    seen: list = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.path == "/v1/models":
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"id": "codex:default", "class": "subscription"},
+                        {"id": "local:qwen3.5-4b", "class": "local"},
+                        {"id": "subscription:high", "alias": True},
+                    ]
+                },
+            )
+        assert json.loads(request.content)["model"] == "local:qwen3.5-4b"
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
+
+    monkeypatch.setattr(ms, "transport", httpx.MockTransport(handle))
+    cfg = ProviderConfig(id="gw", label="Gateway", kind=Kind.OPENAI, url="https://gw:9445/v1")
+    result = await ms.check(cfg, "k" * 48)
+    assert seen[0] == "https://gw:9445/v1/models?scope=cloud"
+    assert cfg.model == "local:qwen3.5-4b"
+    assert result["models"] == ["local:qwen3.5-4b", "codex:default"], "never an alias"
+    assert cfg.model_classes == {"local:qwen3.5-4b": "local", "codex:default": "subscription"}
+
+
+def test_the_ai_gateway_is_offered_but_never_chosen_by_itself():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    for host in (_host(), _host(capacity={"cpu_cores": 16, "memory_mb": 65536})):
+        offered = ms.choices(rt, host)
+        ids = [a["id"] for a in offered["adapters"]]
+        assert set(ms.GATEWAYS) <= set(ids)
+        assert not [a for a in offered["adapters"] if a["preselected"] and a["id"] in ms.GATEWAYS]
+        assert not [
+            c for c in offered["choices"] if c["preselected"] and c["adapter"] in ms.GATEWAYS
+        ]

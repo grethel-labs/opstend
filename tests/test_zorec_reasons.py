@@ -36,6 +36,10 @@ def test_known_reasons_are_told_in_the_readers_language():
     assert reason(ProviderError("codex is not installed on this node"), command="codex") == (
         "codex is not installed on this node."
     )
+    long = "https://" + "a" * 130 + ".example"
+    assert reason(ProviderError(f"{long[:120]} is not a plain http:// or https:// API address"),
+                  long) == f"{long[:120]} is not a plain API address with http or https."  # fmt: skip
+    assert reason(ProviderError(providers.CLI_GONE)).startswith("OpsTend no longer runs")
     token = i18n.current.set("de")
     try:
         said = i18n.catalog("de")["The API key is not valid."]
@@ -98,6 +102,8 @@ def test_every_reason_providers_give_has_a_text_for_people():
     for line, form in _forms():
         if isinstance(form, ast.Constant):
             sample = str(form.value)
+        elif isinstance(form, ast.Name) and isinstance(getattr(providers, form.id, None), str):
+            sample = getattr(providers, form.id)
         elif isinstance(form, ast.JoinedStr):
             pattern = "".join(
                 str(p.value) if isinstance(p, ast.Constant) else "{" + ast.unparse(p.value) + "}"

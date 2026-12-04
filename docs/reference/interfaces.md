@@ -108,6 +108,15 @@ when all of the following hold:
      node already trusts. If the service names its model otherwise than the `model`
      setting (a file or repository), the model it offers first is used.
 
+9. **Optional: where each model runs.** An entry of `GET <url>/models` may say
+   `class`: `local` (in your network), `subscription` or `cloud` (questions leave your
+   network). OpsTend then asks with `?scope=local`, `?scope=subscription` (local and
+   subscriptions) or `?scope=cloud` (all) and checks the permission to send fleet data
+   out per model; a server that does not know `scope` lists all its models. Entries with
+   `alias: true`, `visible: false` or `in_aliases: false` are not chosen automatically,
+   and `scores.performance` (0-100) ranks the models to try. Without `class`, the whole
+   source counts as in your network.
+
 Optional extras, which only the adapters of grethel-labs have today:
 
 - **A model table** shipped with OpsTend (`catalog/inference-models.json`). It gives the

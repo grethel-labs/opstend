@@ -12,7 +12,7 @@ import logging
 from collections.abc import Callable
 
 from opstend.i18n import tr
-from opstend.zorec.providers import ProviderError
+from opstend.zorec.providers import CLI_GONE, ProviderError
 
 log = logging.getLogger("opstend.zorec")
 
@@ -36,6 +36,11 @@ FIXED: dict[str, Callable[[], str]] = {
         "Claude cannot be reached from this node."
     ),
     "unknown command line tool": lambda: tr("This command line tool is not known."),
+    CLI_GONE: lambda: tr(
+        "OpsTend no longer runs a command line tool for a subscription on its nodes: run the "
+        "AI gateway under Model service, sign in there and add it here as a source in your "
+        "network."
+    ),
 }
 
 # Forms that name the provider's address at the start: the address the provider was
@@ -48,6 +53,10 @@ WITH_ADDRESS: tuple[tuple[str, Callable[[str], str]], ...] = (
     (
         ": the TLS certificate is not trusted (add its CA)",
         lambda a: tr("The TLS certificate of {address} is not trusted. Add its CA.", address=a),
+    ),
+    (
+        " is not a plain http:// or https:// API address",
+        lambda a: tr("{address} is not a plain API address with http or https.", address=a),
     ),
     (
         " refused the connection or is not reachable",
@@ -96,8 +105,10 @@ def reason(exc: ProviderError, address: str = "", command: str = "") -> str:
                 return says(status)
     if address:
         for suffix, says_address in WITH_ADDRESS:
-            if text == address + suffix:
-                return says_address(address)
+            # A long address is named only by its start.
+            for named in (address, address[:120]):
+                if text == named + suffix:
+                    return says_address(named)
     if command:
         for suffix, says_command in WITH_COMMAND:
             if text == command + suffix:

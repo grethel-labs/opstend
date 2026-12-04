@@ -10,6 +10,49 @@ export type SettingSpec = {
 };
 export type ActionSpec = { id: string; label: string; help: string; service: string; command: string[] };
 
+/** Secrets OpsTend generated, such as the password of an application's own page: shown to
+ * an administrator on request, one at a time; each time is recorded. */
+export function GeneratedSecrets({ workload, specs }: { workload: string; specs: SettingSpec[] }) {
+  const t = useT();
+  const generated = specs.filter((s) => s.type === "secret" && s.generate && !s.template);
+  const [shown, setShown] = useState<{ name: string; value: string } | null>(null);
+  const [error, setError] = useState("");
+  if (generated.length === 0) return null;
+  async function reveal(name: string) {
+    setError("");
+    try {
+      setShown(await api.post<{ name: string; value: string }>(`/api/workloads/${workload}/secrets/${encodeURIComponent(name)}/reveal`, {}));
+    } catch (e) {
+      setShown(null);
+      setError((e as Error).message);
+    }
+  }
+  return (
+    <Card title={t("Generated secrets")} sub={t("OpsTend made these when installing. Showing one is recorded in the audit log.")}>
+      <div className="stack" data-testid="generated-secrets">
+        {generated.map((s) => (
+          <div key={s.name} className="row">
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <b>{s.label}</b>
+              {s.help && <div className="small muted">{s.help}</div>}
+              {shown?.name === s.name && <code className="secret-value" data-testid={`secret-${s.name}`}>{shown.value}</code>}
+            </div>
+            {shown?.name === s.name ? (
+              <>
+                <button type="button" className="btn small" onClick={() => void navigator.clipboard?.writeText(shown.value)}>{t("Copy")}</button>
+                <button type="button" className="btn small ghost" onClick={() => setShown(null)}>{t("Hide")}</button>
+              </>
+            ) : (
+              <button type="button" className="btn small" name={`reveal-${s.name}`} onClick={() => void reveal(s.name)}>{t("Show")}</button>
+            )}
+          </div>
+        ))}
+        {error && <div className="banner error small" role="alert">{error}</div>}
+      </div>
+    </Card>
+  );
+}
+
 /** Change what a person set when installing. Generated and composed secrets are not shown. */
 export function AppSettings({ workload, specs, values, onStart }: {
   workload: string; specs: SettingSpec[]; values: Record<string, unknown>; onStart: (create: () => Promise<Job>) => void;

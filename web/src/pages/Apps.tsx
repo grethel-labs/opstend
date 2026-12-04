@@ -3,7 +3,7 @@ import { api, type Guest, type Job, type Service } from "../api";
 import { Diagram } from "../components/Diagram";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { Icon } from "../components/Icon";
-import { AppCommands, AppSettings, type ActionSpec } from "../components/AppControls";
+import { AppCommands, AppSettings, GeneratedSecrets, type ActionSpec } from "../components/AppControls";
 import { AppVersions } from "../components/AppVersions";
 import { Backups } from "../components/Backups";
 import { Recovery } from "../components/Recovery";
@@ -476,6 +476,7 @@ export function WorkloadDetail({ id }: { id: string }) {
           <button className="btn danger" onClick={() => act("remove", { purge: sandbox })}>{t("Remove")}</button>
         </div>
       )}
+      {!sandbox && isAdmin && data.adapter && <GeneratedSecrets workload={w.id} specs={data.adapter.settings} />}
       {!sandbox && canAct && w.state === "running" && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
       {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={data.adapter.actions ?? []} onAction={act} />}
       {!sandbox && <AppPublicEntries workload={w.id} canAct={canAct} start={flow.start} />}

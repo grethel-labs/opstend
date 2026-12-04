@@ -6,7 +6,7 @@ drafted adapters. The model comes from one of three places, all under
 
 | Where | What OpsTend does |
 | --- | --- |
-| A cloud API (Claude, OpenAI, Gemini, Mistral, OpenRouter) or a subscription | sends names, states and findings there once you allow it; never secrets |
+| A cloud API with a key (Claude, OpenAI, Gemini, Mistral, OpenRouter) | sends names, states and findings there once you allow it; never secrets |
 | A model server you run (Ollama, vLLM, llama.cpp, LM Studio, the model service) | talks to it in your network, with its address, key and certificate authority |
 | **A model service run by OpsTend** | installs [grethel-labs/inference](https://github.com/grethel-labs/inference), or an image of your own, on a host of yours, waits for its model, checks it and lets Zorec use it |
 
@@ -27,7 +27,16 @@ Release **0.1.0** of the service, vendored unchanged into `src/opstend/catalog/`
 - `inference-models.json`: the model table of the same release - which models exist,
   their size, SHA-256 and the memory they need.
 
-Both images are named by tag **and** digest; OpsTend pulls by digest and runs a system
+Release **0.2.0** of the same repository adds the AI gateway, vendored the same way:
+
+- `inference-gateway.yaml`: the gateway with an engine on the CPU.
+- `inference-gateway-vulkan.yaml`: the gateway with an engine on a GPU through Vulkan.
+- `inference-gateway-remote.yaml`: the gateway alone, for subscriptions and cloud APIs.
+
+They are offered on the card but never chosen by themselves: the gateway pays off only
+when you sign in there (see [subscriptions](#subscriptions-and-the-automatic-choice)).
+
+All images are named by tag **and** digest; OpsTend pulls by digest and runs a system
 service only from an image named that way. The table is read from the copy that ships;
 nothing is downloaded to choose a model.
 
@@ -38,7 +47,7 @@ model, check the address clients use (the host's address by default; it goes int
 service's certificate) and **Prepare**. The preview lists every step; nothing changes
 before you approve it.
 
-1. **Deploy** the application with a key OpsTend makes up (sealed at once, never shown).
+1. **Deploy** the application with a key OpsTend makes up (sealed at once; an administrator can show it on the application's page, which is recorded).
    Only its way out is checked here: the first start downloads the model before the port
    opens.
 2. **Wait for the first start.** OpsTend reads the service's log and shows on the job,
@@ -142,6 +151,39 @@ is `http://<host>:8080/v1`, plain HTTP in your network. It has no model table ei
 the application reserves the adapter's 4 GB, and the job waits for port 8080 to open,
 at most two hours. llama.cpp names the model it serves after the file it loaded, so
 Zorec uses the model the server offers first.
+
+## Subscriptions and the automatic choice
+
+OpsTend itself talks to a cloud API only with an API key. A subscription (a ChatGPT
+plan through Codex, a Google account, Ollama's cloud models) is signed in once in an
+**AI gateway**, an application in your network with its own management page, which
+offers every model it has behind one OpenAI-compatible API. The AI gateway of
+grethel-labs/inference ships with OpsTend and is run from the same card; any other
+gateway that meets the contract runs like a [model server of your own](#your-own-model-server).
+Its management page (`https://<host>:9445/ui/`) opens with the password OpsTend
+generated: **Generated secrets → Show** on the application's page (administrators, in the web app; each time is recorded). The sign-ins are also actions of the
+application. OpsTend does not run a
+subscription's command line tool on its nodes. A source of the kind `cli` from an earlier
+version stays in the settings, says so on its card and is not used.
+
+A gateway says for each model where it runs (`class`: `local`, `subscription` or
+`cloud`, see the [contract](reference/interfaces.md#ai-model-run-by-opstend)). OpsTend
+records this when it checks the source and counts each model on its own:
+
+- A `local` model stays in your network.
+- A `subscription` or `cloud` model sends what Zorec asks out of your network. Zorec
+  uses it only with the permission *send fleet data out of your network*. A model the
+  gateway did not describe counts the same way. Without the permission, Zorec's fallback
+  answers, if it may.
+
+**Automatic model search** (**Settings → Zorec & AI → Automatic model search**):
+**Models from** chooses *Only my network*, *My network and subscriptions* or *Also cloud
+APIs*. OpsTend asks the gateway for exactly those (`GET /v1/models?scope=…`). Without the
+permission to send fleet data out, only models in your network are tried, whatever is
+chosen. The search names models by their full id (for example `local:qwen3.5-4b`),
+never by an alias such as `subscription:high`: it tests each model itself and decides.
+It leaves out models the gateway's administrator hid or kept out of automatic choices,
+and tries the models the gateway rates highest first.
 
 ## Going back
 

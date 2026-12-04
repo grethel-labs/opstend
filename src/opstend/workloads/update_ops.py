@@ -14,6 +14,7 @@ sandbox.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import uuid
@@ -34,6 +35,14 @@ log = logging.getLogger("opstend.updates")
 
 OUTPUT_CHARS = 4000
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+# Podman says this for every one-off command of a read-only container: its /tmp is a
+# tmpfs, which --volumes-from cannot take over (the one-off gets its own). Not the
+# command's output.
+_TMPFS_NOTE = re.compile(
+    r'^time="[^"]*" level=warning msg="Unable to match volume /tmp from container [0-9a-f]+ '
+    r'for volumes-from"\n?',
+    re.M,
+)
 
 
 def versions(images: dict[str, str]) -> str:
@@ -234,16 +243,19 @@ class UpdateOps(BackupOps):
         finally:
             # A command that hung or was interrupted must not stay behind with the data.
             await side.runner.run(["podman", "rm", "-f", "--ignore", name], check=False)
-        output = _ANSI.sub("", f"{result.stdout}\n{result.stderr}").strip()
+        output = _ANSI.sub("", f"{result.stdout}\n{_TMPFS_NOTE.sub('', result.stderr)}").strip()
         for value in await self._hidden(w):
             output = output.replace(value, "[secret]")
         output = output[-OUTPUT_CHARS:]
         if result.code != 0:
+            said = _said_error(result.stdout)
+            for value in await self._hidden(w) if said else ():
+                said = said.replace(value, "[secret]")
             raise RuntimeError(
                 tr(
                     "The command failed with code {code}: {output}",
                     code=result.code,
-                    output=output[-600:] or "–",
+                    output=said[:600] if said else output[-600:] or "–",
                 )
             )
         return output
@@ -293,3 +305,19 @@ class UpdateOps(BackupOps):
             raise RuntimeError(message) from again
         current.state = WorkloadState.RUNNING
         await self._put(current)
+
+
+def _said_error(stdout: str) -> str:
+    """The reason a command gave as JSON (`{"error": "…"}`), which a warning of the
+    container runtime after it must not cut off; empty when it gave none."""
+    text = _ANSI.sub("", stdout or "").strip()
+    if not text.startswith("{"):
+        return ""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return ""
+    error = data.get("error") if isinstance(data, dict) else None
+    if isinstance(error, dict):
+        error = error.get("message")
+    return error.strip() if isinstance(error, str) else ""

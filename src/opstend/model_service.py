@@ -78,6 +78,9 @@ TABLE = CATALOG_DIR / "inference-models.json"
 # lines their log says how far the first start is (`read_log`).
 TABLES = {"inference": TABLE, "inference-vulkan": TABLE}
 LOG_FORMAT = frozenset({"inference", "inference-vulkan"})
+# The AI gateway: subscriptions and cloud connections besides local models. It is offered
+# but never chosen by itself: it is worth it only to someone who signs in there.
+GATEWAYS = frozenset({"inference-gateway", "inference-gateway-vulkan", "inference-gateway-remote"})
 MARGIN_MB = 512  # reserved beyond what the model table says the model needs
 MIN_RATE = 1_000_000  # bytes per second the first start is given at least
 BASE_PATIENCE = 1800.0  # for pulling the image, loading the model and the first answer
@@ -569,7 +572,12 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
                 }
             )
     usable = [
-        c for c in out if c["fits"] and c["purpose"] != "test" and (not c["gpu"] or gpu == "yes")
+        c
+        for c in out
+        if c["fits"]
+        and c["purpose"] != "test"
+        and c["adapter"] not in GATEWAYS
+        and (not c["gpu"] or gpu == "yes")
     ]
     order = {DEFAULT_ADAPTER: 1, GPU_ADAPTER: 2 if gpu == "yes" else 0}
     if usable:
@@ -583,7 +591,9 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
         )
         best["preselected"] = True
     chosen = next((c["adapter"] for c in out if c["preselected"]), None)
-    chosen = chosen or next((a["id"] for a in adapters if a["ok"]), None)
+    chosen = chosen or next(
+        (a["id"] for a in adapters if a["ok"] and a["id"] not in GATEWAYS), None
+    )
     for a in adapters:
         a["preselected"] = a["id"] == chosen
     return {"adapters": adapters, "choices": out}
@@ -1034,7 +1044,13 @@ async def check(cfg: ProviderConfig, key: str, strict: bool = True) -> dict[str,
     """
     service = OpenAICompatible(cfg, key, transport)
     try:
-        offered = await service.models()
+        # Every model the service has, wherever it runs (a server that does not know the
+        # scope lists them all); where each runs decides whether Zorec may send to it.
+        listed = await service.catalog(scope="cloud")
+        # A model in your network first: it needs no permission to send fleet data out.
+        listed = sorted(listed, key=lambda m: m.cls not in (None, "local"))
+        offered = [m.id for m in listed]
+        cfg.model_classes = {m.id: m.cls for m in listed if m.cls}
         if offered and (not cfg.model or (not strict and cfg.model not in offered)):
             cfg.model = offered[0]
             service = OpenAICompatible(cfg, key, transport)

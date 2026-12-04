@@ -1631,7 +1631,7 @@ def build_app(rt: Runtime) -> FastAPI:
             return DEMO_REPOS[url.rstrip("/")], "demo"
         return await fetch_repo(url)
 
-    workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files)
+    workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files, interactive)
     builds_api.routes(app, rt, viewer, operator, dump, repo_files)
     notifications_api.routes(
         app, rt, admin, person, lambda key: sessions.allow_login(key, limit=30)
