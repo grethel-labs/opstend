@@ -83,9 +83,16 @@ def rules(networks: list[Network], entry: hostside.HostRules | None = None) -> s
     chains = ""
     if networks:
         every = _set([n.interface for n in networks])
+        # The public entry reaches the single addresses its publications need, and its
+        # certificate authority. One of them may be this host itself (an authority that
+        # runs next to the entry): then the packet arrives here and is not passed on.
+        ways = hostside.reach_lines(
+            entry, {n.name: n.interface for n in networks if not n.lan and n.name}
+        )
         inward = [
             f"iifname {every} ct state established,related accept",
             f"iifname {every} meta l4proto {{ tcp, udp }} th dport 53 accept",
+            *ways,
             f"iifname {every} drop",
         ]
         through = []
@@ -95,10 +102,7 @@ def rules(networks: list[Network], entry: hostside.HostRules | None = None) -> s
             through.append(f"iifname {limited} ct state established,related accept")
             # Containers of one network talk to each other, also if bridged traffic is filtered.
             through += [f'iifname "{name}" oifname "{name}" accept' for name in closed]
-            # The public entry reaches the single addresses its publications need.
-            through += hostside.reach_lines(
-                entry, {n.name: n.interface for n in networks if not n.lan and n.name}
-            )
+            through += ways
             through += [
                 f"iifname {limited} ip daddr {{ {PRIVATE_4} }} drop",
                 f"iifname {limited} ip6 daddr {{ {PRIVATE_6} }} drop",

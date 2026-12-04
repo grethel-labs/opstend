@@ -5,7 +5,8 @@ Two things an entry needs from the host firewall, and both are narrow:
 
 * **Reach.** The entry's container network is closed off like every application's: it
   cannot reach this host or private networks. A publication whose application runs on
-  another host needs exactly one way out: one address and one TCP port.
+  another host needs exactly one way out: one address and one TCP port. So does a
+  certificate authority in a private network, also when it listens on this host.
 * **Guard.** A port an application offers to the public is published on its host so
   that the entry can reach it. While the entry serves it, only the entry's addresses
   may open that port; the local network may not.
@@ -82,8 +83,10 @@ class HostRules(BaseModel):
 
 
 def reach_lines(rules: HostRules, interfaces: dict[str, str]) -> list[str]:
-    """Rules for the forward chain, before private networks are dropped. A network that
-    is not on this host (the entry moved away) gets none.
+    """Rules for the forward chain, before private networks are dropped, and for the
+    input chain, before the host is closed: an address may be this host's own (a
+    certificate authority next to the entry). A network that is not on this host (the
+    entry moved away) gets none.
     """
     out = []
     for r in sorted(set(rules.reach), key=lambda r: (r.network, r.address, r.port)):

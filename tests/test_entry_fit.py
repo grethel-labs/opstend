@@ -20,6 +20,7 @@ from opstend.declare.schema import File
 from opstend.entry import caddy, hostside, service
 from opstend.network import graph
 from opstend.runtime import Runtime
+from opstend.workloads import isolation
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import WorkloadState
 from opstend.workloads.plan import isolation_summary, podman_plan, port_conflicts
@@ -138,6 +139,30 @@ def test_the_root_command_takes_rules_on_stdin_and_nothing_else(monkeypatch, cap
     with pytest.raises(ValidationError):
         cli.main(["entry-apply"])
     assert len(seen) == 1
+
+
+def test_the_way_out_also_leads_to_the_entrys_own_host_and_nowhere_else_there():
+    """Found in the lab: a certificate authority that listens on the entry's own host
+    was out of reach, because a packet to the host itself is never passed on."""
+    networks = isolation.parse_networks([
+        {"name": "opstend-wl-entry", "network_interface": "podman4",
+         "labels": {"opstend.workload": "entry"}},
+        {"name": "opstend-wl-blog", "network_interface": "podman5",
+         "labels": {"opstend.workload": "blog"}},
+    ])  # fmt: skip
+    rules = hostside.HostRules(
+        reach=[hostside.Reach(network="opstend-wl-entry", address="192.168.1.30", port=9000)]
+    )
+    text = isolation.rules(networks, rules)
+    to_host, through = text.split("chain forward")
+    to_host = to_host.split("chain input")[1]
+    way = 'iifname "podman4" ip daddr 192.168.1.30 tcp dport 9000 accept'
+    closed = 'iifname { "podman4", "podman5" } drop'
+    assert way in to_host and to_host.index(way) < to_host.index(closed)
+    assert way in through and through.index(way) < through.index("10.0.0.0/8")
+    # One address and one port for the entry's network; everything else stays closed.
+    assert text.count("accept") - isolation.rules(networks).count("accept") == 2
+    assert "podman5" not in way and '"podman5" ip daddr' not in text
 
 
 # --- opstend apply ----------------------------------------------------------------------
