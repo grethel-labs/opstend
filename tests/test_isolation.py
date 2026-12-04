@@ -97,3 +97,134 @@ async def test_the_outbound_proxy_fits_its_memory_and_is_checked(monkeypatch):
     again = await manager.smoke_tests(w, Refused())
     assert [r["ok"] for r in results if r["service"] == "egress"] == [False]
     assert len(again) == len(results), "the proxy check is not stored twice"
+
+
+# --- rebuilt at every start ---------------------------------------------------------------
+# Regression (found in the lab): after an update to a new release the table of the earlier
+# release stayed. The agent only put it back when it was missing altogether.
+
+
+def _host_with(monkeypatch, tmp_path, networks):
+    """A host as `apply` sees it: root, Podman and nft there, `networks` in Podman."""
+    import json
+    import subprocess
+
+    from opstend.entry import hostside
+    from opstend.vpn import system
+
+    loaded, boot = [], []
+
+    def run(argv, **kw):
+        if argv[:3] == ["podman", "network", "ls"]:
+            out = json.dumps(networks)
+        else:
+            assert argv == ["nft", "-f", "-"], argv
+            loaded.append(kw["input"])
+            out = ""
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+    monkeypatch.setattr(isolation.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(isolation.shutil, "which", lambda tool: f"/usr/sbin/{tool}")
+    monkeypatch.setattr(isolation.subprocess, "run", run)
+    monkeypatch.setattr(isolation, "LOCK", tmp_path / "isolation.lock")
+    monkeypatch.setattr(hostside, "stored", lambda: hostside.HostRules())
+    monkeypatch.setattr(system, "_service", lambda enable: boot.append(enable))
+    return loaded, boot
+
+
+def test_rebuilding_the_table_replaces_it_whole_and_twice_is_the_same(monkeypatch, tmp_path):
+    loaded, boot = _host_with(monkeypatch, tmp_path, NETWORKS)
+    first = isolation.apply()
+    again = isolation.apply()
+    assert first == again == "2 workload network(s) isolated, 1 may reach the LAN"
+    assert len(loaded) == 2 and loaded[0] == loaded[1], "the same input gives the same table"
+    # One load replaces what an earlier release built: create, delete, build anew.
+    assert loaded[0].startswith(
+        f"table inet {isolation.TABLE}\ndelete table inet {isolation.TABLE}\n"
+    )
+    assert '"podman1"' in loaded[0] and '"podman2"' in loaded[0]
+    assert boot == [True, True], "the boot unit of this release is written again"
+
+
+async def test_the_agent_rebuilds_the_firewall_when_it_starts_even_if_one_is_there(monkeypatch):
+    import asyncio
+
+    from opstend.agent import Agent
+
+    calls: list[str] = []
+    rounds = 0
+
+    def apply():
+        calls.append("apply")
+        if calls.count("apply") == 1:
+            raise RuntimeError("podman is not ready yet")
+        return "2 workload network(s) isolated, 1 may reach the LAN"
+
+    def repair():
+        calls.append("repair")
+        return False  # the table is there: repair alone would never rebuild it
+
+    async def sleep(_seconds):
+        nonlocal rounds
+        rounds += 1
+        if rounds == 4:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(isolation, "apply", apply)
+    monkeypatch.setattr(isolation, "repair", repair)
+    monkeypatch.setattr("opstend.agent.asyncio.sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await Agent()._isolation_watchdog(every=0)
+    # A failed first try is tried again; once built, only a missing table is put back.
+    assert calls == ["apply", "apply", "repair", "repair"]
+
+
+async def test_a_node_that_starts_has_its_agent_rebuild_the_firewall(monkeypatch):
+    """Also when only the service restarted: the agent was not restarted with it."""
+    from opstend.adapters.runner import Result
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+    from opstend.workloads.plan import OPSTEND
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    done = "2 workload network(s) isolated, 1 may reach the LAN"
+    answers = [ConnectionRefusedError("the agent restarts"), Result([], 1, "", "nft: busy"),
+               Result([], 0, done, "")]  # fmt: skip
+    asked = []
+
+    class Agent:
+        async def run(self, argv, check=True, timeout=None, **_):
+            asked.append(argv)
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+    running = iter([False, True, True, True])
+    monkeypatch.setattr(rt, "own_hosts", lambda: ["linux:a"] if next(running) else [])
+    monkeypatch.setattr(rt, "runner_for", lambda node_id: Agent())
+    assert await rt._firewall_at_start(every=0, tries=5)
+    assert asked == [[OPSTEND, "isolate"]] * 3, "waits for the agent, then tries until it worked"
+    # Without an agent it gives up after its tries and asks nothing.
+    asked.clear()
+    monkeypatch.setattr(rt, "own_hosts", lambda: [])
+    assert not await rt._firewall_at_start(every=0, tries=3)
+    assert asked == []
+
+
+def test_an_update_brings_the_boot_unit_of_the_new_release(tmp_path, monkeypatch):
+    from opstend.updates import selfupdate
+
+    units = tmp_path / "units"
+    units.mkdir()
+    source = tmp_path / "release/lib/python3.12/site-packages/opstend/service/systemd"
+    source.mkdir(parents=True)
+    for name in ("opstend.service", "opstend-agent.service", "opstend-vpn.service"):
+        (source / name).write_text(f"[Unit]\nDescription=new {name}\n")
+        (units / name).write_text(f"[Unit]\nDescription=old {name}\n")
+    ran = []
+    monkeypatch.setattr(selfupdate, "SYSTEMD", tmp_path)
+    monkeypatch.setattr(selfupdate.subprocess, "run", lambda argv, **kw: ran.append(argv))
+    selfupdate.install_units(tmp_path / "release", units)
+    assert (units / "opstend-vpn.service").read_text().startswith("[Unit]\nDescription=new")
+    assert ran == [["systemctl", "daemon-reload"]]
