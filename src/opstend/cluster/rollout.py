@@ -86,7 +86,11 @@ class Rollout(Model):
 
 
 class PlanError(ValueError):
-    pass
+    """Why no rollout plan could be made."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason  # safe to show: a text written here, in the reader's language
 
 
 @dataclass
@@ -130,11 +134,11 @@ def _last_alone(waves: list[Wave], last: str | None) -> list[Wave]:
 def plan(targets: list[Target], constraints: Constraints) -> list[Wave]:
     by_id = {t.id: t for t in targets}
     if len(by_id) != len(targets):
-        raise PlanError("duplicate target ids")
+        raise PlanError(tr("Two update targets have the same id."))
     upstream = _closure(by_id)
     for tid, ups in upstream.items():
         if tid in ups:
-            raise PlanError(f"dependency cycle through {tid}")
+            raise PlanError(tr("The dependencies run in a circle through {target}.", target=tid))
     downstream: dict[str, set[str]] = {t: set() for t in by_id}
     for tid, ups in upstream.items():
         for up in ups:
@@ -146,7 +150,9 @@ def plan(targets: list[Target], constraints: Constraints) -> list[Wave]:
         and any(t.voter and t.reboot and t.kind != TargetKind.OPSTEND for t in targets)
         and constraints.voters_total > 1
     ):
-        raise PlanError("voters cannot be updated without losing quorum")
+        raise PlanError(
+            tr("The controllers cannot be updated without losing the majority they need.")
+        )
 
     remaining = set(by_id)
     waves: list[Wave] = []
@@ -196,7 +202,7 @@ def plan(targets: list[Target], constraints: Constraints) -> list[Wave]:
             voters_out += int(t.voter and _stops(t))
             core_in_wave = core_in_wave or is_core
         if not wave:
-            raise PlanError("no target can be updated safely; check dependencies")
+            raise PlanError(tr("No target can be updated safely. Check the dependencies."))
         names = ", ".join(by_id[t].name for t in wave)
         if core_in_wave:
             reason = tr("network core alone: {names}", names=names)

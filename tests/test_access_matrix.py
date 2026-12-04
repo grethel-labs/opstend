@@ -32,6 +32,7 @@ PUBLIC = {
     ("POST", "/api/setup/join"),
     ("POST", "/api/cluster/join"),
     ("GET", "/api/cluster/ca"),
+    ("GET", "/api/cluster/web-proof"),
     # Signing in with an identity provider: the provider proves who it is.
     ("GET", "/api/auth/oidc/login"),
     ("GET", "/api/auth/oidc/callback"),

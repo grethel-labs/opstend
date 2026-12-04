@@ -30,7 +30,7 @@ the last section.
 
 | Attacker | Stopped by | Tested by |
 | --- | --- | --- |
-| 1 Network | HTTPS, CSRF header, rate limits, every API route requires a role (except signing in, the setup code and the cluster join proof); cluster port only with a certificate from the cluster CA | `test_access_matrix.py`, `test_restricted_nodes.py`, `test_cluster.py`, `test_join_answer.py` |
+| 1 Network | HTTPS, CSRF header, rate limits, every API route requires a role (except signing in, the setup code and the cluster join proof); cluster port only with a certificate from the cluster CA | `test_access_matrix.py`, `test_restricted_nodes.py`, `test_cluster.py`, `test_join_answer.py`, `test_join_tls.py` |
 | 2 Application | Own user namespace, no capabilities beyond a few harmless ones, `no-new-privileges`, firewall towards host and LAN (`opstend isolate`); image scans; an application with an exploited flaw that the internet reaches is offered to be closed off | `test_isolation.py`, `test_image_scans.py` |
 | 2 Application, published | The same, and: only the public entry is open to the internet; it reaches one address and port per publication; a port for the public accepts only the entry while it is published; a refused configuration is never loaded; an entry with an exploited flaw behind it is offered to be withdrawn | `test_entry_config.py`, `test_entry_service.py`, `test_entry_api.py`, CI job *Public entry* |
 | 3 Person | Role checked on every route against the account as it is *now*; changes of role or password end older sessions on every node; sensitive changes need the password again (or a fresh sign-in at the identity provider) | `test_access_matrix.py`, `test_users.py`, `test_oidc.py` |

@@ -167,6 +167,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/zorec/prepare` | operator | The person pressed a button Zorec offered: prepare that tool's job, as the person |
 | `POST /api/deploy/analyze` | operator | Read a repository (or the given files) and draft how to run it as an isolated application |
 | `GET /api/cluster/ca` |  | The cluster's CA certificate |
+| `GET /api/cluster/web-proof` |  | The cluster's CA certificate and its signature over this node's web certificate |
 | `POST /api/cluster/join` |  | Used by a joining node: redeem a one-time connection code for a node certificate |
 | `GET /api/catalog` | viewer | The application catalog: curated and drafted adapters |
 | `GET /api/catalog/{adapter_id}` | viewer | One catalog entry with its services, settings, devices and network needs |
@@ -1331,6 +1332,12 @@ Role: **admin**.
 ### `GET /api/cluster/ca`
 
 The cluster's CA certificate. Joining nodes check it against the connection code.
+
+### `GET /api/cluster/web-proof`
+
+The cluster's CA certificate and its signature over this node's web certificate.
+A joining node checks the CA against its connection code and the signature against
+the certificate it is connected to, before it sends its request.
 
 ### `POST /api/cluster/join`
 

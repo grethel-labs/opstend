@@ -8,7 +8,7 @@ from urllib.parse import quote, urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from opstend import i18n
 from opstend.api.auth import Role, Session, Sessions
@@ -18,6 +18,16 @@ from opstend.identity import oidc
 from opstend.runtime import Runtime
 
 COOKIE = "opstend_oidc"
+
+
+def invalid(exc: ValidationError) -> str:
+    """What is wrong with the settings: each field and the check it failed."""
+    found = []
+    for error in exc.errors():
+        field = ".".join(str(part) for part in error["loc"])
+        message = str(error["msg"]).removeprefix("Value error, ")
+        found.append(f"{field}: {message}" if field else message)
+    return "; ".join(found)
 
 
 class Change(BaseModel):
@@ -80,8 +90,8 @@ def routes(
             settings = oidc.Settings.model_validate(
                 {k: v for k, v in body.settings.items() if k not in ("has_secret", "callbacks")}
             )
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+        except ValidationError as exc:
+            raise HTTPException(422, invalid(exc)) from exc
         if settings.enabled and not (settings.issuer and settings.client_id):
             raise HTTPException(422, tr("Give the provider's address and the client id."))
         if settings.enabled and not (settings.admins or settings.operators or settings.viewers):
@@ -107,11 +117,14 @@ def routes(
         """Read the provider's discovery document and keys with these settings."""
         try:
             settings = oidc.Settings.model_validate({**body, "enabled": True})
+        except ValidationError as exc:
+            return {"ok": False, "error": invalid(exc)}
+        try:
             probe = oidc.Client(settings)
             found = await probe.discovery()
             keys = await probe.keys()
-        except (ValueError, oidc.OidcError) as exc:
-            return {"ok": False, "error": str(exc)}
+        except oidc.OidcError as exc:
+            return {"ok": False, "error": exc.reason}
         return {
             "ok": True,
             "issuer": found["issuer"],
@@ -127,7 +140,7 @@ def routes(
         try:
             where, browser = await client().start(callback_url(request))
         except oidc.OidcError as exc:
-            return failed(str(exc))
+            return failed(exc.reason)
         if again:  # to confirm something: the provider must ask once more
             where += "&prompt=login&max_age=0"
         response = RedirectResponse(where, status_code=303)
@@ -158,9 +171,13 @@ def routes(
             claims = await provider.finish(state, code, request.cookies.get(COOKIE, ""), secret())
         except oidc.OidcError as exc:
             rt.audit.record(
-                address, "session.login.oidc", "user", "refused", detail={"reason": str(exc)[:200]}
+                address,
+                "session.login.oidc",
+                "user",
+                "refused",
+                detail={"reason": exc.reason[:200]},
             )
-            return failed(str(exc))
+            return failed(exc.reason)
         settings = provider.settings
         groups = oidc.groups_of(claims, settings.groups_claim)
         role = settings.role_for(groups)

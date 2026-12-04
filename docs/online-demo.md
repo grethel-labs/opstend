@@ -3,8 +3,9 @@
 The [online demo](https://grethel-labs.github.io/opstend/demo/) is the real web app,
 built from the same commit as this site. It runs without a server: every page is
 answered from recordings of `opstend demo` that were made when the site was built
-(`web/scripts/online-demo.mjs`). Jobs can be previewed, approved and appear to run;
-anything else that would change something says that the online demo cannot do it.
+(`web/scripts/online-demo.mjs`, which records them with `scripts/online_demo.py`). Jobs
+can be previewed, approved and appear to run; anything else that would change something
+says that the online demo cannot do it.
 
 ## Zorec in the online demo
 

@@ -54,6 +54,10 @@ TRANSPORT: httpx.AsyncBaseTransport | None = None  # tests put a fake provider h
 class OidcError(Exception):
     """Why signing in did not work, in a sentence for people."""
 
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason  # safe to show: a text written here, in the reader's language
+
 
 class Settings(Model):
     enabled: bool = False
@@ -74,14 +78,16 @@ class Settings(Model):
         if value:
             parts = urlsplit(value)
             if parts.scheme != "https" or not parts.hostname or parts.username or parts.query:
-                raise ValueError("the issuer is an https address without query")
+                raise ValueError(
+                    tr("The address of the provider (issuer) is an https address without a query.")
+                )
         return value
 
     @field_validator("scopes")
     @classmethod
     def _scopes(cls, value: list[str]) -> list[str]:
         if "openid" not in value or not all(s.isascii() and s and " " not in s for s in value):
-            raise ValueError("scopes include openid and contain no spaces")
+            raise ValueError(tr("The scopes include openid and contain no spaces."))
         return value
 
     def button(self) -> str:

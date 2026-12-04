@@ -4,7 +4,8 @@ Nodes talk to each other only over mutual TLS with certificates from the
 cluster CA. A new node joins in one of two ways:
 
 * With a join token ``opstend1.<ca-fingerprint>.<secret>``. The node checks the
-  CA fingerprint before it trusts the cluster and proves knowledge of the
+  CA fingerprint before it trusts the cluster, and the CA's signature over the web
+  certificate it is connected to before it sends anything. It proves knowledge of the
   secret with an HMAC over its certificate request. Tokens expire and work once.
 * Through discovery. The pending node announces its public key. An operator
   compares the six-digit pairing code shown on both sides and approves it.
@@ -120,6 +121,26 @@ def check_answer(ca_pem: bytes, csr_pem: bytes, answer: dict[str, Any]) -> None:
         ) from exc
 
 
+def _web_part(cert_pem: bytes) -> bytes:
+    # Bound to exactly one certificate: the first in the file, the one a server presents.
+    der = x509.load_pem_x509_certificate(cert_pem).public_bytes(serialization.Encoding.DER)
+    return b"opstend web certificate\0" + hashlib.sha256(der).digest()
+
+
+def check_web_certificate(ca_pem: bytes, cert_pem: bytes, signature: str) -> None:
+    """The certificate a joining node is connected to must be vouched for by the pinned CA."""
+    key = x509.load_pem_x509_certificate(ca_pem).public_key()
+    try:
+        if not isinstance(key, ec.EllipticCurvePublicKey):
+            raise ValueError("not an EC key")
+        key.verify(_unb64(signature), _web_part(cert_pem), ec.ECDSA(hashes.SHA256()))
+    except (InvalidSignature, ValueError) as exc:
+        raise EnrollmentError(
+            "the cluster does not vouch for the certificate of this address: either something "
+            "sits between the two machines, or the address belongs to another machine"
+        ) from exc
+
+
 @dataclass
 class IssuedToken:
     token: str
@@ -230,6 +251,10 @@ class ClusterCA:
         """The CA's signature over what a joining node is told."""
         signature = self.key.sign(_signed_part(csr_pem, answer), ec.ECDSA(hashes.SHA256()))
         return _b64(signature)
+
+    def sign_web_certificate(self, cert_pem: bytes) -> str:
+        """The CA's word that this node serves `cert_pem` on its web port."""
+        return _b64(self.key.sign(_web_part(cert_pem), ec.ECDSA(hashes.SHA256())))
 
     def redeem(self, csr_pem: bytes, proof: str, secret_hash: str) -> bytes:
         expires = self._tokens.get(secret_hash)

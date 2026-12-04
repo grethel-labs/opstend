@@ -1279,7 +1279,7 @@ def build_app(rt: Runtime) -> FastAPI:
             waves = rollout.plan(targets, constraints())
             plan_error = None
         except rollout.PlanError as exc:
-            waves, plan_error = [], str(exc)
+            waves, plan_error = [], exc.reason
         names = {tg.id: tg.name for tg in targets}
         return {
             "updates": dump(f.updates()),
@@ -1303,7 +1303,7 @@ def build_app(rt: Runtime) -> FastAPI:
         try:
             waves = rollout.plan(targets, constraints())
         except rollout.PlanError as exc:
-            raise HTTPException(409, str(exc)) from exc
+            raise HTTPException(409, exc.reason) from exc
         names = {tg.id: tg.name for tg in targets}
         steps = []
         for w in waves:

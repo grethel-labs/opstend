@@ -23,7 +23,7 @@ export function WriteAdapter() {
     (e) => setError(String(e.message ?? e)),
   );
   useEffect(() => {
-    load(from ? `/api/catalog/${from}/yaml` : "/api/catalog-template");
+    load(from ? `/api/catalog/${encodeURIComponent(from)}/yaml` : "/api/catalog-template");
   }, [from]);
 
   async function save() {
@@ -53,7 +53,7 @@ export function WriteAdapter() {
       <Card>
         <div className="stack">
           <label className="lbl">{t("Start from")}
-            <select className="field" name="adapter-start" value={from ?? ""} onChange={(e) => { window.location.hash = e.target.value ? `/apps/write?from=${e.target.value}` : "/apps/write"; }}>
+            <select className="field" name="adapter-start" value={from ?? ""} onChange={(e) => { window.location.hash = e.target.value ? `/apps/write?from=${encodeURIComponent(e.target.value)}` : "/apps/write"; }}>
               <option value="">{t("The commented example")}</option>
               {(catalog ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
