@@ -58,6 +58,9 @@ artifacts = ["src/opstend/api/static/**"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "packaging/install.sh" = "opstend/service/install.sh"
+# The versions CI tested: installs take exactly these, never one released minutes ago.
+"uv.lock" = "opstend/service/locked/uv.lock"
+"pyproject.toml" = "opstend/service/locked/pyproject.toml"
 
 [tool.hatch.build.targets.sdist]
 include = ["src/opstend", "packaging/install.sh", "README.md", "LICENSE"]

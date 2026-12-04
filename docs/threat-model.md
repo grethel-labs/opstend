@@ -37,7 +37,7 @@ the last section.
 | 4 AI | An AI access works only on `/mcp`; at most the operator role whatever it claims; the approving routes refuse a model's session; Zorec offers changes as buttons a person presses | `test_access_matrix.py::test_a_model_never_acts_as_an_administrator_and_never_decides`, `test_ai_tools.py` |
 | 5 Remote machine | Holds only a view; carries out, never commands; refused on all cluster routes that change anything; a copy of a volume leaves a machine only with a one-time ticket | `test_restricted_nodes.py` |
 | 6 Service user | Root only through the agent, whose rules allow each program only in the forms OpsTend uses (below) | `test_agent_rules.py` (known escapes, OpsTend's own commands, 20 000 random variations) |
-| 7 Release | Sigstore signature of `SHA256SUMS` bound to the release workflow; checksum of the wheel; dependencies checked for known vulnerabilities in every pull request; a CycloneDX SBOM with each release | `test_selfupdate.py`, CI job *Known vulnerabilities in dependencies* |
+| 7 Release | Sigstore signature of `SHA256SUMS` bound to the release workflow; checksum of the wheel; every dependency installed at the version the release was tested with; dependencies checked for known vulnerabilities in every pull request; a CycloneDX SBOM with each release | `test_selfupdate.py`, CI job *Known vulnerabilities in dependencies* |
 
 ### The agent's rules
 
