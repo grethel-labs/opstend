@@ -81,6 +81,7 @@ GROUPS = [
     ("System services", ("/api/system-services",)),
     ("Disaster recovery", ("/api/disaster", "/api/data-key")),
     ("Secrets and OpenBao", ("/api/secrets",)),
+    ("Model service", ("/api/model-service",)),
     ("Backups outside the fleet", ("/api/offsite",)),
     ("Overview and events", ("/api/overview", "/api/events", "/api/stream")),
     ("Adding hosts", ("/api/onboarding", "/api/integrations")),

@@ -91,6 +91,11 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/secrets/access` | admin | What each node may read in OpenBao by itself (the secrets of the applications on its machine), what a person granted it, and whether OpenBao knows the nodes |
 | `POST /api/secrets/grants` | admin (web app only) | Let a node read (or read and change) one area of OpenBao beyond its applications: `apps/<id>/`, or an area of your own under `opstend/` |
 | `POST /api/secrets/grants/remove` | admin (web app only) | Take a grant away: the node can no longer read there |
+| `GET /api/model-service` | admin | The model service OpsTend runs for Zorec: the application, whether Zorec uses it, how far its first start is (`starting`: text and percent while the model downloads), the hosts that can run it and, if OpsTend cannot, why |
+| `POST /api/model-service` | admin | Let OpsTend run the model service: one job with a preview |
+| `DELETE /api/model-service` | admin | Stop running the model service: one job with a preview |
+| `GET /api/model-service/choices` | admin | The models of the table that ships with OpsTend, on the CPU and on a GPU, for one host: whether each fits (memory the model needs against the memory free there, a GPU render node for the GPU image), why not, how long its first start may take, and which one is chosen first |
+| `POST /api/model-service/connect` | admin | Connect the model service OpsTend runs to Zorec again, for example after its model source was removed in the AI settings: one job that fetches the connection data, asks the service a real question and adds it |
 | `GET /api/identity/oidc` | admin | How signing in with an identity provider is set up, without the client secret, and the callback addresses to register there |
 | `PUT /api/identity/oidc` | admin (web app only) | Change how people sign in with an identity provider |
 | `POST /api/identity/oidc/test` | admin | Read the provider's discovery document and keys with these settings |
@@ -686,6 +691,76 @@ Body (`Revoke`):
 | --- | --- | --- | --- |
 | `node` | string | **required** |  |
 | `area` | string | **required** |  |
+
+## Model service
+
+### `GET /api/model-service`
+
+The model service OpsTend runs for Zorec: the application, whether Zorec uses
+it, how far its first start is (`starting`: text and percent while the model
+downloads), the hosts that can run it and, if OpsTend cannot, why. Never the key.
+
+Role: **admin**.
+
+### `POST /api/model-service`
+
+Let OpsTend run the model service: one job with a preview. It installs the
+service from its curated adapter with a key OpsTend makes up, waits for the model
+download (the job says how far it is; as long as the size needs at 1 MB/s), runs
+its checks, fetches its address, certificate authority and models, asks it for one
+short answer with that key and authority, and only then adds it as Zorec's model
+source. Until then Zorec stays as it is.
+
+Role: **admin**.
+
+Body (`Run`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `host` | string | **required** | The host that runs the service |
+| `adapter` | string | `"inference"` | `inference` (on the CPU) or `inference-vulkan` (on a GPU through Vulkan) |
+| `model` | string | **required** | An id of the model table, see `choices` |
+| `names` | string |  | The address or name clients use; it goes into the service's certificate. Several are separated by commas. Empty: the host's address |
+| `context` | integer |  | Context window in tokens; empty: the model table's value. A larger window needs more memory |
+| `use` | boolean | `true` | Zorec uses the model from then on (and AI is turned on); a model it uses now stays as the fallback. False: it is only added to Zorec's model sources |
+
+### `DELETE /api/model-service`
+
+Stop running the model service: one job with a preview. Zorec stops using it
+(a fallback model it had takes over, otherwise it answers with rules), OpsTend
+forgets its key, and the application is removed with the models it downloaded.
+
+Role: **admin**.
+
+### `GET /api/model-service/choices`
+
+The models of the table that ships with OpsTend, on the CPU and on a GPU, for
+one host: whether each fits (memory the model needs against the memory free there,
+a GPU render node for the GPU image), why not, how long its first start may take,
+and which one is chosen first. `gpu` says what the host reports: `yes` (AMD or
+Intel render node), `unknown` (another render node: the GPU image works only if its
+driver does) or `no`. Downloads nothing.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host` | query | string | yes |
+
+### `POST /api/model-service/connect`
+
+Connect the model service OpsTend runs to Zorec again, for example after its
+model source was removed in the AI settings: one job that fetches the connection
+data, asks the service a real question and adds it.
+
+Role: **admin**.
+
+Body (`Connect`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `workload` | string |  | The application; empty: the one installed |
+| `use` | boolean | `true` |  |
 
 ## Backups outside the fleet
 

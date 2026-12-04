@@ -171,30 +171,33 @@ async def execute(
 
 
 def pull_failure(image: str, stderr: str) -> str:
-    """Why an image could not be downloaded, in plain words instead of podman's."""
+    """Why an image could not be downloaded, in plain words, with podman's own reason."""
     text = stderr.lower()
     name = image.split("@")[0]
+    last = next((line for line in reversed(stderr.strip().splitlines()) if line.strip()), "")
+    reason = last.strip().removeprefix("Error: ")[-200:] or "–"
     if any(
         word in text
         for word in ("unauthorized", "authentication required", "denied", " 401", " 403")
     ):
         return tr(
-            "{image} could not be downloaded: the registry asks for a sign-in. The image is "
-            "not public, or its name is wrong; nothing was started.",
+            "{image} could not be downloaded: the registry asks for a sign-in ({reason}). The "
+            "image is not public, or its name is wrong; nothing was started.",
             image=name,
+            reason=reason,
         )
     if "manifest unknown" in text or "not found" in text or "no such" in text:
         return tr(
             "{image} could not be downloaded: the registry does not know this image or this "
-            "version; nothing was started.",
+            "version ({reason}); nothing was started.",
             image=name,
+            reason=reason,
         )
-    last = next((line for line in reversed(stderr.strip().splitlines()) if line.strip()), "")
     return tr(
         "{image} could not be downloaded ({reason}). Check that the host can reach the "
         "registry; nothing was started.",
         image=name,
-        reason=last.strip()[-200:] or "–",
+        reason=reason,
     )
 
 

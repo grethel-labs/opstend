@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Loading, Pill } from "../components/ui";
+import { ModelService } from "./ModelService";
 import { useCan, useData, useLang, useT, when } from "../lib";
 
 type Provider = {
@@ -164,6 +165,8 @@ export function AiSettings() {
           </div>
         )}
       </Card>
+
+      <ModelService />
 
       <Card title={t("Permissions")} sub={t("What Zorec may do. Each permission shows the functions it adds.")}>
         <div className="caps">

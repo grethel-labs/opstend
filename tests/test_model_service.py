@@ -8,6 +8,7 @@ with a real container is for a test on real machines.
 
 import asyncio
 import json
+import re
 from types import SimpleNamespace
 
 import httpx
@@ -185,7 +186,9 @@ def test_a_pull_that_needs_a_sign_in_is_said_in_plain_words():
     )
     assert said == (
         "ghcr.io/grethel-labs/inference:0.1.0 could not be downloaded: the registry asks for a "
-        "sign-in. The image is not public, or its name is wrong; nothing was started."
+        "sign-in (initializing source docker://ghcr.io/grethel-labs/inference:0.1.0: reading "
+        "manifest 0.1.0 in ghcr.io/grethel-labs/inference: unauthorized: authentication "
+        "required). The image is not public, or its name is wrong; nothing was started."
     )
     assert "does not know" in manager.pull_failure(image, "Error: manifest unknown")
     assert "dial tcp: i/o timeout" in manager.pull_failure(image, "Error: dial tcp: i/o timeout")
@@ -363,7 +366,9 @@ async def test_the_wait_follows_the_download_and_then_runs_the_checks(monkeypatc
 async def test_a_start_that_fails_or_stands_still_stops_the_job_in_plain_words(monkeypatch):
     p = {"workload": "inference", "model": "qwen3.5-4b"}
     rt, _ = _live(monkeypatch, Logs(["failed: https://huggingface.co/x answered 403\n"]))
-    with pytest.raises(RuntimeError, match="did not start: https://huggingface.co/x answered 403"):
+    with pytest.raises(
+        RuntimeError, match=re.escape("did not start: https://huggingface.co/x answered 403")
+    ):
         await ms.wait_for_start(rt, p)
     rt, _ = _live(monkeypatch, Logs([""], running=None))
     with pytest.raises(RuntimeError, match="container of Inference is gone"):
@@ -374,7 +379,9 @@ async def test_a_start_that_fails_or_stands_still_stops_the_job_in_plain_words(m
     with pytest.raises(RuntimeError, match="has not moved for 0 minutes"):
         await ms.wait_for_start(rt, p)
     rt, _ = _live(monkeypatch, Logs([""]))
-    with pytest.raises(RuntimeError, match="did not start within 0 minutes. It stays installed"):
+    with pytest.raises(
+        RuntimeError, match=re.escape("did not start within 0 minutes. It stays installed")
+    ):
         await ms.wait_for_start(rt, {**p, "patience": -1})
 
 
@@ -427,7 +434,7 @@ async def test_the_service_is_connected_only_after_a_real_answer(monkeypatch):
     with pytest.raises(RuntimeError, match="answered without any text"):
         await ms.connect(rt, {"workload": "inference", "model": "qwen3.5-4b"})
     monkeypatch.setattr(ms, "transport", _service([], models=("other",)))
-    with pytest.raises(RuntimeError, match="does not offer qwen3.5-4b; it offers other"):
+    with pytest.raises(RuntimeError, match=re.escape("does not offer qwen3.5-4b; it offers other")):
         await ms.connect(rt, {"workload": "inference", "model": "qwen3.5-4b"})
     assert ms.load(rt) is None, "nothing is saved for a service that does not answer"
 

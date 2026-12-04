@@ -12,6 +12,10 @@
    ],
    "body": []
   },
+  "DELETE /api/model-service": {
+   "required": [],
+   "body": []
+  },
   "DELETE /api/offsite": {
    "required": [],
    "body": []
@@ -156,6 +160,16 @@
   "GET /api/jobs/{job_id}": {
    "required": [
     "path:job_id"
+   ],
+   "body": []
+  },
+  "GET /api/model-service": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/model-service/choices": {
+   "required": [
+    "query:host"
    ],
    "body": []
   },
@@ -688,6 +702,27 @@
    ],
    "body": [
     "reason"
+   ]
+  },
+  "POST /api/model-service": {
+   "required": [
+    "body:host",
+    "body:model"
+   ],
+   "body": [
+    "adapter",
+    "context",
+    "host",
+    "model",
+    "names",
+    "use"
+   ]
+  },
+  "POST /api/model-service/connect": {
+   "required": [],
+   "body": [
+    "use",
+    "workload"
    ]
   },
   "POST /api/network/blocks": {

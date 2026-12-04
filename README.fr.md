@@ -108,6 +108,8 @@ d'abord dans un bac à sable.
 | --- | --- |
 | [Gitea](https://gitea.com) | Hébergement Git avec tickets, pull requests et paquets. |
 | [Home Assistant](https://www.home-assistant.io) | Domotique pour l'éclairage, les capteurs et les appareils. |
+| [Inference](https://github.com/grethel-labs/inference) | Modèles de langage sur votre propre matériel derrière une API compatible OpenAI (llama.cpp). Tourne sur le CPU. |
+| [Inference (GPU)](https://github.com/grethel-labs/inference) | Modèles de langage sur votre propre matériel derrière une API compatible OpenAI (llama.cpp). Tourne sur un GPU via Vulkan. |
 | [Jellyfin](https://jellyfin.org) | Serveur multimédia pour films, séries, musique et photos. |
 | [Mosquitto MQTT](https://mosquitto.org) | Broker MQTT pour capteurs et domotique. |
 | [OpenBao](https://openbao.org) | Coffre à secrets (le fork libre de Vault) pour les secrets de vos applications. |

@@ -83,7 +83,11 @@ class Managed(BaseModel):
 
 
 def load(rt: Runtime) -> Managed | None:
-    raw = rt.store.meta(CONFIG)
+    return managed_in(rt.store)
+
+
+def managed_in(store: Any) -> Managed | None:
+    raw = store.meta(CONFIG)
     return Managed.model_validate_json(raw) if raw and raw != "null" else None
 
 

@@ -1071,7 +1071,7 @@ class DemoBackend:
     )
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
-        if action.startswith("model_service.") and "before" in result:
+        if action in ("model_service.connect", "model_service.forget") and "before" in result:
             await self.model_service("undo:" + action, result)
             return
         if action == "workload.close" and "previous" in result:
@@ -1716,7 +1716,7 @@ class LiveBackend:
     )  # fmt: skip
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
-        if action.startswith("model_service.") and "before" in result:
+        if action in ("model_service.connect", "model_service.forget") and "before" in result:
             await self.model_service("undo:" + action, result)
             return
         if action == "secrets.move":
