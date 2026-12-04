@@ -113,6 +113,8 @@ TICKET_SECONDS = 600  # how long a granted volume copy may take to start
 # Actions that only copy and check data: they run beside the other jobs.
 DATA_ACTIONS = ("workload.backup", "workload.verify_backup", "workload.offsite_push")
 MAX_COPIES = 2
+FIREWALL_RETRY = 10.0  # seconds between tries to rebuild the firewall after a start
+FIREWALL_TRIES = 60
 MAX_PERSONAL = 4
 
 
@@ -652,6 +654,7 @@ class Runtime:
             self._tasks.append(
                 asyncio.create_task(self._loop(self._watch_workloads, 30.0, leader_only=False))
             )
+            self._tasks.append(asyncio.create_task(self._firewall_at_start()))
             self._tasks.append(
                 asyncio.create_task(self._loop(self._fence, 15.0, leader_only=False))
             )
@@ -1048,6 +1051,40 @@ class Runtime:
             # Stopped, removed or moved away: no stale alarms from this node.
             if old.get("workload_id") and old.get("host_id") in mine and old["id"] not in wanted:
                 await self.write({"op": "delete", "kind": "service", "id": old["id"]})
+
+    async def _firewall_at_start(
+        self, every: float = FIREWALL_RETRY, tries: int = FIREWALL_TRIES
+    ) -> bool:
+        """Once after this node started: its agent rebuilds the firewall around the
+        applications on this machine (`opstend isolate`), from what is there now.
+
+        The agent does the same when it starts itself; this covers a restart of the
+        service alone. Nothing changes that a job decided: the table is built anew from
+        the networks the jobs made, and building it twice gives the same table. Waits for
+        the agent while it is not there (an update restarts it after the service), tries
+        again when it fails, and gives up after `tries` rounds; the agent's own watch
+        stays.
+        """
+        from opstend.workloads.plan import OPSTEND
+
+        for _ in range(tries):
+            if self.own_hosts():
+                try:
+                    res = await self.runner_for(self.config.node.id).run(
+                        [OPSTEND, "isolate"], check=False, timeout=120
+                    )
+                except Exception as exc:  # the agent is restarting; try again
+                    log.info("rebuilding the workload firewall must wait: %s", exc)
+                else:
+                    if res.code == 0:
+                        log.info("workload firewall rebuilt: %s", res.stdout.strip()[-200:])
+                        return True
+                    log.warning(
+                        "could not rebuild the workload firewall: %s",
+                        (res.stderr or res.stdout).strip()[-300:],
+                    )
+            await asyncio.sleep(every)
+        return False
 
     async def _vpn_watch(self) -> None:
         """Move the VPN when its node fails; re-apply roles that drifted."""

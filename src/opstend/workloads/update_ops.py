@@ -29,6 +29,7 @@ from opstend.workloads.backups import Backup, BackupKind, data_volumes
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.move import Side
 from opstend.workloads.plan import match_devices, one_off_args, podman_plan
+from opstend.workloads.registry import Registry
 from opstend.workloads.updates import KIND, AppUpdates, Failure
 
 log = logging.getLogger("opstend.updates")
@@ -50,6 +51,9 @@ def versions(images: dict[str, str]) -> str:
 
 
 class UpdateOps(BackupOps):
+    # Asks whether a tag still points to what was approved (set by tests).
+    registry: Registry | None = None
+
     def known(self, workload_id: str) -> AppUpdates | None:
         doc = self.store.get(KIND, workload_id)
         return AppUpdates.model_validate(doc) if doc else None
@@ -85,6 +89,16 @@ class UpdateOps(BackupOps):
             target = updates.updated(current, images)
         except ValueError as exc:
             raise RuntimeError(str(exc)) from exc
+        # The preview named exact images; a tag that moved since means another version.
+        if moved := await updates.moved(images, self.registry or Registry()):
+            raise RuntimeError(
+                tr(
+                    "The preview is out of date: {versions} now point to other images than "
+                    "the ones approved. Nothing was changed; check for updates again and "
+                    "approve the new offer.",
+                    versions=", ".join(moved),
+                )
+            )
 
         async def failed(reason: str) -> None:
             await self._failed(current.id, images, reason)
@@ -182,11 +196,18 @@ class UpdateOps(BackupOps):
         await self._put(current)
         # Services whose image stays keep running exactly the same bytes.
         images = {s.name: s.image for s in current.services}
-        target.pins = {
+        kept = {
             s.name: current.pins[s.name]
             for s in target.services
             if s.name in current.pins and images.get(s.name) == s.image
         }
+        # A new version approved by its digest: exactly that image is pulled.
+        approved = {
+            name: pin
+            for name, pin in target.pins.items()
+            if name not in kept and pin != current.pins.get(name)
+        }
+        target.pins = {**kept, **approved}
         has_data = bool(data_volumes(current))
 
         proof: Backup | None = None

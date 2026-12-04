@@ -20,6 +20,15 @@ Set **Install updates** on the application to *Always ask* or *Do not offer by i
 two kinds, the rule for upgrades (asks by default) for newer versions. The kill switch
 stops both.
 
+Every offer names the exact image: the tag **and the digest** the tag pointed to when
+OpsTend looked (`ghcr.io/acme/notes:2.3@sha256:…`). The preview shows the start of that
+digest, and the approval covers exactly those bytes. If the registry check finds the tag
+at another digest before you approve, the preview is out of date and the approval is
+refused; if the tag moved after you approved, the update stops before anything changes
+and says so. An image named by its digest (every system service's) stays named that
+way after the update; one named by its tag alone keeps its tag and runs the approved
+digest.
+
 ## How an update runs
 
 1. The application is [backed up](backups.md).

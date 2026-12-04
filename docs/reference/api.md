@@ -913,7 +913,7 @@ Body (`Run`):
 | --- | --- | --- | --- |
 | `host` | string | **required** | The host that runs the service |
 | `adapter` | string | `"inference"` | An adapter that provides an AI model and meets the contract (see `choices`): `inference` (on the CPU), `inference-vulkan` (on a GPU through Vulkan) or one of your own |
-| `model` | string |  | For an adapter with a model table or a list of models: one of them; otherwise what its setting `model` takes (empty: its default) |
+| `model` | string |  | For an adapter with a model table or a list of models: one of them; otherwise what its setting `model` takes (empty: its default). For an AI gateway with an engine: the local model the engine loads (its setting `local_model`) |
 | `names` | string |  | The address or name clients use; it goes into the service's certificate. Several are separated by commas. Empty: the host's address |
 | `context` | integer |  | Context window in tokens; empty: the model table's value. A larger window needs more memory |
 | `url` | string |  | Only for an adapter without the action `connection`: the address of its OpenAI-compatible API, http:// or https://, at the host's address and the API port (empty: http://<host>:<port>/v1) |

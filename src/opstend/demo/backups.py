@@ -59,7 +59,7 @@ def _update(store: Store, w: Workload, images: dict[str, str]) -> dict[str, Any]
     new = updates.updated(w, images)
     new.message = tr(
         "Updated: {versions}.",
-        versions=", ".join(f"{n} {i.rsplit(':', 1)[-1]}" for n, i in images.items()),
+        versions=", ".join(f"{n} {updates.reference(i)[1]}" for n, i in images.items()),
     )
     new.remember_texts("message")
     store.put("workload", w.id, new.model_dump(mode="json"))

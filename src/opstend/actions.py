@@ -222,6 +222,14 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     )
 
 
+def _version(image: str) -> str:
+    """A new version as a preview names it: its tag and the start of its digest."""
+    from opstend.workloads.registry import image_parts, tag_and_digest
+
+    tag, digest = tag_and_digest(image_parts(image)[2])
+    return f"{tag} ({digest[:19]})" if digest else tag
+
+
 def _backup_time(store: Store, p: dict[str, Any]) -> datetime:
     doc = store.get("backup", str(p.get("backup")))
     if doc is None:
@@ -402,8 +410,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 "Update {workload}: {versions}. First tried on a copy of its data",
                 workload=w(p),
                 versions=", ".join(
-                    f"{name} {image.rsplit(':', 1)[-1]}"
-                    for name, image in sorted(p["images"].items())
+                    f"{name} {_version(image)}" for name, image in sorted(p["images"].items())
                 ),
             ),
         ),
@@ -545,7 +552,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     "short answer, then let Zorec use {model}; a model Zorec uses now stays "
                     "as the fallback",
                     workload=w(p),
-                    model=p.get("model") or "?",
+                    model=p.get("model") or tr("the model it marks as its default"),
                 )
                 if p.get("use", True)
                 else tr(
@@ -796,8 +803,16 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         for k in ("services", "settings", "secrets", "host_id")
     },
     "workload.update": lambda p, s: {
-        k: (s.get("workload", p["workload"]) or {}).get(k)
-        for k in ("services", "host_id", "environment")
+        **{
+            k: (s.get("workload", p["workload"]) or {}).get(k)
+            for k in ("services", "host_id", "environment")
+        },
+        # What is offered now, with digests: a tag that moved makes the preview stale.
+        "offered": sorted(
+            f"{i.get('service')} {i.get('candidate')}"
+            for i in (s.get("app_update", p["workload"]) or {}).get("items") or []
+            if i.get("service") in p["images"]
+        ),
     },
     "workload.delete_backup": _backup_facts,
     # Zorec's model sources as they were previewed: what the step changes.
@@ -1696,6 +1711,11 @@ class LiveBackend:
         from opstend.workloads import configure
 
         ops = self.backup_ops()
+        if action == "workload.verify_backup":
+            # Before the check below: a backup removed while the test waited is no error.
+            return dict(
+                await ops.restore_test(p["workload"], p["backup"], bool(p.get("scheduled")))
+            )
         if p.get("backup") and ops.record(p["backup"]).workload_id != p["workload"]:
             raise RuntimeError(tr("This backup belongs to another application."))
         if action == "workload.update":
@@ -1716,9 +1736,6 @@ class LiveBackend:
         if action == "workload.backup":
             record = await ops.backup(p["workload"], p.get("kind") or "manual")
             return {"backup": record.id, "bytes": record.bytes, "downtime_s": record.downtime_s}
-        if action == "workload.verify_backup":
-            await ops.verify(p["backup"])
-            return {"backup": p["backup"]}
         if action == "workload.restore":
             return await ops.restore(p["backup"])
         if action == "workload.offsite_push":

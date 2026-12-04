@@ -127,20 +127,30 @@ def test_a_small_machine_is_offered_only_what_fits_and_nothing_is_chosen_for_it(
     assert not any(c["preselected"] for c in found.values()), "a test model is never chosen"
 
 
+def _first(offered):
+    """The adapter chosen first, and the model chosen first within it."""
+    adapter = [a["id"] for a in offered["adapters"] if a["preselected"]]
+    return adapter, [
+        (c["adapter"], c["model"])
+        for c in offered["choices"]
+        if c["preselected"] and c["adapter"] in adapter
+    ]
+
+
 def test_the_largest_model_that_fits_is_chosen_and_a_gpu_of_unknown_kind_never():
     rt = Runtime(Config(), demo=True, demo_delay=0.0)
     big = {"capacity": {"cpu_cores": 16, "memory_mb": 65536}, "usage": {"memory_mb": 2000}}
     amd = {"kind": "gpu", "id": "/dev/dri/renderD128", "name": "AMD Radeon 8060S"}
     offered = ms.choices(rt, _host(**big, devices=[amd]))
-    chosen = [c for c in offered["choices"] if c["preselected"]]
-    assert [a["id"] for a in offered["adapters"] if a["preselected"]] == ["inference-vulkan"]
-    assert [(c["adapter"], c["model"]) for c in chosen] == [("inference-vulkan", "qwen3.6-35b-a3b")]
+    assert _first(offered) == (["inference-vulkan"], [("inference-vulkan", "qwen3.6-35b-a3b")])
     other = {"kind": "gpu", "id": "/dev/dri/renderD128", "name": "GPU render node"}
-    offered = ms.choices(rt, _host(**big, devices=[other]))["choices"]
-    chosen = [c for c in offered if c["preselected"]]
-    assert [(c["adapter"], c["model"]) for c in chosen] == [("inference", "qwen3.5-4b")]
-    vulkan = next(c for c in offered if c["adapter"] == "inference-vulkan" and c["fits"])
+    offered = ms.choices(rt, _host(**big, devices=[other]))
+    assert _first(offered) == (["inference"], [("inference", "qwen3.5-4b")])
+    vulkan = next(c for c in offered["choices"] if c["adapter"] == "inference-vulkan" and c["fits"])
     assert "OpsTend cannot tell" in vulkan["notes"][0]
+    # Chosen by a person, the GPU image starts with its largest model that fits.
+    within = [c["model"] for c in offered["choices"] if c["preselected"]]
+    assert within.count("qwen3.6-35b-a3b") >= 1 and "qwen3-0.6b" not in within
 
 
 def test_names_are_checked_before_anything_is_installed():
@@ -714,6 +724,84 @@ def test_the_ai_gateway_is_offered_but_never_chosen_by_itself():
         ids = [a["id"] for a in offered["adapters"]]
         assert set(ms.GATEWAYS) <= set(ids)
         assert not [a for a in offered["adapters"] if a["preselected"] and a["id"] in ms.GATEWAYS]
-        assert not [
-            c for c in offered["choices"] if c["preselected"] and c["adapter"] in ms.GATEWAYS
-        ]
+        assert _first(offered)[0] == ["inference"]
+
+
+def test_the_gateway_s_engine_gets_a_local_model_that_fits_the_host():
+    """Regression (found in the lab): the gateway's engine always got the adapter's default
+    model, whatever the host had, and the card offered no choice."""
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    adapters = load_builtin()
+    for name in ("inference-gateway", "inference-gateway-vulkan"):
+        fit = ms.contract(adapters[name])
+        assert fit.ok and fit.local and fit.model_kind == "table"
+        assert fit.model.name == ms.LOCAL_MODEL_SETTING
+        assert fit.beside() == (1024, ["gateway"]), "the gateway's own share"
+        assert all(ms.entry(o, name) for o in fit.model.options)
+    remote = ms.contract(adapters["inference-gateway-remote"])
+    assert remote.ok and remote.model is None and remote.model_kind == "none"
+
+    def gateway(offered, name="inference-gateway"):
+        return {c["model"]: c for c in offered["choices"] if c["adapter"] == name}
+
+    # 9 GB: 7833 MB usable minus 700 in use. The 4B model needs 6144 + 512 alone, and
+    # 1024 more beside the engine: it fits the model service, not the gateway.
+    mid = _host(capacity={"cpu_cores": 8, "memory_mb": 9216})
+    offered = ms.choices(rt, mid)
+    plain = {c["model"]: c for c in offered["choices"] if c["adapter"] == "inference"}
+    assert plain["qwen3.5-4b"]["fits"] and plain["qwen3.5-4b"]["preselected"]
+    found = gateway(offered)
+    assert set(found) == {"qwen3.5-4b", "qwen3-0.6b"}
+    assert found["qwen3.5-4b"]["memory_mb"] == 6144 + ms.MARGIN_MB + 1024
+    assert not found["qwen3.5-4b"]["fits"] and "memory" in found["qwen3.5-4b"]["reasons"][0]
+    assert found["qwen3-0.6b"]["fits"] and found["qwen3-0.6b"]["memory_mb"] == 1024 + 512 + 1024
+    assert not any(c["preselected"] for c in found.values()), "none when only the test fits"
+    said = "The memory includes 1024 MB for the services beside the model (gateway)."
+    assert said in found["qwen3-0.6b"]["notes"]
+    assert not any("beside" in n for c in plain.values() for n in c["notes"])
+    remote_rows = [c for c in offered["choices"] if c["adapter"] == "inference-gateway-remote"]
+    assert [c["model"] for c in remote_rows] == [""] and not remote_rows[0]["preselected"]
+
+    # 16 GB: the 4B model fits beside the gateway and is chosen first; never the test model.
+    found = gateway(ms.choices(rt, _host(capacity={"cpu_cores": 8, "memory_mb": 16384})))
+    assert found["qwen3.5-4b"]["fits"] and found["qwen3.5-4b"]["preselected"]
+    assert not found["qwen3-0.6b"]["preselected"]
+
+    # With a GPU and 64 GB the GPU gateway starts with the 35B model; nothing fits a tiny host.
+    amd = {"kind": "gpu", "id": "/dev/dri/renderD128", "name": "AMD Radeon 8060S"}
+    big = _host(capacity={"cpu_cores": 16, "memory_mb": 65536}, devices=[amd])
+    found = gateway(ms.choices(rt, big), "inference-gateway-vulkan")
+    assert [m for m, c in found.items() if c["preselected"]] == ["qwen3.6-35b-a3b"]
+    assert found["qwen3.6-35b-a3b"]["memory_mb"] == 28672 + 512 + 1024
+    tiny = _host(capacity={"cpu_cores": 2, "memory_mb": 2048})
+    found = gateway(ms.choices(rt, tiny))
+    assert not any(c["fits"] or c["preselected"] for c in found.values())
+
+
+def test_the_gateway_is_installed_with_its_local_model_and_zorec_takes_its_default():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as web:
+        web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
+        host = rt.store.get("host", "linux:nuc-c")
+        rt.store.put(
+            "host",
+            "linux:nuc-c",
+            {**host, "capacity": {**host["capacity"], "memory_mb": 16384},
+             "usage": {**(host.get("usage") or {}), "memory_mb": 1000}},
+        )  # fmt: skip
+        too_big = web.post("/api/model-service", json={"host": "linux:nuc-c",
+                           "adapter": "inference-gateway", "model": "qwen3.6-35b-a3b"})  # fmt: skip
+        assert too_big.status_code == 422, "not a local model of the CPU gateway"
+        job = web.post(
+            "/api/model-service",
+            json={"host": "linux:nuc-c", "adapter": "inference-gateway", "model": "qwen3.5-4b"},
+        )
+        assert job.status_code == 200, job.text
+        steps = job.json()["steps"]
+        doc = rt.store.get("workload", "inference-gateway")
+        assert doc["settings"]["local_model"] == "qwen3.5-4b" and "model" not in doc["settings"]
+        assert doc["resources"]["memory_mb"] == 6144 + ms.MARGIN_MB + 1024
+        start, connect = steps[1]["params"], steps[2]["params"]
+        assert start["patience"] == ms.patience(ms.entry("qwen3.5-4b"))
+        # The gateway names it local:qwen3.5-4b: Zorec takes the model it marks as default.
+        assert connect["model"] == "" and "marks as its default" in steps[2]["effect"]

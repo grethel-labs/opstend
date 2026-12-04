@@ -68,6 +68,11 @@ TERMINAL = {
 }
 
 
+# A step whose result has this key did nothing on purpose: what it was for no longer
+# applies (see `Engine._steps`). The value says why, in a whole sentence.
+SKIP = "skipped"
+
+
 class StepState(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
@@ -372,6 +377,7 @@ class Engine:
 
     async def _steps(self, job: Job) -> Job:
         completed: list[tuple[Step, dict[str, Any]]] = []
+        skipped: list[str] = []
         ctx = Context(job=job, store=self.store, log=lambda m: None)
         for step in job.steps:
             if step.state == StepState.DONE:  # carried on after a change of leader
@@ -386,6 +392,21 @@ class Engine:
             try:
                 result = await action.run(step.params, ctx)
                 step.output = result
+                if isinstance(result, dict) and result.get(SKIP):
+                    # Nothing was done, so there is nothing to read back or take back.
+                    step.state = StepState.SKIPPED
+                    step.finished_at = datetime.now(UTC)
+                    skipped.append(result[SKIP])
+                    self.audit.record(
+                        "opstend",
+                        step.action,
+                        job.target,
+                        SKIP,
+                        job.id,
+                        {"reason": str(result[SKIP])},
+                    )
+                    await self._save(job)
+                    continue
                 job.state = JobState.VERIFYING
                 await self._save(job)
                 if not await action.verify(step.params, ctx, result):
@@ -411,7 +432,8 @@ class Engine:
                 return job
             step.finished_at = datetime.now(UTC)
         job.state = JobState.SUCCEEDED
-        job.message = tr("Done and confirmed by readback.")
+        # Not a failure: the reason a step was skipped is what the job has to say.
+        job.message = skipped[0] if skipped else tr("Done and confirmed by readback.")
         await self._save(job)
         self.audit.record("opstend", "job.succeeded", job.target, job_id=job.id)
         return job

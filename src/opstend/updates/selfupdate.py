@@ -10,7 +10,8 @@ The release pipeline publishes the wheel, `SHA256SUMS` and a Sigstore bundle for
 3. installs the wheel into a fresh environment `releases/<version>`,
 4. switches the `current` link atomically and restarts the service,
 5. waits until the new version answers, otherwise switches back and restarts again,
-6. restarts the host agent, so that it runs the new version too.
+6. restarts the host agent, so that it runs the new version too; a starting agent
+   rebuilds the workload firewall with the new release (see `workloads.isolation`).
 
 The result is written to `update-result.json`, which the node reports to the leader.
 From the web app an update runs in the background (`--background`): it restarts the
@@ -252,7 +253,8 @@ def install_units(release: Path, units: Path = Path("/etc/systemd/system")) -> N
         return
     changed = False
     for source in sorted(release.glob("lib/python3*/site-packages/opstend/service/systemd")):
-        for name in ("opstend.service", "opstend-agent.service"):
+        # The boot unit too: it rebuilds the workload firewall before containers start.
+        for name in ("opstend.service", "opstend-agent.service", "opstend-vpn.service"):
             target = units / name
             if not (source / name).is_file() or not target.is_file():
                 continue

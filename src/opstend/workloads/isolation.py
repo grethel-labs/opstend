@@ -13,18 +13,26 @@ Connections that start outside (people using the application) are unaffected, wi
 one exception: a port that the public entry serves is open to the entry only (see
 `opstend.entry.hostside`, which also names the single addresses an entry may reach).
 The table is rebuilt from Podman's network list: before any container starts, at
-boot before containers come back, and by the agent if something removed it.
-Run as root (``opstend isolate``).
+boot before containers come back, whenever the agent starts (after a reboot, after an
+update to a new release, after a restart; a release may build the rules differently),
+whenever the node starts, and by the agent if something removed it. Loading the table
+replaces the previous one in one step, so rebuilding is safe to repeat; one rebuild at a
+time (a lock), so that one that read the networks earlier cannot load its older table
+over a newer one. Run as root (``opstend isolate``).
 """
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
 import shutil
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from opstend.entry import hostside
@@ -39,6 +47,7 @@ PRIVATE_4 = (
     "172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4"
 )
 PRIVATE_6 = "::1/128, fc00::/7, fe80::/10, ff00::/8"
+LOCK = Path("/run/opstend-isolation.lock")  # root's: one rebuild at a time
 
 
 @dataclass(frozen=True)
@@ -124,11 +133,30 @@ def current_networks() -> list[Network]:
     return parse_networks(json.loads(out or "[]"))
 
 
+@contextmanager
+def _one_at_a_time() -> Iterator[None]:
+    """Reading the networks and loading the table happen together: a rebuild that read
+    them before a new network existed must not load its table after one that saw it.
+    """
+    fd = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def apply() -> str:
+    """Build the table from what is there now; the same input gives the same table."""
     if os.geteuid() != 0:
         raise PermissionError("must run as root")
     if shutil.which("podman") is None:
         return "no containers on this host"
+    with _one_at_a_time():
+        return _apply()
+
+
+def _apply() -> str:
     networks = current_networks()
     entry = hostside.stored()
     if shutil.which("nft") is None:
