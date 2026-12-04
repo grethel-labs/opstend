@@ -36,6 +36,7 @@ from opstend.core.models import Host, Publication, PublicationState, Publication
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
 from opstend.entry import caddy, preflight
+from opstend.entry import image as own_image
 from opstend.entry.hostside import Guard, HostRules, Reach
 from opstend.i18n import tr
 from opstend.system_services import Slot
@@ -51,6 +52,7 @@ APPLIED = "entry.applied"  # store meta: digests of what the hosts were given la
 COUNTED = "entry.counted"  # store meta: per entry, where the last count of its log stopped
 # store meta: the private addresses a certificate authority's host name leads to
 AUTHORITY = "entry.authority"
+VERSIONS = "entry.versions"  # store meta: per entry, the version Caddy in it reports
 ADAPTER = "caddy"
 SERVICE = "server"
 MAX_ENTRIES = 2
@@ -76,6 +78,9 @@ class Ctx:
     probe_image: str = ""
     wait: float = 90.0  # how long a certificate may take
     resolver: preflight.Resolver = preflight.resolve
+    # (entry, image) -> switch the entry to this image on the careful path of an update:
+    # tried on a copy of its data first, the old image again if the new one fails.
+    use_image: Callable[[str, str], Awaitable[Any]] | None = None
 
 
 # --- what is stored ---------------------------------------------------------------------
@@ -83,12 +88,16 @@ class Ctx:
 
 def entries(store: Store, adapters: dict[str, Any], without: str | None = None) -> list[Workload]:
     """The applications that fill the slot, oldest first. `without` leaves one out:
-    the entry that is about to be removed.
+    the entry that is about to be removed. Only OpsTend's own adapter fills the slot:
+    what OpsTend writes is Caddy's configuration, loaded through Caddy's admin socket,
+    so an adapter of your own could only repeat it. What may differ is the image.
     """
     out = []
     for doc in store.list("workload"):
         adapter = adapters.get(doc.get("adapter") or "")
         if adapter is None or Slot.PUBLIC_ENTRY not in adapter.provides:
+            continue
+        if adapter.id != ADAPTER or adapter.status != "curated":
             continue
         if doc["id"] == without:
             continue
@@ -463,10 +472,19 @@ def _restricted(store: Store, tunnel: str) -> bool:
     return peer is not None and peer.get("access", "cluster") == "cluster"
 
 
-def desired(store: Store, adapters: dict[str, Any], without: str | None = None) -> Desired:
-    """What every entry serves and what the hosts must allow for it."""
+def desired(
+    store: Store,
+    adapters: dict[str, Any],
+    without: str | None = None,
+    extra: Workload | None = None,
+) -> Desired:
+    """What every entry serves and what the hosts must allow for it. `extra` is an
+    entry that is not stored yet: what it would serve is worked out before it exists.
+    """
     out = Desired()
     found = [e for e in entries(store, adapters, without) if e.host_id]
+    if extra is not None and extra.host_id:
+        found = [e for e in found if e.id != extra.id] + [extra]
     hosts = _hosts(store)
     workloads = {d["id"]: Workload.model_validate(d) for d in store.list("workload")}
     routes: dict[str, list[caddy.Route]] = {e.id: [] for e in found}
@@ -769,7 +787,110 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
                 await ctx.write({"op": "put", "kind": "workload", "id": entry.id, "data": doc})
     if digests != {k: was.get(k) for k in digests}:
         await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(digests)})
+    await note_versions(ctx, list(found.values()))
     return {"entries": sorted(found), "failed": failed, "problems": want.problems}
+
+
+# --- the image an entry runs ---------------------------------------------------------------
+
+
+def versions(store: Store) -> dict[str, str]:
+    """Entry -> the version Caddy in it reported last."""
+    try:
+        return {str(k): str(v) for k, v in json.loads(store.meta(VERSIONS) or "{}").items()}
+    except (ValueError, AttributeError, TypeError):
+        return {}
+
+
+async def note_versions(ctx: Ctx, found: list[Workload]) -> None:
+    """Ask Caddy in every entry for its version and keep it: what is shown is what
+    runs, whichever image it came from. An entry that does not answer keeps what was
+    known."""
+    known = versions(ctx.store)
+    now = {e.id: known[e.id] for e in found if e.id in known}
+    adapter = ctx.adapters().get(ADAPTER)
+    for e in found:
+        if not ctx.live:
+            # The demo: the default image's version, or the one its check "found".
+            now.setdefault(e.id, own_image.default_version(adapter) if adapter else "")
+            continue
+        if not e.host_id:
+            continue
+        try:
+            seen = await ctx.runner(e.host_id).run(
+                ["podman", "exec", "-i", _container(e), "caddy", "version"],
+                check=False, timeout=60,
+            )  # fmt: skip
+        except Exception:  # noqa: S112 - the host is away: what was known stays
+            continue
+        version = own_image.version_of(seen.stdout) if seen.code == 0 else None
+        if version is not None:
+            now[e.id] = ".".join(map(str, version))
+    if now != known:
+        await ctx.write({"op": "meta", "key": VERSIONS, "value": json.dumps(now, sort_keys=True)})
+
+
+def candidate(
+    adapters: dict[str, Any], workload_id: str, host_id: str, settings: dict[str, Any], image: str
+) -> Workload:
+    """The entry as it would be installed, to work out what it would serve."""
+    adapter = adapters[ADAPTER]
+    w: Workload = adapter.instantiate(workload_id, str(tr("Public entry")), settings, {})
+    w.host_id = host_id
+    if image:
+        w.services[0].image = image
+    return w
+
+
+async def check_image(ctx: Ctx, entry: Workload, image: str) -> str:
+    """Before an entry is installed with an image of your own, or switched to one:
+    the checks of `opstend.entry.image`, on the entry's host, with the configuration
+    this entry would get. Returns Caddy's version in the image; raises `Refused`.
+    """
+    adapters = ctx.adapters()
+    adapter = adapters[ADAPTER]
+    if wrong := own_image.problem(image):
+        raise own_image.Refused(wrong)
+    if not ctx.live:
+        return own_image.default_version(adapter)
+    if not entry.host_id:
+        raise own_image.Refused(tr("The public entry has no host."))
+    config = desired(ctx.store, adapters, extra=entry).configs[entry.id]
+    try:
+        runner = ctx.runner(entry.host_id)
+    except ConnectionError as exc:
+        raise own_image.Refused(str(exc)) from exc
+    return await own_image.check(runner, entry, image, config, adapter)
+
+
+def external_routes(store: Store, adapters: dict[str, Any]) -> list[dict[str, Any]]:
+    """For a reverse proxy of your own: every name it should serve and where to send
+    its requests, as things are now (not as they were when the entry was added).
+    A name that is withdrawn, or whose application is gone, stopped being offered or
+    closed off, is not in the list: the proxy must stop serving it.
+    """
+    hosts = _hosts(store)
+    workloads = {d["id"]: Workload.model_validate(d) for d in store.list("workload")}
+    out = []
+    for p in sorted(publications(store), key=lambda p: p.hostname):
+        w = workloads.get(p.workload_id or "")
+        port = _port(w, p.service, p.port) if w else None
+        host = hosts.get((w.host_id if w else None) or "")
+        if p.state != PublicationState.LIVE or w is None or port is None or host is None:
+            continue
+        if w.state in GONE or w.closed_off or port.exposure == Exposure.INTERNAL:
+            continue
+        out.append(
+            {
+                "hostname": p.hostname,
+                "upstream": target_of(w, host, int(p.port or 0)),
+                "scheme": "http",
+                "application": w.id,
+                "access": list(p.access),
+                "max_upload_mb": p.max_upload_mb,
+            }
+        )
+    return out
 
 
 # --- looking from the entry node ----------------------------------------------------------
@@ -976,6 +1097,8 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
     if action == "entry.release":
         # Before an entry is removed: nothing on the hosts keeps pointing at it.
         return await sync(ctx, strict=False, without=p["workload"])
+    if action == "entry.image":
+        return await _use_image(ctx, p["workload"], str(p.get("image") or ""))
     pub_id = p["publication"]
     before = ctx.store.get("publication", pub_id)
     if action == "publication.publish":
@@ -1012,8 +1135,32 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
     return {"before": before, "hostname": (before or {}).get("hostname") or p.get("hostname")}
 
 
+async def _use_image(ctx: Ctx, workload_id: str, image: str) -> dict[str, Any]:
+    """Switch an entry to another image; empty means OpsTend's default. The image was
+    checked when the job was prepared; what can be checked without a host is checked
+    again here, because this is what decides what runs."""
+    adapters = ctx.adapters()
+    entry = next((e for e in entries(ctx.store, adapters) if e.id == workload_id), None)
+    if entry is None:
+        raise EntryError(tr("This is not a public entry."))
+    wanted = image or own_image.default(adapters[ADAPTER])
+    if image and (wrong := own_image.problem(image)):
+        raise EntryError(wrong)
+    before = entry.services[0].image
+    if before == wanted:
+        return {"before": before, "image": wanted}
+    if ctx.use_image is None:
+        raise EntryError(tr("The image of the entry cannot be changed on this node."))
+    await ctx.use_image(workload_id, wanted)
+    return {"before": before, "image": wanted}
+
+
 async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
     adapters = ctx.adapters()
+    if action == "entry.image":
+        doc = ctx.store.get("workload", p["workload"]) or {}
+        services = doc.get("services") or [{}]
+        return bool(services[0].get("image") == result.get("image"))
     if action in ("entry.apply", "entry.release"):
         return action == "entry.release" or not stale(ctx.store, adapters)
     doc = ctx.store.get("publication", p["publication"]) or result.get("before") or {}
@@ -1044,6 +1191,11 @@ async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any
 
 
 async def undo(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
+    if action == "entry.image":
+        before = str(result.get("before") or "")
+        if before and before != result.get("image") and ctx.use_image is not None:
+            await ctx.use_image(p["workload"], before)
+        return
     if not action.startswith("publication."):
         return
     await _restore(ctx, p["publication"], result.get("before"))
@@ -1098,6 +1250,8 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
     every = publications(ctx.store)
     if not any(due(pub) for pub in every):
         return 0
+    if only is None:
+        await note_versions(ctx, found)
     counts = await new_requests(ctx)
     for pub in every:
         counted = (pub.status.requests or 0) + counts.get(pub.hostname, 0)
@@ -1161,8 +1315,11 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
 def overview(store: Store, adapters: dict[str, Any]) -> dict[str, Any]:
     hosts = _hosts(store)
     found = entries(store, adapters)
+    adapter = adapters.get(ADAPTER)
+    running = versions(store)
     return {
         "provider": provider(store, adapters),
+        "default_image": own_image.default(adapter) if adapter else "",
         "entries": [
             {
                 "workload": e.id,
@@ -1176,6 +1333,11 @@ def overview(store: Store, adapters: dict[str, Any]) -> dict[str, Any]:
                 "acme_email": options_of(e).acme_email,
                 "own_root": options_of(e).acme_roots,
                 "public_addresses": public_addresses(e),
+                # What it runs: OpsTend's default image or one of your own, and the
+                # version Caddy in it reports.
+                "image": e.services[0].image if e.services else "",
+                "own_image": bool(adapter) and own_image.own(e, adapter),
+                "caddy_version": running.get(e.id, ""),
             }
             for e in found
         ],

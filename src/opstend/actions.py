@@ -98,6 +98,7 @@ def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
 # Actions that take an application down and build it up again; they need its secrets.
 REBUILDS = frozenset(
     {
+        "entry.image",
         "workload.close",
         "workload.reopen",
         "workload.deploy",
@@ -112,13 +113,16 @@ REBUILDS = frozenset(
 ENTRY_ACTIONS = frozenset(
     {
         "entry.apply",
+        "entry.image",
         "entry.release",
         "publication.publish",
         "publication.withdraw",
         "publication.remove",
     }
 )
-ENTRY_REVERSIBLE = frozenset({"publication.publish", "publication.withdraw", "publication.remove"})
+ENTRY_REVERSIBLE = frozenset(
+    {"entry.image", "publication.publish", "publication.withdraw", "publication.remove"}
+)
 # After these the public entry looks again at where the application is.
 ENTRY_FOLLOWS = REBUILDS | {"workload.remove"}
 # Actions whose own endpoint checks what they may be given. Creating them as free-form
@@ -129,6 +133,7 @@ OWN_ENDPOINT = frozenset(
         "cluster.remove_node",
         "cluster.replace_node",
         "opstend.self_update",
+        "entry.image",
         "entry.release",
         "publication.publish",
         "vpn.access",
@@ -165,6 +170,23 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
         "Change settings of {workload}: {names}. First tried on a copy of its data",
         workload=_name(store, "workload", p["workload"]),
         names=", ".join(sorted([*p["settings"], *p["secrets"]])),
+    )
+
+
+def _image_effect(store: Store, p: dict[str, Any]) -> str:
+    name = _name(store, "workload", p["workload"])
+    if not p.get("image"):
+        return tr(
+            "Run {name} from the image OpsTend provides again. First tried on a copy of "
+            "its data; the names it serves do not answer for a moment",
+            name=name,
+        )
+    return tr(
+        "Run {name} from your own image {image} (Caddy {version}). First tried on a copy "
+        "of its data; the names it serves do not answer for a moment",
+        name=name,
+        image=p["image"],
+        version=p.get("version") or "?",
     )
 
 
@@ -331,6 +353,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 "loaded while requests in progress finish"
             ),
         ),
+        "entry.image": (Category.DEPLOY, lambda p: _image_effect(store, p)),
         "entry.release": (
             Category.DEPLOY,
             lambda p: tr(
@@ -669,6 +692,10 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         ),
         None,
     ),
+    # Another image or host since the preview: the check no longer fits.
+    "entry.image": lambda p, s: {
+        k: (s.get("workload", p["workload"]) or {}).get(k) for k in ("services", "host_id")
+    },
     "publication.withdraw": lambda p, s: _publication_facts(p, s),
     "publication.publish": lambda p, s: _publication_facts(p, s),
     "publication.remove": lambda p, s: _publication_facts(p, s),
@@ -1678,7 +1705,9 @@ class LiveBackend:
             back = "builtin" if p["to"] == "openbao" else "openbao"
             await self.secrets("secrets.move", {"to": back})
             return
-        if action in ("publication.publish", "publication.withdraw", "publication.remove"):
+        if action in (
+            "entry.image", "publication.publish", "publication.withdraw", "publication.remove"
+        ):  # fmt: skip
             await self.entry("undo", action, p, result)
             return
         if action in ("router.block", "router.unblock") and "before" in result:

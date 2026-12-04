@@ -274,9 +274,22 @@ def _entry_changes(wanted: PublicEntry, state: State) -> list[Change]:
     out = []
     running = {e.get("host_name"): e for e in state.entry.get("entries", [])}
     running |= {e.get("host"): e for e in state.entry.get("entries", [])}
+    default = state.entry.get("default_image") or ""
     for name in wanted.hosts:
         if name in running:
-            detail = f"{running[name].get('state')} on {running[name].get('host_name')}"
+            found = running[name]
+            if wanted.image is not None and found.get("image") != (wanted.image or default):
+
+                async def switch_image(client: Client, entry: str = found["workload"]) -> None:
+                    path = f"/api/public-entry/{entry}/image"
+                    await client.run_job(await client.request("PUT", path, {"image": wanted.image}))
+
+                what = wanted.image or "the image OpsTend provides"
+                out.append(
+                    Change("public_entry", name, "move", f"run Caddy from {what}", switch_image)
+                )
+                continue
+            detail = f"{found.get('state')} on {found.get('host_name')}"
             out.append(Change("public_entry", name, "unchanged", detail))
             continue
 
@@ -289,12 +302,15 @@ def _entry_changes(wanted: PublicEntry, state: State) -> list[Change]:
             }
             if wanted.acme_directory:
                 body["acme_directory"] = wanted.acme_directory
+            if wanted.image:
+                body["image"] = wanted.image
             await client.run_job(await client.post("/api/public-entry", body))
 
         authority = wanted.acme_directory or "Let's Encrypt"
-        out.append(
-            Change("public_entry", name, "create", f"run Caddy; certificates from {authority}", run)
-        )
+        detail = f"run Caddy; certificates from {authority}"
+        if wanted.image:
+            detail += f"; your own image {wanted.image}"
+        out.append(Change("public_entry", name, "create", detail, run))
     return out
 
 

@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from opstend.deploy.analyzer import SECRET_HINT
 from opstend.deploy.spec import FORBIDDEN_PATHS, Exposure, WorkloadSpec, validate
 from opstend.i18n import tr
+from opstend.system_services import Slot
 from opstend.workloads.catalog import PLACEHOLDER, Adapter, AdapterStatus, SettingType
 from opstend.workloads.models import ID, Egress
 from opstend.workloads.registry import image_parts, public_name
@@ -473,6 +474,16 @@ def check(
         draft.problems.append(tr("ids use lowercase letters, digits and dashes"))
     if not 1 <= len(adapter.services) <= MAX_SERVICES:
         draft.problems.append(tr("An adapter has 1 to {max} services.", max=MAX_SERVICES))
+    if Slot.PUBLIC_ENTRY in adapter.provides:
+        # What OpsTend writes for the entry is Caddy's configuration, loaded through
+        # Caddy's admin socket: an adapter of one's own could only repeat OpsTend's.
+        draft.problems.append(
+            tr(
+                "An adapter of your own cannot be the public entry. To run Caddy from "
+                "an image of your own, choose it under Settings, Public access; for "
+                'another proxy, choose "I run a reverse proxy myself" there.'
+            )
+        )
     names = [s.name for s in adapter.services]
     if len(set(names)) != len(names) or "egress" in names:
         draft.problems.append(tr("Service names must be unique; 'egress' is reserved."))

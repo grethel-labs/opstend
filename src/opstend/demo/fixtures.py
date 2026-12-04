@@ -1040,6 +1040,14 @@ def load(store: Store) -> None:
     store.set_meta(
         entry_service.APPLIED, json.dumps(entry_service.desired(store, catalog).digests())
     )
+    # What Caddy in the entry reports, as the live watch would have noted it.
+    from opstend.entry import image as entry_image
+
+    store.set_meta(
+        entry_service.VERSIONS,
+        json.dumps({e.id: entry_image.default_version(catalog["caddy"])
+                    for e in entry_service.entries(store, catalog)}),
+    )  # fmt: skip
     from opstend.demo import backups
 
     store.replace_kind("backup", {})

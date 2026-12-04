@@ -97,6 +97,38 @@ class UpdateOps(BackupOps):
         await self._installed(current.id, images)
         return result
 
+    async def use_image(self, workload_id: str, images: dict[str, str]) -> dict[str, Any]:
+        """Run services from other images, on the same careful path as an update. An
+        update only ever changes the version; which other image is acceptable is for
+        the caller to have checked (the public entry does, see `opstend.entry.image`).
+        """
+        current = self.running(workload_id)
+        target = current.model_copy(deep=True)
+        services = {s.name: s for s in target.services}
+        for name, image in images.items():
+            if name not in services:
+                raise RuntimeError(tr("The application has no service {service}.", service=name))
+            services[name].image = image
+
+        async def failed(_reason: str) -> None:
+            return None
+
+        return await self.change(
+            current,
+            target,
+            done=tr("The chosen image is in use."),
+            not_on_copy=lambda reason: tr(
+                "The image did not work on a copy of the data, so nothing was changed: {reason}",
+                reason=reason,
+            ),
+            not_for_real=lambda reason: tr(
+                "Switching the image failed on the real application; it runs the "
+                "previous image again: {error}",
+                error=reason,
+            ),
+            failed=failed,
+        )
+
     async def configure(self, current: Workload, target: Workload) -> dict[str, Any]:
         """Switch to new settings, on the same careful path as an update."""
 

@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Publication, PublicationState
 from opstend.entry import caddy, preflight
+from opstend.entry import image as own_image
 from opstend.entry import service as entry
 from opstend.i18n import tr
 from opstend.workloads import manager
@@ -36,6 +37,16 @@ class Install(BaseModel):
     acme_email: str = Field(default="", max_length=200, pattern=r"^([^@\s]+@[^@\s]+)?$")
     acme_root: str = Field(default="", max_length=20000)
     public_addresses: list[str] = Field(default_factory=list, max_length=4)
+    # An image of your own instead of the one OpsTend provides, named by its digest
+    # (registry/name@sha256:…). Empty: OpsTend's default, which it also keeps up to date.
+    image: str = Field(default="", max_length=400)
+
+
+class Image(BaseModel):
+    """The image an entry runs from. Empty: the one OpsTend provides."""
+
+    model_config = ConfigDict(extra="forbid")
+    image: str = Field(default="", max_length=400)
 
 
 class External(BaseModel):
@@ -120,6 +131,20 @@ def routes(
         out["default_directory"] = caddy.LETS_ENCRYPT
         return out
 
+    @app.get("/api/public-entry/routes")
+    async def routes_for_a_proxy(_: Any = Depends(viewer)) -> dict[str, Any]:
+        """For a reverse proxy of your own: every host name to serve and the address
+        and port to send its requests to (plain HTTP), who may open it (`access`: address
+        ranges; empty means anyone) and the largest upload. The list is complete: a name
+        that is not in it must not be served. Read it with an API token; `format` only
+        changes when a field changes its meaning.
+        """
+        return {
+            "format": 1,
+            "provider": entry.provider(rt.store, adapters()),
+            "routes": entry.external_routes(rt.store, adapters()),
+        }
+
     @app.post("/api/public-entry")
     async def install(body: Install, request: Request, s: Any = Depends(admin)) -> Any:
         """Run the public entry (Caddy) on a host: one job with a preview. Ports 80 and
@@ -147,6 +172,12 @@ def routes(
                 422, tr("The root certificate must be in PEM form (-----BEGIN CERTIFICATE-----).")
             )
         ctx = rt.entry_ctx()
+        chosen = body.image.strip()
+        if found and not chosen and own_image.own(found[0], adapters()[entry.ADAPTER]):
+            # Both entries run the same Caddy, unless another image is named.
+            chosen = found[0].services[0].image or ""
+        if chosen and (wrong := own_image.problem(chosen)):
+            raise HTTPException(422, wrong)
         if ctx.live:
             # Something else on that host answering on 80 or 443 would keep Caddy out.
             try:
@@ -187,8 +218,61 @@ def routes(
             environment=Environment.PRODUCTION,
             settings=settings,
         )
+        images = None
+        if chosen:
+            # An image of your own is checked on that host before anything is stored:
+            # it is fetched, asked for its Caddy version and given the configuration
+            # this entry would get, sealed in like the entry itself.
+            would_be = entry.candidate(adapters(), wid, body.host, settings, chosen)
+            try:
+                await entry.check_image(ctx, would_be, chosen)
+            except own_image.Refused as exc:
+                raise HTTPException(422, str(exc)) from exc
+            images = {entry.SERVICE: chosen}
         return await request.app.state.install_with(
-            request_, s, [Step(action="entry.apply", params={})]
+            request_, s, [Step(action="entry.apply", params={})], images
+        )
+
+    @app.put("/api/public-entry/{workload_id}/image")
+    async def use_image(workload_id: str, body: Image, s: Any = Depends(admin)) -> Any:
+        """Run an entry from an image of your own, another one, or (empty) the one
+        OpsTend provides again: one job with a preview. An image of your own is named
+        by its digest and checked first on the entry's host - its Caddy version, and
+        whether Caddy in it accepts the configuration OpsTend writes -; a refusal says
+        what is wrong, and nothing changes. The switch is tried on a copy of the
+        entry's data, and the previous image runs again if the new one fails. OpsTend
+        offers no updates for an image of your own.
+        """
+        found = {e.id: e for e in entry.entries(rt.store, adapters())}
+        if workload_id not in found:
+            raise HTTPException(404, tr("This is not a public entry."))
+        w = found[workload_id]
+        chosen = body.image.strip()
+        wanted = chosen or own_image.default(adapters()[entry.ADAPTER])
+        if w.services[0].image == wanted:
+            raise HTTPException(409, tr("The entry runs this image already."))
+        version = ""
+        if chosen:
+            try:
+                version = await entry.check_image(rt.entry_ctx(), w, chosen)
+            except own_image.Refused as exc:
+                raise HTTPException(422, str(exc)) from exc
+        return await job(
+            "",
+            f"workload/{w.id}",
+            [
+                Step(
+                    action="entry.image",
+                    params={"workload": w.id, "image": chosen, "version": version},
+                ),
+                Step(action="entry.apply", params={}),
+            ],
+            s.user,
+            reason=tr(
+                "OpsTend offers no updates for an image of your own: a newer one is your choice."
+            )
+            if chosen
+            else tr("OpsTend keeps the image it provides up to date."),
         )
 
     @app.delete("/api/public-entry/{workload_id}")

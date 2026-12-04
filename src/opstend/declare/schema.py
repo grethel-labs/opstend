@@ -212,6 +212,17 @@ class PublicEntry(Strict):
         max_length=4,
         description="IPv4 addresses the internet reaches the entry at (your router's, usually)",
     )
+    image: str | None = Field(
+        default=None,
+        max_length=400,
+        pattern=r"^(|[a-z0-9][a-z0-9._:/-]*(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?@sha256:[0-9a-f]{64})$",
+        description=(
+            "An image of your own with Caddy 2, named by its digest "
+            "(registry/name@sha256:…); it is checked before anything changes and OpsTend "
+            "offers no updates for it. Empty: the image OpsTend provides. Left out: "
+            "whatever the entry runs stays"
+        ),
+    )
 
     @model_validator(mode="after")
     def _one(self) -> PublicEntry:

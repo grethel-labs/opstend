@@ -201,7 +201,8 @@ class Adapter(Model):
             devices=self.devices,
             network=self.network,
             tests=[t.model_dump() for t in self.tests],
-            listen_all=Slot.PUBLIC_ENTRY in self.provides,
+            # Only the entry OpsTend ships answers on every address of its host.
+            listen_all=Slot.PUBLIC_ENTRY in self.provides and self.status == AdapterStatus.CURATED,
         )
 
 

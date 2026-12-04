@@ -335,7 +335,9 @@ def routes(
             "host": dump(next((h for h in hosts() if h.id == w.host_id), None)),
         }
 
-    def resolve(req: manager.InstallRequest, secret_ids: dict[str, str]) -> tuple[Workload, Any]:
+    def resolve(
+        req: manager.InstallRequest, secret_ids: dict[str, str], own_route: bool = False
+    ) -> tuple[Workload, Any]:
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
@@ -343,6 +345,12 @@ def routes(
             raise HTTPException(
                 409,
                 tr("A drafted adapter runs only in a sandbox until it passes and is approved."),
+            )
+        if req.adapter == entry_service.ADAPTER and not own_route:
+            # Its own route checks the host's ports, the certificate authority and the
+            # image, and only an administrator opens a host to the internet.
+            raise HTTPException(
+                409, tr("The public entry is set up under Settings, Public access.")
             )
         try:
             built = manager.build(req, found, secret_ids)
@@ -376,9 +384,13 @@ def routes(
         return await install_with(req, s)
 
     async def install_with(
-        req: manager.InstallRequest, s: Any, then: list[Step] | None = None
+        req: manager.InstallRequest,
+        s: Any,
+        then: list[Step] | None = None,
+        images: dict[str, str] | None = None,
     ) -> Any:
-        """Install, with further steps after the deployment in the same job."""
+        """Install, with further steps after the deployment in the same job. `images`
+        replaces the image of a service; the route that passes it has checked it."""
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
@@ -387,7 +399,10 @@ def routes(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         secret_ids = {name: manager.new_secret_id(req.id, name) for name in values}
-        w, adapter_def = resolve(req, secret_ids)
+        w, adapter_def = resolve(req, secret_ids, own_route=then is not None)
+        for service in w.services:
+            if images and service.name in images:
+                service.image = images[service.name]
         info = manager.preview(w, adapter_def, hosts(), workloads())
         if info["host"] is None:
             raise HTTPException(409, info["problems"][0])

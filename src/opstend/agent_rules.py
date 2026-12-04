@@ -406,10 +406,12 @@ def _run(args: list[str]) -> None:
     raise refuse("podman run needs an image")
 
 
-# The public entry: Caddy checks a configuration and loads it, both from standard input
-# and inside its own container. Nothing else is ever run inside a container.
+# The public entry: Caddy says its version, checks a configuration and loads it, both
+# from standard input and inside its own container. Nothing else is ever run inside a
+# container.
 ENTRY_ADMIN = "unix//tmp/caddy-admin.sock"
 ENTRY_COMMANDS = (
+    ["caddy", "version"],
     ["caddy", "validate", "--config", "-"],
     ["caddy", "reload", "--config", "-", "--address", ENTRY_ADMIN],
 )

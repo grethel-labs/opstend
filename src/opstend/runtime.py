@@ -1554,6 +1554,18 @@ class Runtime:
                 raise ConnectionError(f"OpsTend does not manage {host_id}")
             return self.machines[host_id].runner
 
+        async def use_image(workload_id: str, image: str) -> None:
+            if isinstance(self.backend, actions.LiveBackend):
+                await self.backend.backup_ops().use_image(
+                    workload_id, {entry_service.SERVICE: image}
+                )
+                return
+            doc = self.store.get("workload", workload_id)  # the demo: nothing runs
+            if doc is not None:
+                doc["services"][0]["image"] = image
+                doc["pins"] = {}
+                await self.write({"op": "put", "kind": "workload", "id": workload_id, "data": doc})
+
         return entry_service.Ctx(
             store=self.store,
             write=self.write,
@@ -1561,6 +1573,7 @@ class Runtime:
             adapters=lambda: dict(self.adapters()),
             vpn=self.vpn if self.load_vpn() is not None else None,
             live=not self.demo,
+            use_image=use_image,
         )
 
     async def entry_action(
