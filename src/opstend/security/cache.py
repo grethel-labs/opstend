@@ -25,7 +25,7 @@ log = logging.getLogger("opstend.security")
 
 UNUSED_AFTER = 14 * 86400.0
 MAX_ENTRIES = 60_000
-VERSION = 1
+VERSION = 2  # 2: entries keep their upstream ids
 
 
 class Cache:
