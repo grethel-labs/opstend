@@ -402,6 +402,8 @@ ADAPTER_DOCS = {
     "Adapter.update": "How far updates are offered: `none`, `patch`, `minor` or `major`. Only rebuilt images and patch releases install themselves; major versions always ask.",
     "Adapter.architectures": "Processor architectures the images exist for; other hosts are not offered",
     "Adapter.notes": "Shown before installing, e.g. how to create the first account",
+    "Adapter.first_start": "Leave out unless the first start takes long, e.g. because the software downloads much before its checks can pass. Then OpsTend waits for it on installation and when it tries an update or a restore on a copy: what it downloads at 1 MB/s plus half an hour, two hours without `download_gb`.",
+    "FirstStart.download_gb": "About how much the first start downloads, in GB",
     "Adapter.origin": "Set by OpsTend: where a draft came from",
     "ServiceSpec.name": "Name of the service; other services reach it under this name. Lowercase letters, digits and dashes.",
     "ServiceSpec.image": "A published image from a public registry, **with a version tag** (not `latest`). OpsTend pins its digest on deploy.",

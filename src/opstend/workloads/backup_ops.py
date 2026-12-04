@@ -15,8 +15,9 @@ from opstend.core.store import Store
 from opstend.disaster import copies
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import backups, manager, outside
+from opstend.workloads import backups, first_start, manager, outside
 from opstend.workloads.backups import KIND, Backup, BackupKind, RestoreTest
+from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.move import Pull, Side
 from opstend.workloads.plan import container_names, match_devices, podman_plan
@@ -105,6 +106,8 @@ class BackupOps:
         pull: Pull,
         side: Callable[[str], tuple[Side, Host]],
         restore_checks: Callable[[Workload], None],
+        adapters: Callable[[], dict[str, Adapter]] | None = None,
+        say: first_start.Say | None = None,
     ) -> None:
         self.store = store
         self.write = write
@@ -112,6 +115,13 @@ class BackupOps:
         self.pull = pull
         self.side = side
         self.restore_checks = restore_checks
+        self.adapters = adapters or load_builtin
+        # Tells the job how far a long step is (a first start in a sandbox).
+        self.say = say
+
+    def watch_start(self, w: Workload) -> first_start.Watch | None:
+        """How a first start of `w` that takes long is followed, or None."""
+        return first_start.watch(w, self.adapters().get(w.adapter or ""))
 
     # -- records ----------------------------------------------------------
 
@@ -217,13 +227,21 @@ class BackupOps:
         await self.write({"op": "delete", "kind": KIND, "id": record.id})
 
     async def rehearse(self, record: Backup, snapshot: Workload) -> trials.Outcome:
-        """Run `snapshot` on the backup's data in a sealed sandbox on the application's host."""
-        side = self.side(self.workload(record.workload_id).host_id or "")[0]
+        """Run `snapshot` on the backup's data in a sealed sandbox on the application's host.
+        It reaches what the application in operation may reach, nothing more, and gets a
+        copy of its caches; a first start that takes long is waited for.
+        """
+        production = self.workload(record.workload_id)
+        side = self.side(production.host_id or "")[0]
         storage = self.storage(record)
         # Recorded before anything runs, so that a new leader knows what to remove.
-        record.sandbox = backups.rehearsal(record, snapshot, side.host_id).model_dump(mode="json")
+        sandbox = backups.rehearsal(record, snapshot, side.host_id, production.network)
+        record.sandbox = sandbox.model_dump(mode="json")
         await self.save(record)
-        outcome = await backups.rehearse(record, snapshot, side, storage, self.pull, self.vault)
+        outcome = await backups.rehearse(
+            record, snapshot, side, storage, self.pull, self.vault, production=production,
+            seen_by=self.watch_start(snapshot), say=self.say,
+        )  # fmt: skip
         record.sandbox = None
         await self.save(record)
         if not outcome.ok:
@@ -472,6 +490,17 @@ class BackupOps:
 
     async def recover(self, busy: set[str]) -> None:
         """End what no job works on any more. `busy` names what running jobs touch."""
+        for doc in self.store.list(backups.SANDBOX):
+            if f"workload/{doc.get('workload')}" in busy:
+                continue
+            try:
+                sandbox = Workload.model_validate(doc["sandbox"])
+                runner = self.side(sandbox.host_id or "")[0].runner
+                await manager.remove(sandbox, runner, purge=True)
+            except Exception:
+                log.warning("could not remove the sandbox %s", doc.get("id"), exc_info=True)
+                continue
+            await self.write({"op": "delete", "kind": backups.SANDBOX, "id": doc["id"]})
         for doc in self.store.list(KIND):
             if doc.get("sandbox") and f"workload/{doc['workload_id']}" not in busy:
                 record = Backup.model_validate(doc)

@@ -69,6 +69,7 @@ WORKLOAD_ACTIONS = (
     "workload.close",
     "workload.reopen",
     "workload.deploy",
+    "workload.first_start",
     "workload.move",
     "workload.power",
     "workload.test",
@@ -95,6 +96,19 @@ def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
     return dict(found.model_dump())
 
 
+# Steps that say on their job how far they are: host.reboot must know whether it rebooted
+# already; a long first start, a load, or a try on a copy that waits for one.
+WITH_JOB = frozenset(
+    {
+        "host.reboot",
+        "model_service.start",
+        "vulnerability_data.load",
+        "workload.first_start",
+        "workload.update",
+        "workload.configure",
+        "workload.verify_backup",
+    }
+)
 # Actions that take an application down and build it up again; they need its secrets.
 REBUILDS = frozenset(
     {
@@ -147,6 +161,7 @@ OWN_ENDPOINT = frozenset(
         "workload.configure",
         "workload.delete_backup",
         "workload.deploy",
+        "workload.first_start",
         "workload.move",
         "workload.offsite_fetch",
         "workload.offsite_push",
@@ -238,6 +253,14 @@ def _backup_time(store: Store, p: dict[str, Any]) -> datetime:
         # The preview names the application: it must be the one that would change.
         raise JobError(tr("This backup belongs to another application."))
     return datetime.fromisoformat(doc["created_at"])
+
+
+def _minutes(p: dict[str, Any]) -> str:
+    """The time a step waits at most, from its `minutes`."""
+    minutes = int(p.get("minutes") or 0)
+    if minutes < 120:
+        return tr("{minutes} minutes", minutes=minutes)
+    return tr("{hours} hours", hours=-(-minutes // 60))
 
 
 def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]], str]]]:
@@ -500,11 +523,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     "download its model first. Then run its checks",
                     workload=w(p),
                     port=p.get("port") or "?",
-                    time=(
-                        tr("{minutes} minutes", minutes=p.get("minutes") or 0)
-                        if int(p.get("minutes") or 0) < 120
-                        else tr("{hours} hours", hours=-(-int(p.get("minutes") or 0) // 60))
-                    ),
+                    time=_minutes(p),
                 )
                 if not p.get("size")
                 else tr(
@@ -639,6 +658,37 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 "stop": tr("Stop {workload}", workload=w(p)),
                 "restart": tr("Restart {workload}", workload=w(p)),
             }[p["action"]],
+        ),
+        "workload.first_start": (
+            Category.DEPLOY,
+            lambda p: (
+                tr(
+                    "Wait until {workload} answers on port {port}, up to {time}; its first "
+                    "start takes long. Then run its checks",
+                    workload=w(p),
+                    port=p.get("port") or "?",
+                    time=_minutes(p),
+                )
+                if not p.get("size")
+                else tr(
+                    "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
+                    "{minutes} minutes; the job shows how far the download is. Then run its "
+                    "checks",
+                    workload=w(p),
+                    model=p.get("name") or p.get("model") or "?",
+                    size=p.get("size") or "?",
+                    minutes=p.get("minutes") or 0,
+                )
+                if int(p.get("minutes") or 0) < 120
+                else tr(
+                    "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
+                    "{hours} hours; the job shows how far the download is. Then run its checks",
+                    workload=w(p),
+                    model=p.get("name") or p.get("model") or "?",
+                    size=p.get("size") or "?",
+                    hours=-(-int(p.get("minutes") or 0) // 60),
+                )
+            ),
         ),
         "workload.test": (
             Category.DEPLOY,
@@ -909,9 +959,7 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
             describe: Callable[[dict[str, Any]], str] = describe,
         ) -> FunctionAction:
             async def execute(params: dict[str, Any], ctx: Context) -> dict[str, Any]:
-                # host.reboot must know whether it rebooted already; a long first start
-                # or load says on its job how far it is.
-                if action in ("host.reboot", "model_service.start", "vulnerability_data.load"):
+                if action in WITH_JOB:  # it says on its job how far it is
                     params = {**params, "job": ctx.job.id}
                 return await backend.call(action, params)
 
@@ -1190,6 +1238,12 @@ class DemoBackend:
             doc["tests"] = [{**t, "ok": True, "detail": "200"} for t in doc.get("tests", [])]
             s.put("workload", doc["id"], doc)
             return {}
+        if action == "workload.first_start":
+            await self._wait(3)
+            doc["tests"] = [{**t, "ok": True, "detail": "200"} for t in doc.get("tests", [])]
+            doc.update(state="running", message="")
+            s.put("workload", doc["id"], doc)
+            return {"seconds": 0}
         if action == "workload.remove":
             for g in s.list("guest"):
                 if f"opstend.workload={doc['id']}" in g.get("tags", []):
@@ -1282,6 +1336,7 @@ class LiveBackend:
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
+        self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
 
     async def _secrets_first(self, workload_id: str) -> None:
         """Read every secret an application needs before anything of it is taken down:
@@ -1583,6 +1638,8 @@ class LiveBackend:
             await manager.remove(wl, runner, False)
             await self._workload("workload.deploy", {"workload": wl.id, "host": host_id})
             return {"previous": before}
+        if action == "workload.first_start":
+            return await self._first_start(wl, doc, runner, p)
         if action == "workload.deploy":
             host = Host.model_validate(self.store.get("host", host_id))
             devices, missing = match_devices(wl.devices, host.devices, wl.id)
@@ -1643,6 +1700,42 @@ class LiveBackend:
         await self._save_workload(doc)
         return {}
 
+    async def _first_start(
+        self, wl: Any, doc: dict[str, Any], runner: Any, p: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Wait for the first start of an application that was just deployed with
+        `later` (see `opstend.workloads.first_start`), then run its checks. Safe to run
+        again: a start that is done is seen at once.
+        """
+        from dataclasses import replace
+
+        from opstend.workloads import first_start, manager
+
+        seen_by = first_start.watch(wl, self._adapters().get(wl.adapter or ""))
+        if seen_by is None:
+            raise RuntimeError(tr("This application has no first start to wait for."))
+        if p.get("patience"):  # what the person approved
+            seen_by = replace(seen_by, allowed=float(p["patience"]))
+        job_id = p.get("job")
+
+        async def say(text: Any, _share: float | None) -> None:
+            if job_id and self.progress is not None:
+                await self.progress(job_id, str(text))
+
+        try:
+            seconds = await first_start.follow(wl, runner, seen_by, say)
+            doc["tests"] = await manager.smoke_tests(wl, runner)
+        except Exception as exc:
+            doc.update(state="failed", message=str(exc)[:500])
+            await self._save_workload(doc)
+            raise
+        failed = [t for t in doc["tests"] if not t["ok"]]
+        doc["state"] = "failed" if failed else "running"
+        await self._save_workload(doc)
+        if failed:
+            raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
+        return {"seconds": seconds}
+
     async def _repair_workload(self, svc: dict[str, Any]) -> dict[str, Any]:
         """Restart an application; deploy it again if containers are gone. Then check it."""
         from opstend.core.models import Host
@@ -1694,9 +1787,15 @@ class LiveBackend:
         host = Host.model_validate(self.store.get("host", host_id))
         return Side(host_id, node["id"], host.address, self.linux[host_id].runner), host
 
-    def backup_ops(self) -> Any:
+    def backup_ops(self, job_id: str | None = None) -> Any:
+        """The careful operations on applications; `job_id` names the job they tell how far
+        a long step is."""
         from opstend.workloads import manager
         from opstend.workloads.update_ops import UpdateOps
+
+        async def say(text: Any, _share: float | None) -> None:
+            if job_id and self.progress is not None:
+                await self.progress(job_id, str(text))
 
         return UpdateOps(
             store=self.store,
@@ -1705,12 +1804,14 @@ class LiveBackend:
             pull=self.pull,
             side=self._side,
             restore_checks=lambda w: manager.restore_checks(w, self._adapters()),
+            adapters=self._adapters,
+            say=say,
         )
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import configure
 
-        ops = self.backup_ops()
+        ops = self.backup_ops(p["job"]) if p.get("job") else self.backup_ops()
         if action == "workload.verify_backup":
             # Before the check below: a backup removed while the test waited is no error.
             return dict(
@@ -1877,6 +1978,11 @@ class LiveBackend:
         if action == "workload.close":
             doc = self.store.get("workload", p["workload"]) or {}
             return closeoff.is_closed(doc) and doc.get("state") in ("running", "testing")
+        if action == "workload.first_start":
+            doc = self.store.get("workload", p["workload"]) or {}
+            return doc.get("state") == "running" and all(
+                t.get("ok") for t in doc.get("tests") or []
+            )
         if action == "opstend.self_update":
             node = self.store.get("node", p["node"]) or {}
             return bool(node.get("version") == p["version"])

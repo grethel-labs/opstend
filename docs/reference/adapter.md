@@ -104,6 +104,7 @@ with all capabilities dropped, behind the host's workload firewall.
 | `update` | string | `"minor"` | How far updates are offered: `none`, `patch`, `minor` or `major`. Only rebuilt images and patch releases install themselves; major versions always ask. |
 | `architectures` | list of string |  | Processor architectures the images exist for; other hosts are not offered |
 | `notes` | list of string |  | Shown before installing, e.g. how to create the first account |
+| `first_start` | FirstStart |  | Leave out unless the first start takes long, e.g. because the software downloads much before its checks can pass. Then OpsTend waits for it on installation and when it tries an update or a restore on a copy: what it downloads at 1 MB/s plus half an hour, two hours without `download_gb`. |
 | `origin` | string |  | Set by OpsTend: where a draft came from |
 
 ### ConfigFile
@@ -141,6 +142,12 @@ with all capabilities dropped, behind the host's workload firewall.
 | `value` | string |  | Its value. A secret never carries one. |
 | `secret` | boolean | `false` | Filled from the encrypted secret store; normally created by a setting of type `secret` |
 | `required` | boolean | `false` | Kept from a repository analysis; settings decide what is required |
+
+### FirstStart
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `download_gb` | number |  | About how much the first start downloads, in GB |
 
 ### HealthSpec
 

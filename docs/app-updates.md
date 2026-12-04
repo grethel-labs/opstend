@@ -34,12 +34,46 @@ digest.
 1. The application is [backed up](backups.md).
 2. The new version starts **in a sealed sandbox on a copy of that data** and must pass
    the application's checks and stay up. A database migration that fails, fails here.
-   The running application is not touched.
+   The running application is not touched (see [what the copy may reach](#what-the-copy-may-reach)).
 3. One more backup, after which the application stays stopped, so nothing is written
    in between.
 4. The new version starts and is checked again.
 5. If that fails, OpsTend puts back that last backup and **exactly the images that ran
    before**, identified by digest, not by whatever their tags point to by then.
+
+Changed [settings](adapters.md#commands-and-settings) and an image of your own for the
+public entry are tried the same way.
+
+## What the copy may reach
+
+The copy gets **the same way out as the application, and nothing more**:
+
+| The application in operation | The copy |
+| --- | --- |
+| No internet | no internet |
+| Only the hosts of its allowlist | the same hosts, through an outbound proxy of its own with the same allowlist and image |
+| The internet | the internet |
+| May reach devices in your local network | never: no local network, no VPN |
+
+Never the host itself, never other applications, no open port, no device. Software that
+downloads what it needs at its first start, such as the [model service](model-service.md)
+loading its model, needs this way out to start at all. What the copy can reach is what
+the approved application may reach anyway, so the copy adds no risk beyond it. It does
+mean that the copy can do there what the application does: software that sends mail or
+messages through an allowed host may send them from the copy too, while the test runs.
+
+**Downloads it has already.** Volumes the adapter leaves out of backups (`backup: false`)
+hold content the software can download again, such as models. The copy gets a copy of
+them from the running application, on the same host, so it does not download gigabytes
+again. That needs their size once more on the host while the test runs; the copy stops
+before less than 10 % of the disk (at least 2 GB) would stay free, and then the test fails
+with nothing changed. A volume the application does not have stays empty, and the new
+version downloads what it needs. The copy writes only to its own copy; everything of it
+is removed afterwards: containers, outbound proxy, networks, secrets and volumes.
+
+**A first start that takes long** is waited for as on installation: as long as what it
+downloads needs at 1 MB/s, plus half an hour (see
+[adapters](adapters.md#a-first-start-that-takes-long)). The job says how far it is.
 
 A version that did not work is not tried again by itself. It shows under **Operations →
 needs you** with the log line that says why, and you can try it again.

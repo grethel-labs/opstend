@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -22,7 +23,7 @@ from opstend.entry import service as entry_service
 from opstend.i18n import tr, translate
 from opstend.selfmanage import recovery
 from opstend.system_services import role_of
-from opstend.workloads import configure, manager
+from opstend.workloads import configure, first_start, manager
 from opstend.workloads.address import lan_address
 from opstend.workloads.backup_ops import storage_node
 from opstend.workloads.backups import Backup, data_volumes
@@ -449,6 +450,15 @@ def routes(
         # Ports declared for the public with a host name are published in the same
         # job, if there is an entry and the name is ready; the reason says what happens.
         publish, notes = await entry_service.steps_for(rt.entry_ctx(), w, s.user)
+        # A first start that takes long is waited for in a step of its own, unless the
+        # route that called follows it itself (the model service does).
+        long = (
+            first_start.watch(w, adapter_def)
+            if w.environment == Environment.PRODUCTION and not (deploy or {}).get("later")
+            else None
+        )
+        if long is not None:
+            deploy = {**(deploy or {}), "later": True}
         return await job(
             title,
             f"workload/{w.id}",
@@ -456,6 +466,11 @@ def routes(
                 Step(
                     action="workload.deploy",
                     params={**(deploy or {}), "workload": w.id, "host": w.host_id},
+                ),
+                *(
+                    [Step(action="workload.first_start", params=waiting(w.id, long))]
+                    if long
+                    else []
                 ),
                 *(then or []),
                 *(Step(action="publication.publish", params=p) for p in publish),
@@ -470,6 +485,19 @@ def routes(
         )
 
     app.state.install_with = install_with
+
+    def waiting(workload_id: str, long: first_start.Watch) -> dict[str, Any]:
+        """The parameters of the step that waits for a long first start; the preview
+        shows how long at most and, when the log says it, what is downloaded."""
+        params: dict[str, Any] = {
+            "workload": workload_id,
+            "minutes": math.ceil(long.allowed / 60),
+            "patience": long.allowed,
+            "port": long.port,
+        }
+        if long.reads_log and long.size:
+            params |= {"name": long.model, "size": f"{long.size / 1e9:.1f} GB"}
+        return params
 
     @app.post("/api/deploy")
     async def deploy(body: DeployFromSpec, s: Any = Depends(operator)) -> Any:

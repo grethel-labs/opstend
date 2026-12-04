@@ -31,7 +31,7 @@
 | **Application** | Installed software with one or more containers |
 | **Adapter** | The description of how OpsTend runs a piece of software ([format](reference/adapter.md)) |
 | **Draft → tested → approved** | The states of your own adapters. "Tested" means the checks passed in a sandbox. Only "approved" runs in operation |
-| **Sandbox** | A sealed copy without internet or real data that removes itself |
+| **Sandbox** | A sealed copy that removes itself. Trying an adapter: no internet, no real data. Trying an update or a backup: a copy of the data, and the internet only as far as the application may reach it |
 | **Catalog** | Built-in and approved adapters |
 | **System service** | An application (or built-in part) the system itself needs, such as notifications. Violet in the app |
 | **Independent application** | Everything else. Blue in the app |

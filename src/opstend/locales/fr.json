@@ -2818,5 +2818,9 @@
  "Skipped: the application was updated after this backup was made; its next backup is tested.": "Ignoré : l'application a été mise à jour après cette sauvegarde ; sa prochaine sauvegarde sera testée.",
  "The memory includes {memory} MB for the services beside the model ({services}).": "La mémoire comprend {memory} Mo pour les services à côté du modèle ({services}).",
  "the model it marks as its default": "le modèle qu'il indique comme modèle par défaut",
- "The preview is out of date: {versions} now point to other images than the ones approved. Nothing was changed; check for updates again and approve the new offer.": "L'aperçu n'est plus à jour : {versions} désignent maintenant d'autres images que celles approuvées. Rien n'a été modifié ; recherchez à nouveau les mises à jour et approuvez la nouvelle offre."
+ "The preview is out of date: {versions} now point to other images than the ones approved. Nothing was changed; check for updates again and approve the new offer.": "L'aperçu n'est plus à jour : {versions} désignent maintenant d'autres images que celles approuvées. Rien n'a été modifié ; recherchez à nouveau les mises à jour et approuvez la nouvelle offre.",
+ "The volume {name}, which holds downloads, could not be copied for the test: {error}": "Le volume {name}, qui contient des téléchargements, n'a pas pu être copié pour le test : {error}",
+ "This application has no first start to wait for.": "Cette application n'a pas de premier démarrage à attendre.",
+ "Wait until {workload} answers on port {port}, up to {time}; its first start takes long. Then run its checks": "Attendre que {workload} réponde sur le port {port}, jusqu'à {time} ; son premier démarrage est long. Puis lancer ses vérifications",
+ "{workload} did not finish its first start within {time}.": "{workload} n'a pas terminé son premier démarrage en {time}."
 }

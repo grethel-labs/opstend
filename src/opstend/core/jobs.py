@@ -56,6 +56,7 @@ RESUMABLE = frozenset(
         "model_service.connect",
         "vulnerability_data.load",
         "vulnerability_data.use",
+        "workload.first_start",
     }
 )
 
