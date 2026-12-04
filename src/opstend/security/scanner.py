@@ -163,7 +163,7 @@ def fixed_in(v: dict[str, Any], package: str, ecosystem: str | None = None) -> s
     """The version that fixes this package: for its own distribution when the entry
     names one, else whatever the entry says.
     """
-    found: dict[bool, str] = {}
+    found: dict[bool, str | None] = {}
     for aff in v.get("affected", []) or []:
         named = aff.get("package") or {}
         own = (
@@ -171,11 +171,26 @@ def fixed_in(v: dict[str, Any], package: str, ecosystem: str | None = None) -> s
             and named.get("name") == package
             and (ecosystem is None or named.get("ecosystem") == ecosystem)
         )
+        found.setdefault(own, None)
         for rng in aff.get("ranges", []) or []:
             for ev in rng.get("events", []) or []:
                 if "fixed" in ev:
                     found[own] = ev["fixed"]
-    return found.get(True) or found.get(False)
+    # An entry for its own distribution without a fix means: not fixed there yet,
+    # even when a newer release of the distribution has one.
+    if True in found:
+        return found[True]
+    return found.get(False)
+
+
+def cve_of(v: dict[str, Any]) -> str:
+    """The CVE an entry is about: an alias, or the upstream entry a distribution's own
+    record refers to (Debian, Ubuntu); else the entry's own id."""
+    for field in ("aliases", "upstream"):
+        for name in v.get(field, []) or []:
+            if str(name).startswith("CVE-"):
+                return str(name)
+    return str(v.get("id"))
 
 
 def update_advice(package: str | None, fixed: str | None) -> str:
@@ -187,7 +202,7 @@ def update_advice(package: str | None, fixed: str | None) -> str:
 def parse_osv_vuln(
     v: dict[str, Any], target: str, package: str, installed: str, ecosystem: str | None = None
 ) -> Finding:
-    cve = next((a for a in v.get("aliases", []) or [] if a.startswith("CVE-")), v.get("id"))
+    cve = cve_of(v)
     fixed = fixed_in(v, package, ecosystem)
     return Finding(
         # By CVE: a distribution's advisory and its entry for the same CVE are one finding.
@@ -211,6 +226,7 @@ def trimmed(v: dict[str, Any]) -> dict[str, Any]:
         "id": v.get("id"),
         "modified": v.get("modified"),
         "aliases": v.get("aliases") or [],
+        "upstream": v.get("upstream") or [],
         "summary": (v.get("summary") or "")[:500],
         "severity": v.get("severity") or [],
         "database_specific": {"severity": (v.get("database_specific") or {}).get("severity", "")},

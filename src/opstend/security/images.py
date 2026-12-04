@@ -96,11 +96,35 @@ async def _trivy(runner: Any, argv: list[str], ref: str) -> tuple[dict[str, Any]
         return None, "unreadable report"
 
 
-async def scan(runner: Any, workloads: list[dict[str, Any]]) -> list[Finding]:
-    """Findings for every application, each finding on `workload/<id>`."""
+async def _first(
+    runners: list[Any], argv: list[str], ref: str
+) -> tuple[dict[str, Any] | None, str]:
+    """Try the machines in order until one lists the image; the first reason otherwise."""
+    first = "no machine can run the scanner"
+    for i, runner in enumerate(runners):
+        report, reason = await _trivy(runner, argv, ref)
+        if report is not None:
+            return report, ""
+        if i == 0:
+            first = reason
+    return None, first
+
+
+def _runners(runner: Any, where: dict[str, list[Any]] | None, ref: str) -> list[Any]:
+    found = list((where or {}).get(ref, []))
+    if runner is not None and runner not in found:
+        found.append(runner)
+    return found
+
+
+async def scan(
+    runner: Any, workloads: list[dict[str, Any]], where: dict[str, list[Any]] | None = None
+) -> list[Finding]:
+    """Findings for every application, each finding on `workload/<id>`. `where`: per
+    image, the machines to scan it on first (those that run it); then `runner`."""
     out: list[Finding] = []
     for ref, owners in images(workloads).items():
-        report, reason = await _trivy(runner, command(ref), ref)
+        report, reason = await _first(_runners(runner, where, ref), command(ref), ref)
         if report is None:
             out += _not_scanned(ref, owners, reason)
             continue
@@ -110,7 +134,10 @@ async def scan(runner: Any, workloads: list[dict[str, Any]]) -> list[Finding]:
 
 
 async def scan_with_service(
-    runner: Any, workloads: list[dict[str, Any]], service: advisories.Client
+    runner: Any,
+    workloads: list[dict[str, Any]],
+    service: advisories.Client,
+    where: dict[str, list[Any]] | None = None,
 ) -> tuple[list[Finding], list[advisories.Coverage]]:
     """The same with a vulnerability data service: Trivy lists the contents of each
     image, the service says what is known about them. Raises `advisories.Unavailable`
@@ -119,7 +146,7 @@ async def scan_with_service(
     out: list[Finding] = []
     coverage: list[advisories.Coverage] = []
     for ref, owners in images(workloads).items():
-        bom, reason = await _trivy(runner, bom_command(ref), ref)
+        bom, reason = await _first(_runners(runner, where, ref), bom_command(ref), ref)
         if bom is None or bom.get("bomFormat") != "CycloneDX":
             out += _not_scanned(ref, owners, reason or "not a CycloneDX document")
             continue

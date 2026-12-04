@@ -226,19 +226,30 @@ async def collect(
     workloads = rt.store.list("workload")
     targets = {f"workload/{w}" for owners in images.images(workloads).values() for w in owners}
     done.images = len(images.images(workloads))
-    own = next(iter(sorted(rt.integrations.local)), None)
-    if own is None or own not in rt.machines:
+    # An image is scanned where it runs: that machine has Podman and the image already.
+    # The leader's own machine is the last resort.
+    hosts = {w["id"]: str(w.get("host_id") or "") for w in workloads}
+    where = {
+        ref: [
+            rt.machines[h].runner
+            for h in sorted({hosts.get(o, "") for o in owners} - {""})
+            if h in rt.machines
+        ]
+        for ref, owners in images.images(workloads).items()
+    }
+    own = next(iter(sorted(rt.integrations.local)), "")
+    runner = rt.machines[own].runner if own in rt.machines else None
+    if runner is None and not any(where.values()):
         # Nothing here can run the scanner: what was known about the images stays.
         done.unknown |= {(t, VULNERABILITY) for t in targets}
         return done
     done.scanned |= targets
-    runner = rt.machines[own].runner
     try:
         if service is not None:
-            found, coverage = await images.scan_with_service(runner, workloads, service)
+            found, coverage = await images.scan_with_service(runner, workloads, service, where)
             done.coverage += coverage
         else:
-            found = await images.scan(runner, workloads)
+            found = await images.scan(runner, workloads, where)
     except advisories.Unavailable:
         raise
     except Exception as exc:
