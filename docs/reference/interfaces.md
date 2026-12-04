@@ -1,7 +1,7 @@
 # Interfaces and the standards they follow
 
 Every way into or out of OpsTend, and the published standard or official interface it
-uses. Where none exists, it says so, and why. Checked on 2 December 2026; a change to an
+uses. Where none exists, it says so, and why. Checked on 4 December 2026; a change to an
 interface must update this page.
 
 ## Into OpsTend
@@ -44,7 +44,7 @@ interface must update this page.
 | Notifications: browsers | **Web Push** (RFC 8030), messages encrypted for the browser (**RFC 8291**, `aes128gcm` RFC 8188), the sender identified by **VAPID** (RFC 8292) | the RFC 8291 example reproduced byte for byte in the tests |
 | Notifications: webhooks | **Standard Webhooks** (HMAC-SHA256 over id, time and body; `webhook-id`, `webhook-timestamp`, `webhook-signature`) | verified against the specification's example |
 | Language models | **OpenAI Chat Completions** (also local servers), the **Anthropic Messages API** through the official SDK, **Ollama**'s chat API; tool calling in each | |
-| Model service | [grethel-labs/inference](https://github.com/grethel-labs/inference): OpenAI-compatible | |
+| Model service run by OpsTend | [grethel-labs/inference](https://github.com/grethel-labs/inference) 0.1.0: **OpenAI Chat Completions** (`GET /v1/models`, `POST /v1/chat/completions`) over **TLS** with the service's own certificate authority, **Bearer** key (RFC 6750); connection data from `inference connect --format json`; images by **OCI** digest; models from **Hugging Face** over HTTPS, checked by **SHA-256** | [model service](../model-service.md); the start is followed in the service's log, which has no standard format |
 | Secrets of applications | the **OpenBao / HashiCorp Vault HTTP API**: KV version 2, AppRole, Shamir unseal; TLS with the server certificate pinned | [Secrets and OpenBao](../secrets.md) |
 | Backups outside the fleet | **restic** repositories on the **S3 API** or **SFTP** | encrypted before they leave |
 | Vulnerability data | **OSV** schema and API, **CISA KEV** feed, **FIRST EPSS** API; Trivy | |

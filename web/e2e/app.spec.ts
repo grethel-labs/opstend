@@ -323,6 +323,44 @@ test("AI settings show what a permission adds before saving", async ({ page }) =
   await expect(page.getByText("gemma4:e2b-it-q4_K_M")).toBeVisible();
 });
 
+test("OpsTend runs the model service for Zorec in one job, and goes back in one", async ({ page }) => {
+  await page.goto("/#/settings?tab=ai");
+  const card = page.getByTestId("model-service");
+  await card.getByRole("combobox", { name: "Host" }).selectOption({ label: "nuc-c" });
+  // Only what fits this host is offered; the largest model meant for work is chosen.
+  const chosen = card.getByRole("radio", { name: /Qwen3.5 4B, Q4_K_M · on the CPU/ });
+  await expect(chosen).toBeChecked();
+  await expect(card.getByRole("radio", { name: /Qwen3 0.6B/ })).not.toBeChecked();
+  await expect(card).toContainText("For trying the installation: small and quick, not meant for work.");
+  await card.getByText(/Not possible on this host: 3/).click();
+  await expect(card).toContainText("no free gpu device");
+  await expect(card.locator("[name=model-service-names]")).toHaveValue("10.20.10.13");
+  await expect(card).toContainText("The first start downloads 2.7 GB before the service answers. The job waits up to 76 minutes");
+
+  await card.getByRole("button", { name: "Prepare" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Let OpsTend run the model service");
+  await expect(dialog).toContainText("its own checks follow once its first start is complete");
+  await expect(dialog).toContainText("has downloaded Qwen3.5 4B, Q4_K_M (2.7 GB) and answers, up to 76 minutes");
+  await expect(dialog).toContainText("then let Zorec use qwen3.5-4b");
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page).toHaveURL(/#\/jobs\//);
+  await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
+
+  await page.goto("/#/settings?tab=ai");
+  await expect(card).toContainText("Zorec would use this model; AI is off.", { timeout: 15_000 });
+  await expect(card.getByRole("link", { name: /Inference · nuc-c/ })).toBeVisible();
+  await expect(page.getByText(/qwen3.5-4b · in your network · 32,768 tokens context/)).toBeVisible();
+
+  await card.getByRole("button", { name: "Stop running the model service" }).click();
+  await expect(dialog).toContainText("Zorec stops using the model service Inference");
+  await expect(dialog).toContainText("Remove Inference");
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
+  await page.goto("/#/settings?tab=ai");
+  await expect(card.getByRole("button", { name: "Prepare" })).toBeVisible({ timeout: 15_000 });
+});
+
 test("full automation is one click and can be taken back", async ({ page }) => {
   await page.goto("/#/settings?tab=automation");
   await page.getByRole("button", { name: /Full automation/ }).click();

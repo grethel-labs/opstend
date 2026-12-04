@@ -244,6 +244,7 @@ export const views = [
     marks: [
       { find: text("Works without AI"), en: "These never need a model." },
       { find: text("Models"), en: "Local models, API keys or subscriptions. Keys are stored encrypted." },
+      { find: text("Model service run by OpsTend"), en: "Or OpsTend runs a model on a host of yours: one job from the download to Zorec using it. More: [Zorec's model](../../model-service.md)." },
     ],
   },
   {
