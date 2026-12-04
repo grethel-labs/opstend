@@ -408,6 +408,18 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             Category.DEPLOY,
             lambda p: (
                 tr(
+                    "Wait until {workload} answers on port {port}, up to {time}; it may "
+                    "download its model first. Then run its checks",
+                    workload=w(p),
+                    port=p.get("port") or "?",
+                    time=(
+                        tr("{minutes} minutes", minutes=p.get("minutes") or 0)
+                        if int(p.get("minutes") or 0) < 120
+                        else tr("{hours} hours", hours=-(-int(p.get("minutes") or 0) // 60))
+                    ),
+                )
+                if not p.get("size")
+                else tr(
                     "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
                     "{minutes} minutes; the job shows how far the download is. Then run its "
                     "checks",
@@ -430,7 +442,24 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "model_service.connect": (
             Category.DEPLOY,
             lambda p: (
-                tr(
+                (
+                    tr(
+                        "Ask {workload} at {address} for its models and one short answer, then "
+                        "let Zorec use {model}; a model Zorec uses now stays as the fallback",
+                        workload=w(p),
+                        address=p["url"],
+                        model=p.get("model") or tr("the first model it offers"),
+                    )
+                    if p.get("use", True)
+                    else tr(
+                        "Ask {workload} at {address} for its models and one short answer, then "
+                        "add it to Zorec's model sources",
+                        workload=w(p),
+                        address=p["url"],
+                    )
+                )
+                if p.get("url")
+                else tr(
                     "Fetch the connection data of {workload}, ask it for its models and one "
                     "short answer, then let Zorec use {model}; a model Zorec uses now stays "
                     "as the fallback",

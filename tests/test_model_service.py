@@ -9,10 +9,12 @@ with a real container is for a test on real machines.
 import asyncio
 import json
 import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from opstend import model_service as ms
@@ -21,7 +23,7 @@ from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.runtime import Runtime
 from opstend.workloads import manager
-from opstend.workloads.catalog import load_builtin
+from opstend.workloads.catalog import Adapter, load_builtin
 
 
 def _authority() -> str:
@@ -69,8 +71,9 @@ def _approve(web, job):
 
 def test_the_vendored_release_is_pinned_and_its_table_fits_the_adapters():
     adapters = load_builtin()
-    for name in ms.ADAPTERS:
+    for name in ("inference", "inference-vulkan"):
         found = adapters[name]
+        assert ms.contract(found).ok and ms.contract(found).model_kind == "table"
         assert ms.pinned(found), "a system service runs only from an image named by digest"
         assert ":0.1.0" in found.services[0].image, "the tag stays beside the digest"
         assert "ai-model" in found.provides
@@ -111,7 +114,7 @@ def test_a_gpu_counts_only_when_its_driver_is_known():
 def test_a_small_machine_is_offered_only_what_fits_and_nothing_is_chosen_for_it():
     rt = Runtime(Config(), demo=True, demo_delay=0.0)
     # About 6 GB: 5222 MB usable minus 700 in use. The 4B model needs 6144 + 512.
-    found = {(c["adapter"], c["model"]): c for c in ms.choices(rt, _host())}
+    found = {(c["adapter"], c["model"]): c for c in ms.choices(rt, _host())["choices"]}
     small = found[("inference", "qwen3-0.6b")]
     assert small["fits"] and small["memory_mb"] == 1024 + ms.MARGIN_MB
     assert small["notes"] == ["For trying the installation: small and quick, not meant for work."]
@@ -127,10 +130,12 @@ def test_the_largest_model_that_fits_is_chosen_and_a_gpu_of_unknown_kind_never()
     rt = Runtime(Config(), demo=True, demo_delay=0.0)
     big = {"capacity": {"cpu_cores": 16, "memory_mb": 65536}, "usage": {"memory_mb": 2000}}
     amd = {"kind": "gpu", "id": "/dev/dri/renderD128", "name": "AMD Radeon 8060S"}
-    chosen = [c for c in ms.choices(rt, _host(**big, devices=[amd])) if c["preselected"]]
+    offered = ms.choices(rt, _host(**big, devices=[amd]))
+    chosen = [c for c in offered["choices"] if c["preselected"]]
+    assert [a["id"] for a in offered["adapters"] if a["preselected"]] == ["inference-vulkan"]
     assert [(c["adapter"], c["model"]) for c in chosen] == [("inference-vulkan", "qwen3.6-35b-a3b")]
     other = {"kind": "gpu", "id": "/dev/dri/renderD128", "name": "GPU render node"}
-    offered = ms.choices(rt, _host(**big, devices=[other]))
+    offered = ms.choices(rt, _host(**big, devices=[other]))["choices"]
     chosen = [c for c in offered if c["preselected"]]
     assert [(c["adapter"], c["model"]) for c in chosen] == [("inference", "qwen3.5-4b")]
     vulkan = next(c for c in offered if c["adapter"] == "inference-vulkan" and c["fits"])
@@ -173,8 +178,13 @@ def test_the_connection_data_is_read_from_the_commands_output():
     out = json.dumps({"api": "openai", "url": "https://10.0.0.5:9444/v1", "ca_pem": CA,
                       "models": [{"id": "qwen3.5-4b", "context_tokens": 32768}]})  # fmt: skip
     assert ms.parse_connection(f"some warning\n{out}\n")["ca_pem"] == CA
-    with pytest.raises(RuntimeError, match="did not say how to connect"):
+    with pytest.raises(RuntimeError, match="did not print the connection data"):
         ms.parse_connection("failed: nope")
+    # Models may be plain ids, and the object may span several lines.
+    pretty = json.dumps({"url": "http://10.0.0.5:8080/v1", "models": ["a", "b"]}, indent=2)
+    assert ms.parse_connection(pretty)["models"] == [{"id": "a"}, {"id": "b"}]
+    with pytest.raises(RuntimeError):
+        ms.parse_connection(json.dumps({"url": "ftp://x", "models": []}))
 
 
 def test_a_pull_that_needs_a_sign_in_is_said_in_plain_words():
@@ -450,3 +460,194 @@ def test_zorec_says_which_model_it_uses_and_where_it_runs():
         "Zorec uses gemma4:26b-a4b-it-q4_K_M from Ollama in the cellar at "
         "http://10.0.20.5:11434/v1, in your network."
     )
+
+
+# -- a model server of one's own ------------------------------------------------------------
+
+OWN = Path(__file__).parent / "data" / "own-model-server.yaml"
+
+
+def _own(**changes) -> Adapter:
+    raw = yaml.safe_load(OWN.read_text())
+    return Adapter.model_validate({**raw, **changes})
+
+
+def _with_own(rt, found=None):
+    found = found or _own()
+    rt.store.put("adapter", found.id, found.model_dump(mode="json"))
+    return found
+
+
+def test_an_adapter_of_ones_own_that_meets_the_contract_is_offered():
+    fit = ms.contract(_own())
+    assert fit.ok and (fit.service, fit.port) == ("server", 8080)
+    assert fit.key is not None and fit.key.name == "api_key"
+    assert fit.model_kind == "text" and fit.connection is None and fit.names is None
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    _with_own(rt)
+    offered = ms.choices(rt, _host(capacity={"cpu_cores": 8, "memory_mb": 16384}))
+    own = next(a for a in offered["adapters"] if a["id"] == "own-llama")
+    assert own["ok"] and own["model"] == "text" and own["url"] == "http://10.0.0.5:8080/v1"
+    assert own["model_default"] == "ggml-org/Qwen3-1.7B-GGUF"
+    assert [a["id"] for a in offered["adapters"]][:2] == ["inference", "inference-vulkan"]
+    assert [a["id"] for a in offered["adapters"] if a["preselected"]] == ["inference"]
+    row = next(c for c in offered["choices"] if c["adapter"] == "own-llama")
+    assert row["fits"] and row["memory_mb"] == 3072, "without a model table: the adapter's own"
+    assert row["wait"] == "2 hours"
+
+
+@pytest.mark.parametrize(
+    ("changes", "said"),
+    [
+        ({"provides": []}, "does not say that it provides an AI model"),
+        ({"status": "draft"}, "A drafted adapter runs only in a sandbox"),
+        (
+            {"services": [{"name": "server", "image": "registry.example/llama.cpp:server",
+                           "ports": [{"container": 8080, "exposure": "lan"}]}]},
+            "The image of its service server is not named by its digest",
+        ),
+        (
+            {"services": [{"name": "server", "image": "r.example/a@sha256:" + "1" * 64,
+                           "ports": [{"container": 8080}]}]},
+            "No service publishes a TCP port to your network",
+        ),
+        (
+            {"services": [{"name": "server", "image": "r.example/a@sha256:" + "1" * 64,
+                           "ports": [{"container": 8080, "exposure": "lan"},
+                                     {"container": 9090, "exposure": "lan"}]}]},
+            "It publishes 2 ports to your network",
+        ),
+        (
+            {"services": [{"name": "server", "image": "r.example/a@sha256:" + "1" * 64,
+                           "ports": [{"container": 8080, "exposure": "public"}]}]},
+            "It publishes a port to the internet",
+        ),
+        (
+            {"settings": [{"name": "model", "label": "Model", "type": "string"}]},
+            "no secret setting that OpsTend generates for the client key",
+        ),
+        (
+            {"settings": [{"name": "a", "label": "A", "type": "secret", "generate": True},
+                          {"name": "b", "label": "B", "type": "secret", "generate": True}]},
+            "several generated secrets and none named api_key",
+        ),
+        (
+            {"settings": [{"name": "api_key", "label": "K", "type": "secret", "generate": True},
+                          {"name": "licence", "label": "L", "type": "string", "required": True}]},
+            "Its setting licence is required and has no default",
+        ),
+    ],
+)  # fmt: skip
+def test_an_adapter_that_misses_part_of_the_contract_is_refused_saying_what(changes, said):
+    fit = ms.contract(_own(**changes))
+    assert not fit.ok and any(said in m for m in fit.missing), fit.missing
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    found = _with_own(rt, _own(**changes))
+    with TestClient(build_app(rt)) as web:
+        web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
+        answer = web.post("/api/model-service", json={"host": "linux:nuc-c", "adapter": found.id})
+        if not changes.get("provides", True):
+            assert answer.status_code == 404
+            return
+        assert answer.status_code == 409 and said in answer.json()["detail"], answer.text
+        offered = web.get("/api/model-service/choices", params={"host": "linux:nuc-c"}).json()
+        own = next(a for a in offered["adapters"] if a["id"] == found.id)
+        assert not own["ok"] and any(said in m for m in own["missing"])
+        assert not any(c["adapter"] == found.id for c in offered["choices"])
+
+
+def test_an_adapter_of_ones_own_goes_from_install_to_zorec_and_back():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    _with_own(rt)
+    with TestClient(build_app(rt)) as web:
+        web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
+        bad = web.post("/api/model-service", json={"host": "linux:nuc-c", "adapter": "own-llama",
+                       "url": "http://evil.example:8080/v1"})  # fmt: skip
+        assert bad.status_code == 422 and "port 8080" in bad.json()["detail"]
+        job = web.post("/api/model-service", json={"host": "linux:nuc-c", "adapter": "own-llama",
+                       "url": "http://10.20.10.13:8080/v1/"}).json()  # fmt: skip
+        assert [s["action"] for s in job["steps"]] == [
+            "workload.deploy", "model_service.start", "model_service.connect"]  # fmt: skip
+        assert "answers on port 8080, up to 2 hours" in job["steps"][1]["effect"]
+        assert "Ask Own llama.cpp server at http://10.20.10.13:8080/v1" in job["steps"][2]["effect"]
+        doc = rt.store.get("workload", "own-llama")
+        assert doc["settings"] == {"model": "ggml-org/Qwen3-1.7B-GGUF"}
+        assert "LLAMA_API_KEY" in doc["secrets"] and doc["resources"]["memory_mb"] == 3072
+        _approve(web, job)
+        _wait_job(web, job["id"])
+        state = web.get("/api/model-service").json()
+        assert state["connected"] and state["active"]
+        assert state["application"]["adapter"] == "own-llama"
+        settings = web.get("/api/zorec/settings").json()["settings"]
+        source = next(p for p in settings["providers"] if p["preset"] == ms.PRESET)
+        assert source["url"] == "http://10.20.10.13:8080/v1"
+        assert source["model"] == "ggml-org/Qwen3-1.7B-GGUF"
+        back = web.delete("/api/model-service").json()
+        _approve(web, back)
+        _wait_job(web, back["id"])
+        assert web.get("/api/model-service").json()["application"] is None
+
+
+async def test_without_a_model_table_the_wait_is_for_the_port(monkeypatch):
+    class Port(Logs):
+        def __init__(self, opens_after):
+            super().__init__(["loading model\n"])
+            self.left = opens_after
+
+        async def run(self, argv, **kw):
+            if argv[:2] == ["podman", "run"] and any("telnet://server:8080" in a for a in argv):
+                self.asked.append(argv)
+                self.left -= 1
+                return Result(argv, 0 if self.left < 0 else 7, "000", "")
+            return await super().run(argv, **kw)
+
+    runner = Port(opens_after=2)
+    rt, told = _live(monkeypatch, runner)
+    found = _with_own(rt)
+    w = found.instantiate("own-llama", found.name, {}, {"api_key": "inference-api-key"})
+    w.host_id, w.state = "linux:nuc-c", "deploying"
+    rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    await ms.wait_for_start(rt, {"workload": "own-llama", "model": "", "job": "j"})
+    assert "Waiting for Own llama.cpp server to answer on port 8080 (0 minutes so far)" in told
+    assert rt.store.get("workload", "own-llama")["state"] == "running"
+    # A container that keeps stopping fails with the end of its log.
+    runner = Logs(["error: no such model\n"], running=False)
+    rt, _ = _live(monkeypatch, runner)
+    _with_own(rt)
+    rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    with pytest.raises(RuntimeError, match=r"stopped before its API answered.*no such model"):
+        await ms.wait_for_start(rt, {"workload": "own-llama", "model": ""})
+
+
+async def test_without_the_action_connection_the_first_model_offered_is_used(monkeypatch):
+    rt, _ = _live(monkeypatch, Logs([""]))
+    found = _with_own(rt)
+    w = found.instantiate("own-llama", found.name, {}, {"api_key": "inference-api-key"})
+    w.host_id, w.state = "linux:nuc-c", "running"
+    rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    seen: list = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, str(request.url), request.headers.get("authorization")))
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "qwen3-1.7b-q4"}]})
+        assert json.loads(request.content)["model"] == "qwen3-1.7b-q4"
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
+
+    monkeypatch.setattr(ms, "transport", httpx.MockTransport(handle))
+    result = await ms.connect(
+        rt, {"workload": "own-llama", "model": "", "url": "http://10.0.0.5:8080/v1"}
+    )
+    assert seen[0] == ("GET", "http://10.0.0.5:8080/v1/models", "Bearer " + "k" * 48)
+    cfg = rt.ai.provider(result["provider"])
+    assert cfg.model == "qwen3-1.7b-q4" and cfg.ca_pem is None and rt.ai.active == cfg.id
+    assert ms.load(rt).model == "qwen3-1.7b-q4"
+
+
+def test_the_example_in_the_docs_meets_the_contract():
+    text = (Path(__file__).parent.parent / "docs" / "model-service.md").read_text()
+    example = re.search(r"```yaml\n(.*?)```", text, re.S)
+    assert example
+    fit = ms.contract(Adapter.model_validate(yaml.safe_load(example.group(1))))
+    assert fit.ok, fit.missing
+    assert (fit.service, fit.port, fit.model_kind, fit.connection) == ("server", 8080, "text", None)

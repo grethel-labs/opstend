@@ -44,12 +44,75 @@ interface must update this page.
 | Notifications: browsers | **Web Push** (RFC 8030), messages encrypted for the browser (**RFC 8291**, `aes128gcm` RFC 8188), the sender identified by **VAPID** (RFC 8292) | the RFC 8291 example reproduced byte for byte in the tests |
 | Notifications: webhooks | **Standard Webhooks** (HMAC-SHA256 over id, time and body; `webhook-id`, `webhook-timestamp`, `webhook-signature`) | verified against the specification's example |
 | Language models | **OpenAI Chat Completions** (also local servers), the **Anthropic Messages API** through the official SDK, **Ollama**'s chat API; tool calling in each | |
-| Model service run by OpsTend | [grethel-labs/inference](https://github.com/grethel-labs/inference) 0.1.0: **OpenAI Chat Completions** (`GET /v1/models`, `POST /v1/chat/completions`) over **TLS** with the service's own certificate authority, **Bearer** key (RFC 6750); connection data from `inference connect --format json`; images by **OCI** digest; models from **Hugging Face** over HTTPS, checked by **SHA-256** | [model service](../model-service.md); the start is followed in the service's log, which has no standard format |
+| Model service run by OpsTend | [grethel-labs/inference](https://github.com/grethel-labs/inference) 0.1.0: **OpenAI Chat Completions** (`GET /v1/models`, `POST /v1/chat/completions`) over **TLS** with the service's own certificate authority, **Bearer** key (RFC 6750); connection data from `inference connect --format json`; images by **OCI** digest; models from **Hugging Face** over HTTPS, checked by **SHA-256** | the default; any adapter that meets the [ai-model contract](#ai-model-run-by-opstend) can take its place. [Model service](../model-service.md); the start is followed in the service's log, which has no standard format |
 | Secrets of applications | the **OpenBao / HashiCorp Vault HTTP API**: KV version 2, AppRole, Shamir unseal; TLS with the server certificate pinned | [Secrets and OpenBao](../secrets.md) |
 | Backups outside the fleet | **restic** repositories on the **S3 API** or **SFTP** | encrypted before they leave |
 | Vulnerability data | **OSV** schema and API, **CISA KEV** feed, **FIRST EPSS** API; Trivy | |
 | Releases | the **GitHub REST API**; when its limit for addresses without an account is used up, the release pages (`releases/latest`) and their **Atom** feed (RFC 4287) | downloads are verified the same way |
 | Diagrams | **PlantUML** | |
+
+## Slot contracts
+
+What an application must offer to fill a [system service slot](../target-architecture.md#slots-instead-of-fixed-dependencies)
+that OpsTend runs itself. The applications of grethel-labs are the default; an adapter
+of your own that meets the contract can be chosen in their place. OpsTend checks the
+contract in code (`opstend.model_service.contract`) and refuses an adapter that misses
+part of it, saying which part.
+
+### ai-model, run by OpsTend
+
+An adapter can be chosen under **Settings → Zorec & AI → Model service run by OpsTend**
+when all of the following hold:
+
+1. **It says what it is:** `provides: [ai-model]`.
+2. **It may run in production:** shipped with OpsTend (`curated`) or approved by a person
+   (`approved`). A drafted adapter runs only in a sandbox.
+3. **One API port, in your network:** across all its services, exactly one port is
+   published (`exposure: lan`, TCP). That port is the API. No port is published to the
+   internet (`exposure: public`); other services may have internal ports.
+4. **Pinned images:** every service names its image by digest
+   (`registry/name:tag@sha256:…`), the same rule as for every system service.
+5. **A key OpsTend generates:** a setting of `type: secret` with `generate: true`. It is
+   named `api_key`, or it is the adapter's only generated secret. OpsTend makes it up at
+   installation, seals it, and sends it as the Bearer key (RFC 6750) with every request.
+   The service must refuse requests without it; OpsTend does not test that.
+6. **Nothing else to fill in:** every other required setting has a default. OpsTend fills
+   only these, when the adapter has them:
+   - `model`: the model to load. If it lists `options`, one of them is chosen; otherwise
+     it is free text (letters, digits and `._:/@+-`, at most 200 characters). If there
+     is no `model` setting, the service decides.
+   - `names` (string): the address or names clients use, for example for the service's
+     own certificate. The host's address is the default.
+   - `context` (number): the context window in tokens.
+7. **An OpenAI-compatible API:** `GET <url>/models` lists the models (`data[].id`), and
+   `POST <url>/chat/completions` answers. Before Zorec uses the service, OpsTend asks for
+   its models and one short answer (at most 16 tokens) with the key. If either fails, the
+   job stops and Zorec stays as it was.
+8. **Where the API is:** either
+   - an action `connection` (`actions: [{id: connection, …}]`) whose command prints one
+     JSON object: `url` (`http://` or `https://`, the base of the API, for example
+     `https://10.0.0.5:9444/v1`), optionally `ca_pem` (the PEM certificate authority
+     OpsTend trusts for exactly this source), and optionally `models` (a list of ids, or
+     of objects with `id`, `context_tokens` and `default`). If `models` is given, the
+     model chosen must be in it; or
+   - no such action: then the person enters the address of the API. It must use
+     `http://` or `https://`, the host's address (or one of the `names`) and the API port.
+     The default is `http://<host>:<port>/v1`. Plain HTTP is accepted because the port is
+     reachable only in your network. HTTPS without `ca_pem` must use a certificate the
+     node already trusts. If the service names its model otherwise than the `model`
+     setting (a file or repository), the model it offers first is used.
+
+Optional extras, which only the adapters of grethel-labs have today:
+
+- **A model table** shipped with OpsTend (`catalog/inference-models.json`). It gives the
+  download size and the memory each model needs. With it, OpsTend offers only models that
+  fit the host and reserves their memory plus 512 MB. Without it, the application
+  reserves the adapter's `resources`.
+- **A start OpsTend reads in the log:** the download progress lines of the model service.
+  With them, the job shows how far the download is, stops when it has not moved for 30
+  minutes, and waits as long as the size needs at 1 MB/s plus 30 minutes. Without them,
+  the job waits for the API port to open: at most 2 hours, and it stops earlier when the
+  container is gone or has stopped (four checks in a row, 15 seconds apart).
 
 ## Not yet
 

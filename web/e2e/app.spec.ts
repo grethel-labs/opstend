@@ -327,13 +327,20 @@ test("OpsTend runs the model service for Zorec in one job, and goes back in one"
   await page.goto("/#/settings?tab=ai");
   const card = page.getByTestId("model-service");
   await card.getByRole("combobox", { name: "Host" }).selectOption({ label: "nuc-c" });
+  // The model service of grethel-labs is the default; others meeting the contract may be chosen.
+  await expect(card.getByRole("combobox", { name: "Service" })).toHaveValue("inference");
   // Only what fits this host is offered; the largest model meant for work is chosen.
   const chosen = card.getByRole("radio", { name: /Qwen3.5 4B, Q4_K_M · on the CPU/ });
   await expect(chosen).toBeChecked();
   await expect(card.getByRole("radio", { name: /Qwen3 0.6B/ })).not.toBeChecked();
   await expect(card).toContainText("For trying the installation: small and quick, not meant for work.");
+  // The GPU image needs a GPU nuc-c does not have: each of its models says why.
+  await card.getByRole("combobox", { name: "Service" }).selectOption("inference-vulkan");
+  await expect(card).toContainText("No model of the service fits on this host.");
   await card.getByText(/Not possible on this host: 3/).click();
   await expect(card).toContainText("no free gpu device");
+  await card.getByRole("combobox", { name: "Service" }).selectOption("inference");
+  await expect(chosen).toBeChecked();
   await expect(card.locator("[name=model-service-names]")).toHaveValue("10.20.10.13");
   await expect(card).toContainText("The first start downloads 2.7 GB before the service answers. The job waits up to 76 minutes");
 

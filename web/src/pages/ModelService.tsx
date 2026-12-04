@@ -21,7 +21,12 @@ type Choice = {
   context: number | null; tools: boolean; fits: boolean; reasons: string[]; notes: string[];
   wait: string; preselected: boolean;
 };
-type Choices = { host: string; gpu: HostChoice["gpu"]; names: string; choices: Choice[] };
+type Source = {
+  id: string; name: string; version: string; status: string; image: string | null; gpu: boolean;
+  ok: boolean; missing: string[]; model: "table" | "select" | "text" | "none"; model_default: string;
+  names: boolean; context: boolean; connection: boolean; url: string; port: number; preselected: boolean;
+};
+type Choices = { host: string; gpu: HostChoice["gpu"]; names: string; adapters: Source[]; choices: Choice[] };
 
 const key = (c: Choice) => `${c.adapter}/${c.model}`;
 const gb = (bytes: number) => (bytes / 1e9).toFixed(1);
@@ -69,7 +74,7 @@ export function ModelService() {
         ) : data.not_installable ? (
           <div className="banner warn small">{data.not_installable}</div>
         ) : (
-          <RunForm hosts={data.hosts} release={data.release} start={flow.start} />
+          <RunForm hosts={data.hosts} start={flow.start} />
         )}
       </div>
       {flow.dialog}
@@ -77,69 +82,128 @@ export function ModelService() {
   );
 }
 
-function RunForm({ hosts, release, start }: { hosts: HostChoice[]; release: string; start: (create: () => Promise<Job>) => void }) {
+function RunForm({ hosts, start }: { hosts: HostChoice[]; start: (create: () => Promise<Job>) => void }) {
   const t = useT();
   const [host, setHost] = useState(hosts[0]?.id ?? "");
   const { data } = useData<Choices>(host ? `/api/model-service/choices?host=${encodeURIComponent(host)}` : null, []);
+  const [source, setSource] = useState("");
   const [picked, setPicked] = useState("");
+  const [modelText, setModelText] = useState("");
   const [names, setNames] = useState("");
+  const [url, setUrl] = useState("");
   const [context, setContext] = useState("");
   const [use, setUse] = useState(true);
 
+  const pick = (all: Choices, id: string) => {
+    const found = all.adapters.find((a) => a.id === id);
+    const mine = all.choices.filter((c) => c.adapter === id);
+    setSource(id);
+    setPicked(key(mine.find((c) => c.preselected) ?? mine.find((c) => c.fits && c.purpose !== "test") ?? { adapter: "", model: "" } as Choice));
+    setModelText(found?.model_default ?? "");
+    setUrl(found?.url ?? "");
+  };
+
   useEffect(() => {
     if (!data) return;
-    setPicked(key(data.choices.find((c) => c.preselected) ?? data.choices.find((c) => c.fits && c.purpose !== "test") ?? { adapter: "", model: "" } as Choice));
+    pick(data, (data.adapters.find((a) => a.preselected) ?? data.adapters.find((a) => a.ok))?.id ?? "");
     setNames(data.names);
   }, [data]);
 
   if (!hosts.length) return <p className="small muted">{t("No Linux host with Podman yet.")}</p>;
-  const choices = data?.choices ?? [];
+  const adapters = data?.adapters ?? [];
+  const usableSources = adapters.filter((a) => a.ok);
+  const refused = adapters.filter((a) => !a.ok);
+  const chosenSource = adapters.find((a) => a.id === source && a.ok);
+  const choices = (data?.choices ?? []).filter((c) => c.adapter === source);
+  const listed = chosenSource?.model === "table" || chosenSource?.model === "select";
   const usable = choices.filter((c) => c.fits);
   const other = choices.filter((c) => !c.fits);
-  const chosen = choices.find((c) => key(c) === picked && c.fits);
+  const chosen = listed ? choices.find((c) => key(c) === picked && c.fits) : choices.find((c) => c.fits);
+  const where = (c: Choice) => (c.gpu ? t("on the GPU") : t("on the CPU"));
+  const room = (c: Choice) => c.size
+    ? t("{size} GB download, reserves {memory} MB memory and {cpus} CPUs", { size: gb(c.size), memory: c.memory_mb, cpus: c.cpus })
+    : t("Reserves {memory} MB memory and {cpus} CPUs", { memory: c.memory_mb, cpus: c.cpus });
 
   return (
     <form className="stack" onSubmit={(e) => {
       e.preventDefault();
-      if (!chosen) return;
-      start(() => api.post<Job>("/api/model-service", { host, adapter: chosen.adapter, model: chosen.model, names, context: context ? Number(context) : null, use }));
+      if (!chosen || !chosenSource) return;
+      start(() => api.post<Job>("/api/model-service", {
+        host, adapter: chosenSource.id, model: listed ? chosen.model : (chosenSource.model === "text" ? modelText : ""),
+        names: chosenSource.names ? names : "", context: chosenSource.context && context ? Number(context) : null,
+        url: chosenSource.connection ? "" : url, use,
+      }));
     }}>
       <label className="lbl">{t("Host")}
         <select className="field" name="model-service-host" value={host} onChange={(e) => setHost(e.target.value)}>
           {hosts.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
         </select></label>
       {!data ? <Loading /> : (
-        <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
-          <legend className="lbl">{t("Model")}</legend>
-          {usable.length === 0 && <p className="small muted">{t("No model of the service fits on this host.")}</p>}
-          {usable.map((c) => (
-            <label key={key(c)} className="chk" style={{ alignItems: "flex-start" }}>
-              <input type="radio" name="model-service-model" value={key(c)} checked={picked === key(c)} onChange={() => setPicked(key(c))} />
-              <span className="stack" style={{ gap: 2 }}>
-                <span><b>{c.name}</b> · {c.gpu ? t("on the GPU") : t("on the CPU")}</span>
-                <span className="small muted">{t("{size} GB download, reserves {memory} MB memory and {cpus} CPUs", { size: gb(c.size), memory: c.memory_mb, cpus: c.cpus })}</span>
-                {c.notes.map((n) => <span key={n} className="small">{n}</span>)}
-              </span>
-            </label>
-          ))}
-          {other.length > 0 && (
+        <>
+          <label className="lbl">{t("Service")}
+            <select className="field" name="model-service-adapter" value={source} onChange={(e) => pick(data, e.target.value)}>
+              {usableSources.map((a) => <option key={a.id} value={a.id}>{a.name} {a.version}{a.gpu ? ` · ${t("on the GPU")}` : ""}</option>)}
+            </select>
+            <span className="help">{t("The model service of grethel-labs is the default; an adapter of your own that provides an AI model and meets OpsTend's contract can be chosen too.")}</span></label>
+          {refused.length > 0 && (
             <details className="small">
-              <summary>{t("Not possible on this host: {count}", { count: other.length })}</summary>
-              <ul>{other.map((c) => <li key={key(c)}>{c.name} · {c.gpu ? t("on the GPU") : t("on the CPU")}: {c.reasons.join("; ")}</li>)}</ul>
+              <summary>{t("Cannot run as Zorec's model: {count}", { count: refused.length })}</summary>
+              <ul>{refused.map((a) => <li key={a.id}><b>{a.name}</b>: {a.missing.join(" ")}</li>)}</ul>
             </details>
           )}
-        </fieldset>
+          {chosenSource && (
+            <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
+              <legend className="lbl">{t("Model")}</legend>
+              {usable.length === 0 && <p className="small muted">{t("No model of the service fits on this host.")}</p>}
+              {listed ? usable.map((c) => (
+                <label key={key(c)} className="chk" style={{ alignItems: "flex-start" }}>
+                  <input type="radio" name="model-service-model" value={key(c)} checked={picked === key(c)} onChange={() => setPicked(key(c))} />
+                  <span className="stack" style={{ gap: 2 }}>
+                    <span><b>{c.name}</b> · {where(c)}</span>
+                    <span className="small muted">{room(c)}</span>
+                    {c.notes.map((n) => <span key={n} className="small">{n}</span>)}
+                  </span>
+                </label>
+              )) : (
+                <>
+                  {chosenSource.model === "text" && (
+                    <input className="field mono" name="model-service-model-text" aria-label={t("Model")} value={modelText} onChange={(e) => setModelText(e.target.value)} />
+                  )}
+                  {chosen && <span className="small muted">{where(chosen)} · {room(chosen)}</span>}
+                  {chosen?.notes.map((n) => <span key={n} className="small">{n}</span>)}
+                </>
+              )}
+              {other.length > 0 && (
+                <details className="small">
+                  <summary>{t("Not possible on this host: {count}", { count: other.length })}</summary>
+                  <ul>{other.map((c) => <li key={key(c)}>{c.name} · {where(c)}: {c.reasons.join("; ")}</li>)}</ul>
+                </details>
+              )}
+            </fieldset>
+          )}
+          {chosenSource?.names && (
+            <label className="lbl">{t("Address or name clients use")}
+              <input className="field mono" name="model-service-names" value={names} onChange={(e) => setNames(e.target.value)} />
+              <span className="help">{t("It goes into the service's own certificate. Several are separated by commas.")}</span></label>
+          )}
+          {chosenSource && !chosenSource.connection && (
+            <label className="lbl">{t("Address of its API")}
+              <input className="field mono" name="model-service-url" value={url} onChange={(e) => setUrl(e.target.value)} />
+              <span className="help">{t("OpenAI-compatible, at the host's address and port {port}. The adapter has no action connection, so OpsTend cannot ask the service where it is.", { port: chosenSource.port })}</span></label>
+          )}
+          {chosenSource?.context && (
+            <label className="lbl">{t("Context window in tokens")}
+              <input className="field" type="number" min={1024} name="model-service-context" placeholder={chosen?.context ? String(chosen.context) : ""} value={context} onChange={(e) => setContext(e.target.value)} />
+              <span className="help">{t("Leave empty for the model's value in the table. A larger window needs more memory.")}</span></label>
+          )}
+        </>
       )}
-      <label className="lbl">{t("Address or name clients use")}
-        <input className="field mono" name="model-service-names" value={names} onChange={(e) => setNames(e.target.value)} />
-        <span className="help">{t("It goes into the service's own certificate. Several are separated by commas.")}</span></label>
-      <label className="lbl">{t("Context window in tokens")}
-        <input className="field" type="number" min={1024} name="model-service-context" placeholder={chosen?.context ? String(chosen.context) : ""} value={context} onChange={(e) => setContext(e.target.value)} />
-        <span className="help">{t("Leave empty for the model's value in the table. A larger window needs more memory.")}</span></label>
       <label className="chk"><input type="checkbox" name="model-service-use" checked={use} onChange={(e) => setUse(e.target.checked)} />{t("Zorec uses this model once it answers (AI is turned on; a model Zorec uses now stays as the fallback)")}</label>
-      {chosen && <p className="small muted">{t("The first start downloads {size} GB before the service answers. The job waits up to {wait} and shows how far the download is.", { size: gb(chosen.size), wait: chosen.wait })}</p>}
-      <p className="small muted">{t("Release {release} of the service, with its model table. Its image comes from ghcr.io; if the registry refuses it, the job says so and nothing is started.", { release })}</p>
-      <div><button className="btn primary" disabled={!chosen}>{t("Prepare")}</button></div>
+      {chosen && (chosen.size
+        ? <p className="small muted">{t("The first start downloads {size} GB before the service answers. The job waits up to {wait} and shows how far the download is.", { size: gb(chosen.size), wait: chosen.wait })}</p>
+        : <p className="small muted">{t("The job waits up to {wait} for the service to answer; it may download its model first.", { wait: chosen.wait })}</p>)}
+      {chosenSource && <p className="small muted" style={{ overflowWrap: "anywhere" }}>{t("{name} {version}, image {image}. If the registry refuses it, the job says so and nothing is started.", { name: chosenSource.name, version: chosenSource.version, image: chosenSource.image ?? "–" })}</p>}
+      <div><button className="btn primary" disabled={!chosen || !chosenSource}>{t("Prepare")}</button></div>
     </form>
   );
 }

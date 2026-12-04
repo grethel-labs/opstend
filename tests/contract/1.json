@@ -715,12 +715,14 @@
     "host",
     "model",
     "names",
+    "url",
     "use"
    ]
   },
   "POST /api/model-service/connect": {
    "required": [],
    "body": [
+    "url",
     "use",
     "workload"
    ]
