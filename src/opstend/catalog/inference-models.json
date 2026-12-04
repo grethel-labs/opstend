@@ -1,0 +1,84 @@
+{
+  "_vendored": [
+    "Vendored unchanged from https://github.com/grethel-labs/inference, release 0.1.0 (asset models-table.json),",
+    "models/table.json at commit ae1bb965cc58a4df770f01a5df0bbddeab3010e3; only this key was added.",
+    "Replace it as a whole with the copy of a later release; do not edit it here."
+  ],
+  "schema": 1,
+  "models": [
+    {
+      "id": "qwen3-0.6b",
+      "name": "Qwen3 0.6B, Q4_K_M",
+      "purpose": "test",
+      "repository": "unsloth/Qwen3-0.6B-GGUF",
+      "revision": "50968a4468ef4233ed78cd7c3de230dd1d61a56b",
+      "file": "Qwen3-0.6B-Q4_K_M.gguf",
+      "size": 396705472,
+      "sha256": "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
+      "license": "apache-2.0",
+      "context": 4096,
+      "context_max": 40960,
+      "needs": {"memory_mb": 1024, "gpu": false},
+      "tools": false,
+      "options": {
+        "parallel": 1,
+        "flash-attn": "on",
+        "cache-type-k": "q8_0",
+        "cache-type-v": "q8_0",
+        "reasoning": "off"
+      },
+      "checked": {"download": "2026-12-03", "run": "2026-12-03 in CI, 4 CPU threads, llama.cpp b12359: answers, tool call correct when asked to use the tool; 0.5 GiB in use"},
+      "note": "For trying an installation: small and quick, not meant for work. Asked for a tool call without being told to use the tool, it sometimes only writes text, so `tools` is false."
+    },
+    {
+      "id": "qwen3.5-4b",
+      "name": "Qwen3.5 4B, Q4_K_M",
+      "purpose": "chat",
+      "repository": "unsloth/Qwen3.5-4B-GGUF",
+      "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+      "file": "Qwen3.5-4B-Q4_K_M.gguf",
+      "size": 2740937888,
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+      "license": "apache-2.0",
+      "context": 32768,
+      "context_max": 262144,
+      "needs": {"memory_mb": 6144, "gpu": false},
+      "tools": true,
+      "options": {
+        "parallel": 1,
+        "flash-attn": "on",
+        "reasoning": "off"
+      },
+      "checked": {"download": "2026-12-03", "run": "2026-12-03 in CI, 4 CPU threads, llama.cpp b12359, two runs: 6.8 and 8.5 tokens/s written, 36 and 53 tokens/s read, tool call and answer correct in 4 to 5 s, 3.5 GiB in use after a 9,000-token conversation"},
+      "note": "No quantised KV cache here: the one run with it wrote 4.5 tokens/s and read 25."
+    },
+    {
+      "id": "qwen3.6-35b-a3b",
+      "name": "Qwen3.6 35B-A3B, UD-Q4_K_XL, with its MTP draft head",
+      "purpose": "chat",
+      "repository": "unsloth/Qwen3.6-35B-A3B-MTP-GGUF",
+      "revision": "5bc3e238d916f48a861bac2f8a1990a0e9b7e98d",
+      "file": "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+      "size": 22853663008,
+      "sha256": "55983c5a75a1ab969824077b3bb3de4146e82a9234072b48ad4e8f92ad3fe9f1",
+      "license": "apache-2.0",
+      "context": 262144,
+      "context_max": 262144,
+      "needs": {"memory_mb": 28672, "gpu": true},
+      "tools": true,
+      "options": {
+        "parallel": 1,
+        "n-gpu-layers": 999,
+        "flash-attn": "on",
+        "cache-type-k": "q8_0",
+        "cache-type-v": "q8_0",
+        "batch-size": 4096,
+        "ubatch-size": 2048,
+        "spec-type": "draft-mtp",
+        "spec-draft-n-max": 2,
+        "reasoning": "off"
+      },
+      "checked": {"download": "2026-12-03", "run": "one machine, Radeon 8060S (Vulkan), llama.cpp b12835, host installation: 91 tokens/s, tool call correct"}
+    }
+  ]
+}

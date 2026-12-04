@@ -35,15 +35,19 @@ class RegistryError(RuntimeError):
 
 
 def image_parts(ref: str) -> tuple[str, str, str]:
-    """(registry, repository, ':tag' or '@digest') of an image reference."""
-    name, suffix = ref, ""
+    """(registry, repository, suffix) of an image reference. The suffix is ':tag',
+    '@digest' or, for an image pinned by digest that still names its version,
+    ':tag@digest': the tag says which version it is, the digest what is pulled.
+    """
+    name, digest = ref, ""
     if "@" in name:
-        name, _, digest = name.partition("@")
-        suffix = "@" + digest
+        name, _, found = name.partition("@")
+        digest = "@" + found
+    tag = ""
     last = name.rsplit("/", 1)[-1]
     if ":" in last:
-        name, _, tag = name.rpartition(":")
-        suffix = suffix or ":" + tag
+        name, _, found = name.rpartition(":")
+        tag = ":" + found
     first, _, rest = name.partition("/")
     if rest and ("." in first or ":" in first or first == "localhost"):
         registry, repository = first, rest
@@ -53,7 +57,13 @@ def image_parts(ref: str) -> tuple[str, str, str]:
         registry = "docker.io"
     if registry == "docker.io" and "/" not in repository:
         repository = "library/" + repository
-    return registry, repository, suffix
+    return registry, repository, tag + digest
+
+
+def tag_and_digest(suffix: str) -> tuple[str, str]:
+    """('tag', 'sha256:…') of a suffix from `image_parts`; either may be empty."""
+    tag, _, digest = suffix.partition("@")
+    return tag.removeprefix(":"), digest
 
 
 def public_name(registry: str) -> bool:
@@ -157,12 +167,13 @@ class Registry:
     async def digest(self, image: str) -> str:
         """The digest a tag points to right now (of the multi-architecture index)."""
         base, suffix = self._base(image)
-        if not suffix.startswith(":"):
+        tag, _ = tag_and_digest(suffix)
+        if not tag:
             raise RegistryError("a tag is needed")
         try:
             async with httpx.AsyncClient(timeout=20, transport=self.transport) as client:
                 response = await self._request(
-                    client, "HEAD", f"{base}/manifests/{suffix[1:]}", {"Accept": MANIFESTS}
+                    client, "HEAD", f"{base}/manifests/{tag}", {"Accept": MANIFESTS}
                 )
         except httpx.HTTPError as exc:
             raise RegistryError(f"the registry did not answer ({type(exc).__name__})") from exc
