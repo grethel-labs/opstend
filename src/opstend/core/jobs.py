@@ -48,7 +48,9 @@ class JobState(StrEnum):
 
 # Steps that may be run again after the node running them stopped: each first looks
 # at what is already so. Updating OpsTend ends with the leader restarting itself.
-RESUMABLE = frozenset({"opstend.self_update", "host.reboot"})
+RESUMABLE = frozenset(
+    {"opstend.self_update", "host.reboot", "model_service.start", "model_service.connect"}
+)
 
 TERMINAL = {
     JobState.SUCCEEDED,
@@ -174,6 +176,7 @@ class Engine:
         self._is_leader = is_leader
         self._listeners: list[Callable[[Job], Awaitable[None] | None]] = []
         self._locks: dict[str, asyncio.Lock] = {}
+        self._running: dict[str, Job] = {}  # the jobs this node runs right now
 
     def on_change(self, listener: Callable[[Job], Awaitable[None] | None]) -> None:
         self._listeners.append(listener)
@@ -345,50 +348,66 @@ class Engine:
             job.state = JobState.RUNNING
             await self._save(job)
             self.audit.record("opstend", "job.start", job.target, job_id=job.id)
-            completed: list[tuple[Step, dict[str, Any]]] = []
-            ctx = Context(job=job, store=self.store, log=lambda m: None)
-            for step in job.steps:
-                if step.state == StepState.DONE:  # carried on after a change of leader
-                    continue
-                if self._term() != job.term or not self._is_leader():
-                    await self._abandoned(job)
-                    return job
-                action = self.registry.get(step.action)
-                step.state = StepState.RUNNING
-                step.started_at = datetime.now(UTC)
-                await self._save(job)
-                try:
-                    result = await action.run(step.params, ctx)
-                    step.output = result
-                    job.state = JobState.VERIFYING
-                    await self._save(job)
-                    if not await action.verify(step.params, ctx, result):
-                        raise JobError("readback did not confirm the intended state")
-                    job.state = JobState.RUNNING
-                    step.state = StepState.DONE
-                    completed.append((step, result))
-                    self.audit.record(
-                        "opstend",
-                        step.action,
-                        job.target,
-                        job_id=job.id,
-                        detail={"effect": step.effect},
-                    )
-                except Exception as exc:
-                    step.state = StepState.FAILED
-                    step.error = str(exc)
-                    step.finished_at = datetime.now(UTC)
-                    self.audit.record(
-                        "opstend", step.action, job.target, "failed", job.id, {"error": str(exc)}
-                    )
-                    await self._rollback(job, completed, ctx)
-                    return job
-                step.finished_at = datetime.now(UTC)
-            job.state = JobState.SUCCEEDED
-            job.message = tr("Done and confirmed by readback.")
+            self._running[job.id] = job
+            try:
+                return await self._steps(job)
+            finally:
+                self._running.pop(job.id, None)
+
+    async def progress(self, job_id: str, message: str) -> None:
+        """While a long step runs: say on the job how far it is. Only the node that
+        runs the job can; everybody sees it, because the job is saved.
+        """
+        job = self._running.get(job_id)
+        if job is not None and job.message != message:
+            job.message = message
             await self._save(job)
-            self.audit.record("opstend", "job.succeeded", job.target, job_id=job.id)
-            return job
+
+    async def _steps(self, job: Job) -> Job:
+        completed: list[tuple[Step, dict[str, Any]]] = []
+        ctx = Context(job=job, store=self.store, log=lambda m: None)
+        for step in job.steps:
+            if step.state == StepState.DONE:  # carried on after a change of leader
+                continue
+            if self._term() != job.term or not self._is_leader():
+                await self._abandoned(job)
+                return job
+            action = self.registry.get(step.action)
+            step.state = StepState.RUNNING
+            step.started_at = datetime.now(UTC)
+            await self._save(job)
+            try:
+                result = await action.run(step.params, ctx)
+                step.output = result
+                job.state = JobState.VERIFYING
+                await self._save(job)
+                if not await action.verify(step.params, ctx, result):
+                    raise JobError("readback did not confirm the intended state")
+                job.state = JobState.RUNNING
+                step.state = StepState.DONE
+                completed.append((step, result))
+                self.audit.record(
+                    "opstend",
+                    step.action,
+                    job.target,
+                    job_id=job.id,
+                    detail={"effect": step.effect},
+                )
+            except Exception as exc:
+                step.state = StepState.FAILED
+                step.error = str(exc)
+                step.finished_at = datetime.now(UTC)
+                self.audit.record(
+                    "opstend", step.action, job.target, "failed", job.id, {"error": str(exc)}
+                )
+                await self._rollback(job, completed, ctx)
+                return job
+            step.finished_at = datetime.now(UTC)
+        job.state = JobState.SUCCEEDED
+        job.message = tr("Done and confirmed by readback.")
+        await self._save(job)
+        self.audit.record("opstend", "job.succeeded", job.target, job_id=job.id)
+        return job
 
     async def _rollback(
         self, job: Job, completed: builtins.list[tuple[Step, dict[str, Any]]], ctx: Context

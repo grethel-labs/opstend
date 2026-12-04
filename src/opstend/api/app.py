@@ -31,6 +31,7 @@ from opstend.api import builds as builds_api
 from opstend.api import (
     console_api,
     deprecation,
+    model_service_api,
     onboarding_api,
     proxmox_api,
     secrets_api,
@@ -698,6 +699,7 @@ def build_app(rt: Runtime) -> FastAPI:
     disaster_api.routes(app, rt, sessions, admin, interactive)
     offsite_api.routes(app, rt, sessions, admin, operator, interactive)
     secrets_api.routes(app, rt, admin, interactive)
+    model_service_api.routes(app, rt, admin)
     identity_api.routes(app, rt, sessions, admin, interactive, set_cookie)
 
     @app.get("/api/web-certificate", tags=["API tokens"])

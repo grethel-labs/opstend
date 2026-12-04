@@ -163,9 +163,39 @@ async def execute(
         res = await runner.run(cmd.argv, check=False, input_data=stdin, timeout=900)
         if res.code != 0 and cmd.check:
             await _undo(done, runner)
+            if cmd.argv[:2] == ["podman", "pull"]:
+                raise RuntimeError(pull_failure(cmd.argv[-1], res.stderr))
             raise RuntimeError(f"{cmd.describe}: {res.stderr.strip()[:300] or res.code}")
         done.append(cmd)
     return [c.argv for c in done]
+
+
+def pull_failure(image: str, stderr: str) -> str:
+    """Why an image could not be downloaded, in plain words instead of podman's."""
+    text = stderr.lower()
+    name = image.split("@")[0]
+    if any(
+        word in text
+        for word in ("unauthorized", "authentication required", "denied", " 401", " 403")
+    ):
+        return tr(
+            "{image} could not be downloaded: the registry asks for a sign-in. The image is "
+            "not public, or its name is wrong; nothing was started.",
+            image=name,
+        )
+    if "manifest unknown" in text or "not found" in text or "no such" in text:
+        return tr(
+            "{image} could not be downloaded: the registry does not know this image or this "
+            "version; nothing was started.",
+            image=name,
+        )
+    last = next((line for line in reversed(stderr.strip().splitlines()) if line.strip()), "")
+    return tr(
+        "{image} could not be downloaded ({reason}). Check that the host can reach the "
+        "registry; nothing was started.",
+        image=name,
+        reason=last.strip()[-200:] or "–",
+    )
 
 
 async def remove(w: Workload, runner: Runner, purge: bool) -> None:

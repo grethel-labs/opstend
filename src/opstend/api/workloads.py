@@ -360,9 +360,16 @@ def routes(
         return await install_with(req, s)
 
     async def install_with(
-        req: manager.InstallRequest, s: Any, then: list[Step] | None = None
+        req: manager.InstallRequest,
+        s: Any,
+        then: list[Step] | None = None,
+        *,
+        title: str | None = None,
+        deploy: dict[str, Any] | None = None,
     ) -> Any:
-        """Install, with further steps after the deployment in the same job."""
+        """Install, with further steps after the deployment in the same job. `deploy`
+        adds parameters to the deployment step, `title` names the job.
+        """
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
@@ -395,7 +402,7 @@ def routes(
             f"workload/{w.id}",
             detail={"adapter": w.adapter, "environment": w.environment},
         )
-        title = (
+        title = title or (
             tr("Test {name} in a sandbox", name=w.name)
             if w.environment == Environment.SANDBOX
             else tr("Install {name}", name=w.name)
@@ -404,7 +411,10 @@ def routes(
             title,
             f"workload/{w.id}",
             [
-                Step(action="workload.deploy", params={"workload": w.id, "host": w.host_id}),
+                Step(
+                    action="workload.deploy",
+                    params={**(deploy or {}), "workload": w.id, "host": w.host_id},
+                ),
                 *(then or []),
             ],
             s.user,

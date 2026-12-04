@@ -28,6 +28,7 @@ from opstend import (
     actions,
     approval_links,
     i18n,
+    model_service,
     notify,
     secretstore,
     setup,
@@ -230,6 +231,7 @@ class Runtime:
         self.backend.builds = self.builds
         self.backend.remove_node = self.remove_node
         self.backend.secrets = self.secrets_action
+        self.backend.model_service = partial(model_service.action, self)
         self.backend.secret_access = lambda: secretstore.keep_nodes(self)
         self.backend.router = lambda host_id: network_modules.router_for(self, host_id)
         if isinstance(self.backend, actions.DemoBackend):
