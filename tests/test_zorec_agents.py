@@ -402,3 +402,18 @@ def test_a2a_refusals_are_tasks_or_http_429(client, monkeypatch):
     monkeypatch.setattr(agents.Limiter, "allow", lambda _self, _key: False)
     limited = a2a(client, token, "SendMessage", say("Hi"))
     assert limited.status_code == 429 and limited.headers["retry-after"] == "60"
+
+
+def test_repository_addresses_are_found_in_linear_time():
+    """Agents send long texts; finding a repository address must not backtrack."""
+    import time
+
+    from opstend.zorec.assistant import repository
+
+    assert repository("deploy https://github.com/a/b please") == "https://github.com/a/b"
+    assert repository("use https://example.org/x/y.git now") == "https://example.org/x/y.git"
+    assert repository("https://example.org/a.git/tree/main") == "https://example.org/a.git"
+    assert repository("https://example.org/nothing") is None
+    started = time.monotonic()
+    assert repository("http://" * 50_000) is None
+    assert time.monotonic() - started < 1

@@ -270,6 +270,28 @@ LANGUAGE_NAMES = {
 }
 
 
+_FORGES = ("github.", "gitlab.", "codeberg.")
+
+
+def repository(text: str) -> str | None:
+    """The first repository address in a text: an http(s) address with `.git` in it, or one
+    on GitHub, GitLab or Codeberg. Word by word, so a long text costs linear time."""
+    for word in text.split():
+        start = min(
+            (i for i in (word.find("http://"), word.find("https://")) if i >= 0), default=-1
+        )
+        if start < 0:
+            continue
+        word = word[start:]
+        rest = word.split("://", 1)[1]
+        end = rest.rfind(".git")
+        if end > 0:
+            return word[: len(word) - len(rest) + end + 4]
+        if rest.startswith(_FORGES) and len(rest) > rest.index(".") + 1:
+            return word
+    return None
+
+
 class Zorec:
     def __init__(
         self,
@@ -789,7 +811,7 @@ class Zorec:
                     if self.can(Capability.GUIDE)
                     else [],
                 )
-        url = re.search(r"https?://\S+\.git|https?://(github|gitlab|codeberg)\.\S+", q)
+        url = repository(q)
         if url or re.search(_any("deploy"), ql):
             text = tr(
                 "Give me the repository URL. I read the Compose file or Containerfile, propose a configuration and show you what will happen before anything starts."
@@ -799,7 +821,7 @@ class Zorec:
                     ProposedAction(
                         tr("Analyze repository"),
                         "deploy.analyze",
-                        {"repo": url.group(0)},
+                        {"repo": url},
                     )
                 ]
                 if url and mode == Mode.EDIT
