@@ -430,7 +430,8 @@ test("OpsTend runs the model service for Zorec in one job, and goes back in one"
   await page.goto("/#/settings?tab=ai");
   await expect(card).toContainText("Zorec would use this model; AI is off.", { timeout: 15_000 });
   await expect(card.getByRole("link", { name: /Inference · nuc-c/ })).toBeVisible();
-  await expect(page.getByText(/qwen3.5-4b · in your network · 32,768 tokens context/)).toBeVisible();
+  // The list of model sources is read again on its own schedule after the job.
+  await expect(page.getByText(/qwen3.5-4b · in your network · 32,768 tokens context/)).toBeVisible({ timeout: 15_000 });
 
   await card.getByRole("button", { name: "Stop running the model service" }).click();
   await expect(dialog).toContainText("Zorec stops using the model service Inference");
