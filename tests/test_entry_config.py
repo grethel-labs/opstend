@@ -346,6 +346,28 @@ async def test_closed_ports_are_a_warning_that_names_the_router():
     assert "port 80" in checks["ports"].text and "192.168.1.20" in checks["ports"].todo
 
 
+async def test_an_entry_at_another_site_is_never_named_by_its_address_inside_the_vpn():
+    """Found in the lab: for an entry on a host reached through OpsTend's VPN, the advice
+    named the tunnel address as the one to point a DNS record or a router to."""
+    away = preflight.Entry(name="edge", address="10.213.0.2", public=[], tunnel=True)
+    nothing = await run(entry=away, resolver=resolver([]))
+    assert not nothing["dns"].ok and nothing["dns"].blocking
+    assert "public address of edge" in nothing["dns"].todo
+    assert "10.213.0.2" not in nothing["dns"].todo
+    # A name that points somewhere: OpsTend cannot tell, and does not stand in the way.
+    somewhere = await run(entry=away, resolver=resolver(["198.51.100.4"]), prober=prober(()))
+    assert not somewhere["dns"].ok and not somewhere["dns"].blocking
+    assert "cannot tell" in somewhere["dns"].text and "edge" in somewhere["dns"].todo
+    assert "router" not in somewhere["ports"].todo and "10.213.0.2" not in somewhere["ports"].todo
+    # Not even the tunnel address itself counts as the entry.
+    assert not (await run(entry=away, resolver=resolver(["10.213.0.2"])))["dns"].ok
+    # With the public address entered, everything is checked against it.
+    known = preflight.Entry(name="edge", address="10.213.0.2", public=["198.51.100.4"], tunnel=True)
+    assert (await run(entry=known, resolver=resolver(["198.51.100.4"])))["dns"].ok
+    wrong = await run(entry=known, resolver=resolver(["198.51.100.9"]))
+    assert wrong["dns"].blocking and "198.51.100.4" in wrong["dns"].todo
+
+
 def test_ports_in_use_on_the_entry_host_are_found():
     out = """\
 LISTEN 0 4096 0.0.0.0:80 0.0.0.0:*

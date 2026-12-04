@@ -2715,5 +2715,9 @@
  "{adapter} cannot run as Zorec's model: {missing}": "{adapter} non può fare da modello di Zorec: {missing}",
  "{model} is not a model name the service could take.": "{model} non è un nome di modello che il servizio possa accettare.",
  "{name} {version}, image {image}. If the registry refuses it, the job says so and nothing is started.": "{name} {version}, immagine {image}. Se il registro la rifiuta, il lavoro lo dice e nulla viene avviato.",
- "{workload} stopped before its API answered. Its log ends with: {line}": "{workload} si è fermato prima che la sua API rispondesse. Il suo log termina con: {line}"
+ "{workload} stopped before its API answered. Its log ends with: {line}": "{workload} si è fermato prima che la sua API rispondesse. Il suo log termina con: {line}",
+ "Create a DNS record of type A for {name} that points to the public address of {node}, and enter that address in the settings of the public entry.": "Crea un record DNS di tipo A per {name} che punti all'indirizzo pubblico di {node}, e inserisci quell'indirizzo nelle impostazioni dell'ingresso pubblico.",
+ "{name} points to {addresses}. OpsTend cannot tell whether that is the public address of {node}.": "{name} punta a {addresses}. OpsTend non può sapere se è l'indirizzo pubblico di {node}.",
+ "Check that this is the public address of {node}, and enter it in the settings of the public entry so that OpsTend can check it.": "Verifica che sia l'indirizzo pubblico di {node} e inseriscilo nelle impostazioni dell'ingresso pubblico, così OpsTend può controllarlo.",
+ "Check that TCP ports 80 and 443 of {node} are open to the internet. Some networks do not let this node reach that address; then this check cannot tell.": "Verifica che le porte TCP 80 e 443 di {node} siano aperte a Internet. Alcune reti non lasciano raggiungere quell'indirizzo a questo nodo; in quel caso questo controllo non può dire nulla."
 }

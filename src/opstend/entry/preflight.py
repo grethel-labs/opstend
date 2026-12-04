@@ -51,16 +51,34 @@ class Entry:
     address: str  # the node's own address
     public: list[str] = field(default_factory=list)  # entered by a person
     running: bool = True
+    # The node's own address is the one inside OpsTend's VPN (a host at another site):
+    # no name can point to it, and no router forwards to it.
+    tunnel: bool = False
 
     def accepted(self) -> list[str]:
         """Addresses a host name may point to."""
-        return list(dict.fromkeys([*self.public, self.address]))
+        own = [] if self.tunnel else [self.address]
+        return list(dict.fromkeys([*self.public, *own]))
 
     def wanted(self) -> str:
         """The address to name in a DNS record: the public one when it is known."""
         if self.public:
             return self.public[0]
-        return self.address
+        return "" if self.tunnel else self.address
+
+    def record(self, text_with_address: str, name: str) -> str:
+        """What to do about a DNS record: with the address when OpsTend knows it."""
+        if self.wanted():
+            return text_with_address
+        return str(
+            tr(
+                "Create a DNS record of type A for {name} that points to the public "
+                "address of {node}, and enter that address in the settings of the "
+                "public entry.",
+                name=name,
+                node=self.name,
+            )
+        )
 
 
 def hostname_problem(name: str) -> str | None:
@@ -193,10 +211,15 @@ async def run(
                 "dns",
                 False,
                 tr("{name} does not lead anywhere yet.", name=hostname),
-                tr(
-                    "Create a DNS record of type A for {name} that points to {address}.",
-                    name=hostname,
-                    address=entry.wanted(),
+                entry.record(
+                    str(
+                        tr(
+                            "Create a DNS record of type A for {name} that points to {address}.",
+                            name=hostname,
+                            address=entry.wanted(),
+                        )
+                    ),
+                    hostname,
                 ),
                 blocking=acme,
             )
@@ -211,6 +234,27 @@ async def run(
                     name=hostname,
                     addresses=", ".join(v4),
                 ),
+            )
+        )
+    elif not entry.public and entry.tunnel:
+        # At another site, known only by its address inside the VPN.
+        checks.append(
+            Check(
+                "dns",
+                False,
+                tr(
+                    "{name} points to {addresses}. OpsTend cannot tell whether that is the "
+                    "public address of {node}.",
+                    name=hostname,
+                    addresses=", ".join(v4),
+                    node=entry.name,
+                ),
+                tr(
+                    "Check that this is the public address of {node}, and enter it in "
+                    "the settings of the public entry so that OpsTend can check it.",
+                    node=entry.name,
+                ),
+                blocking=False,
             )
         )
     elif not entry.public and _is_private(entry.address) and not all(map(_is_private, v4)):
@@ -279,6 +323,13 @@ async def run(
                         ports=" / ".join(str(p) for p in closed),
                     ),
                     tr(
+                        "Check that TCP ports 80 and 443 of {node} are open to the "
+                        "internet. Some networks do not let this node reach that address; "
+                        "then this check cannot tell.",
+                        node=entry.name,
+                    )
+                    if entry.tunnel
+                    else tr(
                         "If a router is in front of {node}: forward TCP ports 80 and 443 to "
                         "{address}. Some routers do not answer their own public address "
                         "from inside; then this check cannot tell.",
