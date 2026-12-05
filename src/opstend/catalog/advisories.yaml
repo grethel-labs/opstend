@@ -1,11 +1,11 @@
-# Vendored unchanged from https://github.com/grethel-labs/advisories, release 0.3.0 (image 0.3.0),
-# integration/opstend/adapter.yaml at commit 6cdd002a2459de11b525da0617c65a18521d9804.
+# Vendored unchanged from https://github.com/grethel-labs/advisories, release 1.0.0 (image 1.0.0),
+# integration/opstend/adapter.yaml at commit e0bcbaa643ab8323411e35d60d12ecfe96a4c1c9.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # OpsTend adapter for advisories. See README.md in this directory.
 # Source: https://github.com/grethel-labs/advisories (integration/opstend/adapter.yaml)
 id: advisories
 name: Advisories
-version: "0.3.0"
+version: "1.0.0"
 description: >-
   Answers which known vulnerabilities affect a list of packages, from a local
   mirror of OSV, CISA KEV and FIRST EPSS data.
@@ -15,7 +15,7 @@ provides: [vulnerability-data]
 
 services:
   - name: server
-    image: ghcr.io/grethel-labs/advisories:0.3.0@sha256:b7ccbe659160a3c07e795781450fd687c18277709141f46b88b6f3babc2a525e
+    image: ghcr.io/grethel-labs/advisories:1.0.0@sha256:6cd47d4d63f567f293ece858f5a3b9642261a9e279e1d3352d7e30c4af44805b
     # HTTPS only: the service makes its own authority and certificate at the first
     # start and keeps them in the volume. Plain HTTP is not published.
     # 8444, not 8443: OpsTend itself listens on 8443 on the hosts it runs on.

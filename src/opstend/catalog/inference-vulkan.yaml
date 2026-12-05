@@ -1,18 +1,18 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 0.3.0 (asset opstend-adapter-vulkan.yaml),
-# integration/opstend/adapter-vulkan.yaml at commit 78c03917311b5173fef4d3cedd80f66a08032217.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.0.0 (asset opstend-adapter-vulkan.yaml),
+# integration/opstend/adapter-vulkan.yaml at commit c7261e48b81064b835c6447b26d0c116172890e4.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
 # OpsTend adapter for the inference service, Vulkan image (GPU). See README.md beside this file.
 id: inference-vulkan
 name: Inference (GPU)
-version: "0.3.0"
+version: "1.0.0"
 description: Language models on your own hardware behind an OpenAI-compatible API (llama.cpp). Runs on a GPU through Vulkan.
 category: ai
 homepage: https://github.com/grethel-labs/inference
 provides: [ai-model]
 services:
   - name: api
-    image: ghcr.io/grethel-labs/inference:0.3.0-vulkan@sha256:f5bb57a1c1d603766342c319801574a55c2427d987c7a5c73321191c5dc55480
+    image: ghcr.io/grethel-labs/inference:1.0.0-vulkan@sha256:16eb57281da568c5c142a46433d30e3e14c09500fb17d098ad8f1928d2e1f5f6
     ports: [{container: 9444, exposure: lan}]
     volumes:
       - {name: models, path: /data/models, backup: false}
