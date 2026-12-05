@@ -294,6 +294,18 @@ test("a setting of an installed application is changed as a job", async ({ page 
   await page.getByRole("button", { name: "Cancel" }).click();
 });
 
+test("a newer adapter version is offered with what it changes and installed as a job", async ({ page }) => {
+  await page.goto("/#/updates");
+  await expect(page.getByRole("link", { name: /ntfy/ })).toContainText("Adapter 0.9.0 → 1.0.0");
+  await page.getByRole("link", { name: /ntfy/ }).click();
+  const offer = page.getByTestId("adapter-update");
+  await expect(offer).toContainText("v2.13.0 → v2.14.0 (sha256:5555555555");
+  await offer.getByRole("button", { name: "Update" }).click();
+  await expect(page.getByRole("dialog")).toContainText("version 1.0.0 of its adapter");
+  await expect(page.getByRole("dialog")).toContainText("copy of its data");
+  await page.getByRole("button", { name: "Cancel" }).click();
+});
+
 test("a newer application version is offered and installed as a job", async ({ page }) => {
   await page.goto("/#/updates");
   await expect(page.getByRole("link", { name: /MQTT Broker/ })).toContainText("new image");

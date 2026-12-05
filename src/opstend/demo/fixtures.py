@@ -1152,7 +1152,10 @@ def load(store: Store) -> None:
         }
     )
     store.put("adapter", ntfy_adapter.id, ntfy_adapter.model_dump(mode="json"))
-    push = ntfy_adapter.instantiate("push", "ntfy", {}, {})
+    # Installed from the version before; the newer one is offered as an adapter update.
+    older = ntfy_adapter.model_copy(deep=True, update={"version": "0.9.0"})
+    older.services[0].image = "docker.io/binwiederhier/ntfy:v2.13.0"
+    push = older.instantiate("push", "ntfy", {}, {})
     push.host_id, push.state, push.created_by = "linux:host-b", WorkloadState.RUNNING, "anna"
     _containers(store, push)
     # The public entry: Caddy on the machine with the public address.
@@ -1210,6 +1213,10 @@ def load(store: Store) -> None:
         )
         store.put("app_update", wl.id, news.model_dump(mode="json"))
         _containers(store, wl)
+    # The digest of the newer adapter's image, as the registry check finds it (made up).
+    found = AppUpdates(id="push", adapter_digests={str(ntfy_adapter.services[0].image):
+                                                   f"sha256:{'5' * 64}"})  # fmt: skip
+    store.put("app_update", "push", found.model_dump(mode="json"))
     store.set_meta("site.name", "Workshop")
     store.set_meta("demo", "true")
     if store.meta("zorec") is None:
