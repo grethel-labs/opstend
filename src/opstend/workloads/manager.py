@@ -286,6 +286,17 @@ async def smoke_tests(
     return results
 
 
+def checks_failed(failed: list[dict[str, Any]]) -> str:
+    """What failed, by name and with what each said, for a step's error."""
+    parts = [
+        f"{t.get('name') or t.get('service')}: {str(t.get('detail') or '').strip()[:160]}".rstrip(
+            ": "
+        )
+        for t in failed
+    ]
+    return tr("Failed checks: {checks}", checks="; ".join(parts))
+
+
 def restore_checks(w: Workload, adapters: dict[str, Adapter]) -> None:
     """Workloads saved by earlier versions kept only results; take the checks from the adapter."""
     if all("service" in t for t in w.tests):

@@ -391,7 +391,8 @@ def routes(
 
     @app.get("/api/integrations")
     async def list_integrations(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
-        """Connected Proxmox and UniFi systems (without tokens)."""
+        """Connected Proxmox systems (without tokens). Network sources are listed under
+        `/api/network/sources`."""
         stored = [
             {k: v for k, v in d.items() if k not in ("secret_id", "cert_pem", "token_id")}
             | {"source": "ui"}

@@ -53,6 +53,59 @@ test("the topology renders with excaliplant and elements are selectable", async 
   await expect(page.getByRole("link", { name: "Open details" })).toBeVisible();
 });
 
+test("several network sources are joined, each with what it reads and can change", async ({ page }) => {
+  await page.goto("/#/network/sources");
+  const unifi = page.getByTestId("source-unifi-workshop");
+  const snmp = page.getByTestId("source-snmp-basement");
+  await expect(unifi).toContainText("UniFi");
+  await expect(unifi).toContainText("not the official interface");
+  await expect(unifi).toContainText("Restart a device");
+  await expect(snmp).toContainText("Neighbours (LLDP)");
+  await expect(snmp).toContainText("nothing (reads only)");
+  // The basement switch comes only over SNMP; its devices table names the source.
+  await page.goto("/#/network/devices");
+  const row = page.getByRole("row", { name: /sw-basement/ });
+  await expect(row).toContainText("SNMP: Basement switch");
+  await row.click();
+  await expect(page.getByTestId("device-sources")).toContainText("SNMP: Basement switch");
+  // SNMP reads only: nothing to restart from here. The UniFi switch can.
+  await expect(page.getByRole("button", { name: "Restart", exact: true })).toHaveCount(0);
+  await page.goto("/#/devices/unifi%3Asw");
+  await expect(page.getByRole("button", { name: "Restart", exact: true })).toBeVisible();
+  // The printer behind the basement switch is shown on its real port.
+  await page.goto("/#/network/clients");
+  await expect(page.getByRole("row", { name: /printer-basement/ })).toContainText("sw-basement · Port 2");
+});
+
+test("a network source of any kind is added with its own fields", async ({ page }) => {
+  await page.goto("/#/network/sources");
+  await page.getByRole("button", { name: "Add a network source" }).click();
+  const kind = page.locator("select[name=source-type]");
+  await kind.selectOption("snmp");
+  await expect(page.locator("input[name=source-address]")).toBeVisible();
+  await expect(page.locator("input[name=source-user]")).toBeVisible();
+  await page.locator("select[name=source-version]").selectOption("2c");
+  await expect(page.locator("input[name=source-user]")).toHaveCount(0);
+  await expect(page.getByText("SNMP 2c sends the community in plain text")).toBeVisible();
+  await kind.selectOption("opnsense");
+  await expect(page.locator("input[name=source-api_key]")).toBeVisible();
+  await page.locator("input[name=source-name]").fill("Edge firewall");
+  await page.locator("input[name=source-url]").fill("https://192.0.2.1");
+  await page.locator("input[name=source-api_key]").fill("key");
+  await page.locator("input[name=source-api_secret]").fill("secret");
+  // Nothing is sent before the person confirmed the certificate.
+  await expect(page.getByRole("button", { name: "Read and add" })).toBeDisabled();
+  await page.getByRole("button", { name: "Check the certificate" }).click();
+  await expect(page.getByTestId("source-fingerprint")).toBeVisible();
+  await page.locator("input[name=source-confirm]").check();
+  await page.getByRole("button", { name: "Read and add" }).click();
+  const added = page.getByTestId("source-opnsense-edge-firewall");
+  await expect(added).toContainText("OPNsense");
+  await expect(added).toContainText("Port forwards");
+  await added.getByRole("button", { name: "Remove" }).click();
+  await expect(added).toHaveCount(0);
+});
+
 test("network insights join UniFi and Proxmox facts", async ({ page }) => {
   await page.goto("/#/network");
   await expect(page.getByText(/uses VLAN 40, but sw-workshop port 2 does not carry it/)).toBeVisible();
@@ -241,6 +294,18 @@ test("a setting of an installed application is changed as a job", async ({ page 
   await page.getByRole("button", { name: "Cancel" }).click();
 });
 
+test("a newer adapter version is offered with what it changes and installed as a job", async ({ page }) => {
+  await page.goto("/#/updates");
+  await expect(page.getByRole("link", { name: /ntfy/ })).toContainText("Adapter 0.9.0 → 1.0.0");
+  await page.getByRole("link", { name: /ntfy/ }).click();
+  const offer = page.getByTestId("adapter-update");
+  await expect(offer).toContainText("v2.13.0 → v2.14.0 (sha256:5555555555");
+  await offer.getByRole("button", { name: "Update" }).click();
+  await expect(page.getByRole("dialog")).toContainText("version 1.0.0 of its adapter");
+  await expect(page.getByRole("dialog")).toContainText("copy of its data");
+  await page.getByRole("button", { name: "Cancel" }).click();
+});
+
 test("a newer application version is offered and installed as a job", async ({ page }) => {
   await page.goto("/#/updates");
   await expect(page.getByRole("link", { name: /MQTT Broker/ })).toContainText("new image");
@@ -321,6 +386,7 @@ test("vulnerability data is a system service: built in, run by OpsTend in one jo
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("has loaded its vulnerability data for the first time");
   await expect(dialog).toContainText("Ask Advisories a real question, then let the security scan use it");
+  await expect(dialog).toContainText("from then on OpsTend trusts only that authority for it");
   await dialog.getByRole("button", { name: "Approve and run" }).click();
   await expect(page).toHaveURL(/#\/jobs\//);
   await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
@@ -329,6 +395,9 @@ test("vulnerability data is a system service: built in, run by OpsTend in one jo
   await card.getByRole("button", { name: "Test" }).click();
   await expect(page.getByTestId("vulnerability-test").first()).toContainText("The service answers.");
   await expect(card.getByRole("link", { name: /Advisories/ })).toBeVisible();
+  // Over HTTPS with the service's own authority; reading it again is offered.
+  await expect(card.getByRole("button", { name: "Read the connection again" })).toBeVisible();
+  await expect(card.getByTestId("vulnerability-plain")).toHaveCount(0);
   await expect(page.locator("[data-zorec='slot-vulnerability-data']")).toContainText("Run by OpsTend");
   await expect(page.getByRole("checkbox", { name: "While the service does not answer, ask the public services directly" })).toBeChecked();
 

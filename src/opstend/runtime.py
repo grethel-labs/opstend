@@ -90,9 +90,9 @@ from opstend.vpn.manager import (
     rank_hubs,
     status_on,
 )
-from opstend.workloads import fence, outside
+from opstend.workloads import fence, outside, redefine
 from opstend.workloads import updates as app_versions
-from opstend.workloads.catalog import Adapter, load_builtin
+from opstend.workloads.catalog import Adapter, AdapterStatus, load_builtin
 from opstend.workloads.models import Workload
 from opstend.workloads.registry import Registry
 from opstend.zorec import selection
@@ -113,6 +113,8 @@ TICKET_SECONDS = 600  # how long a granted volume copy may take to start
 # Actions that only copy and check data: they run beside the other jobs.
 DATA_ACTIONS = ("workload.backup", "workload.verify_backup", "workload.offsite_push")
 MAX_COPIES = 2
+FIREWALL_RETRY = 10.0  # seconds between tries to rebuild the firewall after a start
+FIREWALL_TRIES = 60
 MAX_PERSONAL = 4
 
 
@@ -231,7 +233,7 @@ class Runtime:
             self.backend = actions.LiveBackend(
                 self.store,
                 self.integrations.compute,
-                self.integrations.unifi,
+                lambda: {src.id: src for src in network_modules.sources(self)},
                 self.machines,  # type: ignore[arg-type]
             )
         actions.register(self.registry, self.store, self.backend)
@@ -255,6 +257,7 @@ class Runtime:
             self.backend.write = self.write
             self.backend.vault = self.vault
             self.backend.vpn = self.vpn
+            self.backend.progress = self.engine.progress
         self._policy_raw: str | None = None
         self.governor = Governor(Policy())
         self.reconciler = Reconciler(self.governor, self.engine)
@@ -652,6 +655,7 @@ class Runtime:
             self._tasks.append(
                 asyncio.create_task(self._loop(self._watch_workloads, 30.0, leader_only=False))
             )
+            self._tasks.append(asyncio.create_task(self._firewall_at_start()))
             self._tasks.append(
                 asyncio.create_task(self._loop(self._fence, 15.0, leader_only=False))
             )
@@ -1049,6 +1053,40 @@ class Runtime:
             if old.get("workload_id") and old.get("host_id") in mine and old["id"] not in wanted:
                 await self.write({"op": "delete", "kind": "service", "id": old["id"]})
 
+    async def _firewall_at_start(
+        self, every: float = FIREWALL_RETRY, tries: int = FIREWALL_TRIES
+    ) -> bool:
+        """Once after this node started: its agent rebuilds the firewall around the
+        applications on this machine (`opstend isolate`), from what is there now.
+
+        The agent does the same when it starts itself; this covers a restart of the
+        service alone. Nothing changes that a job decided: the table is built anew from
+        the networks the jobs made, and building it twice gives the same table. Waits for
+        the agent while it is not there (an update restarts it after the service), tries
+        again when it fails, and gives up after `tries` rounds; the agent's own watch
+        stays.
+        """
+        from opstend.workloads.plan import OPSTEND
+
+        for _ in range(tries):
+            if self.own_hosts():
+                try:
+                    res = await self.runner_for(self.config.node.id).run(
+                        [OPSTEND, "isolate"], check=False, timeout=120
+                    )
+                except Exception as exc:  # the agent is restarting; try again
+                    log.info("rebuilding the workload firewall must wait: %s", exc)
+                else:
+                    if res.code == 0:
+                        log.info("workload firewall rebuilt: %s", res.stdout.strip()[-200:])
+                        return True
+                    log.warning(
+                        "could not rebuild the workload firewall: %s",
+                        (res.stderr or res.stdout).strip()[-300:],
+                    )
+            await asyncio.sleep(every)
+        return False
+
     async def _vpn_watch(self) -> None:
         """Move the VPN when its node fails; re-apply roles that drifted."""
         vpn = self.load_vpn()
@@ -1251,17 +1289,51 @@ class Runtime:
         if not w.host_id or w.host_id not in self.machines:
             raise RuntimeError(tr("No managed Linux host for this workload"))
         adapter = self.adapters().get(w.adapter or "")
+        running = redefine.definition(w, adapter)
+        newer = adapter if adapter is not None and redefine.is_newer(w, adapter) else None
         previous = self.store.get("app_update", w.id)
         found = await app_versions.find(
             w,
-            adapter.update if adapter else "minor",
+            running.update if running else "minor",
             Registry(),
             self.machines[w.host_id].runner,
             app_versions.AppUpdates.model_validate(previous) if previous else None,
+            redefine.unpinned_images(newer) if newer else None,
         )
         data = found.model_dump(mode="json")
         await self.write({"op": "put", "kind": "app_update", "id": w.id, "data": data})
         return data
+
+    def adapter_update(self, w: Workload) -> tuple[redefine.AdapterUpdate | None, list[Step]]:
+        """The adapter update the catalog offers for an application, and the steps of the
+        job that installs it (see `workloads.redefine`)."""
+        found = self.adapters().get(w.adapter or "")
+        doc = self.store.get("app_update", w.id) or {}
+        offered = redefine.offer(w, found, doc.get("adapter_digests") or {})
+        if offered is None:
+            return None, []
+        own = vulndata.adapter_update_steps(self, w.id)
+        if own:
+            return offered, own
+        params = {"workload": w.id, "adapter": offered.version, "images": offered.images}
+        return offered, [Step(action="workload.update", params=params)]
+
+    def adapter_updates(self) -> list[dict[str, Any]]:
+        """Adapter updates of every application in operation, for self-management."""
+        out = []
+        for doc in self.store.list("workload"):
+            if doc.get("environment", "production") != "production":
+                continue
+            if doc.get("state") != "running":
+                continue
+            w = Workload.model_validate(doc)
+            offered, steps = self.adapter_update(w)
+            if offered is not None:
+                found = self.adapters().get(w.adapter or "")
+                curated = found is not None and found.status == AdapterStatus.CURATED
+                out.append({"workload": w.id, "offer": offered, "steps": steps,
+                            "curated": curated})  # fmt: skip
+        return out
 
     async def _check_app_updates(self) -> None:
         """Every application twice a day, one per round, to stay within registry limits."""
@@ -1676,6 +1748,7 @@ class Runtime:
             workloads=self.store.list("workload"),
             backups=self.store.list("backup"),
             app_updates=self.store.list("app_update"),
+            adapter_updates=self.adapter_updates(),
             hosts=fleet.hosts(),
             update_modes={
                 h.id: host_mode.effective(self.store, h)
@@ -2059,7 +2132,7 @@ class Runtime:
                 target="unifi:sw",
                 reason="New firmware fixes PoE shutdowns under load",
                 requested_by="zorec",
-                steps=[Step(action="unifi.device_upgrade", params={"device": "unifi:sw"})],
+                steps=[Step(action="network.device_upgrade", params={"device": "unifi:sw"})],
             )
         )
         for _ in range(3):

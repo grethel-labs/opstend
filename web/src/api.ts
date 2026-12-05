@@ -143,6 +143,7 @@ export type Device = {
   id: string; name: string; kind: "gateway" | "switch" | "ap" | "other"; mac: string; model: string;
   address: string | null; firmware: string; upgrade_to: string | null; health: Health; ports: Port[];
   uplink_mac: string | null; uplink_port: number | null; poe_budget_watts: number | null; site: string;
+  sources?: string[];
 };
 
 export type Insight = {

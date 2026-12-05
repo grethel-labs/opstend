@@ -28,9 +28,9 @@ from opstend.builder import trial
 from opstend.core.models import Localized, Stored, utcnow
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import manager
-from opstend.workloads.models import Workload, WorkloadState
-from opstend.workloads.move import Pull, Side, _idmap, _running
+from opstend.workloads import first_start, manager
+from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
+from opstend.workloads.move import Pull, Side, _idmap, _running, start_all
 from opstend.workloads.plan import (
     OPSTEND,
     container_names,
@@ -41,6 +41,10 @@ from opstend.workloads.plan import (
 log = logging.getLogger("opstend.backups")
 
 KIND = "backup"
+# A sandbox that tries a change of an application without data running right now, so
+# that a new leader knows what to remove: {"id", "workload", "sandbox"}. One with data
+# is kept in its backup's record (`Backup.sandbox`).
+SANDBOX = "sandbox"
 # Backups of each kind that are kept; manual ones until a person deletes them.
 KEEP = {"before-update": 2, "before-restore": 1}
 
@@ -97,6 +101,17 @@ class Backup(Localized):
         return Workload.model_validate(self.workload)
 
 
+def images(doc: dict[str, Any]) -> dict[str, str]:
+    """The image of each service of an application as stored (or as a backup keeps it).
+    A backup that kept no application (from an early version) says nothing: {}.
+    """
+    return {
+        str(s.get("name")): str(s.get("image"))
+        for s in doc.get("services") or []
+        if isinstance(s, dict)
+    }
+
+
 def data_volumes(w: Workload) -> dict[str, tuple[str, str]]:
     """Volumes worth keeping: full name -> (the adapter's name, container that owns it)."""
     owners = volume_owners(w)
@@ -145,9 +160,8 @@ async def _still_running(runner: Runner, names: list[str]) -> bool:
     return len(await _running(runner, names)) < len(names)
 
 
-async def _start(runner: Runner, names: list[str], check: bool = True) -> None:
-    for name in names:
-        await runner.run(["podman", "start", name], check=check, timeout=300)
+async def _start(runner: Runner, w: Workload, check: bool = True) -> None:
+    await start_all(runner, container_names(w), w.network_name, check)
 
 
 async def create(
@@ -199,7 +213,7 @@ async def create(
             copied = True
         finally:
             if was_running and not (copied and leave_stopped):
-                await _start(source.runner, names, check=False)
+                await _start(source.runner, w, check=False)
                 record.downtime_s = round(time.monotonic() - stopped_at, 1)
         if was_running and not leave_stopped:
             await asyncio.sleep(3)
@@ -260,20 +274,118 @@ async def restore(
     names = container_names(w)
     await _stop(side.runner, names)
     await _fill(record, w, side, storage, pull)
-    await _start(side.runner, names)
+    await _start(side.runner, w)
     outcome = await trial.observe(w, side.runner, [], settle)
     if not outcome.ok:
         raise RuntimeError(outcome.error or tr("{count} check(s) failed", count=1))
 
 
-def rehearsal(record: Backup, snapshot: Workload, host_id: str) -> Workload:
-    """The sealed sandbox in which `snapshot` runs on the backup's data."""
+def rehearsal(
+    record: Backup, snapshot: Workload, host_id: str, way_out: NetworkPolicy | None = None
+) -> Workload:
+    """The sealed sandbox in which `snapshot` runs on the backup's data. `way_out` is the
+    network policy of the application in operation (see `trial.seal`).
+    """
     copy = snapshot.model_copy(deep=True)
     copy.id = f"vfy-{record.id}"
     copy.name = f"{snapshot.name} (restore test)"
     copy.state = WorkloadState.DRAFT
     copy.host_id = host_id
-    return trial.seal(copy)
+    return trial.seal(copy, way_out)
+
+
+def caches(w: Workload) -> list[str]:
+    """The adapter's names of the volumes backups leave out: downloads and other content
+    the software can make again.
+    """
+    return [v.name for s in w.services for v in s.volumes if not v.backup]
+
+
+async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pull) -> list[str]:
+    """Give a sandbox on the application's host a copy of the application's caches, so
+    that it does not download again what the application has (models of many gigabytes).
+    A cache the application does not have (any more) stays empty. Returns the names copied.
+
+    The copy is the sandbox's own: what it writes there never reaches the application,
+    and it is removed with the sandbox. It needs the cache's size once more on the host
+    while the sandbox runs; the copy stops before the file system gets fuller than
+    `transfer.KEEP_FREE_BYTES` or `KEEP_FREE_SHARE` allow, so the applications on the
+    host keep their room.
+    """
+    theirs, ours = volume_owners(production), volume_owners(copy)
+    done = []
+    for name in caches(copy):
+        source, target = f"opstend-{production.id}-{name}", f"opstend-{copy.id}-{name}"
+        if source not in theirs or target not in ours:
+            continue
+        if (await side.runner.run(["podman", "volume", "exists", source], check=False)).code:
+            continue
+        try:
+            source_map = await _idmap(side.runner, theirs[source])
+        except Exception as exc:  # its container is gone: then the sandbox downloads
+            log.info("cache %s is not copied: %s", source, exc)
+            continue
+        try:
+            await pull(
+                side.node_id,
+                source,
+                side.node_id,
+                {"idmap": source_map},
+                {"into": target, "idmap": await _idmap(side.runner, ours[target]),
+                 "keep_free": True},
+            )  # fmt: skip
+        except Exception as exc:
+            raise RuntimeError(
+                tr(
+                    "The volume {name}, which holds downloads, could not be copied for the "
+                    "test: {error}",
+                    name=name,
+                    error=str(exc)[:300],
+                )
+            ) from exc
+        done.append(name)
+    return done
+
+
+async def try_out(
+    copy: Workload,
+    side: Side,
+    vault: Vault,
+    pull: Pull,
+    *,
+    record: Backup | None = None,
+    storage: Side | None = None,
+    production: Workload | None = None,
+    seen_by: first_start.Watch | None = None,
+    say: first_start.Say | None = None,
+    settle: float = trial.SETTLE_SECONDS,
+) -> trial.Outcome:
+    """Start the sealed sandbox `copy` on the application's host and run its checks;
+    removes everything of it afterwards (containers, outbound proxy, networks, secrets,
+    volumes), also when cancelled.
+
+    Its data comes from `record`, a backup, if given. Its caches are copied from
+    `production`, the application as it runs (`copy_caches`). A first start that takes
+    long is waited for first (`seen_by`, see `first_start.follow`); `say` tells how far.
+    """
+    # In a thread: a secret may be in OpenBao, across the network.
+    hidden = [await asyncio.to_thread(vault.reveal, s) for s in set(copy.secrets.values())]
+    try:
+        try:
+            plan = podman_plan(copy, "127.0.0.1", [], start=False)
+            await manager.execute(plan, side.runner, vault)
+            if record is not None and storage is not None:
+                await _fill(record, copy, side, storage, pull)
+            if production is not None:
+                await copy_caches(copy, production, side, pull)
+            await _start(side.runner, copy)
+            if seen_by is not None:
+                await first_start.follow(copy, side.runner, seen_by, say)
+        except Exception as exc:
+            return await trial.failed(copy, side.runner, hidden, str(exc))
+        return await trial.observe(copy, side.runner, hidden, settle)
+    finally:
+        await trial.discard(copy, side.runner)
 
 
 async def rehearse(
@@ -284,26 +396,28 @@ async def rehearse(
     pull: Pull,
     vault: Vault,
     settle: float = trial.SETTLE_SECONDS,
+    *,
+    production: Workload | None = None,
+    seen_by: first_start.Watch | None = None,
+    say: first_start.Say | None = None,
+    way_out: NetworkPolicy | None = None,
 ) -> trial.Outcome:
     """Start `snapshot` from the backup in a sealed sandbox and run its checks.
 
     With the snapshot from the backup this is the restore test. With newer images it
     shows whether an update works with the real data, without touching the application.
-    The sandbox cannot reach any network, so it cannot send mail or sync anything.
+    The sandbox reaches no network, or with `production` (the application in operation)
+    exactly what that application may reach, never the local network; it gets a copy of
+    the application's caches. `way_out` replaces the application's network policy for
+    the copy: an adapter update tries the new definition with the way out it describes.
     """
-    copy = rehearsal(record, snapshot, side.host_id)
-    hidden = [vault.reveal(secret) for secret in set(copy.secrets.values())]
-    try:
-        try:
-            plan = podman_plan(copy, "127.0.0.1", [], start=False)
-            await manager.execute(plan, side.runner, vault)
-            await _fill(record, copy, side, storage, pull)
-            await _start(side.runner, container_names(copy))
-        except Exception as exc:
-            return await trial.failed(copy, side.runner, hidden, str(exc))
-        return await trial.observe(copy, side.runner, hidden, settle)
-    finally:
-        await trial.discard(copy, side.runner)
+    if way_out is None and production is not None:
+        way_out = production.network
+    copy = rehearsal(record, snapshot, side.host_id, way_out)
+    return await try_out(
+        copy, side, vault, pull, record=record, storage=storage, production=production,
+        seen_by=seen_by, say=say, settle=settle,
+    )  # fmt: skip
 
 
 def expired(records: list[Backup], keep_scheduled: int) -> list[Backup]:

@@ -1,0 +1,650 @@
+"""Adapter updates: an application built again from a newer version of its adapter.
+
+An application keeps the adapter definition it was installed with
+(`Workload.definition`): its network policy, checks, commands, resources, volumes,
+services and files. An image update changes only images, so a newer adapter (a new
+setting, another host it must reach) would never reach applications that already run.
+An adapter update closes that gap. It is a kind of application update:
+
+* `offer` says what the catalog's newer version would change, in plain words, with the
+  exact images (by digest) it would run;
+* `rebuilt` is the application as that version describes it, with what is the person's
+  kept: settings, generated secrets, data volumes, host, fixed address, connections and
+  the choices a person made against the old definition (network, resources, devices,
+  how each port is reachable);
+* `workloads.update_ops.UpdateOps.update_adapter` tries it on a copy of the data first,
+  switches, checks and goes back on failure, as for a new image.
+
+What an adapter author must keep between versions (setting names, volume names) is in
+docs/adapters.md.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from pydantic import Field
+
+from opstend.core.models import Model
+from opstend.deploy.spec import Exposure, ServiceSpec
+from opstend.i18n import tr
+from opstend.workloads.catalog import Adapter, AdapterStatus, Setting, SettingType
+from opstend.workloads.models import (
+    DeviceRequest,
+    Egress,
+    NetworkPolicy,
+    Resources,
+    Workload,
+)
+from opstend.workloads.registry import image_parts, parse_version, tag_and_digest
+from opstend.workloads.updates import ImageUpdate, pinned, reference
+
+READY = (AdapterStatus.CURATED, AdapterStatus.APPROVED)
+WIDTH = {Egress.NONE: 0, Egress.ALLOWLIST: 1, Egress.INTERNET: 2}
+REACH = {"internal": 0, "lan": 1, "public": 2}
+
+
+def failed_key(version: str) -> str:
+    """How a failed adapter update is remembered in `AppUpdates.failed`."""
+    return f"adapter {version}"
+
+
+class AdapterUpdate(Model):
+    """A newer version of an application's adapter, as offered."""
+
+    current: str | None = None  # the version the application runs
+    version: str
+    # Every service whose image changes, to exactly this image.
+    images: dict[str, str] = Field(default_factory=dict)
+    changes: list[str] = Field(default_factory=list)  # in plain words
+    # More than before: way out, ports, devices or capabilities. Always a person.
+    asks: bool = False
+    # Only images within fix releases or the checks change: the rule for fixes applies.
+    fixes_only: bool = False
+    blocked: str = ""  # why it cannot be installed; empty when it can
+
+
+@dataclass
+class Notes:
+    """What `rebuilt` had to decide, for the preview."""
+
+    dropped: dict[str, Any] = field(default_factory=dict)  # removed settings, old values
+    reset: dict[str, Any] = field(default_factory=dict)  # settings back to their default
+    kept_images: dict[str, str] = field(default_factory=dict)  # newer than the adapter's
+    unresolved: list[str] = field(default_factory=list)  # images without a known digest
+    lost_volumes: list[str] = field(default_factory=list)  # data volumes it no longer has
+    missing: list[str] = field(default_factory=list)  # required settings without a value
+
+
+# -- the definition an application runs --------------------------------------------------
+
+
+def stored(w: Workload) -> Adapter | None:
+    """The definition stored with the application, or None (installed before it was kept)."""
+    if not w.definition:
+        return None
+    try:
+        return Adapter.model_validate(w.definition)
+    except ValueError:
+        return None
+
+
+def carried(w: Workload, adapter: Adapter) -> set[str]:
+    """Names of the adapter's settings the application holds a value for."""
+    out = set()
+    for s in adapter.settings:
+        secret = s.type == SettingType.SECRET and (
+            s.name in w.secrets or any(t.env in w.secrets for t in s.targets())
+        )
+        if s.name in w.settings or secret:
+            out.add(s.name)
+    return out
+
+
+def definition(w: Workload, catalog: Adapter | None) -> Adapter | None:
+    """The adapter definition the application runs. For one installed before OpsTend
+    kept definitions: the catalog's adapter of the same version, or, from an older
+    version, the catalog's with only the settings the application holds a value for:
+    a setting it does not hold may be one that only the newer version has.
+    """
+    kept = stored(w)
+    if kept is not None:
+        return kept
+    if catalog is None or w.adapter_version in (None, catalog.version):
+        return catalog
+    held = carried(w, catalog)
+    return catalog.model_copy(
+        update={
+            "version": w.adapter_version,
+            "settings": [s for s in catalog.settings if s.name in held],
+        }
+    )
+
+
+def is_newer(w: Workload, found: Adapter | None) -> bool:
+    """Whether the catalog has a newer version of the application's adapter that may run
+    in production (shipped with OpsTend, or approved by a person)."""
+    if found is None or found.status not in READY or not w.adapter_version:
+        return False
+    if found.id != w.adapter or found.version == w.adapter_version:
+        return False
+    here, there = parse_version(w.adapter_version), parse_version(found.version)
+    if here is None or there is None:
+        return True  # versions without numbers: another one is the newer one
+    return there[0] > here[0]
+
+
+# -- building it again -------------------------------------------------------------------
+
+
+def fits(setting: Setting, value: Any) -> bool:
+    """Whether a value kept from before is one the setting can take now."""
+    if value is None:
+        return True
+    if setting.type == SettingType.SELECT:
+        return str(value) in setting.options
+    if setting.type == SettingType.BOOLEAN:
+        return str(value).lower() in ("true", "false")
+    if setting.type == SettingType.NUMBER:
+        try:
+            float(str(value))
+        except ValueError:
+            return False
+    return True
+
+
+def held_secret(w: Workload, setting: Setting, before: Setting | None) -> str | None:
+    """The id of the secret the application holds for a secret setting, if any."""
+    names = [t.env for t in (before or setting).targets()]
+    names += [t.env for t in setting.targets()]
+    names.append(setting.name)
+    return next((w.secrets[n] for n in names if n in w.secrets), None)
+
+
+def _hosts(policy: NetworkPolicy) -> set[str]:
+    return set(policy.egress_hosts) if policy.egress == Egress.ALLOWLIST else set()
+
+
+def merged_network(
+    mine: NetworkPolicy, base: NetworkPolicy | None, new: NetworkPolicy
+) -> NetworkPolicy:
+    """The new adapter's way out with the person's own choices kept. Without the old
+    definition every choice is unknown, so what the application may reach stays."""
+    if base is None:
+        egress = max(Egress(mine.egress), Egress(new.egress), key=lambda e: WIDTH[e])
+        hosts = sorted(set(mine.egress_hosts) | set(new.egress_hosts))
+        return NetworkPolicy(egress=egress, egress_hosts=hosts, lan=mine.lan or new.lan)
+    egress = Egress(mine.egress) if mine.egress != base.egress else Egress(new.egress)
+    added = set(mine.egress_hosts) - set(base.egress_hosts)
+    removed = set(base.egress_hosts) - set(mine.egress_hosts)
+    hosts = sorted((set(new.egress_hosts) | added) - removed)
+    lan = mine.lan if mine.lan != base.lan else new.lan
+    return NetworkPolicy(egress=egress, egress_hosts=hosts, lan=lan)
+
+
+def merged_resources(mine: Resources, base: Resources | None, new: Resources) -> Resources:
+    """The new adapter's resources, except where a person chose others. Without the old
+    definition: the larger of both, so that nothing gets less than it had."""
+    out = {}
+    for name in ("cpus", "memory_mb", "storage_gb"):
+        here, there = getattr(mine, name), getattr(new, name)
+        if base is None:
+            out[name] = max(here, there)
+        else:
+            out[name] = here if here != getattr(base, name) else there
+    return Resources(**out)
+
+
+def merged_devices(
+    mine: list[DeviceRequest], base: list[DeviceRequest] | None, new: list[DeviceRequest]
+) -> list[DeviceRequest]:
+    if base is None:
+        known = {(d.kind, d.selector) for d in mine}
+        return [*mine, *(d for d in new if (d.kind, d.selector) not in known)]
+    return list(mine) if mine != base else list(new)
+
+
+def _port_key(service: str, port: Any) -> tuple[str, int, str]:
+    return service, int(port.container), str(port.protocol)
+
+
+def _newer_image(running: str, offered: str) -> bool:
+    """Whether the image that runs is a newer version of the same image than the
+    adapter's: an image update went beyond it, and the adapter update keeps it."""
+    if reference(running)[0] != reference(offered)[0]:
+        return False
+    here, there = parse_version(reference(running)[1]), parse_version(reference(offered)[1])
+    if here is None or there is None or here[1] != there[1]:
+        return False
+    return here[0] > there[0]
+
+
+def rebuilt(
+    current: Workload,
+    new: Adapter,
+    base: Adapter | None,
+    *,
+    digests: dict[str, str] | None = None,
+    values: dict[str, Any] | None = None,
+    secret_ids: dict[str, str] | None = None,
+) -> tuple[Workload, Notes]:
+    """`current` as the adapter `new` describes it. `base` is the definition it was
+    built from (None when unknown). `digests` names the digest of images the adapter
+    names by tag alone (from the registry check), `values` sets settings (a slot's
+    own, such as the names in a certificate), `secret_ids` names stored secrets for
+    secret settings the application does not hold yet. A secret the application lacks
+    and that OpsTend makes is given a stand-in id unless named there.
+    """
+    notes = Notes()
+    by_name = {s.name: s for s in new.settings}
+    before = {s.name: s for s in base.settings} if base else {}
+    kept: dict[str, Any] = {}
+    for name, value in current.settings.items():
+        setting = by_name.get(name)
+        if setting is None:
+            notes.dropped[name] = value
+        elif (name in before and before[name].type != setting.type) or not fits(setting, value):
+            notes.reset[name] = setting.default
+        else:
+            kept[name] = value
+    kept.update(values or {})
+    ids: dict[str, str] = {}
+    for s in new.settings:
+        if s.type != SettingType.SECRET:
+            if s.required and s.default is None and kept.get(s.name) in (None, ""):
+                notes.missing.append(s.name)
+            continue
+        held = held_secret(current, s, before.get(s.name))
+        if held:
+            ids[s.name] = held
+        elif s.generate or s.template:
+            ids[s.name] = f"new-{s.name}"
+        elif s.required:
+            notes.missing.append(s.name)
+    ids.update(secret_ids or {})
+    if notes.missing:
+        # Built without them, only to say what else would change.
+        relaxed = new.model_copy(
+            update={
+                "settings": [
+                    s.model_copy(update={"required": False}) if s.name in notes.missing else s
+                    for s in new.settings
+                ]
+            }
+        )
+        built = relaxed.instantiate(current.id, current.name, kept, ids)
+    else:
+        built = new.instantiate(current.id, current.name, kept, ids)
+
+    target = current.model_copy(deep=True)
+    target.adapter = new.id
+    target.adapter_version = new.version
+    target.definition = new.model_dump(mode="json")
+    target.services = built.services
+    target.settings = built.settings
+    target.secrets = built.secrets
+    target.files = built.files
+    target.tests = built.tests
+    target.network = merged_network(current.network, base.network if base else None, new.network)
+    target.resources = merged_resources(
+        current.resources, base.resources if base else None, new.resources
+    )
+    target.devices = merged_devices(current.devices, base.devices if base else None, new.devices)
+
+    # How each port is reachable is the person's where the port stays (a port closed
+    # off stays closed, and a new one of a closed application is closed too).
+    was = {_port_key(s.name, p): p for s in current.services for p in s.ports}
+    for service in target.services:
+        for port in service.ports:
+            old = was.get(_port_key(service.name, port))
+            if old is not None:
+                port.exposure, port.hostname = old.exposure, old.hostname
+            elif target.closed_off is not None:
+                key = f"{port.container}/{port.protocol}"
+                target.closed_off.setdefault(service.name, {})[key] = {
+                    "exposure": str(port.exposure),
+                    "hostname": port.hostname,
+                }
+                port.exposure, port.hostname = Exposure.INTERNAL, None
+
+    running = {s.name: s for s in current.services}
+    for service in target.services:
+        prev = running.get(service.name)
+        if not service.image:
+            continue
+        if prev is not None and prev.image and prev.image == service.image:
+            continue
+        if prev is not None and prev.image and _newer_image(prev.image, service.image):
+            notes.kept_images[service.name] = service.image
+            service.image = prev.image
+            continue
+        target.pins.pop(service.name, None)
+        if not pinned(service.image):
+            digest = (digests or {}).get(service.image)
+            if digest:
+                target.pins[service.name] = f"{reference(service.image)[0]}@{digest}"
+            else:
+                notes.unresolved.append(service.image)
+    names = {s.name for s in target.services}
+    target.pins = {k: v for k, v in target.pins.items() if k in names}
+
+    volumes = {v.name for s in target.services for v in s.volumes}
+    notes.lost_volumes = sorted(
+        {v.name for s in current.services for v in s.volumes if v.backup} - volumes
+    )
+    return Workload.model_validate(target.model_dump()), notes
+
+
+# -- what changes, in plain words ------------------------------------------------------
+
+
+def _version(image: str) -> str:
+    """An image as a preview names it: its tag and the start of its digest."""
+    tag, digest = tag_and_digest(image_parts(image)[2])
+    return f"{tag} ({digest[:19]})" if digest and tag else (digest[:19] or tag or image)
+
+
+def image_kind(before: str, after: str) -> str:
+    """rebuild, patch, minor, major, or other (another image altogether)."""
+    if reference(before)[0] != reference(after)[0]:
+        return "other"
+    old, new = reference(before)[1], reference(after)[1]
+    if old == new:
+        return "rebuild"
+    here, there = parse_version(old), parse_version(new)
+    if here is None or there is None or here[1] != there[1]:
+        return "other"
+    if here[0][0] != there[0][0]:
+        return "major"
+    if len(here[0]) > 2 and here[0][:2] == there[0][:2]:
+        return "patch"
+    return "minor"
+
+
+def _shown(value: Any) -> str:
+    return "–" if value in (None, "") else str(value)
+
+
+def _list(items: Any) -> str:
+    return ", ".join(sorted(str(i) for i in items))
+
+
+def _exact(target: Workload, service: ServiceSpec) -> str:
+    """The image a service runs after the update, by digest where one is known."""
+    image = service.image or ""
+    pin = target.pins.get(service.name)
+    if pin and not pinned(image):
+        return f"{image}@{pin.rpartition('@')[2]}"
+    return image
+
+
+def _new_port(reach: str, port: int, service: str) -> str:
+    if reach == "public":
+        return tr("New port {port} of {service}, reachable from the internet", port=port,
+                  service=service)  # fmt: skip
+    if reach == "lan":
+        return tr("New port {port} of {service}, reachable in your network", port=port,
+                  service=service)  # fmt: skip
+    return tr("New port {port} of {service}, reachable only inside the application", port=port,
+              service=service)  # fmt: skip
+
+
+def _wider_port(reach: str, port: int, service: str) -> str:
+    if reach == "public":
+        return tr("Port {port} of {service} becomes reachable from the internet", port=port,
+                  service=service)  # fmt: skip
+    return tr("Port {port} of {service} becomes reachable in your network", port=port,
+              service=service)  # fmt: skip
+
+
+def describe(
+    current: Workload, target: Workload, notes: Notes, base: Adapter | None, new: Adapter
+) -> tuple[list[str], bool, bool]:
+    """(what changes in plain words, whether a person must decide, whether only fixes
+    change). A person decides when the application may reach more than before: another
+    host or the internet, the local network, a port, a device or a capability."""
+    lines: list[str] = []
+    grows = False
+    fixes = True
+    before = {s.name: s for s in current.services}
+    after = {s.name: s for s in target.services}
+    for name, service in after.items():
+        prev = before.get(name)
+        if prev is None:
+            lines.append(tr("New service {service}: {image}", service=name,
+                            image=_version(_exact(target, service))))  # fmt: skip
+            fixes = False
+        elif prev.image != service.image:
+            kind = image_kind(prev.image or "", service.image or "")
+            fixes = fixes and kind in ("rebuild", "patch")
+            lines.append(tr("{service}: {before} → {after}", service=name,
+                            before=_version(prev.image or ""),
+                            after=_version(_exact(target, service))))  # fmt: skip
+    for name in sorted(set(before) - set(after)):
+        lines.append(tr("The service {service} is removed", service=name))
+        fixes = False
+    for name, image in sorted(notes.kept_images.items()):
+        lines.append(tr("{service} keeps {running}, newer than the adapter's {image}",
+                        service=name, running=_version(after[name].image or ""),
+                        image=_version(image)))  # fmt: skip
+
+    old_settings = set(current.settings) | {
+        s.name for s in (base.settings if base else []) if s.type == SettingType.SECRET
+    }
+    labels = {s.name: s.label for s in new.settings}
+    for s in new.settings:
+        if s.name in old_settings or s.name in notes.missing:
+            continue
+        if s.type == SettingType.SECRET:
+            if held_secret(current, s, None) or not (s.generate or s.template):
+                continue
+            lines.append(tr("New secret {setting}, made by OpsTend", setting=s.label))
+        elif base is None and target.settings.get(s.name) in (None, ""):
+            # Without the old definition an empty one may have been there all along.
+            continue
+        elif base is None or s.name not in {x.name for x in base.settings}:
+            lines.append(tr("New setting {setting}: {value}", setting=s.label,
+                            value=_shown(target.settings.get(s.name))))  # fmt: skip
+        else:
+            continue
+        fixes = False
+    for name, value in sorted(notes.dropped.items()):
+        lines.append(tr("The setting {setting} is dropped; it was {value}", setting=name,
+                        value=_shown(value)))  # fmt: skip
+        fixes = False
+    for name, value in sorted(notes.reset.items()):
+        lines.append(tr("The setting {setting} takes other values now and is reset to {value}",
+                        setting=labels.get(name, name), value=_shown(value)))  # fmt: skip
+        fixes = False
+    for name in notes.missing:
+        lines.append(tr("The new setting {setting} needs a value", setting=labels.get(name, name)))
+        fixes = False
+
+    mine, theirs = current.network, target.network
+    if (
+        WIDTH[Egress(theirs.egress)] > WIDTH[Egress(mine.egress)]
+        and theirs.egress == Egress.INTERNET
+    ):
+        lines.append(tr("May reach the internet"))
+        grows = True
+    elif theirs.egress == Egress.ALLOWLIST and mine.egress != Egress.INTERNET:
+        added = _hosts(theirs) - _hosts(mine)
+        if added:
+            lines.append(tr("May also reach {hosts}", hosts=_list(added)))
+            grows = True
+    gone = _hosts(mine) - _hosts(theirs) if theirs.egress != Egress.INTERNET else set()
+    if theirs.egress == Egress.NONE and mine.egress != Egress.NONE:
+        lines.append(tr("Reaches nothing outside any more"))
+    elif gone:
+        lines.append(tr("No longer reaches {hosts}", hosts=_list(gone)))
+    if mine.egress == Egress.INTERNET and theirs.egress == Egress.ALLOWLIST:
+        lines.append(tr("Reaches only {hosts} instead of the internet",
+                        hosts=_list(theirs.egress_hosts) or "–"))  # fmt: skip
+    if theirs.lan and not mine.lan:
+        lines.append(tr("May reach devices in your local network"))
+        grows = True
+    if (theirs.egress, set(theirs.egress_hosts), theirs.lan) != (
+        mine.egress,
+        set(mine.egress_hosts),
+        mine.lan,
+    ):
+        fixes = False
+
+    was = {_port_key(n, p): p for n, s in before.items() for p in s.ports}
+    now = {_port_key(n, p): p for n, s in after.items() for p in s.ports}
+    for key, port in sorted(now.items()):
+        old = was.get(key)
+        if old is None:
+            lines.append(_new_port(str(port.exposure), key[1], key[0]))
+            fixes = False
+            grows = grows or str(port.exposure) != "internal"
+        elif REACH.get(str(port.exposure), 0) > REACH.get(str(old.exposure), 0):
+            lines.append(_wider_port(str(port.exposure), key[1], key[0]))
+            fixes = False
+            grows = True
+    for key in sorted(set(was) - set(now)):
+        lines.append(tr("The port {port} of {service} is removed", port=key[1], service=key[0]))
+        fixes = False
+
+    old_volumes = {(n, v.name): v for n, s in before.items() for v in s.volumes}
+    new_volumes = {(n, v.name): v for n, s in after.items() for v in s.volumes}
+    for owner, name in sorted(set(new_volumes) - set(old_volumes)):
+        lines.append(tr("New volume {volume} of {service}", volume=name, service=owner))
+        fixes = False
+    for owner, name in sorted(set(old_volumes) - set(new_volumes)):
+        if name in notes.lost_volumes:
+            continue
+        lines.append(tr("The volume {volume} of {service} is no longer used", volume=name,
+                        service=owner))  # fmt: skip
+        fixes = False
+
+    known = {(d.kind, d.selector) for d in current.devices}
+    for d in target.devices:
+        if (d.kind, d.selector) not in known:
+            lines.append(tr("Asks for a device: {device}", device=f"{d.kind} {d.selector}".strip()))
+            grows = True
+            fixes = False
+    for name, service in after.items():
+        prev = before.get(name)
+        extra = set(service.capabilities) - set(prev.capabilities if prev else [])
+        if extra:
+            lines.append(tr("{service} gets the capability {capability}", service=name,
+                            capability=_list(extra)))  # fmt: skip
+            grows = True
+            fixes = False
+        if prev is not None and prev.read_only and not service.read_only:
+            lines.append(tr("{service} may write to its own image", service=name))
+            grows = True
+            fixes = False
+
+    if target.resources != current.resources:
+        r = target.resources
+        lines.append(tr("Resources: {cpus} CPUs, {memory} MB memory, {storage} GB storage",
+                        cpus=r.cpus, memory=r.memory_mb, storage=r.storage_gb))  # fmt: skip
+        fixes = False
+    for name, service in after.items():
+        prev = before.get(name)
+        if prev is not None and (prev.memory_mb, prev.cpus) != (service.memory_mb, service.cpus):
+            lines.append(tr("{service}: at most {cpus} CPUs and {memory} MB memory",
+                            service=name, cpus=service.cpus, memory=service.memory_mb))  # fmt: skip
+            fixes = False
+        if prev is not None and (prev.env, prev.command, prev.health, prev.user) != (
+            service.env,
+            service.command,
+            service.health,
+            service.user,
+        ):
+            fixes = False
+    if target.files != current.files:
+        lines.append(tr("Its configuration files change"))
+        fixes = False
+
+    if [_plain_test(t) for t in current.tests] != [_plain_test(t) for t in target.tests]:
+        names = ", ".join(str(t.get("name")) for t in target.tests)
+        lines.append(tr("Checks: {checks}", checks=names or "–"))
+    old_actions = {a.id: a for a in base.actions} if base else {}
+    for a in new.actions:
+        if base is not None and a.id not in old_actions:
+            lines.append(tr("New command: {command}", command=a.label))
+    for a in old_actions.values():
+        if a.id not in {x.id for x in new.actions}:
+            lines.append(tr("The command {command} is removed", command=a.label))
+    return lines, grows, fixes
+
+
+def _plain_test(t: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in t.items() if k not in ("ok", "detail")}
+
+
+def offer(
+    w: Workload, found: Adapter | None, digests: dict[str, str] | None = None
+) -> AdapterUpdate | None:
+    """The adapter update the catalog offers for `w`, or None."""
+    if found is None or not is_newer(w, found):
+        return None
+    base = stored(w)
+    try:
+        target, notes = rebuilt(w, found, base, digests=digests)
+    except ValueError as exc:  # a definition that cannot describe this application
+        return AdapterUpdate(current=w.adapter_version, version=found.version,
+                             blocked=str(exc)[:300])  # fmt: skip
+    lines, grows, fixes = describe(w, target, notes, base, found)
+    running = {s.name: s.image for s in w.services}
+    images = {
+        s.name: _exact(target, s)
+        for s in target.services
+        if s.image and running.get(s.name) != s.image
+    }
+    blocked = ""
+    labels = {s.name: s.label for s in found.settings}
+    if notes.lost_volumes:
+        blocked = tr(
+            "Version {version} of the adapter no longer has the volume {volume}, which holds "
+            "the application's data. Its author has to keep the volume's name between versions.",
+            version=found.version,
+            volume=_list(notes.lost_volumes),
+        )
+    elif notes.missing:
+        blocked = tr(
+            "Version {version} of the adapter needs a value for {setting}, which the "
+            "application does not have. Install the application again from the catalog "
+            "with that value.",
+            version=found.version,
+            setting=", ".join(labels.get(n, n) for n in notes.missing),
+        )
+    elif notes.unresolved:
+        blocked = tr(
+            "OpsTend does not know the exact image of {image} yet. Look for new versions first.",
+            image=_list(notes.unresolved),
+        )
+    return AdapterUpdate(
+        current=w.adapter_version,
+        version=found.version,
+        images=images,
+        changes=lines,
+        asks=grows,
+        fixes_only=fixes and not grows,
+        blocked=blocked,
+    )
+
+
+def covered(
+    items: list[ImageUpdate], update: AdapterUpdate | None, curated: bool
+) -> list[ImageUpdate]:
+    """The image updates still offered beside an adapter update. One for a service whose
+    image the adapter update changes is covered by it. For an adapter shipped with
+    OpsTend none is offered on its own: its images are tried together, in the versions
+    the adapter names, and a later image is offered once the application runs that
+    version of the adapter."""
+    if update is None or update.blocked:
+        return items
+    if curated:
+        return []
+    return [i for i in items if i.service not in update.images]
+
+
+def unpinned_images(found: Adapter) -> list[str]:
+    """Images of an adapter named by their tag alone: their digest comes from the
+    registry, so that the offer names exact bytes."""
+    return [s.image for s in found.services if s.image and not pinned(s.image)]

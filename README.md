@@ -38,7 +38,7 @@
 
 <p align="center">
   <kbd>Proxmox VE</kbd> <kbd>Debian · Ubuntu · Fedora · openSUSE · Alpine · Arch</kbd> <kbd>Podman</kbd>
-  <kbd>libvirt</kbd> <kbd>UniFi</kbd> <kbd>WireGuard</kbd> <kbd>Trivy · OSV · KEV · EPSS</kbd>
+  <kbd>libvirt</kbd> <kbd>UniFi · SNMP · OPNsense · OpenWrt · MikroTik</kbd> <kbd>WireGuard</kbd> <kbd>Trivy · OSV · KEV · EPSS</kbd>
   <kbd>Ollama · llama.cpp · vLLM</kbd> <kbd>Claude · OpenAI · Gemini</kbd>
 </p>
 
@@ -127,7 +127,7 @@ Each runs sealed in, with the devices and network access you allow – try it in
 
 - **Decisions first, not dashboards.** The start page shows what needs you: incidents, pending approvals and what OpsTend is fixing right now. Every change is a job with a plain-language preview, approval (or your policy), execution, readback and rollback.
 - **Proxmox and beyond.** Start, stop, snapshot, back up, clone and migrate VMs, LXC and containers with the same buttons on Proxmox VE, libvirt and Podman – on any Linux distribution and architecture.
-- **A network view that connects the dots.** UniFi ports, VLANs, PoE and Wi-Fi joined with Proxmox bridges, the network cards of VMs and containers, firewall rules and WireGuard. OpsTend finds what no single system sees – *a VM tagged VLAN 40 on a port that does not carry it* – and explains paths: *why can't my phone reach the media server?*
+- **A network view that connects the dots.** Ports, VLANs, PoE and Wi-Fi from your network sources (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux routers; several at once) joined with Proxmox bridges, the network cards of VMs and containers, firewall rules and WireGuard. OpsTend finds what no single system sees – *a VM tagged VLAN 40 on a port that does not carry it* – and explains paths: *why can't my phone reach the media server?*
 - **Applications in sealed boxes.** Each app gets its own network. A host firewall keeps it away from its host and your local network unless you allow it. Internet is off, limited to named hosts, or on – your choice; two apps talk only over a link you create. Containers run in their own user namespace: root inside is an unprivileged user on the host.
 - **Applications that update themselves safely.** New versions are first tried on a copy of the data; if one fails for real, data and the exact old version come back ([how](docs/app-updates.md)).
 - **A failed host is not the end.** Its applications can start on another host from their backups, after asking or by itself ([how, and its limits](docs/resilience.md)).
@@ -135,7 +135,7 @@ Each runs sealed in, with the devices and network access you allow – try it in
 - **Any software.** Give a GitHub repository or installation instructions: your model writes the adapter, OpsTend tries it in a sealed sandbox, and the model improves it from the results until the checks pass. You approve it before it runs ([how it works and its safety rules](docs/adapters.md)). Without AI, fixed rules make a first draft.
 - **Sandboxes before production.** Try an app in a time-limited copy with checks, then take it into operation with one click.
 - **Security on its own.** Packages and images scanned with Trivy or OSV, ranked by CISA KEV, EPSS and whether a service is reachable from outside; hardening checks for every host.
-- **Self-managing and highly available.** Applications are checked every 30 seconds and repaired, security updates run in the maintenance window, OpsTend updates itself in coordinated waves without losing quorum, and roles move off failed nodes – within budgets, cooldowns and a kill switch. Several nodes share the work; a Raft-replicated state survives the loss of the leader. (Rollouts to UniFi devices are tested against recorded data only.)
+- **Self-managing and highly available.** Applications are checked every 30 seconds and repaired, security updates run in the maintenance window, OpsTend updates itself in coordinated waves without losing quorum, and roles move off failed nodes – within budgets, cooldowns and a kill switch. Several nodes share the work; a Raft-replicated state survives the loss of the leader. (Network sources other than Linux routers, and rollouts to UniFi devices, are tested against recorded or hand-written answers only.)
 - **Works without AI.** Inventory, scans, updates and self-healing need no model. AI adds answers, guidance and help in consoles – with permissions that show exactly what each one adds.
 
 ## Meet Zorec
@@ -186,7 +186,7 @@ with fixed checks and switches only to a better one; the previous model stays as
 ```sh
 git clone https://github.com/grethel-labs/opstend && cd opstend
 uv sync && (cd web && npm ci && npm run build) && uv run opstend demo
-# open http://127.0.0.1:8080 – an example site with Proxmox, Linux, UniFi and a few real-looking problems
+# open http://127.0.0.1:8080 – an example site with Proxmox, Linux, two network sources (UniFi and an SNMP switch) and a few real-looking problems
 ```
 
 ## Install

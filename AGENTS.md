@@ -19,7 +19,7 @@ Read the skills before changing anything:
 
 - `.claude/skills/opstend-guidelines` – security invariants, UX language, automation rules, code conventions
 - `.claude/skills/opstend-maintenance` – layout, commands, CI, releases, dependencies
-- `.claude/skills/opstend-integration` – adding or extending Proxmox, Linux, UniFi or new integrations
+- `.claude/skills/opstend-integration` – adding or extending Proxmox, Linux, network sources (UniFi, SNMP, OPNsense, OpenWrt, MikroTik) or new integrations
 
 Checks before every push: `uv run ruff check src tests`, `uv run ruff format --check src tests`,
 `uv run mypy`, `uv run pytest`, `(cd web && npm run lint && npm run build && npm run test:e2e)`.

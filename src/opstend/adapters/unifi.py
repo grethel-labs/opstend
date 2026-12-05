@@ -1,12 +1,18 @@
-"""UniFi Network through the controller API (UniFi OS consoles and legacy controllers).
+"""UniFi Network as a network source, through the controller API (UniFi OS consoles and
+legacy controllers).
+
+Interface: the controller's private API (`/api/s/<site>`, cookie sign-in). This is a
+deviation from OpsTend's rule to use official interfaces: Ubiquiti's official Network
+API (API key) offers neither firewall rules nor port profiles. Tested against recorded
+responses only.
 
 Read: devices with port tables, LLDP neighbors, uplinks and PoE, clients,
 networks (VLANs), port profiles and firewall rules.
-Write (as jobs): restart or locate a device, upgrade firmware, power-cycle a
-PoE port, assign a port profile, block or reconnect a client.
+Write (as jobs): restart a device, upgrade firmware, power-cycle a PoE port, assign a
+port profile, block a client.
 
 Use a dedicated local account with the least role that covers the enabled
-features. The certificate is pinned during adoption.
+features. The certificate is pinned when the source is added.
 """
 
 from __future__ import annotations
@@ -28,6 +34,7 @@ from opstend.core.models import (
     Port,
     RuleAction,
 )
+from opstend.network.sources import Action, Read, SourceSnapshot, Unsupported
 
 KIND = {
     "ugw": DeviceKind.GATEWAY,
@@ -213,12 +220,22 @@ def map_firewall(raw: list[dict[str, Any]], networks: list[Network]) -> list[Fir
 
 
 class Unifi:
-    """A network module (see opstend.network.modules)."""
+    """A network source (see opstend.network.sources). Its changes were tested against
+    recorded responses only, never on real UniFi hardware."""
 
-    name = "unifi"
-    kind = "unifi"
-    # Its changes have not been tried on real UniFi hardware; they are shown as not possible.
-    capabilities: frozenset[str] = frozenset()
+    type = "unifi"
+    reads = frozenset(
+        {Read.DEVICES, Read.PORTS, Read.LINKS, Read.CLIENTS, Read.NETWORKS, Read.FIREWALL}
+    )
+    actions = frozenset(
+        {
+            Action.DEVICE_RESTART,
+            Action.DEVICE_UPGRADE,
+            Action.POE_CYCLE,
+            Action.PORT_PROFILE,
+            Action.CLIENT_BLOCK,
+        }
+    )
 
     def __init__(
         self,
@@ -230,9 +247,14 @@ class Unifi:
         unifi_os: bool = True,
         cert_pem: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        source_id: str = "unifi",
+        name: str = "UniFi",
+        location: str = "default",
     ) -> None:
         self.url = url.rstrip("/")
-        self.site = site
+        self.unifi_site = site  # the site inside the controller
+        self.id, self.name, self.site = source_id, name, location  # OpsTend's site
+        self.profiles: list[dict[str, str]] = []
         self.unifi_os = unifi_os
         self._creds = {"username": username, "password": password, "remember": False}
         self._csrf: str | None = None
@@ -243,7 +265,7 @@ class Unifi:
     @property
     def _api(self) -> str:
         prefix = "/proxy/network" if self.unifi_os else ""
-        return f"{prefix}/api/s/{self.site}"
+        return f"{prefix}/api/s/{self.unifi_site}"
 
     async def login(self) -> None:
         path = "/api/auth/login" if self.unifi_os else "/api/login"
@@ -276,21 +298,51 @@ class Unifi:
             raise UnifiError(f"{method} {path}: {meta.get('msg', 'error')}")
         return data.get("data", [])
 
-    async def snapshot(self) -> dict[str, Any]:
+    async def snapshot(self) -> SourceSnapshot:
         networks = map_networks(await self._call("GET", "/rest/networkconf"))
         profiles = await self._call("GET", "/rest/portconf")
         devices = map_devices(await self._call("GET", "/stat/device"), networks, profiles)
         clients = map_clients(await self._call("GET", "/stat/sta"), networks)
         rules = map_firewall(await self._call("GET", "/rest/firewallrule"), networks)
-        return {
-            "networks": networks,
-            "devices": devices,
-            "clients": clients,
-            "firewall": rules,
-            "profiles": [{"id": p["_id"], "name": p.get("name", "")} for p in profiles],
-        }
+        self.profiles = [{"id": p["_id"], "name": p.get("name", "")} for p in profiles]
+        return SourceSnapshot(devices=devices, networks=networks, clients=clients, firewall=rules)
 
     # -- actions ---------------------------------------------------------
+
+    async def act(
+        self, action: Action, target: dict[str, Any], params: dict[str, Any]
+    ) -> dict[str, Any]:
+        mac = str(target.get("mac", ""))
+        if action == Action.DEVICE_RESTART:
+            await self.restart_device(mac)
+        elif action == Action.DEVICE_UPGRADE:
+            await self.upgrade_device(mac)
+        elif action == Action.POE_CYCLE:
+            await self.power_cycle_port(mac, int(params["port"]))
+        elif action == Action.CLIENT_BLOCK:
+            await self.block_client(str(params["mac"]), bool(params.get("block", True)))
+        elif action == Action.PORT_PROFILE:
+            raw = await self.raw_device(mac)
+            prev = await self.set_port_profile(
+                raw["_id"], int(params["port"]), str(params["profile"]),
+                raw.get("port_overrides", []),
+            )  # fmt: skip
+            return {"device_id": raw["_id"], "previous": prev}
+        else:
+            raise Unsupported(f"UniFi cannot {action}")
+        return {}
+
+    async def undo(
+        self,
+        action: Action,
+        target: dict[str, Any],
+        params: dict[str, Any],
+        result: dict[str, Any],
+    ) -> None:
+        if action == Action.PORT_PROFILE and "previous" in result:
+            await self._call(
+                "PUT", f"/rest/device/{result['device_id']}", {"port_overrides": result["previous"]}
+            )
 
     async def restart_device(self, mac: str) -> None:
         await self._call("POST", "/cmd/devmgr", {"cmd": "restart", "mac": mac.lower()})

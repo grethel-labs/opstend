@@ -9,7 +9,7 @@ interface must update this page.
 | Interface | Standard | Notes |
 | --- | --- | --- |
 | Web app and API | HTTPS (TLS 1.2 and 1.3), REST with JSON, described in **OpenAPI 3.1** at `/api/openapi.json` | [API reference](api.md) |
-| Versions and changes | **Semantic Versioning**; an operation to be removed is announced with the `Deprecation` (RFC 9745) and `Sunset` (RFC 8594) headers and `deprecated` in the OpenAPI description | [compatibility](../compatibility.md); none is deprecated in 1.0 |
+| Versions and changes | **Semantic Versioning**; an operation to be removed is announced with the `Deprecation` (RFC 9745) and `Sunset` (RFC 8594) headers and `deprecated` in the OpenAPI description | [compatibility](../compatibility.md); none was deprecated in 1.0; `GET /api/network/modules` is since 4 December 2026 |
 | API tokens | **Bearer tokens** (RFC 6750) | the secret is an Ed25519 key; only its public half is stored |
 | Second factor | **TOTP** (RFC 6238), recovery codes | tested against the RFC's vectors |
 | Sign-in through your identity provider | **OpenID Connect** Authorization Code flow with **PKCE** (RFC 7636, S256), discovery, keys from **JWKS** (RFC 7517), asymmetric signatures only | groups map to roles; the local emergency account stays |
@@ -40,21 +40,36 @@ interface must update this page.
 | Linux machines | **OpenSSH** with pinned host keys; the distribution's package manager (apt, dnf, zypper, apk, pacman); **systemd** or OpenRC | commands run through an allowlist, never a shell string |
 | Containers | **OCI** images and runtime through **Podman**; networks and firewall with **nftables** | |
 | VMs on Linux | **libvirt** (`virsh`) | |
-| Linux routers | **iproute2** JSON (`ip -j`), the **dnsmasq** lease file, **nftables** (its own table `inet opstend_router`, stateful rules) | [network modules](../network-modules.md) |
-| UniFi | the controller's **private API** (`/api/s/<site>`, cookie sign-in) | **Deviation.** Ubiquiti's official Network API (API key) does not yet offer what OpsTend reads (firewall, port profiles); moving reads to it is on the list for network modules. Tested against recorded data only |
+| Network sources | see [below](#network-sources) | [network sources](../network-sources.md) |
 | Notifications: ntfy | the **ntfy publish API** (JSON), Bearer token | |
 | Notifications: e-mail | **SMTP** (RFC 5321) with **STARTTLS** (RFC 3207) or implicit **TLS** (RFC 8314), plain-text messages (RFC 5322) with `Auto-Submitted` (RFC 3834) | certificates checked |
 | Notifications: browsers | **Web Push** (RFC 8030), messages encrypted for the browser (**RFC 8291**, `aes128gcm` RFC 8188), the sender identified by **VAPID** (RFC 8292) | the RFC 8291 example reproduced byte for byte in the tests |
 | Notifications: webhooks | **Standard Webhooks** (HMAC-SHA256 over id, time and body; `webhook-id`, `webhook-timestamp`, `webhook-signature`) | verified against the specification's example |
 | Language models | **OpenAI Chat Completions** (also local servers), the **Anthropic Messages API** through the official SDK, **Ollama**'s chat API; tool calling in each | |
-| Model service run by OpsTend | [grethel-labs/inference](https://github.com/grethel-labs/inference) 0.1.0: **OpenAI Chat Completions** (`GET /v1/models`, `POST /v1/chat/completions`) over **TLS** with the service's own certificate authority, **Bearer** key (RFC 6750); connection data from `inference connect --format json`; images by **OCI** digest; models from **Hugging Face** over HTTPS, checked by **SHA-256** | the default; any adapter that meets the [ai-model contract](#ai-model-run-by-opstend) can take its place. [Model service](../model-service.md); the start is followed in the service's log, which has no standard format |
+| Model service run by OpsTend | [grethel-labs/inference](https://github.com/grethel-labs/inference) 0.3.0: **OpenAI Chat Completions** (`GET /v1/models`, `POST /v1/chat/completions`) over **TLS** with the service's own certificate authority, **Bearer** key (RFC 6750); connection data from `inference connect --format json`; images by **OCI** digest; models from **Hugging Face** over HTTPS, checked by **SHA-256** | the default; any adapter that meets the [ai-model contract](#ai-model-run-by-opstend) can take its place. [Model service](../model-service.md); the start is followed in the service's log, which has no standard format |
 | Certificates for published applications | **ACME** (RFC 8555) with the **HTTP-01** check or **TLS-ALPN-01** (RFC 8737), through Caddy; the directory is Let's Encrypt or any authority that speaks ACME, with its root certificate in PEM | no DNS-01 check; names not in public DNS get a certificate from Caddy's own authority |
 | Secrets of applications | the **OpenBao / HashiCorp Vault HTTP API**: KV version 2, AppRole, Shamir unseal; TLS with the server certificate pinned | [Secrets and OpenBao](../secrets.md) |
 | Backups outside the fleet | **restic** repositories on the **S3 API** or **SFTP** | encrypted before they leave |
 | Vulnerability data: built in | the **OSV** API (`/v1/querybatch` with paging, `/v1/vulns`) and schema, **CVSS** 3.x vectors, the **CISA KEV** feed (conditional requests), the **FIRST EPSS** API; Trivy's JSON report for images | [Vulnerability data](../vulnerability-data.md) |
-| Vulnerability data: a service | [grethel-labs/advisories](https://github.com/grethel-labs/advisories): `POST /v1/report` with a list of packages (OSV ecosystem names) or a **CycloneDX** document (written by Trivy), `GET /v1/status`, `GET /readyz`; Bearer key, TLS with your own authority | tested against a stand-in for the service, not yet against the service itself |
+| Vulnerability data: a service | [grethel-labs/advisories](https://github.com/grethel-labs/advisories): `POST /v1/report` with a list of packages (OSV ecosystem names) or a **CycloneDX** document (written by Trivy), `GET /v1/status`, `GET /readyz`; **Bearer** key (RFC 6750) over **TLS** (RFC 8446 or 5246) with your own authority; run by OpsTend (advisories 0.3.0): HTTPS only, the service's own authority read with `advisories connection` (JSON: `url`, `ca_pem` as **PEM**, RFC 7468), the address in the certificate's subject alternative names (**X.509**, RFC 5280) | tested against a stand-in for the service and against a server with a generated authority in CI, and against advisories 0.2.0 run by OpsTend on lab machines |
 | Releases | the **GitHub REST API**; when its limit for addresses without an account is used up, the release pages (`releases/latest`) and their **Atom** feed (RFC 4287) | downloads are verified the same way |
 | Diagrams | **PlantUML** | |
+
+## Network sources
+
+Every network source keeps one contract (`opstend.network.sources.NetworkSource`, see
+[network sources](../network-sources.md#for-developers)): it declares what it reads and
+which changes it can make, and makes no other. Certificates of HTTPS sources are pinned
+when the source is added; answers are read as data, never followed as redirects.
+
+| Source | Standard or official interface | Notes |
+| --- | --- | --- |
+| Linux routers | **iproute2** JSON (`ip -j`), the **dnsmasq** lease file, **nftables** (its own table `inet opstend_router`, stateful rules) | tested in the lab |
+| SNMP | **SNMPv3** (RFC 3411-3418) with the User-based Security Model (RFC 3414, authentication SHA-2 per RFC 7860, encryption AES per RFC 3826) or **SNMPv2c** (RFC 1901, 3416), GETBULK walks of **IF-MIB** (RFC 2863), **BRIDGE-MIB** (RFC 4188), **Q-BRIDGE-MIB** (RFC 4363), **LLDP-MIB** (IEEE 802.1AB), **ENTITY-MIB** (RFC 6933), **IP-MIB** (RFC 4293), **IP-FORWARD-MIB** (RFC 2096, the interface of the default route); through pysnmp 7.1 | read only; tested in virtual machines on RouterOS 7.24.7 (SNMPv3, SHA-1 and AES-128) and Net-SNMP 5.9 with lldpd on Debian 13 (SNMPv2c and SNMPv3, SHA-256 and AES-128), against recorded walks of both, and against snmpsim answering from a walk written from the MIBs |
+| OPNsense | the official **OPNsense REST API** (HTTP Basic with an API key and secret), JSON | read only; tested in a virtual machine on OPNsense 26.7 and against answers recorded there. OPNsense has no read-only API privileges for rules, NAT, VLANs and DHCP; OpsTend only sends `GET` |
+| OpenWrt | **ubus over HTTP**: JSON-RPC 2.0 to rpcd through uhttpd (`POST /ubus`, `session login`), as LuCI uses it; the calls an rpcd ACL allows | read only; tested in a virtual machine on OpenWrt 25.12.6 and against answers recorded there |
+| MikroTik | the official **RouterOS v7 REST API** (`/rest`, HTTP Basic over HTTPS), JSON | read only; tested in a virtual machine on RouterOS 7.24.7 (CHR) and against answers recorded there |
+| UniFi | the controller's **private API** (`/api/s/<site>`, cookie sign-in) | **Deviation.** Ubiquiti documents an official Network API with API keys; it does not offer firewall rules and port profiles, which OpsTend reads and changes, so OpsTend uses the private API the controller's own app uses. It can change with any controller update. Tested against recorded answers; changes were not tried on real UniFi hardware |
 
 ## Slot contracts
 
@@ -89,6 +104,12 @@ when all of the following hold:
    - `model`: the model to load. If it lists `options`, one of them is chosen; otherwise
      it is free text (letters, digits and `._:/@+-`, at most 200 characters). If there
      is no `model` setting, the service decides.
+   - `local_model`, only without `model`: the model a gateway's local engine loads at
+     start, chosen and sized the same way. A gateway names its models itself (for
+     example `local:qwen3.5-4b`), so Zorec does not ask for this value: it takes the
+     model the action `connection` marks as `default`. The memory OpsTend reserves is
+     what the model needs plus the memory of the services beside the one the setting
+     names with `service` (the gateway's own share).
    - `names` (string): the address or names clients use, for example for the service's
      own certificate. The host's address is the default.
    - `context` (number): the context window in tokens.
@@ -123,8 +144,10 @@ Optional extras, which only the adapters of grethel-labs have today:
 
 - **A model table** shipped with OpsTend (`catalog/inference-models.json`). It gives the
   download size and the memory each model needs. With it, OpsTend offers only models that
-  fit the host and reserves their memory plus 512 MB. Without it, the application
-  reserves the adapter's `resources`.
+  fit the host and reserves their memory plus 512 MB (plus a gateway's own share). It
+  serves the model service and the AI gateway with an engine (`inference-gateway`,
+  `inference-gateway-vulkan`). Without it, the application reserves the adapter's
+  `resources`.
 - **A start OpsTend reads in the log:** the download progress lines of the model service.
   With them, the job shows how far the download is, stops when it has not moved for 30
   minutes, and waits as long as the size needs at 1 MB/s plus 30 minutes. Without them,
@@ -163,6 +186,13 @@ Optional extras, which only the adapters of grethel-labs have today:
 - offer `vulnerability-data` in `provides`;
 - have exactly one service that publishes a port: the API above, plain HTTP inside the
   application's sealed network or HTTPS;
+- for HTTPS: have an action `connection` that prints one JSON object with `url`
+  (`https://`, on the published port) and `ca_pem` (the authority's certificate, PEM),
+  and optionally `names`; OpsTend runs it in a one-off container beside the service
+  after the install and after every update, change, restore or move, and trusts only
+  that authority. A setting `names` (optional) receives the address OpsTend reaches the
+  service at, for the certificate. Once an authority is known for the application,
+  OpsTend does not fall back to plain HTTP;
 - name every image by its digest;
 - have a setting `api_key` of type `secret` with `generate: true` and an `env`: OpsTend
   makes the key up, keeps it sealed, and the service accepts it as its first key.
@@ -263,10 +293,9 @@ serves; it counts every application in the list as reached from the internet. Wi
 an entry and without *I run a reverse proxy myself* the list is empty (`provider` is
 `none`): public entries that are still stored are served by nothing.
 
-## Not yet
+## Not built
 
-Not built (see the [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md)):
-**WebAuthn** passkeys, **ACME** certificates for OpsTend's own web app (published
-applications have them), **SNMP** and **LLDP** for network devices,
-and moving UniFi reads to Ubiquiti's official Network API once it covers what OpsTend
-reads and can be tested on real hardware.
+**WebAuthn** passkeys; **ACME** certificates for OpsTend's own web app (published
+applications have them); UniFi through Ubiquiti's official Network API; changes to
+network devices through SNMP, OPNsense, OpenWrt or MikroTik; SNMP traps. See the
+[roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).

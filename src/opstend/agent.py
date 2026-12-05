@@ -290,17 +290,30 @@ class Agent:
                 for watcher in watchers:
                     watcher.cancel()
 
-    async def _isolation_watchdog(self) -> None:
-        """Put the workload firewall back if something removed it (a reload, a flush)."""
+    async def _isolation_watchdog(self, every: float = 30.0) -> None:
+        """Build the workload firewall anew once the agent runs, then put it back if
+        something removed it (a reload, a flush).
+
+        The agent starts after every reboot, after every update to a new release (the
+        update restarts it last) and after a restart of its own. A table that is there
+        may still be stale: an earlier release built it, or it misses what changed since.
+        So the first round always rebuilds it from what is there now, and tries again
+        every round until that worked once.
+        """
         from opstend.workloads import isolation
 
+        rebuilt = False
         while True:
             try:
-                if await asyncio.to_thread(isolation.repair):
+                if not rebuilt:
+                    done = await asyncio.to_thread(isolation.apply)
+                    rebuilt = True
+                    log.info("workload firewall rebuilt at start: %s", done)
+                elif await asyncio.to_thread(isolation.repair):
                     log.warning("the workload firewall was missing and is restored")
             except Exception:
                 log.exception("could not check the workload firewall")
-            await asyncio.sleep(30)
+            await asyncio.sleep(every)
 
     async def _vpn_watchdog(self) -> None:
         """On external hosts: keep the VPN pointed at a live endpoint (see vpn.system)."""

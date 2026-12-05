@@ -19,7 +19,7 @@ see [your own model server](#your-own-model-server).
 
 ## What ships with OpsTend
 
-Release **0.1.0** of the service, vendored unchanged into `src/opstend/catalog/`:
+Release **0.3.0** of the service, vendored unchanged into `src/opstend/catalog/`:
 
 - `inference.yaml`: the CPU image, amd64 and arm64.
 - `inference-vulkan.yaml`: the Vulkan image, for a GPU passed in as a render node (AMD or
@@ -27,7 +27,7 @@ Release **0.1.0** of the service, vendored unchanged into `src/opstend/catalog/`
 - `inference-models.json`: the model table of the same release - which models exist,
   their size, SHA-256 and the memory they need.
 
-Release **0.2.0** of the same repository adds the AI gateway, vendored the same way:
+The same release brings the AI gateway, vendored the same way:
 
 - `inference-gateway.yaml`: the gateway with an engine on the CPU.
 - `inference-gateway-vulkan.yaml`: the gateway with an engine on a GPU through Vulkan.
@@ -35,6 +35,13 @@ Release **0.2.0** of the same repository adds the AI gateway, vendored the same 
 
 They are offered on the card but never chosen by themselves: the gateway pays off only
 when you sign in there (see [subscriptions](#subscriptions-and-the-automatic-choice)).
+When you choose a gateway with an engine, its local model (the setting `local_model`)
+is chosen like the model service's: from the same table, only what fits the host, the
+largest model meant for work first, none when only the test model or nothing fits. The
+memory counted includes the gateway's own 1024 MB beside the engine, and the card says
+so. Zorec then uses the model the gateway marks as its default, the one its engine
+loaded (`local:<model>`). The gateway alone (`inference-gateway-remote`) has no local
+model.
 
 All images are named by tag **and** digest; OpsTend pulls by digest and runs a system
 service only from an image named that way. The table is read from the copy that ships;
@@ -66,6 +73,12 @@ before you approve it.
 Until step 3 succeeds, Zorec stays as it was. If step 2 or 3 fails, the application
 stays installed and the job says so; **Connect to Zorec** on the same card tries step 3
 again once it runs.
+
+**After changes.** After an [adapter update](app-updates.md#adapter-updates), a change
+of settings, a restore or a move of the application Zorec uses, OpsTend runs the action
+*Show the connection data* again and takes over a new address or certificate authority.
+If the service no longer offers the model Zorec uses, OpsTend's log says so and Zorec
+keeps the source as it was; **Connect to Zorec** connects it again.
 
 Why not the service's one-off `inference fetch` before the start? It needs the
 application's volumes and network, which exist only once the application runs, and it

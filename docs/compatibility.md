@@ -19,6 +19,16 @@ the order of fields in an answer, pre-releases (the `preview` update channel), t
 and the internals (Python modules, the protocol between nodes, the files under
 `/var/lib/opstend`).
 
+## Added since 1.0
+
+Additions keep what 1.0 offered; a client that does not know them works as before.
+
+| Where | What |
+| --- | --- |
+| `POST /api/workloads/{workload_id}/actions` | `adapter` with the action `update`: install the [adapter update](app-updates.md#adapter-updates) offered for that version |
+| `GET /api/workloads/{workload_id}/updates`, `GET /api/app-updates` | `adapter`: the adapter update offered (`current`, `version`, `images`, `changes`, `asks`, `fixes_only`, `blocked`, `failed`), or `null` |
+| `POST /api/workloads/{workload_id}/settings` | 409 for a setting that only a newer version of the application's adapter has |
+
 ## Upgrades that were tested
 
 On 2 December 2026, on lab machines: the newest patch release of every minor version
@@ -35,7 +45,15 @@ not come back healthy is put back to its old version.
 An operation that is to be removed is marked in the API's answers with the `Deprecation`
 header ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), with `Sunset`
 ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) once a date is set, and with
-`deprecated` in the OpenAPI description. None is deprecated in 1.0.
+`deprecated` in the OpenAPI description. None was deprecated in 1.0. Since then:
+
+| Deprecated | Since | Instead | Sunset |
+| --- | --- | --- | --- |
+| `GET /api/network/modules` | 4 December 2026 | `GET /api/network/sources` (the same sources; the old list keeps its earlier ids and capability names) | none set |
+| configuration key `integrations.unifi` | 4 December 2026 | `integrations.network` with `type: unifi`; the old key is still read and taken over, with a warning in the log | none set |
+| action names `unifi.*` (for example `unifi.device_restart`) | 4 December 2026 | `network.*`; the old names run the new actions | none set |
+
+See [network sources](network-sources.md#earlier-names).
 
 ## Security
 
@@ -44,7 +62,9 @@ Report a vulnerability privately as described in
 
 ## What was not tested
 
-Everything above was tested on virtual machines in a lab. Changes on UniFi devices
-(shown as not possible, with the reason), arm64 servers, and real Macs and phones beyond
-the browser tests were not. See the
+Everything above was tested on virtual machines in a lab. So were the network sources
+OPNsense 26.7, OpenWrt 25.12.6, RouterOS 7.24.7 (over REST and over SNMP) and Net-SNMP
+5.9 on Debian 13, but not on hardware switches, firewalls or access points; UniFi only
+against recorded answers ([network sources](network-sources.md#kinds-of-source)).
+arm64 servers, and real Macs and phones beyond the browser tests, were not tested. See the
 [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).

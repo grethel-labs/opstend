@@ -36,7 +36,8 @@ class Run(BaseModel):
         default="",
         max_length=200,
         description="For an adapter with a model table or a list of models: one of them; "
-        "otherwise what its setting `model` takes (empty: its default)",
+        "otherwise what its setting `model` takes (empty: its default). For an AI gateway "
+        "with an engine: the local model the engine loads (its setting `local_model`)",
     )
     names: str = Field(
         default="",
@@ -198,7 +199,13 @@ def routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any]) -> None:
         }
         if model and found.id in ms.LOG_FORMAT:
             start["size"] = ms.gigabytes(int(model["size"]))
-        joined: dict[str, Any] = {"workload": wid, "model": model_value, "use": body.use}
+        # A gateway offers its engine's model under a name of its own: Zorec takes the
+        # one it marks as its default (the model the engine loaded).
+        joined: dict[str, Any] = {
+            "workload": wid,
+            "model": "" if fit.local else model_value,
+            "use": body.use,
+        }
         if url:
             joined["url"] = url
         then = [

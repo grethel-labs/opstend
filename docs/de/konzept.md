@@ -39,14 +39,14 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Mehrere Knoten teilen sich die Arbeit; der Cluster übersteht den Ausfall seines Leaders. Proxmox-Knoten lassen sich zu einem HA-Cluster verbinden.
 - Rechner lassen sich entfernen; ihr Zertifikat wird danach abgewiesen. Zertifikate erneuern sich selbst.
 - Eine Web-App für Handy und Desktop, auf Englisch, Deutsch, Französisch, Italienisch und Spanisch. Ihre Browser-Tests laufen in Chromium, Firefox und Safaris Browser-Engine (unter Linux, nicht auf echten Macs, iPhones oder Windows-PCs).
-- Netzwerkmodule haben eine gemeinsame Schnittstelle. Ein Linux-Rechner, der zwischen Netzen routet, zeigt seine Netze, VLANs und DHCP-Clients, und Verkehr zwischen ihnen wird als Auftrag gesperrt oder wieder erlaubt.
+- Netzwerkquellen haben eine gemeinsame Schnittstelle, und mehrere zugleich werden über MAC-Adresse, LLDP und Adresse zusammengeführt. Ein Linux-Rechner, der zwischen Netzen routet, zeigt seine Netze, VLANs und DHCP-Clients, und Verkehr zwischen ihnen wird als Auftrag gesperrt oder wieder erlaubt.
 
 **Noch nicht**
 
-- UniFi wird über die Konfigurationsdatei angebunden und ist nur gegen aufgezeichnete Daten getestet.
+- OPNsense, OpenWrt, MikroTik und SNMP sind auf virtuellen Maschinen getestet, nicht an Hardware-Switches, -Firewalls oder Access Points; UniFi nur gegen aufgezeichnete Antworten.
 - Vorerst verwaltet OpsTend nur Linux. Windows- und macOS-Rechner werden nicht verwaltet; von ihnen aus bedienst du OpsTend im Browser.
 - Rechte je Standort (wer welchen Standort bedienen darf).
-- Netzwerktechnik außer UniFi und Linux-Routern (OpenWrt, OPNsense, MikroTik).
+- SNMP, OPNsense, OpenWrt und MikroTik lesen nur; Änderungen gehen über UniFi und Linux-Router.
 
 <a id="self-maintenance"></a>
 

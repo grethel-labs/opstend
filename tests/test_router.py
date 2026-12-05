@@ -71,16 +71,16 @@ def check_ok(argv):
 
 async def test_it_reads_networks_vlans_clients_and_its_own_rules():
     snap = await LinuxRouter("linux:gw", "gw", "10.94.0.40", Machine(TABLE)).snapshot()
-    nets = {n.name: n for n in snap["networks"]}
+    nets = {n.name: n for n in snap.networks}
     assert set(nets) == {"eth0", "eth1.40", "eth1.41"}  # no loopback, containers, VPN
     assert nets["eth1.40"].vlan == 40 and nets["eth1.40"].subnet == "10.40.0.0/24"
     assert nets["eth1.40"].gateway == "10.40.0.1" and nets["eth1.40"].source == "linux-router"
-    (device,) = snap["devices"]
+    (device,) = snap.devices
     assert device.kind == "gateway" and [p.name for p in device.ports] == ["eth0", "eth1"]
-    clients = {c.ip: c for c in snap["clients"]}
+    clients = {c.ip: c for c in snap.clients}
     assert clients["10.40.0.10"].name == "cam-garden" and clients["10.40.0.10"].vlan == 40
     assert clients["10.41.0.10"].mac == "aa:bb:cc:00:41:10" and clients["10.41.0.10"].name is None
-    (rule,) = snap["firewall"]
+    (rule,) = snap.firewall
     assert rule.action == "drop" and rule.src.endswith(":eth1.40") and rule.dst.endswith(":eth1.41")
 
 

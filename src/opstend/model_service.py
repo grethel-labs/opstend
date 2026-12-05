@@ -47,6 +47,7 @@ from pydantic import BaseModel
 
 from opstend import i18n
 from opstend.i18n import tr
+from opstend.workloads import first_start
 from opstend.workloads.catalog import (
     CATALOG_DIR,
     Adapter,
@@ -69,6 +70,9 @@ GPU_ADAPTER = "inference-vulkan"  # chosen first when the host has a GPU OpsTend
 # by OpsTend"); every other required setting needs a default.
 KEY_SETTING = "api_key"
 MODEL_SETTING = "model"
+# A gateway's local engine: the model it loads at start. Filled and sized like `model`,
+# but the service names its models itself (`local:<id>`), so it is not what Zorec asks for.
+LOCAL_MODEL_SETTING = "local_model"
 NAMES_SETTING = "names"
 CONTEXT_SETTING = "context"
 CONNECTION = "connection"  # the adapter's action that prints the connection data
@@ -76,18 +80,22 @@ PRESET = "inference"  # how a model source made by this module is marked
 TABLE = CATALOG_DIR / "inference-models.json"
 # Extras for adapters OpsTend knows: their model table (size, memory per model) and the
 # lines their log says how far the first start is (`read_log`).
-TABLES = {"inference": TABLE, "inference-vulkan": TABLE}
+# The gateway's engine is the model service of the same repository; the table of 0.1.0
+# gives the same sizes and memory as the one of 0.2.0, which the gateway was released with.
+TABLES = {
+    "inference": TABLE,
+    "inference-vulkan": TABLE,
+    "inference-gateway": TABLE,
+    "inference-gateway-vulkan": TABLE,
+}
 LOG_FORMAT = frozenset({"inference", "inference-vulkan"})
 # The AI gateway: subscriptions and cloud connections besides local models. It is offered
 # but never chosen by itself: it is worth it only to someone who signs in there.
 GATEWAYS = frozenset({"inference-gateway", "inference-gateway-vulkan", "inference-gateway-remote"})
 MARGIN_MB = 512  # reserved beyond what the model table says the model needs
-MIN_RATE = 1_000_000  # bytes per second the first start is given at least
-BASE_PATIENCE = 1800.0  # for pulling the image, loading the model and the first answer
-OPEN_PATIENCE = 7200.0  # the first start of a service without a model table
-STALL = 1800.0  # a download that does not move for this long has failed
-STOPPED = 4  # polls in a row its container does not run: it has stopped
-POLL = 15.0
+# How long a first start may take and how it is followed: `opstend.workloads.first_start`.
+STALL = first_start.STALL  # a download that does not move for this long has failed
+POLL = first_start.POLL
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 _MODEL_TEXT = re.compile(r"[A-Za-z0-9._:/@+-]{1,200}")
 _PATH = re.compile(r"/[A-Za-z0-9._~/-]{0,100}")
@@ -136,7 +144,7 @@ class Fit:
     service: str = ""  # the service with the API
     port: int = 0  # its port, published in your network
     key: Setting | None = None  # the generated secret that becomes the client key
-    model: Setting | None = None
+    model: Setting | None = None  # `model`, else a gateway's `local_model`
     names: Setting | None = None
     context: Setting | None = None
     connection: ControlAction | None = None
@@ -144,6 +152,23 @@ class Fit:
     @property
     def ok(self) -> bool:
         return not self.missing
+
+    @property
+    def local(self) -> bool:
+        """The model setting chooses what a local engine loads (`local_model`); the
+        service offers it under a name of its own, so Zorec takes the model the service
+        marks as its default.
+        """
+        return self.model is not None and self.model.name == LOCAL_MODEL_SETTING
+
+    def beside(self) -> tuple[int, list[str]]:
+        """Memory (MB) of the services beside the one that loads the model, and their
+        names: a gateway's own share. Nothing when the model setting names no service.
+        """
+        if self.model is None or not self.model.service:
+            return 0, []
+        others = [s for s in self.adapter.services if s.name != self.model.service]
+        return sum(s.memory_mb for s in others), [s.name for s in others]
 
     @property
     def model_kind(self) -> str:
@@ -214,20 +239,25 @@ def contract(found: Adapter) -> Fit:
         missing.append(why)
     by_name = {s.name: s for s in found.settings}
     for s in found.settings:
-        if s is key or s.name in (MODEL_SETTING, NAMES_SETTING, CONTEXT_SETTING):
+        if s is key or s.name in (
+            MODEL_SETTING,
+            LOCAL_MODEL_SETTING,
+            NAMES_SETTING,
+            CONTEXT_SETTING,
+        ):
             continue
         if s.required and s.default is None and not s.generate and not s.template:
             missing.append(
                 tr(
                     "Its setting {setting} is required and has no default; OpsTend fills only "
-                    "model, names, context and the key.",
+                    "model (or local_model), names, context and the key.",
                     setting=s.name,
                 )
             )
     action = next((a for a in found.actions if a.id == CONNECTION), None)
-    model = by_name.get(MODEL_SETTING)
+    model = by_name.get(MODEL_SETTING) or by_name.get(LOCAL_MODEL_SETTING)
     if model is not None and model.type == "secret":
-        missing.append(tr("Its setting model must not be a secret."))
+        missing.append(tr("Its setting {setting} must not be a secret.", setting=model.name))
         model = None
     names = by_name.get(NAMES_SETTING)
     context = by_name.get(CONTEXT_SETTING)
@@ -307,22 +337,19 @@ def entry(model_id: str, adapter_id: str = DEFAULT_ADAPTER) -> dict[str, Any] | 
 
 
 def model_setting(found: Adapter) -> Setting | None:
-    return next((s for s in found.settings if s.name == MODEL_SETTING), None)
+    """The setting that chooses the model: `model`, else a gateway's `local_model`."""
+    by_name = {s.name: s for s in found.settings}
+    return by_name.get(MODEL_SETTING) or by_name.get(LOCAL_MODEL_SETTING)
 
 
 def patience(model: dict[str, Any] | None) -> float:
     """How long the first start may take: the download at 1 MB/s, plus half an hour;
-    two hours when the size is not known.
+    two hours when the size is not known (`first_start.patience`).
     """
-    size = int((model or {}).get("size") or 0)
-    return BASE_PATIENCE + size / MIN_RATE if size else OPEN_PATIENCE
+    return first_start.patience(int((model or {}).get("size") or 0))
 
 
-def waiting_time(seconds: float) -> str:
-    minutes = math.ceil(seconds / 60)
-    if minutes < 120:
-        return tr("{minutes} minutes", minutes=minutes)
-    return tr("{hours} hours", hours=math.ceil(minutes / 60))
+waiting_time = first_start.waiting_time
 
 
 def gigabytes(size: int) -> str:
@@ -364,11 +391,13 @@ def room(rt: Runtime, host_doc: dict[str, Any]) -> tuple[float, int]:
     return (found[0].free_cpu, found[0].free_memory_mb) if found else (0.0, 0)
 
 
-def resources(found: Adapter, model: dict[str, Any] | None, free_cpu: float) -> Any:
+def resources(
+    found: Adapter, model: dict[str, Any] | None, free_cpu: float, beside_mb: int = 0
+) -> Any:
     """What the application reserves: the memory the chosen model needs when a model
-    table says it (the adapter's own figure fits only its default model), otherwise the
-    adapter's; and the adapter's CPUs, or fewer on a smaller host - CPU time is shared,
-    memory is not.
+    table says it (the adapter's own figure fits only its default model), plus what the
+    services beside the engine need (a gateway's own share), otherwise the adapter's; and
+    the adapter's CPUs, or fewer on a smaller host - CPU time is shared, memory is not.
     """
     from opstend.workloads.models import Resources
 
@@ -377,7 +406,7 @@ def resources(found: Adapter, model: dict[str, Any] | None, free_cpu: float) -> 
         return found.resources.model_copy(update={"cpus": cpus})
     return Resources(
         cpus=cpus,
-        memory_mb=int(model["needs"]["memory_mb"]) + MARGIN_MB,
+        memory_mb=int(model["needs"]["memory_mb"]) + MARGIN_MB + beside_mb,
         storage_gb=max(found.resources.storage_gb, math.ceil(int(model["size"]) / 1e9) + 2),
     )
 
@@ -422,7 +451,7 @@ def candidate(
     placeholders = {s.name: f"preview-{s.name}" for s in found.settings if s.type == "secret"}
     values = settings_for(fit, model or "preview", host_doc.get("address") or "x")
     w = found.instantiate(wid, found.name, values, placeholders)
-    w.resources = resources(found, known, free_cpu)
+    w.resources = resources(found, known, free_cpu, fit.beside()[0])
     others = _others(rt, wid)
     host = Host.model_validate(host_doc)
     ranked = candidates(w, [host], [], reservations(others), found.architectures, others)
@@ -494,7 +523,10 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
     """For one host: every adapter that provides an AI model (with what it misses of the
     contract), and every model each one that meets it offers there, whether it fits, why
     not, and which is chosen first: the default adapter, the GPU image when the host has a
-    GPU OpsTend knows a driver for, and its largest model that fits and is meant for work.
+    GPU OpsTend knows a driver for. Within each adapter its largest model that fits and is
+    meant for work is chosen first (`preselected`), none when no such model fits; this
+    holds for an AI gateway's local model too, while the gateway itself is never chosen
+    first.
     """
     gpu = gpu_of(host_doc)
     _, free_mem = room(rt, host_doc)
@@ -527,6 +559,7 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
         if not fit.ok:
             continue
         kind = fit.model_kind
+        share, beside = fit.beside()
         rows: list[tuple[str, dict[str, Any] | None]]
         if kind == "table" and fit.model is not None:
             rows = [(m["id"], m) for m in table(found.id) if m["id"] in fit.model.options]
@@ -547,6 +580,15 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
             if known and known.get("purpose") == "test":
                 notes.append(
                     tr("For trying the installation: small and quick, not meant for work.")
+                )
+            if known and share:
+                notes.append(
+                    tr(
+                        "The memory includes {memory} MB for the services beside the model "
+                        "({services}).",
+                        memory=share,
+                        services=", ".join(beside),
+                    )
                 )
             out.append(
                 {
@@ -571,6 +613,7 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
                     "preselected": False,
                 }
             )
+    # The model chosen first: never a gateway, a GPU image only for a GPU OpsTend knows.
     usable = [
         c
         for c in out
@@ -580,17 +623,26 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
         and (not c["gpu"] or gpu == "yes")
     ]
     order = {DEFAULT_ADAPTER: 1, GPU_ADAPTER: 2 if gpu == "yes" else 0}
-    if usable:
-        best = max(
-            usable,
-            key=lambda c: (
-                order.get(c["adapter"], 0) > 0,
-                c["needs_memory_mb"],
-                order.get(c["adapter"], 0),
-            ),
-        )
+    best = max(
+        usable,
+        key=lambda c: (
+            order.get(c["adapter"], 0) > 0,
+            c["needs_memory_mb"],
+            order.get(c["adapter"], 0),
+        ),
+        default=None,
+    )
+    if best:
         best["preselected"] = True
-    chosen = next((c["adapter"] for c in out if c["preselected"]), None)
+    # Within each adapter that offers a list of models (an AI gateway's local model too):
+    # its largest model that fits and is meant for work, for when a person chooses it.
+    for a in adapters:
+        if a["model"] not in ("table", "select"):
+            continue
+        mine = [c for c in out if c["adapter"] == a["id"] and c["fits"] and c["purpose"] != "test"]
+        if mine:
+            max(mine, key=lambda c: c["needs_memory_mb"])["preselected"] = True
+    chosen = best["adapter"] if best else None
     chosen = chosen or next(
         (a["id"] for a in adapters if a["ok"] and a["id"] not in GATEWAYS), None
     )
@@ -860,19 +912,6 @@ def workload_key(rt: Runtime, workload_id: str) -> str:
     return str(rt.vault.reveal(secret_id))
 
 
-async def _log(runner: Any, container: str) -> tuple[bool | None, str]:
-    """(running, the last lines of its log); running is None when it does not exist."""
-    state = await runner.run(
-        ["podman", "inspect", "--format", "{{.State.Running}}", container],
-        check=False,
-        timeout=30,
-    )
-    if state.code != 0:
-        return None, ""
-    logs = await runner.run(["podman", "logs", "--tail", "60", container], check=False, timeout=30)
-    return state.stdout.strip() == "true", f"{logs.stdout}\n{logs.stderr}"
-
-
 def _api_of(rt: Runtime, doc: dict[str, Any]) -> tuple[str, int, bool]:
     """The service and port of the API of an application, and whether OpsTend reads how far
     its start is in its log.
@@ -882,22 +921,6 @@ def _api_of(rt: Runtime, doc: dict[str, Any]) -> tuple[str, int, bool]:
     if fit is None or not fit.service:
         raise RuntimeError(tr("This application is not the model service."))
     return fit.service, fit.port, found is not None and found.id in LOG_FORMAT
-
-
-async def _port_open(w: Any, runner: Any, service: str, port: int) -> bool:
-    """One attempt to open the API port from inside the application's network, as its
-    TCP checks do (curl's telnet scheme ends with a timeout once connected).
-    """
-    from opstend.workloads import manager
-
-    found = await runner.run(
-        ["podman", "run", "--rm", "--network", w.network_name, "--cap-drop=ALL",
-         manager.PROBE_IMAGE, "-sS", "--max-time", "5", "-o", "/dev/null",
-         f"telnet://{service}:{port}"],
-        check=False,
-        timeout=60,
-    )  # fmt: skip
-    return bool(found.code in (0, 28, 49))
 
 
 async def wait_for_start(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
@@ -942,63 +965,23 @@ async def wait_for_start(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     if host_id not in machines:
         raise RuntimeError(tr("No managed Linux host for this workload"))
     runner = machines[host_id].runner
-    container = w.container(service)
-    moved_at, last_done, stopped = time.monotonic(), -1.0, 0
-    text: Any = ""
-    share: float | None = None
+    seen_by = first_start.Watch(
+        workload=w.name, service=service, port=port, allowed=allowed, reads_log=reads_log,
+        model=name,
+    )  # fmt: skip
+
+    async def say(text: Any, share: float | None) -> None:
+        await _progress(rt, job_id, text, share)
+
     try:
-        while True:
-            waited = time.monotonic() - started
-            running, log = await _log(runner, container)
-            if running is None:
-                raise RuntimeError(
-                    tr("The container of {workload} is gone; deploy it again.", workload=w.name)
-                )
-            if reads_log:
-                seen = read_log(log)
-                if seen.phase == "failed":
-                    raise RuntimeError(
-                        tr("The model service did not start: {reason}", reason=seen.reason)
-                    )
-                if seen.phase == "serving" and running:
-                    break
-                if seen.done_gb is not None and seen.done_gb > last_done:
-                    moved_at, last_done = time.monotonic(), seen.done_gb
-                if seen.phase == "downloading" and time.monotonic() - moved_at > STALL:
-                    raise RuntimeError(
-                        tr(
-                            "The download of {model} has not moved for {minutes} minutes. Check "
-                            "that the host reaches huggingface.co; the application stays "
-                            "installed, and its next start goes on from what is there.",
-                            model=name,
-                            minutes=int(STALL // 60),
-                        )
-                    )
-                text, share = progress_text(seen, name, int(waited // 60)), seen.share
-            else:
-                stopped = 0 if running else stopped + 1
-                if stopped >= STOPPED:
-                    last = next((x.strip() for x in reversed(log.splitlines()) if x.strip()), "")
-                    raise RuntimeError(
-                        tr(
-                            "{workload} stopped before its API answered. Its log ends with: {line}",
-                            workload=w.name,
-                            line=last[-300:] or "–",
-                        )
-                    )
-                if running and await _port_open(w, runner, service, port):
-                    break
-                text, share = waiting_text(w.name, port, int(waited // 60)), None
-            if waited > allowed:
-                raise RuntimeError(
-                    tr(
-                        "The model service did not start within {time}. It stays installed; "
-                        "look at its log on its page, then connect it to Zorec there.",
-                        time=waiting_time(allowed),
-                    )
-                )
-            await _progress(rt, job_id, text, share)
-            await asyncio.sleep(POLL)
+        await first_start.follow(
+            w, runner, seen_by, say, poll=POLL, stall=STALL,
+            late=lambda allowed: tr(
+                "The model service did not start within {time}. It stays installed; "
+                "look at its log on its page, then connect it to Zorec there.",
+                time=allowed,
+            ),
+        )  # fmt: skip
         tests = await manager.smoke_tests(w, runner)
         doc = _workload(rt, p["workload"])
         doc = {**doc, "tests": tests, "message": ""}
@@ -1006,19 +989,13 @@ async def wait_for_start(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
         doc["state"] = "failed" if failed else "running"
         await rt.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
         if failed:
-            raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
+            raise RuntimeError(manager.checks_failed(failed))
     finally:
         await _done_starting(rt)
     return {"seconds": int(time.monotonic() - started)}
 
 
-def waiting_text(workload: str, port: int, minutes: int) -> Any:
-    return tr(
-        "Waiting for {workload} to answer on port {port} ({minutes} minutes so far)",
-        workload=workload,
-        port=port,
-        minutes=minutes,
-    )
+waiting_text = first_start.waiting_text
 
 
 def _demo_connection(doc: dict[str, Any], url: str = "") -> dict[str, Any]:
@@ -1189,6 +1166,54 @@ async def connect(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def follow(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
+    """After the application Zorec uses was built again (an adapter update, a change of
+    settings, a restore, a move): read its connection again, as `connect` does after the
+    installation, and take over a new address or authority. Nothing happens for any
+    other application or one without the action `connection`.
+    """
+    managed = load(rt)
+    wid = str(p.get("workload") or "")
+    if managed is None or managed.workload != wid:
+        return {}
+    doc = _workload(rt, wid)
+    found = rt.adapters().get(doc.get("adapter") or "")
+    fit = contract(found) if found else None
+    if fit is None or fit.connection is None:
+        return {}
+    if rt.demo:
+        data = _demo_connection(doc)
+    else:
+        live: Any = rt.backend  # only the live backend runs commands in containers
+        output = await live.backup_ops().run_command(
+            wid, fit.connection.command, fit.connection.service
+        )
+        data = parse_connection(output)
+    ai = rt.ai
+    cfg = ai.provider(managed.provider)
+    if cfg is None:
+        return {}
+    offered = [str(m.get("id")) for m in data.get("models") or [] if m.get("id")]
+    if offered and cfg.model not in offered:
+        raise RuntimeError(
+            tr("The model service does not offer {model}; it offers {models}.",
+               model=cfg.model or "–", models=", ".join(offered))
+        )  # fmt: skip
+    url, ca_pem = str(data["url"]), data.get("ca_pem") or None
+    if (cfg.url, cfg.ca_pem) == (url, ca_pem):
+        return {"changed": False}
+    new = ai.model_copy(deep=True)
+    new.providers = [
+        x.model_copy(update={"url": url, "ca_pem": ca_pem}) if x.id == cfg.id else x
+        for x in new.providers
+    ]
+    await rt.save_ai(new)
+    await save(rt, managed.model_copy(update={"address": url}))
+    rt.publish({"type": "zorec.settings"})
+    rt.audit.record("opstend", "model_service.follow", f"workload/{wid}", detail={"url": url})
+    return {"changed": True}
+
+
 async def forget(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     """Zorec stops using the service: its model source and the copy of the key go."""
     managed = load(rt)
@@ -1262,6 +1287,8 @@ async def action(rt: Runtime, name: str, p: dict[str, Any]) -> Any:
         return await connect(rt, p)
     if name == "model_service.forget":
         return await forget(rt, p)
+    if name == "model_service.follow":
+        return await follow(rt, p)
     if name == "verify:model_service.start":
         doc = rt.store.get("workload", p["workload"]) or {}
         return doc.get("state") == "running" and all(t.get("ok") for t in doc.get("tests") or [])

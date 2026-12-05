@@ -72,18 +72,22 @@ vor und lädt sie mit Prüfsumme. Zorec arbeitet bis dahin regelbasiert. Beim Ei
 wählt man: **keine KI, hier betreiben oder externe API**. Der Dienst bekommt keine
 Geheimnisse und kann nichts im Cluster auslösen.
 
-## Netzwerk-Module
+## Netzwerkquellen
 
-UniFi ist **ein** Modul unter mehreren. Jedes Netzwerk-Modul meldet, was es kann
-(Geräte, Anschlüsse, Netze, Clients, Firewall-Regeln lesen; VLANs, Regeln, Firmware
-ändern). Netzkarte und Prüfungen arbeiten nur mit diesen allgemeinen Begriffen, und die
-App bietet nur an, was das Modul beherrscht.
-
-Reihenfolge: UniFi auf die gemeinsame Schnittstelle bringen, dann ein Linux-Router
-(nftables, Bridges, VLANs) als zweites, im Lab prüfbares Modul, danach OpenWrt, OPNsense
-und MikroTik; für unbekannte Switches nur lesend über SNMP/LLDP. Jedes Modul zeigt
-ehrlich, ob es an echter Hardware geprüft ist. Ändernder Netzwerk-Code kommt nie
+UniFi ist **eine** Netzwerkquelle unter mehreren. Jede Quelle meldet, was sie lesen
+(Geräte, Anschlüsse, LLDP-Nachbarn, Netze, Clients, Firewall-Regeln, Portweiterleitungen,
+DHCP-Leases) und ändern kann (Neustart, Firmware, PoE, Portprofile, VLANs, Sperren).
+Netzkarte und Prüfungen arbeiten nur mit diesen allgemeinen Begriffen, mehrere Quellen
+zugleich werden zu einem Bild zusammengeführt, und die App bietet nur an, was eine Quelle
+beherrscht. Jede Quelle zeigt, wie sie geprüft ist. Ändernder Netzwerk-Code kommt nie
 ungeprüft aus der KI.
+
+**Gebaut:** die gemeinsame Schnittstelle; UniFi und der Linux-Router darauf; SNMP,
+OPNsense, OpenWrt und MikroTik lesend über ihre offiziellen Schnittstellen; jede davon in
+der App hinzufügbar; das Zusammenführen ([Netzwerkquellen](../network-sources.md)).
+**Nicht gebaut:** Änderungen über SNMP, OPNsense, OpenWrt und MikroTik (eine Änderung
+braucht eine dokumentierte Schnittstelle und einen Test an einem echten Gerät); UniFi
+über Ubiquitis offizielle Network API, die keine Firewall-Regeln und Portprofile bietet.
 
 ## Zusammengehörige Anwendungen
 
@@ -128,7 +132,8 @@ Stand dieser Stufe:
 ## Reihenfolge
 
 1. ~~Verwaltete Knoten ohne Datenkopie und Schlüssel; Controller wählbar~~ (umgesetzt).
-2. Schnittstelle für Netzwerk-Module: UniFi umziehen, Linux-Router als zweites Modul.
+2. ~~Schnittstelle für Netzwerkquellen: UniFi und Linux-Router darauf; SNMP, OPNsense,
+   OpenWrt und MikroTik~~ (gebaut; nur lesend, außer UniFi und Linux-Routern).
 3. Verbünde und Konnektoren, auch über Hosts.
 4. Steckplätze im Adapter-Format; als Erstes Identität (OpsTend-Anmeldung per OIDC mit
    Gruppen, Notfall-Konto bleibt), dann OpenBao, Zugangs-Vermittler, Modell-Dienst.

@@ -62,6 +62,52 @@ as it is. Passwords OpsTend generated cannot be changed (a database keeps the pa
 its data was created with), and values composed from your settings are recomposed. Some
 software reads a password only at its first start; then change it in the software.
 
+## Newer versions of an adapter
+
+An installed application keeps the definition it was installed with. When a newer version
+of its adapter is in the catalog (shipped with OpsTend, or imported and approved), the
+application is offered an [adapter update](app-updates.md#adapter-updates) that builds it
+again from the new definition and keeps its settings, secrets and data. For that to work,
+a new version of an adapter must keep:
+
+- **Setting names.** The value a person chose is kept under the setting of the same name.
+  A setting that is renamed loses its value; one that is removed is dropped. One whose
+  `type` changes (or whose `options` no longer contain the value) goes back to its
+  default. A new required setting needs a `default`, or the update is not offered.
+- **Secret settings.** A secret is found again by its setting name or its variable
+  (`env`); keep one of them. Secrets OpsTend made are kept, never made anew: a database
+  keeps the password its data was created with.
+- **Volume names.** Data lives in volumes by their name. A version without a volume that
+  is backed up (`backup: true`, the default) is not offered, because the data would stay
+  behind. A volume left out of backups (downloads, caches) may go.
+- **Service names.** Each service keeps its image and how its ports are reachable by its
+  name.
+
+Everything else may change: images, variables, ports, the hosts it may reach, resources,
+checks and commands. What lets the application reach more than before (another host, a
+port reachable from outside, a device, a capability) always waits for a person.
+
+## A first start that takes long
+
+Some software downloads or prepares much before it answers, such as a model of several
+gigabytes. Its checks would fail long before it is ready, so an adapter says so:
+
+```yaml
+first_start:
+  download_gb: 1.4   # about what the first start downloads
+```
+
+OpsTend then installs it in two steps of one job: it starts the application and checks
+only its way out, then waits until the port of its first check opens and runs all its
+checks. It waits as long as the download needs at 1 MB/s, plus half an hour; two hours
+when `first_start` gives no size. The same wait applies when an update, changed settings
+or a backup are [tried on a copy](app-updates.md#what-the-copy-may-reach). For the model
+service of grethel-labs and its AI gateway OpsTend knows the size of the chosen model from
+their model table and reads how far the download is in the service's log; their adapters
+need no `first_start`. Mark volumes with downloads the software can make again
+`backup: false`: backups leave them out, and a copy for a test gets them from the
+running application instead of downloading them again.
+
 ## Safety rules
 
 The project's files, the logs and the model's answer are all treated as untrusted.

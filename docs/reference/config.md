@@ -30,11 +30,27 @@ integrations:
       cluster: home
       cert_file: /etc/opstend/pve-home.pem     # confirmed during adoption
       site: Workshop
-  unifi:
-    - name: workshop
+  network:                         # network sources; usually added in the web app instead
+    - type: unifi
+      name: workshop
       url: https://10.20.10.1
       username: opstend
       password_file: /etc/opstend/secrets/unifi-workshop
+      cert_file: /etc/opstend/unifi-workshop.pem
+      site: Workshop
+    - type: snmp                   # any managed switch: LLDP, ports, VLANs, MAC tables
+      name: basement switch
+      address: 10.20.10.5
+      user: opstend
+      auth_password_file: /etc/opstend/secrets/snmp-basement-auth
+      priv_password_file: /etc/opstend/secrets/snmp-basement-priv
+      site: Workshop
+    - type: opnsense
+      name: firewall
+      url: https://10.20.10.254
+      api_key: 3kX9…               # the key is not secret; its secret is
+      api_secret_file: /etc/opstend/secrets/opnsense-firewall
+      cert_file: /etc/opstend/opnsense-firewall.pem
       site: Workshop
   linux:
     - name: nuc-a
@@ -91,8 +107,9 @@ zorec:
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `proxmox` | list of ProxmoxIntegration |  | Proxmox VE connections |
-| `unifi` | list of UnifiIntegration |  | UniFi connections |
+| `unifi` | list of UnifiIntegration |  | Deprecated: read as `network` entries of type `unifi` |
 | `linux` | list of LinuxIntegration |  | Linux hosts over SSH |
+| `network` | list of NetworkSourceConfig |  | Network sources ([network sources](../network-sources.md)) |
 
 ## LinuxIntegration
 
@@ -112,6 +129,32 @@ zorec:
 | --- | --- | --- | --- |
 | `web` | string | `"127.0.0.1:8443"` | host:port of the web app and API |
 | `cluster` | string | `"0.0.0.0:47471"` | host:port for other nodes (mutual TLS only) |
+
+## NetworkSourceConfig
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `type` | `unifi` \\| `snmp` \\| `opnsense` \\| `openwrt` \\| `mikrotik` | **required** | unifi, snmp, opnsense, openwrt or mikrotik |
+| `name` | string | **required** | Name in the app |
+| `site` | string | `"default"` | Location in OpsTend |
+| `url` | string |  | https://address (unifi, opnsense, openwrt, mikrotik) |
+| `cert_file` | string |  | Pinned certificate (PEM) |
+| `username` | string |  | Account (unifi, openwrt, mikrotik) |
+| `password_file` | string |  | File with its password, mode 0600 |
+| `api_key` | string |  | API key (opnsense) |
+| `api_secret_file` | string |  | File with the API secret, mode 0600 (opnsense) |
+| `unifi_site` | string | `"default"` | Site name in the UniFi controller |
+| `unifi_os` | boolean | `true` | True for UniFi OS consoles |
+| `address` | string |  | Address of the device (snmp) |
+| `port` | integer | `161` | UDP port (snmp) |
+| `version` | `2c` \\| `3` | `"3"` | 3 or 2c (snmp) |
+| `community_file` | string |  | File with the community, mode 0600 (snmp 2c) |
+| `user` | string |  | User (snmp 3) |
+| `auth_protocol` | `sha256` \\| `sha512` \\| `sha384` \\| `sha224` \\| `sha` \\| `md5` | `"sha256"` | sha256, sha512, sha384, sha224, sha or md5 (snmp 3) |
+| `auth_password_file` | string |  | File with the authentication password (snmp 3) |
+| `priv_protocol` | `aes128` \\| `aes256` \\| `aes192` \\| `des` \\| `none` | `"aes128"` | aes128, aes256, aes192, des or none (snmp 3) |
+| `priv_password_file` | string |  | File with the encryption password (snmp 3) |
+| `context` | string |  | Context name, if the device needs one (snmp 3) |
 
 ## NodeConfig
 

@@ -13,7 +13,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 
 | Idea | Today | What is missing |
 | --- | --- | --- |
-| [One fleet, across sites](docs/concept.md#fleet) | ✅ works | UniFi is connected through the configuration file and tested only against recorded data. For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser. Rights per site (who may operate which location). Network equipment other than UniFi and Linux routers (OpenWrt, OPNsense, MikroTik). |
+| [One fleet, across sites](docs/concept.md#fleet) | ✅ works | OPNsense, OpenWrt, MikroTik and SNMP were tested on virtual machines, not on hardware switches, firewalls or access points; UniFi only against recorded answers. For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser. Rights per site (who may operate which location). SNMP, OPNsense, OpenWrt and MikroTik only read; changes go through UniFi and Linux routers. |
 | [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | On Alpine, Arch and openSUSE security updates cannot be told apart; Alpine and openSUSE therefore install all updates by themselves, Arch waits for you. Each machine can be set otherwise. A failed host update is not rolled back. Reading release notes and security advisories of applications. On your own machines every backup is a full copy; only the copies outside the fleet keep what changed. Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. Withdrawing public access by itself is built and tested, but has not run on lab machines. |
 | [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Software that has to be built from source; adapters use published container images. Reading documentation on other web sites; paste what matters into the build. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
@@ -22,8 +22,8 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 **Only in the demo so far** (real systems refuse these in the preview):
 
 - `host.bridge_vlan_aware` – make a Proxmox bridge VLAN-aware (not yet tried on a real host; the page says how to do it in Proxmox)
-- `unifi.firewall_block` – add a UniFi firewall rule (needs real UniFi hardware to test)
-- `unifi.port_vlans` – change the VLANs of a UniFi port (needs real UniFi hardware to test)
+- `network.firewall_block` – add a firewall rule through a network source (Linux routers block between networks with `router.block`)
+- `network.port_vlans` – change the VLANs of a switch port (never tried on real devices)
 
 <!-- /generated:status -->
 
@@ -53,20 +53,20 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
 - [x] **No action that only works in the demo:** rebooting hosts live; what needs
   hardware the lab does not have (UniFi changes) is shown as not possible, with the
   reason.
-- [x] **Network modules:** one interface; UniFi on it; a Linux router as the second
-  module, tested in the lab.
+- [x] **Network sources** (formerly network modules): one interface; UniFi on it; a
+  Linux router as the second source, tested in the lab.
 - [x] **Notifications by e-mail (SMTP) and Web Push**, next to ntfy and webhooks; a
   decision can be approved from the notification through a signed one-time link.
 - [x] Per machine: which updates install by themselves.
 - [x] OpsTend as an MCP server; Zorec calls tools; the model service in its own repository.
-- [ ] **Vulnerability data as a slot:** built in (osv.dev, KEV and EPSS asked directly),
+- [x] **Vulnerability data as a slot:** built in (osv.dev, KEV and EPSS asked directly),
   or from the vulnerability service
   ([grethel-labs/advisories](https://github.com/grethel-labs/advisories): the OSV API
   over a local mirror, with KEV and EPSS), run by OpsTend or elsewhere; with the service
   the search works without internet.
-- [ ] **Public entries:** an application published through HTTPS from an entry node,
+- [x] **Public entries:** an application published through HTTPS from an entry node,
   certificates by ACME, withdrawing live.
-- [ ] **The model service run by OpsTend:** grethel-labs/inference as the managed
+- [x] **The model service run by OpsTend:** grethel-labs/inference as the managed
   provider of the AI model slot, models from a fixed table, installed without AI.
 - [ ] **The services at their own 1.0:** advisories and inference, each tested on lab
   machines.
@@ -111,7 +111,8 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
 Reviewed one function at a time, in a loop: what is missing, what is hard to use, what
 is not tested well enough. Already known: the storage pool (grethel-labs/storage),
 FreeIPA and authentik run by OpsTend, passkeys (need a domain name), rights per site,
-applications that belong together, OpenWrt/OPNsense/MikroTik and SNMP/LLDP, incremental
+applications that belong together, changes through SNMP, OPNsense, OpenWrt and
+MikroTik (they read; see *Built*), incremental
 local backups, release notes and advisories of applications, QDevice and ZFS
 replication, reading documentation on the web, acceptance on real hardware.
 
@@ -267,6 +268,7 @@ later as a managed system).
 | Mixed versions | done | unit tests; stored objects now tolerate newer fields. **Correction:** releases before this one refuse unknown fields, so nodes on them can fail while the cluster is updated; update all nodes soon after each other |
 | Phone notifications (ntfy, webhook), outdated offers withdrawn | done | unit + browser tests; **live**: an ntfy server whose adapter the model wrote from pasted instructions received the test and, after two minutes, one message for four waiting items. Found live and fixed: offers whose reason was gone waited forever |
 | Network modules: one interface, UniFi and a Linux router on it | done | unit and API tests; **live** on 2026-12-01 with a Debian 13 VM as router between two VLANs (40, 41) with DHCP clients: its networks, VLAN ids, the clients with their names and the router itself shown; traffic from VLAN 40 to 41 blocked as a job (answers to connections from 41 still pass), allowed again, blocked again, the router rebooted - the block was back. **Found and fixed live:** the rules were not restored after a reboot of a router without VPN or containers; the restore refused interfaces that come up after it; a block also dropped answers to connections from the other side; the view showed a change only after the next inventory. UniFi is on the same interface and still tested only against recorded data |
+| Network sources: SNMP (v2c and v3; IF-, BRIDGE-, Q-BRIDGE-, LLDP-, ENTITY-, IP- and IP-FORWARD-MIB), OPNsense (REST API), OpenWrt (ubus over HTTP) and MikroTik (RouterOS v7 REST) reading through their official interfaces; any of them added in the web app with its own fields and a pinned certificate, or in the configuration file; several sources joined by MAC address, LLDP chassis id, address and subnet; a change offered only where a source declares it; `integrations.unifi` and the `unifi.*` action names taken over | done on VMs, not on hardware | unit tests against answers written by hand from each official documentation, corrected where real systems differ, and against answers recorded from each system (`tests/data/network/recorded/`, with documentation addresses); SNMP also against snmpsim, v2c and v3 with a wrong key refused; merge, configuration take-over, API and browser tests. **Live** on 2026-12-04 and 05 on lab VMs, with VLAN 30 on each: OpenWrt 25.12.6 (x86-64), OPNsense 26.7 (nano), MikroTik RouterOS 7.24.7 (CHR) over REST and over SNMPv3, Net-SNMP 5.9 with lldpd on Debian 13 (SNMPv2c and v3), each added in the web app with the least rights the docs name; the same router over REST and SNMP shown as one device with the RouterOS id; a withheld right shown under Could not read; a wrong password or key refused before anything was stored; a removed source's devices gone after the next read; `integrations.unifi` taken over with a warning. Found live and fixed: OpenWrt and OPNsense joined into one device through the loopback MAC 00:00:00:00:00:00; OPNsense's loopback, pflog and enc interfaces shown as ports, its automatic rules as rules and its anti-lockout redirects as port forwards; the upstream network shown as a network and its neighbours as clients (OpenWrt, OPNsense, RouterOS, SNMP); RouterOS clients dropped behind a server running lldpd; SNMP never recognising a router (wrong `ipForwarding` OID), giving Linux's uname line as model and the last LLDP neighbour of a port; the deprecated `GET /api/network/modules` answering with the new ids. Not on hardware switches, firewalls or access points; UniFi changes not on real UniFi hardware |
 | E-mail, Web Push and approving from the notification | done | unit tests incl. the example of RFC 8291 byte for byte and a VAPID token checked as RFC 8292 says; API tests of every way a link must not work; **live** on 2026-12-01: e-mail through a real mail server (a self-signed STARTTLS certificate refused with a clear message); the reboot of a machine at another site approved from the link in that e-mail in a browser without signing in - the machine rebooted, the same link refused afterwards; Web Push through Mozilla's real push service, received and decrypted as a browser does, a waiting reboot arrived with its link and was rejected through it on another node. Not tried: a phone's browser (needs a trusted certificate in the lab) |
 | Secrets of applications in OpenBao (run by OpsTend or your own), unsealed by OpsTend or by a person | done | unit tests against a fake OpenBao; **live** on 2026-12-01: OpenBao 2.7.2 set up by one job on a lab machine, 10 secrets moved into it, applications redeployed with their secrets from it; restarted: sealed, shown as needing a person, opened with 2 of 3 keys (a wrong key refused), keys shown exactly once; switched to automatic: unsealed by OpsTend 10 s after a restart. **Found and fixed live:** OpenBao 2 has no file storage; setting it up while the port was already open lost the race; a slow first answer would have lost the unseal keys (now kept first, generous time limits); OpenBao's calls held up the cluster's messages so another node took the job over (now in threads); the store refused documents without ciphertext after the data key had been replaced; with OpenBao stopped, closing an application off removed it and could not build it up again - now every rebuild checks its secrets first and stops without a change. **Access per node**, live: each node signs in with its cluster certificate; lab2 read the secrets of its application itself while it was rebuilt (the leading node only checked their metadata, as OpenBao's audit log shows), lab1 and lab3 were refused; a grant let lab1 read them at once, taking it away refused it again. Found and fixed live: OpenBao 2 accepts audit devices only from its configuration; right after unsealing it answered 500 until its storage had elected itself |
 | A fleet of 200 machines and 50 applications stays quick | done | `opstend demo --scale 200`: 200 machines with 800 VMs and containers, 800 findings, 50 applications. API tests: the data of every page in 1-160 ms (limit in CI: 2 s); browser tests: every page within 0.1-1.2 s, the map with every VM in 1 s (limit: 6 s). Simulated in the demo: real machines at this number have not been tried |
@@ -315,6 +317,9 @@ later as a managed system).
 | Site VPN for external hosts (WireGuard hub with virtual address, move, failover) | done | unit tests; **live** behind a NAT lab router: planned move 0.6–0.8 s without tunnel traffic (4 of 4), failover after a hard stop of the hub's VM 86 s |
 | Proxmox HA clusters (join nodes, per-guest HA with checks) | done | contract + browser tests; **live** on nested PVE 9.3: cluster formed from the app, HA guest restarted on another node about 2 minutes after its node was killed |
 | Moving applications between hosts (pre-copy, short stop, rollback, fixed address) | done | unit tests incl. two agents over sockets; **live**: Uptime Kuma with 150 MB data, checksum identical, 5 s unreachable on its fixed address, address restored after reboot; rollback seen on a real failure |
+| Vulnerability data as a slot (built in, or the advisories service run by OpsTend or elsewhere) | done | unit + API tests; **live** on 2026-12-04 with OpsTend 0.42.3: advisories 0.2.0 run by OpsTend on a lab node, a full scan of five hosts and eleven application images through the service in 20 s, every target checked, data 2.8 hours old |
+| Public entries (Caddy on an entry node, ACME, withdrawing live) | done | unit tests, real Caddy against Pebble in CI; **live** on a build of the branch (see PR #138) and again on 2026-12-04 with OpsTend 0.42.3: entry set up on the node at another site, an application at home published, HTTPS answered, HTTP redirected with 308, security headers; withdrawn (no connection), restored, removed (no connection, nothing left). Not live: Let's Encrypt with public DNS, a router forwarding 80/443 |
+| The model service run by OpsTend (grethel-labs/inference from its adapter, models from a fixed table, or the AI gateway) | done | unit + API + browser tests; **live** on development builds of PR #139: inference 0.1.0 with qwen3-0.6b installed in one job, Zorec answered with it, going back restored the previous models; on 2026-12-04 with OpsTend 0.42.3: the AI gateway 0.2.0 as the model service, Zorec connected through it |
 
 ### Lab reference (verified on 2026-11-28)
 

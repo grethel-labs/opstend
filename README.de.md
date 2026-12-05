@@ -38,7 +38,7 @@
 
 <p align="center">
   <kbd>Proxmox VE</kbd> <kbd>Debian · Ubuntu · Fedora · openSUSE · Alpine · Arch</kbd> <kbd>Podman</kbd>
-  <kbd>libvirt</kbd> <kbd>UniFi</kbd> <kbd>WireGuard</kbd> <kbd>Trivy · OSV · KEV · EPSS</kbd>
+  <kbd>libvirt</kbd> <kbd>UniFi · SNMP · OPNsense · OpenWrt · MikroTik</kbd> <kbd>WireGuard</kbd> <kbd>Trivy · OSV · KEV · EPSS</kbd>
   <kbd>Ollama · llama.cpp · vLLM</kbd> <kbd>Claude · OpenAI · Gemini</kbd>
 </p>
 
@@ -128,7 +128,7 @@ zuerst in einer Sandbox aus.
 
 - **Erst Entscheidungen, keine Dashboards.** Die Startseite zeigt, was dich braucht: Störungen, wartende Freigaben und was OpsTend gerade repariert. Jede Änderung ist ein Auftrag mit verständlicher Vorschau, Freigabe (oder deiner Richtlinie), Ausführung, Rücklesen und Zurückrollen.
 - **Proxmox und mehr.** VMs, LXC und Container starten, stoppen, sichern, mit Snapshot versehen, klonen und umziehen – mit denselben Knöpfen auf Proxmox VE, libvirt und Podman, auf jeder Linux-Distribution und Architektur.
-- **Eine Netzansicht, die Zusammenhänge zeigt.** UniFi-Ports, VLANs, PoE und WLAN zusammen mit Proxmox-Bridges, den Netzwerkkarten von VMs und Containern, Firewall-Regeln und WireGuard. OpsTend findet, was kein einzelnes System sieht – *eine VM mit VLAN 40 an einem Port, der es nicht führt* – und erklärt Wege: *Warum erreicht mein Handy den Medienserver nicht?*
+- **Eine Netzansicht, die Zusammenhänge zeigt.** Ports, VLANs, PoE und WLAN aus deinen Netzwerkquellen (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux-Router; mehrere zugleich) zusammen mit Proxmox-Bridges, den Netzwerkkarten von VMs und Containern, Firewall-Regeln und WireGuard. OpsTend findet, was kein einzelnes System sieht – *eine VM mit VLAN 40 an einem Port, der es nicht führt* – und erklärt Wege: *Warum erreicht mein Handy den Medienserver nicht?*
 - **Anwendungen in abgeschlossenen Kisten.** Jede App bekommt ihr eigenes Netz. Eine Host-Firewall hält sie von ihrem Rechner und deinem lokalen Netz fern, solange du es nicht erlaubst. Internet ist aus, auf genannte Adressen beschränkt oder an – du wählst; zwei Apps sprechen nur über eine Verbindung, die du anlegst. Container laufen in einem eigenen User-Namespace: root darin ist auf dem Rechner ein unprivilegierter Benutzer.
 - **Anwendungen, die sich sicher selbst aktualisieren.** Neue Versionen werden zuerst an einer Kopie der Daten erprobt; scheitert eine im Ernstfall, kommen Daten und die genaue alte Version zurück ([wie](docs/app-updates.md)).
 - **Ein ausgefallener Rechner ist nicht das Ende.** Seine Anwendungen können auf einem anderen Rechner aus ihren Backups starten, nach Rückfrage oder von selbst ([wie, und wo die Grenzen sind](docs/resilience.md)).
@@ -136,7 +136,7 @@ zuerst in einer Sandbox aus.
 - **Jede Software.** Gib ein GitHub-Repository oder eine Installationsanleitung an: Dein Modell schreibt den Adapter, OpsTend probiert ihn in einer abgeschotteten Sandbox aus, und das Modell verbessert ihn anhand der Ergebnisse, bis die Prüfungen bestehen. Du gibst ihn frei, bevor er in Betrieb geht ([wie es funktioniert und seine Sicherheitsregeln](docs/adapters.md)). Ohne KI macht ein festes Regelwerk einen ersten Entwurf.
 - **Sandboxen vor dem Betrieb.** Eine App erst in einer befristeten Kopie mit Prüfungen ausprobieren, dann mit einem Klick in Betrieb nehmen.
 - **Sicherheit von selbst.** Pakete und Images mit Trivy oder OSV gescannt, gewichtet nach CISA KEV, EPSS und danach, ob ein Dienst von außen erreichbar ist; Härtungsprüfungen für jeden Rechner.
-- **Selbstverwaltend und hochverfügbar.** Anwendungen werden alle 30 Sekunden geprüft und repariert, Sicherheitsupdates laufen im Wartungsfenster, OpsTend aktualisiert sich selbst in abgestimmten Wellen, ohne das Quorum zu verlieren, und Rollen ziehen von ausgefallenen Knoten weg – innerhalb von Budgets, Pausen und einem Notschalter. Mehrere Knoten teilen sich die Arbeit; ein per Raft replizierter Zustand übersteht den Verlust des Leaders. (Verteilungen auf UniFi-Geräte sind nur gegen aufgezeichnete Daten getestet.)
+- **Selbstverwaltend und hochverfügbar.** Anwendungen werden alle 30 Sekunden geprüft und repariert, Sicherheitsupdates laufen im Wartungsfenster, OpsTend aktualisiert sich selbst in abgestimmten Wellen, ohne das Quorum zu verlieren, und Rollen ziehen von ausgefallenen Knoten weg – innerhalb von Budgets, Pausen und einem Notschalter. Mehrere Knoten teilen sich die Arbeit; ein per Raft replizierter Zustand übersteht den Verlust des Leaders. (Netzwerkquellen außer Linux-Routern und Verteilungen auf UniFi-Geräte sind nur gegen aufgezeichnete oder von Hand geschriebene Antworten getestet.)
 - **Geht ohne KI.** Inventar, Scans, Updates und Selbstheilung brauchen kein Modell. KI bringt Antworten, Anleitung und Hilfe in Konsolen – mit Berechtigungen, die genau zeigen, was jede hinzufügt.
 
 ## Zorec
@@ -194,7 +194,7 @@ umstellen.
 ```sh
 git clone https://github.com/grethel-labs/opstend && cd opstend
 uv sync && (cd web && npm ci && npm run build) && uv run opstend demo
-# http://127.0.0.1:8080 öffnen – ein Beispielstandort mit Proxmox, Linux, UniFi und ein paar echt wirkenden Problemen
+# http://127.0.0.1:8080 öffnen – ein Beispielstandort mit Proxmox, Linux, zwei Netzwerkquellen (UniFi und ein SNMP-Switch) und ein paar echt wirkenden Problemen
 ```
 
 ## Installieren

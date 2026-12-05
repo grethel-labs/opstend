@@ -1,6 +1,6 @@
 """Coordinated updates across every managed system.
 
-One rollout updates OpsTend nodes, Proxmox hosts, Linux servers, UniFi devices
+One rollout updates OpsTend nodes, Proxmox hosts, Linux servers, network devices
 and applications in waves that keep the fleet working:
 
 * a canary first, then leaves before the systems they depend on
@@ -30,13 +30,17 @@ class TargetKind(StrEnum):
     OPSTEND = "opstend"
     PROXMOX = "proxmox"
     LINUX = "linux"
-    UNIFI_GATEWAY = "unifi-gateway"
-    UNIFI_SWITCH = "unifi-switch"
-    UNIFI_AP = "unifi-ap"
+    NETWORK_GATEWAY = "network-gateway"
+    NETWORK_SWITCH = "network-switch"
+    NETWORK_AP = "network-ap"
     APP = "app"
 
 
-NETWORK_RANK = {TargetKind.UNIFI_AP: 0, TargetKind.UNIFI_SWITCH: 1, TargetKind.UNIFI_GATEWAY: 2}
+NETWORK_RANK = {
+    TargetKind.NETWORK_AP: 0,
+    TargetKind.NETWORK_SWITCH: 1,
+    TargetKind.NETWORK_GATEWAY: 2,
+}
 
 
 class Target(Model):
@@ -191,7 +195,7 @@ def plan(targets: list[Target], constraints: Constraints) -> list[Wave]:
                 if voters_out >= max(voter_slack, 1 if brief else 0):
                     continue
             kind = TargetKind(t.kind)
-            is_core = kind in (TargetKind.UNIFI_SWITCH, TargetKind.UNIFI_GATEWAY)
+            is_core = kind in (TargetKind.NETWORK_SWITCH, TargetKind.NETWORK_GATEWAY)
             if is_core and (core_in_wave or wave):
                 continue
             if core_in_wave:

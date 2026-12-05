@@ -8,13 +8,28 @@ export type VersionItem = {
   service: string; current: string; candidate: string; kind: "rebuild" | "patch" | "minor" | "major";
   failed: { reason: string; at: string } | null;
 };
-export type Versions = { workload: string; name: string; policy: "automatic" | "ask" | "off"; checked_at: string | null; error: string; items: VersionItem[] };
+/** A newer version of the application's adapter: what it changes, in plain words. */
+export type AdapterOffer = {
+  current: string | null; version: string; images: Record<string, string>; changes: string[];
+  asks: boolean; fixes_only: boolean; blocked: string; failed: { reason: string; at: string } | null;
+};
+export type Versions = { workload: string; name: string; policy: "automatic" | "ask" | "off"; checked_at: string | null; error: string; items: VersionItem[]; adapter: AdapterOffer | null };
 
 /** The version of an image: its tag, also when it is pinned by digest (name:1.2@sha256:…). */
 const tag = (image: string) => {
   const name = image.split("@")[0];
   return name.slice(name.lastIndexOf(":") + 1);
 };
+
+/** The first number of a version tag ("v2.3.1" → 2), or null. */
+const major = (version: string) => {
+  const m = /^v?(\d+)/.exec(version);
+  return m ? Number(m[1]) : null;
+};
+
+/** A version offered only for a person to choose that keeps the major number: newer than
+ * the adapter lets in by itself, not a new major version. */
+const beyondLevel = (i: VersionItem) => i.kind === "major" && major(tag(i.current)) === major(tag(i.candidate));
 
 export function useKinds() {
   const t = useT();
@@ -26,7 +41,7 @@ export function VersionLine({ item }: { item: VersionItem }) {
   const t = useT();
   const kinds = useKinds();
   return (
-    <span><b>{item.service}</b> <span className="mono">{item.kind === "rebuild" ? t("{version}, new image", { version: tag(item.current) }) : `${tag(item.current)} → ${tag(item.candidate)}`}</span> <span className="muted">· {kinds[item.kind]}</span></span>
+    <span><b>{item.service}</b> <span className="mono">{item.kind === "rebuild" ? t("{version}, new image", { version: tag(item.current) }) : `${tag(item.current)} → ${tag(item.candidate)}`}</span> <span className="muted">· {beyondLevel(item) ? kinds.minor : kinds[item.kind]}</span></span>
   );
 }
 
@@ -69,7 +84,8 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
       )}
       {error && <div className="banner warn small">{error}</div>}
       {data.error && <div className="banner warn small">{t("Not every version could be looked up: {error}", { error: data.error })}</div>}
-      {data.items.length === 0 && <Empty>{data.checked_at ? t("Up to date, checked {when}.", { when: when(data.checked_at, lang) }) : t("Not checked yet.")}</Empty>}
+      {data.adapter && <AdapterUpdate offer={data.adapter} canAct={canAct} onUpdate={() => onAction("update", { adapter: data.adapter?.version })} />}
+      {data.items.length === 0 && !data.adapter && <Empty>{data.checked_at ? t("Up to date, checked {when}.", { when: when(data.checked_at, lang) }) : t("Not checked yet.")}</Empty>}
       {together.length > 0 && (
         <div className="item small">
           {together.map((i) => <VersionLine key={i.service + i.candidate} item={i} />)}
@@ -80,11 +96,27 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
         <div key={i.service + i.candidate} className="item small">
           <div className="row between"><VersionLine item={i} />{i.failed && <Pill state="failed">{t("Did not work")}</Pill>}</div>
           {i.failed && <span>{i.failed.reason}</span>}
-          {i.kind === "major" && !i.failed && <span className="muted">{t("Major versions often change how data is stored. Read the release notes first.")}</span>}
+          {i.kind === "major" && !i.failed && <span className="muted">{beyondLevel(i) ? t("This application installs only fix releases by itself. Read the release notes first.") : t("Major versions often change how data is stored. Read the release notes first.")}</span>}
           {canAct && <div><button className="btn small" onClick={() => update([i])}>{i.failed ? t("Try again") : t("Update")}</button></div>}
         </div>
       ))}
     </Card>
+  );
+}
+
+/** A newer version of the application's adapter, with what it changes and updating to it. */
+function AdapterUpdate({ offer, canAct, onUpdate }: { offer: AdapterOffer; canAct: boolean; onUpdate: () => void }) {
+  const t = useT();
+  return (
+    <div className="item small" data-testid="adapter-update">
+      <div className="row between"><b>{t("Adapter {before} → {after}", { before: offer.current ?? "–", after: offer.version })}</b>{offer.failed && <Pill state="failed">{t("Did not work")}</Pill>}</div>
+      <span className="muted">{t("A newer version of the description OpsTend runs this application from. It is built again from it; settings, secrets and data stay.")}</span>
+      {offer.changes.length > 0 ? <ul className="small">{offer.changes.map((c) => <li key={c}>{c}</li>)}</ul> : <span>{t("Nothing changes that runs.")}</span>}
+      {offer.asks && !offer.blocked && <span className="muted">{t("It may reach more than before, so it never installs by itself.")}</span>}
+      {offer.failed && <span>{offer.failed.reason}</span>}
+      {offer.blocked && <div className="banner warn small">{offer.blocked}</div>}
+      {canAct && !offer.blocked && <div><button className="btn small primary" onClick={onUpdate}>{offer.failed ? t("Try again") : t("Update")}</button></div>}
+    </div>
   );
 }
 
@@ -97,7 +129,8 @@ export function AllAppVersions() {
     <Card title={t("Applications")} flush>
       {data.map((a) => (
         <a key={a.workload} className="item small" href={href(`/apps/${a.workload}`)} style={{ color: "inherit" }}>
-          <div className="row between"><b>{a.name}</b>{a.items.some((i) => i.failed) && <Pill state="failed">{t("Did not work")}</Pill>}</div>
+          <div className="row between"><b>{a.name}</b>{(a.items.some((i) => i.failed) || a.adapter?.failed) && <Pill state="failed">{t("Did not work")}</Pill>}</div>
+          {a.adapter && <span>{t("Adapter {before} → {after}", { before: a.adapter.current ?? "–", after: a.adapter.version })}</span>}
           {a.items.map((i) => <VersionLine key={i.service + i.candidate} item={i} />)}
         </a>
       ))}

@@ -1,11 +1,11 @@
-# Vendored unchanged from https://github.com/grethel-labs/advisories, release 0.2.0,
-# integration/opstend/adapter.yaml at commit e4984a2645f3b7a906bbfa3cb2df218811b94a03.
+# Vendored unchanged from https://github.com/grethel-labs/advisories, release 0.3.0 (image 0.3.0),
+# integration/opstend/adapter.yaml at commit 6cdd002a2459de11b525da0617c65a18521d9804.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # OpsTend adapter for advisories. See README.md in this directory.
 # Source: https://github.com/grethel-labs/advisories (integration/opstend/adapter.yaml)
 id: advisories
 name: Advisories
-version: "0.2.0"
+version: "0.3.0"
 description: >-
   Answers which known vulnerabilities affect a list of packages, from a local
   mirror of OSV, CISA KEV and FIRST EPSS data.
@@ -15,14 +15,22 @@ provides: [vulnerability-data]
 
 services:
   - name: server
-    image: ghcr.io/grethel-labs/advisories:0.2.0@sha256:12e599af60490ce717c90bef1b7468834a34240fe007f18635b33012a7998c11
+    image: ghcr.io/grethel-labs/advisories:0.3.0@sha256:b7ccbe659160a3c07e795781450fd687c18277709141f46b88b6f3babc2a525e
+    # HTTPS only: the service makes its own authority and certificate at the first
+    # start and keeps them in the volume. Plain HTTP is not published.
+    # 8444, not 8443: OpsTend itself listens on 8443 on the hosts it runs on.
     ports:
-      - {container: 8080, exposure: lan}
+      - {container: 8444, exposure: lan}
+    env:
+      - {name: ADVISORIES_PORT, value: "8444"}
+      - {name: ADVISORIES_TLS_AUTO, value: "true"}
     volumes:
       # The mirror is downloaded again by a refresh, and the first key comes from the
-      # secret below at every start, so the volume is left out of backups.
+      # secret below at every start, so the volume is left out of backups. When it
+      # is lost, the service makes a new authority, which clients take from the
+      # action "connection".
       - {name: data, path: /data, backup: false}
-    health: {kind: http, path: /healthz, port: 8080}
+    health: {kind: tcp, port: 8444}
     cpus: 2
     memory_mb: 1024
     user: "10001"
@@ -39,6 +47,14 @@ settings:
     help: >-
       Installed at the first start as the admin key named "initial". Clients
       send it as "Authorization: Bearer <key>". At least 24 characters.
+  - name: names
+    label: Address or name clients use
+    type: string
+    env: ADVISORIES_TLS_NAMES
+    service: server
+    help: >-
+      Goes into the TLS certificate, for example the host's address. Several are
+      separated by commas; the first is the address the action "connection" gives.
   - name: ecosystems
     label: Ecosystems to mirror
     type: string
@@ -64,19 +80,20 @@ network:
     - epss.empiricalsecurity.com
 
 tests:
-  - name: The service answers
+  # OpsTend's tests speak plain HTTP or open a TCP connection; the port speaks HTTPS only.
+  - name: The HTTPS port accepts connections
     service: server
-    port: 8080
-    path: /healthz
-    expect_status: [200]
-    expect_text: ok
-  - name: Calls without a key are refused
-    service: server
-    port: 8080
-    path: /v1/status
-    expect_status: [401]
+    port: 8444
+    path: tcp
 
 actions:
+  - id: connection
+    label: Show the connection data
+    help: >-
+      Address and certificate authority (PEM) of the service, as JSON. Clients trust
+      this authority; the key is the secret OpsTend made.
+    service: server
+    command: [advisories, connection]
   - id: refresh
     label: Refresh the data now
     help: Downloads what changed since the last refresh. Does nothing if a refresh is running.
@@ -97,6 +114,10 @@ backup_paths: []
 update: minor
 architectures: [amd64, arm64]
 notes:
+  - >-
+    The service speaks HTTPS only. Clients trust its own certificate authority,
+    which the action "Show the connection data" prints; the server certificate
+    names the addresses of the setting "names".
   - >-
     The first start downloads about 1.4 GB and builds a mirror of about 2 GB;
     until that is done /readyz answers 503 and queries answer 503.

@@ -29,11 +29,25 @@ first copy and with the number of files.
 ## The restore test
 
 A backup only counts once it has been restored. The test starts the application from
-the backup in a **sealed sandbox**: no open port, no network beyond its own, no device.
-It therefore cannot send mail or sync with anything. The application's checks must pass
-and its containers must stay up. A failed test shows what the application's log said
+the backup in a **sealed sandbox**: no open port, no device, no local network, nothing of
+the host or other applications. It reaches what the application reaches in operation
+and nothing more, like the copy an [update](app-updates.md#what-the-copy-may-reach) is
+tried on: an application without internet has none in the test, one with an allowlist
+gets the same allowlist through an outbound proxy of its own. So the test of an
+application that may send mail through an allowed host could send mail too. It gets a
+copy of the application's downloads (volumes with `backup: false`) and waits for a first
+start that takes long. The application's checks must pass and its containers must stay
+up. A failed test shows what the application's log said
 and stays under **Operations → needs you** until a newer test passes or you delete that
 backup.
+
+The scheduled test takes the newest backup of the application as it runs now, never one
+an update made for itself. It never runs at the same time as another job on the same
+application: a test that falls into an update or a move waits for it, and an update or a
+move waits for a test that runs. When the waiting test finds its backup removed, or the
+application on other images than the backup, it is **skipped** and the job says why
+(*Skipped: the application was updated after this backup was made; its next backup is
+tested.*). A skipped test is no failure; the next backup is tested.
 
 ## Restoring
 

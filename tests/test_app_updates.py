@@ -33,7 +33,9 @@ OLD = "sha256:" + "b" * 64
             "minor",
             [("minor", "2.3.0"), ("major", "3.0.1")],
         ),
-        ("2.2.3", ["2.2.5", "2.3.0"], "patch", [("patch", "2.2.5")]),
+        ("2.2.3", ["2.2.5", "2.3.0"], "patch", [("patch", "2.2.5"), ("major", "2.3.0")]),
+        # Beyond the adapter's level: offered, but only for a person to choose.
+        ("0.1.0", ["0.2.0", "0.3.0", "0.3.0-vulkan"], "patch", [("major", "0.3.0")]),
         ("2.2.3", ["2.2.5", "2.2.4"], "minor", [("patch", "2.2.5")]),
         ("2.1", ["2.0", "2.1", "2.10", "2.2"], "minor", [("minor", "2.10")]),
         ("17-alpine", ["17.5-alpine", "18-alpine", "18"], "minor", [("major", "18-alpine")]),
@@ -73,13 +75,15 @@ async def test_a_rebuilt_tag_is_found_by_its_digest():
     registry = Registry({"notes": ["2.1", "2.2"]}, broken=("postgres",))
     found = await updates.find(w, "minor", registry, Host([OLD]))
     assert [(i.service, i.kind, i.candidate) for i in found.items] == [
-        ("web", "minor", "ghcr.io/acme/notes:2.2")
+        ("web", "minor", f"ghcr.io/acme/notes:2.2@{D}")
     ]
     assert "db: the registry did not answer" in found.error
     same = await updates.find(w, "minor", Registry({}), Host([D, OLD]))
     assert not same.items
     rebuilt = await updates.find(w, "minor", Registry({}), Host([OLD]))
     assert [(i.service, i.kind) for i in rebuilt.items] == [("db", "rebuild"), ("web", "rebuild")]
+    # A rebuild names the new image too: the tag that runs, at the digest it points to now.
+    assert rebuilt.items[1].candidate == f"ghcr.io/acme/notes:2.1@{D}"
     unknown = await updates.find(w, "minor", Registry({}), Host([]))
     assert not unknown.items  # without knowing what runs, nothing is claimed
 
@@ -96,7 +100,7 @@ async def test_an_image_pinned_by_digest_keeps_its_version():
     w.services[1].image = f"ghcr.io/acme/notes:2.1@{D}"
     found = await updates.find(w, "minor", Registry({"notes": ["2.1", "2.2"]}), Host([OLD]))
     assert [(i.service, i.kind, i.candidate) for i in found.items if i.service == "web"] == [
-        ("web", "minor", "ghcr.io/acme/notes:2.2")
+        ("web", "minor", f"ghcr.io/acme/notes:2.2@{D}")
     ]
     # Pinned: a tag that moved is no reason to replace the image that was chosen.
     same = await updates.find(w, "minor", Registry({}), Host([OLD]))
@@ -288,7 +292,7 @@ def test_only_offered_versions_can_be_installed():
     with TestClient(build_app(rt)) as client:
         client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
         listed = client.get("/api/app-updates").json()
-        assert {a["workload"] for a in listed} == {"kuma", "mqtt-broker"}
+        assert {a["workload"] for a in listed} == {"kuma", "mqtt-broker", "push"}
         offered = client.get("/api/workloads/kuma/updates").json()["items"][0]
         refused = client.post(
             "/api/workloads/kuma/actions",
@@ -437,3 +441,88 @@ async def test_a_commands_output_hides_secrets_and_the_container_never_stays(mon
     out = await Ops.run_command(ops, "notes", ["tool"], "web")
     assert out == "token is [secret]"
     assert any("podman rm -f --ignore notes-action-" in x for x in log)
+
+
+# --- exact images ---------------------------------------------------------------------------
+# Regression: an update wrote `name:tag` and pulled whatever the tag pointed to then, not
+# what the preview showed; an image named by its digest (every system service's) lost it.
+
+MOVED = "sha256:" + "c" * 64
+
+
+def test_a_new_version_keeps_its_digest():
+    pinned = app()
+    pinned.services[1].image = f"ghcr.io/acme/notes:2.1@{OLD}"
+    new = updates.updated(pinned, {"web": f"ghcr.io/acme/notes:2.2@{D}"})
+    assert new.services[1].image == f"ghcr.io/acme/notes:2.2@{D}" and "web" not in new.pins
+    with pytest.raises(ValueError, match="not named by its digest"):
+        updates.updated(pinned, {"web": "ghcr.io/acme/notes:2.2"})
+    # Named by its tag alone: it keeps the tag, and exactly the approved image runs.
+    plain = updates.updated(app(pins={"web": f"ghcr.io/acme/notes@{OLD}"}),
+                            {"web": f"ghcr.io/acme/notes:2.2@{D}"})  # fmt: skip
+    assert plain.services[1].image == "ghcr.io/acme/notes:2.2"
+    assert plain.pins["web"] == f"ghcr.io/acme/notes@{D}"
+    commands = [" ".join(c.argv) for c in podman_plan(plain, "10.0.0.1", [])]
+    assert f"podman pull --quiet ghcr.io/acme/notes@{D}" in commands
+    with pytest.raises(ValueError, match="not a digest"):
+        updates.updated(app(), {"web": "ghcr.io/acme/notes:2.2@sha256:short"})
+
+
+async def test_the_update_pulls_what_was_approved_and_refuses_a_tag_that_moved(monkeypatch):
+    log, store, ops = setup(monkeypatch)
+    ops.registry = Registry({}, digest=MOVED)
+    before = store.get("workload", "notes")
+    with pytest.raises(RuntimeError, match=r"preview is out of date: web 2\.2"):
+        await ops.update("notes", {"web": f"{NEW}@{D}"})
+    assert store.get("workload", "notes") == before and not store.list("backup")
+    assert not any("podman" in x for x in log), "nothing was pulled or changed"
+
+    ops.registry = Registry({}, digest=D)
+    await ops.update("notes", {"web": f"{NEW}@{D}"})
+    after = store.get("workload", "notes")
+    assert after["services"][1]["image"] == NEW, "a workload named by tag keeps its tag"
+    # Tried on the copy and switched with exactly the approved bytes.
+    pulls = [x for x in log if "podman pull" in x and "notes" in x]
+    assert pulls and all(x.endswith(f"ghcr.io/acme/notes@{D}") for x in pulls)
+
+
+def test_the_preview_names_the_digest_and_a_tag_that_moved_makes_it_stale():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as client:
+        client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+        offered = client.get("/api/workloads/kuma/updates").json()["items"][0]
+        assert offered["candidate"].endswith("@sha256:" + "2" * 64)
+        job = client.post(
+            "/api/workloads/kuma/actions",
+            json={"action": "update", "images": {offered["service"]: offered["candidate"]}},
+        ).json()
+        step = job["steps"][0]
+        assert step["params"]["images"] == {offered["service"]: offered["candidate"]}
+        assert "2 (sha256:222222222222)" in step["effect"]
+        # The registry check finds the tag at another digest before anyone approved.
+        doc = rt.store.get("app_update", "kuma")
+        doc["items"][0]["candidate"] = offered["candidate"].split("@")[0] + "@" + MOVED
+        rt.store.put("app_update", "kuma", doc)
+        late = client.post(f"/api/jobs/{job['id']}/approve",
+                           json={"fingerprint": job["fingerprint"]})  # fmt: skip
+        assert late.status_code == 409 and "changed after the preview" in late.text
+        assert client.get(f"/api/jobs/{job['id']}").json()["job"]["state"] == "rejected"
+
+
+def test_a_failed_check_is_named_with_what_it_said():
+    from opstend.workloads.manager import checks_failed
+
+    text = checks_failed(
+        [
+            {
+                "name": "The API port accepts connections",
+                "ok": False,
+                "detail": "curl: (7) refused",
+            },
+            {"name": "The outbound proxy answers", "ok": False, "detail": ""},
+        ]
+    )
+    assert text == (
+        "Failed checks: The API port accepts connections: curl: (7) refused; "
+        "The outbound proxy answers"
+    )

@@ -8,11 +8,50 @@ from fastapi.testclient import TestClient
 from opstend.api import deprecation
 from opstend.api.app import build_app
 from opstend.config import Config
+from opstend.network import modules as network_modules
 from opstend.runtime import Runtime
 
 
-def test_nothing_is_deprecated_in_1_0() -> None:
-    assert deprecation.DEPRECATED == {}
+def test_only_the_list_of_network_modules_is_deprecated() -> None:
+    """Nothing was deprecated in 1.0; network modules became network sources since."""
+    assert set(deprecation.DEPRECATED) == {("GET", "/api/network/modules")}
+    assert deprecation.DEPRECATED[("GET", "/api/network/modules")].sunset is None
+
+
+def test_the_list_of_network_modules_says_it_is_deprecated() -> None:
+    app = build_app(Runtime(Config(), demo=True))
+    client = TestClient(app)
+    client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+    old = client.get("/api/network/modules")
+    assert old.status_code == 200 and old.headers["Deprecation"].startswith("@")
+    assert "Sunset" not in old.headers
+    new = client.get("/api/network/sources").json()
+    # The same sources, with the ids and capability names of before.
+    assert [e["name"] for e in old.json()] == [e["name"] for e in new]
+    assert old.json() == network_modules.legacy(new)
+    assert app.openapi()["paths"]["/api/network/modules"]["get"]["deprecated"] is True
+
+
+def test_the_old_list_keeps_its_ids_and_capability_names() -> None:
+    """Clients of `GET /api/network/modules` find a Linux router by its machine and a UniFi
+    controller of the configuration file as before; new sources keep their ids."""
+    entries = [
+        {"id": "linux-router:linux:r1", "type": "linux-router", "host_id": "linux:r1",
+         "origin": "router", "site": "default", "capabilities": ["firewall_block"]},
+        {"id": "conf-hq", "type": "unifi", "origin": "file", "site": "hq",
+         "capabilities": ["device_restart"]},
+        {"id": "unifi-lab", "type": "unifi", "origin": "app", "site": "lab",
+         "capabilities": ["device_restart"]},
+        {"id": "snmp-sw", "type": "snmp", "origin": "app", "site": "hq", "capabilities": []},
+    ]  # fmt: skip
+    old = network_modules.legacy(entries)
+    assert [(e["id"], e["capabilities"]) for e in old] == [
+        ("linux:r1", ["block_between"]),
+        ("unifi:hq", []),
+        ("unifi-lab", []),
+        ("snmp-sw", []),
+    ]
+    assert entries[0]["id"] == "linux-router:linux:r1"  # the new list is not changed
 
 
 def test_a_deprecated_operation_is_announced(monkeypatch: pytest.MonkeyPatch) -> None:

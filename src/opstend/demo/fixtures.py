@@ -1,9 +1,10 @@
 """A realistic example site for the demo mode, tests and screenshots.
 
-Workshop site ("Workshop"): a UniFi gateway, two switches and two access
-points, one Proxmox host, three Linux servers on different architectures and
-distributions, plus an external Ubuntu host that publishes a service through
-WireGuard. The data contains a few deliberate problems so every view has
+Workshop site ("Workshop"): two network sources, a UniFi controller (gateway, a switch
+and two access points) and an older switch in the basement read over SNMP, joined by
+the same merge real systems use; one Proxmox host, three Linux servers on different
+architectures and distributions, plus an external Ubuntu host that publishes a service
+through WireGuard. The data contains a few deliberate problems so every view has
 something to show.
 """
 
@@ -12,6 +13,7 @@ from __future__ import annotations
 import json
 import zlib
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from opstend.adapters.base import Bridge
 from opstend.core.models import (
@@ -48,7 +50,7 @@ from opstend.core.models import (
 )
 from opstend.core.store import Store
 from opstend.workloads.backups import RestoreTest
-from opstend.workloads.models import Workload
+from opstend.workloads.models import UpdatePolicy, Workload
 
 NOW = datetime.now(UTC)
 
@@ -170,7 +172,17 @@ def _sw_ports() -> list[Port]:
             native_vlan=30,
             profile="IoT",
         ),
-        Port(index=8, name="free", up=False, max_speed_mbps=1000),
+        Port(
+            index=8,
+            name="sw-basement",
+            up=True,
+            speed_mbps=1000,
+            max_speed_mbps=1000,
+            native_vlan=1,
+            tagged_vlans=[20, 30],
+            profile="All",
+            lldp=Lldp(chassis="00:11:32:00:00:10", port="Port 1", name="sw-basement"),
+        ),
     ]
 
 
@@ -697,6 +709,27 @@ CLIENTS = [
         wired=False,
         signal_dbm=-71,
     ),
+    # Behind the basement switch: UniFi sees them on its port 8, the basement switch
+    # (SNMP) on the port they are plugged into; the merge keeps the latter.
+    Client(
+        mac="00:11:32:aa:bb:01",
+        name="printer-basement",
+        ip="10.20.10.60",
+        network_id="net-lan",
+        device_mac="78:45:58:00:00:02",
+        port=8,
+        wired=True,
+    ),
+    Client(
+        mac="00:11:32:aa:bb:02",
+        name="cam-basement",
+        ip="10.20.30.70",
+        network_id="net-iot",
+        vlan=30,
+        device_mac="78:45:58:00:00:02",
+        port=8,
+        wired=True,
+    ),
     Client(
         mac="b8:27:eb:00:00:31",
         name="printer",
@@ -981,18 +1014,77 @@ FINDINGS = [
 ]
 
 
+# The demo's network sources, as a person would have added them in the web app.
+SOURCES: list[dict[str, Any]] = [
+    {
+        "id": "unifi-workshop", "type": "unifi", "name": "Workshop", "site": "Workshop",
+        "values": {"url": "https://10.20.10.1", "username": "opstend", "unifi_site": "default",
+                   "unifi_os": True},
+        "secret_id": "", "cert_pem": None, "added_by": "admin",
+    },
+    {
+        "id": "snmp-basement", "type": "snmp", "name": "Basement switch", "site": "Workshop",
+        "values": {"address": "10.20.10.5", "version": "3", "user": "opstend",
+                   "auth_protocol": "sha256", "priv_protocol": "aes128"},
+        "secret_id": "", "cert_pem": None, "added_by": "admin",
+    },
+]  # fmt: skip
+
+
+def network() -> tuple[Any, dict[str, dict[str, Any]]]:
+    """What the two sources report, merged as on real systems, and how each read went."""
+    from pathlib import Path
+
+    from opstend.network.sources import SourceSnapshot
+    from opstend.network.sources.merge import Report, merge
+    from opstend.network.sources.snmp import Walks, parse, read_snmprec
+
+    rows = read_snmprec((Path(__file__).parent / "basement-switch.snmprec").open())
+    walks = Walks({})
+    for oid, value in rows:
+        tree = next(t for t in _snmp_trees() if oid == t or oid.startswith(t + "."))
+        walks.rows.setdefault(tree, []).append((oid, value))
+    basement = parse(walks, "snmp-basement", "10.20.10.5", "Workshop")
+    unifi = SourceSnapshot(devices=DEVICES, networks=NETWORKS, clients=CLIENTS, firewall=FIREWALL)
+    reports = [
+        Report("unifi-workshop", "unifi", "Workshop", unifi),
+        Report("snmp-basement", "snmp", "Workshop", basement),
+    ]
+    since = (datetime.now(UTC) - timedelta(days=3)).isoformat()
+    status = {
+        r.source_id: {
+            "id": r.source_id, "type": r.source_type,
+            "name": next(x["name"] for x in SOURCES if x["id"] == r.source_id),
+            "site": r.site, "origin": "app", "ok": True, "problem": None, "gaps": [],
+            "counts": {"devices": len(r.snapshot.devices), "networks": len(r.snapshot.networks),
+                       "clients": len(r.snapshot.clients), "leases": 0,
+                       "firewall": len(r.snapshot.firewall), "forwards": 0},
+            "kept": False, "deprecated_key": None, "since": since,
+        }
+        for r in reports
+    }  # fmt: skip
+    return merge(reports), status
+
+
+def _snmp_trees() -> tuple[str, ...]:
+    from opstend.network.sources.snmp import TREES
+
+    return TREES
+
+
 def load(store: Store) -> None:
     def put_all(kind: str, items: list, key: str = "id") -> None:
         store.replace_kind(kind, {getattr(i, key): i.model_dump(mode="json") for i in items})
 
-    put_all("network", NETWORKS)
-    put_all("firewall", FIREWALL)
-    put_all("device", DEVICES)
+    merged, status = network()
+    for kind, docs in merged.docs().items():
+        store.replace_kind(kind, docs)
+    store.replace_kind("network_source", {d["id"]: d for d in SOURCES})
+    store.set_meta("network_sources", json.dumps(status, sort_keys=True))
     put_all("host", HOSTS)
     store.replace_kind("bridge", {f"{b.host_id}/{b.name}": b.__dict__ for b in BRIDGES})
     put_all("guest", GUESTS)
     put_all("service", SERVICES)
-    put_all("client", CLIENTS, key="mac")
     put_all("tunnel", TUNNELS)
     put_all("publication", PUBLICATIONS)
     # The nodes were made when this module was imported; a demo started later must not
@@ -1060,7 +1152,12 @@ def load(store: Store) -> None:
         }
     )
     store.put("adapter", ntfy_adapter.id, ntfy_adapter.model_dump(mode="json"))
-    push = ntfy_adapter.instantiate("push", "ntfy", {}, {})
+    # Installed from the version before; the newer one is offered as an adapter update.
+    older = ntfy_adapter.model_copy(deep=True, update={"version": "0.9.0"})
+    older.services[0].image = "docker.io/binwiederhier/ntfy:v2.13.0"
+    push = older.instantiate("push", "ntfy", {}, {})
+    # Offered, not proposed by itself: the demo's decisions stay those of the guide.
+    push.updates = UpdatePolicy.OFF
     push.host_id, push.state, push.created_by = "linux:host-b", WorkloadState.RUNNING, "anna"
     _containers(store, push)
     # The public entry: Caddy on the machine with the public address.
@@ -1098,9 +1195,14 @@ def load(store: Store) -> None:
     from opstend.workloads.updates import AppUpdates, ImageUpdate, UpdateKind
 
     store.replace_kind("app_update", {})
+    # Offered by digest, as the registry check offers them (the digests are made up).
     for wl, kind, newer in (
-        (kuma, UpdateKind.MAJOR, "docker.io/louislam/uptime-kuma:2"),
-        (mqtt, UpdateKind.REBUILD, str(mqtt.services[0].image)),
+        (kuma, UpdateKind.MAJOR, f"docker.io/louislam/uptime-kuma:2@sha256:{'2' * 64}"),
+        (
+            mqtt,
+            UpdateKind.REBUILD,
+            f"{str(mqtt.services[0].image).split('@')[0]}@sha256:{'3' * 64}",
+        ),
     ):
         service = wl.services[0]
         news = AppUpdates(
@@ -1113,6 +1215,10 @@ def load(store: Store) -> None:
         )
         store.put("app_update", wl.id, news.model_dump(mode="json"))
         _containers(store, wl)
+    # The digest of the newer adapter's image, as the registry check finds it (made up).
+    found = AppUpdates(id="push", adapter_digests={str(ntfy_adapter.services[0].image):
+                                                   f"sha256:{'5' * 64}"})  # fmt: skip
+    store.put("app_update", "push", found.model_dump(mode="json"))
     store.set_meta("site.name", "Workshop")
     store.set_meta("demo", "true")
     if store.meta("zorec") is None:

@@ -253,7 +253,7 @@ async def test_the_agent_streams_a_volume_between_two_sockets(tmp_path, monkeypa
         "transfer.volume_path = lambda name, create=False: root\n"
         "if direction == 'import':\n"
         "    original = transfer.receive\n"
-        "    transfer.receive = lambda r, s, m: original(r, s, m, chown=False)\n"
+        "    transfer.receive = lambda r, s, m, **kw: original(r, s, m, chown=False, **kw)\n"
         "sys.exit(getattr(transfer, 'cli_' + direction)('x'))\n"
     )
 

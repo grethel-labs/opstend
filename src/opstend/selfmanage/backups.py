@@ -4,7 +4,10 @@
   interval. Daily and rarer backups wait for the night, because the application
   stops for a moment; one that is badly overdue (the machine was off at night) runs
   right away.
-* The newest backup is restore-tested every few days.
+* The newest backup of the application as it runs now is restore-tested every few
+  days. A test that waited while the application was updated or moved, and finds its
+  backup gone or the application on other images, is skipped and says why; it is no
+  failure (see `BackupOps.why_not_test`).
 * A restore test that failed needs a person: until a test passes again, OpsTend says so.
 """
 
@@ -20,7 +23,7 @@ from opstend.core.jobs import Step
 from opstend.core.policy import Category
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
-from opstend.workloads.backups import Backup, data_volumes
+from opstend.workloads.backups import Backup, BackupKind, data_volumes, images
 from opstend.workloads.models import Environment, Workload, WorkloadState
 
 NIGHT = range(1, 5)  # local hours
@@ -162,9 +165,22 @@ def _tests(
                 key=f"restore-test:{w.id}",
             )
         ]
-    if not w.backup.enabled or not w.backup.test_every_days or not complete:
+    if not w.backup.enabled or not w.backup.test_every_days:
         return []
-    if complete[0].restore_test is not None:
+    # The newest backup of the application as it runs now. Not one an update made: the
+    # first is tried with the new version during the update and then removed, the last
+    # is the way back to the old version. Not one of other images: after an update it
+    # would prove the old version, not today's application; its next backup is tested.
+    running = images(w.model_dump(mode="json"))
+    newest = next(
+        (
+            b
+            for b in complete
+            if b.kind != BackupKind.BEFORE_UPDATE and images(b.workload) in ({}, running)
+        ),
+        None,
+    )
+    if newest is None or newest.restore_test is not None:
         return []
     if tested and now - tested[0].at < timedelta(days=w.backup.test_every_days):
         return []
@@ -177,7 +193,8 @@ def _tests(
             [
                 Step(
                     action="workload.verify_backup",
-                    params={"workload": w.id, "backup": complete[0].id},
+                    # Scheduled: skipped, not failed, if the application changed meanwhile.
+                    params={"workload": w.id, "backup": newest.id, "scheduled": True},
                 )
             ],
             key=f"restore-test:{w.id}",

@@ -34,6 +34,7 @@ from opstend.workloads.registry import (
 log = logging.getLogger("opstend.updates")
 
 KIND = "app_update"
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 LEVELS = ("none", "patch", "minor", "major")
 
 
@@ -70,6 +71,9 @@ class AppUpdates(Localized):
     # Candidates that did not work, by "service image". They are not tried again by
     # themselves; a person may.
     failed: dict[str, Failure] = Field(default_factory=dict)
+    # Digests of the images a newer version of the adapter names by tag alone, as the
+    # registry gave them: an adapter update names exact bytes (see workloads.redefine).
+    adapter_digests: dict[str, str] = Field(default_factory=dict)
 
     def due(self) -> list[ImageUpdate]:
         """What can be installed next: no major versions, nothing that already failed."""
@@ -101,7 +105,10 @@ def _shape(tag: str) -> tuple[bool, int, str] | None:
 
 
 def newer(tag: str, tags: list[str], level: str = "minor") -> list[tuple[UpdateKind, str]]:
-    """The newest tag within the allowed level, and the newest major version if any."""
+    """The newest tag within the allowed level, and the newest tag beyond it if any: a
+    new major version, or a newer version than the adapter's `update` level lets in by
+    itself. The second is offered only for a person to choose (`UpdateKind.MAJOR`).
+    """
     shape = _shape(tag)
     here = parse_version(tag)
     if shape is None or here is None or level == "none":
@@ -115,10 +122,8 @@ def newer(tag: str, tags: list[str], level: str = "minor") -> list[tuple[UpdateK
         found = parse_version(other)
         if found is None or found[0] <= numbers:
             continue
-        if found[0][0] != numbers[0]:
+        if found[0][0] != numbers[0] or (level == "patch" and found[0][:2] != numbers[:2]):
             majors.append((found[0], other))
-        elif level == "patch" and found[0][:2] != numbers[:2]:
-            continue
         else:
             within.append((found[0], other))
     out: list[tuple[UpdateKind, str]] = []
@@ -171,9 +176,17 @@ async def find(
     registry: Registry,
     runner: Runner,
     previous: AppUpdates | None = None,
+    adapter_images: list[str] | None = None,
 ) -> AppUpdates:
+    """Newer images within `level`, and the digests of `adapter_images`: the images a
+    newer version of the adapter names by tag alone."""
     found = AppUpdates(id=w.id, failed=previous.failed if previous else {})
     problems = []
+    for image in adapter_images or []:
+        try:
+            found.adapter_digests[image] = await registry.digest(image)
+        except RegistryError as exc:
+            problems.append(f"{image}: {exc}")
     for service in w.services:
         if not service.image:
             continue
@@ -183,11 +196,13 @@ async def find(
         try:
             versions = newer(tag, await registry.tags(service.image), level)
             for kind, candidate in versions:
+                # Offered by its digest: what a person approves is exactly what is pulled.
+                digest = await registry.digest(f"{name}:{candidate}")
                 found.items.append(
                     ImageUpdate(
                         service=service.name,
                         current=service.image,
-                        candidate=f"{name}:{candidate}",
+                        candidate=f"{name}:{candidate}@{digest}",
                         kind=kind,
                     )
                 )
@@ -206,7 +221,7 @@ async def find(
                         ImageUpdate(
                             service=service.name,
                             current=service.image,
-                            candidate=service.image,
+                            candidate=f"{name}:{tag}@{latest}",
                             kind=UpdateKind.REBUILD,
                         )
                     )
@@ -215,12 +230,20 @@ async def find(
     found.error = "; ".join(problems)[:500]
     # A failed rebuild may be tried again once the tag points somewhere new.
     candidates = {f"{i.service} {i.candidate}" for i in found.items}
-    found.failed = {k: v for k, v in found.failed.items() if k in candidates}
+    found.failed = {
+        k: v for k, v in found.failed.items() if k in candidates or k.startswith("adapter ")
+    }
     return found
 
 
 def updated(w: Workload, images: dict[str, str]) -> Workload:
-    """`w` with new images for some services. Only the version may change, never the image."""
+    """`w` with new images for some services. Only the version may change, never the image.
+
+    A new version comes with the digest it was offered with (`name:tag@sha256:…`), and
+    exactly that image is pulled, whatever the tag points to by then. An image that was
+    named by its digest (every system service's) stays named so. One that was named by
+    its tag alone keeps the tag, and the digest goes into its pins, which say what runs.
+    """
     out = w.model_copy(deep=True)
     services = {s.name: s for s in out.services}
     for name, image in images.items():
@@ -228,10 +251,42 @@ def updated(w: Workload, images: dict[str, str]) -> Workload:
         if service is None or not service.image:
             raise ValueError(f"no service {name}")
         repository, tag = reference(image)
+        digest = tag_and_digest(image_parts(image)[2])[1]
         if repository != reference(service.image)[0] or not tag:
             raise ValueError(f"{image} is not another version of {service.image}")
         if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag):
             raise ValueError(f"{tag} is not a version")
-        service.image = f"{repository}:{tag}"
-        out.pins.pop(name, None)  # take what the tag points to now
+        if digest and not DIGEST.fullmatch(digest):
+            raise ValueError(f"{digest} is not a digest")
+        if pinned(service.image):
+            if not digest:
+                raise ValueError(f"{image} is not named by its digest, as {service.image} is")
+            service.image = f"{repository}:{tag}@{digest}"
+            out.pins.pop(name, None)  # the image names what runs
+        elif digest:
+            service.image = f"{repository}:{tag}"
+            out.pins[name] = f"{repository}@{digest}"
+        else:  # a job from before versions were offered by digest
+            service.image = f"{repository}:{tag}"
+            out.pins.pop(name, None)  # take what the tag points to now
+    return out
+
+
+async def moved(images: dict[str, str], registry: Registry) -> list[str]:
+    """The new versions whose tag no longer points to the digest they were offered with:
+    the preview showed other bytes than the tag means now. One the registry cannot be
+    asked about is not counted: the digest still names exactly what was approved.
+    """
+    out = []
+    for service, image in sorted(images.items()):
+        tag, digest = tag_and_digest(image_parts(image)[2])
+        if not tag or not digest:
+            continue
+        try:
+            now = await registry.digest(image)
+        except RegistryError as exc:
+            log.info("could not ask whether %s moved: %s", image, exc)
+            continue
+        if now != digest:
+            out.append(f"{service} {tag}")
     return out

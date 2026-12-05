@@ -11,7 +11,7 @@ the last section.
 | --- | --- |
 | Root on every machine | The agent on each machine (`opstend-agent`, root, Unix socket) |
 | Data of applications | Volumes on the machines, backups (local and outside the fleet) |
-| Secrets: passwords of applications, Proxmox and UniFi accounts, tokens, the data key | Encrypted in the replicated store; the data key in `/etc/opstend/secrets` |
+| Secrets: passwords of applications, Proxmox accounts and network sources (UniFi, SNMP, OPNsense, OpenWrt, MikroTik), tokens, the data key | Encrypted in the replicated store; the data key in `/etc/opstend/secrets` |
 | Control of the fleet | Accounts and sessions, API tokens, AI accesses, the cluster's certificates |
 | Integrity of OpsTend itself | Signed releases, the installation under `/opt/opstend` (root) |
 
@@ -31,8 +31,8 @@ the last section.
 | Attacker | Stopped by | Tested by |
 | --- | --- | --- |
 | 1 Network | HTTPS, CSRF header, rate limits, every API route requires a role (except signing in, the setup code and the cluster join proof); cluster port only with a certificate from the cluster CA | `test_access_matrix.py`, `test_restricted_nodes.py`, `test_cluster.py`, `test_join_answer.py`, `test_join_tls.py` |
-| 2 Application | Own user namespace, no capabilities beyond a few harmless ones, `no-new-privileges`, firewall towards host and LAN (`opstend isolate`); image scans; an application with an exploited flaw that the internet reaches is offered to be closed off | `test_isolation.py`, `test_image_scans.py` |
-| 2 Application, published | The same, and: only the public entry is open to the internet; it reaches one address and port per publication; a port for the public accepts only the entry while it is published; a refused configuration is never loaded; an entry with an exploited flaw behind it is offered to be withdrawn | `test_entry_config.py`, `test_entry_service.py`, `test_entry_api.py`, CI job *Public entry* |
+| 2 Application | Own user namespace, no capabilities beyond a few harmless ones, `no-new-privileges`, firewall towards host and LAN (`opstend isolate`); image scans; an application with an exploited flaw that the internet reaches is offered to be closed off. A copy tried in a sandbox (update, settings, restore test) reaches at most what the application may reach, never the LAN | `test_isolation.py`, `test_image_scans.py`, `test_rehearsal.py`, CI job *Public entry and sandboxes* |
+| 2 Application, published | The same, and: only the public entry is open to the internet; it reaches one address and port per publication; a port for the public accepts only the entry while it is published; a refused configuration is never loaded; an entry with an exploited flaw behind it is offered to be withdrawn | `test_entry_config.py`, `test_entry_service.py`, `test_entry_api.py`, CI job *Public entry and sandboxes* |
 | 3 Person | Role checked on every route against the account as it is *now*; changes of role or password end older sessions on every node; sensitive changes need the password again (or a fresh sign-in at the identity provider) | `test_access_matrix.py`, `test_users.py`, `test_oidc.py` |
 | 4 AI | An AI access works only on `/mcp` and `/a2a`; at most the operator role whatever it claims; the approving routes refuse a model's session; Zorec offers changes as buttons a person presses, and for another agent prepares jobs that wait for a person, with that access's rights, limited per access | `test_access_matrix.py::test_a_model_never_acts_as_an_administrator_and_never_decides`, `test_ai_tools.py`, `test_zorec_agents.py` |
 | 5 Remote machine | Holds only a view; carries out, never commands; refused on all cluster routes that change anything; a copy of a volume leaves a machine only with a one-time ticket | `test_restricted_nodes.py` |
@@ -80,8 +80,12 @@ with `/` mounted or `--privileged=true`, `podman --runtime`, a bind-mounted volu
 - **The leader.** Whoever controls the leading controller controls the fleet's
   decisions. Controllers should be machines you trust most; managed machines at other
   sites never lead.
-- **Proxmox and UniFi accounts** are as powerful as the roles you give them; OpsTend
-  creates a role with only what it needs when it adds a Proxmox host ([Operations](operations.md)).
+- **Proxmox accounts and the accounts of network sources** are as powerful as the roles
+  you give them; OpsTend creates a role with only what it needs when it adds a Proxmox
+  host ([Operations](operations.md)), and [network sources](network-sources.md) lists
+  the least each kind of source needs. Answers of network sources are data: OpsTend
+  follows no redirects, takes no text of their errors into its own answers, and a source
+  can change nothing it did not declare.
 - **A kernel flaw** that breaks out of a container breaks the isolation of applications.
   Keep machines updated (OpsTend does this) and run software you do not trust at all in
   a VM.
