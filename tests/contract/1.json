@@ -619,6 +619,7 @@
     "path:build_id"
    ],
    "body": [
+    "allow_hosts",
     "allow_images",
     "attempts",
     "hint"
@@ -1381,6 +1382,15 @@
     "new"
    ]
   },
+  "PUT /api/catalog/{adapter_id}/build-hosts": {
+   "required": [
+    "path:adapter_id",
+    "body:hosts"
+   ],
+   "body": [
+    "hosts"
+   ]
+  },
   "PUT /api/cluster/nodes/{node_id}/controller": {
    "required": [
     "path:node_id",
@@ -1618,6 +1628,7 @@
   "adapter:Resources.memory_mb",
   "adapter:Resources.storage_gb",
   "adapter:ServiceSpec.build_context",
+  "adapter:ServiceSpec.build_target",
   "adapter:ServiceSpec.capabilities",
   "adapter:ServiceSpec.command",
   "adapter:ServiceSpec.cpus",
@@ -1626,6 +1637,7 @@
   "adapter:ServiceSpec.env",
   "adapter:ServiceSpec.health",
   "adapter:ServiceSpec.image",
+  "adapter:ServiceSpec.image_id",
   "adapter:ServiceSpec.memory_mb",
   "adapter:ServiceSpec.name",
   "adapter:ServiceSpec.ports",
@@ -1650,6 +1662,10 @@
   "adapter:SmokeTest.path",
   "adapter:SmokeTest.port",
   "adapter:SmokeTest.service",
+  "adapter:SourceBuild.commit",
+  "adapter:SourceBuild.egress_hosts",
+  "adapter:SourceBuild.repository",
+  "adapter:SourceBuild.version",
   "adapter:Target.env",
   "adapter:Target.service",
   "adapter:VolumeSpec.backup",
@@ -1658,6 +1674,7 @@
   "adapter:actions",
   "adapter:architectures",
   "adapter:backup_paths",
+  "adapter:build",
   "adapter:category",
   "adapter:description",
   "adapter:devices",

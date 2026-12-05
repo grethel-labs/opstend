@@ -20,6 +20,7 @@ interface must update this page.
 | Monitoring | **Prometheus text exposition** 0.0.4 at `/metrics` | read with any API token |
 | Desired state | YAML described by **JSON Schema** 2020-12: [apply](apply.schema.json), [adapters](adapter.schema.json) | editors check files with it |
 | Adapters from repositories | **Compose Specification** and Containerfiles are read to draft an adapter | the adapter format itself is OpsTend's own |
+| Images built from source | the **Dockerfile** format, built by `podman build` (Buildah) as an **OCI** image (`--format=oci`) with the **OCI annotations** `org.opencontainers.image.source`, `.revision` and `.version`; the source is GitHub's archive of one commit (`codeload.github.com`), recorded by **SHA-256**; the image is named by its **image ID** (the SHA-256 digest of its configuration) in the adapter's `image_id` | [building from source](../adapters.md#building-from-source); a build gets no secrets and no SSH agent (`RUN --mount=type=secret`, `--mount=type=ssh`) |
 | Installed app | **Web App Manifest** and a service worker (PWA) | |
 | Published applications (the public entry) | **HTTP/1.1** (RFC 9110, RFC 9112) and **HTTP/2** (RFC 9113) over **TLS 1.2 and 1.3** with the name in **SNI** (RFC 6066); **WebSocket** (RFC 6455, and RFC 8441 over HTTP/2); `Strict-Transport-Security` (RFC 6797); address ranges in **CIDR** notation (RFC 4632) | served by Caddy; no HTTP/3; [Publishing an application](../publishing.md) |
 | Releases | **Sigstore** signature of `SHA256SUMS`, SLSA build provenance, **CycloneDX** SBOMs | checked before every self-update |
@@ -29,6 +30,7 @@ interface must update this page.
 | Interface | Standard | Notes |
 | --- | --- | --- |
 | Transport | **mutual TLS 1.3**, X.509 certificates from the cluster's own CA | the node id is in the certificate |
+| Built images | an **OCI** image layout archive (`podman save --format oci-archive`, `podman load`) over the same mutual TLS, with a one-time ticket from the leader; kept only if its image ID is the one asked for | no registry |
 | Agreement | the **Raft** algorithm (Ongaro, Ousterhout 2014), own implementation | messages are JSON over HTTPS |
 | VPN | **WireGuard** | `wg` and `ip`, no wg-quick hooks |
 

@@ -143,6 +143,13 @@ jobs:
         env:
           ENTRY_HOST: "1"
         run: uv run pytest -m entry -n 0 tests/integration/test_rehearsal_host.py -v -s --durations=5
+      # An image built from this repository at the commit under test, sealed in.
+      - name: An image built from source on a real host
+        env:
+          ENTRY_HOST: "1"
+          BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          BUILD_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
+        run: uv run pytest -m entry -n 0 tests/integration/test_build_host.py -v -s --durations=5
 
   web:
     name: Web app

@@ -84,10 +84,11 @@ project's single source of truth, and it only counts what runs on real systems.
 - A curated catalog; each adapter describes settings, resources, devices, network access and health checks. The checks drive monitoring and repair.
 - Without AI, a first draft from a repository's container files, made with fixed rules.
 - Adapters carry what is needed to run the software later - which data to back up, how far updates may go and which maintenance commands it offers. Settings can be changed afterwards, tried on a copy of the data first.
+- When a project publishes no image, OpsTend builds it from the repository's Containerfile at an exact commit, sealed in, reaching only hosts a person approved through an outbound proxy. The image is scanned, runs by its ID and travels between hosts over OpsTend's own connection; newer release tags are offered as updates, built and tried on a copy first. Tested on a real host in CI.
 
 **Not yet**
 
-- Software that has to be built from source; adapters use published container images.
+- Images built from source come only from public GitHub repositories, for the processor architecture of the host that builds them. Building has run on a real host in CI, not yet on the lab machines.
 - Reading documentation on other web sites; paste what matters into the build.
 
 <a id="isolation"></a>

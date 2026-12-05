@@ -85,10 +85,11 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - Un catalogo selezionato; ogni adattatore descrive impostazioni, risorse, dispositivi, accesso alla rete e verifiche di salute. Le verifiche guidano monitoraggio e riparazione.
 - Senza IA, una prima bozza dai file dei container di un repository, fatta con regole fisse.
 - Gli adattatori contengono ciò che serve per far girare il software in seguito - quali dati salvare, fin dove possono arrivare gli aggiornamenti e quali comandi di manutenzione offre. Le impostazioni si possono cambiare dopo, provandole prima su una copia dei dati.
+- Quando un progetto non pubblica un'immagine, OpsTend la compila dal Containerfile del repository a un commit esatto, isolata, raggiungendo solo gli host che una persona ha consentito tramite un proxy in uscita. L'immagine viene analizzata, gira tramite il suo ID e viaggia tra gli host sulla connessione propria di OpsTend; i tag di release più recenti vengono offerti come aggiornamenti, compilati e provati prima su una copia. Provato su un host reale nella CI.
 
 **Non ancora**
 
-- Software che deve essere compilato dai sorgenti; gli adattatori usano immagini di container pubblicate.
+- Le immagini compilate dai sorgenti provengono solo da repository GitHub pubblici e valgono solo per l'architettura del processore dell'host che le compila. La compilazione è stata eseguita su un host reale nella CI, non ancora sulle macchine del laboratorio.
 - La lettura della documentazione su altri siti web; incolla ciò che conta nella build.
 
 <a id="isolation"></a>

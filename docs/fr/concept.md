@@ -86,10 +86,11 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 - Un catalogue sélectionné ; chaque adaptateur décrit paramètres, ressources, appareils, accès réseau et vérifications de santé. Les vérifications pilotent la surveillance et la réparation.
 - Sans IA, un premier brouillon à partir des fichiers de conteneur d'un dépôt, fait selon des règles fixes.
 - Les adaptateurs portent ce qu'il faut pour faire tourner le logiciel ensuite - quelles données sauvegarder, jusqu'où les mises à jour peuvent aller et quelles commandes de maintenance il propose. Les paramètres peuvent être modifiés après coup, d'abord essayés sur une copie des données.
+- Quand un projet ne publie pas d'image, OpsTend la construit à partir du Containerfile du dépôt à un commit exact, isolée, ne joignant que les hôtes qu'une personne a autorisés via un proxy sortant. L'image est analysée, tourne par son ID et voyage entre hôtes par la connexion propre d'OpsTend ; les tags de version plus récents sont proposés comme mises à jour, construits et d'abord essayés sur une copie. Testé sur un vrai hôte dans la CI.
 
 **Pas encore**
 
-- Les logiciels qui doivent être compilés depuis les sources ; les adaptateurs utilisent des images de conteneur publiées.
+- Les images construites depuis les sources ne viennent que de dépôts GitHub publics et ne conviennent qu'à l'architecture de processeur de l'hôte qui les construit. La construction a tourné sur un vrai hôte dans la CI, pas encore sur les machines du laboratoire.
 - La lecture de documentation sur d'autres sites web ; collez l'essentiel dans la construction.
 
 <a id="isolation"></a>

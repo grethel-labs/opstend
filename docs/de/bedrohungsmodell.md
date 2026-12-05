@@ -60,6 +60,10 @@ Programm ohne Regel wird abgewiesen. Die Regeln sind Erlaubnislisten, keine Sper
   oder Speicher sind, keine Dateien, die auf dem Host geschrieben oder gelesen werden;
   Podmans eigene Optionen, die andere Programme oder Verzeichnisse nennen, werden überall
   abgewiesen; Geheimnisse kommen über die Standardeingabe;
+- `podman build` baut nur den Ordner, den root für diesen Build geholt hat, im Netz
+  seiner Sandbox, in einem eigenen User-Namespace, mit festen Grenzen und Capabilities;
+  Build-Argumente nennen nur den Ausgangs-Proxy, Labels nur Quelle, Revision und Version
+  nach OCI, und der Name des Images beginnt mit `localhost/opstend-built/`;
 - `cat` liest sieben genannte Dateien und die Attribute von Netzwerkkarten; `systemctl`
   nimmt Namen von Units, nie Pfade, und keine Verben, die Units oder die Umgebung
   schreiben; `ip` führt nichts in anderen Namespaces aus; `restic` sichert nur die Daten
@@ -96,6 +100,11 @@ jetzt vom laufenden Agenten abgewiesen.
   braucht. Antworten von Netzwerkquellen sind Daten: OpsTend folgt keinen
   Weiterleitungen, übernimmt keinen Text ihrer Fehler in seine eigenen Antworten, und eine
   Quelle kann nichts ändern, was sie nicht angegeben hat.
+- **Aus dem Quellcode gebaute Software.** Ihre Build-Schritte führen aus, was das
+  Projekt geschrieben hat, abgekapselt wie oben. Der Build erreicht nur die Hosts, die
+  eine Person erlaubt hat, aber was er von dort lädt und was das Repository enthält,
+  landet im Image. Baue nur Software, deren Repository du vertraust; das Image wird
+  geprüft wie jedes andere.
 - **Eine Schwachstelle im Kernel**, die aus einem Container ausbricht, bricht die
   Abkapselung der Anwendungen. Halte die Rechner aktuell (OpsTend tut das) und führe
   Software, der du gar nicht vertraust, in einer VM aus.

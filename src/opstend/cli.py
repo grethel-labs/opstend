@@ -165,6 +165,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "service-address", help="add or release a workload's fixed address (JSON on stdin, root)"
     )
+    sub.add_parser(
+        "build-source",
+        help="fetch the source of one commit for an image build, or remove it (JSON on stdin, root)",
+    )
     sub.add_parser("backup-delete", help="delete one backup from this host (JSON on stdin, root)")
     sub.add_parser(
         "offsite", help="copy backups to storage outside the fleet and back (JSON on stdin, root)"
@@ -272,6 +276,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.workloads import offsite
 
         return offsite.cli()
+    if args.command == "build-source":
+        from opstend.builder import hostside as build_host
+
+        return build_host.cli_source()
     if args.command == "backup-delete":
         from opstend.workloads import transfer
 

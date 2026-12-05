@@ -1,0 +1,58 @@
+import { useState } from "react";
+import { api } from "../api";
+import { useCan, useT } from "../lib";
+import { Card } from "./ui";
+
+/** Where an adapter's images are built from, when it builds any from source. */
+export type SourceBuildSpec = { repository: string; commit: string; version: string | null; egress_hosts: string[] };
+/** What OpsTend recorded about an image it built (see opstend.builder.image.BuiltImage). */
+export type BuiltRecord = {
+  image: string; image_id: string; commit: string; version: string | null; source_sha256: string;
+  allowed: string[]; reached: string[]; components: number | null; vulnerabilities: Record<string, number>; scan_error: string | null;
+};
+
+export function sourceLine(build: SourceBuildSpec): string {
+  return `${build.repository.replace("https://github.com/", "")} @ ${build.commit.slice(0, 12)}${build.version ? ` (${build.version})` : ""}`;
+}
+
+/** The build of an adapter's images: what is built, what it may reach, what came out. */
+export function SourceBuildCard({ adapterId, build, built, onSaved }: { adapterId: string; build: SourceBuildSpec; built: BuiltRecord[]; onSaved: () => void }) {
+  const t = useT();
+  const isAdmin = useCan("admin");
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  async function save() {
+    setError(null);
+    try {
+      const hosts = (text ?? "").split(/[\s,]+/).map((h) => h.trim()).filter(Boolean);
+      await api.put(`/api/catalog/${encodeURIComponent(adapterId)}/build-hosts`, { hosts });
+      setText(null);
+      onSaved();
+    } catch (e) {
+      setError(String((e as Error).message));
+    }
+  }
+  return (
+    <Card title={t("Built from source")} sub={t("OpsTend builds the image itself on the host it goes to, sealed in: no access to the host or your network, only the hosts below through its outbound proxy.")}>
+      <div className="table-wrap" tabIndex={0}><table><tbody>
+        <tr><td className="muted">{t("Source")}</td><td className="mono" style={{ overflowWrap: "anywhere" }}><a href={`${build.repository}/tree/${build.commit}`} target="_blank" rel="noreferrer">{sourceLine(build)}</a></td></tr>
+        <tr><td className="muted">{t("The build may reach")}</td><td style={{ overflowWrap: "anywhere" }}>{build.egress_hosts.join(", ") || t("Nothing")}</td></tr>
+        {built.map((b) => (
+          <tr key={b.image_id}><td className="muted">{t("Image built")}</td><td style={{ overflowWrap: "anywhere" }}>
+            <span className="mono">{b.image_id.slice(0, 19)}</span>
+            {" · "}{t("reached: {hosts}", { hosts: b.reached.join(", ") || t("Nothing") })}
+            {" · "}{b.scan_error ? t("Not scanned: {reason}", { reason: b.scan_error }) : t("{count} components, {found} known vulnerabilities", { count: b.components ?? 0, found: Object.values(b.vulnerabilities).reduce((a, c) => a + c, 0) })}
+          </td></tr>
+        ))}
+      </tbody></table></div>
+      {isAdmin && (text === null
+        ? <div className="row" style={{ marginTop: 8 }}><button className="btn" onClick={() => setText(build.egress_hosts.join("\n"))}>{t("Change what the build may reach")}</button></div>
+        : <div className="stack" style={{ marginTop: 8 }}>
+          <label className="lbl">{t("Hosts the build may reach, one per line")}
+            <textarea className="field mono" name="build-hosts" rows={4} value={text} onChange={(e) => setText(e.target.value)} /></label>
+          <div className="row"><button className="btn primary" onClick={save}>{t("Save")}</button><button className="btn ghost" onClick={() => setText(null)}>{t("Cancel")}</button></div>
+        </div>)}
+      {error && <div className="banner warn small" style={{ marginTop: 8 }}>{error}</div>}
+    </Card>
+  );
+}

@@ -93,7 +93,11 @@ def test_a_good_draft_is_accepted_but_stays_a_draft_with_our_id():
         ("ghcr.io/acme/notes:2.1", "ghcr.io/acme/notes", "version tag"),
         ("ghcr.io/acme/notes:2.1", "192.168.1.5/acme/notes:1", "public registry"),
         ("ghcr.io/acme/notes:2.1", "registry.lan/acme/notes:1", "public registry"),
-        ("    read_only: false\nsettings", "    build_context: .\nsettings", "does not build"),
+        (
+            "    read_only: false\nsettings",
+            "    build_context: .\nsettings",
+            "no repository to build it from",
+        ),
         ("exposure: lan", "exposure: public, hostname: a.example.org", "publish"),
         ("egress: none", "egress: internet", "for a person to allow"),
         ("egress: none", "egress: allowlist, egress_hosts: [example.org]", "placeholders"),

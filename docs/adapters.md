@@ -124,7 +124,8 @@ model following instructions.
 A model **cannot**
 
 - name the adapter's id or call it approved,
-- build from source, or use images from private addresses,
+- choose what is built from source (OpsTend builds the repository it read, at that
+  commit), or use images from private addresses,
 - publish anything to the internet, or allow full internet or local network access,
 - exceed 4 CPUs, 8 GB memory or 200 GB storage, or ask for more than six containers,
 - write a password into the adapter, or accept an error page as a passing check.
@@ -138,6 +139,59 @@ OpsTend fetches the GitHub repository you name and nothing the model asks for. W
 guessed version does not exist, it looks up the existing ones in the image's public
 registry.
 
+## Building from source
+
+When a project publishes no container image, OpsTend builds it from the repository's
+Dockerfile or Containerfile. A drafted adapter then names the folder and file
+(`build_context`, `dockerfile`, optionally `build_target`) instead of `image`, and
+OpsTend fills in its `build`: the repository, the exact commit and, if it is a release,
+its tag. The model writes the hosts the build downloads from; a person approves them.
+Your own adapter may name a build the same way. **Draft with fixed rules** does it too
+for services of a compose file that only have `build:`.
+
+**Which commit.** A build with AI builds the project's newest release tag, if it has
+any, otherwise the commit it read. The source is fetched as GitHub's archive of exactly
+that commit; its SHA-256 is recorded with the image.
+
+**Where.** On the host the application goes to – for a build with AI, the host of the
+sandbox – if it has room: one free CPU, 2 GB memory and 20 GB disk. Otherwise on another
+Linux host of the same processor architecture, from which the image is carried over. The
+image is built for that architecture only.
+
+**Sealed in.** The build runs as a job you approve, like everything else:
+
+| | |
+| --- | --- |
+| Network | the network of a sealed sandbox: no host, no local network, no other application; the internet only through an outbound proxy to the hosts you approved |
+| Base images | downloaded beforehand by the host, from public registries only; the build itself never pulls (`--pull=never`) |
+| Rights | a user namespace of its own, all capabilities dropped but five for unpacking files, `no-new-privileges` |
+| Limits | 2 CPUs, 4 GB memory, one hour |
+| Arguments | only the proxy's address; never a secret, a password or a token |
+| Afterwards | the source, the sandbox and its proxy are removed, also when the build fails |
+
+**Hosts the build needs.** Before it runs, OpsTend proposes hosts by the tools the
+Containerfile uses (for example `apk` → `dl-cdn.alpinelinux.org`, `pip` → `pypi.org`)
+and adds what the model asked for. A build with AI stops until an administrator allows
+them; at installation the job's preview lists them. If the proxy refused a host the build
+needed, the build says which; allow it (**Allow these hosts and build**, or the install
+wizard's **Network** step) and build again.
+
+**The image.** It is labeled with the OCI annotations `org.opencontainers.image.source`,
+`revision` and `version`, listed (SBOM) and scanned like every image, and the adapter
+records its ID (the digest of its configuration) in `image_id`. Containers run exactly
+that ID and never pull it. The image is in no registry: it stays on the host that built
+it, a copy goes to one more host, and when the application moves or starts elsewhere,
+the image travels first – `podman save` as an OCI archive, `podman load` on the other
+side, over the nodes' own mutual TLS with a one-time ticket from the leader, the way
+volumes travel. The receiver keeps it only if it has exactly the ID that was asked for.
+This needs no registry to run, certify and keep reachable, no new port and no
+credentials on every host.
+
+**Updates.** A newer release tag of the repository is offered like a newer image
+version, within the adapter's `update` setting. It never installs itself: approving it
+builds the new commit on the application's host, sealed in as above, and then tries it
+on a copy of the application's data before it replaces the running one.
+
 ## Which model
 
 Any model set up under **Settings → AI** with a window of at least 16,000 tokens, with
@@ -148,7 +202,9 @@ container files.
 
 ## Limits today
 
-- Adapters use published container images.
+- Images are built only from public GitHub repositories, for the processor architecture
+  of the host that builds them. Build arguments and secrets of a compose file are not
+  used.
 - Documentation on other web sites is not read; paste what matters.
 - One build runs at a time.
 - Adapters mark which data [backups](backups.md) keep, how far
