@@ -148,16 +148,23 @@ def test_a_task_becomes_jobs_that_wait_for_a_person_and_the_question_is_noted(cl
     )
     assert not failed, text
     result = found["result"]
-    assert result["mode"] == "prepare" and result["text"] == "I prepared shutting photos down."
+    assert result["mode"] == "prepare"
     (job,) = result["jobs"]
     assert job["state"] == "awaiting_approval" and job["url"].endswith(f"/#/jobs/{job['id']}")
+    # Zorec's words, then what really happened, written from the results.
+    said, facts = result["text"].split("\n\n")
+    assert said == "I prepared shutting photos down."
+    assert facts.startswith("Prepared, each waiting until a person approves it in OpsTend:")
+    assert job["url"] in facts
+    # The model read the real result of its call: the job's id.
+    assert f"Prepared job {job['id']}" in str(model.chats[1]["messages"])
     assert "approves it in OpsTend" in result["approval"]
     made = jobs(client)
     assert set(made) - before == {job["id"]}
     assert made[job["id"]]["requested_by"] == "ai:hermes"
     # Zorec was told that it answers a program, and that its jobs wait for a person.
     assert "another AI program" in model.chats[0]["system"]
-    assert "approves it in OpsTend" in model.chats[0]["system"]
+    assert "waits until a person approves" in model.chats[0]["system"]
     # It has no app and no shell here.
     names = {t.name for t in model.chats[0]["tools"]}
     assert not names & {"open_page", "highlight", "fill_field", "show_diagram", "propose_command"}
@@ -193,16 +200,91 @@ def test_without_prepare_a_change_is_only_proposed(client):
     assert set(jobs(client)) == before
 
 
-def test_a_look_only_access_never_prepares(client):
+def test_a_look_only_access_never_prepares_and_says_where_a_person_can(client):
+    """Found live: a viewer's answer invited a confirmation it could not act on."""
     token = access(client, "reader", role="viewer")
-    model = Model(shutdown(client), Reply("No.", "m"))
+    guest = photos(client)
+    model = Model(shutdown(client), Reply("Shutting photos down needs a person.", "m"))
     client.use(model)
     before = set(jobs(client))
     failed, text, found = mcp(client, token, "ask_zorec", question="Shut photos down", prepare=True)
     assert not failed, text
-    assert found["result"]["mode"] == "read" and found["result"]["jobs"] == []
-    assert not any(t.name.startswith("prepare_") for t in model.chats[0]["tools"])
+    result = found["result"]
+    assert result["mode"] == "read" and result["jobs"] == []
     assert set(jobs(client)) == before
+    # Zorec was told, and the call only recorded what a person could do.
+    assert "may only look" in model.chats[0]["system"]
+    assert "Never ask for a confirmation" in model.chats[0]["system"]
+    assert "Recorded as a proposal" in str(model.chats[1]["messages"])
+    (proposal,) = result["proposals"]
+    page = f"http://testserver/#/guests/{guest['id']}"
+    assert proposal["not_prepared"] == "This access may only look." and proposal["page"] == page
+    assert result["text"].endswith(
+        "Nothing was prepared, and nothing has changed.\nNot prepared:\n"
+        f"- Shut photos down: This access may only look. A person can do it on its page in "
+        f"OpsTend: {page}"
+    )
+
+
+def test_a_look_only_access_is_told_so_even_without_a_proposal(client):
+    token = access(client, "reader", role="viewer")
+    client.use(Model(Reply("Photos runs on host-b.", "m")))
+    result = mcp(client, token, "ask_zorec", question="Restart photos", prepare=True)[2]["result"]
+    assert result["text"] == (
+        "Photos runs on host-b.\n\nNothing was prepared, and nothing has changed.\n"
+        "This access may only look. A person can make changes in OpsTend: http://testserver/#/"
+    )
+
+
+def test_the_answer_never_claims_a_job_that_was_not_prepared(client):
+    """Found live: the model called the tool with a name nobody has and then said it had
+    prepared the job. The text an agent acts on comes from the results instead."""
+    token = access(client)
+    wrong = asks("prepare_application_action", {"id": "Nobody", "action": "restart"})
+    model = Model(wrong, Reply("I've prepared a job to restart the application Nobody.", "m"))
+    client.use(model)
+    before = set(jobs(client))
+    result = mcp(client, token, "ask_zorec", question="Restart Nobody.", prepare=True)[2]["result"]
+    assert result["jobs"] == [] and set(jobs(client)) == before
+    assert "I've prepared" not in result["text"]
+    assert result["text"] == (
+        "Nothing was prepared, and nothing has changed.\nNot prepared:\n"
+        "- Prepare an application action: Workload not found"
+    )
+    (proposal,) = result["proposals"]
+    assert proposal["not_prepared"] == "Workload not found"
+    # The model read the failure, so it could have looked the id up and tried again.
+    assert "Not prepared: Workload not found" in str(model.chats[1]["messages"])
+    assert "approval" not in result
+
+
+def test_a_question_with_prepare_says_that_nothing_was_prepared(client):
+    token = access(client)
+    client.use(Model(Reply("All is well.", "m")))
+    result = mcp(client, token, "ask_zorec", question="How are we?", prepare=True)[2]["result"]
+    assert result["text"] == "All is well.\n\nNothing was prepared, and nothing has changed."
+
+
+def test_a_model_may_name_an_application_or_vm_instead_of_its_id(client):
+    """Found live: the model used the name `Whoami` for the application `whoami`."""
+    token = access(client)
+    by_name = asks("prepare_application_action", {"id": "uptime KUMA", "action": "restart"})
+    client.use(Model(by_name, Reply("Prepared.", "m")))
+    result = mcp(client, token, "ask_zorec", question="Restart Uptime Kuma", prepare=True)[2][
+        "result"
+    ]
+    (job,) = result["jobs"]
+    assert jobs(client)[job["id"]]["state"] == "awaiting_approval"
+    assert result["proposals"] == []
+    # The same holds for Zorec's buttons in the app and for any caller of the API.
+    shut = {"action": "power", "params": {"action": "shutdown"}}
+    made = client.post("/api/guests/PHOTOS/jobs", json=shut)
+    assert made.status_code == 200, made.text
+    assert made.json()["target"] == photos(client)["id"]
+    assert (
+        client.post("/api/workloads/Uptime Kuma/actions", json={"action": "restart"}).status_code
+        == 200
+    )
 
 
 def test_proposals_from_the_rules_say_why_they_were_not_prepared(client):
@@ -352,7 +434,7 @@ def test_a2a_hands_zorec_a_task_and_keeps_the_conversation(client):
     assert task["status"]["state"] == "TASK_STATE_COMPLETED" and task["contextId"] == "c-1"
     text, data = task["artifacts"][0]["parts"]
     assert text["text"].startswith("Prepared shutting photos down.")
-    assert "wait for a person's approval" in text["text"]
+    assert "each waiting until a person approves it in OpsTend" in text["text"]
     (job,) = data["data"]["jobs"]
     assert jobs(client)[job["id"]]["state"] == "awaiting_approval"
     assert jobs(client)[job["id"]]["requested_by"] == "ai:zorec-peer"

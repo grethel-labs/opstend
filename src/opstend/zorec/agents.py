@@ -20,15 +20,20 @@ from __future__ import annotations
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
+from fastapi import HTTPException
 from starlette.types import ASGIApp
 
 from opstend import actions
 from opstend.ai_tools import bridge
 from opstend.ai_tools.catalog import BY_NAME, Tool
 from opstend.api.auth import RANK, Role, Session
+from opstend.api.names import by_id_or_name
 from opstend.i18n import tr
+from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Answer, Mode, ProposedAction
 from opstend.zorec.settings import Capability
 from opstend.zorec.toolbox import Toolbox
@@ -106,6 +111,18 @@ def _job(found: dict[str, Any], origin: str) -> dict[str, Any]:
     }
 
 
+async def _call(
+    app: ASGIApp, session: Session, call: Tool, arguments: dict[str, Any]
+) -> tuple[dict[str, Any] | None, str]:
+    try:
+        found = await bridge.call(app, session, call, arguments, session.lang)
+    except bridge.ToolError as exc:
+        return None, bridge.reason(exc)
+    if not isinstance(found, dict) or "id" not in found:
+        return None, "no job came back"
+    return found, ""
+
+
 async def _prepare(
     app: ASGIApp, session: Session, proposed: ProposedAction
 ) -> tuple[dict[str, Any] | None, str]:
@@ -114,28 +131,76 @@ async def _prepare(
         tool = BY_NAME.get(proposed.tool)
         if tool is None or not tool.changes:
             return None, "not a tool that prepares a job"
-        call, arguments = tool, dict(proposed.params)
-    elif proposed.action == "rollout.plan":  # in the app: the updates page; here: all of them
-        call, arguments = BY_NAME["prepare_update_rollout"], {}
-    elif proposed.action == "deploy.analyze" or proposed.action in actions.OWN_ENDPOINT:
+        return await _call(app, session, tool, dict(proposed.params))
+    if proposed.action == "rollout.plan":  # in the app: the updates page; here: all of them
+        return await _call(app, session, BY_NAME["prepare_update_rollout"], {})
+    if proposed.action == "deploy.analyze" or proposed.action in actions.OWN_ENDPOINT:
         return None, tr(
             "This is prepared in OpsTend's web app, where a person enters what it needs."
         )
-    else:
-        call = _JOB
-        arguments = {
-            "title": proposed.title or proposed.action,
-            "target": _target(proposed.params),
-            "reason": "Zorec",
-            "steps": [{"action": proposed.action, "params": proposed.params}],
-        }
+    arguments = {
+        "title": proposed.title or proposed.action,
+        "target": _target(proposed.params),
+        "reason": "Zorec",
+        "steps": [{"action": proposed.action, "params": proposed.params}],
+    }
+    return await _call(app, session, _JOB, arguments)
+
+
+def _page(rt: Runtime, name: str, params: dict[str, Any]) -> str:
+    """Where in the web app a person does what was proposed."""
+    wanted = str(params.get("id") or "")
     try:
-        found = await bridge.call(app, session, call, arguments, session.lang)
-    except bridge.ToolError as exc:
-        return None, bridge.reason(exc)
-    if not isinstance(found, dict) or "id" not in found:
-        return None, "no job came back"
-    return found, ""
+        if name == "prepare_application_action":
+            workloads = [Workload.model_validate(d) for d in rt.store.list("workload")]
+            found = by_id_or_name(workloads, wanted, "")
+            return f"#/apps/{quote(found.id, safe=':')}"
+        if name == "prepare_vm_or_container_action":
+            guest = by_id_or_name(rt.fleet().guests(), wanted, "")
+            return f"#/guests/{quote(guest.id, safe=':')}"
+    except HTTPException:
+        return "#/apps" if name == "prepare_application_action" else "#/infra"
+    if name in ("prepare_update_rollout", "rollout.plan"):
+        return "#/updates"
+    if name == "prepare_network_fix":
+        return "#/network"
+    if params.get("workload"):
+        return f"#/apps/{quote(str(params['workload']), safe=':')}"
+    target = _target(params)
+    return "#/" if target == "fleet" else f"#/object/{quote(target, safe=':')}"
+
+
+@dataclass
+class Outcome:
+    """What really happened to the changes Zorec proposed for another program."""
+
+    jobs: list[dict[str, Any]] = field(default_factory=list)
+    proposals: list[dict[str, Any]] = field(default_factory=list)  # not prepared, with why
+
+
+def _facts(outcome: Outcome, look_only: bool, origin: str) -> str:
+    """The outcome in plain words, written by code from the results, never by the model."""
+    lines: list[str] = []
+    if outcome.jobs:
+        lines.append(tr("Prepared, each waiting until a person approves it in OpsTend:"))
+        lines += [f"- {j['title']}: {j['url']}" for j in outcome.jobs]
+    else:
+        lines.append(tr("Nothing was prepared, and nothing has changed."))
+    if outcome.proposals:
+        lines.append(tr("Not prepared:"))
+        for p in outcome.proposals:
+            line = f"- {p['title']}: {p['not_prepared']}"
+            if p.get("page"):
+                line += " " + tr("A person can do it on its page in OpsTend: {url}", url=p["page"])
+            lines.append(line)
+    elif look_only:
+        lines.append(
+            tr(
+                "This access may only look. A person can make changes in OpsTend: {url}",
+                url=f"{origin}/#/",
+            )
+        )
+    return "\n".join(lines)
 
 
 async def delegate(
@@ -148,53 +213,85 @@ async def delegate(
     history: list[dict[str, str]],
     dump: Callable[[Any], Any],
 ) -> dict[str, Any]:
-    """Ask Zorec for another agent; prepare the jobs it proposes when allowed."""
-    mode = Mode.EDIT if prepare and may_prepare(session) else Mode.READ
+    """Ask Zorec for another agent; prepare the jobs it proposes when allowed.
+
+    The text an agent acts on never claims more than happened: with `prepare`, its last
+    part is written from the real results, and when the model meant to prepare something
+    that was not prepared, that part replaces the model's words.
+    """
+    origin = session.origin.rstrip("/")
+    allowed = prepare and may_prepare(session)
+    look_only = prepare and not allowed
+    outcome = Outcome()
+
+    async def prepare_now(tool: Tool, arguments: dict[str, Any], title: str) -> str:
+        if len(outcome.jobs) + len(outcome.proposals) >= 5:
+            raise bridge.ToolError("five jobs are enough for one answer")
+        found, why = await _call(app, session, tool, arguments)
+        if found is None:
+            outcome.proposals.append(
+                {"title": title, "tool": tool.name, "arguments": arguments, "not_prepared": why}
+            )
+            raise bridge.ToolError(f"Not prepared: {why}")
+        job = _job(found, origin)
+        outcome.jobs.append(job)
+        return (
+            f"Prepared job {job['id']}: {job['title']} (state {job['state']}). It waits until "
+            "a person approves it in OpsTend; nothing has happened yet."
+        )
+
+    mode = Mode.EDIT if prepare else Mode.READ
     zorec = rt.zorec()
     zorec.capabilities = set(zorec.capabilities) - ONLY_IN_THE_APP
-    answer: Answer = await zorec.ask(
-        question,
-        mode=mode,
-        lang=session.lang,
-        history=history,
-        toolbox=Toolbox(app, session, rt.audit.record),
-        agent=True,
+    toolbox = Toolbox(
+        app,
+        session,
+        rt.audit.record,
+        prepare=prepare_now if allowed else None,
+        propose_only=look_only,
     )
-    origin = session.origin.rstrip("/")
-    jobs: list[dict[str, Any]] = []
-    proposals: list[dict[str, Any]] = []
+    answer: Answer = await zorec.ask(
+        question, mode=mode, lang=session.lang, history=history, toolbox=toolbox, agent=True
+    )
     for proposed in answer.actions:
-        found, why = (None, "") if mode != Mode.EDIT else await _prepare(app, session, proposed)
-        if found is not None:
-            jobs.append(_job(found, origin))
-            continue
-        proposals.append(
-            {
-                "title": proposed.title,
-                "tool" if proposed.tool else "action": proposed.tool or proposed.action,
-                "arguments": proposed.params,
-                "not_prepared": why
-                or (
-                    tr("This access may only look.")
-                    if prepare and not may_prepare(session)
-                    else tr("Ask with prepare to have it prepared as a job.")
-                ),
-            }
-        )
+        name = proposed.tool or proposed.action
+        if allowed:
+            found, why = await _prepare(app, session, proposed)
+            if found is not None:
+                outcome.jobs.append(_job(found, origin))
+                continue
+        else:
+            why = tr("This access may only look.") if look_only else ""
+            why = why or tr("Ask with prepare to have it prepared as a job.")
+        proposal = {
+            "title": proposed.title,
+            "tool" if proposed.tool else "action": name,
+            "arguments": proposed.params,
+            "not_prepared": why,
+        }
+        if look_only:
+            proposal["page"] = f"{origin}/{_page(rt, name, proposed.params)}"
+        outcome.proposals.append(proposal)
+    text = answer.text
+    if prepare:
+        facts = _facts(outcome, look_only, origin)
+        # A model may have said it prepared what failed; the rules' own texts never do.
+        claims = allowed and outcome.proposals and answer.source != "rules"
+        text = facts if claims else f"{text}\n\n{facts}".strip()
     result: dict[str, Any] = {
-        "text": answer.text,
+        "text": text,
         "source": answer.source,
         "model": answer.model,
         "used": answer.used,
-        "mode": "prepare" if mode == Mode.EDIT else "read",
-        "jobs": jobs,
-        "proposals": proposals,
+        "mode": "prepare" if allowed else "read",
+        "jobs": outcome.jobs,
+        "proposals": outcome.proposals,
         "links": [
             {"label": link.label, "url": f"{origin}/{link.href.lstrip('/')}"}
             for link in answer.links
         ],
     }
-    if jobs:
+    if outcome.jobs:
         result["approval"] = tr(
             "Nothing has changed yet. Each job waits until a person approves it in OpsTend: {url}",
             url=f"{origin}/#/jobs",
@@ -209,8 +306,8 @@ async def delegate(
             "via": session.via,
             "question": question[:200],
             "mode": result["mode"],
-            "jobs": [j["id"] for j in jobs],
-            "proposed": len(proposals),
+            "jobs": [j["id"] for j in outcome.jobs],
+            "proposed": len(outcome.proposals),
             "source": answer.source,
             "model": answer.model,
         },

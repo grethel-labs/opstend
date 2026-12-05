@@ -166,7 +166,7 @@ def test_an_a2a_client_finds_zorec_and_hands_it_a_task(demo):
     task = sent["result"]["task"]
     assert task["status"]["state"] == "TASK_STATE_COMPLETED"
     text, data = task["artifacts"][0]["parts"]
-    assert "wait for a person's approval" in text["text"]
+    assert "each waiting until a person approves it in OpsTend" in text["text"]
     (job,) = data["data"]["jobs"]
     # Zorec prepared the rollout; it waits for a person, whom nothing here can replace.
     found = person.get(f"/api/jobs/{job['id']}").json()["job"]

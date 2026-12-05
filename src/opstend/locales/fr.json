@@ -2832,5 +2832,10 @@
  "Zorec works as an infrastructure agent inside other agent systems. They ask it questions or hand it tasks over MCP or A2A; changes become jobs that you approve here.": "Zorec travaille comme agent d'infrastructure dans d'autres systèmes d'agents. Ils lui posent des questions ou lui confient des tâches via MCP ou A2A ; les modifications deviennent des tâches que vous approuvez ici.",
  "ask_zorec for MCP programs": "ask_zorec pour les programmes MCP",
  "This is prepared in OpsTend's web app, where a person enters what it needs.": "Cela se prépare dans l'application web d'OpsTend, où une personne saisit ce qu'il faut.",
- "Over A2A, Hermes trusts only the certificates of its system: add opstend.crt to them (Debian and Ubuntu: copy it to /usr/local/share/ca-certificates/ and run sudo update-ca-certificates).": "Via A2A, Hermes ne fait confiance qu'aux certificats de son système : ajoutez-y opstend.crt (Debian et Ubuntu : copiez-le dans /usr/local/share/ca-certificates/ et lancez sudo update-ca-certificates)."
+ "Over A2A, Hermes trusts only the certificates of its system: add opstend.crt to them (Debian and Ubuntu: copy it to /usr/local/share/ca-certificates/ and run sudo update-ca-certificates).": "Via A2A, Hermes ne fait confiance qu'aux certificats de son système : ajoutez-y opstend.crt (Debian et Ubuntu : copiez-le dans /usr/local/share/ca-certificates/ et lancez sudo update-ca-certificates).",
+ "Prepared, each waiting until a person approves it in OpsTend:": "Préparé, chaque tâche attend qu'une personne l'approuve dans OpsTend :",
+ "Nothing was prepared, and nothing has changed.": "Rien n'a été préparé et rien n'a changé.",
+ "Not prepared:": "Non préparé :",
+ "A person can do it on its page in OpsTend: {url}": "Une personne peut le faire sur sa page dans OpsTend : {url}",
+ "This access may only look. A person can make changes in OpsTend: {url}": "Cet accès peut seulement consulter. Une personne peut faire des modifications dans OpsTend : {url}"
 }

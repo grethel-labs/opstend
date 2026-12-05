@@ -161,24 +161,6 @@ def _agent_message(text: str, context_id: str, task_id: str) -> dict[str, Any]:
     }
 
 
-def summary(found: dict[str, Any]) -> str:
-    """Zorec's answer as one text, with the jobs and proposals, for agents that read text."""
-    lines = [str(found.get("text") or "")]
-    jobs = found.get("jobs") or []
-    if jobs:
-        lines.append("")
-        lines.append("Prepared jobs (they wait for a person's approval in OpsTend):")
-        lines += [f"- {j['title']} [{j['state']}] {j['url']}" for j in jobs]
-        if found.get("approval"):
-            lines.append(str(found["approval"]))
-    proposals = found.get("proposals") or []
-    if proposals:
-        lines.append("")
-        lines.append("Proposed, not prepared:")
-        lines += [f"- {p['title']}: {p['not_prepared']}" for p in proposals]
-    return "\n".join(lines).strip()
-
-
 class Tasks:
     """The tasks of the last day, per AI access, in this node's memory."""
 
@@ -333,7 +315,7 @@ class Endpoint:
             log.exception("Zorec could not answer an A2A message")
             state, text = FAILED, "Zorec could not answer; OpsTend's log has the reason."
         if found is not None:
-            text = summary(found)
+            text = str(found.get("text") or "")
         task: dict[str, Any] = {
             "id": task_id,
             "contextId": context_id,

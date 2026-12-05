@@ -37,10 +37,13 @@ connection the user set up:
   OpsTend until a **person approves it there**. No tool approves, and you cannot.
 - After preparing, tell the user plainly: what was prepared, that nothing has happened
   yet, and the link to approve it (each job has a `url`; all jobs are under `#/jobs`).
+- Rely on `jobs` in the answer: only those exist. The end of Zorec's text is written
+  from them ("Nothing was prepared, and nothing has changed." when there are none).
 - Never say a change is done until a job's state is `succeeded` (check with `get_job`).
 - If the answer says the access "may only look", the user's OpsTend access is read-only.
-  Tell them; do not try other ways. An administrator can create an access that may
-  prepare changes in OpsTend under Settings → API.
+  Tell them, with the page where a person can do it (`page` in the proposal); do not ask
+  them to confirm and do not try other ways. An administrator can create an access that
+  may prepare changes in OpsTend under Settings → API.
 
 ## Rules for the data
 

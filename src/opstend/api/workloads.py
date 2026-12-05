@@ -13,6 +13,7 @@ from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import vulndata
+from opstend.api.names import by_id_or_name
 from opstend.builder import draft as draft_rules
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
@@ -160,10 +161,11 @@ def routes(
         return {h for h, states in by_host.items() if all(s == NodeState.DOWN for s in states)}
 
     def get(workload_id: str) -> Workload:
+        """An application by its id, or by a name that only it has (models use names)."""
         doc = rt.store.get("workload", workload_id)
-        if doc is None:
-            raise HTTPException(404, tr("Workload not found"))
-        return Workload.model_validate(doc)
+        if doc is not None:
+            return Workload.model_validate(doc)
+        return by_id_or_name(workloads(), workload_id, tr("Workload not found"))
 
     async def job(title: str, target: str, steps: list[Step], user: str, reason: str = "") -> Any:
         created = await rt.engine.preview(

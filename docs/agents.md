@@ -124,8 +124,17 @@ The same AI access works everywhere; only where the configuration goes differs.
 
 `ask_zorec` takes `question` and, to have jobs prepared, `prepare: true`. The answer
 holds Zorec's `text`, the prepared `jobs` (each with `id`, `title`, `state` and a `url`
-to approve it), `proposals` that were not prepared (with the reason), `links` into
-OpsTend, and `source` and `model` (who answered).
+to approve it), `proposals` that were not prepared (with the reason, and for a look-only
+access the `page` where a person can do it), `links` into OpsTend, and `source` and
+`model` (who answered).
+
+With `prepare`, the end of `text` is written by OpsTend from what really happened, not
+by the model: the jobs that were prepared, or *Nothing was prepared, and nothing has
+changed.*, and what was not prepared and why. If the model meant to prepare something
+that failed, this replaces its words, so the text never claims a job that does not
+exist. While it works, the model prepares each job at once and reads the result (the
+job's id, or why not), so it can look an object up and try again. Applications, VMs
+and containers can be named instead of their id, if only one has that name.
 
 Over A2A every message is a task: Zorec prepares the jobs it proposes when the access
 may prepare changes. The answer is a completed task whose artifact has the text and the

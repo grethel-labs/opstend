@@ -56,6 +56,7 @@ from opstend.api.auth import (
     new_api_token,
     parse_api_token,
 )
+from opstend.api.names import by_id_or_name
 from opstend.builder import sources
 from opstend.cluster import placement, rollout
 from opstend.cluster.consensus import NotLeader
@@ -63,7 +64,7 @@ from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
 from opstend.cluster.placement import ROLES
 from opstend.core.jobs import Job, JobError, JobState, Step
-from opstend.core.models import Guest, GuestKind, Host, Platform
+from opstend.core.models import GuestKind, Platform
 from opstend.core.policy import Policy
 from opstend.core.store import StaleKey
 from opstend.deploy import analyzer
@@ -252,27 +253,6 @@ async def fetch_repo(url: str) -> tuple[dict[str, str], str | None]:
         return await sources.fetch_github(url)
     except sources.SourceError as exc:
         raise HTTPException(422, str(exc)) from exc
-
-
-def by_id_or_name[T: (Host, Guest)](items: list[T], wanted: str, missing: str) -> T:
-    """One item by its id, or by a name that only it has (people and models use names).
-    Several items of that name: 409 with their ids."""
-    found = next((x for x in items if x.id == wanted), None)
-    if found is not None:
-        return found
-    named = [x for x in items if x.name.lower() == wanted.strip().lower()]
-    if len(named) == 1:
-        return named[0]
-    if named:
-        raise HTTPException(
-            409,
-            tr(
-                "Several systems are called {name}. Use one of these ids: {ids}",
-                name=wanted,
-                ids=", ".join(sorted(x.id for x in named)[:6]),
-            ),
-        )
-    raise HTTPException(404, missing)
 
 
 def build_app(rt: Runtime) -> FastAPI:
@@ -971,6 +951,8 @@ def build_app(rt: Runtime) -> FastAPI:
         }
         if body.action not in allowed:
             raise HTTPException(422, "unknown action")
+        # Models and people use names: a name that only one VM or container has works too.
+        guest_id = by_id_or_name(rt.fleet().guests(), guest_id, tr("VM or container not found")).id
         params = {**body.params, "guest": guest_id}
         if body.action == "clone":
             params = {

@@ -133,9 +133,18 @@ Rules:
 TOOL_EDIT_RULE = """- To suggest a change, call the matching prepare_* tool: the person only gets a
   button. Say what the button would do; do not say it is done or prepared."""
 TOOL_READ_RULE = "- Read-only mode: do not suggest changes."
-TOOL_AGENT_EDIT_RULE = """- To suggest a change, call the matching prepare_* tool. After your answer it becomes a
-  job that waits until a person approves it in OpsTend. Say what it would do; never say it is
-  done."""
+TOOL_AGENT_EDIT_RULE = """- To make a change, first look the object up with a list_* or get_* tool and use its
+  id; then call the matching prepare_* tool. The call prepares a job at once and returns its
+  id, or why it could not be prepared. A prepared job waits until a person approves it in
+  OpsTend. Report only what the calls returned: never say a job was prepared when the call
+  failed, and never say a change is done."""
+AGENT_LOOK_RULE = """- This access may only look: nothing can be prepared or changed through it. When asked
+  for a change, say so plainly and that a person can do it in OpsTend. Never ask for a
+  confirmation: there is nothing to confirm here."""
+TOOL_AGENT_LOOK_RULE = """- This access may only look: nothing can be prepared or changed through it. If you are
+  asked for a change, call the matching prepare_* tool only to record what a person could do;
+  it prepares nothing. Say plainly that this access may only look and that a person can do it
+  in OpsTend. Never ask for a confirmation: there is nothing to confirm here."""
 AGENT_RULE = """- You answer another AI program that acts for a person, not a person in the app. Give
   names, ids and states plainly; there are no pages, buttons or shell commands for it."""
 TOOL_UI_RULE = """- You can act in the app: open_page, highlight, fill_field and show_diagram.
@@ -975,7 +984,10 @@ class Zorec:
         rules = [AGENT_RULE] if agent else []
         if mode == Mode.EDIT:
             local += offers(toolbox, found, agent=agent)
-            rules.append(TOOL_AGENT_EDIT_RULE if agent else TOOL_EDIT_RULE)
+            if not agent:
+                rules.append(TOOL_EDIT_RULE)
+            else:
+                rules.append(TOOL_AGENT_LOOK_RULE if toolbox.propose_only else TOOL_AGENT_EDIT_RULE)
         else:
             rules.append(TOOL_READ_RULE)
         if self.can(Capability.GUIDE):
@@ -1148,6 +1160,8 @@ class Zorec:
         )
         if agent:
             system += "\n" + AGENT_RULE
+            if toolbox is not None and toolbox.propose_only:
+                system += "\n" + AGENT_LOOK_RULE
         reply = None
         error: ProviderError | None = None
         used: Provider | None = None
