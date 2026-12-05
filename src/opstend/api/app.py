@@ -65,7 +65,7 @@ from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
 from opstend.cluster.placement import ROLES
 from opstend.core.jobs import Job, JobError, JobState, Step
-from opstend.core.models import GuestKind, Platform
+from opstend.core.models import GuestKind, Health, Host, NodeState, Platform
 from opstend.core.policy import Policy
 from opstend.core.store import StaleKey
 from opstend.deploy import analyzer
@@ -204,6 +204,21 @@ class RolloutRequest(BaseModel):
 
 
 # -- helpers --------------------------------------------------------------------
+
+
+def as_known(hosts: list[Host], nodes: list[Any]) -> list[Host]:
+    """Hosts as far as OpsTend knows them now. A host whose facts are stale, or whose
+    OpsTend node is down, cannot be reached: its last health is no longer known, so it is
+    shown as unknown instead of as healthy.
+    """
+    down = {n.host_id for n in nodes if n.state == NodeState.DOWN}
+    out = []
+    for h in hosts:
+        gone = h.id in down or bool(h.observed and h.observed.is_stale())
+        if gone and h.health not in (Health.UNKNOWN, Health.MAINTENANCE):
+            h = h.model_copy(update={"health": Health.UNKNOWN})
+        out.append(h)
+    return out
 
 
 def dump(obj: Any) -> Any:
@@ -784,7 +799,7 @@ def build_app(rt: Runtime) -> FastAPI:
         running, and totals.
         """
         f = rt.fleet()
-        hosts, guests, services = f.hosts(), f.guests(), f.services()
+        hosts, guests, services = as_known(f.hosts(), f.nodes()), f.guests(), f.services()
         jobs = rt.engine.list()
         sites: dict[str, dict[str, Any]] = {}
         for h in hosts:
@@ -854,7 +869,7 @@ def build_app(rt: Runtime) -> FastAPI:
         guests = f.guests()
         ups = f.updates()
         out = []
-        for h in f.hosts():
+        for h in as_known(f.hosts(), f.nodes()):
             d = dump(h)
             d["guests"] = sum(1 for g in guests if g.host_id == h.id and not g.template)
             d["running"] = sum(1 for g in guests if g.host_id == h.id and g.state == "running")
@@ -867,7 +882,7 @@ def build_app(rt: Runtime) -> FastAPI:
     async def host(host_id: str, _: Session = Depends(viewer)) -> dict[str, Any]:
         """One host with its guests, bridges, updates, findings, OpsTend node and insights."""
         f = rt.fleet()
-        h = by_id_or_name(f.hosts(), host_id, tr("Host not found"))
+        h = by_id_or_name(as_known(f.hosts(), f.nodes()), host_id, tr("Host not found"))
         host_id = h.id
         return {
             "host": dump(h),
