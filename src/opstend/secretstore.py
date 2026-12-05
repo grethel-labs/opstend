@@ -21,6 +21,7 @@ Moving the secrets between the built-in store and OpenBao is a job, both ways.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -398,6 +399,11 @@ def cluster_ca(rt: Runtime) -> str:
     return path.read_text() if path.exists() else ""
 
 
+RESYNC_S = 3600
+# On the leader: node id -> (when, digest of what was written to OpenBao for it).
+_synced: dict[str, tuple[float, str]] = {}
+
+
 def sync_nodes(rt: Runtime) -> str:
     """On the leader: every node's role and policy in OpenBao as they should be now.
     Returns a problem in words, or "".
@@ -409,11 +415,24 @@ def sync_nodes(rt: Runtime) -> str:
         return ""
     try:
         wanted = {n["id"] for n in rt.store.list("node")}
+        present = set(bao.nodes())
+        now = time.monotonic()
         for node_id in sorted(wanted):
-            bao.set_node(node_id, ca, node_policy(rt, node_id))
-        for gone in set(bao.nodes()) - wanted:
+            rules = node_policy(rt, node_id)
+            digest = hashlib.sha256(f"{settings.address}\0{ca}\0{rules}".encode()).hexdigest()
+            done = _synced.get(node_id)
+            # Every write is stored and audited by OpenBao: only what changed, what is
+            # missing there, and once an hour everything, so a change made there by hand
+            # does not stay.
+            if node_id in present and done and done[1] == digest and now - done[0] < RESYNC_S:
+                continue
+            bao.set_node(node_id, ca, rules)
+            _synced[node_id] = (now, digest)
+        for gone in present - wanted:
             bao.forget_node(gone)
+            _synced.pop(gone, None)
     except openbao.Unavailable as exc:
+        _synced.clear()
         return str(exc)
     return ""
 

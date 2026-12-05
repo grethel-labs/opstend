@@ -157,6 +157,7 @@ def bao(monkeypatch):
     fake = FakeBao()
     monkeypatch.setattr(openbao, "TRANSPORT", httpx.MockTransport(fake))
     secretstore._clients.clear()
+    secretstore._synced.clear()
     return fake
 
 
@@ -483,3 +484,34 @@ async def test_checking_secrets_before_a_rebuild_reads_no_value(rt, bao):
     bao.requests.clear()
     rt.vault.check("wiki-pw")
     assert not [r for r in bao.requests if r[1].startswith("opstend/data/")]
+
+
+async def test_node_access_is_written_to_openbao_only_when_it_changed(rt, bao, monkeypatch):
+    await managed(rt)
+    await secretstore.move(rt, "openbao")
+    monkeypatch.setattr(secretstore, "cluster_ca", lambda rt: "-----CA-----")
+    rt.store.put("node", "node-a", {"id": "node-a", "name": "node-a", "host_id": "linux:a"})
+
+    def writes():
+        return [r for r in bao.requests if r[0] in ("PUT", "POST") and "node-a" in r[1]]
+
+    await secretstore.keep_nodes(rt)
+    assert len(writes()) == 2  # the policy and the certificate role
+    for _ in range(3):
+        await secretstore.keep_nodes(rt)
+    assert len(writes()) == 2
+    # A change to what the node may read is written at once.
+    rt.store.put(secretstore.GRANT, "node-a:apps/chat/",
+                 {"id": "node-a:apps/chat/", "node": "node-a", "area": "apps/chat/",
+                  "access": "read", "by": "ada"})  # fmt: skip
+    await secretstore.keep_nodes(rt)
+    assert len(writes()) == 4
+    # Gone from OpenBao (restored, or removed by hand): written again.
+    bao.cert_roles.pop("opstend-node-node-a")
+    await secretstore.keep_nodes(rt)
+    assert len(writes()) == 6 and "opstend-node-node-a" in bao.cert_roles
+    # Once an hour everything, so a change made in OpenBao by hand does not stay.
+    clock = secretstore.time.monotonic() + secretstore.RESYNC_S + 1
+    monkeypatch.setattr(secretstore.time, "monotonic", lambda: clock)
+    await secretstore.keep_nodes(rt)
+    assert len(writes()) == 8
