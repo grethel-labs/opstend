@@ -1210,6 +1210,10 @@
     "host"
    ]
   },
+  "POST /api/vulnerability-data/managed/connection": {
+   "required": [],
+   "body": []
+  },
   "POST /api/vulnerability-data/test": {
    "required": [],
    "body": [
@@ -1269,6 +1273,7 @@
    ],
    "body": [
     "action",
+    "adapter",
     "address",
     "backup",
     "command",
@@ -1587,6 +1592,7 @@
   "adapter:EnvVar.required",
   "adapter:EnvVar.secret",
   "adapter:EnvVar.value",
+  "adapter:FirstStart.download_gb",
   "adapter:HealthSpec.kind",
   "adapter:HealthSpec.path",
   "adapter:HealthSpec.port",
@@ -1645,6 +1651,7 @@
   "adapter:description",
   "adapter:devices",
   "adapter:files",
+  "adapter:first_start",
   "adapter:homepage",
   "adapter:id",
   "adapter:name",

@@ -292,7 +292,7 @@ def test_only_offered_versions_can_be_installed():
     with TestClient(build_app(rt)) as client:
         client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
         listed = client.get("/api/app-updates").json()
-        assert {a["workload"] for a in listed} == {"kuma", "mqtt-broker"}
+        assert {a["workload"] for a in listed} == {"kuma", "mqtt-broker", "push"}
         offered = client.get("/api/workloads/kuma/updates").json()["items"][0]
         refused = client.post(
             "/api/workloads/kuma/actions",

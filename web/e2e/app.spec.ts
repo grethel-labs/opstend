@@ -294,6 +294,18 @@ test("a setting of an installed application is changed as a job", async ({ page 
   await page.getByRole("button", { name: "Cancel" }).click();
 });
 
+test("a newer adapter version is offered with what it changes and installed as a job", async ({ page }) => {
+  await page.goto("/#/updates");
+  await expect(page.getByRole("link", { name: /ntfy/ })).toContainText("Adapter 0.9.0 → 1.0.0");
+  await page.getByRole("link", { name: /ntfy/ }).click();
+  const offer = page.getByTestId("adapter-update");
+  await expect(offer).toContainText("v2.13.0 → v2.14.0 (sha256:5555555555");
+  await offer.getByRole("button", { name: "Update" }).click();
+  await expect(page.getByRole("dialog")).toContainText("version 1.0.0 of its adapter");
+  await expect(page.getByRole("dialog")).toContainText("copy of its data");
+  await page.getByRole("button", { name: "Cancel" }).click();
+});
+
 test("a newer application version is offered and installed as a job", async ({ page }) => {
   await page.goto("/#/updates");
   await expect(page.getByRole("link", { name: /MQTT Broker/ })).toContainText("new image");
@@ -374,6 +386,7 @@ test("vulnerability data is a system service: built in, run by OpsTend in one jo
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("has loaded its vulnerability data for the first time");
   await expect(dialog).toContainText("Ask Advisories a real question, then let the security scan use it");
+  await expect(dialog).toContainText("from then on OpsTend trusts only that authority for it");
   await dialog.getByRole("button", { name: "Approve and run" }).click();
   await expect(page).toHaveURL(/#\/jobs\//);
   await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
@@ -382,6 +395,9 @@ test("vulnerability data is a system service: built in, run by OpsTend in one jo
   await card.getByRole("button", { name: "Test" }).click();
   await expect(page.getByTestId("vulnerability-test").first()).toContainText("The service answers.");
   await expect(card.getByRole("link", { name: /Advisories/ })).toBeVisible();
+  // Over HTTPS with the service's own authority; reading it again is offered.
+  await expect(card.getByRole("button", { name: "Read the connection again" })).toBeVisible();
+  await expect(card.getByTestId("vulnerability-plain")).toHaveCount(0);
   await expect(page.locator("[data-zorec='slot-vulnerability-data']")).toContainText("Run by OpsTend");
   await expect(page.getByRole("checkbox", { name: "While the service does not answer, ask the public services directly" })).toBeChecked();
 

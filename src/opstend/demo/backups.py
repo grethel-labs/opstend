@@ -69,10 +69,31 @@ def _update(store: Store, w: Workload, images: dict[str, str]) -> dict[str, Any]
     return {"backup": before.id}
 
 
-def _configure(store: Store, w: Workload, p: dict[str, Any]) -> dict[str, Any]:
+def _redefine(store: Store, w: Workload, p: dict[str, Any]) -> dict[str, Any]:
+    """An adapter update in the demo: the application as the newer version describes it."""
     from opstend.actions import adapter_of
+    from opstend.workloads import redefine
 
-    new = configure.reconfigured(w, adapter_of(store, w.id), p["settings"], p["secrets"])
+    found = adapter_of(store, w.id)
+    if found is None or found.version != p["adapter"] or not redefine.is_newer(w, found):
+        raise RuntimeError(
+            tr(
+                "The preview is out of date: the catalog has another version of the adapter by now. Nothing was changed; check for updates again and approve the new offer."
+            )
+        )
+    before = make(store, w, BackupKind.BEFORE_UPDATE)
+    new, _notes = redefine.rebuilt(w, found, redefine.stored(w))
+    new.message = tr("Updated to version {version} of its adapter.", version=found.version)
+    new.i18n.pop("message", None)
+    new.remember_texts("message")
+    store.put("workload", w.id, new.model_dump(mode="json"))
+    return {"backup": before.id, "adapter": found.version}
+
+
+def _configure(store: Store, w: Workload, p: dict[str, Any]) -> dict[str, Any]:
+    from opstend.actions import running_adapter
+
+    new = configure.reconfigured(w, running_adapter(store, w.id), p["settings"], p["secrets"])
     new.message = tr("The new settings are in use.")
     new.i18n.pop("message", None)
     new.remember_texts("message")
@@ -82,6 +103,8 @@ def _configure(store: Store, w: Workload, p: dict[str, Any]) -> dict[str, Any]:
 
 def carry_out(store: Store, action: str, p: dict[str, Any]) -> dict[str, Any]:
     w = Workload.model_validate(store.get("workload", p["workload"]))
+    if action == "workload.update" and p.get("adapter"):
+        return _redefine(store, w, p)
     if action == "workload.update":
         return _update(store, w, p["images"])
     if action == "workload.run_action":

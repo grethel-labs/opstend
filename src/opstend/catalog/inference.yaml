@@ -1,18 +1,18 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 0.1.0 (asset opstend-adapter.yaml),
-# integration/opstend/adapter.yaml at commit ae1bb965cc58a4df770f01a5df0bbddeab3010e3.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 0.3.0 (asset opstend-adapter.yaml),
+# integration/opstend/adapter.yaml at commit 78c03917311b5173fef4d3cedd80f66a08032217.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
 # OpsTend adapter for the inference service, CPU image. See README.md beside this file.
 id: inference
 name: Inference
-version: "0.1.0"
+version: "0.3.0"
 description: Language models on your own hardware behind an OpenAI-compatible API (llama.cpp). Runs on the CPU.
 category: ai
 homepage: https://github.com/grethel-labs/inference
 provides: [ai-model]
 services:
   - name: api
-    image: ghcr.io/grethel-labs/inference:0.1.0@sha256:aa5d3ba1021086c15bd8f668c9665195fc03b8c0330bbc73f6f301900fa2288e
+    image: ghcr.io/grethel-labs/inference:0.3.0@sha256:99045cdc90e5761f7956475d96a7c34a861bc1ca2537a2e37ef4c314b32242aa
     ports: [{container: 9444, exposure: lan}]
     volumes:
       - {name: models, path: /data/models, backup: false}
@@ -47,6 +47,13 @@ settings:
     type: number
     env: INFERENCE_CONTEXT
     help: Leave empty for the model's value in the table. A larger window needs more memory.
+  - name: malware_scan
+    label: Scan downloaded models with ClamAV
+    type: select
+    options: ["off", "on"]
+    default: "off"
+    env: INFERENCE_MALWARE_SCAN
+    help: An extra check for known malware, after the others. Files over 2 GiB are not scanned. Needs about 1.2 GB more memory during a scan and fetches signatures daily from database.clamav.net.
   - name: api_key
     label: API key for OpsTend
     type: secret
@@ -55,7 +62,12 @@ settings:
 resources: {cpus: 4, memory_mb: 6144, storage_gb: 10}
 network:
   egress: allowlist
-  egress_hosts: [huggingface.co, "*.hf.co"]
+  egress_hosts:
+    # the model downloads
+    - huggingface.co
+    - "*.hf.co"
+    # ClamAV's signatures (freshclam); used only when the setting malware_scan is on
+    - database.clamav.net
 tests:
   - {name: The API port accepts connections, service: api, port: 9444, path: tcp}
 actions:
@@ -69,3 +81,4 @@ architectures: [amd64, arm64]
 notes:
   - The first start downloads the model before the port opens; qwen3.5-4b is 2.7 GB.
   - Clients must trust the service's certificate authority; the action "Show the connection data" prints it.
+  - The setting malware_scan does not change the memory limit. With it on, raise the service's memory by about 1.5 GB (ClamAV holds its signatures, upwards of 1.2 GB, while it scans) or a scan may end out of memory and the file is refused.

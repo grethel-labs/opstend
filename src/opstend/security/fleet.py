@@ -276,7 +276,12 @@ def _refused(target: str, exc: advisories.Unavailable) -> Finding:
 
 
 def unreachable_notice(
-    settings: vulndata.Settings, reason: str, since: datetime, fallback: bool, app: str
+    settings: vulndata.Settings,
+    reason: str,
+    since: datetime,
+    fallback: bool,
+    app: str,
+    certificate: bool = False,
 ) -> Finding:
     detail = (
         tr(
@@ -300,6 +305,13 @@ def unreachable_notice(
             "another service."
         )
         if settings.provider == "managed" and not app
+        else tr(
+            "The certificate of {name} is no longer the one OpsTend knows, for example "
+            "because its data was made anew. Under Applications, System services, "
+            "Vulnerability data, read its connection again.",
+            name=app,
+        )
+        if settings.provider == "managed" and certificate
         else tr(
             "Open the application {name} under Applications and look at its state and logs; "
             "restart it if it stopped. Under System services you can go back to the "
@@ -416,7 +428,7 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
     service = vulndata.client(rt, settings)
     cache = cache_of(rt)
     done: Pass | None = None
-    used, reason = "builtin", None
+    used, reason, certificate = "builtin", None, False
     notices: list[Finding] = []
     kev: set[str] = set()
     epss: dict[str, float] = {}
@@ -429,6 +441,7 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
                 used = "service"
             except advisories.Unavailable as exc:
                 reason = exc.reason
+                certificate = exc.certificate
                 log.warning("vulnerability data service at %s: %s", settings.address, exc)
                 used = "fallback" if settings.fallback else "none"
         if done is None and used != "none":
@@ -452,7 +465,9 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
         since = since or now
         doc = rt.store.get("workload", settings.workload) or {}
         app = "" if doc.get("state") in (None, "removed") else str(doc.get("name", doc["id"]))
-        notices.append(unreachable_notice(settings, reason, since, used == "fallback", app))
+        notices.append(
+            unreachable_notice(settings, reason, since, used == "fallback", app, certificate)
+        )
     updated = min((c.updated for c in done.coverage if c.updated), default=None) if done else None
     if used == "service" and updated is not None and now - updated > STALE_AFTER:
         notices.append(stale_notice(settings, updated, now))

@@ -31,17 +31,127 @@ and says so. An image named by its digest (every system service's) stays named t
 way after the update; one named by its tag alone keeps its tag and runs the approved
 digest.
 
+## Adapter updates
+
+An application keeps the [adapter](adapters.md) definition it was installed with: what it
+may reach, its checks, commands, resources, volumes, services and files. An image update
+only swaps images, so a newer adapter (a new setting, another host its software must
+reach) would never reach it. When the catalog has a newer version of the application's
+adapter (one shipped with OpsTend, or one a person imported and approved), its page
+offers an **adapter update** under **Versions**: the adapter version it runs and the
+one offered, and what changes in plain words:
+
+- images, by tag and digest, and new or removed services;
+- new and removed settings, with the value each new one starts with;
+- hosts it may reach in addition or no longer, the internet, the local network;
+- new or removed ports and how they are reachable, new volumes and volumes no longer used;
+- devices and capabilities, resources, checks, commands and configuration files.
+
+Approving it builds the application again from the new definition and keeps what is
+yours: the values of your settings, the secrets OpsTend made, the data volumes, the host,
+the fixed address, its paths to other applications, and every choice you made against the
+old definition (another host it may reach, more memory, how a port is reachable, a port
+closed off). A setting the new version no longer has is dropped; one whose kind changed
+(text that became a choice, for example) goes back to the new default. The preview says
+both. A secret the new version adds is made up or composed by OpsTend, as at installation.
+
+It runs [as every update does](#how-an-update-runs): a backup, the new definition on a
+copy of the data first, then the switch, the checks, and going back to the old definition,
+its images and the data of right before on failure.
+
+**What the copy may reach.** The copy of the new definition gets the way out **the new
+definition** describes, not the old one: software that needs a host only the new version
+names (the model service downloads ClamAV signatures from `database.clamav.net` when its
+setting `malware_scan` is on) would fail on a copy without it, and the test would say
+nothing. That way out is never more than what you approve: a definition that may reach
+more than the application could before always waits for a person (see below), and the
+copy still never reaches the local network, the host or other applications. A host the new
+definition no longer names is not reached by the copy either.
+
+**When it installs by itself.** The same rules as for images, by what changes:
+
+| What changes | Installed |
+| --- | --- |
+| Only images within fix releases (or a new digest) and checks | by itself in the maintenance window, by the rule for fixes |
+| More way out (a host, the internet, the local network), a port reachable from outside, a device or a capability | **always after you approve it**, as a new major version |
+| Anything else (settings, resources, ports that go, files) | by the rule for upgrades, which asks by default |
+
+*Always ask* and *Do not offer by itself* on the application apply, and so does the kill
+switch. An adapter update that did not work is not tried again by itself.
+
+**Next to image offers.** An adapter update replaces the image offers it covers: for a
+service whose image it changes, only the adapter update is offered. For an adapter shipped
+with OpsTend no image is offered on its own while an adapter update waits: the images of a
+system service (the model service, the AI gateway, the vulnerability data service, the
+public entry, OpenBao) are tried together in the versions the adapter names, and a later
+image is offered once the application runs that version of the adapter. For an adapter of
+your own, images of services the adapter update leaves as they are are still offered. An
+image newer than the new adapter's (an earlier image update went beyond it) is kept, and
+the preview says so.
+
+**Exact bytes.** The preview names every image by its digest. An adapter that names an
+image by its tag alone gets the digest from the registry when OpsTend looks for new
+versions; until then the offer says to look first. The approval covers the adapter
+version and those digests: if the catalog has another version by then, or an image is
+offered with another digest, the preview is out of date and nothing changes.
+
+**Not offered** when the new version no longer has a volume that holds the application's
+data, or needs a value for a new setting that has no default; the offer says why and what
+to do. **Settings** of an application are those of the version it runs: a setting only a
+newer version has is refused with *Update the application to adapter version … first*.
+
+**System services.** After an adapter update (and after a change of settings, a restore
+or a move) OpsTend reads the connection of the [model service](model-service.md) Zorec
+uses again, as after its installation, and that of the
+[vulnerability data service](vulnerability-data.md#https). For the vulnerability data
+service on plain HTTP, the adapter update is the switch to HTTPS on its card: the same
+job, which also reads its connection and moves the scan to it.
+
 ## How an update runs
 
 1. The application is [backed up](backups.md).
 2. The new version starts **in a sealed sandbox on a copy of that data** and must pass
    the application's checks and stay up. A database migration that fails, fails here.
-   The running application is not touched.
+   The running application is not touched (see [what the copy may reach](#what-the-copy-may-reach)).
 3. One more backup, after which the application stays stopped, so nothing is written
    in between.
 4. The new version starts and is checked again.
 5. If that fails, OpsTend puts back that last backup and **exactly the images that ran
    before**, identified by digest, not by whatever their tags point to by then.
+
+Changed [settings](adapters.md#commands-and-settings) and an image of your own for the
+public entry are tried the same way.
+
+## What the copy may reach
+
+The copy gets **the same way out as the application, and nothing more**:
+
+| The application in operation | The copy |
+| --- | --- |
+| No internet | no internet |
+| Only the hosts of its allowlist | the same hosts, through an outbound proxy of its own with the same allowlist and image |
+| The internet | the internet |
+| May reach devices in your local network | never: no local network, no VPN |
+
+Never the host itself, never other applications, no open port, no device. Software that
+downloads what it needs at its first start, such as the [model service](model-service.md)
+loading its model, needs this way out to start at all. What the copy can reach is what
+the approved application may reach anyway, so the copy adds no risk beyond it. It does
+mean that the copy can do there what the application does: software that sends mail or
+messages through an allowed host may send them from the copy too, while the test runs.
+
+**Downloads it has already.** Volumes the adapter leaves out of backups (`backup: false`)
+hold content the software can download again, such as models. The copy gets a copy of
+them from the running application, on the same host, so it does not download gigabytes
+again. That needs their size once more on the host while the test runs; the copy stops
+before less than 10 % of the disk (at least 2 GB) would stay free, and then the test fails
+with nothing changed. A volume the application does not have stays empty, and the new
+version downloads what it needs. The copy writes only to its own copy; everything of it
+is removed afterwards: containers, outbound proxy, networks, secrets and volumes.
+
+**A first start that takes long** is waited for as on installation: as long as what it
+downloads needs at 1 MB/s, plus half an hour (see
+[adapters](adapters.md#a-first-start-that-takes-long)). The job says how far it is.
 
 A version that did not work is not tried again by itself. It shows under **Operations →
 needs you** with the log line that says why, and you can try it again.

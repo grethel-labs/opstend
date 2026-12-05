@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import shlex
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -26,6 +27,8 @@ from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.network.sources import Action
 from opstend.workloads import closeoff
+
+log = logging.getLogger("opstend.actions")
 
 
 class Backend(Protocol):
@@ -70,6 +73,7 @@ WORKLOAD_ACTIONS = (
     "workload.close",
     "workload.reopen",
     "workload.deploy",
+    "workload.first_start",
     "workload.move",
     "workload.power",
     "workload.test",
@@ -88,14 +92,51 @@ def adapter_of(store: Store, workload_id: str) -> Any:
     return load_builtin().get(name)
 
 
+def running_adapter(store: Store, workload_id: str) -> Any:
+    """The adapter definition an application runs: the one stored with it, else the
+    catalog's as far as it applies (see `workloads.redefine.definition`)."""
+    from opstend.workloads import redefine
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", workload_id)
+    if doc is None:
+        return adapter_of(store, workload_id)
+    return redefine.definition(Workload.model_validate(doc), adapter_of(store, workload_id))
+
+
+def adapter_offer(store: Store, workload_id: str) -> Any:
+    """The adapter update offered for an application now, or None."""
+    from opstend.workloads import redefine
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", workload_id)
+    if doc is None:
+        return None
+    digests = (store.get("app_update", workload_id) or {}).get("adapter_digests") or {}
+    return redefine.offer(Workload.model_validate(doc), adapter_of(store, workload_id), digests)
+
+
 def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
-    adapter = adapter_of(store, p["workload"])
+    adapter = running_adapter(store, p["workload"])
     found = next((a for a in adapter.actions if a.id == p["command"]), None) if adapter else None
     if found is None:
         raise JobError(tr("This application has no such command."))
     return dict(found.model_dump())
 
 
+# Steps that say on their job how far they are: host.reboot must know whether it rebooted
+# already; a long first start, a load, or a try on a copy that waits for one.
+WITH_JOB = frozenset(
+    {
+        "host.reboot",
+        "model_service.start",
+        "vulnerability_data.load",
+        "workload.first_start",
+        "workload.update",
+        "workload.configure",
+        "workload.verify_backup",
+    }
+)
 # Actions that take an application down and build it up again; they need its secrets.
 REBUILDS = frozenset(
     {
@@ -126,6 +167,15 @@ ENTRY_REVERSIBLE = frozenset(
 )
 # After these the public entry looks again at where the application is.
 ENTRY_FOLLOWS = REBUILDS | {"workload.remove"}
+# After these the vulnerability data slot reads the connection of the service it uses
+# again (a new authority when its data was lost, a new address when it moved).
+VULNERABILITY_FOLLOWS = REBUILDS - {"workload.deploy"}
+# Steps of the slot that are undone, and the key their result needs for it.
+VULNERABILITY_UNDO = {
+    "vulnerability_data.use": "before",
+    "vulnerability_data.https": "before",
+    "vulnerability_data.connect": "workload",
+}
 # Actions whose own endpoint checks what they may be given. Creating them as free-form
 # jobs would skip those checks, so `POST /api/jobs` refuses them.
 OWN_ENDPOINT = frozenset(
@@ -142,12 +192,15 @@ OWN_ENDPOINT = frozenset(
         "publication.publish",
         "vpn.access",
         "vpn.move",
+        "vulnerability_data.connect",
+        "vulnerability_data.https",
         "vulnerability_data.load",
         "vulnerability_data.use",
         "workload.backup",
         "workload.configure",
         "workload.delete_backup",
         "workload.deploy",
+        "workload.first_start",
         "workload.move",
         "workload.offsite_fetch",
         "workload.offsite_push",
@@ -166,10 +219,37 @@ ADMIN_ONLY = frozenset(
         "model_service.forget",
         "vpn.access",
         "vpn.move",
+        "vulnerability_data.connect",
+        "vulnerability_data.https",
         "vulnerability_data.load",
         "vulnerability_data.use",
     }
 )
+
+
+async def follow_model_service(slot: Any, action: str, p: dict[str, Any]) -> None:
+    """After an application was built again: if Zorec uses it as its model service, its
+    connection is read again (a new address, a new authority, other models after an
+    adapter update). A failure is logged; the change itself succeeded."""
+    if action not in VULNERABILITY_FOLLOWS or not p.get("workload") or slot is None:
+        return
+    try:
+        await slot("model_service.follow", {"workload": p["workload"]})
+    except Exception as exc:
+        log.warning("reading the model service %s again failed: %s", p["workload"], exc)
+
+
+async def follow_vulnerability(slot: Any, action: str, p: dict[str, Any]) -> None:
+    """After an application was built again: the vulnerability data slot reads its
+    connection again if it is the service the scan uses. A failure is logged and left
+    to the scan, which says that the service cannot be reached and what to do.
+    """
+    if action not in VULNERABILITY_FOLLOWS or not p.get("workload") or slot is None:
+        return
+    try:
+        await slot("vulnerability_data.follow", {"workload": p["workload"]})
+    except Exception as exc:  # the change itself succeeded
+        log.warning("reading the connection of %s again failed: %s", p["workload"], exc)
 
 
 def own_secrets(store: Store, workload_id: str, secret_ids: dict[str, str]) -> None:
@@ -231,6 +311,25 @@ def _version(image: str) -> str:
     return f"{tag} ({digest[:19]})" if digest else tag
 
 
+def _adapter_update_text(p: dict[str, Any], workload: str) -> str:
+    """The step of an adapter update: the version and the exact images it runs."""
+    images = p.get("images") or {}
+    if not images:
+        return tr(
+            "Update {workload} to version {version} of its adapter; its images stay. First "
+            "tried on a copy of its data",
+            workload=workload,
+            version=p["adapter"],
+        )
+    return tr(
+        "Update {workload} to version {version} of its adapter: {versions}. First tried on a "
+        "copy of its data",
+        workload=workload,
+        version=p["adapter"],
+        versions=", ".join(f"{name} {_version(image)}" for name, image in sorted(images.items())),
+    )
+
+
 def _backup_time(store: Store, p: dict[str, Any]) -> datetime:
     doc = store.get("backup", str(p.get("backup")))
     if doc is None:
@@ -239,6 +338,14 @@ def _backup_time(store: Store, p: dict[str, Any]) -> datetime:
         # The preview names the application: it must be the one that would change.
         raise JobError(tr("This backup belongs to another application."))
     return datetime.fromisoformat(doc["created_at"])
+
+
+def _minutes(p: dict[str, Any]) -> str:
+    """The time a step waits at most, from its `minutes`."""
+    minutes = int(p.get("minutes") or 0)
+    if minutes < 120:
+        return tr("{minutes} minutes", minutes=minutes)
+    return tr("{hours} hours", hours=-(-minutes // 60))
 
 
 def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]], str]]]:
@@ -407,12 +514,16 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.update": (
             Category.DEPLOY,
-            lambda p: tr(
-                "Update {workload}: {versions}. First tried on a copy of its data",
-                workload=w(p),
-                versions=", ".join(
-                    f"{name} {_version(image)}" for name, image in sorted(p["images"].items())
-                ),
+            lambda p: (
+                _adapter_update_text(p, w(p))
+                if p.get("adapter")
+                else tr(
+                    "Update {workload}: {versions}. First tried on a copy of its data",
+                    workload=w(p),
+                    versions=", ".join(
+                        f"{name} {_version(image)}" for name, image in sorted(p["images"].items())
+                    ),
+                )
             ),
         ),
         "workload.run_action": (
@@ -501,11 +612,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     "download its model first. Then run its checks",
                     workload=w(p),
                     port=p.get("port") or "?",
-                    time=(
-                        tr("{minutes} minutes", minutes=p.get("minutes") or 0)
-                        if int(p.get("minutes") or 0) < 120
-                        else tr("{hours} hours", hours=-(-int(p.get("minutes") or 0) // 60))
-                    ),
+                    time=_minutes(p),
                 )
                 if not p.get("size")
                 else tr(
@@ -567,6 +674,22 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             Category.DEPLOY,
             lambda p: tr(
                 "Zorec stops using the model service {workload}; OpsTend forgets its key",
+                workload=w(p),
+            ),
+        ),
+        "vulnerability_data.https": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Switch {workload} to HTTPS only, with a certificate for the address OpsTend "
+                "reaches it at. First tried on a copy of its data",
+                workload=w(p),
+            ),
+        ),
+        "vulnerability_data.connect": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Read the address and the certificate authority of {workload} from the "
+                "application itself; from then on OpsTend trusts only that authority for it",
                 workload=w(p),
             ),
         ),
@@ -640,6 +763,37 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 "stop": tr("Stop {workload}", workload=w(p)),
                 "restart": tr("Restart {workload}", workload=w(p)),
             }[p["action"]],
+        ),
+        "workload.first_start": (
+            Category.DEPLOY,
+            lambda p: (
+                tr(
+                    "Wait until {workload} answers on port {port}, up to {time}; its first "
+                    "start takes long. Then run its checks",
+                    workload=w(p),
+                    port=p.get("port") or "?",
+                    time=_minutes(p),
+                )
+                if not p.get("size")
+                else tr(
+                    "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
+                    "{minutes} minutes; the job shows how far the download is. Then run its "
+                    "checks",
+                    workload=w(p),
+                    model=p.get("name") or p.get("model") or "?",
+                    size=p.get("size") or "?",
+                    minutes=p.get("minutes") or 0,
+                )
+                if int(p.get("minutes") or 0) < 120
+                else tr(
+                    "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
+                    "{hours} hours; the job shows how far the download is. Then run its checks",
+                    workload=w(p),
+                    model=p.get("name") or p.get("model") or "?",
+                    size=p.get("size") or "?",
+                    hours=-(-int(p.get("minutes") or 0) // 60),
+                )
+            ),
         ),
         "workload.test": (
             Category.DEPLOY,
@@ -750,6 +904,16 @@ async def mark_tested(
         )
 
 
+def _adapter_facts(p: dict[str, Any], s: Store) -> Any:
+    offered = adapter_offer(s, p["workload"])
+    return [
+        (s.get("workload", p["workload"]) or {}).get("adapter_version"),
+        offered.version if offered else None,
+        sorted((offered.images if offered else {}).items()),
+        offered.blocked if offered else None,
+    ]
+
+
 def _backup_facts(p: dict[str, Any], s: Store) -> Any:
     """A restore replaces data: it must still mean the backup and application it showed."""
     record = s.get("backup", str(p.get("backup"))) or {}
@@ -803,11 +967,22 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         k: (s.get("workload", p["workload"]) or {}).get(k)
         for k in ("services", "settings", "secrets", "host_id")
     },
+    # What is switched to HTTPS is the application as it runs and its adapter as it is.
+    "vulnerability_data.https": lambda p, s: [
+        {
+            k: (s.get("workload", p["workload"]) or {}).get(k)
+            for k in ("services", "settings", "secrets", "host_id", "address")
+        },
+        getattr(adapter_of(s, p["workload"]), "version", None),
+    ],
     "workload.update": lambda p, s: {
         **{
             k: (s.get("workload", p["workload"]) or {}).get(k)
             for k in ("services", "host_id", "environment")
         },
+        # An adapter update: the version the application runs, the one offered, and the
+        # exact images of the offer. A newer catalog or another digest makes it stale.
+        **({"adapter": _adapter_facts(p, s)} if p.get("adapter") else {}),
         # What is offered now, with digests: a tag that moved makes the preview stale.
         "offered": sorted(
             f"{i.get('service')} {i.get('candidate')}"
@@ -945,9 +1120,7 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
             describe: Callable[[dict[str, Any]], str] = describe,
         ) -> FunctionAction:
             async def execute(params: dict[str, Any], ctx: Context) -> dict[str, Any]:
-                # host.reboot must know whether it rebooted already; a long first start
-                # or load says on its job how far it is.
-                if real in ("host.reboot", "model_service.start", "vulnerability_data.load"):
+                if real in WITH_JOB:  # it says on its job how far it is
                     params = {**params, "job": ctx.job.id}
                 return await backend.call(real, params)
 
@@ -1226,6 +1399,12 @@ class DemoBackend:
             doc["tests"] = [{**t, "ok": True, "detail": "200"} for t in doc.get("tests", [])]
             s.put("workload", doc["id"], doc)
             return {}
+        if action == "workload.first_start":
+            await self._wait(3)
+            doc["tests"] = [{**t, "ok": True, "detail": "200"} for t in doc.get("tests", [])]
+            doc.update(state="running", message="")
+            s.put("workload", doc["id"], doc)
+            return {"seconds": 0}
         if action == "workload.remove":
             for g in s.list("guest"):
                 if f"opstend.workload={doc['id']}" in g.get("tags", []):
@@ -1265,6 +1444,8 @@ class DemoBackend:
             "workload.close",
             "model_service.connect",
             "model_service.forget",
+            "vulnerability_data.connect",
+            "vulnerability_data.https",
             "vulnerability_data.use",
             *ENTRY_REVERSIBLE,
         }
@@ -1274,7 +1455,11 @@ class DemoBackend:
         if action in ("model_service.connect", "model_service.forget") and "before" in result:
             await self.model_service("undo:" + action, result)
             return
-        if action == "vulnerability_data.use" and "before" in result:
+        if (
+            action in ("vulnerability_data.use", "vulnerability_data.https",
+                       "vulnerability_data.connect")
+            and VULNERABILITY_UNDO[action] in result
+        ):  # fmt: skip
             await self.vulnerability("undo:" + action, result)
             return
         if action == "workload.close" and "previous" in result:
@@ -1321,6 +1506,7 @@ class LiveBackend:
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
+        self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
 
     async def _secrets_first(self, workload_id: str) -> None:
         """Read every secret an application needs before anything of it is taken down:
@@ -1386,6 +1572,8 @@ class LiveBackend:
         if action in ENTRY_FOLLOWS and p.get("workload") and self.entry is not None:
             # The public entry follows an application that was built again or moved.
             await self.entry("follow", action, p, result)
+        await follow_vulnerability(self.vulnerability, action, p)
+        await follow_model_service(self.model_service, action, p)
         return result
 
     async def _call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
@@ -1632,6 +1820,8 @@ class LiveBackend:
             await manager.remove(wl, runner, False)
             await self._workload("workload.deploy", {"workload": wl.id, "host": host_id})
             return {"previous": before}
+        if action == "workload.first_start":
+            return await self._first_start(wl, doc, runner, p)
         if action == "workload.deploy":
             host = Host.model_validate(self.store.get("host", host_id))
             devices, missing = match_devices(wl.devices, host.devices, wl.id)
@@ -1692,6 +1882,42 @@ class LiveBackend:
         await self._save_workload(doc)
         return {}
 
+    async def _first_start(
+        self, wl: Any, doc: dict[str, Any], runner: Any, p: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Wait for the first start of an application that was just deployed with
+        `later` (see `opstend.workloads.first_start`), then run its checks. Safe to run
+        again: a start that is done is seen at once.
+        """
+        from dataclasses import replace
+
+        from opstend.workloads import first_start, manager
+
+        seen_by = first_start.watch(wl, self._adapters().get(wl.adapter or ""))
+        if seen_by is None:
+            raise RuntimeError(tr("This application has no first start to wait for."))
+        if p.get("patience"):  # what the person approved
+            seen_by = replace(seen_by, allowed=float(p["patience"]))
+        job_id = p.get("job")
+
+        async def say(text: Any, _share: float | None) -> None:
+            if job_id and self.progress is not None:
+                await self.progress(job_id, str(text))
+
+        try:
+            seconds = await first_start.follow(wl, runner, seen_by, say)
+            doc["tests"] = await manager.smoke_tests(wl, runner)
+        except Exception as exc:
+            doc.update(state="failed", message=str(exc)[:500])
+            await self._save_workload(doc)
+            raise
+        failed = [t for t in doc["tests"] if not t["ok"]]
+        doc["state"] = "failed" if failed else "running"
+        await self._save_workload(doc)
+        if failed:
+            raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
+        return {"seconds": seconds}
+
     async def _repair_workload(self, svc: dict[str, Any]) -> dict[str, Any]:
         """Restart an application; deploy it again if containers are gone. Then check it."""
         from opstend.core.models import Host
@@ -1743,9 +1969,15 @@ class LiveBackend:
         host = Host.model_validate(self.store.get("host", host_id))
         return Side(host_id, node["id"], host.address, self.linux[host_id].runner), host
 
-    def backup_ops(self) -> Any:
+    def backup_ops(self, job_id: str | None = None) -> Any:
+        """The careful operations on applications; `job_id` names the job they tell how far
+        a long step is."""
         from opstend.workloads import manager
         from opstend.workloads.update_ops import UpdateOps
+
+        async def say(text: Any, _share: float | None) -> None:
+            if job_id and self.progress is not None:
+                await self.progress(job_id, str(text))
 
         return UpdateOps(
             store=self.store,
@@ -1754,12 +1986,14 @@ class LiveBackend:
             pull=self.pull,
             side=self._side,
             restore_checks=lambda w: manager.restore_checks(w, self._adapters()),
+            adapters=self._adapters,
+            say=say,
         )
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import configure
 
-        ops = self.backup_ops()
+        ops = self.backup_ops(p["job"]) if p.get("job") else self.backup_ops()
         if action == "workload.verify_backup":
             # Before the check below: a backup removed while the test waited is no error.
             return dict(
@@ -1767,6 +2001,11 @@ class LiveBackend:
             )
         if p.get("backup") and ops.record(p["backup"]).workload_id != p["workload"]:
             raise RuntimeError(tr("This backup belongs to another application."))
+        if action == "workload.update" and p.get("adapter"):
+            found = adapter_of(self.store, p["workload"])
+            return dict(
+                await ops.update_adapter(p["workload"], found, p["adapter"], p.get("images") or {})
+            )
         if action == "workload.update":
             return dict(await ops.update(p["workload"], p["images"]))
         if action == "workload.recover":
@@ -1779,7 +2018,7 @@ class LiveBackend:
             own_secrets(self.store, p["workload"], p["secrets"])
             current = ops.running(p["workload"])
             target = configure.reconfigured(
-                current, adapter_of(self.store, current.id), p["settings"], p["secrets"]
+                current, running_adapter(self.store, current.id), p["settings"], p["secrets"]
             )
             return dict(await ops.configure(current, target))
         if action == "workload.backup":
@@ -1926,6 +2165,11 @@ class LiveBackend:
         if action == "workload.close":
             doc = self.store.get("workload", p["workload"]) or {}
             return closeoff.is_closed(doc) and doc.get("state") in ("running", "testing")
+        if action == "workload.first_start":
+            doc = self.store.get("workload", p["workload"]) or {}
+            return doc.get("state") == "running" and all(
+                t.get("ok") for t in doc.get("tests") or []
+            )
         if action == "opstend.self_update":
             node = self.store.get("node", p["node"]) or {}
             return bool(node.get("version") == p["version"])
@@ -1948,14 +2192,19 @@ class LiveBackend:
     reversible = frozenset(
         {"adapter.build", "vpn.access", "network.port_profile", "workload.close", "secrets.move",
          "router.block", "router.unblock", "model_service.connect", "model_service.forget",
-         "vulnerability_data.use", *ENTRY_REVERSIBLE}
+         "vulnerability_data.connect", "vulnerability_data.https", "vulnerability_data.use",
+         *ENTRY_REVERSIBLE}
     )  # fmt: skip
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
         if action in ("model_service.connect", "model_service.forget") and "before" in result:
             await self.model_service("undo:" + action, result)
             return
-        if action == "vulnerability_data.use" and "before" in result:
+        if (
+            action in ("vulnerability_data.use", "vulnerability_data.https",
+                       "vulnerability_data.connect")
+            and VULNERABILITY_UNDO[action] in result
+        ):  # fmt: skip
             await self.vulnerability("undo:" + action, result)
             return
         if action == "secrets.move":

@@ -71,6 +71,9 @@ class AppUpdates(Localized):
     # Candidates that did not work, by "service image". They are not tried again by
     # themselves; a person may.
     failed: dict[str, Failure] = Field(default_factory=dict)
+    # Digests of the images a newer version of the adapter names by tag alone, as the
+    # registry gave them: an adapter update names exact bytes (see workloads.redefine).
+    adapter_digests: dict[str, str] = Field(default_factory=dict)
 
     def due(self) -> list[ImageUpdate]:
         """What can be installed next: no major versions, nothing that already failed."""
@@ -173,9 +176,17 @@ async def find(
     registry: Registry,
     runner: Runner,
     previous: AppUpdates | None = None,
+    adapter_images: list[str] | None = None,
 ) -> AppUpdates:
+    """Newer images within `level`, and the digests of `adapter_images`: the images a
+    newer version of the adapter names by tag alone."""
     found = AppUpdates(id=w.id, failed=previous.failed if previous else {})
     problems = []
+    for image in adapter_images or []:
+        try:
+            found.adapter_digests[image] = await registry.digest(image)
+        except RegistryError as exc:
+            problems.append(f"{image}: {exc}")
     for service in w.services:
         if not service.image:
             continue
@@ -219,7 +230,9 @@ async def find(
     found.error = "; ".join(problems)[:500]
     # A failed rebuild may be tried again once the tag points somewhere new.
     candidates = {f"{i.service} {i.candidate}" for i in found.items}
-    found.failed = {k: v for k, v in found.failed.items() if k in candidates}
+    found.failed = {
+        k: v for k, v in found.failed.items() if k in candidates or k.startswith("adapter ")
+    }
     return found
 
 

@@ -171,6 +171,28 @@
       "title": "Exposure",
       "type": "string"
     },
+    "FirstStart": {
+      "additionalProperties": false,
+      "description": "A first start that takes long: the software downloads or prepares much before its\nchecks can pass. OpsTend then waits for it, on installation and when it tries a\nchange on a copy of the data (see `opstend.workloads.first_start`).",
+      "properties": {
+        "download_gb": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Download Gb"
+        }
+      },
+      "title": "FirstStart",
+      "type": "object"
+    },
     "HealthSpec": {
       "additionalProperties": false,
       "properties": {
@@ -757,6 +779,17 @@
       },
       "title": "Notes",
       "type": "array"
+    },
+    "first_start": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FirstStart"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "origin": {
       "anyOf": [

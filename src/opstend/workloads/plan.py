@@ -809,6 +809,22 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
                 check=False,
             )
         )
+    # The proxy's allowlist and the configuration files, which are secrets too.
+    files = [
+        f"opstend-{w.id}-file-{s.name}-{i}"
+        for s in w.services
+        for i, _f in enumerate(x for x in w.files if x["service"] == s.name)
+    ]
+    if Egress(w.network.egress) == Egress.ALLOWLIST:
+        files.append(f"opstend-{w.id}-egress-config")
+    for name in files:
+        plan.append(
+            Command(
+                ["podman", "secret", "rm", name],
+                tr("Remove secret {name}", name=name.removeprefix(f"opstend-{w.id}-")),
+                check=False,
+            )
+        )
     if w.address:
         plan.append(
             Command(

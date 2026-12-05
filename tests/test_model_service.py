@@ -76,13 +76,13 @@ def test_the_vendored_release_is_pinned_and_its_table_fits_the_adapters():
         found = adapters[name]
         assert ms.contract(found).ok and ms.contract(found).model_kind == "table"
         assert ms.pinned(found), "a system service runs only from an image named by digest"
-        assert ":0.1.0" in found.services[0].image, "the tag stays beside the digest"
+        assert ":0.3.0" in found.services[0].image, "the tag stays beside the digest"
         assert "ai-model" in found.provides
         assert any(a.id == ms.CONNECTION for a in found.actions)
         options = ms.model_setting(found).options
         assert options and all(ms.entry(o) for o in options)
     raw = json.loads(ms.TABLE.read_text())
-    assert "0.1.0" in raw["_vendored"][0]
+    assert "0.3.0" in raw["_vendored"][0]
     assert {m["id"] for m in ms.table()} == {"qwen3-0.6b", "qwen3.5-4b", "qwen3.6-35b-a3b"}
 
 
@@ -238,7 +238,7 @@ def test_one_job_runs_the_service_and_zorec_uses_it_and_one_job_goes_back():
         web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
         state = web.get("/api/model-service").json()
         assert state["application"] is None and not state["connected"]
-        assert state["not_installable"] == "" and state["release"] == "0.1.0"
+        assert state["not_installable"] == "" and state["release"] == "0.3.0"
         assert {h["id"] for h in state["hosts"]} >= {"linux:host-b", "linux:nuc-c"}
 
         offered = web.get("/api/model-service/choices", params={"host": "linux:nuc-c"}).json()
@@ -265,7 +265,10 @@ def test_one_job_runs_the_service_and_zorec_uses_it_and_one_job_goes_back():
         assert "let Zorec use qwen3.5-4b" in job["steps"][2]["effect"]
         doc = rt.store.get("workload", "inference")
         assert doc["resources"]["memory_mb"] == 6144 + ms.MARGIN_MB
-        assert doc["settings"] == {"model": "qwen3.5-4b", "names": "10.20.10.13"}
+        # The settings OpsTend gives, and the defaults of the release (ClamAV is off).
+        assert doc["settings"] == {
+            "model": "qwen3.5-4b", "names": "10.20.10.13", "malware_scan": "off",
+        }  # fmt: skip
         assert "INFERENCE_API_KEY" in doc["secrets"], "the key is generated and sealed"
         _approve(web, job)
         _wait_job(web, job["id"])

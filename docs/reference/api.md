@@ -117,6 +117,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/vulnerability-data/external` | admin | Stop using your own service: the scan asks osv.dev, CISA KEV and EPSS directly again, and OpsTend forgets the key |
 | `POST /api/vulnerability-data/managed` | admin | Run the vulnerability data service on a host: one job with a preview |
 | `DELETE /api/vulnerability-data/managed` | admin | Go back to the built-in lookup and remove the service OpsTend runs, with the data it downloaded: one job with a preview |
+| `POST /api/vulnerability-data/managed/connection` | admin | Read the address and the certificate authority of the service OpsTend runs again, and let the scan use them: one job with a preview |
 | `POST /api/security/scan` | operator | Ask for a security scan now instead of waiting for the next one (every six hours) |
 | `GET /api/identity/oidc` | admin | How signing in with an identity provider is set up, without the client secret, and the callback addresses to register there |
 | `PUT /api/identity/oidc` | admin (web app only) | Change how people sign in with an identity provider |
@@ -1052,6 +1053,18 @@ data it downloaded: one job with a preview.
 
 Role: **admin**.
 
+### `POST /api/vulnerability-data/managed/connection`
+
+Read the address and the certificate authority of the service OpsTend runs
+again, and let the scan use them: one job with a preview. A service installed from
+an adapter without TLS, or one whose certificate does not name the address OpsTend
+reaches it at, is first switched to its adapter as it is now (HTTPS only, that
+address in its certificate), tried on a copy of its data. Needed after its data
+was lost (a new authority) or after it moved; updates read it by themselves.
+409 when OpsTend does not run the service or its adapter has no TLS.
+
+Role: **admin**.
+
 ## Backups outside the fleet
 
 ### `GET /api/offsite`
@@ -1728,7 +1741,9 @@ Role: **admin (web app only)**.
 
 ### `POST /api/workloads/{workload_id}/settings`
 
-Change settings of an installed application. Only what a person set can change.
+Change settings of an installed application. Only what a person set can change,
+and only settings of the adapter version the application runs: a setting that only
+a newer version has is refused (409) until the application is updated to it.
 Returns a job; the new settings are first tried on a copy of the data.
 
 Role: **operator**.
@@ -1856,6 +1871,7 @@ Body (`WorkloadAction`):
 | `hours` | integer | `4` |  |
 | `backup` | string |  |  |
 | `images` | map to string |  |  |
+| `adapter` | string |  |  |
 | `command` | string |  |  |
 | `host` | string |  |  |
 | `address` | string |  |  |

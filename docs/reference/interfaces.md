@@ -44,12 +44,12 @@ interface must update this page.
 | Notifications: browsers | **Web Push** (RFC 8030), messages encrypted for the browser (**RFC 8291**, `aes128gcm` RFC 8188), the sender identified by **VAPID** (RFC 8292) | the RFC 8291 example reproduced byte for byte in the tests |
 | Notifications: webhooks | **Standard Webhooks** (HMAC-SHA256 over id, time and body; `webhook-id`, `webhook-timestamp`, `webhook-signature`) | verified against the specification's example |
 | Language models | **OpenAI Chat Completions** (also local servers), the **Anthropic Messages API** through the official SDK, **Ollama**'s chat API; tool calling in each | |
-| Model service run by OpsTend | [grethel-labs/inference](https://github.com/grethel-labs/inference) 0.1.0: **OpenAI Chat Completions** (`GET /v1/models`, `POST /v1/chat/completions`) over **TLS** with the service's own certificate authority, **Bearer** key (RFC 6750); connection data from `inference connect --format json`; images by **OCI** digest; models from **Hugging Face** over HTTPS, checked by **SHA-256** | the default; any adapter that meets the [ai-model contract](#ai-model-run-by-opstend) can take its place. [Model service](../model-service.md); the start is followed in the service's log, which has no standard format |
+| Model service run by OpsTend | [grethel-labs/inference](https://github.com/grethel-labs/inference) 0.3.0: **OpenAI Chat Completions** (`GET /v1/models`, `POST /v1/chat/completions`) over **TLS** with the service's own certificate authority, **Bearer** key (RFC 6750); connection data from `inference connect --format json`; images by **OCI** digest; models from **Hugging Face** over HTTPS, checked by **SHA-256** | the default; any adapter that meets the [ai-model contract](#ai-model-run-by-opstend) can take its place. [Model service](../model-service.md); the start is followed in the service's log, which has no standard format |
 | Certificates for published applications | **ACME** (RFC 8555) with the **HTTP-01** check or **TLS-ALPN-01** (RFC 8737), through Caddy; the directory is Let's Encrypt or any authority that speaks ACME, with its root certificate in PEM | no DNS-01 check; names not in public DNS get a certificate from Caddy's own authority |
 | Secrets of applications | the **OpenBao / HashiCorp Vault HTTP API**: KV version 2, AppRole, Shamir unseal; TLS with the server certificate pinned | [Secrets and OpenBao](../secrets.md) |
 | Backups outside the fleet | **restic** repositories on the **S3 API** or **SFTP** | encrypted before they leave |
 | Vulnerability data: built in | the **OSV** API (`/v1/querybatch` with paging, `/v1/vulns`) and schema, **CVSS** 3.x vectors, the **CISA KEV** feed (conditional requests), the **FIRST EPSS** API; Trivy's JSON report for images | [Vulnerability data](../vulnerability-data.md) |
-| Vulnerability data: a service | [grethel-labs/advisories](https://github.com/grethel-labs/advisories): `POST /v1/report` with a list of packages (OSV ecosystem names) or a **CycloneDX** document (written by Trivy), `GET /v1/status`, `GET /readyz`; Bearer key, TLS with your own authority | tested against a stand-in for the service in CI and against advisories 0.2.0 run by OpsTend on lab machines |
+| Vulnerability data: a service | [grethel-labs/advisories](https://github.com/grethel-labs/advisories): `POST /v1/report` with a list of packages (OSV ecosystem names) or a **CycloneDX** document (written by Trivy), `GET /v1/status`, `GET /readyz`; **Bearer** key (RFC 6750) over **TLS** (RFC 8446 or 5246) with your own authority; run by OpsTend (advisories 0.3.0): HTTPS only, the service's own authority read with `advisories connection` (JSON: `url`, `ca_pem` as **PEM**, RFC 7468), the address in the certificate's subject alternative names (**X.509**, RFC 5280) | tested against a stand-in for the service and against a server with a generated authority in CI, and against advisories 0.2.0 run by OpsTend on lab machines |
 | Releases | the **GitHub REST API**; when its limit for addresses without an account is used up, the release pages (`releases/latest`) and their **Atom** feed (RFC 4287) | downloads are verified the same way |
 | Diagrams | **PlantUML** | |
 
@@ -184,6 +184,13 @@ Optional extras, which only the adapters of grethel-labs have today:
 - offer `vulnerability-data` in `provides`;
 - have exactly one service that publishes a port: the API above, plain HTTP inside the
   application's sealed network or HTTPS;
+- for HTTPS: have an action `connection` that prints one JSON object with `url`
+  (`https://`, on the published port) and `ca_pem` (the authority's certificate, PEM),
+  and optionally `names`; OpsTend runs it in a one-off container beside the service
+  after the install and after every update, change, restore or move, and trusts only
+  that authority. A setting `names` (optional) receives the address OpsTend reaches the
+  service at, for the certificate. Once an authority is known for the application,
+  OpsTend does not fall back to plain HTTP;
 - name every image by its digest;
 - have a setting `api_key` of type `secret` with `generate: true` and an `env`: OpsTend
   makes the key up, keeps it sealed, and the service accepts it as its first key.
