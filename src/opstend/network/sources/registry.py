@@ -102,7 +102,8 @@ def types() -> dict[str, SourceType]:
         "snmp": SourceType(
             "snmp",
             "SNMP",
-            "SNMP v2c/v3: IF-MIB, BRIDGE-MIB, Q-BRIDGE-MIB, LLDP-MIB, ENTITY-MIB",
+            "SNMP v2c/v3: IF-MIB, BRIDGE-MIB, Q-BRIDGE-MIB, LLDP-MIB, ENTITY-MIB, IP-MIB, "
+            "IP-FORWARD-MIB",
             SnmpSource.reads,
             frozenset(),
             (
@@ -150,7 +151,7 @@ def types() -> dict[str, SourceType]:
             ),
             tr(
                 "Tested on {systems} in virtual machines.",
-                systems="RouterOS 7.24.7, Net-SNMP 5.9 with lldpd (Debian 13)",
+                systems="RouterOS 7.24.7, Net-SNMP 5.9 + lldpd (Debian 13)",
             ),
             https=False,
             secrets=("community", "auth_password", "priv_password"),
