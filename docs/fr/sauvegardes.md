@@ -23,13 +23,43 @@ arrête.
 
 ## Comment une sauvegarde est faite
 
-1. Les données sont copiées pendant que l'application tourne.
+1. Ce qui a changé depuis la sauvegarde précédente est copié pendant que l'application
+   tourne.
 2. L'application s'arrête, seul ce qui a changé depuis l'étape 1 est copié, et elle
    redémarre.
+3. L'hôte qui garde les sauvegardes les enregistre avec [restic](https://restic.net), dans
+   un dépôt propre à l'application. L'application tourne déjà de nouveau entre-temps.
 
 La copie est donc cohérente, aussi pour les bases de données, et l'arrêt est court :
 0,8 seconde pour une base Postgres de 67 Mo dans le lab. La durée augmente avec ce qui
 change pendant la première copie et avec le nombre de fichiers.
+
+**Chaque sauvegarde n'ajoute que ce qui a changé.** Seul ce qui a changé passe par le
+réseau, et restic n'enregistre qu'une fois les données déjà présentes dans le dépôt. Sept
+sauvegardes nocturnes d'un volume de 1,3 Go qui change peu occupent environ 1,3 Go dans
+le dépôt (moins, car restic compresse) et 1,3 Go pour la sauvegarde la plus récente en
+fichiers ordinaires (voir plus bas), plus ce qui a changé - pas sept fois 1,3 Go. À côté
+de chaque sauvegarde, l'application montre la taille de ses données et la part
+enregistrée pour la première fois. La première sauvegarde d'une application sur un hôte
+envoie et enregistre tout ; de même la première après le déplacement de l'application
+vers un autre hôte.
+
+restic est installé à partir des paquets de l'hôte s'il manque. Un hôte de conservation
+où il n'est pas disponible, ou qui fait tourner un OpsTend plus ancien, garde comme avant
+des copies complètes en fichiers ordinaires.
+
+**Chiffré.** Le dépôt est chiffré avec un mot de passe qu'OpsTend crée lors de la
+première sauvegarde de l'application et garde scellé comme tout secret, dans son propre
+stockage, même quand [OpenBao](secrets.md) garde les secrets de l'application. L'hôte qui
+garde les sauvegardes ne le reçoit que pour une opération à la fois et ne l'enregistre
+jamais : une sauvegarde qui n'est pas la plus récente ne peut donc pas être lue à partir
+du seul disque de cet hôte.
+
+**Maintenu sain.** Une fois par semaine, restic vérifie le dépôt après une sauvegarde ; un
+dépôt endommagé fait échouer la sauvegarde, qui apparaît alors sous **Exploitation →
+Nécessite votre intervention**. Supprimer une sauvegarde, à la main ou parce qu'elle est
+plus ancienne que ce qui est gardé, retire son instantané et les données qu'aucune autre
+sauvegarde n'utilise. Le test de restauration lit les données de la sauvegarde elle-même.
 
 ## Le test de restauration
 
@@ -117,19 +147,34 @@ stockage faire expirer les anciens objets.
 
 ## Où sont les fichiers
 
-Sur l'hôte qui les garde, sous `/var/lib/opstend-backups/<application>/<backup>/`, un
-dossier par volume de données, lisible par root uniquement. Les fichiers portent les
-identifiants d'utilisateur de l'intérieur du conteneur, donc une sauvegarde peut être
-restaurée sur n'importe quel hôte.
+Sur l'hôte qui les garde, sous `/var/lib/opstend-backups/<application>/`, lisible par root
+uniquement :
+
+- `.repository/` - le dépôt restic avec toutes les sauvegardes de l'application.
+- `.current/` - la sauvegarde la plus récente en fichiers ordinaires, un dossier par
+  volume de données. La sauvegarde suivante n'envoie que ce qui a changé depuis, et la
+  plus récente est restaurée et testée d'ici sans être dépaquetée.
+- `<backup>/` - une sauvegarde plus ancienne, dépaquetée du dépôt le temps d'être
+  restaurée, testée ou copiée hors du parc, puis retirée. Les sauvegardes faites par
+  OpsTend 1.0 et les copies ramenées de l'extérieur sont aussi de tels dossiers, chacun une
+  copie complète ; elles sont restaurées telles quelles et disparaissent quand elles sont
+  supprimées ou plus anciennes que ce qui est gardé.
+
+Les fichiers portent les identifiants d'utilisateur de l'intérieur du conteneur, donc une
+sauvegarde peut être restaurée sur n'importe quel hôte. L'hôte de l'application garde,
+sous `.sent/`, la liste des fichiers (noms, tailles, dates ; aucun contenu) qu'il a
+envoyés en dernier, pour savoir ce qui a changé à la sauvegarde suivante.
 
 ## Limites aujourd'hui
 
-- Sur vos propres machines, une sauvegarde **n'est pas chiffrée au repos** : quiconque
-  est root sur l'hôte qui la garde peut la lire. Les copies hors du parc sont chiffrées.
-- Sur vos machines, chaque sauvegarde est une copie complète : trois sauvegardes de 10 Go
-  occupent 30 Go (seules les copies extérieures sont incrémentielles). OpsTend ne vérifie
-  pas encore l'espace libre avant de commencer ; une sauvegarde qui en manque échoue et
-  est supprimée.
+- La sauvegarde la plus récente est aussi gardée en fichiers ordinaires (`.current/`) :
+  quiconque est root sur l'hôte qui la garde peut la lire, et elle occupe sa taille une
+  deuxième fois à côté du dépôt. Les sauvegardes plus anciennes y sont chiffrées ; les
+  copies hors du parc sont chiffrées.
+- Restaurer ou tester une sauvegarde plus ancienne la dépaquette d'abord sur l'hôte qui la
+  garde, ce qui demande sa taille en espace libre pendant ce temps. OpsTend ne vérifie pas
+  l'espace libre avant de commencer ; une sauvegarde ou une restauration qui en manque
+  échoue, et une sauvegarde échouée est supprimée.
 - Avec un seul hôte, les sauvegardes restent sur cet hôte et ne survivent pas à sa perte
   si elles ne sont pas copiées à l'extérieur.
 - Seuls les volumes de données que l'adaptateur marque sont couverts. Les machines

@@ -22,12 +22,39 @@ subito. I backup pianificati e i test seguono le regole dell'automazione (catego
 
 ## Come si fa un backup
 
-1. I dati vengono copiati mentre l'applicazione gira.
+1. Ciò che è cambiato dal backup precedente viene copiato mentre l'applicazione gira.
 2. L'applicazione si ferma, viene copiato solo ciò che è cambiato dal passo 1, e riparte.
+3. L'host che conserva i backup li salva con [restic](https://restic.net), in un
+   repository solo per quell'applicazione. Nel frattempo l'applicazione gira già di nuovo.
 
 Così la copia è coerente, anche per i database, e la pausa è breve: 0,8 secondi per un
 database Postgres di 67 MB nel lab. Il tempo cresce con quanto cambia durante la prima
 copia e con il numero di file.
+
+**Ogni backup aggiunge solo ciò che è cambiato.** Solo ciò che è cambiato passa in rete, e
+restic salva una sola volta i dati già presenti nel repository. Sette backup notturni di
+un volume da 1,3 GB che cambia poco occupano circa 1,3 GB nel repository (meno, perché
+restic comprime) e 1,3 GB per il backup più recente come file normali (vedi sotto), più
+ciò che è cambiato - non sette volte 1,3 GB. Accanto a ogni backup l'applicazione mostra
+la dimensione dei suoi dati e quanto ne è stato salvato per la prima volta. Il primo
+backup di un'applicazione su un host invia e salva tutto; così anche il primo dopo che
+l'applicazione si è spostata su un altro host.
+
+Se manca, restic viene installato dai pacchetti dell'host. Un host di conservazione dove
+non è disponibile, o che esegue un OpsTend più vecchio, conserva come prima copie complete
+come file normali.
+
+**Cifrato.** Il repository è cifrato con una password che OpsTend crea con il primo backup
+dell'applicazione e conserva sigillata come ogni segreto, nel proprio archivio, anche
+quando [OpenBao](segreti.md) custodisce i segreti dell'applicazione. L'host che conserva i
+backup la riceve solo per un'operazione alla volta e non la salva mai, quindi un backup
+che non è il più recente non si può leggere dal solo disco di quell'host.
+
+**Tenuto in ordine.** Una volta alla settimana restic controlla il repository dopo un
+backup; uno danneggiato fa fallire il backup, che compare allora sotto **Operatività →
+Serve il tuo intervento**. Eliminare un backup, a mano o perché è più vecchio di ciò che
+si conserva, rimuove il suo snapshot e i dati che nessun altro backup usa. Il test di
+ripristino legge i dati del backup stesso.
 
 ## Il test di ripristino
 
@@ -112,17 +139,34 @@ vecchi.
 
 ## Dove si trovano i file
 
-Sull'host che li conserva, sotto `/var/lib/opstend-backups/<application>/<backup>/`, una
-cartella per volume di dati, leggibile solo da root. I file portano gli ID utente
-dell'interno del container, quindi un backup si può ripristinare su qualsiasi host.
+Sull'host che li conserva, sotto `/var/lib/opstend-backups/<application>/`, leggibile solo
+da root:
+
+- `.repository/` - il repository restic con tutti i backup dell'applicazione.
+- `.current/` - il backup più recente come file normali, una cartella per volume di dati.
+  Il backup successivo invia solo ciò che è cambiato da allora, e il più recente viene
+  ripristinato e testato da qui senza estrarlo.
+- `<backup>/` - un backup più vecchio, estratto dal repository mentre viene ripristinato,
+  testato o copiato fuori dalla flotta, e rimosso dopo. Anche i backup fatti da OpsTend 1.0
+  e le copie riportate dall'esterno sono cartelle così, ognuna una copia completa; vengono
+  ripristinate così come sono e spariscono quando vengono eliminate o sono più vecchie di
+  ciò che si conserva.
+
+I file portano gli ID utente dell'interno del container, quindi un backup si può
+ripristinare su qualsiasi host. L'host dell'applicazione conserva, sotto `.sent/`, l'elenco
+dei file (nomi, dimensioni, orari; nessun contenuto) che ha inviato per ultimo, per sapere
+cosa è cambiato al backup successivo.
 
 ## Limiti di oggi
 
-- Sulle tue macchine un backup **non è cifrato a riposo**: chi ha root sull'host che lo
-  conserva può leggerlo. Le copie fuori dalla flotta sono cifrate.
-- Sulle tue macchine ogni backup è una copia completa: tre backup da 10 GB occupano 30 GB
-  (solo le copie esterne sono incrementali). OpsTend non controlla ancora lo spazio libero
-  prima di iniziare; un backup che lo esaurisce fallisce e viene rimosso.
+- Il backup più recente è conservato anche come file normali (`.current/`): chi ha root
+  sull'host che lo conserva può leggerlo, e occupa la sua dimensione una seconda volta
+  accanto al repository. I backup più vecchi lì sono cifrati; le copie fuori dalla flotta
+  sono cifrate.
+- Ripristinare o testare un backup più vecchio lo estrae prima sull'host che lo conserva,
+  il che richiede per quel tempo la sua dimensione in spazio libero. OpsTend non controlla
+  lo spazio libero prima di iniziare; un backup o un ripristino che lo esaurisce fallisce,
+  e un backup fallito viene rimosso.
 - Con un solo host i backup restano su quell'host e non sopravvivono alla sua perdita, a
   meno che non vengano copiati fuori.
 - Sono coperti solo i volumi di dati che l'adattatore marca. Le macchine virtuali e i

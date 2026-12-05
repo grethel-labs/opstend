@@ -23,13 +23,41 @@ las detiene.
 
 ## Cómo se hace una copia
 
-1. Los datos se copian mientras la aplicación funciona.
+1. Lo que ha cambiado desde la copia anterior se copia mientras la aplicación funciona.
 2. La aplicación se detiene, se copia solo lo que ha cambiado desde el paso 1, y vuelve a
    arrancar.
+3. El host que guarda las copias las almacena con [restic](https://restic.net), en un
+   repositorio propio de la aplicación. Mientras tanto, la aplicación ya funciona de nuevo.
 
 Así la copia es coherente, también para bases de datos, y la parada es breve: 0,8
 segundos para una base de datos Postgres de 67 MB en el laboratorio. El tiempo crece con
 lo que cambia durante la primera copia y con el número de archivos.
+
+**Cada copia añade solo lo que ha cambiado.** Solo lo que ha cambiado pasa por la red, y
+restic guarda una sola vez los datos que ya están en el repositorio. Siete copias
+nocturnas de un volumen de 1,3 GB que cambia poco ocupan unos 1,3 GB en el repositorio
+(menos, porque restic comprime) y 1,3 GB para la copia más reciente como archivos
+normales (ver abajo), más lo que ha cambiado - no siete veces 1,3 GB. Junto a cada copia,
+la aplicación muestra el tamaño de sus datos y cuánto de ello se guardó por primera vez.
+La primera copia de una aplicación en un host envía y guarda todo; también la primera
+después de que la aplicación se haya movido a otro host.
+
+Si falta restic, se instala desde los paquetes del host. Un host que guarda copias donde
+no se puede obtener, o que ejecuta un OpsTend más antiguo, guarda como antes copias
+completas como archivos normales.
+
+**Cifrado.** El repositorio está cifrado con una contraseña que OpsTend crea con la
+primera copia de la aplicación y guarda sellada como todo secreto, en su propio
+almacenamiento, también cuando [OpenBao](secretos.md) guarda los secretos de la
+aplicación. El host que guarda las copias la recibe solo para una operación cada vez y
+nunca la almacena, así que una copia que no es la más reciente no se puede leer solo
+desde el disco de ese host.
+
+**Mantenido en buen estado.** Una vez por semana restic comprueba el repositorio después
+de una copia; uno dañado hace fallar la copia, que aparece entonces en **Operación → Te
+necesita**. Borrar una copia, a mano o porque es más antigua de lo que se conserva,
+elimina su instantánea y los datos que ninguna otra copia usa. La prueba de restauración
+lee los datos de la propia copia.
 
 ## La prueba de restauración
 
@@ -115,17 +143,34 @@ almacenamiento haga caducar los objetos antiguos.
 
 ## Dónde están los archivos
 
-En el host que las guarda, en `/var/lib/opstend-backups/<application>/<backup>/`, una
-carpeta por volumen de datos, legible solo por root. Los archivos llevan los ID de
-usuario de dentro del contenedor, así que una copia se puede restaurar en cualquier host.
+En el host que las guarda, en `/var/lib/opstend-backups/<application>/`, legible solo por
+root:
+
+- `.repository/` - el repositorio de restic con todas las copias de la aplicación.
+- `.current/` - la copia más reciente como archivos normales, una carpeta por volumen de
+  datos. La copia siguiente envía solo lo que ha cambiado desde entonces, y la más
+  reciente se restaura y se prueba desde aquí sin desempaquetarla.
+- `<backup>/` - una copia más antigua, desempaquetada del repositorio mientras se
+  restaura, se prueba o se copia fuera de la flota, y eliminada después. Las copias hechas
+  por OpsTend 1.0 y las traídas de vuelta desde fuera también son carpetas así, cada una
+  una copia completa; se restauran tal como están y desaparecen cuando se borran o son más
+  antiguas de lo que se conserva.
+
+Los archivos llevan los ID de usuario de dentro del contenedor, así que una copia se puede
+restaurar en cualquier host. El host de la aplicación guarda, en `.sent/`, la lista de
+archivos (nombres, tamaños, fechas; ningún contenido) que envió por última vez, para saber
+qué ha cambiado en la copia siguiente.
 
 ## Límites hoy
 
-- En tus propias máquinas una copia **no está cifrada en reposo**: quien tenga root en el
-  host que la guarda puede leerla. Las copias fuera de la flota están cifradas.
-- En tus máquinas cada copia es completa: tres copias de 10 GB necesitan 30 GB (solo las
-  copias externas son incrementales). OpsTend todavía no comprueba el espacio libre antes
-  de empezar; una copia que se queda sin espacio falla y se elimina.
+- La copia más reciente también se guarda como archivos normales (`.current/`): quien
+  tenga root en el host que la guarda puede leerla, y ocupa su tamaño una segunda vez
+  junto al repositorio. Las copias más antiguas están cifradas allí; las copias fuera de la
+  flota están cifradas.
+- Restaurar o probar una copia más antigua la desempaqueta primero en el host que la
+  guarda, lo que necesita su tamaño en espacio libre durante ese tiempo. OpsTend no
+  comprueba el espacio libre antes de empezar; una copia o restauración que se queda sin
+  espacio falla, y una copia fallida se elimina.
 - Con un solo host, las copias se quedan en ese host y no sobreviven a su pérdida si no
   se copian fuera.
 - Solo se cubren los volúmenes de datos que marca el adaptador. Las máquinas virtuales y
