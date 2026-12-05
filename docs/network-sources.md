@@ -12,10 +12,10 @@ whichever sources you have, and several sources at once are joined into one pict
 | Kind | Interface | Reads | Changes | Tested |
 | --- | --- | --- | --- | --- |
 | **UniFi** | the controller's private API (a deviation, see [interfaces](reference/interfaces.md#out-of-opstend)) | devices, ports with LLDP and PoE, clients, networks, firewall rules | restart a device, install firmware, restart PoE on a port, assign a port profile, block a client | against recorded answers; changes never tried on real UniFi hardware |
-| **SNMP** (any managed switch or router) | SNMP v3 or v2c: IF-MIB, BRIDGE-MIB, Q-BRIDGE-MIB, LLDP-MIB, ENTITY-MIB, IP-MIB | devices, ports with VLANs and errors, LLDP neighbours, clients (learned MAC addresses and ARP), VLANs | nothing | against an SNMP agent (snmpsim) answering from a walk written from the MIBs |
-| **OPNsense** | the OPNsense REST API with a key and secret | the firewall with its interfaces, networks and VLANs, clients (ARP, NDP), DHCP leases (Kea or Dnsmasq), filter rules, port forwards | nothing | against answers written from the OPNsense 26.7 documentation |
-| **OpenWrt** | ubus over HTTP (rpcd JSON-RPC, as LuCI uses it) | the router with its ports and bridge VLANs, networks, DHCP leases, known hosts, wireless clients with their signal | nothing | against answers written from the OpenWrt 24.10 documentation |
-| **MikroTik** (RouterOS v7) | the RouterOS REST API | the device with ports, bridge VLANs and native VLANs, LLDP/CDP/MNDP neighbours, networks, clients (bridge hosts, ARP, wireless), DHCP leases, forward-chain filter rules, port forwards | nothing | against answers written from the RouterOS 7 documentation |
+| **SNMP** (any managed switch or router) | SNMP v3 or v2c: IF-MIB, BRIDGE-MIB, Q-BRIDGE-MIB, LLDP-MIB, ENTITY-MIB, IP-MIB, IP-FORWARD-MIB | devices, ports with VLANs and errors, LLDP neighbours, clients (learned MAC addresses and ARP), VLANs | nothing | in virtual machines on RouterOS 7.24.7 (SNMPv3) and on Net-SNMP 5.9 with lldpd on Debian 13 (SNMP v2c and v3); against an SNMP agent (snmpsim) answering from a walk written from the MIBs and from recorded walks |
+| **OPNsense** | the OPNsense REST API with a key and secret | the firewall with its interfaces, networks and VLANs, clients (ARP, NDP), DHCP leases (Kea or Dnsmasq), filter rules, port forwards | nothing | in a virtual machine on OPNsense 26.7; against recorded answers |
+| **OpenWrt** | ubus over HTTP (rpcd JSON-RPC, as LuCI uses it) | the router with its ports and bridge VLANs, networks, DHCP leases, known hosts, wireless clients with their signal | nothing | in a virtual machine on OpenWrt 25.12.6; against recorded answers |
+| **MikroTik** (RouterOS v7) | the RouterOS REST API | the device with ports, bridge VLANs and native VLANs, LLDP/CDP/MNDP neighbours, networks, clients (bridge hosts, ARP, wireless), DHCP leases, forward-chain filter rules, port forwards | nothing | in a virtual machine on RouterOS 7.24.7 (CHR); against recorded answers |
 | **Linux router** | iproute2 JSON, the dnsmasq lease file, nftables | interfaces with addresses and VLAN ids, DHCP clients, OpsTend's own rules | block traffic from one network to another, allow it again | in the lab on a Debian 13 machine routing between two VLANs |
 
 A change appears only where a source of that device declares it: the buttons for
@@ -71,11 +71,18 @@ The least each source needs, so that OpsTend can read and nothing more:
 - **UniFi:** a local account with the role your features need (view-only for reading).
 - **SNMP:** an SNMPv3 user with authentication and encryption and a read-only view of
   the MIBs above. SNMP v2c works too; its community travels in plain text, so use it
-  only in a network you trust.
-- **OPNsense:** a user with an API key whose privileges allow only the pages read
-  (*Diagnostics: ARP Table*, *Diagnostics: NDP Table*, *Interfaces: Overview*,
-  *Interfaces: VLAN*, *Firewall: Aliases*, *Firewall: Rules*, *Firewall: NAT: Port
-  Forward*, *Services: Kea DHCP* or *Dnsmasq*, *Status: System*).
+  only in a network you trust. RouterOS 7 offers only MD5 and SHA-1 for SNMPv3
+  authentication: choose `sha` there, and disable its default `public` community.
+  On Linux, Net-SNMP's `snmpd` answers LLDP-MIB through lldpd (`lldpd -x`, AgentX).
+- **OPNsense:** a user with an API key and only these privileges (names as in OPNsense
+  26.7): *Diagnostics: ARP Table*, *Diagnostics: NDP Table*, *Status: Interfaces*,
+  *Interfaces: VLAN*, *Firewall: Aliases*, *Firewall: Rules [new]*,
+  *Firewall: NAT: Destination NAT*, *Lobby: Dashboard* (for the name and version), and
+  for DHCP leases *Services: DHCP: Kea(v4)* or *Services: Dnsmasq DNS/DHCP: Settings*
+  (OPNsense 26.7 hands out addresses with Dnsmasq by default). OPNsense has no
+  read-only privileges for rules, NAT, VLANs and DHCP: these allow changes through the
+  API too, so keep
+  the key as safe as an administrator's password. OpsTend only sends `GET` requests.
 - **OpenWrt:** the packages `rpcd`, `uhttpd-mod-ubus` and `luci-mod-rpc` (part of LuCI), an
   rpcd login (`/etc/config/rpcd`) and an ACL file under `/usr/share/rpcd/acl.d/` that
   allows only the calls listed in `opstend.network.sources.openwrt`, read only.
@@ -126,8 +133,8 @@ Before network sources, UniFi was set up under `integrations.unifi` and its acti
 `unifi.*`. Both still work: entries under `integrations.unifi` are read as network
 sources of type `unifi` (the log and the **Sources** tab say so), and jobs, policies and
 programs that name `unifi.device_restart` and the like run `network.device_restart`.
-`GET /api/network/modules` answers like `GET /api/network/sources` and carries a
-`Deprecation` header ([compatibility](compatibility.md)).
+`GET /api/network/modules` answers as before, with the earlier ids and capability names,
+and carries a `Deprecation` header ([compatibility](compatibility.md)).
 
 ## For developers
 
@@ -139,7 +146,9 @@ declares. Errors are one of a fixed set of problems (`unreachable`, `sign_in`,
 `permission`, `certificate`, `answer`), so that no answer carries a device's own error
 text. A new kind adds a module under `opstend/network/sources/`, an entry in
 `registry.types()` with its fields, hand-written answers from the official
-documentation under `tests/data/network/` and a row in
+documentation under `tests/data/network/`, answers recorded from a real system (with
+addresses, MAC addresses and names replaced by documentation values) under
+`tests/data/network/recorded/` and a row in
 [interfaces](reference/interfaces.md#network-sources).
 
 ## Not built

@@ -1,5 +1,5 @@
 {
- "_note": "WRITTEN BY HAND from the RouterOS v7 documentation (REST API, Bridging and Switching, IP Neighbor discovery, Firewall NAT) for RouterOS 7.20. Not recorded from a device. Keys are the paths OpsTend asks for; RouterOS gives every value as text.",
+ "_note": "WRITTEN BY HAND from the RouterOS v7 documentation (REST API, Bridging and Switching, IP Neighbor discovery, Firewall NAT) for RouterOS 7.20. Not recorded from a device; corrected after a recording from RouterOS 7.24.7 (neighbours carry system-caps and system-caps-enabled). Keys are the paths OpsTend asks for; RouterOS gives every value as text.",
  "/rest/system/identity": {"name": "core-sw"},
  "/rest/system/resource": {"architecture-name": "arm64", "board-name": "CRS326-24G-2S+", "version": "7.20.4 (stable)", "uptime": "3w2d", "cpu-load": "3"},
  "/rest/interface": [
@@ -25,7 +25,7 @@
   {".id": "*3", "mac-address": "48:A9:8A:00:00:10", "on-interface": "bridge", "bridge": "bridge", "vid": "1", "dynamic": "false", "local": "true"}
  ],
  "/rest/ip/neighbor": [
-  {".id": "*1", "interface": "ether1,bridge", "address": "192.0.2.2", "mac-address": "78:45:58:30:00:09", "identity": "gw-office", "platform": "", "interface-name": "port 5", "discovered-by": "lldp"}
+  {".id": "*1", "interface": "ether1,bridge", "address": "192.0.2.2", "mac-address": "78:45:58:30:00:09", "identity": "gw-office", "platform": "", "interface-name": "port 5", "system-caps": "bridge,router", "system-caps-enabled": "router", "discovered-by": "lldp"}
  ],
  "/rest/ip/address": [
   {".id": "*1", "address": "192.0.2.3/24", "network": "192.0.2.0", "interface": "bridge", "dynamic": "false", "disabled": "false"},

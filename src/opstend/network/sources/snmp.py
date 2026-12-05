@@ -12,6 +12,9 @@ standard MIBs:
   native VLAN of each port, learned MAC addresses per VLAN
 - LLDP-MIB (IEEE 802.1AB): the device's chassis id and the neighbours on its ports
 - IP-MIB (RFC 4293): the device's own subnets and its ARP table
+- IP-FORWARD-MIB (RFC 2096, `ipCidrRouteIfIndex`): on a router, which interface its
+  default route leaves through, so that the upstream network is not shown as a network
+  of its own and its neighbours are not shown as clients
 
 Read only: OpsTend never sends a SET. A device that lacks one of the MIBs simply
 reports less. Built on pysnmp (BSD-2-Clause).
@@ -45,6 +48,8 @@ ENTITY = "1.3.6.1.2.1.47.1.1.1.1"
 IP_FORWARDING = "1.3.6.1.2.1.4.1"
 IP_ADDR = "1.3.6.1.2.1.4.20.1"
 ARP = "1.3.6.1.2.1.4.22.1"
+ROUTES = "1.3.6.1.2.1.4.24.4.1"  # ipCidrRouteTable; only the ifIndex column is walked
+ROUTE_IF = f"{ROUTES}.5"
 BRIDGE_BASE = "1.3.6.1.2.1.17.1"
 FDB = "1.3.6.1.2.1.17.4.3.1"
 Q_FDB = "1.3.6.1.2.1.17.7.1.2.2.1"
@@ -57,7 +62,7 @@ LLDP_REMOTE = "1.0.8802.1.1.2.1.4.1.1"
 # What one snapshot walks, in this order.
 TREES = (
     SYSTEM, IF_TABLE, IFX_TABLE, ENTITY, IP_FORWARDING, IP_ADDR, ARP, BRIDGE_BASE, FDB,
-    Q_FDB, Q_VLAN_FDB_ID, Q_VLAN_STATIC, Q_PVID, LLDP_LOCAL, LLDP_REMOTE,
+    Q_FDB, Q_VLAN_FDB_ID, Q_VLAN_STATIC, Q_PVID, LLDP_LOCAL, LLDP_REMOTE, ROUTE_IF,
 )  # fmt: skip
 
 ETHERNET = {6, 62, 69, 117}  # IANAifType: ethernetCsmacd, fastEther, fastEtherFX, gigabitEthernet
@@ -119,14 +124,41 @@ def _mac_index(index: str) -> str | None:
 
 def _lldp_id(subtype: int | None, value: Value | None) -> str:
     """Chassis or port id as text: a MAC address for subtype macAddress, else the text."""
-    if subtype in (4, 3) and isinstance(value, bytes) and len(value) == 6:
-        # chassis subtype 4 and port subtype 3 are macAddress
-        return norm_mac(value) or ""
+    if subtype in (4, 3) and isinstance(value, bytes):
+        # chassis subtype 4 and port subtype 3 are macAddress: six octets, or the address
+        # as text (RouterOS sends "BC:24:11:00:00:01")
+        mac = norm_mac(value) if len(value) == 6 else norm_mac(_text(value))
+        if mac:
+            return mac
     if subtype == 5 and isinstance(value, bytes) and len(value) in (5, 17):
         # chassis networkAddress: an IANA family octet and the address
         if value[0] == 1 and len(value) == 5:
             return str(ipaddress.IPv4Address(value[1:]))
     return _text(value)
+
+
+def _way_out(
+    rows: list[tuple[str, Value]], own: list[tuple[str, ipaddress.IPv4Interface]]
+) -> set[str]:
+    """The interfaces (ifIndex) a router's default routes leave through.
+
+    The index of `ipCidrRouteIfIndex` is destination.mask.tos.next hop. Some routers
+    (RouterOS) leave the interface of a route through a gateway at 0; then it is the
+    interface whose own subnet holds the next hop."""
+    out: set[str] = set()
+    for index, if_index in _column(rows, ROUTES, 5).items():
+        parts = index.split(".")
+        if len(parts) != 13 or parts[:8] != ["0"] * 8:
+            continue
+        if isinstance(if_index, int) and if_index > 0:
+            out.add(str(if_index))
+            continue
+        try:
+            hop = ipaddress.IPv4Address(".".join(parts[9:13]))
+        except ValueError:
+            continue
+        out.update(i for i, iface in own if hop in iface.network)
+    return out
 
 
 @dataclass
@@ -209,8 +241,8 @@ def parse(walks: Walks, source_id: str, address: str, site: str = "default") -> 
         if len(parts) != 3:
             continue
         ifindex = lldp_port_if(parts[1])
-        if ifindex is None:
-            continue
+        if ifindex is None or ifindex in neighbours:
+            continue  # the first neighbour learned on a port (the walk is in time order)
         neighbours[ifindex] = Lldp(
             chassis=_lldp_id(_int(rem_csub.get(index)), value),
             port=_lldp_id(_int(rem_psub.get(index)), rem_port.get(index))
@@ -259,10 +291,19 @@ def parse(walks: Walks, source_id: str, address: str, site: str = "default") -> 
             _text(_column(entity, ENTITY, column).get(chassis_entry or "")) if chassis_entry else ""
         )
 
-    model = ent(13) or ent(2) or descr.split(",")[0][:80]
+    # Without ENTITY-MIB the first part of sysDescr often names the model ("HPE 1920S
+    # 24G 2SFP Switch, …"). Net-SNMP on Linux and BSD describes the system instead
+    # ("Linux <host name> <kernel> …", as uname prints it): no model then.
+    words = descr.split()
+    uname = (
+        len(words) > 1
+        and words[1] == name
+        and words[0] in ("Linux", "FreeBSD", "NetBSD", "OpenBSD", "Darwin", "SunOS")
+    )
+    model = ent(13) or ent(2) or ("" if uname else descr.split(",")[0][:80])
     firmware = ent(10) or ent(9)
 
-    forwarding = _int(_scalar(walks[IP_FORWARDING], f"{IP_FORWARDING}.1")) == 1
+    forwarding = _int(_scalar(walks[IP_FORWARDING], IP_FORWARDING)) == 1  # ipForwarding.0
     own_mac = bridge_mac or (chassis if chassis_subtype == 4 else None) or (macs[0] if macs else "")
     kind = DeviceKind.SWITCH if bport_if else DeviceKind.GATEWAY if forwarding else DeviceKind.OTHER
     device = Device(
@@ -285,6 +326,7 @@ def parse(walks: Walks, source_id: str, address: str, site: str = "default") -> 
     networks: list[Network] = []
     addrs = walks[IP_ADDR]
     masks = _column(addrs, IP_ADDR, 3)
+    own: list[tuple[str, ipaddress.IPv4Interface]] = []
     for ip, if_index in _column(addrs, IP_ADDR, 2).items():
         mask = masks.get(ip)
         try:
@@ -292,8 +334,12 @@ def parse(walks: Walks, source_id: str, address: str, site: str = "default") -> 
             iface = ipaddress.IPv4Interface(f"{ip}/{netmask}")
         except ValueError:
             continue
-        if iface.ip.is_loopback:
-            continue
+        if not iface.ip.is_loopback:
+            own.append((str(if_index), iface))
+    way_out = _way_out(walks[ROUTE_IF], own) if forwarding else set()
+    for if_index, iface in own:
+        if if_index in way_out or any(n.subnet == str(iface.network) for n in networks):
+            continue  # the upstream network, or a subnet on a second interface
         networks.append(
             Network(
                 id=f"{source_id}:{iface.network}",
@@ -350,7 +396,7 @@ def parse(walks: Walks, source_id: str, address: str, site: str = "default") -> 
     for index, phys in _column(walks[ARP], ARP, 2).items():
         parts = index.split(".", 1)  # ifIndex.address
         mac = norm_mac(phys)  # type: ignore[arg-type]
-        if mac and len(parts) == 2:
+        if mac and len(parts) == 2 and parts[0] not in way_out:
             arp[mac] = parts[1]
     for mac, ip in arp.items():
         if mac == own_mac or mac in macs:

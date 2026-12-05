@@ -1027,8 +1027,9 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/network/modules")
     async def network_modules_list(_: Session = Depends(viewer)) -> list[dict[str, Any]]:
-        """Deprecated: the same list as `GET /api/network/sources`, which replaces it."""
-        return network_modules.overview(rt)
+        """Deprecated: the same sources as `GET /api/network/sources`, which replaces it, with
+        the ids and capability names of before (`block_between` of a Linux router)."""
+        return network_modules.legacy(network_modules.overview(rt))
 
     @app.put("/api/network/modules/router")
     async def set_router(body: RouterChoice, s: Session = Depends(admin)) -> list[dict[str, Any]]:
@@ -1045,7 +1046,7 @@ def build_app(rt: Runtime) -> FastAPI:
             await rt.write({"op": "delete", "kind": network_modules.KIND, "id": body.host_id})
         rt.audit.record(s.user, "network.router", f"host/{body.host_id}",
                         detail={"enabled": body.enabled})  # fmt: skip
-        return network_modules.overview(rt)
+        return network_modules.legacy(network_modules.overview(rt))
 
     def router_network(network_id: str) -> tuple[str, str]:
         """(host, interface) of a network a router reports."""

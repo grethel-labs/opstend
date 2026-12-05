@@ -43,7 +43,7 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 
 **Todavía no**
 
-- UniFi, SNMP, OPNsense, OpenWrt y MikroTik solo se han probado con respuestas grabadas o escritas a mano y un simulador SNMP, no en dispositivos reales.
+- OPNsense, OpenWrt, MikroTik y SNMP se han probado en máquinas virtuales, no en switches, cortafuegos ni puntos de acceso físicos; UniFi solo con respuestas grabadas.
 - Por ahora OpsTend solo gestiona Linux. Las máquinas Windows y macOS no se gestionan; sirven para manejar OpsTend en el navegador.
 - Derechos por sede (quién puede gestionar qué lugar).
 - SNMP, OPNsense, OpenWrt y MikroTik solo leen; los cambios pasan por UniFi y los routers Linux.

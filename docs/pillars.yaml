@@ -23,7 +23,7 @@ pillars:
         - One web app for phone and desktop, in English, German, French, Italian and Spanish. Its browser tests run in Chromium, Firefox and Safari's engine (on Linux, not on real Macs, iPhones or Windows PCs).
         - Network sources share one interface, and several at once are joined by MAC address, LLDP and address. A Linux machine that routes between networks shows its networks, VLANs and DHCP clients, and traffic between them is blocked or allowed again as a job.
       missing:
-        - UniFi, SNMP, OPNsense, OpenWrt and MikroTik are tested only against recorded or hand-written answers and an SNMP simulator, not on real devices.
+        - OPNsense, OpenWrt, MikroTik and SNMP were tested on virtual machines, not on hardware switches, firewalls or access points; UniFi only against recorded answers.
         - For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser.
         - Rights per site (who may operate which location).
         - SNMP, OPNsense, OpenWrt and MikroTik only read; changes go through UniFi and Linux routers.
@@ -39,7 +39,7 @@ pillars:
         - Eine Web-App für Handy und Desktop, auf Englisch, Deutsch, Französisch, Italienisch und Spanisch. Ihre Browser-Tests laufen in Chromium, Firefox und Safaris Browser-Engine (unter Linux, nicht auf echten Macs, iPhones oder Windows-PCs).
         - Netzwerkquellen haben eine gemeinsame Schnittstelle, und mehrere zugleich werden über MAC-Adresse, LLDP und Adresse zusammengeführt. Ein Linux-Rechner, der zwischen Netzen routet, zeigt seine Netze, VLANs und DHCP-Clients, und Verkehr zwischen ihnen wird als Auftrag gesperrt oder wieder erlaubt.
       missing:
-        - UniFi, SNMP, OPNsense, OpenWrt und MikroTik sind nur gegen aufgezeichnete oder von Hand geschriebene Antworten und einen SNMP-Simulator getestet, nicht an echten Geräten.
+        - OPNsense, OpenWrt, MikroTik und SNMP sind auf virtuellen Maschinen getestet, nicht an Hardware-Switches, -Firewalls oder Access Points; UniFi nur gegen aufgezeichnete Antworten.
         - Vorerst verwaltet OpsTend nur Linux. Windows- und macOS-Rechner werden nicht verwaltet; von ihnen aus bedienst du OpsTend im Browser.
         - Rechte je Standort (wer welchen Standort bedienen darf).
         - SNMP, OPNsense, OpenWrt und MikroTik lesen nur; Änderungen gehen über UniFi und Linux-Router.
@@ -55,7 +55,7 @@ pillars:
         - "Une seule application web pour le téléphone et l'ordinateur, en anglais, allemand, français, italien et espagnol. Ses tests de navigateur tournent dans Chromium, Firefox et le moteur de Safari (sous Linux, pas sur de vrais Mac, iPhone ou PC Windows)."
         - "Les sources réseau partagent une même interface, et plusieurs à la fois sont réunies par adresse MAC, LLDP et adresse. Une machine Linux qui route entre des réseaux affiche ses réseaux, VLAN et clients DHCP, et le trafic entre eux est bloqué ou de nouveau autorisé par une tâche."
       missing:
-        - "UniFi, SNMP, OPNsense, OpenWrt et MikroTik sont testés uniquement avec des réponses enregistrées ou écrites à la main et un simulateur SNMP, pas sur de vrais appareils."
+        - "OPNsense, OpenWrt, MikroTik et SNMP ont été testés sur des machines virtuelles, pas sur des commutateurs, pare-feu ou points d'accès matériels ; UniFi uniquement avec des réponses enregistrées."
         - "Pour l'instant, OpsTend ne gère que Linux. Les machines Windows et macOS ne sont pas gérées ; elles servent à utiliser OpsTend dans le navigateur."
         - "Des droits par site (qui peut exploiter quel lieu)."
         - "SNMP, OPNsense, OpenWrt et MikroTik ne font que lire ; les modifications passent par UniFi et les routeurs Linux."
@@ -71,7 +71,7 @@ pillars:
         - "Un'unica app web per telefono e desktop, in inglese, tedesco, francese, italiano e spagnolo. I suoi test nel browser girano in Chromium, Firefox e nel motore di Safari (su Linux, non su veri Mac, iPhone o PC Windows)."
         - "Le sorgenti di rete condividono un'unica interfaccia, e più sorgenti insieme vengono unite per indirizzo MAC, LLDP e indirizzo. Una macchina Linux che instrada tra reti mostra le sue reti, VLAN e client DHCP, e il traffico tra di esse viene bloccato o di nuovo consentito come operazione."
       missing:
-        - "UniFi, SNMP, OPNsense, OpenWrt e MikroTik sono provati solo con risposte registrate o scritte a mano e un simulatore SNMP, non su dispositivi reali."
+        - "OPNsense, OpenWrt, MikroTik e SNMP sono stati provati su macchine virtuali, non su switch, firewall o access point hardware; UniFi solo con risposte registrate."
         - "Per ora OpsTend gestisce solo Linux. Le macchine Windows e macOS non vengono gestite; servono per usare OpsTend nel browser."
         - "Diritti per sede (chi può gestire quale luogo)."
         - "SNMP, OPNsense, OpenWrt e MikroTik leggono soltanto; le modifiche passano da UniFi e dai router Linux."
@@ -87,7 +87,7 @@ pillars:
         - "Una sola aplicación web para el teléfono y el escritorio, en inglés, alemán, francés, italiano y español. Sus pruebas de navegador se ejecutan en Chromium, Firefox y el motor de Safari (en Linux, no en Mac, iPhone ni PC con Windows reales)."
         - "Las fuentes de red comparten una misma interfaz, y varias a la vez se unen por dirección MAC, LLDP y dirección. Una máquina Linux que enruta entre redes muestra sus redes, VLAN y clientes DHCP, y el tráfico entre ellas se bloquea o se vuelve a permitir como una tarea."
       missing:
-        - "UniFi, SNMP, OPNsense, OpenWrt y MikroTik solo se han probado con respuestas grabadas o escritas a mano y un simulador SNMP, no en dispositivos reales."
+        - "OPNsense, OpenWrt, MikroTik y SNMP se han probado en máquinas virtuales, no en switches, cortafuegos ni puntos de acceso físicos; UniFi solo con respuestas grabadas."
         - "Por ahora OpsTend solo gestiona Linux. Las máquinas Windows y macOS no se gestionan; sirven para manejar OpsTend en el navegador."
         - "Derechos por sede (quién puede gestionar qué lugar)."
         - "SNMP, OPNsense, OpenWrt y MikroTik solo leen; los cambios pasan por UniFi y los routers Linux."

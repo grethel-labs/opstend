@@ -1,7 +1,9 @@
 """Network sources: the contract, each source against answers written by hand from its
-official documentation (tests/data/network, marked as such), SNMP against a real SNMP
-agent (snmpsim) answering from a walk written from the MIBs, the merge of several
-sources, and the old configuration key."""
+official documentation (tests/data/network, marked as such and corrected where
+recordings from real systems differ; the recordings themselves are tested in
+test_network_sources_recorded.py), SNMP against a real SNMP agent (snmpsim) answering
+from a walk written from the MIBs, the merge of several sources, and the old
+configuration key."""
 
 from __future__ import annotations
 
@@ -39,6 +41,7 @@ from opstend.network.sources.mikrotik import Mikrotik
 from opstend.network.sources.openwrt import OpenWrt
 from opstend.network.sources.opnsense import Opnsense
 from opstend.network.sources.snmp import (
+    ROUTE_IF,
     TREES,
     Credentials,
     RecordedWalker,
@@ -109,6 +112,9 @@ def test_the_linux_router_and_unifi_are_sources_too() -> None:
         (bytes.fromhex("aabbcc001122"), "aa:bb:cc:00:11:22"),
         ("not a mac", None),
         (None, None),
+        ("00:00:00:00:00:00", None),  # loopback and other virtual interfaces
+        (bytes(6), None),
+        ("FF:FF:FF:FF:FF:FF", None),
     ],
 )
 def test_mac_addresses_are_written_one_way(value: Any, expected: str | None) -> None:
@@ -246,7 +252,7 @@ async def test_snmp_v3_with_a_wrong_key_is_a_sign_in_problem(snmp_agent: int) ->
 def test_the_walk_covers_every_tree_snmp_reads() -> None:
     oids = [oid for oid, _ in read_snmprec(WALK.open())]
     for tree in TREES:
-        if tree.startswith("1.3.6.1.2.1.4.21"):
+        if tree == ROUTE_IF:
             continue  # routing table: not on a switch
         assert any(o.startswith(tree + ".") or o == tree for o in oids) or tree in (
             "1.3.6.1.2.1.17.4.3.1",  # plain BRIDGE-MIB FDB: the Q-BRIDGE one is used
@@ -360,6 +366,8 @@ async def test_openwrt_reads_through_ubus() -> None:
     clients = {c.mac: c for c in snap.clients}
     phone = clients["a4:83:e7:20:00:02"]
     assert (phone.wired, phone.signal_dbm, phone.name) == (False, -61, "phone")
+    # The upstream router (in the wan subnet) and an IPv6-only neighbour are no clients.
+    assert not {"00:00:5e:00:53:01", "00:00:5e:00:53:02"} & set(clients)
     assert [(x.mac, x.ip) for x in snap.leases] == [("00:11:32:20:00:01", "192.0.2.60")]
     # One sign-in, then every call in that session.
     assert [c[1] for c in ubus.calls].count("session login") == 1

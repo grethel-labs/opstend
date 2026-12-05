@@ -1,0 +1,821 @@
+{
+ "_note": "RECORDED from OpenWrt 25.12.6 (x86-64) on a virtual machine: the rpcd login and ACL from docs/network-sources.md, a VLAN-aware br-lan with VLAN 1 untagged and VLAN 30 tagged on one port, one DHCP client. Keys are 'object method'; addresses, MAC addresses and names replaced with documentation values (RFC 5737, RFC 3849, RFC 7042); otherwise as the device sent it.",
+ "session login": {
+  "ubus_rpc_session": "00000000000000000000000000000001",
+  "timeout": 300,
+  "expires": 300,
+  "acls": {
+   "access-group": {
+    "opstend": [
+     "read"
+    ]
+   },
+   "ubus": {
+    "iwinfo": [
+     "devices",
+     "assoclist"
+    ],
+    "luci-rpc": [
+     "getDHCPLeases",
+     "getHostHints"
+    ],
+    "network.device": [
+     "status"
+    ],
+    "network.interface": [
+     "dump"
+    ],
+    "system": [
+     "board"
+    ],
+    "uci": [
+     "get"
+    ]
+   },
+   "uci": {
+    "network": [
+     "read"
+    ]
+   }
+  },
+  "data": {
+   "username": "opstend"
+  }
+ },
+ "system board": {
+  "kernel": "6.12.112",
+  "hostname": "gw-openwrt",
+  "system": "QEMU Virtual CPU",
+  "model": "QEMU Standard PC (i440FX + PIIX, 1996)",
+  "board_name": "qemu-standard-pc-i440fx-piix-1996",
+  "rootfs_type": "ext4",
+  "release": {
+   "distribution": "OpenWrt",
+   "version": "25.12.6",
+   "firmware_url": "https://downloads.openwrt.org/",
+   "revision": "r33311-981c978eff",
+   "target": "x86/64",
+   "description": "OpenWrt 25.12.6 r33311-981c978eff",
+   "builddate": "1792273538"
+  }
+ },
+ "network.device status": {
+  "br-lan": {
+   "external": false,
+   "present": true,
+   "type": "bridge",
+   "up": true,
+   "carrier": true,
+   "auth_status": false,
+   "link-advertising": [],
+   "link-partner-advertising": [],
+   "link-supported": [],
+   "autoneg": false,
+   "flow-control": {
+    "autoneg": true,
+    "supported": [],
+    "link-advertising": [],
+    "link-partner-advertising": [],
+    "negotiated": []
+   },
+   "hw-tc-offload": false,
+   "devtype": "bridge",
+   "bridge-members": [
+    "eth0"
+   ],
+   "bridge-attributes": {
+    "stp": false,
+    "forward_delay": 8,
+    "priority": 32767,
+    "ageing_time": 0,
+    "hello_time": 1,
+    "max_age": 10,
+    "igmp_snooping": false,
+    "bridge_empty": false,
+    "multicast_querier": false,
+    "hash_max": 512,
+    "robustness": 2,
+    "query_interval": 12500,
+    "query_response_interval": 1000,
+    "last_member_interval": 100,
+    "vlan_filtering": true,
+    "stp_kernel": false
+   },
+   "bridge-vlans": [
+    {
+     "id": 1,
+     "local": true,
+     "ports": [
+      "eth0:*"
+     ]
+    },
+    {
+     "id": 30,
+     "local": true,
+     "ports": [
+      "eth0:t"
+     ]
+    }
+   ],
+   "mtu": 1500,
+   "mtu6": 1500,
+   "macaddr": "00:00:5e:00:53:01",
+   "txqueuelen": 1000,
+   "ipv6": true,
+   "ip6segmentrouting": false,
+   "promisc": false,
+   "rpfilter": 0,
+   "acceptlocal": false,
+   "igmpversion": 0,
+   "mldversion": 0,
+   "neigh4reachabletime": 30000,
+   "neigh6reachabletime": 30000,
+   "neigh4gcstaletime": 60,
+   "neigh6gcstaletime": 60,
+   "neigh4locktime": 100,
+   "dadtransmits": 1,
+   "multicast": true,
+   "sendredirects": true,
+   "drop_v4_unicast_in_l2_multicast": false,
+   "drop_v6_unicast_in_l2_multicast": false,
+   "drop_gratuitous_arp": false,
+   "drop_unsolicited_na": false,
+   "arp_accept": false,
+   "gro": true,
+   "statistics": {
+    "collisions": 0,
+    "rx_frame_errors": 0,
+    "tx_compressed": 0,
+    "multicast": 7,
+    "rx_length_errors": 0,
+    "tx_dropped": 0,
+    "rx_bytes": 1551,
+    "rx_missed_errors": 0,
+    "tx_errors": 0,
+    "rx_compressed": 0,
+    "rx_over_errors": 0,
+    "tx_fifo_errors": 0,
+    "rx_crc_errors": 0,
+    "rx_packets": 17,
+    "tx_heartbeat_errors": 0,
+    "rx_dropped": 0,
+    "tx_aborted_errors": 0,
+    "tx_packets": 40,
+    "rx_errors": 0,
+    "tx_bytes": 5230,
+    "tx_window_errors": 0,
+    "rx_fifo_errors": 0,
+    "tx_carrier_errors": 0
+   }
+  },
+  "br-lan.1": {
+   "external": false,
+   "present": true,
+   "type": "VLAN",
+   "up": true,
+   "carrier": true,
+   "auth_status": false,
+   "link-advertising": [],
+   "link-partner-advertising": [],
+   "link-supported": [],
+   "autoneg": false,
+   "flow-control": {
+    "autoneg": true,
+    "supported": [],
+    "link-advertising": [],
+    "link-partner-advertising": [],
+    "negotiated": []
+   },
+   "hw-tc-offload": false,
+   "devtype": "vlan",
+   "mtu": 1500,
+   "mtu6": 1500,
+   "macaddr": "00:00:5e:00:53:01",
+   "txqueuelen": 1000,
+   "ipv6": true,
+   "ip6segmentrouting": false,
+   "promisc": false,
+   "rpfilter": 0,
+   "acceptlocal": false,
+   "igmpversion": 0,
+   "mldversion": 0,
+   "neigh4reachabletime": 30000,
+   "neigh6reachabletime": 30000,
+   "neigh4gcstaletime": 60,
+   "neigh6gcstaletime": 60,
+   "neigh4locktime": 100,
+   "dadtransmits": 1,
+   "multicast": true,
+   "sendredirects": true,
+   "drop_v4_unicast_in_l2_multicast": false,
+   "drop_v6_unicast_in_l2_multicast": false,
+   "drop_gratuitous_arp": false,
+   "drop_unsolicited_na": false,
+   "arp_accept": false,
+   "gro": true,
+   "statistics": {
+    "collisions": 0,
+    "rx_frame_errors": 0,
+    "tx_compressed": 0,
+    "multicast": 7,
+    "rx_length_errors": 0,
+    "tx_dropped": 2,
+    "rx_bytes": 1411,
+    "rx_missed_errors": 0,
+    "tx_errors": 0,
+    "rx_compressed": 0,
+    "rx_over_errors": 0,
+    "tx_fifo_errors": 0,
+    "rx_crc_errors": 0,
+    "rx_packets": 14,
+    "tx_heartbeat_errors": 0,
+    "rx_dropped": 0,
+    "tx_aborted_errors": 0,
+    "tx_packets": 23,
+    "rx_errors": 0,
+    "tx_bytes": 3556,
+    "tx_window_errors": 0,
+    "rx_fifo_errors": 0,
+    "tx_carrier_errors": 0
+   }
+  },
+  "br-lan.30": {
+   "external": false,
+   "present": true,
+   "type": "VLAN",
+   "up": true,
+   "carrier": true,
+   "auth_status": false,
+   "link-advertising": [],
+   "link-partner-advertising": [],
+   "link-supported": [],
+   "autoneg": false,
+   "flow-control": {
+    "autoneg": true,
+    "supported": [],
+    "link-advertising": [],
+    "link-partner-advertising": [],
+    "negotiated": []
+   },
+   "hw-tc-offload": false,
+   "devtype": "vlan",
+   "mtu": 1500,
+   "mtu6": 1500,
+   "macaddr": "00:00:5e:00:53:01",
+   "txqueuelen": 1000,
+   "ipv6": true,
+   "ip6segmentrouting": false,
+   "promisc": false,
+   "rpfilter": 0,
+   "acceptlocal": false,
+   "igmpversion": 0,
+   "mldversion": 0,
+   "neigh4reachabletime": 30000,
+   "neigh6reachabletime": 30000,
+   "neigh4gcstaletime": 60,
+   "neigh6gcstaletime": 60,
+   "neigh4locktime": 100,
+   "dadtransmits": 1,
+   "multicast": true,
+   "sendredirects": true,
+   "drop_v4_unicast_in_l2_multicast": false,
+   "drop_v6_unicast_in_l2_multicast": false,
+   "drop_gratuitous_arp": false,
+   "drop_unsolicited_na": false,
+   "arp_accept": false,
+   "gro": true,
+   "statistics": {
+    "collisions": 0,
+    "rx_frame_errors": 0,
+    "tx_compressed": 0,
+    "multicast": 0,
+    "rx_length_errors": 0,
+    "tx_dropped": 0,
+    "rx_bytes": 140,
+    "rx_missed_errors": 0,
+    "tx_errors": 0,
+    "rx_compressed": 0,
+    "rx_over_errors": 0,
+    "tx_fifo_errors": 0,
+    "rx_crc_errors": 0,
+    "rx_packets": 3,
+    "tx_heartbeat_errors": 0,
+    "rx_dropped": 0,
+    "tx_aborted_errors": 0,
+    "tx_packets": 10,
+    "rx_errors": 0,
+    "tx_bytes": 928,
+    "tx_window_errors": 0,
+    "rx_fifo_errors": 0,
+    "tx_carrier_errors": 0
+   }
+  },
+  "eth0": {
+   "external": false,
+   "present": true,
+   "type": "Network device",
+   "up": true,
+   "carrier": true,
+   "auth_status": false,
+   "link-advertising": [],
+   "link-partner-advertising": [],
+   "link-supported": [],
+   "autoneg": false,
+   "flow-control": {
+    "autoneg": true,
+    "supported": [],
+    "link-advertising": [],
+    "link-partner-advertising": [],
+    "negotiated": []
+   },
+   "hw-tc-offload": false,
+   "devtype": "ethernet",
+   "mtu": 1500,
+   "mtu6": 1500,
+   "macaddr": "00:00:5e:00:53:01",
+   "txqueuelen": 1000,
+   "ipv6": false,
+   "ip6segmentrouting": false,
+   "promisc": false,
+   "rpfilter": 0,
+   "acceptlocal": false,
+   "igmpversion": 0,
+   "mldversion": 0,
+   "neigh4reachabletime": 30000,
+   "neigh6reachabletime": 30000,
+   "neigh4gcstaletime": 60,
+   "neigh6gcstaletime": 60,
+   "neigh4locktime": 100,
+   "dadtransmits": 1,
+   "multicast": true,
+   "sendredirects": true,
+   "drop_v4_unicast_in_l2_multicast": false,
+   "drop_v6_unicast_in_l2_multicast": false,
+   "drop_gratuitous_arp": false,
+   "drop_unsolicited_na": false,
+   "arp_accept": false,
+   "gro": true,
+   "statistics": {
+    "collisions": 0,
+    "rx_frame_errors": 0,
+    "tx_compressed": 0,
+    "multicast": 0,
+    "rx_length_errors": 0,
+    "tx_dropped": 0,
+    "rx_bytes": 23022,
+    "rx_missed_errors": 0,
+    "tx_errors": 0,
+    "rx_compressed": 0,
+    "rx_over_errors": 0,
+    "tx_fifo_errors": 0,
+    "rx_crc_errors": 0,
+    "rx_packets": 111,
+    "tx_heartbeat_errors": 0,
+    "rx_dropped": 74,
+    "tx_aborted_errors": 0,
+    "tx_packets": 64,
+    "rx_errors": 0,
+    "tx_bytes": 12236,
+    "tx_window_errors": 0,
+    "rx_fifo_errors": 0,
+    "tx_carrier_errors": 0
+   }
+  },
+  "eth1": {
+   "external": false,
+   "present": true,
+   "type": "Network device",
+   "up": true,
+   "carrier": true,
+   "auth_status": false,
+   "link-advertising": [],
+   "link-partner-advertising": [],
+   "link-supported": [],
+   "autoneg": false,
+   "flow-control": {
+    "autoneg": true,
+    "supported": [],
+    "link-advertising": [],
+    "link-partner-advertising": [],
+    "negotiated": []
+   },
+   "hw-tc-offload": false,
+   "devtype": "ethernet",
+   "mtu": 1500,
+   "mtu6": 1500,
+   "macaddr": "00:00:5e:00:53:02",
+   "txqueuelen": 1000,
+   "ipv6": true,
+   "ip6segmentrouting": false,
+   "promisc": false,
+   "rpfilter": 0,
+   "acceptlocal": false,
+   "igmpversion": 0,
+   "mldversion": 0,
+   "neigh4reachabletime": 30000,
+   "neigh6reachabletime": 30000,
+   "neigh4gcstaletime": 60,
+   "neigh6gcstaletime": 60,
+   "neigh4locktime": 100,
+   "dadtransmits": 1,
+   "multicast": true,
+   "sendredirects": true,
+   "drop_v4_unicast_in_l2_multicast": false,
+   "drop_v6_unicast_in_l2_multicast": false,
+   "drop_gratuitous_arp": false,
+   "drop_unsolicited_na": false,
+   "arp_accept": false,
+   "gro": true,
+   "statistics": {
+    "collisions": 0,
+    "rx_frame_errors": 0,
+    "tx_compressed": 0,
+    "multicast": 0,
+    "rx_length_errors": 0,
+    "tx_dropped": 0,
+    "rx_bytes": 655515,
+    "rx_missed_errors": 0,
+    "tx_errors": 0,
+    "rx_compressed": 0,
+    "rx_over_errors": 0,
+    "tx_fifo_errors": 0,
+    "rx_crc_errors": 0,
+    "rx_packets": 3290,
+    "tx_heartbeat_errors": 0,
+    "rx_dropped": 0,
+    "tx_aborted_errors": 0,
+    "tx_packets": 3229,
+    "rx_errors": 0,
+    "tx_bytes": 732748,
+    "tx_window_errors": 0,
+    "rx_fifo_errors": 0,
+    "tx_carrier_errors": 0
+   }
+  },
+  "lo": {
+   "external": false,
+   "present": true,
+   "type": "Network device",
+   "up": true,
+   "carrier": true,
+   "auth_status": false,
+   "mtu": 65536,
+   "mtu6": 65536,
+   "macaddr": "00:00:00:00:00:00",
+   "txqueuelen": 1000,
+   "ipv6": true,
+   "ip6segmentrouting": false,
+   "promisc": false,
+   "rpfilter": 0,
+   "acceptlocal": false,
+   "igmpversion": 0,
+   "mldversion": 0,
+   "neigh4reachabletime": 30000,
+   "neigh6reachabletime": 30000,
+   "neigh4gcstaletime": 60,
+   "neigh6gcstaletime": 60,
+   "neigh4locktime": 100,
+   "dadtransmits": 1,
+   "multicast": false,
+   "sendredirects": true,
+   "drop_v4_unicast_in_l2_multicast": false,
+   "drop_v6_unicast_in_l2_multicast": false,
+   "drop_gratuitous_arp": false,
+   "drop_unsolicited_na": false,
+   "arp_accept": false,
+   "gro": true,
+   "statistics": {
+    "collisions": 0,
+    "rx_frame_errors": 0,
+    "tx_compressed": 0,
+    "multicast": 0,
+    "rx_length_errors": 0,
+    "tx_dropped": 0,
+    "rx_bytes": 61044,
+    "rx_missed_errors": 0,
+    "tx_errors": 0,
+    "rx_compressed": 0,
+    "rx_over_errors": 0,
+    "tx_fifo_errors": 0,
+    "rx_crc_errors": 0,
+    "rx_packets": 791,
+    "tx_heartbeat_errors": 0,
+    "rx_dropped": 0,
+    "tx_aborted_errors": 0,
+    "tx_packets": 791,
+    "rx_errors": 0,
+    "tx_bytes": 61044,
+    "tx_window_errors": 0,
+    "rx_fifo_errors": 0,
+    "tx_carrier_errors": 0
+   }
+  }
+ },
+ "network.interface dump": {
+  "interface": [
+   {
+    "interface": "iot",
+    "up": true,
+    "pending": false,
+    "available": true,
+    "autostart": true,
+    "dynamic": false,
+    "uptime": 1965,
+    "l3_device": "br-lan.30",
+    "proto": "static",
+    "device": "br-lan.30",
+    "updated": [
+     "addresses"
+    ],
+    "metric": 0,
+    "dns_metric": 0,
+    "delegation": true,
+    "ipv4-address": [
+     {
+      "address": "198.51.100.1",
+      "mask": 24
+     }
+    ],
+    "ipv6-address": [],
+    "ipv6-prefix": [],
+    "ipv6-prefix-assignment": [],
+    "route": [],
+    "dns-server": [],
+    "dns-search": [],
+    "neighbors": [],
+    "inactive": {
+     "ipv4-address": [],
+     "ipv6-address": [],
+     "route": [],
+     "dns-server": [],
+     "dns-search": [],
+     "neighbors": []
+    },
+    "data": {}
+   },
+   {
+    "interface": "lan",
+    "up": true,
+    "pending": false,
+    "available": true,
+    "autostart": true,
+    "dynamic": false,
+    "uptime": 1965,
+    "l3_device": "br-lan.1",
+    "proto": "static",
+    "device": "br-lan.1",
+    "updated": [
+     "addresses"
+    ],
+    "metric": 0,
+    "dns_metric": 0,
+    "delegation": true,
+    "ipv4-address": [
+     {
+      "address": "192.0.2.1",
+      "mask": 24
+     }
+    ],
+    "ipv6-address": [],
+    "ipv6-prefix": [],
+    "ipv6-prefix-assignment": [
+     {
+      "address": "2001:db8:1::",
+      "mask": 60,
+      "local-address": {
+       "address": "2001:db8:1::1",
+       "mask": 60
+      }
+     }
+    ],
+    "route": [],
+    "dns-server": [],
+    "dns-search": [],
+    "neighbors": [],
+    "inactive": {
+     "ipv4-address": [],
+     "ipv6-address": [],
+     "route": [],
+     "dns-server": [],
+     "dns-search": [],
+     "neighbors": []
+    },
+    "data": {}
+   },
+   {
+    "interface": "loopback",
+    "up": true,
+    "pending": false,
+    "available": true,
+    "autostart": true,
+    "dynamic": false,
+    "uptime": 1965,
+    "l3_device": "lo",
+    "proto": "static",
+    "device": "lo",
+    "updated": [
+     "addresses"
+    ],
+    "metric": 0,
+    "dns_metric": 0,
+    "delegation": true,
+    "ipv4-address": [
+     {
+      "address": "127.0.0.1",
+      "mask": 8
+     }
+    ],
+    "ipv6-address": [],
+    "ipv6-prefix": [],
+    "ipv6-prefix-assignment": [],
+    "route": [],
+    "dns-server": [],
+    "dns-search": [],
+    "neighbors": [],
+    "inactive": {
+     "ipv4-address": [],
+     "ipv6-address": [],
+     "route": [],
+     "dns-server": [],
+     "dns-search": [],
+     "neighbors": []
+    },
+    "data": {}
+   },
+   {
+    "interface": "wan",
+    "up": true,
+    "pending": false,
+    "available": true,
+    "autostart": true,
+    "dynamic": false,
+    "uptime": 1965,
+    "l3_device": "eth1",
+    "proto": "static",
+    "device": "eth1",
+    "updated": [
+     "addresses",
+     "routes"
+    ],
+    "metric": 0,
+    "dns_metric": 0,
+    "delegation": true,
+    "ipv4-address": [
+     {
+      "address": "203.0.113.61",
+      "mask": 24
+     }
+    ],
+    "ipv6-address": [],
+    "ipv6-prefix": [],
+    "ipv6-prefix-assignment": [],
+    "route": [
+     {
+      "target": "0.0.0.0",
+      "mask": 0,
+      "nexthop": "203.0.113.1",
+      "source": "0.0.0.0/0"
+     }
+    ],
+    "dns-server": [
+     "9.9.9.9"
+    ],
+    "dns-search": [],
+    "neighbors": [],
+    "inactive": {
+     "ipv4-address": [],
+     "ipv6-address": [],
+     "route": [],
+     "dns-server": [],
+     "dns-search": [],
+     "neighbors": []
+    },
+    "data": {}
+   }
+  ]
+ },
+ "uci get": {
+  "values": {
+   "cfg06a1b0": {
+    ".anonymous": true,
+    ".type": "bridge-vlan",
+    ".name": "cfg06a1b0",
+    ".index": 5,
+    "device": "br-lan",
+    "vlan": "1",
+    "ports": [
+     "eth0:u*"
+    ]
+   },
+   "cfg07a1b0": {
+    ".anonymous": true,
+    ".type": "bridge-vlan",
+    ".name": "cfg07a1b0",
+    ".index": 6,
+    "device": "br-lan",
+    "vlan": "30",
+    "ports": [
+     "eth0:t"
+    ]
+   }
+  }
+ },
+ "luci-rpc getDHCPLeases": {
+  "dhcp_leases": [
+   {
+    "expires": 41297,
+    "hostname": "laptop-1",
+    "macaddr": "00:00:5E:00:53:03",
+    "duid": "0002000000000000000000000001",
+    "iaid": "9e37698c",
+    "ipaddr": "192.0.2.185"
+   }
+  ],
+  "dhcp6_leases": []
+ },
+ "luci-rpc getHostHints": {
+  "00:00:5E:00:53:04": {
+   "ipaddrs": [
+    "203.0.113.1"
+   ],
+   "ip6addrs": []
+  },
+  "00:00:5E:00:53:05": {
+   "ipaddrs": [
+    "203.0.113.13"
+   ],
+   "ip6addrs": []
+  },
+  "00:00:5E:00:53:06": {
+   "ipaddrs": [],
+   "ip6addrs": [
+    "fe80::200:5eff:fe00:5306"
+   ]
+  },
+  "00:00:5E:00:53:07": {
+   "ipaddrs": [
+    "203.0.113.11"
+   ],
+   "ip6addrs": []
+  },
+  "00:00:5E:00:53:08": {
+   "ipaddrs": [],
+   "ip6addrs": [
+    "fe80::200:5eff:fe00:5308"
+   ]
+  },
+  "00:00:5E:00:53:09": {
+   "ipaddrs": [],
+   "ip6addrs": [
+    "fe80::200:5eff:fe00:5309"
+   ]
+  },
+  "00:00:5E:00:53:03": {
+   "ipaddrs": [
+    "192.0.2.185",
+    "198.51.100.10"
+   ],
+   "ip6addrs": [],
+   "name": "laptop-1.lan"
+  },
+  "00:00:5E:00:53:0A": {
+   "ipaddrs": [],
+   "ip6addrs": [
+    "fe80::200:5eff:fe00:530a"
+   ]
+  },
+  "00:00:5E:00:53:02": {
+   "ipaddrs": [
+    "203.0.113.61"
+   ],
+   "ip6addrs": [
+    "fe80::200:5eff:fe00:5302"
+   ]
+  },
+  "00:00:5E:00:53:0B": {
+   "ipaddrs": [],
+   "ip6addrs": [
+    "fe80::200:5eff:fe00:530b"
+   ]
+  },
+  "00:00:5E:00:53:0C": {
+   "ipaddrs": [
+    "203.0.113.12"
+   ],
+   "ip6addrs": []
+  },
+  "00:00:5E:00:53:01": {
+   "ipaddrs": [
+    "198.51.100.1",
+    "192.0.2.1"
+   ],
+   "ip6addrs": [
+    "fe80::200:5eff:fe00:5301"
+   ],
+   "name": "gw-openwrt.lan"
+  }
+ },
+ "iwinfo devices": {
+  "devices": []
+ }
+}

@@ -41,7 +41,7 @@ project's single source of truth, and it only counts what runs on real systems.
 
 **Not yet**
 
-- UniFi, SNMP, OPNsense, OpenWrt and MikroTik are tested only against recorded or hand-written answers and an SNMP simulator, not on real devices.
+- OPNsense, OpenWrt, MikroTik and SNMP were tested on virtual machines, not on hardware switches, firewalls or access points; UniFi only against recorded answers.
 - For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser.
 - Rights per site (who may operate which location).
 - SNMP, OPNsense, OpenWrt and MikroTik only read; changes go through UniFi and Linux routers.

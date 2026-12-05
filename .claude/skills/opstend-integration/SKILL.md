@@ -48,6 +48,11 @@ source**, never a special case. Keep the contract in `network/sources/__init__.p
 - tests against answers written by hand from the official documentation, in
   `tests/data/network/<kind>.json` with a `_note` saying so; emulate the device in CI
   where a maintained emulator exists (snmpsim for SNMP);
+- once the kind ran against a real system (a lab VM is enough): its answers recorded
+  under `tests/data/network/recorded/` (`_note` "RECORDED from …", addresses, MAC
+  addresses and names replaced by documentation values, never lab addresses), with a
+  test of what the system showed, and the hand-written answers corrected where they
+  differ;
 - a row in `docs/reference/interfaces.md#network-sources` and in
   `docs/network-sources.md`.
 

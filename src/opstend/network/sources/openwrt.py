@@ -118,16 +118,19 @@ def parse(
     )
 
     networks = []
+    way_out: list[ipaddress.IPv4Network] = []
     for iface in interfaces:
         name = str(iface.get("interface", ""))
         if name == "loopback" or not iface.get("up"):
             continue
-        if any(r.get("mask") == 0 for r in iface.get("route") or []):  # a default route
-            continue  # the way out
+        out = any(r.get("mask") == 0 for r in iface.get("route") or [])  # a default route
         for addr in iface.get("ipv4-address") or []:
             try:
                 net = ipaddress.IPv4Interface(f"{addr['address']}/{addr['mask']}")
             except (KeyError, ValueError):
+                continue
+            if out:
+                way_out.append(net.network)  # the way out, not a network of this router
                 continue
             l3 = str(iface.get("l3_device") or iface.get("device") or "")
             networks.append(
@@ -148,14 +151,28 @@ def parse(
         for row in leases.get("dhcp_leases") or []
         if (mac := norm_mac(row.get("macaddr"))) and row.get("ipaddr")
     ]
+    leased = {lease.mac for lease in out_leases}
+
+    def outside(ip: str) -> bool:
+        try:
+            return any(ipaddress.IPv4Address(ip) in net for net in way_out)
+        except ValueError:
+            return False
+
+    # Host hints name what the router knows from ARP, NDP and DHCP. A neighbour only on
+    # the way out (the provider's router, other machines on the WAN) is no client here;
+    # an access point without networks of its own keeps them all.
     clients: dict[str, Client] = {}
     for mac_text, hint in hints.items():
         mac = norm_mac(mac_text)
         if mac is None or mac in macs or not isinstance(hint, dict):
             continue
-        ips = hint.get("ipaddrs") or hint.get("ipv4") or []
+        ips = [str(ip) for ip in hint.get("ipaddrs") or hint.get("ipv4") or []]
+        inside = [ip for ip in ips if not outside(ip)] if networks else ips
+        if not inside and mac not in leased:
+            continue
         clients[mac] = Client(
-            mac=mac, name=hint.get("name") or None, ip=str(ips[0]) if ips else None
+            mac=mac, name=hint.get("name") or None, ip=inside[0] if inside else None
         )
     for _ifname, assoc in stations.items():
         for sta in assoc:

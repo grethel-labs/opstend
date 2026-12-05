@@ -85,7 +85,7 @@ class _Groups:
 
 
 def _device_keys(d: Device, site: str) -> list[str]:
-    keys = [f"mac:{m}" for m in [d.mac, *d.macs] if m]
+    keys = [f"mac:{m}" for m in (norm_mac(x) for x in [d.mac, *d.macs]) if m]
     if d.chassis_id:
         keys.append(f"chassis:{d.chassis_id.lower()}")
     if d.address:

@@ -75,7 +75,6 @@ def types() -> dict[str, SourceType]:
     from opstend.network.sources.opnsense import Opnsense
     from opstend.network.sources.snmp import SnmpSource
 
-    recorded = tr("Tested against answers written from the official documentation.")
     v3 = ("version", "3")
     return {
         "unifi": SourceType(
@@ -149,7 +148,10 @@ def types() -> dict[str, SourceType]:
                     help=tr("Leave empty unless the device asks for one"),
                 ),
             ),
-            tr("Tested against an SNMP agent that answers from a walk written from the MIBs."),
+            tr(
+                "Tested on {systems} in virtual machines.",
+                systems="RouterOS 7.24.7, Net-SNMP 5.9 with lldpd (Debian 13)",
+            ),
             https=False,
             secrets=("community", "auth_password", "priv_password"),
         ),
@@ -165,11 +167,14 @@ def types() -> dict[str, SourceType]:
                     "api_key",
                     tr("API key"),
                     required=True,
-                    help=tr("Of a user who may only read (System → Access → Users)"),
+                    help=tr(
+                        "Of a user with only the privileges the documentation lists"
+                        " (System → Access → Users)"
+                    ),
                 ),
                 FieldSpec("api_secret", tr("API secret"), "secret", True),
             ),
-            recorded,
+            tr("Tested on {systems} in virtual machines.", systems="OPNsense 26.7"),
             secrets=("api_secret",),
         ),
         "openwrt": SourceType(
@@ -189,7 +194,7 @@ def types() -> dict[str, SourceType]:
                 ),
                 FieldSpec("password", tr("Password"), "secret", True),
             ),
-            recorded,
+            tr("Tested on {systems} in virtual machines.", systems="OpenWrt 25.12.6"),
             secrets=("password",),
         ),
         "mikrotik": SourceType(
@@ -209,7 +214,7 @@ def types() -> dict[str, SourceType]:
                 ),
                 FieldSpec("password", tr("Password"), "secret", True),
             ),
-            recorded,
+            tr("Tested on {systems} in virtual machines.", systems="RouterOS 7.24.7 (CHR)"),
             secrets=("password",),
         ),
     }

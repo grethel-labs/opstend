@@ -193,13 +193,19 @@ class ReadOnly:
 
 
 def norm_mac(mac: str | bytes | None) -> str | None:
-    """`aa:bb:cc:dd:ee:ff` from the forms sources use (dashes, dots, upper case, 6 bytes)."""
+    """`aa:bb:cc:dd:ee:ff` from the forms sources use (dashes, dots, upper case, 6 bytes).
+
+    None for an address no machine has: `00:00:00:00:00:00`, which loopback and other
+    virtual interfaces report (two devices would otherwise look like one), and the
+    broadcast address."""
     if mac is None:
         return None
     if isinstance(mac, bytes):
-        return ":".join(f"{b:02x}" for b in mac) if len(mac) == 6 else None
-    found = _MAC.search(mac.lower())
-    if found is None:
-        return None
-    digits = "".join(c for c in found.group(0) if c not in ":-.")
-    return ":".join(digits[i : i + 2] for i in range(0, 12, 2))
+        text = ":".join(f"{b:02x}" for b in mac) if len(mac) == 6 else None
+    else:
+        found = _MAC.search(mac.lower())
+        if found is None:
+            return None
+        digits = "".join(c for c in found.group(0) if c not in ":-.")
+        text = ":".join(digits[i : i + 2] for i in range(0, 12, 2))
+    return None if text in (None, "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff") else text

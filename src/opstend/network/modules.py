@@ -145,6 +145,28 @@ def _router_type() -> dict[str, Any]:
     }  # fmt: skip
 
 
+# What `GET /api/network/modules` called the changes before network sources.
+_OLD_CAPABILITIES = {SOURCE: ["block_between"], "unifi": []}
+
+
+def legacy(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The list as the deprecated `GET /api/network/modules` gave it: a Linux router by the
+    id of its machine, a UniFi controller of the configuration file as `unifi:<site>`,
+    with the capability names of before. The fields of network sources come on top;
+    sources that did not exist before keep their new ids."""
+    out = []
+    for entry in entries:
+        entry = dict(entry)
+        if entry["type"] == SOURCE and entry.get("host_id"):
+            entry["id"] = entry["host_id"]
+        elif entry["type"] == "unifi" and entry.get("origin") == "file":
+            entry["id"] = f"unifi:{entry.get('site') or 'default'}"
+        if entry["type"] in _OLD_CAPABILITIES:
+            entry["capabilities"] = _OLD_CAPABILITIES[entry["type"]]
+        out.append(entry)
+    return out
+
+
 def overview(rt: Runtime) -> list[dict[str, Any]]:
     """Every network source: what it is, what it reads and can change, how it went."""
     kinds = {k: v.as_dict() for k, v in source_types.types().items()}

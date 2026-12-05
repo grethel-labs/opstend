@@ -99,6 +99,7 @@ def parse(
     names: dict[str, str] = {}  # interface identifier (lan, opt1) -> network name
     ports: list[Port] = []
     macs: list[str] = []
+    way_out: set[str] = set()  # devices of interfaces with a gateway (WAN)
     for row in interfaces:
         mac = norm_mac(row.get("macaddr"))
         if mac and mac not in macs:
@@ -108,7 +109,12 @@ def parse(
         if ident:
             names[ident] = descr
         tag = _vlan(row.get("vlan_tag")) if row.get("vlan_tag") is not None else None
-        if not tag and row.get("device") and "_vlan" not in str(row.get("device")):
+        # A network card; loopback, VLAN and other virtual interfaces are no ports.
+        # Older versions do not say `is_physical`.
+        physical = row.get("is_physical")
+        if physical is None:
+            physical = not tag and "_vlan" not in str(row.get("device"))
+        if physical and row.get("device"):
             ports.append(
                 Port(
                     index=len(ports) + 1,
@@ -118,12 +124,16 @@ def parse(
                     profile=descr if ident else None,
                 )
             )
+        if row.get("gateways") and row.get("device"):
+            way_out.add(str(row["device"]))
         if not ident or row.get("gateways"):
             continue  # not assigned, or the way out (WAN)
         for entry in row.get("ipv4") or []:
             try:
                 iface = ipaddress.ip_interface(str(entry.get("ipaddr", "")))
             except ValueError:
+                continue
+            if iface.ip.is_loopback:
                 continue
             networks.append(
                 Network(
@@ -170,16 +180,23 @@ def parse(
         observed=Observed(source="opnsense-api"),
     )
 
+    # Clients: what the firewall sees on its own networks, not the neighbours on the
+    # way out (the provider's router and others on the WAN).
     clients: dict[str, Client] = {}
     for row in arp:
         mac = norm_mac(row.get("mac"))
-        if mac is None or mac in macs:
+        if mac is None or mac in macs or str(row.get("intf") or "") in way_out:
             continue
         clients[mac] = Client(mac=mac, ip=row.get("ip") or None, name=row.get("hostname") or None)
     for row in ndp:
         mac = norm_mac(row.get("mac"))
-        if mac and mac not in macs and mac not in clients:
-            clients[mac] = Client(mac=mac, ip=row.get("ip") or None)
+        if mac is None or mac in macs or mac in clients or str(row.get("intf") or "") in way_out:
+            continue
+        try:  # a link-local address (fe80::…%vtnet0) says nothing about where a client is
+            ip6 = ipaddress.IPv6Address(str(row.get("ip") or "").split("%")[0])
+        except ValueError:
+            continue
+        clients[mac] = Client(mac=mac, ip=None if ip6.is_link_local else str(ip6))
 
     out_leases = []
     for row in leases:
@@ -206,7 +223,7 @@ def parse(
         if len(content) == 1 and content[0] in subnets:
             alias_net[str(a.get("name"))] = subnets[content[0]]
 
-    def ref(value: Any) -> str:
+    def ref(value: Any, label: Any = None) -> str:
         text = str(value or "any")
         if text in ("any", ""):
             return "any"
@@ -216,19 +233,22 @@ def parse(
             return f"net:{alias_net[text]}"
         if text in subnets:
             return f"net:{subnets[text]}"
-        return text
+        # OPNsense's own name for what it means, for example "WAN address" for `wanip`
+        return str(label or text)
 
     out_rules = []
     for i, r in enumerate(rules):
         uuid = str(r.get("uuid") or i)
         action = str(r.get("action", "")).lower()
+        if r.get("is_automatic") or action not in ("pass", "block", "reject"):
+            continue  # rules OPNsense makes itself (anti-lockout, DHCP, default deny)
         out_rules.append(
             FirewallRule(
                 id=f"{sid}:{uuid}",
                 name=str(r.get("description") or r.get("descr") or uuid),
                 action=RuleAction.ALLOW if action == "pass" else RuleAction.DROP,
-                src=ref(r.get("source_net")),
-                dst=ref(r.get("destination_net")),
+                src=ref(r.get("source_net"), r.get("%source_net")),
+                dst=ref(r.get("destination_net"), r.get("%destination_net")),
                 protocol=str(r.get("protocol") or "any").lower(),
                 ports=str(r.get("destination_port") or "") or None,
                 enabled=str(r.get("enabled", "1")) == "1",
@@ -254,6 +274,8 @@ def parse(
             source_id=sid,
         )
         for i, f in enumerate(forwards)
+        # automatic rules (anti-lockout) and "no redirect" rules forward nothing
+        if not f.get("is_automatic") and str(f.get("nordr", "0")) != "1" and f.get("target")
     ]
     return SourceSnapshot(
         devices=[device],

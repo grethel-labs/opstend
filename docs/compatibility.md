@@ -39,7 +39,7 @@ header ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), with `Sunset`
 
 | Deprecated | Since | Instead | Sunset |
 | --- | --- | --- | --- |
-| `GET /api/network/modules` | 4 December 2026 | `GET /api/network/sources` (the same list) | none set |
+| `GET /api/network/modules` | 4 December 2026 | `GET /api/network/sources` (the same sources; the old list keeps its earlier ids and capability names) | none set |
 | configuration key `integrations.unifi` | 4 December 2026 | `integrations.network` with `type: unifi`; the old key is still read and taken over, with a warning in the log | none set |
 | action names `unifi.*` (for example `unifi.device_restart`) | 4 December 2026 | `network.*`; the old names run the new actions | none set |
 
@@ -52,8 +52,9 @@ Report a vulnerability privately as described in
 
 ## What was not tested
 
-Everything above was tested on virtual machines in a lab. Network sources other than
-Linux routers on real devices (UniFi, SNMP, OPNsense, OpenWrt and MikroTik were tested
-against recorded or hand-written answers and an SNMP simulator), arm64 servers, and real Macs and phones beyond
-the browser tests were not. See the
+Everything above was tested on virtual machines in a lab. So were the network sources
+OPNsense 26.7, OpenWrt 25.12.6, RouterOS 7.24.7 (over REST and over SNMP) and Net-SNMP
+5.9 on Debian 13, but not on hardware switches, firewalls or access points; UniFi only
+against recorded answers ([network sources](network-sources.md#kinds-of-source)).
+arm64 servers, and real Macs and phones beyond the browser tests, were not tested. See the
 [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).

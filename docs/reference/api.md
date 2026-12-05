@@ -136,7 +136,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/guests/{guest_id}/jobs` | operator | Preview a job for a guest: `power`, `snapshot`, `snapshot_rollback`, `snapshot_delete`, `backup`, `clone` or `migrate` |
 | `GET /api/services` | viewer | All services with the guest and host they run on |
 | `GET /api/network` | viewer | Devices, networks, clients, firewall rules, port forwards, tunnels, publications and network insights |
-| `GET /api/network/modules` | viewer | Deprecated: the same list as `GET /api/network/sources`, which replaces it |
+| `GET /api/network/modules` | viewer | Deprecated: the same sources as `GET /api/network/sources`, which replaces it, with the ids and capability names of before (`block_between` of a Linux router) |
 | `PUT /api/network/modules/router` | admin | Treat a Linux machine OpsTend manages as a router between networks, or no more |
 | `POST /api/network/blocks` | operator | Prepare a job that blocks traffic from one network of a router to another |
 | `POST /api/network/blocks/remove` | operator | Prepare a job that allows traffic again that OpsTend blocked on a router |
@@ -1961,7 +1961,8 @@ Role: **viewer**.
 
 ### `GET /api/network/modules`
 
-Deprecated: the same list as `GET /api/network/sources`, which replaces it.
+Deprecated: the same sources as `GET /api/network/sources`, which replaces it, with
+the ids and capability names of before (`block_between` of a Linux router).
 
 Role: **viewer**.
 

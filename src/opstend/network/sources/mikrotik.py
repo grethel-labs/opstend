@@ -12,6 +12,7 @@ HTTPS with HTTP Basic authentication of a dedicated user in a group with the `re
 | `/rest/interface/bridge/host` | MAC addresses learned on bridge ports (where clients are) |
 | `/rest/ip/neighbor` | neighbours on ports (LLDP, CDP, MNDP) |
 | `/rest/ip/address` | the router's subnets |
+| `/rest/ip/route` (default routes only) | the way out, which is not one of the router's networks |
 | `/rest/ip/arp`, `/rest/ip/dhcp-server/lease` | addresses of clients, DHCP leases |
 | `/rest/interface/wifi/registration-table` | wireless clients (only where the WiFi package is installed) |
 | `/rest/ip/firewall/filter`, `/rest/ip/firewall/nat` | filter rules of the `forward` chain; port forwards (`dst-nat`) |
@@ -21,6 +22,7 @@ RouterOS gives every value as text (`"true"`, `"1500"`); lists are comma separat
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import re
 from typing import Any
@@ -99,6 +101,7 @@ def parse(
     wireless: list[dict[str, Any]],
     filters: list[dict[str, Any]],
     nat: list[dict[str, Any]],
+    routes: list[dict[str, Any]] | None = None,
 ) -> SourceSnapshot:
     """The answers as OpsTend's models. Pure, for tests."""
     ether = sorted(
@@ -113,13 +116,23 @@ def parse(
         for name in _list(bv.get("current-tagged") or bv.get("tagged")):
             tagged.setdefault(name, []).extend(_vids(bv.get("vlan-ids")))
     lldp: dict[str, Lldp] = {}
+    stations: set[str] = set()  # ports whose neighbour is an end device, not a switch
     for n in neighbors:
         port = str(n.get("interface", "")).split(",")[0]
         mac = norm_mac(n.get("mac-address"))
-        if port in index and mac:
+        if port in index and mac and port not in lldp:  # the first neighbour of a port
             lldp[port] = Lldp(
                 chassis=mac, port=str(n.get("interface-name") or ""), name=n.get("identity") or None
             )
+            caps = set(_list(n.get("system-caps-enabled")))
+            if caps and not caps & {
+                "bridge",
+                "router",
+                "wlan-ap",
+                "repeater",
+                "docsis-cable-device",
+            }:
+                stations.add(port)
     ports = [
         Port(
             index=index[str(i["name"])],
@@ -156,6 +169,18 @@ def parse(
     )
 
     vlan_of = {str(v.get("name")): _int(v.get("vlan-id")) for v in vlan_ifaces}
+    # The way out: interfaces of active default routes ("10.0.0.1%ether1"), and the
+    # interface whose subnet holds such a gateway.
+    gateways: list[ipaddress.IPv4Address] = []
+    way_out: set[str] = set()
+    for r in routes or []:
+        if str(r.get("dst-address")) != "0.0.0.0/0" or not _true(r.get("active", "true")):
+            continue
+        hop = str(r.get("immediate-gw") or "")
+        if "%" in hop:
+            way_out.add(hop.split("%", 1)[1])
+        with contextlib.suppress(ValueError):
+            gateways.append(ipaddress.IPv4Address(str(r.get("gateway") or "").split("%")[0]))
     networks: list[Network] = []
     net_of_iface: dict[str, str] = {}
     for a in addresses:
@@ -166,6 +191,9 @@ def parse(
         except ValueError:
             continue
         name = str(a.get("interface") or "")
+        if name in way_out or any(gw in iface.network for gw in gateways):
+            way_out.add(name)
+            continue
         net = Network(
             id=f"{sid}:{name}:{iface.network}",
             name=name,
@@ -191,7 +219,11 @@ def parse(
     for h in hosts:
         mac = norm_mac(h.get("mac-address"))
         port = str(h.get("on-interface") or h.get("interface") or "")
-        if mac is None or _true(h.get("local")) or mac in macs or port not in index or port in lldp:
+        # A port with an LLDP neighbour leads to another device: what it learned there
+        # is behind that device. A neighbour that is an end device (a server running
+        # lldpd says "station-only") is itself the client on that port.
+        behind = port in lldp and not (port in stations and lldp[port].chassis == mac)
+        if mac is None or _true(h.get("local")) or mac in macs or port not in index or behind:
             continue
         vid = _int(h.get("vid"))
         clients[mac] = Client(
@@ -210,6 +242,8 @@ def parse(
         mac = norm_mac(row.get("mac-address"))
         if mac is None or mac in macs or not _true(row.get("complete", "true")):
             continue
+        if str(row.get("interface") or "") in way_out:
+            continue  # a neighbour on the way out, not a client
         c = clients.setdefault(mac, Client(mac=mac))
         c.ip = c.ip or str(row.get("address") or "") or None
     out_leases = [
@@ -332,11 +366,13 @@ class Mikrotik(ReadOnly):
         got = {key: await self._list(gaps, read, path) for key, (read, path) in parts.items()}
         # Without the WiFi package the menu does not exist: nothing to report.
         wireless = await self._list([], None, "/interface/wifi/registration-table")
+        # Only to tell the way out; without it every subnet is listed.
+        routes = await self._list([], None, "/ip/route?dst-address=0.0.0.0/0")
         snap = parse(
             self.id, self.site, identity if isinstance(identity, dict) else {},
             resource if isinstance(resource, dict) else {}, interfaces, got["vlan"],
             got["bvlan"], got["bport"], got["hosts"], got["neighbors"], got["addresses"],
-            got["arp"], got["leases"], wireless, got["filters"], got["nat"],
+            got["arp"], got["leases"], wireless, got["filters"], got["nat"], routes,
         )  # fmt: skip
         snap.gaps = gaps
         return snap
