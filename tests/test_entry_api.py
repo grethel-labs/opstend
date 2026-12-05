@@ -273,8 +273,10 @@ def test_setting_up_an_entry_is_one_job_with_its_ports_and_its_authority(client)
     assert entry["host"] == host and not entry["lets_encrypt"] and entry["own_root"]
     assert entry["acme_directory"] == body["acme_directory"]
     assert client.post("/api/public-entry", json=body).status_code == 409, "one per host"
-    # A second entry takes the authority of the first, whatever is sent.
-    other = client.get("/api/public-entry").json()["hosts"][0]["id"]
+    # A second entry takes the authority of the first, whatever is sent. Not on host-b:
+    # applications there publish port 80, which the entry would need.
+    offered = client.get("/api/public-entry").json()["hosts"]
+    other = next(h["id"] for h in offered if h["id"] != "linux:host-b")
     finish(client, client.post("/api/public-entry", json={"host": other}))
     second = client.get("/api/public-entry").json()
     assert [e["acme_directory"] for e in second["entries"]] == [body["acme_directory"]] * 2
@@ -308,8 +310,10 @@ def test_an_entry_is_set_up_with_an_image_of_your_own_named_by_its_digest(client
     [entry] = client.get("/api/public-entry").json()["entries"]
     assert entry["image"] == OWN and entry["own_image"] and entry["caddy_version"] == "2.11.9"
     assert client.rt.store.get("workload", "entry")["services"][0]["image"] == OWN
-    # A second entry runs the same Caddy unless another image is named.
-    other = client.get("/api/public-entry").json()["hosts"][0]["id"]
+    # A second entry runs the same Caddy unless another image is named. Not on host-b:
+    # applications there publish port 80, which the entry would need.
+    offered = client.get("/api/public-entry").json()["hosts"]
+    other = next(h["id"] for h in offered if h["id"] != "linux:host-b")
     finish(client, client.post("/api/public-entry", json={"host": other}))
     assert [e["image"] for e in client.get("/api/public-entry").json()["entries"]] == [OWN, OWN]
     # OpsTend offers no update for it.
@@ -449,7 +453,7 @@ def test_the_install_preview_says_what_happens_with_and_without_an_entry(client)
     adapter["id"] = "hello"
     adapter["services"][0]["ports"][0].update(exposure="public", hostname="hello.workshop.example")
     rt.store.put("adapter", "hello", adapter)
-    ask = {"adapter": "hello", "id": "hello", "name": "Hello", "host": "linux:host-b",
+    ask = {"adapter": "hello", "id": "hello", "name": "Hello", "host": "linux:nuc-c",
            "settings": {}}  # fmt: skip
     tried = client.post("/api/workloads/preview", json=ask).json()["isolation"]
     assert "hello.workshop.example" not in str(tried), "a sandbox is never published"

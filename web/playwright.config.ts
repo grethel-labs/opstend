@@ -22,16 +22,20 @@ const onlineDemo = {
   timeout: 180_000,
 };
 
-const app = { testIgnore: /(mobile|guide|online-demo.*|scale|\.unit)\.spec\.ts/ };
+const app = { testIgnore: /(mobile|long-text|guide|online-demo.*|scale|\.unit)\.spec\.ts/ };
 // axe finds the same in every engine; the other engines run the app's own tests.
-const engines = { testIgnore: /(mobile|guide|online-demo.*|accessibility|scale|\.unit)\.spec\.ts/ };
+const engines = { testIgnore: /(mobile|long-text|guide|online-demo.*|accessibility|scale|\.unit)\.spec\.ts/ };
 const phone = { testMatch: /mobile\.spec\.ts/ };
+// Long unbroken text in a plain 375 px window (see long-text.spec.ts).
+const narrow = { testMatch: /long-text\.spec\.ts/ };
+const small = { width: 375, height: 812 };
 const viewport = { width: 1440, height: 900 };
 
 const chromium = [
   { name: "desktop", use: { ...devices["Desktop Chrome"], viewport }, ...app },
   { name: "guide", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 }, baseURL: `http://127.0.0.1:${guidePort}` }, testMatch: /guide\.spec\.ts/ },
   { name: "phone", use: { ...devices["Pixel 7"] }, ...phone },
+  { name: "narrow", use: { ...devices["Desktop Chrome"], viewport: small }, ...narrow },
   { name: "large", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${largePort}` }, testMatch: /scale\.spec\.ts/ },
   { name: "online-demo", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${onlinePort}/` }, testMatch: /online-demo.*\.spec\.ts/ },
   // Pure functions, run in Node: no browser and no server needed.
@@ -42,10 +46,14 @@ const chromium = [
 // with a demo of its own: E2E_BROWSER=firefox or webkit. The generated guide and online
 // demo are built and checked with Chromium only. Firefox cannot emulate a phone.
 const others = {
-  firefox: [{ name: "firefox", use: { ...devices["Desktop Firefox"], viewport }, ...engines }],
+  firefox: [
+    { name: "firefox", use: { ...devices["Desktop Firefox"], viewport }, ...engines },
+    { name: "firefox-narrow", use: { ...devices["Desktop Firefox"], viewport: small }, ...narrow },
+  ],
   webkit: [
     { name: "safari", use: { ...devices["Desktop Safari"], viewport }, ...engines },
     { name: "iphone", use: { ...devices["iPhone 15"] }, ...phone },
+    { name: "safari-narrow", use: { ...devices["Desktop Safari"], viewport: small }, ...narrow },
   ],
 };
 const other = others[process.env.E2E_BROWSER as keyof typeof others];

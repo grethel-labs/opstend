@@ -1666,7 +1666,9 @@ Role: **viewer**.
 ### `POST /api/workloads/preview`
 
 What installing would do: chosen host, other candidates with reasons, isolation and
-every step. Nothing changes.
+every step. Nothing changes. A host given in `host` gets every check a host OpsTend
+picks gets (ports, memory, devices, architecture); if it does not fit, `host` is null
+and `problems` says why and what to do, and installing is refused the same way.
 
 Role: **operator**.
 

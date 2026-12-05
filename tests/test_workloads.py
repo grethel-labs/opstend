@@ -323,3 +323,76 @@ def test_podman_s_note_about_the_tmpfs_is_not_part_of_a_command_s_output():
     assert _TMPFS_NOTE.sub("", note + "real problem\n") == "real problem\n"
     other = 'time="x" level=warning msg="something else"\n'
     assert _TMPFS_NOTE.sub("", other) == other
+
+
+# --- a host chosen by a person gets the same checks as one OpsTend picks ---------------
+
+
+def _broker(wid: str, name: str, host_id: str | None):
+    from opstend.workloads import manager
+    from opstend.workloads.models import WorkloadState
+
+    adapter = CATALOG["mosquitto"]
+    w = adapter.instantiate(wid, name, {}, manager.secret_placeholders(adapter))
+    w.host_id, w.state = host_id, WorkloadState.RUNNING
+    return w
+
+
+def test_a_chosen_host_whose_port_is_taken_is_refused_with_the_port_and_the_application():
+    from opstend.workloads import manager
+
+    adapter = CATALOG["mosquitto"]
+    running = _broker("broker", "Sensor broker", "linux:h1")
+    wanted = _broker("broker-2", "Second broker", None)
+    hosts = [host(1), host(2)]
+    picked = manager.preview(wanted, adapter, hosts, [running])
+    assert picked["host"] == "linux:h2", "OpsTend avoids the host itself"
+
+    wanted.host_id = "linux:h1"
+    chosen = manager.preview(wanted, adapter, hosts, [running])
+    assert chosen["host"] is None, "a chosen host is not taken despite the port"
+    problem = chosen["problems"][0]
+    assert "port 1883 is used by Sensor broker" in problem and "h1" in problem
+    assert "Choose another host" in problem and "fixed address" in problem
+
+    # With a fixed address of its own the application has its own ports there.
+    wanted.address = "10.0.0.50/24"
+    assert manager.preview(wanted, adapter, hosts, [running])["host"] == "linux:h1"
+
+
+@pytest.mark.parametrize(
+    ("chosen", "change"),
+    [
+        (host(1, mem=1024), "memory"),
+        (host(1, arch="riscv64"), "architecture"),
+        (host(1, platform=Platform.PROXMOX), "platform"),
+        (host(1), "device"),
+    ],
+)
+def test_a_chosen_host_gets_every_check_an_automatic_choice_gets(chosen, change):
+    from opstend.workloads import manager
+
+    adapter = CATALOG["home-assistant"]
+    w = adapter.instantiate("ha", "Home Assistant", {}, manager.secret_placeholders(adapter))
+    if change == "device":
+        w.devices = [DeviceRequest(kind=DeviceKind.USB, selector="10c4:ea60")]
+    w.host_id = chosen.id
+    result = manager.preview(w, adapter, [chosen, host(2, mem=65536)], [])
+    reasons = next(c["reasons"] for c in result["candidates"] if c["host_id"] == chosen.id)
+    assert reasons, f"{change}: the automatic check refuses this host"
+    assert result["host"] is None, f"{change}: the chosen host is refused as well"
+    assert all(r in result["problems"][0] for r in reasons)
+    assert "Choose another host" in result["problems"][0]
+    assert "fixed address" not in result["problems"][0], "only ports are solved by an address"
+
+
+def test_a_chosen_host_that_fits_is_kept_and_an_unknown_one_is_refused():
+    from opstend.workloads import manager
+
+    adapter = CATALOG["mosquitto"]
+    w = _broker("broker", "Broker", "linux:h1")
+    hosts = [host(1, mem=4096), host(2, mem=65536)]
+    assert manager.preview(w, adapter, hosts, [])["host"] == "linux:h1", "not the best, but fits"
+    w.host_id = "linux:gone"
+    result = manager.preview(w, adapter, hosts, [])
+    assert result["host"] is None and "Choose another host" in result["problems"][0]

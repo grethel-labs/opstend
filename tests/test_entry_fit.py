@@ -234,13 +234,13 @@ async def test_apply_sets_the_entry_up_or_names_a_proxy_of_your_own(tmp_path):
             await api.session()
             second = File.model_validate({
                 **BASE,
-                "public_entry": {"hosts": ["edge-01", "host-b"],
+                "public_entry": {"hosts": ["edge-01", "nuc-c"],
                                  "public_addresses": ["203.0.113.10"]},
             })  # fmt: skip
             changes = await engine.plan(api, second, tmp_path)
             assert [(c.name, c.op) for c in changes] == [
                 ("edge-01", "unchanged"),
-                ("host-b", "create"),
+                ("nuc-c", "create"),
             ]
             assert "Let's Encrypt" in changes[1].detail
             assert await asyncio.wait_for(engine.apply(api, changes, lambda _: None), 60) == 1
@@ -248,10 +248,10 @@ async def test_apply_sets_the_entry_up_or_names_a_proxy_of_your_own(tmp_path):
             # An image of your own in the file: the running entries are switched to it,
             # and leaving the line out afterwards changes nothing.
             mine = "registry.example.org/ops/caddy@sha256:" + "c4" * 32
-            hosts = {"hosts": ["edge-01", "host-b"]}
+            hosts = {"hosts": ["edge-01", "nuc-c"]}
             chosen = File.model_validate({**BASE, "public_entry": {**hosts, "image": mine}})
             changes = await engine.plan(api, chosen, tmp_path)
-            assert [(c.name, c.op) for c in changes] == [("edge-01", "move"), ("host-b", "move")]
+            assert [(c.name, c.op) for c in changes] == [("edge-01", "move"), ("nuc-c", "move")]
             assert mine in changes[0].detail
             assert await asyncio.wait_for(engine.apply(api, changes, lambda _: None), 60) == 2
             found = service.entries(rt.store, dict(rt.adapters()))

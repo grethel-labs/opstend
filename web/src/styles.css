@@ -406,10 +406,18 @@ textarea.field { width: 100%; font-family: ui-monospace, monospace; font-size: 0
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
-/* Long titles and fix labels wrap instead of widening the page on phones. */
-.item > * { min-width: 0; }
+/* Long text without a space (a health check address, an image reference, a detail string
+   from a real system) breaks inside the word instead of widening the page on phones.
+   Pages, dialogs and the Zorec panel inherit it; tables keep words whole and scroll
+   inside .table-wrap. Flex and grid children may shrink below their longest word. */
+.content, .dlg, .zorec, .search-results { overflow-wrap: anywhere; }
+.content table { overflow-wrap: break-word; }
+.item > *, .row > *, .chips > *, .page-head > *, .banner > *, .lbl > *, .checklist li > *, .steps li > *, .kpi > * { min-width: 0; }
 .item .btn, .chips .btn { white-space: normal; text-align: left; }
 .title, .msg { overflow-wrap: anywhere; }
+/* A pill with a long name wraps inside the screen; in tables it stays on one line. */
+.pill { max-width: 100%; white-space: normal; }
+.content td .pill { white-space: nowrap; }
 
 /* --- diagrams, apps, wizard --------------------------------------------------------- */
 .diagram-canvas { width: 100%; position: relative; }

@@ -30,6 +30,7 @@ from opstend.workloads.plan import (
     isolation_summary,
     match_devices,
     podman_plan,
+    port_clashes,
     removal_plan,
     reservations,
 )
@@ -73,14 +74,49 @@ def secret_placeholders(adapter: Adapter) -> dict[str, str]:
     return {s.name: f"preview-{s.name}" for s in adapter.settings if s.type == SettingType.SECRET}
 
 
+def not_there(w: Workload, host: Host | None, reasons: list[str], others: list[Workload]) -> str:
+    """Why the application cannot go to the host a person chose, and what to do instead.
+    A taken port is solved by another host or by a fixed address of the application's own
+    (its ports are then its own); adapters fix their ports, so there is no port to change.
+    """
+    if host is None:
+        return tr("There is no host {host}. Choose another host.", host=w.host_id or "–")
+    why = ", ".join(reasons)
+    if not w.address and port_clashes(w, host, others):
+        return tr(
+            "{host} cannot take {name}: {reasons}. Choose another host, or give {name} a "
+            "fixed address in your network: then its ports are its own.",
+            host=host.name,
+            name=w.name,
+            reasons=why,
+        )
+    return tr(
+        "{host} cannot take {name}: {reasons}. Choose another host.",
+        host=host.name,
+        name=w.name,
+        reasons=why,
+    )
+
+
 def preview(
     w: Workload, adapter: Adapter, hosts: list[Host], workloads: list[Workload]
 ) -> dict[str, Any]:
+    """What installing `w` would do. A host a person chose (`w.host_id`) gets every check a
+    host OpsTend picks gets: if it does not fit, there is no host and the problem says why.
+    """
     others = [x for x in workloads if x.id != w.id]
     ranked = candidates(w, hosts, [], reservations(others), adapter.architectures, others)
-    host = next((c for c in ranked if c.host_id == w.host_id), None) or next(
-        (c for c in ranked if c.fits), None
-    )
+    problems: list[str] = []
+    if w.host_id:
+        chosen = next((c for c in ranked if c.host_id == w.host_id), None)
+        host = chosen if chosen and chosen.fits else None
+        if host is None:
+            asked = next((h for h in hosts if h.id == w.host_id), None)
+            problems.append(not_there(w, asked, chosen.reasons if chosen else [], others))
+    else:
+        host = next((c for c in ranked if c.fits), None)
+        if host is None:
+            problems.append(tr("No host has enough free resources and the requested devices."))
     devices: list[HostDevice] = []
     host_doc = next((h for h in hosts if host and h.id == host.host_id), None)
     if host_doc:
@@ -92,9 +128,7 @@ def preview(
         "host": host.host_id if host else None,
         "isolation": isolation_summary(w, host_doc.address if host_doc else None),
         "steps": [c.describe for c in plan],
-        "problems": []
-        if host
-        else [tr("No host has enough free resources and the requested devices.")],
+        "problems": problems,
     }
 
 

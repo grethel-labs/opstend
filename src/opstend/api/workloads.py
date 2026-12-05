@@ -381,7 +381,9 @@ def routes(
     @app.post("/api/workloads/preview")
     async def preview(req: manager.InstallRequest, _: Any = Depends(operator)) -> dict[str, Any]:
         """What installing would do: chosen host, other candidates with reasons, isolation and
-        every step. Nothing changes.
+        every step. Nothing changes. A host given in `host` gets every check a host OpsTend
+        picks gets (ports, memory, devices, architecture); if it does not fit, `host` is null
+        and `problems` says why and what to do, and installing is refused the same way.
         """
         found = rt.adapters().get(req.adapter)
         if found is None:
@@ -913,7 +915,9 @@ def routes(
             if choice is None:
                 problems.append(tr("Choose another host."))
             elif not choice["fits"]:
-                problems.append(f"{choice['name']}: {', '.join(choice['reasons'])}")
+                there = next(h for h in hosts() if h.id == body.host)
+                others = [x for x in workloads() if x.id != w.id]
+                problems.append(manager.not_there(wanted_there, there, choice["reasons"], others))
             try:
                 address = lan_address(body.address) if body.address else ""
             except ValueError as exc:

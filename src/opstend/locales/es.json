@@ -3008,5 +3008,8 @@
  "{service} may write to its own image": "{service} puede escribir en su propia imagen",
  "{service}: at most {cpus} CPUs and {memory} MB memory": "{service}: como máximo {cpus} CPU y {memory} MB de memoria",
  "{service}: {before} → {after}": "{service}: {before} → {after}",
- "{setting} comes with version {version} of the adapter; the application runs version {running}. Update the application to adapter version {version} first.": "{setting} llega con la versión {version} del adaptador; la aplicación ejecuta la versión {running}. Actualiza primero la aplicación a la versión {version} del adaptador."
+ "{setting} comes with version {version} of the adapter; the application runs version {running}. Update the application to adapter version {version} first.": "{setting} llega con la versión {version} del adaptador; la aplicación ejecuta la versión {running}. Actualiza primero la aplicación a la versión {version} del adaptador.",
+ "There is no host {host}. Choose another host.": "No existe ningún host {host}. Elige otro host.",
+ "{host} cannot take {name}: {reasons}. Choose another host, or give {name} a fixed address in your network: then its ports are its own.": "{host} no puede alojar {name}: {reasons}. Elige otro host o dale a {name} una dirección fija en tu red: así sus puertos son solo suyos.",
+ "{host} cannot take {name}: {reasons}. Choose another host.": "{host} no puede alojar {name}: {reasons}. Elige otro host."
 }
