@@ -1210,6 +1210,10 @@
     "host"
    ]
   },
+  "POST /api/vulnerability-data/managed/connection": {
+   "required": [],
+   "body": []
+  },
   "POST /api/vulnerability-data/test": {
    "required": [],
    "body": [

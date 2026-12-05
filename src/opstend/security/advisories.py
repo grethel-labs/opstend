@@ -64,10 +64,13 @@ class Unavailable(RuntimeError):
     sentence part for people, in the reader's language.
     """
 
-    def __init__(self, reason: str, status: int | None = None) -> None:
+    def __init__(
+        self, reason: str, status: int | None = None, *, certificate: bool = False
+    ) -> None:
         super().__init__(str(reason))
         self.reason = reason
         self.status = status
+        self.certificate = certificate  # its certificate was not accepted
 
 
 class TooLarge(Unavailable):
@@ -259,7 +262,7 @@ class Client:
                     await asyncio.sleep(_wait(resp))
         except ssl.SSLError as exc:
             raise Unavailable(
-                tr("its certificate was not accepted ({error})", error=str(exc))
+                tr("its certificate was not accepted ({error})", error=str(exc)), certificate=True
             ) from None
         except httpx.TimeoutException:
             raise Unavailable(tr("it did not answer in time")) from None
@@ -268,7 +271,8 @@ class Client:
             detail = str(exc) or type(exc).__name__
             if "CERTIFICATE_VERIFY_FAILED" in detail:
                 raise Unavailable(
-                    tr("its certificate was not accepted ({error})", error=detail[:200])
+                    tr("its certificate was not accepted ({error})", error=detail[:200]),
+                    certificate=True,
                 ) from None
             raise Unavailable(tr("no connection ({error})", error=detail[:200])) from None
         if resp.status_code in (401, 403):
