@@ -81,6 +81,7 @@ from opstend.state import Fleet
 from opstend.updates import host_mode, releases, selfupdate
 from opstend.vpn.manager import DOC as VPN_DOC
 from opstend.vpn.manager import (
+    PSK_FEATURE,
     SiteVpn,
     Vpn,
     free_address,
@@ -106,7 +107,7 @@ log = logging.getLogger("opstend")
 
 UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 # What this version does that the rest of the cluster relies on.
-FEATURES = ["fence", releases.FEATURE, views.FEATURE, datakey.FEATURE]
+FEATURES = ["fence", releases.FEATURE, views.FEATURE, datakey.FEATURE, PSK_FEATURE]
 RELEASE_CHECK = timedelta(hours=6)
 SOON_SECONDS = 2.0  # when a background task could not run yet
 VIEW_TIMEOUT = 5.0  # for a view to arrive, plus time for its size
@@ -658,6 +659,7 @@ class Runtime:
                 asyncio.create_task(self._loop(self._collect_own, 60.0, leader_only=False))
             )
             self._tasks.append(asyncio.create_task(self._loop(self._vpn_watch, 10.0)))
+            self._tasks.append(asyncio.create_task(self._loop(self._vpn_keys, 60.0)))
             self._tasks.append(
                 asyncio.create_task(self._loop(self._watch_workloads, 30.0, leader_only=False))
             )
@@ -976,6 +978,8 @@ class Runtime:
             self.runner_for,
             lambda: self.fleet().nodes(),
             verify_seconds=3 if self.demo else 45,
+            psk_verify_seconds=3 if self.demo else 150,
+            psk_pause=0.1 if self.demo else 5,
         )
 
     async def vpn_defaults(self, ping_used: bool = True) -> dict[str, Any]:
@@ -1152,6 +1156,18 @@ class Runtime:
         fixed = await self.vpn().enforce()
         if fixed:
             self.audit.record("opstend", "vpn.enforce", "vpn/site", detail={"nodes": fixed})
+
+    async def _vpn_keys(self) -> None:
+        """Preshared keys of the site VPN: new ones, daily ones, after a node left."""
+        if self.load_vpn() is None:
+            return
+        try:
+            done = await self.vpn().keep_keys()
+        except Exception as exc:  # tried again later with the same key
+            log.warning("VPN preshared key: %s", exc)
+            return
+        if done is not None:
+            self.audit.record("opstend", "vpn.psk", "vpn/site", detail=done)
 
     async def stop(self) -> None:
         beacons = getattr(self, "_beacons", None)
@@ -1395,6 +1411,8 @@ class Runtime:
         if vpn is not None and not self.demo:
             for peer in [p for p in vpn.peers if p.node_id == node_id]:
                 await self.vpn().remove_peer(peer.name)
+            # The node may know the preshared keys of the others: replace them.
+            await self.vpn().renew_psks()
         result = await retire.forget(self.store, self.write, node_id)
         if isinstance(self.raft.transport, HttpTransport):
             self.raft.transport.peers.pop(node_id, None)
