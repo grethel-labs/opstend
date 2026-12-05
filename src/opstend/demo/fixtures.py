@@ -56,7 +56,11 @@ NOW = datetime.now(UTC)
 
 
 def _obs(source: str, age_s: int = 30) -> Observed:
-    return Observed(source=source, observed_at=NOW - timedelta(seconds=age_s))
+    """The demo reads nothing again, so its facts do not age while it runs; only a fact
+    made old on purpose (older than the usual 300 s) is stale.
+    """
+    max_age = 300 if age_s > 300 else 10**9
+    return Observed(source=source, observed_at=NOW - timedelta(seconds=age_s), max_age_s=max_age)
 
 
 NETWORKS = [
