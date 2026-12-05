@@ -18,6 +18,7 @@ language model in your browser if you want ([what it downloads](online-demo.md))
 | … | Go to |
 | --- | --- |
 | understand what OpsTend is and how far it is | [What OpsTend is](concept.md) · [Target architecture](target-architecture.md) |
+| see everything it does, with screenshots and the application catalog | [OpsTend in detail](features.md) |
 | know what works in **my setup** (home server, rented servers, clusters, sites) | [Setups](reference/scenarios.md) |
 | install OpsTend and connect machines | [Set up and connect](guide/en/start.md) |
 | **run my own software as a service** – built with AI or written by me, illustrated step by step | [**Add your own service**](guide/en/services.md) |

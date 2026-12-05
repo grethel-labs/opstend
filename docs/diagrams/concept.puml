@@ -2,31 +2,32 @@
 title OpsTend: a fleet that looks after itself
 left to right direction
 actor "You\n(one app)" as you
-package "OpsTend cluster\n(shared by your machines)" as brain {
-  rectangle "Watch" as watch
+actor "Other AI agents\n(MCP, A2A)" as agents
+package "OpsTend cluster\n(on your own machines)" as brain {
+  rectangle "Watch\n(health, updates,\nvulnerabilities, network)" as watch
   rectangle "Decide\n(your rules)" as decide
-  rectangle "Act as a job\n(check, roll back)" as act
+  rectangle "Act as a job\n(preview, approval,\ncheck, roll back)" as act
+  rectangle "Zorec\n(infrastructure agent)" as zorec
+  database "Audit log" as audit
   watch --> decide
   decide --> act
-  act --> watch
+  zorec ..> act : prepares
+  act --> audit
 }
 package "Site: home" as home {
   node "Linux and\nProxmox hosts" as h1
-  rectangle "Application\nsealed in" as a1
-  component "Adapter" as ad1
+  rectangle "Applications\nsealed in,\neach with its adapter" as a1
+  node "Network sources\n(UniFi, OPNsense, OpenWrt,\nMikroTik, SNMP)" as net
   h1 -- a1
-  a1 -- ad1
 }
 package "Site: office or VPS" as office {
-  node "Linux hosts\n(through a VPN)" as h2
-  rectangle "Application\nsealed in" as a2
-  component "Adapter" as ad2
+  node "Linux hosts\n(through WireGuard)" as h2
+  rectangle "Applications\nsealed in,\neach with its adapter" as a2
   h2 -- a2
-  a2 -- ad2
 }
 you --> brain : see, approve
+agents --> zorec : ask
 brain --> h1 : maintain
 brain --> h2 : maintain
-ad1 ..> watch : health, updates, backups
-ad2 ..> watch
+brain ..> net : read
 @enduml

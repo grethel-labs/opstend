@@ -18,6 +18,7 @@ modello linguistico nel tuo browser ([cosa viene scaricato](../online-demo.md)).
 | … | Di qua |
 | --- | --- |
 | capire che cos'è OpsTend e a che punto è | [Che cos'è OpsTend](concept.md) |
+| vedere tutto ciò che fa, con schermate e il catalogo delle applicazioni | [OpsTend nel dettaglio](funzionalita.md) |
 | installare OpsTend e collegare macchine | [Configurare e collegare](../guide/it/start.md) |
 | **far girare il mio software come servizio** – scritto con l'IA o da me, illustrato passo per passo | [**Aggiungere il tuo servizio**](../guide/it/services.md) |
 | usare l'app ogni giorno | [Uso quotidiano](../guide/it/daily.md) · [Rete e cluster](../guide/it/network.md) |

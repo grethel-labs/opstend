@@ -1,5 +1,17 @@
 # Architecture
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/architecture-dark.svg" />
+  <img src="diagrams/architecture-light.svg" alt="OpsTend architecture: web app and automation run unprivileged; a small root agent runs allowlisted commands; state is replicated with Raft over mutual TLS" width="760" />
+</picture>
+
+- **Unprivileged service, tiny root agent.** The web app, API and automation run as `opstend`; a root agent on a local socket runs only allowlisted commands.
+- **One replicated state.** Raft over mutual TLS; secrets encrypted with a cluster key that joining nodes receive sealed to their own key.
+- **Every change is a job.** Preview with a fingerprint, approval or policy, leader-fenced execution, readback, rollback and a hash-chained audit trail.
+
+Security in detail: [Security](security.md).
+What is verified: [ROADMAP.md](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
+
 ## One node
 
 Each machine runs two processes:
