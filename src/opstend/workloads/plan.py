@@ -160,17 +160,15 @@ def published(w: Workload) -> list[tuple[int, str]]:
     ]
 
 
-def port_conflicts(w: Workload, host: Host, others: list[Workload]) -> list[str]:
-    """Ports the application would publish that something on this host already uses.
-    An application with its own fixed address has its own ports.
+def port_clashes(w: Workload, host: Host, others: list[Workload]) -> list[tuple[int, str]]:
+    """Ports the application would publish that something on this host already uses, each
+    with what uses it. An application with its own fixed address has its own ports.
     """
     here = w.bind(host.address)
     out = []
     for port, protocol in published(w):
         if here in (host.address, EVERY_ADDRESS) and (port, protocol) in TAKEN_PORTS:
-            out.append(
-                tr("port {port} is used by {name}", port=port, name=TAKEN_PORTS[(port, protocol)])
-            )
+            out.append((port, TAKEN_PORTS[(port, protocol)]))
         for other in others:
             there = other.bind(host.address)
             if (
@@ -180,8 +178,16 @@ def port_conflicts(w: Workload, host: Host, others: list[Workload]) -> list[str]
                 and (there == here or EVERY_ADDRESS in (there, here))
                 and (port, protocol) in published(other)
             ):
-                out.append(tr("port {port} is used by {name}", port=port, name=other.name))
+                out.append((port, other.name))
     return out
+
+
+def port_conflicts(w: Workload, host: Host, others: list[Workload]) -> list[str]:
+    """`port_clashes` as reasons a person reads."""
+    return [
+        tr("port {port} is used by {name}", port=port, name=name)
+        for port, name in port_clashes(w, host, others)
+    ]
 
 
 def candidates(

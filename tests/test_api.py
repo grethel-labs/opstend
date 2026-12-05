@@ -187,6 +187,63 @@ def test_device_requests_limit_candidates(client):
     assert any("usb" in " ".join(c["reasons"]) for c in rejected)
 
 
+def test_a_chosen_host_whose_port_is_taken_is_refused_before_the_job(client):
+    """The MQTT broker of the demo runs on pi-sensor and holds port 1883 there."""
+    request = {
+        "adapter": "mosquitto",
+        "id": "second-broker",
+        "name": "Second broker",
+        "secrets": {"password": "pw-of-the-test"},
+        "environment": "production",
+    }
+    picked = client.post("/api/workloads/preview", json=request).json()
+    assert picked["host"] not in (None, "linux:pi-sensor"), "OpsTend avoids it by itself"
+
+    chosen = {**request, "host": "linux:pi-sensor"}
+    preview = client.post("/api/workloads/preview", json=chosen).json()
+    assert preview["host"] is None
+    problem = preview["problems"][0]
+    assert "port 1883 is used by MQTT Broker" in problem and "pi-sensor" in problem
+    assert "Choose another host" in problem and "fixed address" in problem
+    jobs = len(client.get("/api/jobs").json())
+    r = client.post("/api/workloads", json=chosen)
+    assert r.status_code == 409 and r.json()["detail"] == problem
+    assert len(client.get("/api/jobs").json()) == jobs, "no job, nothing stored"
+    assert client.rt.store.get("workload", "second-broker") is None
+
+    preview = client.post("/api/workloads/preview", json={**chosen, "address": "192.168.1.50/24"})
+    assert preview.json()["host"] == "linux:pi-sensor", "with its own address its ports are its own"
+
+
+def test_a_chosen_host_without_room_or_devices_is_refused_like_an_automatic_one(client):
+    request = {
+        "adapter": "home-assistant",
+        "id": "ha",
+        "name": "Home Assistant",
+        "devices": [{"kind": "usb", "selector": "10c4:ea60"}],
+        "environment": "production",
+        "host": "linux:nuc-c",
+    }
+    preview = client.post("/api/workloads/preview", json=request).json()
+    assert preview["host"] is None and "usb" in preview["problems"][0]
+    big = {**request, "devices": [], "resources": {"cpus": 1, "memory_mb": 10_000_000}}
+    preview = client.post("/api/workloads/preview", json=big).json()
+    assert preview["host"] is None and "memory free" in preview["problems"][0]
+    proxmox = {**request, "devices": [], "host": "pve:home:node:nuc-a"}
+    preview = client.post("/api/workloads/preview", json=proxmox).json()
+    assert preview["host"] is None and "containers run on Linux hosts" in preview["problems"][0]
+    assert client.post("/api/workloads", json=proxmox).status_code == 409
+
+
+def test_moving_to_a_host_whose_port_is_taken_says_what_to_do(client):
+    """ntfy publishes port 80; the public entry on edge-01 listens on it."""
+    r = client.post("/api/workloads/push/actions", json={"action": "move", "host": "linux:edge-01"})
+    assert r.status_code == 409
+    problem = r.json()["detail"]
+    assert "port 80 is used by Public entry" in problem and "edge-01" in problem
+    assert "Choose another host" in problem and "fixed address" in problem
+
+
 def test_consoles_need_same_origin_and_screens_need_proxmox(client):
     import pytest
     from starlette.websockets import WebSocketDisconnect
