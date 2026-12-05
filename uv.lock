@@ -1155,7 +1155,7 @@ dev = [
 requires-dist = [
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=2.14" },
     { name = "asyncssh", specifier = ">=2.18" },
-    { name = "cryptography", specifier = ">=44" },
+    { name = "cryptography", specifier = ">=48" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "mcp", specifier = ">=2.3,<3" },
