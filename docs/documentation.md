@@ -13,8 +13,8 @@ Committed, so they read well on GitHub too. CI regenerates them and compares.
 | [`opstend apply`](reference/apply.md) and its [JSON schema](reference/apply.schema.json) | `declare/schema.py`; the example must validate | same |
 | [Node configuration](reference/config.md) | `config.py`; `packaging/opstend.example.yaml` must validate | same |
 | [Command line](reference/cli.md) | the argument parser | same |
-| README and README.de: application catalog | `src/opstend/catalog/*.yaml` | same |
-| README and README.de idea table, [What OpsTend is](concept.md) (en/de), status in `ROADMAP.md` | `docs/pillars.yaml` and the list of demo-only actions | same |
+| [OpsTend in detail](features.md) in every language: application catalog | `src/opstend/catalog/*.yaml` | same |
+| The status table of every README, [What OpsTend is](concept.md) in every language, status in `ROADMAP.md` | `docs/pillars.yaml` and the list of demo-only actions | same |
 | [Zorec's gestures](zorec.md) and the animated pictures | `web/src/components/mascot/art.ts`, the translation catalog | `(cd web && npm run docs)` |
 
 **Undocumented does not ship:** the generator fails when an API endpoint has no

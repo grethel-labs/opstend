@@ -772,18 +772,20 @@ CATALOG_END = "<!-- /generated:catalog -->"
 
 
 READMES = {lang: "README.md" if lang == "en" else f"README.{lang}.md" for lang in LANGS}
+# Where each language's page "OpsTend in detail" lives; it holds the application catalog.
+FEATURES = {"en": "docs/features.md", "de": "docs/de/funktionen.md", "fr": "docs/fr/fonctionnalites.md",
+            "it": "docs/it/funzionalita.md", "es": "docs/es/funciones.md"}
 
 
-
-def readme_with_catalog(readme: str, lang: str = "en") -> str:
-    """The README with its application table built from the curated catalog."""
+def with_catalog(text: str, lang: str) -> str:
+    """The page "OpsTend in detail" with its application table built from the curated catalog."""
     from opstend import vulndata
     from opstend.workloads.catalog import load_builtin
 
-    name = READMES[lang]
-    if CATALOG_START not in readme or CATALOG_END not in readme:
+    name = FEATURES[lang]
+    if CATALOG_START not in text or CATALOG_END not in text:
         problems.append(f"{name} lacks the generated catalog markers")
-        return readme
+        return text
     words = json.loads((ROOT / f"src/opstend/locales/{lang}.json").read_text()) if lang != "en" else {}
     rows = [
         [f"[{a.name}]({a.homepage})" if a.homepage else a.name, words.get(a.description, a.description)]
@@ -792,14 +794,14 @@ def readme_with_catalog(readme: str, lang: str = "en") -> str:
         if a.id != vulndata.ADAPTER or vulndata.pinned(a)
     ]
     head = [WORDS[lang]["application"], WORDS[lang]["what_it_does"]]
-    before = readme.split(CATALOG_START)[0]
-    after = readme.split(CATALOG_END)[1]
+    before = text.split(CATALOG_START)[0]
+    after = text.split(CATALOG_END)[1]
     return f"{before}{CATALOG_START}\n\n{table(head, rows)}\n\n{CATALOG_END}{after}"
 
 
 def readme(lang: str) -> str:
     name = READMES[lang]
-    text = readme_with_catalog((ROOT / name).read_text(), lang)
+    text = (ROOT / name).read_text()
     for other in READMES.values():
         if other != name and f'href="{other}"' not in text[:900]:
             problems.append(f"{name} must link to {other} at the top (the language switch)")
@@ -821,6 +823,7 @@ def main() -> int:
     }
     written = {
         **{READMES[lang]: readme(lang) for lang in LANGS},
+        **{FEATURES[lang]: with_catalog((ROOT / FEATURES[lang]).read_text(), lang) for lang in LANGS},
         **{CONCEPT[lang]: fill((ROOT / CONCEPT[lang]).read_text(), "pillars", pillar_sections(lang), CONCEPT[lang]) for lang in LANGS},
         "ROADMAP.md": fill((ROOT / "ROADMAP.md").read_text(), "status", roadmap_status(), "ROADMAP.md"),
     }
