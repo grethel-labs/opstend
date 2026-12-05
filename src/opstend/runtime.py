@@ -32,6 +32,7 @@ from opstend import (
     notify,
     secretstore,
     setup,
+    tlsgroups,
     vulndata,
     webpush,
 )
@@ -173,7 +174,9 @@ class Runtime:
             setup.apply_pending_join(data)
             setup.apply_node_name(data, config)
         self.store = Store(":memory:" if demo else data / "state.db")
-        self.identity: Identity | None = None if demo else Identity(data)
+        self.identity: Identity | None = (
+            None if demo else Identity(data, config.cluster.post_quantum == "required")
+        )
         main = None if demo else data / "cluster" / "data.key"
         self.vault = Vault(self.store, DataKey.generate() if demo else _data_key(data), main)
         self.vault.outside = secretstore.router(self)
@@ -716,6 +719,9 @@ class Runtime:
                 ssl_cert_reqs=ssl.CERT_REQUIRED,
             )
         )
+        # OpsTend's own context: TLS 1.3 and the key exchange groups (see tlsgroups).
+        tlsgroups.load_cluster(config, self.identity.server_context())
+        log.info("%s", tlsgroups.describe(self.identity.post_quantum))
         self._cluster_server = server
         self._cluster_config = config
         self._tasks.append(asyncio.create_task(server.serve()))
