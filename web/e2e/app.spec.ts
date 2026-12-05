@@ -334,6 +334,9 @@ test("an application is installed into a sandbox with isolation preview", async 
   await page.locator(".app-card", { hasText: "Whoami" }).getByRole("link", { name: "Install" }).click();
   await expect(page.getByRole("heading", { name: "Install Whoami test service" })).toBeVisible();
   for (let i = 0; i < 4; i++) {
+    // The hosts arrive with the preview and move the buttons down; a click while they
+    // arrive can land beside "Next". Leave step 4 only once they are shown.
+    if (i === 3) await expect(page.locator('input[name="host"]').first()).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "Next" }).click();
     // One step at a time: the next click only once the step it leads to is shown.
     await expect(page.locator('[aria-current="step"]')).toHaveText(new RegExp(`^${i + 2}\\. `));
