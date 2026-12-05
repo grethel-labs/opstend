@@ -22,12 +22,20 @@ zwischen den Knoten, die Dateien unter `/var/lib/opstend`).
 
 ## Getestete Aktualisierungen
 
-Am 2. Dezember 2026 auf Lab-Maschinen: die neueste Patch-Version jeder Minor-Version von
-0.2 bis 0.34 (33 Versionen), jeweils mit ihrem eigenen Installer installiert und
-eingerichtet, dann auf 0.35.2 aktualisiert, den Code von 1.0. Alle 33 liefen danach
-gesund und mit ihren Daten. Ab 0.22 lief das Update über die App; 0.2 bis 0.21 können
-sich nicht aus der App aktualisieren, sagen das dort und wurden einmal mit dem Installer
-aktualisiert (`install.sh --version …`).
+Am 5. Dezember 2026 auf Lab-Maschinen: die neueste Patch-Version jeder Minor-Version von
+0.2 bis 0.46 und 0.47.0 (46 Versionen), jeweils mit ihrem eigenen Installer installiert
+und eingerichtet, dann auf 0.47.1 aktualisiert. Alle 46 liefen danach gesund und mit
+ihren Daten. 0.47.1 wurde dann über die App auf 0.47.3 aktualisiert, den Code von 1.0.
+
+- Ab 0.22 läuft das Update über die App; hier taten das 24 Versionen.
+- 0.32 und 0.33 fragen nur die API von GitHub nach einer neuen Version; neuere Versionen
+  weichen auf die Release-Seiten aus, wenn die Grenze der API von 60 Anfragen pro Stunde
+  und Adresse aufgebraucht ist. Im Lab teilen sich etwa zehn Maschinen eine Adresse und
+  hatten sie aufgebraucht, daher nahmen diese beiden den Installer, wie die App sagt,
+  auf 0.47.1 und auf 0.47.3, und liefen danach gesund und mit ihren Daten. Am
+  2. Dezember 2026, als die Grenze frei war, aktualisierten sie sich über die App.
+- 0.2 bis 0.21 können sich nicht aus der App aktualisieren, sagen das dort und wurden
+  einmal mit dem Installer aktualisiert (`install.sh --version …`).
 
 Während einer Verteilung arbeiten Knoten der alten und der neuen Version zusammen; ein
 Knoten, der nicht gesund zurückkommt, wird auf seine alte Version zurückgesetzt.
@@ -37,7 +45,8 @@ Knoten, der nicht gesund zurückkommt, wird auf seine alte Version zurückgesetz
 Eine Operation, die entfernt werden soll, wird in den Antworten der API mit dem Header
 `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) markiert, mit
 `Sunset` ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)), sobald ein Datum feststeht,
-und mit `deprecated` in der OpenAPI-Beschreibung. In 1.0 war keine abgekündigt. Seitdem:
+und mit `deprecated` in der OpenAPI-Beschreibung. In 1.0 abgekündigt und weiter
+nutzbar:
 
 | Abgekündigt | Seit | Stattdessen | Sunset |
 | --- | --- | --- | --- |
@@ -52,9 +61,10 @@ Eine Schwachstelle meldest du vertraulich, wie in
 
 ## Was nicht getestet wurde
 
-Alles oben wurde auf virtuellen Maschinen in einem Lab getestet. Netzwerkquellen außer
-Linux-Routern an echten Geräten (UniFi, SNMP, OPNsense, OpenWrt und MikroTik wurden gegen
-aufgezeichnete oder von Hand geschriebene Antworten und einen SNMP-Simulator getestet),
-arm64-Server und echte Macs
-und Telefone über die Browser-Tests hinaus wurden es nicht. Siehe die
+Alles oben wurde auf virtuellen Maschinen in einem Lab getestet. Ebenso die
+Netzwerkquellen OPNsense 26.7, OpenWrt 25.12.6, RouterOS 7.24.7 (über REST und über SNMP)
+und Net-SNMP 5.9 auf Debian 13, aber nicht an Hardware-Switches, Firewalls oder
+Access Points; UniFi nur gegen aufgezeichnete Antworten
+([Netzwerkquellen](../network-sources.md#kinds-of-source)). arm64-Server und echte Macs
+und Telefone über die Browser-Tests hinaus wurden nicht getestet. Siehe die
 [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).

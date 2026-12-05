@@ -19,23 +19,21 @@ the order of fields in an answer, pre-releases (the `preview` update channel), t
 and the internals (Python modules, the protocol between nodes, the files under
 `/var/lib/opstend`).
 
-## Added since 1.0
-
-Additions keep what 1.0 offered; a client that does not know them works as before.
-
-| Where | What |
-| --- | --- |
-| `POST /api/workloads/{workload_id}/actions` | `adapter` with the action `update`: install the [adapter update](app-updates.md#adapter-updates) offered for that version |
-| `GET /api/workloads/{workload_id}/updates`, `GET /api/app-updates` | `adapter`: the adapter update offered (`current`, `version`, `images`, `changes`, `asks`, `fixes_only`, `blocked`, `failed`), or `null` |
-| `POST /api/workloads/{workload_id}/settings` | 409 for a setting that only a newer version of the application's adapter has |
-
 ## Upgrades that were tested
 
-On 2 December 2026, on lab machines: the newest patch release of every minor version
-from 0.2 to 0.34 (33 versions), each installed with its own installer and set up, then
-updated to 0.35.2, the code of 1.0. All 33 came up healthy with their data. 0.22 and
-later updated through the app; 0.2 to 0.21 cannot update from the app, say so there, and
-were updated once with the installer (`install.sh --version …`).
+On 5 December 2026, on lab machines: the newest patch release of every minor version
+from 0.2 to 0.46, and 0.47.0 (46 versions), each installed with its own installer and
+set up, then updated to 0.47.1. All 46 came up healthy with their data. 0.47.1 then
+updated through the app to 0.47.3, the code of 1.0.
+
+- 0.22 and newer update through the app; 24 of them did so here.
+- 0.32 and 0.33 ask only GitHub's API for a new release; newer versions fall back to the
+  release pages when the API's limit of 60 requests an hour per address is used up. In
+  the lab about ten machines share one address and had used it up, so these two took
+  the installer, as the app says, to 0.47.1 and to 0.47.3, and came up healthy with
+  their data. On 2 December 2026, with the limit free, they updated through the app.
+- 0.2 to 0.21 cannot update from the app, say so there, and were updated once with the
+  installer (`install.sh --version …`).
 
 During a rollout, nodes of the old and the new version work together; a node that does
 not come back healthy is put back to its old version.
@@ -45,7 +43,7 @@ not come back healthy is put back to its old version.
 An operation that is to be removed is marked in the API's answers with the `Deprecation`
 header ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), with `Sunset`
 ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) once a date is set, and with
-`deprecated` in the OpenAPI description. None was deprecated in 1.0. Since then:
+`deprecated` in the OpenAPI description. Deprecated in 1.0, and still working:
 
 | Deprecated | Since | Instead | Sunset |
 | --- | --- | --- | --- |
