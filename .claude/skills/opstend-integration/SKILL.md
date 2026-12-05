@@ -1,6 +1,6 @@
 ---
 name: opstend-integration
-description: How to add or change a platform integration (Proxmox, Linux, UniFi or a new one) so it appears in inventory, network graph, actions and rollouts. Use when connecting OpsTend to another system or extending what an adapter can do.
+description: How to add or change a platform integration (Proxmox, Linux, a network source such as UniFi, SNMP, OPNsense, OpenWrt or MikroTik, or a new one) so it appears in inventory, network graph, actions and rollouts. Use when connecting OpsTend to another system or extending what an adapter can do.
 ---
 
 # Adding an integration
@@ -31,6 +31,33 @@ description: How to add or change a platform integration (Proxmox, Linux, UniFi 
 9. **Onboarding.** If people add this system in the web app, add it to the
    **Hosts → +** flow (`onboarding/`, `api/onboarding_api.py`) with a one-time login
    that creates a least-privilege account.
+
+## Network sources
+
+Anything that knows devices, ports, clients, networks or firewall rules is a **network
+source**, never a special case. Keep the contract in `network/sources/__init__.py`:
+
+- a module under `network/sources/<kind>.py` with a pure `parse()` and a class with
+  `type`, `reads` and `actions`; read-only sources inherit `ReadOnly`. Declare an action
+  only with a documented API and a test that reproduces it faithfully;
+- errors as `SourceError(Problem…)`, a part the account may not read as a `gap`, never
+  the device's own error text in an answer;
+- an entry in `network/sources/registry.py` (fields, standard, how it was tested,
+  `official=False` for an undocumented interface), the `RANK` for merging, a type in
+  `config.NetworkSourceConfig`;
+- tests against answers written by hand from the official documentation, in
+  `tests/data/network/<kind>.json` with a `_note` saying so; emulate the device in CI
+  where a maintained emulator exists (snmpsim for SNMP);
+- once the kind ran against a real system (a lab VM is enough): its answers recorded
+  under `tests/data/network/recorded/` (`_note` "RECORDED from …", addresses, MAC
+  addresses and names replaced by documentation values, never lab addresses), with a
+  test of what the system showed, and the hand-written answers corrected where they
+  differ;
+- a row in `docs/reference/interfaces.md#network-sources` and in
+  `docs/network-sources.md`.
+
+`network/modules.py` reads all sources and `merge.py` joins them; jobs `network.<action>`
+go to a source of the device that declares the action.
 
 Never claim an integration is verified on real hardware unless you ran it there; say
 so in the PR and in `ROADMAP.md`.

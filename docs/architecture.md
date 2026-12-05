@@ -9,8 +9,8 @@ Each machine runs two processes:
 | `opstend serve` | `opstend` | Web app, API, Raft, job engine, self-management, collectors, Zorec |
 | `opstend agent` | root | Runs allowlisted commands for `opstend serve` over `/run/opstend/agent.sock`; no network |
 
-Hosts that are not OpsTend nodes are managed over their APIs (Proxmox, UniFi) or SSH
-with a pinned host key (Linux).
+Hosts that are not OpsTend nodes are managed over their APIs (Proxmox) or SSH with a
+pinned host key (Linux); network devices are read through network sources.
 
 ## State and jobs
 
@@ -40,7 +40,7 @@ with a pinned host key (Linux).
   issuer's web certificate once the CA has signed for it, proves the token with an
   HMAC over its certificate request and accepts only a certificate for its own key.
 - **Discovery** (`cluster/discovery.py`): beacons from new agents and scans of
-  configured private subnets for Proxmox, UniFi and SSH.
+  configured private subnets for Proxmox, UniFi consoles and SSH.
 - **Rollouts** (`cluster/rollout.py`): waves with canary, dependency order (leaves
   before core devices), quorum safety and a health gate; failures pause and roll back.
 
@@ -58,7 +58,26 @@ stream with container user IDs, translated into the target's user namespace.
 | --- | --- | --- |
 | Proxmox VE (REST, API token) | nodes, storage, guests, NICs/VLANs, snapshots, bridges, apt updates | power, snapshots, vzdump backup, clone, migrate, console link |
 | Linux (agent or SSH) | OS, arch, package manager, init, bridges, Podman, libvirt, updates, installed packages | power, libvirt snapshots, restic backups, clone, live migration, package upgrades |
-| UniFi Network | devices, ports, LLDP, PoE, uplinks, clients, networks, port profiles, firewall | restart, locate, firmware, PoE cycle, port profile, block client |
+| Network sources (below) | devices, ports, LLDP, clients, networks and VLANs, firewall rules, port forwards, DHCP leases, each as far as the source can | what each source declares |
+
+## Network sources
+
+`network/sources/__init__.py` holds the contract every network source keeps: an id, a
+type, a name and a site; the parts it `reads` and the `actions` it can carry out; a
+`snapshot()` that returns devices, networks, clients, leases, firewall rules, port
+forwards and the parts it could not read; `act()` and `undo()` for the declared actions
+only; errors as one of five problems. The kinds: UniFi (`adapters/unifi.py`), SNMP,
+OPNsense, OpenWrt and MikroTik (`network/sources/`), and Linux routers
+(`network/router.py`). `network/sources/registry.py` lists the kinds that can be added,
+with their fields, and builds a source from the configuration file or from what was added
+in the web app (kind `network_source` in the store, secrets sealed).
+
+On the leader, `network/modules.py` reads every source at once, keeps the last answer of
+one that fails, and `network/sources/merge.py` joins the reports by MAC address, LLDP
+chassis id, address and subnet, with controllers before routers before SNMP. The result
+replaces devices, networks, clients, firewall rules and port forwards in the store; what
+each source last did is kept in the store for every node to show. A `network.*` job goes
+to a source of the device that declares the action (`actions.LiveBackend.source_for`).
 
 ## Network model
 

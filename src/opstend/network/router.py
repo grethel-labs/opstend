@@ -1,4 +1,4 @@
-"""A Linux machine that routes between networks, as a network module.
+"""A Linux machine that routes between networks, as a network source.
 
 Read: its interfaces with their addresses and VLANs (`ip`), the clients its DHCP server
 (dnsmasq) leased addresses to, and the rules OpsTend set. Write, as jobs: block traffic
@@ -32,6 +32,7 @@ from opstend.core.models import (
     Port,
     RuleAction,
 )
+from opstend.network.sources import Action, Read, SourceSnapshot, Unsupported
 
 TABLE = "opstend_router"
 STATE = Path("/etc/opstend/router.json")
@@ -224,10 +225,12 @@ def rules_of(host_id: str, blocks: list[Block]) -> list[FirewallRule]:
 
 
 class LinuxRouter:
-    """The module for one Linux machine OpsTend manages."""
+    """The network source for one Linux machine OpsTend manages. Blocking traffic between
+    its networks runs as the jobs `router.block` and `router.unblock`."""
 
-    kind = SOURCE
-    capabilities = frozenset({"block_between"})
+    type = SOURCE
+    reads = frozenset({Read.DEVICES, Read.PORTS, Read.NETWORKS, Read.DHCP_LEASES, Read.FIREWALL})
+    actions = frozenset({Action.FIREWALL_BLOCK})
 
     def __init__(
         self, host_id: str, name: str, address: str, runner: Any, site: str = "default"
@@ -235,6 +238,26 @@ class LinuxRouter:
         self.host_id, self.name, self.address, self.runner, self.site = (
             host_id, name, address, runner, site,
         )  # fmt: skip
+        self.id = f"{SOURCE}:{host_id}"
+
+    async def act(
+        self, action: Action, target: dict[str, Any], params: dict[str, Any]
+    ) -> dict[str, Any]:
+        # Blocks go through the jobs router.block and router.unblock, which know the
+        # interfaces; see LiveBackend.
+        raise Unsupported(f"use router.block for {action}")
+
+    async def undo(
+        self,
+        action: Action,
+        target: dict[str, Any],
+        params: dict[str, Any],
+        result: dict[str, Any],
+    ) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
 
     async def _out(self, argv: list[str]) -> str:
         res = await self.runner.run(argv, check=False)
@@ -243,17 +266,17 @@ class LinuxRouter:
     async def _blocks(self) -> list[Block]:
         return blocks_in(await self._out(["nft", "list", "table", "inet", TABLE]))
 
-    async def snapshot(self) -> dict[str, Any]:
+    async def snapshot(self) -> SourceSnapshot:
         links = json.loads(await self._out(["ip", "-j", "-d", "link", "show"]) or "[]")
         addrs = json.loads(await self._out(["ip", "-j", "addr", "show"]) or "[]")
         networks = networks_of(self.host_id, links, addrs)
         leases = await self._out(["cat", LEASES])
-        return {
-            "devices": [device_of(self.host_id, self.name, self.address, links, self.site)],
-            "networks": networks,
-            "clients": clients_of(leases, networks),
-            "firewall": rules_of(self.host_id, await self._blocks()),
-        }
+        return SourceSnapshot(
+            devices=[device_of(self.host_id, self.name, self.address, links, self.site)],
+            networks=networks,
+            clients=clients_of(leases, networks),
+            firewall=rules_of(self.host_id, await self._blocks()),
+        )
 
     async def set_blocks(self, blocks: list[Block]) -> str:
         from opstend.workloads.plan import OPSTEND

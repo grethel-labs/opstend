@@ -1,0 +1,2443 @@
+{
+ "_note": "RECORDED from OPNsense 26.7 (nano image) on a virtual machine: a user with the API privileges from docs/network-sources.md, LAN and a VLAN 30 interface, Dnsmasq DHCP, one block rule from VLAN 30 to LAN and one port forward. Keys are API paths; addresses, MAC addresses and names replaced with documentation values (RFC 5737, RFC 3849, RFC 7042); otherwise as the device sent it.",
+ "/api/diagnostics/system/system_information": {
+  "name": "OPNsense.internal",
+  "versions": [
+   "OPNsense 26.7-amd64",
+   "FreeBSD 15.1-RELEASE-p1",
+   "OpenSSL 3.5.7"
+  ],
+  "updates": "Click to check for updates."
+ },
+ "/api/interfaces/overview/interfaces_info": {
+  "total": 6,
+  "rowCount": 6,
+  "current": 1,
+  "rows": [
+   {
+    "flags": [
+     "up",
+     "broadcast",
+     "running",
+     "simplex",
+     "multicast",
+     "lower_up"
+    ],
+    "capabilities": [
+     "rxcsum",
+     "txcsum",
+     "vlan_mtu",
+     "vlan_hwtagging",
+     "vlan_hwcsum",
+     "tso4",
+     "tso6",
+     "lro",
+     "vlan_hwfilter",
+     "vlan_hwtso",
+     "linkstate",
+     "netmap",
+     "rxcsum_ipv6",
+     "txcsum_ipv6",
+     "hwstats"
+    ],
+    "options": [
+     "vlan_mtu",
+     "vlan_hwtagging",
+     "vlan_hwcsum",
+     "vlan_hwtso",
+     "linkstate",
+     "hwstats"
+    ],
+    "macaddr": "00:00:5e:00:53:0d",
+    "supported_media": [
+     "autoselect"
+    ],
+    "is_physical": true,
+    "device": "vtnet0",
+    "mtu": "1500",
+    "macaddr_hw": "00:00:5e:00:53:0d",
+    "media": "10Gbase-T <full-duplex>",
+    "media_raw": "Ethernet autoselect (10Gbase-T <full-duplex>)",
+    "status": "up",
+    "nd6": {
+     "flags": [
+      "performnud",
+      "auto_linklocal"
+     ]
+    },
+    "routes": [
+     "192.0.2.0/24",
+     "fe80::%vtnet0/64"
+    ],
+    "config": {
+     "enable": "1",
+     "if": "vtnet0",
+     "ipaddr": "192.0.2.1",
+     "subnet": "24",
+     "ipaddrv6": "idassoc6",
+     "subnetv6": "64",
+     "media": "",
+     "mediaopt": "",
+     "track6-interface": "wan",
+     "track6-prefix-id": "0",
+     "identifier": "lan"
+    },
+    "identifier": "lan",
+    "description": "LAN",
+    "enabled": true,
+    "link_type": "static",
+    "addr4": "192.0.2.1/24",
+    "addr6": "",
+    "ipv4": [
+     {
+      "ipaddr": "192.0.2.1/24"
+     }
+    ],
+    "ipv6": [
+     {
+      "ipaddr": "fe80::200:5eff:fe00:530d/64"
+     }
+    ],
+    "vlan_tag": null,
+    "gateways": []
+   },
+   {
+    "flags": [
+     "up",
+     "broadcast",
+     "running",
+     "simplex",
+     "multicast",
+     "lower_up"
+    ],
+    "capabilities": [
+     "rxcsum",
+     "txcsum",
+     "vlan_mtu",
+     "vlan_hwtagging",
+     "vlan_hwcsum",
+     "tso4",
+     "tso6",
+     "lro",
+     "vlan_hwfilter",
+     "vlan_hwtso",
+     "linkstate",
+     "netmap",
+     "rxcsum_ipv6",
+     "txcsum_ipv6",
+     "hwstats"
+    ],
+    "options": [
+     "vlan_mtu",
+     "vlan_hwtagging",
+     "vlan_hwcsum",
+     "vlan_hwtso",
+     "linkstate",
+     "hwstats"
+    ],
+    "macaddr": "00:00:5e:00:53:0e",
+    "supported_media": [
+     "autoselect"
+    ],
+    "is_physical": true,
+    "device": "vtnet1",
+    "mtu": "1500",
+    "macaddr_hw": "00:00:5e:00:53:0e",
+    "media": "10Gbase-T <full-duplex>",
+    "media_raw": "Ethernet autoselect (10Gbase-T <full-duplex>)",
+    "status": "up",
+    "nd6": {
+     "flags": [
+      "performnud",
+      "auto_linklocal"
+     ]
+    },
+    "routes": [
+     "default",
+     "203.0.113.0/24",
+     "fe80::%vtnet1/64"
+    ],
+    "config": {
+     "enable": "1",
+     "if": "vtnet1",
+     "mtu": "",
+     "ipaddr": "203.0.113.62",
+     "ipaddrv6": "",
+     "subnet": "24",
+     "gateway": "WAN_GW",
+     "dhcphostname": "",
+     "media": "",
+     "mediaopt": "",
+     "dhcp6-ia-pd-len": "0",
+     "subnetv6": "",
+     "gatewayv6": "",
+     "identifier": "wan"
+    },
+    "identifier": "wan",
+    "description": "WAN",
+    "enabled": true,
+    "link_type": "static",
+    "addr4": "203.0.113.62/24",
+    "addr6": "",
+    "ipv4": [
+     {
+      "ipaddr": "203.0.113.62/24"
+     }
+    ],
+    "ipv6": [
+     {
+      "ipaddr": "fe80::200:5eff:fe00:530e/64"
+     }
+    ],
+    "vlan_tag": null,
+    "gateways": [
+     "203.0.113.1"
+    ]
+   },
+   {
+    "flags": [
+     "up",
+     "loopback",
+     "running",
+     "multicast",
+     "lower_up"
+    ],
+    "capabilities": [
+     "rxcsum",
+     "txcsum",
+     "linkstate",
+     "rxcsum_ipv6",
+     "txcsum_ipv6"
+    ],
+    "options": [
+     "rxcsum",
+     "txcsum",
+     "linkstate",
+     "rxcsum_ipv6",
+     "txcsum_ipv6"
+    ],
+    "macaddr": "00:00:00:00:00:00",
+    "supported_media": [],
+    "is_physical": false,
+    "device": "lo0",
+    "mtu": "16384",
+    "groups": [
+     "lo"
+    ],
+    "nd6": {
+     "flags": [
+      "performnud",
+      "auto_linklocal"
+     ]
+    },
+    "routes": [
+     "198.51.100.1",
+     "203.0.113.62",
+     "127.0.0.1",
+     "192.0.2.1",
+     "::1",
+     "fe80::200:5eff:fe00:530d%lo0",
+     "fe80::200:5eff:fe00:530e%lo0",
+     "fe80::%lo0/64",
+     "fe80::1%lo0"
+    ],
+    "config": {
+     "internal_dynamic": "1",
+     "descr": "Loopback",
+     "enable": "1",
+     "if": "lo0",
+     "ipaddr": "127.0.0.1",
+     "ipaddrv6": "::1",
+     "subnet": "8",
+     "subnetv6": "128",
+     "type": "none",
+     "virtual": "1",
+     "identifier": "lo0"
+    },
+    "status": "up",
+    "identifier": "lo0",
+    "description": "Loopback",
+    "enabled": true,
+    "link_type": "static",
+    "addr4": "127.0.0.1/8",
+    "addr6": "::1/128",
+    "ipv4": [
+     {
+      "ipaddr": "127.0.0.1/8"
+     }
+    ],
+    "ipv6": [
+     {
+      "ipaddr": "::1/128"
+     },
+     {
+      "ipaddr": "fe80::1/64"
+     }
+    ],
+    "vlan_tag": null,
+    "gateways": []
+   },
+   {
+    "flags": [],
+    "capabilities": [
+     "capabilities="
+    ],
+    "options": [
+     "options="
+    ],
+    "macaddr": "00:00:00:00:00:00",
+    "ipv4": [],
+    "ipv6": [],
+    "supported_media": [],
+    "is_physical": false,
+    "device": "enc0",
+    "mtu": "1536",
+    "groups": [
+     "enc"
+    ],
+    "nd6": {
+     "flags": [
+      "performnud",
+      "ifdisabled",
+      "auto_linklocal"
+     ]
+    },
+    "status": "down",
+    "identifier": "",
+    "description": "Unassigned Interface"
+   },
+   {
+    "flags": [],
+    "capabilities": [
+     "capabilities="
+    ],
+    "options": [
+     "options="
+    ],
+    "macaddr": "00:00:00:00:00:00",
+    "ipv4": [],
+    "ipv6": [],
+    "supported_media": [],
+    "is_physical": false,
+    "device": "pflog0",
+    "mtu": "33152",
+    "groups": [
+     "pflog"
+    ],
+    "status": "down",
+    "identifier": "",
+    "description": "Unassigned Interface"
+   },
+   {
+    "flags": [
+     "up",
+     "broadcast",
+     "running",
+     "simplex",
+     "multicast",
+     "lower_up"
+    ],
+    "capabilities": [
+     "rxcsum",
+     "txcsum",
+     "tso4",
+     "tso6",
+     "lro",
+     "linkstate",
+     "rxcsum_ipv6",
+     "txcsum_ipv6"
+    ],
+    "options": [
+     "linkstate"
+    ],
+    "macaddr": "00:00:5e:00:53:0d",
+    "supported_media": [
+     "autoselect"
+    ],
+    "is_physical": false,
+    "device": "vlan01",
+    "mtu": "1500",
+    "macaddr_hw": "00:00:5e:00:53:0d",
+    "groups": [
+     "vlan"
+    ],
+    "vlan": {
+     "tag": "30",
+     "proto": "802.1q",
+     "pcp": "0",
+     "parent": "vtnet0"
+    },
+    "media": "10Gbase-T <full-duplex>",
+    "media_raw": "Ethernet autoselect (10Gbase-T <full-duplex>)",
+    "status": "up",
+    "nd6": {
+     "flags": [
+      "performnud",
+      "ifdisabled",
+      "auto_linklocal"
+     ]
+    },
+    "routes": [
+     "198.51.100.0/24"
+    ],
+    "config": {
+     "if": "vlan01",
+     "descr": "IoT",
+     "enable": "1",
+     "ipaddr": "198.51.100.1",
+     "subnet": "24",
+     "identifier": "opt1"
+    },
+    "identifier": "opt1",
+    "description": "IoT",
+    "enabled": true,
+    "link_type": "static",
+    "addr4": "198.51.100.1/24",
+    "addr6": "",
+    "ipv4": [
+     {
+      "ipaddr": "198.51.100.1/24"
+     }
+    ],
+    "vlan_tag": "30",
+    "gateways": []
+   }
+  ]
+ },
+ "/api/interfaces/vlan_settings/search_item": {
+  "rows": [
+   {
+    "uuid": "c7d83377-d7cf-4f31-af07-5300762fa323",
+    "if": "vtnet0",
+    "%if": "vtnet0 (00:00:5e:00:53:0d) [LAN]",
+    "tag": "30",
+    "pcp": "0",
+    "%pcp": "Best Effort (0, default)",
+    "proto": "",
+    "descr": "IoT",
+    "vlanif": "vlan01 [IoT]"
+   }
+  ],
+  "rowCount": 1,
+  "total": 1,
+  "current": 1
+ },
+ "/api/diagnostics/interface/get_arp": [
+  {
+   "mac": "00:00:5e:00:53:0d",
+   "ip": "192.0.2.1",
+   "intf": "vtnet0",
+   "expired": false,
+   "expires": -1,
+   "permanent": true,
+   "type": "ethernet",
+   "manufacturer": "Proxmox Server Solutions GmbH",
+   "hostname": "",
+   "intf_description": "LAN"
+  },
+  {
+   "mac": "00:00:5e:00:53:0e",
+   "ip": "203.0.113.62",
+   "intf": "vtnet1",
+   "expired": false,
+   "expires": -1,
+   "permanent": true,
+   "type": "ethernet",
+   "manufacturer": "Proxmox Server Solutions GmbH",
+   "hostname": "",
+   "intf_description": "WAN"
+  },
+  {
+   "mac": "00:00:5e:00:53:04",
+   "ip": "203.0.113.1",
+   "intf": "vtnet1",
+   "expired": false,
+   "expires": 1177,
+   "permanent": false,
+   "type": "ethernet",
+   "manufacturer": "",
+   "hostname": "",
+   "intf_description": "WAN"
+  },
+  {
+   "mac": "00:00:5e:00:53:0c",
+   "ip": "203.0.113.12",
+   "intf": "vtnet1",
+   "expired": false,
+   "expires": 1135,
+   "permanent": false,
+   "type": "ethernet",
+   "manufacturer": "Proxmox Server Solutions GmbH",
+   "hostname": "",
+   "intf_description": "WAN"
+  },
+  {
+   "mac": "00:00:5e:00:53:05",
+   "ip": "203.0.113.13",
+   "intf": "vtnet1",
+   "expired": false,
+   "expires": 1111,
+   "permanent": false,
+   "type": "ethernet",
+   "manufacturer": "Proxmox Server Solutions GmbH",
+   "hostname": "",
+   "intf_description": "WAN"
+  },
+  {
+   "mac": "00:00:5e:00:53:07",
+   "ip": "203.0.113.11",
+   "intf": "vtnet1",
+   "expired": false,
+   "expires": 1177,
+   "permanent": false,
+   "type": "ethernet",
+   "manufacturer": "Proxmox Server Solutions GmbH",
+   "hostname": "",
+   "intf_description": "WAN"
+  },
+  {
+   "mac": "00:00:5e:00:53:0d",
+   "ip": "198.51.100.1",
+   "intf": "vlan01",
+   "expired": false,
+   "expires": -1,
+   "permanent": true,
+   "type": "vlan",
+   "manufacturer": "Proxmox Server Solutions GmbH",
+   "hostname": "",
+   "intf_description": "IoT"
+  }
+ ],
+ "/api/diagnostics/interface/get_ndp": [
+  {
+   "mac": "00:00:5e:00:53:0f",
+   "ip": "fe80::200:5eff:fe00:5310%vtnet0",
+   "intf": "vtnet0",
+   "manufacturer": "",
+   "intf_description": "LAN"
+  },
+  {
+   "mac": "00:00:5e:00:53:0d",
+   "ip": "fe80::200:5eff:fe00:530d%vtnet0",
+   "intf": "vtnet0",
+   "manufacturer": "Proxmox Server Solutions GmbH",
+   "intf_description": "LAN"
+  },
+  {
+   "mac": "00:00:5e:00:53:0e",
+   "ip": "fe80::200:5eff:fe00:530e%vtnet1",
+   "intf": "vtnet1",
+   "manufacturer": "Proxmox Server Solutions GmbH",
+   "intf_description": "WAN"
+  }
+ ],
+ "/api/kea/leases4/search": {
+  "total": 0,
+  "rowCount": 0,
+  "current": 1,
+  "rows": [],
+  "stats": {
+   "active": 0,
+   "inactive": 0,
+   "total": 0
+  },
+  "interfaces": []
+ },
+ "/api/dnsmasq/leases/search": {
+  "total": 1,
+  "rowCount": 1,
+  "current": 1,
+  "rows": [
+   {
+    "expire": 1796512774,
+    "hwaddr": "00:00:5e:00:53:11",
+    "iaid": "",
+    "address": "192.0.2.168",
+    "hostname": "laptop-2",
+    "client_id": "ff:00:00:00:01:00:02:00:00:00:00:00:00:00:00:00:00:00:01",
+    "if": "vtnet0",
+    "if_descr": "LAN",
+    "if_name": "lan",
+    "mac_info": "Proxmox Server Solutions GmbH",
+    "is_reserved": []
+   }
+  ],
+  "interfaces": {
+   "lan": "LAN"
+  }
+ },
+ "/api/firewall/alias/search_item": {
+  "rows": [
+   {
+    "uuid": "bogons",
+    "enabled": "1",
+    "name": "bogons",
+    "type": "external",
+    "%type": "External (advanced)",
+    "path_expression": "",
+    "proto": "",
+    "interface": "",
+    "counters": "",
+    "updatefreq": "",
+    "content": "",
+    "password": "",
+    "username": "",
+    "authtype": "",
+    "expire": "",
+    "categories": "",
+    "current_items": "0",
+    "last_updated": "",
+    "eval_nomatch": "27",
+    "eval_match": "108",
+    "in_block_p": "108",
+    "in_block_b": "35628",
+    "in_pass_p": "0",
+    "in_pass_b": "0",
+    "out_block_p": "0",
+    "out_block_b": "0",
+    "out_pass_p": "0",
+    "out_pass_b": "0",
+    "description": "bogon networks (internal)",
+    "categories_uuid": []
+   },
+   {
+    "uuid": "bogonsv6",
+    "enabled": "1",
+    "name": "bogonsv6",
+    "type": "external",
+    "%type": "External (advanced)",
+    "path_expression": "",
+    "proto": "",
+    "interface": "",
+    "counters": "",
+    "updatefreq": "",
+    "content": "",
+    "password": "",
+    "username": "",
+    "authtype": "",
+    "expire": "",
+    "categories": "",
+    "current_items": "0",
+    "last_updated": "",
+    "eval_nomatch": "0",
+    "eval_match": "40",
+    "in_block_p": "40",
+    "in_block_b": "6792",
+    "in_pass_p": "0",
+    "in_pass_b": "0",
+    "out_block_p": "0",
+    "out_block_b": "0",
+    "out_pass_p": "0",
+    "out_pass_b": "0",
+    "description": "bogon networks IPv6 (internal)",
+    "categories_uuid": []
+   },
+   {
+    "uuid": "e6fe281a-3b8a-4b7d-b991-4f2166c20c32",
+    "enabled": "1",
+    "name": "iot_net",
+    "type": "network",
+    "%type": "Network(s)",
+    "path_expression": "",
+    "proto": "",
+    "interface": "",
+    "counters": "0",
+    "updatefreq": "",
+    "content": "198.51.100.0/24",
+    "password": "",
+    "username": "",
+    "authtype": "",
+    "expire": "",
+    "categories": "",
+    "current_items": "1",
+    "last_updated": "2026-12-04T23:28:33.401466",
+    "eval_nomatch": "0",
+    "eval_match": "0",
+    "in_block_p": "0",
+    "in_block_b": "0",
+    "in_pass_p": "0",
+    "in_pass_b": "0",
+    "out_block_p": "0",
+    "out_block_b": "0",
+    "out_pass_p": "0",
+    "out_pass_b": "0",
+    "description": "IoT subnet",
+    "categories_uuid": []
+   },
+   {
+    "uuid": "sshlockout",
+    "enabled": "1",
+    "name": "sshlockout",
+    "type": "external",
+    "%type": "External (advanced)",
+    "path_expression": "",
+    "proto": "",
+    "interface": "",
+    "counters": "",
+    "updatefreq": "",
+    "content": "",
+    "password": "",
+    "username": "",
+    "authtype": "",
+    "expire": "3600",
+    "categories": "",
+    "current_items": "2",
+    "last_updated": "",
+    "eval_nomatch": "75",
+    "eval_match": "0",
+    "in_block_p": "0",
+    "in_block_b": "0",
+    "in_pass_p": "0",
+    "in_pass_b": "0",
+    "out_block_p": "0",
+    "out_block_b": "0",
+    "out_pass_p": "0",
+    "out_pass_b": "0",
+    "description": "abuse lockout table (internal)",
+    "categories_uuid": []
+   },
+   {
+    "uuid": "virusprot",
+    "enabled": "1",
+    "name": "virusprot",
+    "type": "external",
+    "%type": "External (advanced)",
+    "path_expression": "",
+    "proto": "",
+    "interface": "",
+    "counters": "",
+    "updatefreq": "",
+    "content": "",
+    "password": "",
+    "username": "",
+    "authtype": "",
+    "expire": "3600",
+    "categories": "",
+    "current_items": "1",
+    "last_updated": "",
+    "eval_nomatch": "748",
+    "eval_match": "0",
+    "in_block_p": "0",
+    "in_block_b": "0",
+    "in_pass_p": "0",
+    "in_pass_b": "0",
+    "out_block_p": "0",
+    "out_block_b": "0",
+    "out_pass_p": "0",
+    "out_pass_b": "0",
+    "description": "overload table for rate limiting (internal)",
+    "categories_uuid": []
+   },
+   {
+    "uuid": "__lan_network",
+    "enabled": "1",
+    "name": "__lan_network",
+    "type": "internal",
+    "%type": "Internal (automatic)",
+    "path_expression": "",
+    "proto": "",
+    "interface": "",
+    "counters": "",
+    "updatefreq": "",
+    "content": "",
+    "password": "",
+    "username": "",
+    "authtype": "",
+    "expire": "",
+    "categories": "",
+    "current_items": "0",
+    "last_updated": "",
+    "eval_nomatch": "0",
+    "eval_match": "0",
+    "in_block_p": "0",
+    "in_block_b": "0",
+    "in_pass_p": "0",
+    "in_pass_b": "0",
+    "out_block_p": "0",
+    "out_block_b": "0",
+    "out_pass_p": "0",
+    "out_pass_b": "0",
+    "description": "lan net",
+    "categories_uuid": []
+   },
+   {
+    "uuid": "__lo0_network",
+    "enabled": "1",
+    "name": "__lo0_network",
+    "type": "internal",
+    "%type": "Internal (automatic)",
+    "path_expression": "",
+    "proto": "",
+    "interface": "",
+    "counters": "",
+    "updatefreq": "",
+    "content": "",
+    "password": "",
+    "username": "",
+    "authtype": "",
+    "expire": "",
+    "categories": "",
+    "current_items": "0",
+    "last_updated": "",
+    "eval_nomatch": "0",
+    "eval_match": "0",
+    "in_block_p": "0",
+    "in_block_b": "0",
+    "in_pass_p": "0",
+    "in_pass_b": "0",
+    "out_block_p": "0",
+    "out_block_b": "0",
+    "out_pass_p": "0",
+    "out_pass_b": "0",
+    "description": "Loopback net",
+    "categories_uuid": []
+   },
+   {
+    "uuid": "__opt1_network",
+    "enabled": "1",
+    "name": "__opt1_network",
+    "type": "internal",
+    "%type": "Internal (automatic)",
+    "path_expression": "",
+    "proto": "",
+    "interface": "",
+    "counters": "",
+    "updatefreq": "",
+    "content": "",
+    "password": "",
+    "username": "",
+    "authtype": "",
+    "expire": "",
+    "categories": "",
+    "current_items": "0",
+    "last_updated": "",
+    "eval_nomatch": "0",
+    "eval_match": "0",
+    "in_block_p": "0",
+    "in_block_b": "0",
+    "in_pass_p": "0",
+    "in_pass_b": "0",
+    "out_block_p": "0",
+    "out_block_b": "0",
+    "out_pass_p": "0",
+    "out_pass_b": "0",
+    "description": "IoT net",
+    "categories_uuid": []
+   },
+   {
+    "uuid": "__wan_network",
+    "enabled": "1",
+    "name": "__wan_network",
+    "type": "internal",
+    "%type": "Internal (automatic)",
+    "path_expression": "",
+    "proto": "",
+    "interface": "",
+    "counters": "",
+    "updatefreq": "",
+    "content": "",
+    "password": "",
+    "username": "",
+    "authtype": "",
+    "expire": "",
+    "categories": "",
+    "current_items": "0",
+    "last_updated": "",
+    "eval_nomatch": "0",
+    "eval_match": "0",
+    "in_block_p": "0",
+    "in_block_b": "0",
+    "in_pass_p": "0",
+    "in_pass_b": "0",
+    "out_block_p": "0",
+    "out_block_b": "0",
+    "out_pass_p": "0",
+    "out_pass_b": "0",
+    "description": "wan net",
+    "categories_uuid": []
+   }
+  ],
+  "rowCount": 9,
+  "total": 9,
+  "current": 1
+ },
+ "/api/firewall/filter/search_rule": {
+  "total": 28,
+  "rowCount": 28,
+  "current": 1,
+  "rows": [
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "ipprotocol": "inet46",
+    "quick": false,
+    "#priority": 1,
+    "enabled": "1",
+    "action": "block",
+    "replyto": "",
+    "description": "Default deny / state violation rule",
+    "source_net": "",
+    "source_port": "",
+    "destination_net": "",
+    "destination_port": "",
+    "ref": "",
+    "uuid": "02f4bab031b57d1e30553ce08e0ec131",
+    "direction": "in",
+    "%direction": "In",
+    "%action": "Block",
+    "%ipprotocol": "",
+    "protocol": "",
+    "%protocol": "",
+    "sort_order": "000001.1000001",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": []
+   },
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "ipprotocol": "inet6",
+    "protocol": "ipv6-icmp",
+    "icmp6-type": "1,2,3,4,135,136",
+    "statetype": "keep",
+    "disabled": false,
+    "#priority": 1,
+    "enabled": "1",
+    "action": "pass",
+    "replyto": "",
+    "description": "IPv6 RFC4890 requirements (ICMP)",
+    "source_net": "",
+    "source_port": "",
+    "destination_net": "",
+    "destination_port": "",
+    "ref": "system_advanced_firewall.php#no_ipv6_rfc4890_req",
+    "uuid": "7355b5da99f40893221b6c4140de1006",
+    "direction": "in",
+    "%direction": "In",
+    "%action": "Pass",
+    "%ipprotocol": "IPv6",
+    "%protocol": "IPV6-ICMP",
+    "sort_order": "000001.1000002",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": []
+   },
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "ipprotocol": "inet6",
+    "protocol": "ipv6-icmp",
+    "icmp6-type": "128,129,133,134,135,136",
+    "statetype": "keep",
+    "direction": "out",
+    "disabled": false,
+    "#priority": 1,
+    "enabled": "1",
+    "action": "pass",
+    "replyto": "",
+    "description": "IPv6 RFC4890 requirements (ICMP)",
+    "source_net": "(self)",
+    "source_port": "",
+    "destination_net": "fe80::/10,ff02::/16",
+    "destination_port": "",
+    "ref": "system_advanced_firewall.php#no_ipv6_rfc4890_req",
+    "uuid": "80f90f0d4c5aba0c28d1c539e1e35766",
+    "%direction": "Out",
+    "%action": "Pass",
+    "%ipprotocol": "IPv6",
+    "%protocol": "IPV6-ICMP",
+    "sort_order": "000001.1000003",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "(self)",
+      "%value": "This Firewall",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "fe80::/10",
+      "%value": "fe80::/10",
+      "isAlias": false,
+      "description": ""
+     },
+     {
+      "value": "ff02::/16",
+      "%value": "ff02::/16",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "ipprotocol": "inet6",
+    "protocol": "ipv6-icmp",
+    "icmp6-type": "128,133,134,135,136",
+    "statetype": "keep",
+    "direction": "in",
+    "disabled": false,
+    "#priority": 1,
+    "enabled": "1",
+    "action": "pass",
+    "replyto": "",
+    "description": "IPv6 RFC4890 requirements (ICMP)",
+    "source_net": "fe80::/10",
+    "source_port": "",
+    "destination_net": "fe80::/10,ff02::/16",
+    "destination_port": "",
+    "ref": "system_advanced_firewall.php#no_ipv6_rfc4890_req",
+    "uuid": "8fa5de02f1ff8cdd29bedb63b24cc7e0",
+    "%direction": "In",
+    "%action": "Pass",
+    "%ipprotocol": "IPv6",
+    "%protocol": "IPV6-ICMP",
+    "sort_order": "000001.1000004",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "fe80::/10",
+      "%value": "fe80::/10",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "fe80::/10",
+      "%value": "fe80::/10",
+      "isAlias": false,
+      "description": ""
+     },
+     {
+      "value": "ff02::/16",
+      "%value": "ff02::/16",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "ipprotocol": "inet6",
+    "protocol": "ipv6-icmp",
+    "icmp6-type": "128,133,134,135,136",
+    "statetype": "keep",
+    "direction": "in",
+    "disabled": false,
+    "#priority": 1,
+    "enabled": "1",
+    "action": "pass",
+    "replyto": "",
+    "description": "IPv6 RFC4890 requirements (ICMP)",
+    "source_net": "ff02::/16",
+    "source_port": "",
+    "destination_net": "fe80::/10",
+    "destination_port": "",
+    "ref": "system_advanced_firewall.php#no_ipv6_rfc4890_req",
+    "uuid": "e29b1b607bd6cd916cf6b598c41805d3",
+    "%direction": "In",
+    "%action": "Pass",
+    "%ipprotocol": "IPv6",
+    "%protocol": "IPV6-ICMP",
+    "sort_order": "000001.1000005",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "ff02::/16",
+      "%value": "ff02::/16",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "fe80::/10",
+      "%value": "fe80::/10",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "ipprotocol": "inet6",
+    "protocol": "ipv6-icmp",
+    "icmp6-type": "128,133,134,135,136",
+    "statetype": "keep",
+    "direction": "in",
+    "disabled": false,
+    "#priority": 1,
+    "enabled": "1",
+    "action": "pass",
+    "replyto": "",
+    "description": "IPv6 RFC4890 requirements (ICMP)",
+    "source_net": "::",
+    "source_port": "",
+    "destination_net": "ff02::/16",
+    "destination_port": "",
+    "ref": "system_advanced_firewall.php#no_ipv6_rfc4890_req",
+    "uuid": "b242f2d3f6b4756fa468cfd0daa78cd4",
+    "%direction": "In",
+    "%action": "Pass",
+    "%ipprotocol": "IPv6",
+    "%protocol": "IPV6-ICMP",
+    "sort_order": "000001.1000006",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "::",
+      "%value": "::",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "ff02::/16",
+      "%value": "ff02::/16",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "ipprotocol": "inet46",
+    "protocol": "tcp/udp",
+    "#priority": 1,
+    "enabled": "1",
+    "action": "block",
+    "replyto": "",
+    "description": "block all targeting port 0",
+    "source_net": "",
+    "source_port": "0",
+    "destination_net": "",
+    "destination_port": "",
+    "ref": "system_advanced_firewall.php#no_port0_block",
+    "uuid": "b477ac1c8f5237a59ee416b9d819ce58",
+    "direction": "in",
+    "%direction": "In",
+    "%action": "Block",
+    "%ipprotocol": "",
+    "%protocol": "TCP/UDP",
+    "sort_order": "000001.1000007",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": []
+   },
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "ipprotocol": "inet46",
+    "protocol": "tcp/udp",
+    "#priority": 1,
+    "enabled": "1",
+    "action": "block",
+    "replyto": "",
+    "description": "block all targeting port 0",
+    "source_net": "",
+    "source_port": "",
+    "destination_net": "",
+    "destination_port": "0",
+    "ref": "system_advanced_firewall.php#no_port0_block",
+    "uuid": "b454844853f2346167ad77449b79ad8e",
+    "direction": "in",
+    "%direction": "In",
+    "%action": "Block",
+    "%ipprotocol": "",
+    "%protocol": "TCP/UDP",
+    "sort_order": "000001.1000008",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": []
+   },
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "protocol": "tcp",
+    "direction": "in",
+    "#priority": 1,
+    "enabled": "1",
+    "action": "block",
+    "replyto": "",
+    "description": "sshlockout",
+    "source_net": "sshlockout",
+    "source_port": "",
+    "destination_net": "(self)",
+    "destination_port": "22",
+    "ref": "system_advanced_firewall.php#no_sshlockout",
+    "uuid": "8b59cf89872747f657c42f9e93dd52e0",
+    "%direction": "In",
+    "%action": "Block",
+    "ipprotocol": "",
+    "%ipprotocol": "",
+    "%protocol": "TCP",
+    "sort_order": "000001.1000009",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "summary": "<strong>abuse lockout table (internal)</strong><br/>",
+      "description": "abuse lockout table (internal)",
+      "value": "sshlockout",
+      "%value": "sshlockout",
+      "isAlias": true
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "(self)",
+      "%value": "This Firewall",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_port": [
+     {
+      "value": "22",
+      "%value": "22",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "protocol": "tcp",
+    "direction": "in",
+    "#priority": 1,
+    "enabled": "1",
+    "action": "block",
+    "replyto": "",
+    "description": "sshlockout",
+    "source_net": "sshlockout",
+    "source_port": "",
+    "destination_net": "(self)",
+    "destination_port": "443",
+    "ref": "system_advanced_firewall.php#no_sshlockout",
+    "uuid": "27ad7dee30c19305dc0187bf0e87cd4e",
+    "%direction": "In",
+    "%action": "Block",
+    "ipprotocol": "",
+    "%ipprotocol": "",
+    "%protocol": "TCP",
+    "sort_order": "000001.1000010",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "summary": "<strong>abuse lockout table (internal)</strong><br/>",
+      "description": "abuse lockout table (internal)",
+      "value": "sshlockout",
+      "%value": "sshlockout",
+      "isAlias": true
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "(self)",
+      "%value": "This Firewall",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_port": [
+     {
+      "value": "443",
+      "%value": "443",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "#priority": 1,
+    "enabled": "1",
+    "action": "block",
+    "replyto": "",
+    "description": "virusprot overload table",
+    "source_net": "virusprot",
+    "source_port": "",
+    "destination_net": "",
+    "destination_port": "",
+    "ref": "system_advanced_firewall.php#no_virusprot",
+    "uuid": "add09fc915886757c300419fc2ecc1e6",
+    "direction": "in",
+    "%direction": "In",
+    "%action": "Block",
+    "ipprotocol": "",
+    "%ipprotocol": "",
+    "protocol": "",
+    "%protocol": "",
+    "sort_order": "000001.1000011",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "summary": "<strong>overload table for rate limiting (internal)</strong><br/>",
+      "description": "overload table for rate limiting (internal)",
+      "value": "virusprot",
+      "%value": "virusprot",
+      "isAlias": true
+     }
+    ]
+   },
+   {
+    "interface": "LAN",
+    "protocol": "udp",
+    "log": true,
+    "direction": "in",
+    "#priority": 1,
+    "enabled": "1",
+    "action": "",
+    "replyto": "",
+    "description": "allow access to DHCP server",
+    "source_net": "",
+    "source_port": "68",
+    "destination_net": "255.255.255.255",
+    "destination_port": "67",
+    "ref": "ui/dnsmasq/settings#general",
+    "uuid": "56d97e04b8ce723a8524bdda932fe056",
+    "%direction": "In",
+    "%action": "",
+    "ipprotocol": "",
+    "%ipprotocol": "",
+    "%protocol": "UDP",
+    "sort_order": "000001.1000012",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_port": [
+     {
+      "value": "68",
+      "%value": "68",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "255.255.255.255",
+      "%value": "255.255.255.255",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_port": [
+     {
+      "value": "67",
+      "%value": "67",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "interface": "LAN",
+    "protocol": "udp",
+    "log": true,
+    "direction": "in",
+    "#priority": 1,
+    "enabled": "1",
+    "action": "",
+    "replyto": "",
+    "description": "allow access to DHCP server",
+    "source_net": "",
+    "source_port": "68",
+    "destination_net": "(self)",
+    "destination_port": "67",
+    "ref": "ui/dnsmasq/settings#general",
+    "uuid": "ac5d6855f1bc6d537c949fd7ce458587",
+    "%direction": "In",
+    "%action": "",
+    "ipprotocol": "",
+    "%ipprotocol": "",
+    "%protocol": "UDP",
+    "sort_order": "000001.1000013",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_port": [
+     {
+      "value": "68",
+      "%value": "68",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "(self)",
+      "%value": "This Firewall",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_port": [
+     {
+      "value": "67",
+      "%value": "67",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "interface": "LAN",
+    "protocol": "udp",
+    "log": true,
+    "direction": "out",
+    "#priority": 1,
+    "enabled": "1",
+    "action": "",
+    "replyto": "",
+    "description": "allow access to DHCP server",
+    "source_net": "(self)",
+    "source_port": "67",
+    "destination_net": "",
+    "destination_port": "68",
+    "ref": "ui/dnsmasq/settings#general",
+    "uuid": "4071f735e7cf9dcad8b9305970c17911",
+    "%direction": "Out",
+    "%action": "",
+    "ipprotocol": "",
+    "%ipprotocol": "",
+    "%protocol": "UDP",
+    "sort_order": "000001.1000014",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "(self)",
+      "%value": "This Firewall",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_source_port": [
+     {
+      "value": "67",
+      "%value": "67",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_port": [
+     {
+      "value": "68",
+      "%value": "68",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "interface": "LAN",
+    "protocol": "udp",
+    "log": true,
+    "ipprotocol": "inet6",
+    "#priority": 1,
+    "enabled": "1",
+    "action": "",
+    "replyto": "",
+    "description": "allow access to DHCP server",
+    "source_net": "fe80::/10",
+    "source_port": "",
+    "destination_net": "fe80::/10,ff02::/16",
+    "destination_port": "546",
+    "ref": "ui/dnsmasq/settings#general",
+    "uuid": "600d48bc4d9a060084eea027fa54cfdc",
+    "direction": "in",
+    "%direction": "In",
+    "%action": "",
+    "%ipprotocol": "IPv6",
+    "%protocol": "UDP",
+    "sort_order": "000001.1000015",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "fe80::/10",
+      "%value": "fe80::/10",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "fe80::/10",
+      "%value": "fe80::/10",
+      "isAlias": false,
+      "description": ""
+     },
+     {
+      "value": "ff02::/16",
+      "%value": "ff02::/16",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_port": [
+     {
+      "value": "546",
+      "%value": "546",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "interface": "LAN",
+    "protocol": "udp",
+    "log": true,
+    "ipprotocol": "inet6",
+    "#priority": 1,
+    "enabled": "1",
+    "action": "",
+    "replyto": "",
+    "description": "allow access to DHCP server",
+    "source_net": "fe80::/10",
+    "source_port": "",
+    "destination_net": "ff02::/16",
+    "destination_port": "547",
+    "ref": "ui/dnsmasq/settings#general",
+    "uuid": "0e8cdb22b7059277a934591353ae2214",
+    "direction": "in",
+    "%direction": "In",
+    "%action": "",
+    "%ipprotocol": "IPv6",
+    "%protocol": "UDP",
+    "sort_order": "000001.1000016",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "fe80::/10",
+      "%value": "fe80::/10",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "ff02::/16",
+      "%value": "ff02::/16",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_port": [
+     {
+      "value": "547",
+      "%value": "547",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "interface": "LAN",
+    "protocol": "udp",
+    "log": true,
+    "ipprotocol": "inet6",
+    "#priority": 1,
+    "enabled": "1",
+    "action": "",
+    "replyto": "",
+    "description": "allow access to DHCP server",
+    "source_net": "ff02::/16",
+    "source_port": "",
+    "destination_net": "fe80::/10",
+    "destination_port": "547",
+    "ref": "ui/dnsmasq/settings#general",
+    "uuid": "06e2b143a84862bc38acb6bac5090d14",
+    "direction": "in",
+    "%direction": "In",
+    "%action": "",
+    "%ipprotocol": "IPv6",
+    "%protocol": "UDP",
+    "sort_order": "000001.1000017",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "ff02::/16",
+      "%value": "ff02::/16",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "fe80::/10",
+      "%value": "fe80::/10",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_port": [
+     {
+      "value": "547",
+      "%value": "547",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "interface": "LAN",
+    "protocol": "udp",
+    "log": true,
+    "ipprotocol": "inet6",
+    "#priority": 1,
+    "enabled": "1",
+    "action": "",
+    "replyto": "",
+    "description": "allow access to DHCP server",
+    "source_net": "fe80::/10",
+    "source_port": "",
+    "destination_net": "(self)",
+    "destination_port": "546",
+    "ref": "ui/dnsmasq/settings#general",
+    "uuid": "04bd2bc40ab1391b8ce89ff0fafd1e67",
+    "direction": "in",
+    "%direction": "In",
+    "%action": "",
+    "%ipprotocol": "IPv6",
+    "%protocol": "UDP",
+    "sort_order": "000001.1000018",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "fe80::/10",
+      "%value": "fe80::/10",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "(self)",
+      "%value": "This Firewall",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_port": [
+     {
+      "value": "546",
+      "%value": "546",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "interface": "LAN",
+    "protocol": "udp",
+    "log": true,
+    "ipprotocol": "inet6",
+    "direction": "out",
+    "#priority": 1,
+    "enabled": "1",
+    "action": "",
+    "replyto": "",
+    "description": "allow access to DHCP server",
+    "source_net": "(self)",
+    "source_port": "547",
+    "destination_net": "fe80::/10",
+    "destination_port": "",
+    "ref": "ui/dnsmasq/settings#general",
+    "uuid": "0926e497e454bfe83d715b0d85fdfe3a",
+    "%direction": "Out",
+    "%action": "",
+    "%ipprotocol": "IPv6",
+    "%protocol": "UDP",
+    "sort_order": "000001.1000019",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "(self)",
+      "%value": "This Firewall",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_source_port": [
+     {
+      "value": "547",
+      "%value": "547",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "fe80::/10",
+      "%value": "fe80::/10",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "direction": "out",
+    "statetype": "keep",
+    "allowopts": true,
+    "quick": false,
+    "#priority": 5,
+    "enabled": "1",
+    "action": "pass",
+    "replyto": "",
+    "description": "let out anything from firewall host itself",
+    "source_net": "",
+    "source_port": "",
+    "destination_net": "",
+    "destination_port": "",
+    "ref": "",
+    "uuid": "fae559338f65e11c53669fc3642c93c2",
+    "%direction": "Out",
+    "%action": "Pass",
+    "ipprotocol": "",
+    "%ipprotocol": "",
+    "protocol": "",
+    "%protocol": "",
+    "sort_order": "000005.1000020",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": []
+   },
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "direction": "in",
+    "interface": "LAN",
+    "statetype": "keep",
+    "protocol": "tcp",
+    "#priority": 5,
+    "enabled": "1",
+    "action": "pass",
+    "replyto": "",
+    "description": "anti-lockout rule",
+    "source_net": "",
+    "source_port": "",
+    "destination_net": "(self)",
+    "destination_port": "80",
+    "ref": "system_advanced_firewall.php#noantilockout",
+    "uuid": "01e83daa25c4483dee217a7ecd7c9a88",
+    "%direction": "In",
+    "%action": "Pass",
+    "ipprotocol": "",
+    "%ipprotocol": "",
+    "%protocol": "TCP",
+    "sort_order": "000005.1000021",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_destination_net": [
+     {
+      "value": "(self)",
+      "%value": "This Firewall",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_port": [
+     {
+      "value": "80",
+      "%value": "80",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "direction": "in",
+    "interface": "LAN",
+    "statetype": "keep",
+    "protocol": "tcp",
+    "#priority": 5,
+    "enabled": "1",
+    "action": "pass",
+    "replyto": "",
+    "description": "anti-lockout rule",
+    "source_net": "",
+    "source_port": "",
+    "destination_net": "(self)",
+    "destination_port": "443",
+    "ref": "system_advanced_firewall.php#noantilockout",
+    "uuid": "3345e04986bd5750d23b77cbbb21271f",
+    "%direction": "In",
+    "%action": "Pass",
+    "ipprotocol": "",
+    "%ipprotocol": "",
+    "%protocol": "TCP",
+    "sort_order": "000005.1000022",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_destination_net": [
+     {
+      "value": "(self)",
+      "%value": "This Firewall",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_port": [
+     {
+      "value": "443",
+      "%value": "443",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "log": true,
+    "disablereplyto": 1,
+    "direction": "out",
+    "gateway": "WAN_GW",
+    "statetype": "keep",
+    "allowopts": true,
+    "quick": false,
+    "#priority": 10000,
+    "enabled": "1",
+    "action": "pass",
+    "replyto": "",
+    "description": "let out anything from firewall host itself (force gw)",
+    "source_net": "vtnet1",
+    "source_port": "",
+    "destination_net": "wan",
+    "destination_port": "",
+    "ref": "system_advanced_firewall.php#pf_disable_force_gw",
+    "uuid": "81ec21de33ee125503e52306abd5dd68",
+    "destination_not": "1",
+    "%direction": "Out",
+    "%action": "Pass",
+    "ipprotocol": "",
+    "%ipprotocol": "",
+    "protocol": "",
+    "%protocol": "",
+    "sort_order": "010000.1000023",
+    "legacy": true,
+    "is_automatic": true,
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "vtnet1",
+      "%value": "WAN network",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "wan",
+      "%value": "WAN network",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "uuid": "00baa2d6-0105-495a-9b24-be832a94680b",
+    "enabled": "1",
+    "statetype": "keep",
+    "%statetype": "keep state",
+    "state-policy": "",
+    "sequence": "1",
+    "sort_order": "400000.0000001",
+    "prio_group": "400000",
+    "action": "pass",
+    "%action": "Pass",
+    "quick": "1",
+    "interfacenot": "0",
+    "interface": "lan",
+    "%interface": "LAN",
+    "direction": "in",
+    "%direction": "In",
+    "ipprotocol": "inet",
+    "%ipprotocol": "IPv4",
+    "protocol": "any",
+    "icmptype": "",
+    "icmp6type": "",
+    "source_net": "lan",
+    "%source_net": "LAN net",
+    "source_not": "0",
+    "source_port": "",
+    "destination_net": "any",
+    "destination_not": "0",
+    "destination_port": "",
+    "divert-to": "",
+    "gateway": "",
+    "replyto": "",
+    "disablereplyto": "0",
+    "log": "0",
+    "allowopts": "0",
+    "nosync": "0",
+    "nopfsync": "0",
+    "statetimeout": "",
+    "udp-first": "",
+    "udp-multiple": "",
+    "udp-single": "",
+    "max-src-nodes": "",
+    "max-src-states": "",
+    "max-src-conn": "",
+    "max": "",
+    "max-src-conn-rate": "",
+    "max-src-conn-rates": "",
+    "overload": "",
+    "adaptivestart": "",
+    "adaptiveend": "",
+    "prio": "",
+    "set-prio": "",
+    "set-prio-low": "",
+    "tag": "",
+    "tagged": "",
+    "tcpflags1": "",
+    "tcpflags2": "",
+    "tcpflags_any": "0",
+    "categories": "",
+    "sched": "",
+    "tos": "",
+    "shaper1": "",
+    "shaper2": "",
+    "description": "Default allow LAN to any rule",
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "lan",
+      "%value": "LAN network",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "any",
+      "%value": "any",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "uuid": "720f0a7e-928f-4a74-a07a-74a31f40c295",
+    "enabled": "1",
+    "statetype": "keep",
+    "%statetype": "keep state",
+    "state-policy": "",
+    "sequence": "11",
+    "sort_order": "400000.0000011",
+    "prio_group": "400000",
+    "action": "pass",
+    "%action": "Pass",
+    "quick": "1",
+    "interfacenot": "0",
+    "interface": "lan",
+    "%interface": "LAN",
+    "direction": "in",
+    "%direction": "In",
+    "ipprotocol": "inet6",
+    "%ipprotocol": "IPv6",
+    "protocol": "any",
+    "icmptype": "",
+    "icmp6type": "",
+    "source_net": "lan",
+    "%source_net": "LAN net",
+    "source_not": "0",
+    "source_port": "",
+    "destination_net": "any",
+    "destination_not": "0",
+    "destination_port": "",
+    "divert-to": "",
+    "gateway": "",
+    "replyto": "",
+    "disablereplyto": "0",
+    "log": "0",
+    "allowopts": "0",
+    "nosync": "0",
+    "nopfsync": "0",
+    "statetimeout": "",
+    "udp-first": "",
+    "udp-multiple": "",
+    "udp-single": "",
+    "max-src-nodes": "",
+    "max-src-states": "",
+    "max-src-conn": "",
+    "max": "",
+    "max-src-conn-rate": "",
+    "max-src-conn-rates": "",
+    "overload": "",
+    "adaptivestart": "",
+    "adaptiveend": "",
+    "prio": "",
+    "set-prio": "",
+    "set-prio-low": "",
+    "tag": "",
+    "tagged": "",
+    "tcpflags1": "",
+    "tcpflags2": "",
+    "tcpflags_any": "0",
+    "categories": "",
+    "sched": "",
+    "tos": "",
+    "shaper1": "",
+    "shaper2": "",
+    "description": "Default allow LAN IPv6 to any rule",
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "lan",
+      "%value": "LAN network",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "any",
+      "%value": "any",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "uuid": "f9507864-b786-4139-8a70-bc8163c6950c",
+    "enabled": "1",
+    "statetype": "keep",
+    "%statetype": "keep state",
+    "state-policy": "",
+    "sequence": "111",
+    "sort_order": "400000.0000111",
+    "prio_group": "400000",
+    "action": "pass",
+    "%action": "Pass",
+    "quick": "1",
+    "interfacenot": "0",
+    "interface": "wan",
+    "%interface": "WAN",
+    "direction": "in",
+    "%direction": "In",
+    "ipprotocol": "inet",
+    "%ipprotocol": "IPv4",
+    "protocol": "TCP",
+    "icmptype": "",
+    "icmp6type": "",
+    "source_net": "203.0.113.0/24",
+    "source_not": "0",
+    "source_port": "",
+    "destination_net": "wanip",
+    "%destination_net": "WAN address",
+    "destination_not": "0",
+    "destination_port": "443",
+    "divert-to": "",
+    "gateway": "",
+    "replyto": "",
+    "disablereplyto": "0",
+    "log": "0",
+    "allowopts": "0",
+    "nosync": "0",
+    "nopfsync": "0",
+    "statetimeout": "",
+    "udp-first": "",
+    "udp-multiple": "",
+    "udp-single": "",
+    "max-src-nodes": "",
+    "max-src-states": "",
+    "max-src-conn": "",
+    "max": "",
+    "max-src-conn-rate": "",
+    "max-src-conn-rates": "",
+    "overload": "",
+    "adaptivestart": "",
+    "adaptiveend": "",
+    "prio": "",
+    "set-prio": "",
+    "set-prio-low": "",
+    "tag": "",
+    "tagged": "",
+    "tcpflags1": "",
+    "tcpflags2": "",
+    "tcpflags_any": "0",
+    "categories": "",
+    "sched": "",
+    "tos": "",
+    "shaper1": "",
+    "shaper2": "",
+    "description": "management from the uplink",
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "203.0.113.0/24",
+      "%value": "203.0.113.0/24",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "wanip",
+      "%value": "WAN address",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_port": [
+     {
+      "value": "443",
+      "%value": "443",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "uuid": "4ead976d-fbfc-47e8-842c-0e9ee8f4ac70",
+    "enabled": "1",
+    "statetype": "keep",
+    "%statetype": "keep state",
+    "state-policy": "",
+    "sequence": "211",
+    "sort_order": "400000.0000211",
+    "prio_group": "400000",
+    "action": "block",
+    "%action": "Block",
+    "quick": "1",
+    "interfacenot": "0",
+    "interface": "opt1",
+    "%interface": "IoT",
+    "direction": "in",
+    "%direction": "In",
+    "ipprotocol": "inet",
+    "%ipprotocol": "IPv4",
+    "protocol": "any",
+    "icmptype": "",
+    "icmp6type": "",
+    "source_net": "opt1",
+    "%source_net": "IoT net",
+    "source_not": "0",
+    "source_port": "",
+    "destination_net": "lan",
+    "%destination_net": "LAN net",
+    "destination_not": "0",
+    "destination_port": "",
+    "divert-to": "",
+    "gateway": "",
+    "replyto": "",
+    "disablereplyto": "0",
+    "log": "0",
+    "allowopts": "0",
+    "nosync": "0",
+    "nopfsync": "0",
+    "statetimeout": "",
+    "udp-first": "",
+    "udp-multiple": "",
+    "udp-single": "",
+    "max-src-nodes": "",
+    "max-src-states": "",
+    "max-src-conn": "",
+    "max": "",
+    "max-src-conn-rate": "",
+    "max-src-conn-rates": "",
+    "overload": "",
+    "adaptivestart": "",
+    "adaptiveend": "",
+    "prio": "",
+    "set-prio": "",
+    "set-prio-low": "",
+    "tag": "",
+    "tagged": "",
+    "tcpflags1": "",
+    "tcpflags2": "",
+    "tcpflags_any": "0",
+    "categories": "",
+    "sched": "",
+    "tos": "",
+    "shaper1": "",
+    "shaper2": "",
+    "description": "IoT may not reach LAN",
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "value": "opt1",
+      "%value": "IoT network",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "lan",
+      "%value": "LAN network",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   },
+   {
+    "uuid": "70e474fe-cbb8-4324-8e08-e7396a3b5c9a",
+    "enabled": "1",
+    "statetype": "keep",
+    "%statetype": "keep state",
+    "state-policy": "",
+    "sequence": "311",
+    "sort_order": "400000.0000311",
+    "prio_group": "400000",
+    "action": "pass",
+    "%action": "Pass",
+    "quick": "1",
+    "interfacenot": "0",
+    "interface": "opt1",
+    "%interface": "IoT",
+    "direction": "in",
+    "%direction": "In",
+    "ipprotocol": "inet",
+    "%ipprotocol": "IPv4",
+    "protocol": "any",
+    "icmptype": "",
+    "icmp6type": "",
+    "source_net": "iot_net",
+    "source_not": "0",
+    "source_port": "",
+    "destination_net": "any",
+    "destination_not": "0",
+    "destination_port": "",
+    "divert-to": "",
+    "gateway": "",
+    "replyto": "",
+    "disablereplyto": "0",
+    "log": "0",
+    "allowopts": "0",
+    "nosync": "0",
+    "nopfsync": "0",
+    "statetimeout": "",
+    "udp-first": "",
+    "udp-multiple": "",
+    "udp-single": "",
+    "max-src-nodes": "",
+    "max-src-states": "",
+    "max-src-conn": "",
+    "max": "",
+    "max-src-conn-rate": "",
+    "max-src-conn-rates": "",
+    "overload": "",
+    "adaptivestart": "",
+    "adaptiveend": "",
+    "prio": "",
+    "set-prio": "",
+    "set-prio-low": "",
+    "tag": "",
+    "tagged": "",
+    "tcpflags1": "",
+    "tcpflags2": "",
+    "tcpflags_any": "0",
+    "categories": "",
+    "sched": "",
+    "tos": "",
+    "shaper1": "",
+    "shaper2": "",
+    "description": "IoT to the internet",
+    "category_colors": [],
+    "alias_meta_source_net": [
+     {
+      "summary": "<strong>IoT subnet</strong><br/>198.51.100.0/24",
+      "description": "IoT subnet",
+      "value": "iot_net",
+      "%value": "iot_net",
+      "isAlias": true
+     }
+    ],
+    "alias_meta_destination_net": [
+     {
+      "value": "any",
+      "%value": "any",
+      "isAlias": false,
+      "description": ""
+     }
+    ]
+   }
+  ]
+ },
+ "/api/firewall/d_nat/search_rule": {
+  "rows": [
+   {
+    "uuid": "lockout_1",
+    "ipprotocol": "",
+    "protocol": "tcp",
+    "%protocol": "TCP",
+    "disabled": "0",
+    "nordr": "1",
+    "interface": "lan",
+    "%interface": "LAN",
+    "destination.network": "lanip",
+    "destination.port": "443",
+    "alias_meta_destination.port": [
+     {
+      "value": "443",
+      "%value": "443",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination.network": [
+     {
+      "value": "lanip",
+      "%value": "LAN address",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "descr": "Anti-Lockout Rule",
+    "is_automatic": true,
+    "sort_order": "100000.0000001",
+    "prio_group": "100000"
+   },
+   {
+    "uuid": "lockout_0",
+    "ipprotocol": "",
+    "protocol": "tcp",
+    "%protocol": "TCP",
+    "disabled": "0",
+    "nordr": "1",
+    "interface": "lan",
+    "%interface": "LAN",
+    "destination.network": "lanip",
+    "destination.port": "80",
+    "alias_meta_destination.port": [
+     {
+      "value": "80",
+      "%value": "80",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination.network": [
+     {
+      "value": "lanip",
+      "%value": "LAN address",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "descr": "Anti-Lockout Rule",
+    "is_automatic": true,
+    "sort_order": "100000.0000000",
+    "prio_group": "100000"
+   },
+   {
+    "uuid": "b19be0bf-b6ae-4fb9-9d74-8d6dd115c08c",
+    "sequence": "200",
+    "disabled": "0",
+    "nordr": "0",
+    "interface": "wan",
+    "%interface": "WAN",
+    "ipprotocol": "inet",
+    "%ipprotocol": "IPv4",
+    "protocol": "tcp",
+    "%protocol": "TCP",
+    "source.network": "",
+    "source.address": "",
+    "source.port": "",
+    "source.not": "0",
+    "destination.network": "wanip",
+    "%destination.network": "WAN address",
+    "destination.address": "",
+    "destination.port": "8080",
+    "destination.not": "0",
+    "target": "192.0.2.168",
+    "local-port": "80",
+    "poolopts": "",
+    "log": "0",
+    "category": "",
+    "categories": "",
+    "descr": "web on lan",
+    "tag": "",
+    "tagged": "",
+    "nosync": "0",
+    "natreflection": "",
+    "pass": "",
+    "associated-rule-id": "",
+    "created.username": "root",
+    "created.time": "1796426912.88",
+    "created.description": "/api/api.php made changes",
+    "updated.username": "root",
+    "updated.time": "1796426912.88",
+    "updated.description": "/api/api.php made changes",
+    "category_colors": [],
+    "alias_meta_destination.network": [
+     {
+      "value": "wanip",
+      "%value": "WAN address",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_destination.port": [
+     {
+      "value": "8080",
+      "%value": "8080",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_target": [
+     {
+      "value": "192.0.2.168",
+      "%value": "192.0.2.168",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "alias_meta_local-port": [
+     {
+      "value": "80",
+      "%value": "80",
+      "isAlias": false,
+      "description": ""
+     }
+    ],
+    "sort_order": "400000.0000200",
+    "prio_group": "400000"
+   }
+  ],
+  "rowCount": 1,
+  "total": 1,
+  "current": 1
+ }
+}

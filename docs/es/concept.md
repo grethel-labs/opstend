@@ -39,14 +39,14 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 - Varios nodos se reparten el trabajo; el clúster sobrevive a la pérdida de su líder. Los nodos Proxmox pueden unirse en un clúster de HA.
 - Las máquinas se pueden retirar; a partir de entonces se rechaza su certificado. Los certificados se renuevan solos.
 - Una sola aplicación web para el teléfono y el escritorio, en inglés, alemán, francés, italiano y español. Sus pruebas de navegador se ejecutan en Chromium, Firefox y el motor de Safari (en Linux, no en Mac, iPhone ni PC con Windows reales).
-- Los módulos de red comparten una misma interfaz. Una máquina Linux que enruta entre redes muestra sus redes, VLAN y clientes DHCP, y el tráfico entre ellas se bloquea o se vuelve a permitir como una tarea.
+- Las fuentes de red comparten una misma interfaz, y varias a la vez se unen por dirección MAC, LLDP y dirección. Una máquina Linux que enruta entre redes muestra sus redes, VLAN y clientes DHCP, y el tráfico entre ellas se bloquea o se vuelve a permitir como una tarea.
 
 **Todavía no**
 
-- UniFi se conecta mediante el archivo de configuración y solo se ha probado con datos grabados.
+- OPNsense, OpenWrt, MikroTik y SNMP se han probado en máquinas virtuales, no en switches, cortafuegos ni puntos de acceso físicos; UniFi solo con respuestas grabadas.
 - Por ahora OpsTend solo gestiona Linux. Las máquinas Windows y macOS no se gestionan; sirven para manejar OpsTend en el navegador.
 - Derechos por sede (quién puede gestionar qué lugar).
-- Equipos de red distintos de UniFi y los routers Linux (OpenWrt, OPNsense, MikroTik).
+- SNMP, OPNsense, OpenWrt y MikroTik solo leen; los cambios pasan por UniFi y los routers Linux.
 
 <a id="self-maintenance"></a>
 

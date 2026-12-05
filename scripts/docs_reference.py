@@ -582,7 +582,29 @@ CONFIG_DOCS = {
     "LinuxIntegration.site": "Location",
     "LinuxIntegration.local": "This machine, through the local agent",
     "Integrations.proxmox": "Proxmox VE connections",
-    "Integrations.unifi": "UniFi connections",
+    "Integrations.unifi": "Deprecated: read as `network` entries of type `unifi`",
+    "Integrations.network": "Network sources ([network sources](../network-sources.md))",
+    "NetworkSourceConfig.type": "unifi, snmp, opnsense, openwrt or mikrotik",
+    "NetworkSourceConfig.name": "Name in the app",
+    "NetworkSourceConfig.site": "Location in OpsTend",
+    "NetworkSourceConfig.url": "https://address (unifi, opnsense, openwrt, mikrotik)",
+    "NetworkSourceConfig.cert_file": "Pinned certificate (PEM)",
+    "NetworkSourceConfig.username": "Account (unifi, openwrt, mikrotik)",
+    "NetworkSourceConfig.password_file": "File with its password, mode 0600",
+    "NetworkSourceConfig.api_key": "API key (opnsense)",
+    "NetworkSourceConfig.api_secret_file": "File with the API secret, mode 0600 (opnsense)",
+    "NetworkSourceConfig.unifi_site": "Site name in the UniFi controller",
+    "NetworkSourceConfig.unifi_os": "True for UniFi OS consoles",
+    "NetworkSourceConfig.address": "Address of the device (snmp)",
+    "NetworkSourceConfig.port": "UDP port (snmp)",
+    "NetworkSourceConfig.version": "3 or 2c (snmp)",
+    "NetworkSourceConfig.community_file": "File with the community, mode 0600 (snmp 2c)",
+    "NetworkSourceConfig.user": "User (snmp 3)",
+    "NetworkSourceConfig.auth_protocol": "sha256, sha512, sha384, sha224, sha or md5 (snmp 3)",
+    "NetworkSourceConfig.auth_password_file": "File with the authentication password (snmp 3)",
+    "NetworkSourceConfig.priv_protocol": "aes128, aes256, aes192, des or none (snmp 3)",
+    "NetworkSourceConfig.priv_password_file": "File with the encryption password (snmp 3)",
+    "NetworkSourceConfig.context": "Context name, if the device needs one (snmp 3)",
     "Integrations.linux": "Linux hosts over SSH",
     "ZorecConfig.provider": "none, openai, ollama, anthropic or local (= ollama)",
     "ZorecConfig.label": "Name shown in the app",
@@ -675,8 +697,9 @@ CONCEPT = {lang: "docs/concept.md" if lang == "en" else "docs/de/konzept.md" if 
 DEMO_ONLY = {
     "host.bridge_vlan_aware": "make a Proxmox bridge VLAN-aware (not yet tried on a real host; "
     "the page says how to do it in Proxmox)",
-    "unifi.firewall_block": "add a UniFi firewall rule (needs real UniFi hardware to test)",
-    "unifi.port_vlans": "change the VLANs of a UniFi port (needs real UniFi hardware to test)",
+    "network.firewall_block": "add a firewall rule through a network source (Linux routers "
+    "block between networks with `router.block`)",
+    "network.port_vlans": "change the VLANs of a switch port (never tried on real devices)",
 }
 
 

@@ -1,4 +1,5 @@
 import { VpnTab } from "./Vpn";
+import { NetworkSources, useSources, type SourceInfo } from "./NetworkSources";
 import { PublicEntries } from "./PublicEntry";
 import { useState } from "react";
 import { api, type Device, type Guest, type Host, type Insight, type Job } from "../api";
@@ -8,11 +9,12 @@ import { RoleLegend } from "../components/ServiceRole";
 import { Card, Empty, HealthPill, Kpi, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
 import { go, href, useCan, useData, useRoute, useT } from "../lib";
 
-type Client = { mac: string; name: string | null; ip: string | null; vlan: number | null; device_mac: string | null; port: number | null; wired: boolean; signal_dbm: number | null };
-type Net = { id: string; name: string; vlan: number | null; subnet: string | null; purpose: string; isolated: boolean; source?: string };
-type Rule = { id: string; name: string; action: string; src: string; dst: string; protocol: string; ports: string | null; enabled: boolean; order: number; source?: string };
+type Client = { mac: string; name: string | null; ip: string | null; vlan: number | null; device_mac: string | null; port: number | null; wired: boolean; signal_dbm: number | null; sources?: string[] };
+type Net = { id: string; name: string; vlan: number | null; subnet: string | null; purpose: string; isolated: boolean; source?: string; source_id?: string };
+type Rule = { id: string; name: string; action: string; src: string; dst: string; protocol: string; ports: string | null; enabled: boolean; order: number; source?: string; source_id?: string };
+type Forward = { id: string; name: string; protocol: string; interface: string; external_port: string; target: string; target_port: string | null; enabled: boolean; source: string; source_id: string };
 type NetworkData = {
-  devices: Device[]; clients: Client[]; networks: Net[]; firewall: Rule[]; insights: Insight[];
+  devices: Device[]; clients: Client[]; networks: Net[]; firewall: Rule[]; forwards?: Forward[]; insights: Insight[];
   tunnels: { id: string; name: string; a_host: string; b_host: string; up: boolean }[];
 };
 
@@ -29,13 +31,14 @@ export function Network() {
     { path: "/network/clients", label: "Clients", count: data.clients.length },
     { path: "/network/vlans", label: t("Networks and firewall"), count: data.networks.length },
     { path: "/network/path", label: t("Check a path") },
+    { path: "/network/sources", label: t("Sources") },
     { path: "/network/vpn", label: "VPN" },
   ];
   return (
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow">UniFi · Proxmox · Linux · VPN</div>
+          <div className="eyebrow">{t("Network sources")} · Proxmox · Linux · VPN</div>
           <h1>{t("Network")}</h1>
         </div>
       </div>
@@ -47,6 +50,7 @@ export function Network() {
       {sub === "vlans" && <Vlans data={data} />}
       {sub === "path" && <PathCheck data={data} />}
       {sub === "vpn" && <VpnTab />}
+      {sub === "sources" && <NetworkSources />}
     </>
   );
 }
@@ -136,13 +140,25 @@ function TopologyView() {
   );
 }
 
+/** The names of the sources that report something, for a table column. */
+function sourceNames(sources: SourceInfo[] | null, ids: string[] | undefined) {
+  const named = Object.fromEntries((sources ?? []).map((s) => [s.id, `${s.about.label ?? s.type}: ${s.name}`]));
+  return (ids ?? []).map((id) => named[id] ?? id).join(", ") || "–";
+}
+
+/** Whether a source of the device can make this change. */
+export function canDo(sources: SourceInfo[] | null, ids: string[] | undefined, action: string) {
+  return (sources ?? []).some((s) => (ids ?? []).includes(s.id) && s.capabilities.includes(action));
+}
+
 function Devices({ data }: { data: NetworkData }) {
   const t = useT();
+  const { data: sources } = useSources();
   const kind = { gateway: "Gateway", switch: "Switch", ap: t("Access point"), other: t("Device") };
   return (
     <Card flush>
       <div className="table-wrap" tabIndex={0}><table>
-        <thead><tr><th>{t("Device")}</th><th>{t("Kind")}</th><th className="hide-sm">{t("Address")}</th><th>{t("Ports up")}</th><th>Firmware</th><th>{t("State")}</th></tr></thead>
+        <thead><tr><th>{t("Device")}</th><th>{t("Kind")}</th><th className="hide-sm">{t("Address")}</th><th>{t("Ports up")}</th><th>Firmware</th><th className="hide-sm">{t("Source")}</th><th>{t("State")}</th></tr></thead>
         <tbody>{data.devices.map((d) => (
           <tr key={d.id} className="link" onClick={() => go(`/devices/${encodeURIComponent(d.id)}`)}>
             <td><b>{d.name}</b><span className="sub">{d.model}</span></td>
@@ -150,6 +166,7 @@ function Devices({ data }: { data: NetworkData }) {
             <td className="hide-sm mono">{d.address}</td>
             <td className="num">{d.ports.filter((p) => p.up).length} / {d.ports.length}</td>
             <td>{d.firmware}{d.upgrade_to && <span className="sub">→ {d.upgrade_to}</span>}</td>
+            <td className="hide-sm small">{sourceNames(sources, d.sources)}</td>
             <td><HealthPill health={d.health} /></td>
           </tr>
         ))}</tbody>
@@ -162,7 +179,9 @@ function Clients({ data }: { data: NetworkData }) {
   const t = useT();
   const canAct = useCan("operator");
   const flow = useJobFlow();
+  const { data: sources } = useSources();
   const devices = Object.fromEntries(data.devices.map((d) => [d.mac, d.name]));
+  const owner = Object.fromEntries(data.devices.map((d) => [d.mac, d.sources ?? []]));
   const visible = data.clients.filter((c) => c.name);
   return (
     <Card flush>
@@ -175,7 +194,7 @@ function Clients({ data }: { data: NetworkData }) {
             <td className="num">{c.vlan ?? 1}</td>
             <td>{devices[c.device_mac ?? ""] ?? "–"}{c.wired && c.port ? ` · ${t("Port {port}", { port: c.port })}` : c.wired ? "" : ` · ${t("Wi-Fi")}`}</td>
             <td className="num">{c.signal_dbm != null ? <span className={c.signal_dbm <= -75 ? "pill warn plain" : ""}>{c.signal_dbm} dBm</span> : "–"}</td>
-            <td>{canAct && <button className="btn small" onClick={() => flow.start(() => api.post<Job>("/api/jobs", { title: t("Block {c_name}", { c_name: c.name }), target: `client:${c.mac}`, steps: [{ action: "unifi.client_block", params: { mac: c.mac, block: true } }] }))}>{t("Block")}</button>}</td>
+            <td>{canAct && canDo(sources, [...(c.sources ?? []), ...(owner[c.device_mac ?? ""] ?? [])], "client_block") && <button className="btn small" onClick={() => flow.start(() => api.post<Job>("/api/jobs", { title: t("Block {c_name}", { c_name: c.name }), target: `client:${c.mac}`, steps: [{ action: "network.client_block", params: { mac: c.mac, block: true } }] }))}>{t("Block")}</button>}</td>
           </tr>
         ))}</tbody>
       </table></div>
@@ -188,7 +207,9 @@ function Vlans({ data }: { data: NetworkData }) {
   const t = useT();
   const flow = useJobFlow();
   const canAct = useCan("operator");
+  const { data: sources } = useSources();
   const routed = data.networks.filter((n) => n.source === "linux-router");
+  const forwards = data.forwards ?? [];
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const name = (id: string) => data.networks.find((n) => n.id === id)?.name ?? id.replace("net:", "");
@@ -199,7 +220,7 @@ function Vlans({ data }: { data: NetworkData }) {
         <div className="table-wrap" tabIndex={0}><table>
           <thead><tr><th>{t("Network")}</th><th>VLAN</th><th>Subnetz</th><th>{t("Isolated")}</th></tr></thead>
           <tbody>{data.networks.map((n) => (
-            <tr key={n.id}><td><b>{n.name}</b><span className="sub">{n.source === "linux-router" ? t("Linux router") : n.purpose}</span></td><td className="num">{n.vlan ?? 1}</td><td className="mono">{n.subnet}</td><td>{n.isolated ? <span className="pill ok plain">{t("yes")}</span> : "–"}</td></tr>
+            <tr key={n.id}><td><b>{n.name}</b><span className="sub">{[n.purpose, n.source_id ? sourceNames(sources, [n.source_id]) : n.source === "linux-router" ? t("Linux router") : ""].filter(Boolean).join(" · ")}</span></td><td className="num">{n.vlan ?? 1}</td><td className="mono">{n.subnet}</td><td>{n.isolated ? <span className="pill ok plain">{t("yes")}</span> : "–"}</td></tr>
           ))}</tbody>
         </table></div>
       </Card>
@@ -207,12 +228,22 @@ function Vlans({ data }: { data: NetworkData }) {
         <div className="table-wrap" tabIndex={0}><table>
           <thead><tr><th>#</th><th>{t("Rule")}</th><th>{t("From → To")}</th><th>{t("Effect")}</th></tr></thead>
           <tbody>{data.firewall.map((r) => (
-            <tr key={r.id}><td className="num">{r.order}</td><td><b>{r.name}</b>{r.ports && <span className="sub">{r.protocol} {r.ports}</span>}</td><td>{name(r.src)} → {name(r.dst)}</td><td><span className={`pill ${r.action === "allow" ? "ok" : "bad"} plain`}>{r.action === "allow" ? t("allow") : t("drop")}</span>
+            <tr key={r.id}><td className="num">{r.order}</td><td><b>{r.name}</b>{r.ports && <span className="sub">{r.protocol} {r.ports}</span>}{r.source_id && <span className="sub">{sourceNames(sources, [r.source_id])}</span>}</td><td>{name(r.src)} → {name(r.dst)}</td><td><span className={`pill ${r.action === "allow" ? "ok" : "bad"} plain`}>{r.action === "allow" ? t("allow") : t("drop")}</span>
               {r.source === "linux-router" && canAct && <button className="btn small" onClick={() => flow.start(() => api.post<Job>("/api/network/blocks/remove", { rule: r.id }))}>{t("Allow again")}</button>}</td></tr>
           ))}</tbody>
         </table></div>
       </Card>
     </div>
+    {forwards.length > 0 && (
+      <Card title={t("Port forwards")} sub={t("What is reachable from outside, as the firewall or router reports it")} flush>
+        <div className="table-wrap" tabIndex={0}><table>
+          <thead><tr><th>{t("Name")}</th><th>{t("Outside")}</th><th>{t("Goes to")}</th><th className="hide-sm">{t("Source")}</th><th>{t("State")}</th></tr></thead>
+          <tbody>{forwards.map((f) => (
+            <tr key={f.id} data-testid="forward"><td><b>{f.name || "–"}</b></td><td className="mono">{f.protocol} {f.external_port}{f.interface ? ` (${f.interface})` : ""}</td><td className="mono">{f.target}{f.target_port ? `:${f.target_port}` : ""}</td><td className="hide-sm small">{sourceNames(sources, [f.source_id])}</td><td>{f.enabled ? <span className="pill ok plain">{t("on")}</span> : <span className="pill plain">{t("off")}</span>}</td></tr>
+          ))}</tbody>
+        </table></div>
+      </Card>
+    )}
     {routed.length > 1 && canAct && (
       <Card title={t("Block traffic between networks")} sub={t("On a Linux router OpsTend manages: a rule in OpsTend's own table, set as a job that can be rolled back.")}>
         <form className="row" onSubmit={(e) => { e.preventDefault(); flow.start(() => api.post<Job>("/api/network/blocks", { source: from || routed[0].id, target: to || routed[1].id })); }}>

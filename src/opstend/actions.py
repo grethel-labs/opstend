@@ -2,7 +2,7 @@
 
 Each action has a description for the preview, the facts its preview depends
 on (for stale-preview detection), and is executed by a backend. The live
-backend talks to Proxmox, Linux hosts and UniFi; the demo backend simulates
+backend talks to Proxmox, Linux hosts and network sources; the demo backend simulates
 the same effects on the example data so every flow can be tried safely.
 """
 
@@ -24,6 +24,7 @@ from opstend.core.models import Guest, GuestKind, GuestState, Health
 from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.i18n import tr
+from opstend.network.sources import Action
 from opstend.workloads import closeoff
 
 
@@ -331,7 +332,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             Category.NETWORK,
             lambda p: tr("Make bridge {bridge} VLAN-aware", bridge=p["bridge"]),
         ),
-        "unifi.port_vlans": (
+        "network.port_vlans": (
             Category.NETWORK,
             lambda p: tr(
                 "Allow VLAN {add_vlan} on {d_p} port {p_port}",
@@ -340,7 +341,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 p_port=p["port"],
             ),
         ),
-        "unifi.port_profile": (
+        "network.port_profile": (
             Category.NETWORK,
             lambda p: tr(
                 "Assign profile {profile} to {d_p} port {p_port}",
@@ -349,19 +350,19 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 p_port=p["port"],
             ),
         ),
-        "unifi.device_restart": (
+        "network.device_restart": (
             Category.POWER,
             lambda p: tr("Restart {d_p}", d_p=d(p)),
         ),
-        "unifi.device_upgrade": (
+        "network.device_upgrade": (
             Category.UPGRADE,
             lambda p: tr("Install firmware on {d_p}", d_p=d(p)),
         ),
-        "unifi.poe_cycle": (
+        "network.poe_cycle": (
             Category.POWER,
             lambda p: tr("Power-cycle PoE on {d_p} port {p_port}", d_p=d(p), p_port=p["port"]),
         ),
-        "unifi.client_block": (
+        "network.client_block": (
             Category.NETWORK,
             lambda p: (
                 tr("Block client {mac}", mac=p["mac"])
@@ -369,7 +370,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 else tr("Unblock client {mac}", mac=p["mac"])
             ),
         ),
-        "unifi.firewall_block": (
+        "network.firewall_block": (
             Category.NETWORK,
             lambda p: tr(
                 "Block traffic {name_store_network_p_src} → {name_store_network_p_dst}",
@@ -879,7 +880,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "guest.snapshot_rollback": lambda p, s: [
         x["name"] for x in (s.get("guest", p["guest"]) or {}).get("snapshots", [])
     ],
-    "unifi.port_vlans": lambda p, s: next(
+    "network.port_vlans": lambda p, s: next(
         (
             x
             for x in (s.get("device", p["device"]) or {}).get("ports", [])
@@ -908,13 +909,14 @@ def not_live_because(action: str) -> str:
             'done this on a real Proxmox host yet. Turn on "VLAN aware" for the bridge in '
             "Proxmox under System, Network; OpsTend sees the change."
         ),
-        "unifi.port_vlans": tr(
-            "Changing UniFi devices has not been tested against real UniFi hardware yet. Change "
-            "the port profile in the UniFi app; OpsTend sees the change."
+        "network.port_vlans": tr(
+            "No network source changes the VLANs of a port from OpsTend: it was never tried on "
+            "real devices. Change the port in the device's own app (UniFi: the port profile); "
+            "OpsTend sees the change."
         ),
-        "unifi.firewall_block": tr(
-            "Changing UniFi devices has not been tested against real UniFi hardware yet. Add the "
-            "rule in the UniFi app; OpsTend sees the change."
+        "network.firewall_block": tr(
+            "OpsTend sets firewall rules only on Linux routers it manages. Add the rule in "
+            "your firewall's own interface; OpsTend sees the change."
         ),
     }
     return str(
@@ -940,34 +942,68 @@ def _unavailable(action: str) -> Callable[[dict[str, Any]], str]:
 NOT_YET_LIVE = frozenset(
     {
         "host.bridge_vlan_aware",
-        "unifi.firewall_block",
-        "unifi.port_vlans",
+        "network.firewall_block",
+        "network.port_vlans",
     }
 )
 
 
+# Earlier names of actions, from when UniFi was the only network source. Jobs, policies
+# and programs that use them keep working; they run the action of the new name.
+ALIASES = {
+    f"unifi.{name}": f"network.{name}"
+    for name in (
+        "port_vlans", "port_profile", "device_restart", "device_upgrade", "poe_cycle",
+        "client_block", "firewall_block",
+    )
+}  # fmt: skip
+
+
+def canonical(action: str) -> str:
+    return ALIASES.get(action, action)
+
+
+def _needs_source(
+    backend: LiveBackend, action: str, describe: Callable[[dict[str, Any]], str]
+) -> Callable[[dict[str, Any]], str]:
+    """Real systems refuse a network change in the preview when no source of the device
+    can make it."""
+
+    def check(params: dict[str, Any]) -> str:
+        backend.source_for(action, params)
+        return describe(params)
+
+    return check
+
+
 def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
-    for name, (category, describe) in descriptions(store).items():
-        if isinstance(backend, LiveBackend) and name in NOT_YET_LIVE:
-            describe = _unavailable(name)
+    described = descriptions(store)
+    names = {**{n: n for n in described}, **ALIASES}
+    for name, real in names.items():
+        category, describe = described[real]
+        if isinstance(backend, LiveBackend) and real in NOT_YET_LIVE:
+            describe = _unavailable(real)
+        elif isinstance(backend, LiveBackend) and real.startswith("network."):
+            describe = _needs_source(backend, real, describe)
         if isinstance(backend, DemoBackend) and name.startswith("secrets."):
             describe = _real_systems_only
 
         def make(
             action: str,
+            real: str = real,
             category: str = category,
             describe: Callable[[dict[str, Any]], str] = describe,
         ) -> FunctionAction:
             async def execute(params: dict[str, Any], ctx: Context) -> dict[str, Any]:
-                if action in WITH_JOB:  # it says on its job how far it is
+                if real in WITH_JOB:  # it says on its job how far it is
                     params = {**params, "job": ctx.job.id}
-                return await backend.call(action, params)
+                return await backend.call(real, params)
 
             async def check(params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
-                return await backend.verify(action, params, result)
+                return await backend.verify(real, params, result)
 
             async def undo(params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
-                await backend.undo(action, params, result)
+                await backend.undo(real, params, result)
 
             return FunctionAction(
                 action,
@@ -975,8 +1011,8 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
                 describe=describe,
                 execute=execute,
                 check=check,
-                undo=undo if action in backend.reversible else None,
-                facts=FACTS.get(action),
+                undo=undo if real in backend.reversible else None,
+                facts=FACTS.get(real),
             )
 
         registry.register(make(name))
@@ -1118,14 +1154,14 @@ class DemoBackend:
                 if f["target"] == p["host"] and f["kind"] == "vulnerability":
                     s.put("finding", f["id"], {**f, "resolved_at": f.get("resolved_at") or now})
             return {"installed": done}
-        if action == "unifi.port_vlans":
+        if action == "network.port_vlans":
             dev = s.get("device", p["device"]) or {}
             for port in dev.get("ports", []):
                 if port["index"] == p["port"] and p["add_vlan"] not in port["tagged_vlans"]:
                     port["tagged_vlans"] = sorted([*port["tagged_vlans"], p["add_vlan"]])
             s.put("device", p["device"], dev)
             return {"added": p["add_vlan"]}
-        if action == "unifi.device_upgrade":
+        if action == "network.device_upgrade":
             await self._wait(3)
             dev = s.get("device", p["device"]) or {}
             dev["firmware"], dev["upgrade_to"] = dev.get("upgrade_to") or dev["firmware"], None
@@ -1267,7 +1303,7 @@ class DemoBackend:
                 "suspend": "paused",
             }[p["action"]]
             return bool(self._guest(p["guest"])["state"] == want)
-        if action == "unifi.port_vlans":
+        if action == "network.port_vlans":
             dev = self.store.get("device", p["device"]) or {}
             return any(
                 x["index"] == p["port"] and p["add_vlan"] in x["tagged_vlans"]
@@ -1317,12 +1353,15 @@ class LiveBackend:
         self,
         store: Store,
         compute: dict[str, Compute],
-        unifi: dict[str, Any],
+        network: dict[str, Any] | Callable[[], dict[str, Any]],
         linux: dict[str, Any],
     ) -> None:
         self.store = store
         self.compute = compute  # host id prefix -> adapter
-        self.unifi = unifi  # site -> Unifi adapter
+        # The network sources by id; a callable, so sources added later are found.
+        self.sources: Callable[[], dict[str, Any]] = (
+            network if callable(network) else (lambda: dict(network))
+        )
         self.linux = linux  # host id -> Linux adapter (also Proxmox hosts via SSH)
         self.node_update: Any = None  # set by the runtime: (node id, version) -> result
         self.write: Any = None  # set by the runtime: replicated write
@@ -1499,33 +1538,43 @@ class LiveBackend:
             await host.detect()
             await host.upgrade(security_only=bool(p.get("security_only")))
             return {"reboot": await host.reboot_required()}
-        if action.startswith("unifi."):
-            dev = self.store.get("device", p.get("device", "")) or {}
-            unifi = self.unifi.get(dev.get("site", "default")) or next(iter(self.unifi.values()))
-            mac = dev.get("mac", "")
-            if action == "unifi.device_restart":
-                await unifi.restart_device(mac)
-            elif action == "unifi.device_upgrade":
-                await unifi.upgrade_device(mac)
-            elif action == "unifi.poe_cycle":
-                await unifi.power_cycle_port(mac, p["port"])
-            elif action == "unifi.client_block":
-                await unifi.block_client(p["mac"], p.get("block", True))
-            elif action == "unifi.port_profile":
-                raw = await unifi.raw_device(mac)
-                prev = await unifi.set_port_profile(
-                    raw["_id"], p["port"], p["profile"], raw.get("port_overrides", [])
-                )
-                return {"device_id": raw["_id"], "previous": prev}
-            else:
-                raise RuntimeError(
-                    tr(
-                        "{action} needs a port profile; choose one in the network view",
-                        action=action,
-                    )
-                )
-            return {}
+        if action.startswith("network.") and action not in NOT_YET_LIVE:
+            source, target = self.source_for(action, p)
+            return await source.act(Action(action.removeprefix("network.")), target, p)
         raise RuntimeError(tr("{action} is not available on live systems yet", action=action))
+
+    def source_for(self, action: str, p: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+        """The network source that makes this change, and the stored device or client it
+        changes. Prefers the sources that report the device; refuses if none can."""
+        wanted = Action(canonical(action).removeprefix("network."))
+        sources = self.sources()
+        if wanted == Action.CLIENT_BLOCK:
+            target = self.store.get("client", str(p.get("mac", "")).lower()) or {
+                "mac": p.get("mac")
+            }
+            device = next(
+                (d for d in self.store.list("device")
+                 if target.get("device_mac") and d.get("mac") == target.get("device_mac")),
+                {},
+            )  # fmt: skip
+            ids = [*target.get("sources", []), *device.get("sources", [])]
+        else:
+            target = device = self.store.get("device", str(p.get("device", ""))) or {}
+            ids = list(device.get("sources", []))
+        site = device.get("site")
+        # Devices stored before sources were recorded: a source of the same site.
+        ids += [k for k, v in sources.items() if getattr(v, "site", None) == site]
+        for sid in ids:
+            source = sources.get(sid)
+            if source is not None and wanted in source.actions:
+                return source, target
+        raise JobError(
+            tr(
+                "No network source of {name} can do this ({action}).",
+                name=target.get("name") or target.get("mac") or p.get("device") or "?",
+                action=wanted.value,
+            )
+        )
 
     update_every = 5.0  # how often to look whether a node runs the new version
     update_patience = 1200.0  # seconds one node may take
@@ -1682,7 +1731,7 @@ class LiveBackend:
                 doc["state"] = "testing" if wl.environment == "sandbox" else "running"
             await self._save_workload(doc)
             if failed:
-                raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
+                raise RuntimeError(manager.checks_failed(failed))
             return {"later": True} if later else {}
         if action == "workload.move":
             return await self._move(wl, doc, p)
@@ -1767,7 +1816,7 @@ class LiveBackend:
             await manager.execute(plan, runner, self.vault)
         failed = [t for t in await manager.smoke_tests(wl, runner) if not t["ok"]]
         if failed:
-            raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
+            raise RuntimeError(manager.checks_failed(failed))
         # Judge the repaired application by new checks, not by the old failures.
         await self.write(
             {"op": "put", "kind": "service", "id": svc["id"], "data": {**svc, "checks": []}}
@@ -2003,7 +2052,7 @@ class LiveBackend:
         return True
 
     reversible = frozenset(
-        {"adapter.build", "vpn.access", "unifi.port_profile", "workload.close", "secrets.move",
+        {"adapter.build", "vpn.access", "network.port_profile", "workload.close", "secrets.move",
          "router.block", "router.unblock", "model_service.connect", "model_service.forget",
          "vulnerability_data.use", *ENTRY_REVERSIBLE}
     )  # fmt: skip
@@ -2051,9 +2100,6 @@ class LiveBackend:
         if action == "vpn.access" and "before" in result:
             await self.vpn().set_access(p["peer"], result["before"])
             return
-        if action == "unifi.port_profile" and "previous" in result:
-            dev = self.store.get("device", p["device"]) or {}
-            unifi = self.unifi.get(dev.get("site", "default")) or next(iter(self.unifi.values()))
-            await unifi._call(
-                "PUT", f"/rest/device/{result['device_id']}", {"port_overrides": result["previous"]}
-            )
+        if action == "network.port_profile" and "previous" in result:
+            source, target = self.source_for(action, p)
+            await source.undo(Action.PORT_PROFILE, target, p, result)

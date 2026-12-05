@@ -1,6 +1,7 @@
-"""One network graph across UniFi, Proxmox, Linux and VPN.
+"""One network graph across network sources, Proxmox, Linux and VPN.
 
-UniFi knows switches, ports and clients. Proxmox and Linux know bridges, VLAN
+Network sources (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux routers) know switches,
+ports and clients. Proxmox and Linux know bridges, VLAN
 tags and guest NICs. VPN and the reverse proxy know tunnels and publications.
 OpsTend joins them by MAC address, LLDP and uplink data, so a path can be
 followed from a laptop on Wi-Fi through the switch port, the VLAN, the
@@ -148,8 +149,9 @@ def build(
                 },
             )
         )
-        by_mac[d.mac] = d
-        g.mac_owner[d.mac] = d.id
+        for mac in [d.mac, *d.macs, *([d.chassis_id] if d.chassis_id else [])]:
+            by_mac[mac] = d
+            g.mac_owner[mac] = d.id
     if any(DeviceKind(d.kind) == DeviceKind.GATEWAY for d in devices):
         g.add(Vertex("internet", "internet", "Internet"))
     for h in hosts:

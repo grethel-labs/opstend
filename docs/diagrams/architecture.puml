@@ -14,7 +14,7 @@ package "Every OpsTend node" as node {
 node "Other OpsTend nodes\n(voters and learners)" as peers
 node "Proxmox VE" as pve
 node "Linux servers\n(any distro / arch)" as linux
-node "UniFi console" as unifi
+node "Network sources\n(UniFi, SNMP, OPNsense,\nOpenWrt, MikroTik)" as unifi
 cloud "Sigstore-signed\nGitHub releases" as rel
 op --> api : HTTPS, session + CSRF
 api --> jobs
@@ -25,6 +25,6 @@ state <--> peers : Raft over mutual TLS
 jobs --> agent : allowlisted argv
 jobs --> pve : API token, pinned cert
 jobs --> linux : SSH, pinned host key
-jobs --> unifi : local account, pinned cert
+jobs --> unifi : least-privilege account, pinned cert / SNMPv3
 serve ..> rel : self-update, verified
 @enduml

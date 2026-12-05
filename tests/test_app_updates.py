@@ -33,7 +33,9 @@ OLD = "sha256:" + "b" * 64
             "minor",
             [("minor", "2.3.0"), ("major", "3.0.1")],
         ),
-        ("2.2.3", ["2.2.5", "2.3.0"], "patch", [("patch", "2.2.5")]),
+        ("2.2.3", ["2.2.5", "2.3.0"], "patch", [("patch", "2.2.5"), ("major", "2.3.0")]),
+        # Beyond the adapter's level: offered, but only for a person to choose.
+        ("0.1.0", ["0.2.0", "0.3.0", "0.3.0-vulkan"], "patch", [("major", "0.3.0")]),
         ("2.2.3", ["2.2.5", "2.2.4"], "minor", [("patch", "2.2.5")]),
         ("2.1", ["2.0", "2.1", "2.10", "2.2"], "minor", [("minor", "2.10")]),
         ("17-alpine", ["17.5-alpine", "18-alpine", "18"], "minor", [("major", "18-alpine")]),
@@ -505,3 +507,22 @@ def test_the_preview_names_the_digest_and_a_tag_that_moved_makes_it_stale():
                            json={"fingerprint": job["fingerprint"]})  # fmt: skip
         assert late.status_code == 409 and "changed after the preview" in late.text
         assert client.get(f"/api/jobs/{job['id']}").json()["job"]["state"] == "rejected"
+
+
+def test_a_failed_check_is_named_with_what_it_said():
+    from opstend.workloads.manager import checks_failed
+
+    text = checks_failed(
+        [
+            {
+                "name": "The API port accepts connections",
+                "ok": False,
+                "detail": "curl: (7) refused",
+            },
+            {"name": "The outbound proxy answers", "ok": False, "detail": ""},
+        ]
+    )
+    assert text == (
+        "Failed checks: The API port accepts connections: curl: (7) refused; "
+        "The outbound proxy answers"
+    )

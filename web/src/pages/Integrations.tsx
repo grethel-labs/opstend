@@ -2,6 +2,7 @@ import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading } from "../components/ui";
 import { href, useCan, useData, useT } from "../lib";
+import { NetworkSources } from "./NetworkSources";
 
 type Integration = { id: string; type: string; name: string; cluster: string; corosync?: string | null; urls: string[]; source: "ui" | "config"; added_at?: string };
 
@@ -11,6 +12,7 @@ export function Integrations() {
   const { data, reload } = useData<Integration[]>("/api/integrations", ["tick", "job"]);
   if (!data) return <Loading />;
   return (
+    <>
     <Card title={t("Connected systems")} sub={t("Tokens are stored encrypted in the cluster. Removing a connection deletes its token and its inventory.")}
       action={isAdmin && <a className="btn small primary" href={href("/infra/add")}><Icon name="plus" size={14} />{t("Add")}</a>} flush>
       {data.length === 0 && <Empty>{t("No connections yet.")}</Empty>}
@@ -26,5 +28,7 @@ export function Integrations() {
         </div>
       ))}
     </Card>
+    <NetworkSources />
+    </>
   );
 }
