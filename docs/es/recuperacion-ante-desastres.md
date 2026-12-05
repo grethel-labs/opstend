@@ -145,6 +145,39 @@ sobrevivido, el que descargaste o el que guardó `opstend recovery fetch`.
    Pide el código de recuperación. `--code-file` lo lee de un archivo en su lugar.
 3. Inicia sesión con tu cuenta como antes.
 
+### Dos máquinas nunca son el mismo controlador
+
+Dos máquinas con el nombre de un mismo controlador reclamarían ambas su voto. Antes de
+escribir nada, la restauración comprueba si otra máquina ya es el controlador que has
+indicado. Para ello usa los certificados del clúster que contiene la copia: solo cuentan
+las máquinas de este clúster.
+
+1. **Su última dirección.** Si el controlador todavía responde allí con su propio
+   certificado, la restauración se detiene: *«b todavía responde en 192.0.2.12 como este
+   controlador. Restáuralo solo cuando esa máquina esté apagada para siempre: detén
+   OpsTend allí o apágala y vuelve a intentarlo.»* Cada dirección tiene tres segundos;
+   una que no responde, o en la que responde otra cosa, se puede sustituir.
+2. **Los demás controladores de la copia.** Cada uno de los que responden en cinco
+   segundos dice lo que sabe:
+   - tuvo noticias de ese controlador en los últimos 90 segundos: otra máquina todavía
+     funciona como él. Apaga esa máquina, espera dos minutos y vuelve a intentarlo.
+   - una máquina se restauró como él, o se unió al clúster como él, **después de hacerse
+     la copia**: ahora el controlador es esa máquina. Si ya no existe, restaura desde una
+     copia más reciente; el controlador que respondió las guarda en
+     `/var/lib/opstend/recovery/`. Para ello el clúster anota en su estado cada
+     restauración y cada incorporación.
+
+Cuando pudo comprobarlo todo, dice con quién: *«Comprobado con a, c: ninguna otra máquina
+es b.»* Cuando no pudo preguntar a nadie - la dirección antigua y los demás controladores
+callan, como tras un desastre real -, la restauración continúa y dice que no pudo
+comprobarlo. Entonces te toca a ti asegurarte de que la máquina antigua siga apagada.
+
+No hay ninguna opción para restaurar a pesar de un rechazo. Cada rechazo se basa en lo
+que dijo una máquina del clúster, y cada uno tiene una salida que no la necesita: apagar
+la otra máquina o usar una copia más reciente. Saltárselo solo crearía dos máquinas con
+una misma identidad. La misma comprobación se hace dondequiera que empiece una
+restauración, no solo en este comando.
+
 Qué esperar:
 
 - Las máquinas que sobrevivieron vuelven a conectarse por sí solas. La VPN de OpsTend

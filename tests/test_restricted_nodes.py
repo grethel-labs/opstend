@@ -264,6 +264,10 @@ def test_whoever_makes_the_code_decides_that_a_node_is_external(cluster):
         )
 
     assert join("node-new", "new", external=True).status_code == 200
+    arrived = __import__("json").loads(rt.store.meta("arrivals"))["node-new"]
+    assert arrived["how"] == "joined" and arrived["address"] == "10.213.0.9", (
+        "a restore from an older copy must not make a second machine this node"
+    )
     managed = {"external": "yes", "trust": "managed", "voter": "no"}
     assert rt.store.get("node", "node-new")["labels"] == managed
     # Only whoever made the code can say that a node elsewhere is fully trusted.

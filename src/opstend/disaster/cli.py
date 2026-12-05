@@ -281,6 +281,7 @@ def _run(args: argparse.Namespace) -> int:
             take_over=args.take_over,
         )
         _give_back(data, owner)
+        print(done["checked"])
         print(f"Restored. This machine is now the controller '{done['node']}'.")
     else:
         if not args.force:

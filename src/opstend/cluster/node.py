@@ -52,6 +52,7 @@ from opstend.cluster.transport import decode, decode_append, encode
 from opstend.core.models import Node, Trust, Usage
 from opstend.core.store import StaleKey
 from opstend.disaster import copies as state_copies
+from opstend.disaster import guard as restore_guard
 from opstend.disaster.copies import NAME
 from opstend.i18n import tr
 from opstend.secrets import KEY_ID, seal_for
@@ -405,6 +406,9 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
         peers = json.loads(rt.store.meta("peers") or "{}")
         peers[node_id] = f"https://{info.get('address')}:{info.get('cluster_port', 47471)}"
         await rt.write({"op": "meta", "key": "peers", "value": json.dumps(peers)})
+        # A restore from a copy older than this must not make a second machine this node.
+        arrived = restore_guard.arrival(rt.store, node_id, "joined", joining["address"])
+        await rt.write({"op": "meta", "key": restore_guard.ARRIVALS, "value": arrived})
         rt.audit.record("cluster", "node.join", f"node/{node_id}")
         from cryptography import x509
         from cryptography.hazmat.primitives import serialization
@@ -702,6 +706,15 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             media_type="application/octet-stream",
             headers={"x-opstend-name": names[-1]},
         )
+
+    @app.post("/cluster/recovery/controller")
+    async def recovery_controller(body: dict[str, Any]) -> dict[str, Any]:
+        """A machine about to be restored as a controller asks first whether another
+        machine already is it (see disaster.guard): when this node last heard of it, and
+        when a machine last joined or was restored as it. Not open to nodes that only
+        carry out (see peers).
+        """
+        return restore_guard.report(rt.store, str(body.get("node", ""))[:128])
 
     @app.post("/cluster/volume/grant")
     async def volume_grant(body: dict[str, Any], request: Request) -> dict[str, str]:

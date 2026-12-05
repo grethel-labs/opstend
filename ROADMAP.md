@@ -161,9 +161,6 @@ applications that belong together, changes through SNMP, OPNsense, OpenWrt and
 MikroTik (they read; see *Built*), release notes and advisories of applications,
 QDevice and ZFS replication, reading documentation on the web, acceptance on real hardware.
 
-Found on the way to 1.0 and still open: nothing stops two machines from being restored
-as the same controller.
-
 ### Decided for after 1.0
 
 On 3 December 2026 OpsTend was compared with similar projects: Proxmox Datacenter

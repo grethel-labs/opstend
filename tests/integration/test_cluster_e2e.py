@@ -702,3 +702,61 @@ def test_a_controller_without_its_vote_comes_back_from_a_snapshot_and_catches_up
     finally:
         for n in nodes:
             n.stop()
+
+
+def test_no_second_machine_is_restored_as_a_controller_that_still_runs(tmp_path):
+    """The guard on the real path: `opstend recovery restore` on a fresh machine, with a
+    real copy, against real controllers. While b runs it answers as itself; right after
+    it stopped, the others still heard from it.
+    """
+    a = Node(tmp_path, "a")
+    nodes = [a]
+    try:
+        a.wait()
+        a.login()
+        until(lambda: a.cluster()["raft"]["role"] == "leader", 20)
+        for name in ("b", "c"):
+            token = a.client.post("/api/cluster/tokens").json()["token"]
+            nodes.append(Node(tmp_path, name, token))
+        b = nodes[1]
+        until(lambda: len(a.cluster()["raft"]["voters"]) == 3)
+        kit = a.client.post("/api/disaster/kit", json={"your_password": "correct horse battery"})
+        assert kit.status_code == 200, kit.text
+        (tmp_path / "code").write_text(kit.json()["code"])
+        copy = until(lambda: (r := a.client.get("/api/disaster/copy")).status_code == 200 and r)
+        (tmp_path / "copy.opr").write_bytes(copy.content)
+        fresh = tmp_path / "fresh"
+        (fresh / "data").mkdir(parents=True)
+        (fresh / "opstend.yaml").write_text(
+            json.dumps(
+                {
+                    "node": {"id": "node-fresh", "name": "fresh", "address": "127.0.0.1"},
+                    "data_dir": str(fresh / "data"),
+                    "listen": {
+                        "web": f"127.0.0.1:{free_port()}",
+                        "cluster": f"127.0.0.1:{free_port()}",
+                    },
+                }
+            )
+        )
+
+        def restore_as_b():
+            return subprocess.run(
+                [sys.executable, "-m", "opstend", "recovery", "restore", str(tmp_path / "copy.opr"),
+                 "--as", "b", "--code-file", str(tmp_path / "code"),
+                 "--config", str(fresh / "opstend.yaml"), "--yes"],
+                capture_output=True, text=True, timeout=60,
+            )  # fmt: skip
+
+        running = restore_as_b()
+        assert running.returncode == 1, running.stdout + running.stderr
+        assert "b still answers at 127.0.0.1 as this controller" in running.stderr
+        b.stop()
+        nodes.remove(b)
+        stopped = restore_as_b()
+        assert stopped.returncode == 1, stopped.stdout + stopped.stderr
+        assert " heard from b at 127.0.0.1 " in stopped.stderr, stopped.stderr
+        assert not (fresh / "data" / "cluster").exists(), "nothing was written"
+    finally:
+        for n in nodes:
+            n.stop()
