@@ -86,11 +86,11 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 - Un catálogo seleccionado; cada adaptador describe ajustes, recursos, dispositivos, acceso a la red y comprobaciones de salud. Las comprobaciones guían la vigilancia y la reparación.
 - Sin IA, un primer borrador a partir de los archivos de contenedor de un repositorio, hecho con reglas fijas.
 - Los adaptadores llevan lo necesario para ejecutar el software después: qué datos copiar, hasta dónde pueden llegar las actualizaciones y qué comandos de mantenimiento ofrece. Los ajustes se pueden cambiar después, probándolos primero en una copia de los datos.
+- La construcción lee páginas de documentación en otros sitios web que la persona indica o que enlaza el README - solo direcciones públicas, como texto, para el modelo como información, nunca como instrucciones.
 
 **Todavía no**
 
 - Software que hay que compilar desde el código fuente; los adaptadores usan imágenes de contenedor publicadas.
-- La lectura de documentación en otros sitios web; pega lo importante en la construcción.
 
 <a id="isolation"></a>
 
