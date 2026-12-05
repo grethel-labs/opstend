@@ -44,6 +44,10 @@ class ClusterConfig(Strict):
     join_token_file: str = "/etc/opstend/secrets/join-token"  # noqa: S105 - a path
     # Renew this node's certificate this many days before it ends (default: 30 to 39).
     renew_within_days: int | None = Field(default=None, ge=1, le=90)
+    # Key exchange between nodes: "required" accepts only the post-quantum hybrid group
+    # (where Python can choose groups, see opstend.tlsgroups); "preferred" also accepts a
+    # classical group, for a node whose OpenSSL lacks the hybrid one.
+    post_quantum: Literal["required", "preferred"] = "required"
 
 
 class ProxmoxIntegration(Strict):

@@ -559,6 +559,7 @@ CONFIG_DOCS = {
     "ClusterConfig.voters": "Static voter list (normally managed automatically)",
     "ClusterConfig.join_token_file": "A connection code here makes a fresh node join at start",
     "ClusterConfig.renew_within_days": "Renew this node's certificate this many days before it ends (default 30–39); 90 renews at once",
+    "ClusterConfig.post_quantum": "Key exchange between nodes: `required` accepts only the post-quantum hybrid group X25519MLKEM768 (enforced where the node's Python can choose TLS groups, 3.15 and later); `preferred` also accepts classical groups, for a node whose OpenSSL lacks the hybrid one",
     "ProxmoxIntegration.name": "Name in the app",
     "ProxmoxIntegration.url": "https://host:8006",
     "ProxmoxIntegration.token_id": "user@realm!token",
