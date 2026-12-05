@@ -23,15 +23,18 @@ modello linguistico nel tuo browser ([cosa viene scaricato](../online-demo.md)).
 | **far girare il mio software come servizio** – scritto con l'IA o da me, illustrato passo per passo | [**Aggiungere il tuo servizio**](../guide/it/services.md) |
 | usare l'app ogni giorno | [Uso quotidiano](../guide/it/daily.md) · [Rete e cluster](../guide/it/network.md) |
 | configurare IA, account, notifiche e API | [Zorec, impostazioni, API](../guide/it/settings.md) |
+| gestire, aggiornare e salvare OpsTend | [Gestione](gestione.md) · [Aggiornamenti delle applicazioni](aggiornamenti-applicazioni.md) · [Backup](backup.md) |
+| sapere come protegge OpsTend e cosa non copre | [Sicurezza](sicurezza.md) · [Modello delle minacce](modello-delle-minacce.md) |
 | sapere cosa controllano i test e quali aggiornamenti sono stati provati | [Compatibilità](compatibilita.md) |
+| ripartire dopo un guasto | [Ripristino dopo un disastro](ripristino-dopo-disastro.md) |
 
 !!! info "Ancora in inglese"
-    Le pagine *Gestione*, *Concetti* (architettura, sicurezza, backup, aggiornamenti) e il
-    riferimento per ora esistono solo in inglese.
+    Le pagine su architettura, adattatori, programmi di IA, pubblicazione, notifiche e
+    sorgenti di rete, e il riferimento, per ora esistono solo in inglese.
 
 ## Installare
 
-Su qualsiasi server Linux; l'elenco completo è in [gestione](../operations.md) (in inglese).
+Su qualsiasi server Linux; l'elenco completo è in [gestione](gestione.md).
 
 ```sh
 curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh

@@ -25,18 +25,21 @@ willst, antwortet Zorec mit einem kleinen Sprachmodell in deinem Browser
 | **eine eigene Software als Dienst betreiben** – mit KI oder selbst geschrieben, Schritt für Schritt bebildert | [**Eigenen Dienst erstellen**](../guide/de/services.md) |
 | die App im Alltag bedienen | [Täglicher Betrieb](../guide/de/daily.md) · [Netzwerk und Cluster](../guide/de/network.md) |
 | KI, Konten, Benachrichtigungen, API einstellen | [Zorec, Einstellungen, API](../guide/de/settings.md) |
+| OpsTend betreiben, aktualisieren und sichern | [Betrieb](betrieb.md) · [Anwendungs-Updates](anwendungs-updates.md) · [Backups](backups.md) |
+| wissen, wie OpsTend schützt und was es nicht abdeckt | [Sicherheit](sicherheit.md) · [Bedrohungsmodell](bedrohungsmodell.md) |
 | wissen, was die Tests an Kompatibilität prüfen | [Kompatibilität](kompatibilitaet.md) |
 | nach einem Ausfall wieder anfangen | [Wiederherstellung nach Ausfall](wiederherstellung.md) |
 | einen Begriff nachschlagen | [Begriffe](begriffe.md) |
 
 !!! info "Noch auf Englisch"
-    Die Seiten unter *Betrieb* und *Verstehen* (Architektur, Sicherheit, Backups, Updates)
-    und die Referenz gibt es bisher nur auf Englisch.
+    Die Seiten zu Architektur, Adaptern, KI-Programmen, Veröffentlichen,
+    Benachrichtigungen und Netzwerkquellen und die Referenz gibt es bisher nur auf
+    Englisch.
 
 ## Installieren
 
 Auf jedem Linux-Server; die vollständige Liste steht unter
-[Betrieb](../operations.md) (englisch).
+[Betrieb](betrieb.md).
 
 ```sh
 curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh

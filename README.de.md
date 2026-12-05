@@ -124,8 +124,9 @@ gegen aufgezeichnete Antworten. Was je Idee noch fehlt: [Was OpsTend ist](docs/d
 
 - [OpsTend im Detail](docs/de/funktionen.md) – Rechner hinzufügen, Anwendungen umziehen, der
   Katalog, Zorec im Einzelnen und weitere Bilder
-- [Architektur](docs/architecture.md) · [Sicherheit](docs/security.md) ·
-  [Roadmap und Prüfungen](ROADMAP.md) (englisch)
+- [Betrieb](docs/de/betrieb.md) · [Sicherheit](docs/de/sicherheit.md) ·
+  [Backups](docs/de/backups.md)
+- [Architektur](docs/architecture.md) · [Roadmap und Prüfungen](ROADMAP.md) (englisch)
 - [Mitwirken](CONTRIBUTING.md)
 
 ## Lizenz

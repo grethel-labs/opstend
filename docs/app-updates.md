@@ -1,5 +1,7 @@
 # Application updates
 
+**English** · [Deutsch](de/anwendungs-updates.md) · [Français](fr/mises-a-jour-applications.md) · [Italiano](it/aggiornamenti-applicazioni.md) · [Español](es/actualizaciones-aplicaciones.md)
+
 OpsTend looks twice a day for newer versions of the images each application runs (or
 when you press **Look for new versions** on its page) and installs them safely.
 

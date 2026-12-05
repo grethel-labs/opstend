@@ -1,5 +1,7 @@
 # Operations
 
+**English** · [Deutsch](de/betrieb.md) · [Français](fr/exploitation.md) · [Italiano](it/gestione.md) · [Español](es/operacion.md)
+
 ## Updating a cluster
 
 Update all nodes within a short time. Releases before 0.13 cannot read fields that a

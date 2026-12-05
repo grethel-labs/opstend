@@ -1,8 +1,9 @@
 # Disaster recovery
 
+**English** · [Deutsch](de/wiederherstellung.md) · [Français](fr/reprise-apres-sinistre.md) · [Italiano](it/ripristino-dopo-disastro.md) · [Español](es/recuperacion-ante-desastres.md)
+
 OpsTend runs on the machines it looks after, so it has to survive losing some of them.
-This page says what to set up once, and what to do when something is gone. German:
-[Wiederherstellung](de/wiederherstellung.md).
+This page says what to set up once, and what to do when something is gone.
 
 ## Set it up once
 

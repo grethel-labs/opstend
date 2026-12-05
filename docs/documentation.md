@@ -34,6 +34,9 @@ are shown and what each number explains, in German and English.
   updated together with the app.
 - `tests/test_i18n.py`: every text exists in German, and the German app receives no
   untranslated text from the API.
+- `tests/test_languages.py`: every translated page of these docs exists in every
+  language and is in the menu, and keeps the headings, code blocks, inline code and links
+  of its English page; links between pages lead to the page in the same language.
 - `mkdocs build --strict`: no broken links in the site.
 
 ## 4. Written by hand
@@ -52,8 +55,12 @@ uv run --with mkdocs-material==9.8.2 mkdocs serve
 
 English comes first: the README, the start page of this site and the order of its menu.
 German, French, Italian and Spanish each have a README (`README.<lang>.md`), a start page
-(`docs/<lang>/index.md`), the page "What OpsTend is", the compatibility page and the
-illustrated user guide; the pages on operating OpsTend and the reference are English.
+(`docs/<lang>/index.md`), the page "What OpsTend is", the compatibility page, the
+illustrated user guide and the pages on operations, application updates, backups,
+disaster recovery, security, the threat model, secrets and vulnerability data (listed in
+`tests/test_languages.py`); the other pages and the reference are English. A change to
+one of those English pages needs the same change in its four translations, or the tests
+fail.
 All READMEs link to each other at the top, and the generator refuses one without those
 links. The guide's texts in French, Italian and Spanish are in
 `web/scripts/docs/translations.json`; a missing one stops the build. On the site,

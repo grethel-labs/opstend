@@ -1,0 +1,303 @@
+# Gestione
+
+[English](../operations.md) · [Deutsch](../de/betrieb.md) · [Français](../fr/exploitation.md) · **Italiano** · [Español](../es/operacion.md)
+
+## Aggiornare un cluster
+
+Aggiorna tutti i nodi in poco tempo. Le versioni precedenti alla 0.13 non sanno leggere i
+campi che un nodo più recente salva, quindi un nodo rimasto indietro può smettere di
+controllare le sue applicazioni finché non viene aggiornato. Dalla 0.13 in poi i nodi
+ignorano i campi salvati che non conoscono. OpsTend avvia da solo applicazioni altrove
+solo quando il loro host esegue una versione in grado di fermare la loro vecchia copia.
+
+## Certificati
+
+I nodi rinnovano da soli i propri certificati (vedi [sicurezza](sicurezza.md#certificati-del-cluster-e-rimozione-di-macchine)).
+**Le versioni fino alla 0.11 non lo facevano mai:** un cluster configurato con esse smette
+di funzionare 90 giorni dopo. Aggiorna ogni nodo prima di allora. `sudo openssl x509
+-enddate -noout -in /var/lib/opstend/cluster/node.crt` mostra la data. Per rinnovare
+prima, imposta `cluster.renew_within_days: 90` su un nodo, attendi due minuti, poi
+rimuovi la riga e riavvia.
+
+## Il backup di OpsTend stesso
+
+Configuralo subito dopo l'installazione: **Impostazioni → Backup di OpsTend**. Senza di
+esso, perdere la maggior parte dei controller significa configurare tutto da capo. Se
+tutte le tue macchine sono in un unico luogo, configura anche uno [storage fuori dalla
+flotta](backup.md#fuori-dalla-flotta): la copia più recente di OpsTend va allora lì
+insieme ai backup delle tue applicazioni. Vedi
+[ripristino dopo un disastro](ripristino-dopo-disastro.md).
+
+## Installare
+
+```sh
+curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh
+```
+
+L'installer rileva architettura, distribuzione e sistema di init, verifica la versione
+(checksum; firma Sigstore se `cosign` è installato), installa in
+`/opt/opstend/releases/<version>` con un proprio Python (su x86 a 32 bit, per cui non ne
+viene pubblicato nessuno, con il Python 3.12 o più recente della distribuzione), crea
+l'utente `opstend` e avvia `opstend` e `opstend-agent`. Eseguirlo di nuovo aggiorna e
+conserva la versione precedente per tornare indietro. Opzioni: `--version X`,
+`--join <code>`, `--apply <file>`, `--name`, `--address`, `--demo`, `--wheel <file>`
+(senza internet), `--no-service`.
+
+Alla fine mostra un **link di configurazione** con il codice di configurazione monouso e
+l'impronta del certificato web del nodo.
+
+## Primo avvio
+
+Apri il link di configurazione. Scegli che cosa deve essere questa macchina:
+
+- **Un nuovo OpsTend** – crea l'account amministratore. Questa macchina avvia il
+  cluster.
+- **Collega al mio OpsTend esistente** – incolla un codice di connessione dal tuo
+  OpsTend (**Cluster e ruoli → Collega un nodo**, valido una volta per 30 minuti). La
+  macchina si riavvia come membro; accedi con il tuo account esistente.
+
+Il codice di configurazione protegge una macchina nuova: senza di esso nessun altro nella
+rete può appropriarsene o collegarla altrove. `sudo opstend setup-code` lo mostra di
+nuovo. Smette di esistere una volta configurata la macchina.
+
+### Altri modi per collegare una macchina
+
+| Da | Come |
+| --- | --- |
+| Il tuo OpsTend, macchina già installata | **Host → +** la trova («in attesa di essere collegata»); conferma l'impronta del suo certificato e inserisci il suo codice di configurazione |
+| Il tuo OpsTend, niente installato | **Host → +** la installa via SSH, vedi sotto |
+| Il terminale della nuova macchina | il comando di installazione da **Collega un nodo** (`install.sh --join …`) |
+| Un file | `install.sh --apply setup.yaml`, oppure `opstend apply` – vedi [reference/apply.md](../reference/apply.md) |
+| Uno script | `POST /api/onboarding/connect` con un token API – vedi [reference/api.md](../reference/api.md) |
+
+## Aggiungere host nell'app web
+
+**Host → +** è la via normale. Due scelte:
+
+- **Nella mia rete:** OpsTend cerca nelle reti private che conosce. Scegli un risultato,
+  conferma l'impronta mostrata (confrontala con la console dell'host) e inserisci una
+  volta delle credenziali.
+  - *Linux:* OpsTend si installa via SSH e aggiunge il nodo al cluster.
+  - *Proxmox VE:* inserisci una volta la password di root. OpsTend crea il ruolo
+    `OpsTend`, l'utente `opstend@pve` e un token API, e conserva solo il token (cifrato).
+- **Host esterno** (un VPS, un server in un'altra sede): OpsTend cerca prima il suo
+  servizio VPN. Se non c'è, ne crea uno sul nodo meglio posizionato (cablato, collegamento
+  veloce, capacità libera; i motivi vengono mostrati) e poi vi collega il nuovo host.
+
+Password e chiavi private servono solo per quel compito. Non vengono mai salvate. Puoi
+anche copiare un comando di una riga ed eseguirlo tu stesso sull'host.
+
+### La VPN delle sedi
+
+Semplice **WireGuard** nel kernel. Un nodo *hub* la fornisce, con un indirizzo virtuale
+nella tua LAN e la sua chiave nella cassaforte. Se il tuo router non ha un port forwarding
+e l'host esterno ha un indirizzo pubblico, è il tuo lato a chiamare verso l'esterno, così
+sul router non cambia nulla.
+
+| Opzione | Perché no (per questo compito) |
+| --- | --- |
+| Tailscale | richiede il servizio di coordinamento di Tailscale e un account |
+| Headscale / NetBird | self-hosted, ma richiedono un server di coordinamento (NetBird anche un provider di identità e dei relay) che deve essere raggiungibile dall'esterno e ad alta disponibilità |
+| Nebula | richiede un lighthouse raggiungibile pubblicamente e una propria autorità di certificazione |
+| **WireGuard** | una piccola interfaccia del kernel per host, nessun servizio in più; OpsTend gestisce già chiavi, indirizzi e failover per cui gli altri aggiungono un server |
+
+WireGuard da solo non fa NAT hole punching: un lato ha bisogno di un indirizzo
+raggiungibile o di un port forwarding. Se entrambi i lati sono dietro NAT, usa un VPS come
+hub o una delle opzioni sopra.
+
+**Che cosa può raggiungere un host esterno:** per impostazione predefinita **solo
+OpsTend** (l'app web, porta 8443, e la porta del cluster 47471 dei tuoi nodi). Nient'altro
+nella tua rete, nemmeno altri servizi sul nodo VPN. Consenti **Tutta la mia rete** per host
+solo a host di cui ti fidi come dei tuoi, ad esempio una seconda sede. Puoi cambiarlo in
+**Rete → VPN** (un'operazione con anteprima).
+
+### La tua VPN al suo posto
+
+Per un host esterno, scegli come raggiunge la tua rete:
+
+| Scelta | Tu fornisci | OpsTend fa |
+| --- | --- | --- |
+| La VPN di OpsTend (predefinita) | niente | crea o riusa il suo hub WireGuard, limita l'host a OpsTend |
+| Il mio server WireGuard (wg-easy, un container o una VM WireGuard, OPNsense, Fritz!Box …) | la configurazione client che il tuo server ha creato per questo host | la applica con lo stesso comando root verificato; rifiuta `PostUp`/`PreDown`/`Table`/`SaveConfig`; restringe `0.0.0.0/0` alla tua LAN |
+| Già collegato (NetBird, Tailscale, OpenVPN, ZeroTier …) | l'indirizzo dell'host in quella VPN | niente sulla VPN |
+
+Scegli **quanto ti fidi**: *gestito* (il predefinito) si limita a eseguire;
+*completamente fidato* può ricevere un voto e prendere in carico applicazioni. Un cluster
+fatto solo di server in affitto ha bisogno di membri fidati per sopravvivere alla perdita
+di uno di essi ([configurazioni](../reference/scenarios.md)).
+
+Prima che l'host entri, OpsTend controlla **entrambe le direzioni**: il nuovo host
+raggiunge la porta del cluster (47471) e la porta web (8443, necessaria per entrare) di
+ogni nodo, e la tua rete raggiunge la porta SSH dell'host. La porta del cluster verso il
+nuovo host non può ancora essere controllata, perché lì non ascolta nulla prima che entri.
+Se un controllo fallisce, OpsTend dice quale indirizzo manca – per una VPN mesh di solito
+una rotta di rete o un peer di routing per la tua LAN, per il tuo server WireGuard una
+rotta verso la sua rete dei client. Chi può raggiungere cosa è poi compito della tua VPN;
+le regole firewall di OpsTend valgono solo per la sua VPN.
+
+Se OpsTend vede un server VPN tra le tue VM e i tuoi container (wg-easy, NetBird,
+Tailscale, Headscale …), lo segnala. La stessa scelta esiste in `opstend apply`
+(`vpn.type`).
+
+L'hub può essere **spostato** in **Rete → VPN** (i tunnel restano attivi). Se il suo nodo
+si guasta, il cluster lo sposta da solo. I nodi esterni non votano mai nel cluster.
+
+## Spostare applicazioni
+
+Nella pagina di un'applicazione scegli **Sposta su un altro host**. OpsTend prepara il
+nuovo host e copia i dati mentre l'applicazione gira, la ferma solo per le ultime
+modifiche, la avvia sul nuovo host ed esegue i suoi controlli. Se un passo fallisce,
+torna a girare sul vecchio host. I vecchi volumi restano lì come copia di sicurezza.
+
+- Dai a un'applicazione della LAN un **indirizzo fisso** perché mantenga lo stesso
+  indirizzo da uno spostamento all'altro.
+- L'interruzione è il tempo che l'applicazione impiega a fermarsi e ad avviarsi.
+  Un'applicazione che ignora il segnale di arresto viene terminata dopo 30 s; di solito
+  continua a rispondere fino ad allora.
+- Non è una migrazione a caldo della memoria: le connessioni aperte cadono. Per VM senza
+  alcuna interruzione usa la migrazione di Proxmox.
+- Su entrambi gli host deve girare OpsTend, e le applicazioni con percorsi diretti verso
+  altre applicazioni non possono essere spostate.
+
+## Alta disponibilità con Proxmox
+
+**Sistemi → Cluster Proxmox** mostra quorum, voti e VM e container protetti. Seleziona
+due o più nodi autonomi aggiunti e uniscili in un cluster: OpsTend controlla versioni,
+nomi, orologi e che i nodi che entrano siano vuoti, crea il cluster, vi aggiunge i nodi e
+mantiene una connessione con tutti i membri come riserva. La pagina di ogni VM o container
+ha una scheda **Alta disponibilità** che dice cosa manca prima di poterla attivare:
+
+- **3 voti** (tre nodi, oppure due più un QDevice – configura il QDevice con
+  `pvecm qdevice`),
+- i suoi dischi su uno **storage condiviso** o su **ZFS con replica**.
+
+## La configurazione come file
+
+`opstend apply -f cluster.yaml` descrive nodi, host, Proxmox, cluster HA e applicazioni,
+mostra cosa cambierebbe e lo applica. Eseguirlo di nuovo non cambia nulla. I segreti
+arrivano da variabili d'ambiente o da file, mai dallo YAML stesso. Vedi
+[reference/apply.md](../reference/apply.md).
+
+## Accesso API
+
+Crea token in **Impostazioni → Accesso API** e inviali come
+`Authorization: Bearer <token>`. Vedi [reference/api.md](../reference/api.md).
+
+## Collegare sistemi tramite file
+
+Per la maggior parte delle configurazioni basta l'app web. Per la gestione della
+configurazione puoi invece modificare `/etc/opstend/opstend.yaml` (vedi
+`packaging/opstend.example.yaml`) e mettere ogni segreto in un proprio file sotto
+`/etc/opstend/secrets/` con modalità 0600:
+
+- **Proxmox:** crea un utente `opstend@pve` e un token API; concedi `PVEAuditor` per la
+  sola lettura, aggiungi `PVEVMAdmin` per le azioni di accensione, snapshot e clonazione,
+  `PVEDatastoreUser` per i backup.
+- **Sorgenti di rete** (UniFi, SNMP, OPNsense, OpenWrt, MikroTik): sotto
+  `integrations.network`; ciò che ciascuna richiede sul dispositivo è in
+  [sorgenti di rete](../network-sources.md#what-each-kind-needs-on-the-device).
+- **Linux:** per questa macchina imposta `local: true`; per le altre crea un utente
+  `opstend` con una chiave SSH e fissa la sua chiave host in `/etc/opstend/known_hosts`.
+
+Riavvia con `systemctl restart opstend`.
+
+## Dimensione del cluster
+
+I nodi assumono i loro ruoli da soli. Tre o più nodi continuano a funzionare quando uno
+si guasta. I nomi devono essere unici; una macchina il cui nome è già preso viene
+rifiutata invece di sostituire l'altra (usa un altro nome nella schermata del primo avvio
+o `--name`).
+
+## Aggiornamenti
+
+Le patch di sicurezza per gli host si installano nella finestra di manutenzione. Tutto il
+resto (OpsTend, Proxmox, firmware) passa per un rollout coordinato che avvii in
+**Aggiornamenti**.
+
+### Aggiornamenti delle macchine Linux
+
+Ogni nodo scarica gli elenchi dei pacchetti della sua macchina ogni sei ore (dopo un
+errore, ogni ora), poi guarda quali aggiornamenti attendono. Quando non può dirlo, perché
+gli elenchi non arrivano da un giorno, il gestore di pacchetti fallisce o manca un
+programma necessario, **Sistemi** e **Aggiornamenti** lo dicono invece di mostrare
+«nessun aggiornamento».
+
+| Distribuzione | Aggiornamenti trovati e installati | Aggiornamenti di sicurezza distinti | Installa da sola (predefinito) |
+| --- | --- | --- | --- |
+| Debian, Ubuntu | sì | sì | aggiornamenti di sicurezza |
+| AlmaLinux e altre derivate di RHEL, Fedora | sì | sì | aggiornamenti di sicurezza |
+| openSUSE | sì | no | tutti gli aggiornamenti |
+| Alpine | sì | no | tutti gli aggiornamenti |
+| Arch (richiede `pacman-contrib` e `fakeroot`; li porta l'installer) | sì | no | niente; avvia gli aggiornamenti in **Aggiornamenti** |
+
+Ogni macchina si può impostare diversamente nella sua pagina (**Sistemi → la macchina →
+Aggiornamenti**): *automatico* (il predefinito sopra), *aggiornamenti di sicurezza*,
+*tutti gli aggiornamenti* o *solo quando li avvio io*. Le distribuzioni che non marcano
+gli aggiornamenti di sicurezza non offrono *aggiornamenti di sicurezza*: lì installare
+tutto è il modo per chiudere le falle note, e non fare nulla l'alternativa. Ciò che una
+macchina installa da sola gira nella finestra di manutenzione e segue le regole
+dell'automazione (interruttore di emergenza, budget).
+
+Quali **falle note** hanno i pacchetti installati è una domanda a parte, a cui risponde
+la scansione di sicurezza (vedi [dati sulle vulnerabilità](dati-di-vulnerabilita.md)): per
+Debian, Ubuntu, Alpine, AlmaLinux, Rocky Linux, Red Hat Enterprise Linux, SUSE e
+openSUSE. Per **Fedora** e **Arch Linux** nessuno pubblica dati verificabili pacchetto
+per pacchetto; queste macchine ricevono i loro aggiornamenti, e la pagina Sicurezza le
+mostra come non verificate.
+
+### Riavviare una macchina
+
+Quando un aggiornamento installato ha effetto solo dopo un riavvio (apt, dnf, zypper lo
+dicono), OpsTend propone di riavviare la macchina; per impostazione predefinita una
+persona lo approva. Un riavvio si può anche avviare dalla pagina della macchina. È
+concluso quando la macchina segnala un nuovo avvio e il suo nodo OpsTend si è fatto
+sentire di nuovo da allora. OpsTend rifiuta, già nell'anteprima, un riavvio che
+lascerebbe troppo pochi controller per decidere. Un controller può riavviare se stesso:
+un altro porta avanti l'operazione e attende, senza riavviarlo due volte.
+
+Un aggiornamento di pacchetti non viene annullato. Se un passo successivo dello stesso
+rollout fallisce, l'operazione dice che ciò che è stato installato resta. Su Ubuntu e
+Debian OpsTend dice a `needrestart` di non riavviarlo nel mezzo di un aggiornamento
+(`/etc/needrestart/conf.d/opstend.conf`); le librerie di sistema aggiornate raggiungono
+OpsTend al suo prossimo riavvio.
+
+Provato il 30 novembre 2026 su macchine virtuali del lab con Debian 13, Ubuntu 24.04,
+AlmaLinux 10.3, Fedora 43, openSUSE Tumbleweed, Alpine 3.22 e Arch: i numeri
+corrispondevano a ogni gestore di pacchetti, e tutti gli aggiornamenti in attesa sono
+stati installati tramite l'app.
+
+### Aggiornare OpsTend
+
+Il nodo che guida chiede a GitHub ogni sei ore se c'è una versione più recente, oppure
+quando scegli **Verifica ora**. Dove molte macchine condividono un unico indirizzo
+internet e il limite dell'API di GitHub per esso è esaurito, legge invece le pagine delle
+release; i download vengono verificati allo stesso modo in entrambi i casi. Per
+disattivarlo imposta `updates.check: false`; `updates.channel: preview` offre anche le
+versioni preliminari (vedi [configurazione](../reference/config.md)).
+
+Un rollout aggiorna un controller alla volta: prima i nodi senza voto, il nodo che guida
+per ultimo. Su ogni nodo OpsTend
+
+1. verifica la firma Sigstore della versione rispetto al workflow di rilascio di OpsTend,
+   e il pacchetto rispetto alla checksum firmata;
+2. lo installa accanto alla versione in esecuzione, passa alla nuova e riavvia;
+3. attende che la nuova versione risponda, altrimenti torna indietro;
+4. riavvia l'agente dell'host e riferisce com'è andata.
+
+Il rollout attende che ogni nodo segnali la nuova versione. Se uno non può essere
+aggiornato, si ferma e mostra il motivo; quel nodo resta sulla vecchia versione. Quando il
+nodo che guida si riavvia, il nuovo leader porta avanti il rollout. Su un nodo stesso,
+`sudo opstend self-update` fa lo stesso, e `journalctl -u opstend-self-update` mostra
+cosa ha fatto un aggiornamento avviato dall'app.
+
+**Le versioni fino alla 0.21 non potevano aggiornarsi dall'app.** Aggiorna ogni nodo una
+volta eseguendo di nuovo l'installer (vedi [Installare](#installare)).
+
+## Risoluzione dei problemi
+
+| Sintomo | Dove guardare |
+| --- | --- |
+| App web non raggiungibile | `systemctl status opstend`, `journalctl -u opstend` |
+| Le azioni falliscono con "not allowed through the agent" | il comando non è nell'elenco consentito – per scelta |
+| Il nodo resta «Sospetto» | il nodo raggiunge la porta del cluster del leader (47471/tcp, TLS reciproco)? |
+| Nessun leader, oppure «troppi controller non sono raggiungibili» | una maggioranza dei controller deve essere attiva; se sono spariti per sempre, vedi [ripristino dopo un disastro](ripristino-dopo-disastro.md) |

@@ -70,9 +70,9 @@ zuerst in einer Sandbox aus.
 - **Proxmox und mehr.** VMs, LXC und Container starten, stoppen, sichern, mit Snapshot versehen, klonen und umziehen – mit denselben Knöpfen auf Proxmox VE, libvirt und Podman, auf jeder Linux-Distribution und Architektur.
 - **Eine Netzansicht, die Zusammenhänge zeigt.** Ports, VLANs, PoE und WLAN aus deinen Netzwerkquellen (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux-Router; mehrere zugleich) zusammen mit Proxmox-Bridges, den Netzwerkkarten von VMs und Containern, Firewall-Regeln und WireGuard. OpsTend findet, was kein einzelnes System sieht – *eine VM mit VLAN 40 an einem Port, der es nicht führt* – und erklärt Wege: *Warum erreicht mein Handy den Medienserver nicht?*
 - **Anwendungen in abgeschlossenen Kisten.** Jede App bekommt ihr eigenes Netz. Eine Host-Firewall hält sie von ihrem Rechner und deinem lokalen Netz fern, solange du es nicht erlaubst. Internet ist aus, auf genannte Adressen beschränkt oder an – du wählst; zwei Apps sprechen nur über eine Verbindung, die du anlegst. Container laufen in einem eigenen User-Namespace: root darin ist auf dem Rechner ein unprivilegierter Benutzer.
-- **Anwendungen, die sich sicher selbst aktualisieren.** Neue Versionen werden zuerst an einer Kopie der Daten erprobt; scheitert eine im Ernstfall, kommen Daten und die genaue alte Version zurück ([wie](../app-updates.md)).
+- **Anwendungen, die sich sicher selbst aktualisieren.** Neue Versionen werden zuerst an einer Kopie der Daten erprobt; scheitert eine im Ernstfall, kommen Daten und die genaue alte Version zurück ([wie](anwendungs-updates.md)).
 - **Ein ausgefallener Rechner ist nicht das Ende.** Seine Anwendungen können auf einem anderen Rechner aus ihren Backups starten, nach Rückfrage oder von selbst ([wie, und wo die Grenzen sind](../resilience.md)).
-- **Backups, die bewiesen sind.** Jede Nacht wird jede Anwendung auf einen anderen Rechner gesichert und hält dafür nur kurz an; OpsTend stellt das neueste Backup in einer abgeschotteten Sandbox wieder her, um zu zeigen, dass es funktioniert, und kann eine Anwendung auf jedes davon zurücksetzen ([Einzelheiten und Grenzen](../backups.md)).
+- **Backups, die bewiesen sind.** Jede Nacht wird jede Anwendung auf einen anderen Rechner gesichert und hält dafür nur kurz an; OpsTend stellt das neueste Backup in einer abgeschotteten Sandbox wieder her, um zu zeigen, dass es funktioniert, und kann eine Anwendung auf jedes davon zurücksetzen ([Einzelheiten und Grenzen](backups.md)).
 - **Jede Software.** Gib ein GitHub-Repository oder eine Installationsanleitung an: Dein Modell schreibt den Adapter, OpsTend probiert ihn in einer abgeschotteten Sandbox aus, und das Modell verbessert ihn anhand der Ergebnisse, bis die Prüfungen bestehen. Du gibst ihn frei, bevor er in Betrieb geht ([wie es funktioniert und seine Sicherheitsregeln](../adapters.md)). Ohne KI macht ein festes Regelwerk einen ersten Entwurf.
 - **Sandboxen vor dem Betrieb.** Eine App erst in einer befristeten Kopie mit Prüfungen ausprobieren, dann mit einem Klick in Betrieb nehmen.
 - **Sicherheit von selbst.** Pakete und Images mit Trivy oder OSV gescannt, gewichtet nach CISA KEV, EPSS und danach, ob ein Dienst von außen erreichbar ist; Härtungsprüfungen für jeden Rechner.
@@ -168,8 +168,8 @@ geht zurück, wenn die neue Version nicht gesund ist. Schritt für Schritt:
 - **Ein replizierter Zustand.** Raft über gegenseitiges TLS; Geheimnisse verschlüsselt mit einem Cluster-Schlüssel, den neue Knoten versiegelt für ihren eigenen Schlüssel bekommen.
 - **Jede Änderung ist ein Auftrag.** Vorschau mit Fingerabdruck, Freigabe oder Richtlinie, vom Leader abgesicherte Ausführung, Rücklesen, Zurückrollen und ein per Hash verketteter Prüfpfad.
 
-Mehr in [docs/architecture.md](../architecture.md) und [docs/security.md](../security.md)
-(englisch). Was geprüft ist: [ROADMAP.md](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
+Mehr in [docs/architecture.md](../architecture.md) (englisch) und unter
+[Sicherheit](sicherheit.md). Was geprüft ist: [ROADMAP.md](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
 
 ## Entwickeln
 

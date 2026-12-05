@@ -123,8 +123,9 @@ contro risposte registrate. Cosa manca per ogni idea: [Che cos'è OpsTend](docs/
 
 - [OpsTend nel dettaglio](docs/it/funzionalita.md) – aggiungere macchine, spostare
   applicazioni, il catalogo, Zorec nel dettaglio e altre schermate
-- [Architettura](docs/architecture.md) · [Sicurezza](docs/security.md) ·
-  [Roadmap e verifiche](ROADMAP.md) (in inglese)
+- [Gestione](docs/it/gestione.md) · [Sicurezza](docs/it/sicurezza.md) ·
+  [Backup](docs/it/backup.md)
+- [Architettura](docs/architecture.md) · [Roadmap e verifiche](ROADMAP.md) (in inglese)
 - [Contribuire](CONTRIBUTING.md)
 
 ## Licenza

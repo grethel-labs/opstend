@@ -71,9 +71,9 @@ d'abord dans un bac à sable.
 - **Proxmox et au-delà.** Démarrer, arrêter, faire des instantanés, sauvegarder, cloner et migrer des VM, LXC et conteneurs avec les mêmes boutons sur Proxmox VE, libvirt et Podman – sur toute distribution Linux et toute architecture.
 - **Une vue réseau qui relie les points.** Ports, VLAN, PoE et Wi-Fi de vos sources réseau (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, routeurs Linux ; plusieurs à la fois) réunis avec les ponts Proxmox, les cartes réseau des VM et conteneurs, les règles de pare-feu et WireGuard. OpsTend trouve ce qu'aucun système ne voit seul – *une VM étiquetée VLAN 40 sur un port qui ne le transporte pas* – et explique les chemins : *pourquoi mon téléphone n'atteint-il pas le serveur multimédia ?*
 - **Des applications dans des boîtes fermées.** Chaque application a son propre réseau. Un pare-feu de l'hôte la tient éloignée de son hôte et de votre réseau local sauf si vous l'autorisez. Internet est coupé, limité à des hôtes nommés ou ouvert – à vous de choisir ; deux applications ne se parlent que par un lien que vous créez. Les conteneurs tournent dans leur propre espace de noms utilisateur : root à l'intérieur est un utilisateur non privilégié sur l'hôte.
-- **Des applications qui se mettent à jour en toute sécurité.** Les nouvelles versions sont d'abord essayées sur une copie des données ; si l'une échoue en réel, les données et l'ancienne version exacte reviennent ([comment](../app-updates.md)).
+- **Des applications qui se mettent à jour en toute sécurité.** Les nouvelles versions sont d'abord essayées sur une copie des données ; si l'une échoue en réel, les données et l'ancienne version exacte reviennent ([comment](mises-a-jour-applications.md)).
 - **Un hôte en panne n'est pas la fin.** Ses applications peuvent démarrer sur un autre hôte à partir de leurs sauvegardes, après demande ou d'elles-mêmes ([comment, et ses limites](../resilience.md)).
-- **Des sauvegardes prouvées.** Chaque nuit, chaque application est sauvegardée vers un autre hôte, en ne l'arrêtant que brièvement ; OpsTend restaure la sauvegarde la plus récente dans un bac à sable isolé pour prouver qu'elle fonctionne et peut ramener une application à n'importe laquelle d'entre elles ([détails et limites](../backups.md)).
+- **Des sauvegardes prouvées.** Chaque nuit, chaque application est sauvegardée vers un autre hôte, en ne l'arrêtant que brièvement ; OpsTend restaure la sauvegarde la plus récente dans un bac à sable isolé pour prouver qu'elle fonctionne et peut ramener une application à n'importe laquelle d'entre elles ([détails et limites](sauvegardes.md)).
 - **N'importe quel logiciel.** Indiquez un dépôt GitHub ou des instructions d'installation : votre modèle écrit l'adaptateur, OpsTend l'essaie dans un bac à sable isolé, et le modèle l'améliore d'après les résultats jusqu'à ce que les vérifications réussissent. Vous l'approuvez avant qu'il ne tourne ([comment ça marche et ses règles de sécurité](../adapters.md)). Sans IA, des règles fixes produisent un premier brouillon.
 - **Des bacs à sable avant l'exploitation.** Essayez une application dans une copie limitée dans le temps avec des vérifications, puis passez-la en exploitation en un clic.
 - **La sécurité d'elle-même.** Paquets et images analysés avec Trivy ou OSV, classés selon CISA KEV, EPSS et l'exposition d'un service depuis l'extérieur ; contrôles de durcissement pour chaque hôte.
@@ -168,8 +168,8 @@ pas : [Configurer et connecter](https://grethel-labs.github.io/opstend/guide/fr/
 - **Un seul état répliqué.** Raft sur TLS mutuel ; secrets chiffrés avec une clé de cluster que les nouveaux nœuds reçoivent scellée pour leur propre clé.
 - **Chaque modification est une tâche.** Aperçu avec empreinte, approbation ou règle, exécution protégée par le leader, relecture, annulation et piste d'audit chaînée par hachage.
 
-Lisez [docs/architecture.md](../architecture.md) et [docs/security.md](../security.md)
-(en anglais). Ce qui est vérifié : [ROADMAP.md](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
+Lisez [docs/architecture.md](../architecture.md) (en anglais) et
+[Sécurité](securite.md). Ce qui est vérifié : [ROADMAP.md](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
 
 ## Développer
 

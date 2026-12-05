@@ -1,5 +1,7 @@
 # Backups of applications
 
+**English** · [Deutsch](de/backups.md) · [Français](fr/sauvegardes.md) · [Italiano](it/backup.md) · [Español](es/copias-de-seguridad.md)
+
 OpsTend backs up the data of every installed application whose adapter marks data to
 keep, proves that the backups restore, and can put an application back to any of them.
 

@@ -24,16 +24,20 @@ souhaitez, Zorec répond avec un petit modèle de langage dans votre navigateur
 | **faire tourner mon propre logiciel comme service** – écrit avec l'IA ou par moi, illustré pas à pas | [**Ajouter votre propre service**](../guide/fr/services.md) |
 | utiliser l'application au quotidien | [Exploitation quotidienne](../guide/fr/daily.md) · [Réseau et clusters](../guide/fr/network.md) |
 | configurer l'IA, les comptes, les notifications et l'API | [Zorec, paramètres, API](../guide/fr/settings.md) |
+| exploiter, mettre à jour et sauvegarder OpsTend | [Exploitation](exploitation.md) · [Mises à jour des applications](mises-a-jour-applications.md) · [Sauvegardes](sauvegardes.md) |
+| savoir comment OpsTend protège et ce qu'il ne couvre pas | [Sécurité](securite.md) · [Modèle de menace](modele-de-menace.md) |
 | savoir ce que vérifient les tests et quelles mises à niveau ont été testées | [Compatibilité](compatibilite.md) |
+| repartir après une panne | [Reprise après sinistre](reprise-apres-sinistre.md) |
 
 !!! info "Encore en anglais"
-    Les pages *Exploitation*, *Concepts* (architecture, sécurité, sauvegardes, mises à
-    jour) et la référence n'existent pour l'instant qu'en anglais.
+    Les pages sur l'architecture, les adaptateurs, les programmes d'IA, la publication,
+    les notifications et les sources réseau, ainsi que la référence, n'existent pour
+    l'instant qu'en anglais.
 
 ## Installer
 
 Sur n'importe quel serveur Linux ; la liste complète est dans
-[exploitation](../operations.md) (en anglais).
+[exploitation](exploitation.md).
 
 ```sh
 curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh

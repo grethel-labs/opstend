@@ -1,0 +1,196 @@
+# Anwendungs-Updates
+
+[English](../app-updates.md) · **Deutsch** · [Français](../fr/mises-a-jour-applications.md) · [Italiano](../it/aggiornamenti-applicazioni.md) · [Español](../es/actualizaciones-aplicaciones.md)
+
+OpsTend sucht zweimal am Tag nach neueren Versionen der Images, die jede Anwendung
+ausführt (oder wenn du auf ihrer Seite **Nach neuen Versionen suchen** drückst), und
+installiert sie sicher.
+
+## Was als Update zählt
+
+| Art | Bedeutung | Installiert |
+| --- | --- | --- |
+| Neu gebaut | derselbe Tag zeigt jetzt auf ein neues Image, oft mit Sicherheitskorrekturen in seiner Basis | von selbst, im Wartungsfenster |
+| Fehlerbehebung | `2.2.3` → `2.2.5` | von selbst, im Wartungsfenster |
+| Neuere Version | `2.2` → `2.3` | nachdem du freigibst |
+| Neue Hauptversion | `2.x` → `3.x` | nur, wenn du sie selbst wählst |
+| Neuer, als der Adapter von selbst erlaubt | `2.2` → `2.3`, wenn sein Feld `update` auf `patch` steht | nur, wenn du sie selbst wählst |
+
+Eine neuere Version muss ein Tag **derselben Form und Variante** sein: Aus `2.2.3` kann
+`2.2.5` oder `2.3.0` werden, nie `2.4` oder `2.3.0-alpine`. Vorabversionen werden
+übergangen. Wie weit neuere Versionen von selbst gehen (`patch`, `minor`, `none`), legt
+das Feld `update` des Adapters fest. Mit `patch` werden neuere Versionen trotzdem
+angezeigt, damit du sie wählen kannst. Stelle **Updates installieren** an der Anwendung
+auf *Immer fragen* oder *Nicht von selbst anbieten*. „Von selbst“ folgt deinen Regeln der
+Automatisierung: der Regel für Sicherheits-Patches bei den ersten beiden Arten, der
+Regel für Upgrades (fragt standardmäßig) bei neueren Versionen. Der Notschalter hält
+beides an.
+
+Jedes Angebot nennt das genaue Image: den Tag **und den Digest**, auf den der Tag zeigte,
+als OpsTend nachsah (`ghcr.io/acme/notes:2.3@sha256:…`). Die Vorschau zeigt den Anfang
+dieses Digests, und die Freigabe gilt genau für diese Bytes. Findet die Prüfung bei der
+Registry den Tag vor deiner Freigabe an einem anderen Digest, ist die Vorschau veraltet,
+und die Freigabe wird abgelehnt; hat sich der Tag nach deiner Freigabe bewegt, hält das
+Update an, bevor sich etwas ändert, und sagt das. Ein Image, das über seinen Digest
+benannt ist (das jedes Systemdienstes), bleibt nach dem Update so benannt; eines, das nur
+über seinen Tag benannt ist, behält seinen Tag und führt den freigegebenen Digest aus.
+
+## Adapter-Updates
+
+Eine Anwendung behält die Definition des [Adapters](../adapters.md), mit der sie
+installiert wurde: was sie erreichen darf, ihre Prüfungen, Befehle, Ressourcen, Volumes,
+Dienste und Dateien. Ein Image-Update tauscht nur Images aus, ein neuerer Adapter (eine
+neue Einstellung, ein weiterer Host, den ihre Software erreichen muss) käme also nie bei
+ihr an. Hat der Katalog eine neuere Version des Adapters der Anwendung (einen mit OpsTend
+gelieferten oder einen, den eine Person importiert und freigegeben hat), bietet ihre Seite
+unter **Versionen** ein **Adapter-Update** an: die Adapter-Version, mit der sie läuft, die
+angebotene und in einfachen Worten, was sich ändert:
+
+- Images, nach Tag und Digest, und neue oder entfernte Dienste;
+- neue und entfernte Einstellungen, mit dem Wert, mit dem jede neue beginnt;
+- Hosts, die sie zusätzlich oder nicht mehr erreichen darf, das Internet, das lokale Netz;
+- neue oder entfernte Ports und wie sie erreichbar sind, neue Volumes und nicht mehr
+  genutzte Volumes;
+- Geräte und Capabilities, Ressourcen, Prüfungen, Befehle und Konfigurationsdateien.
+
+Die Freigabe baut die Anwendung aus der neuen Definition neu auf und behält, was dir
+gehört: die Werte deiner Einstellungen, die Geheimnisse, die OpsTend erzeugt hat, die
+Daten-Volumes, den Host, die feste Adresse, ihre Wege zu anderen Anwendungen und jede
+Wahl, die du gegenüber der alten Definition getroffen hast (ein weiterer Host, den sie
+erreichen darf, mehr Speicher, wie ein Port erreichbar ist, ein geschlossener Port). Eine
+Einstellung, die die neue Version nicht mehr hat, fällt weg; eine, deren Art sich
+geändert hat (etwa Text, der zu einer Auswahl wurde), geht auf den neuen Standard zurück.
+Die Vorschau sagt beides. Ein Geheimnis, das die neue Version hinzufügt, erzeugt oder
+setzt OpsTend zusammen, wie bei der Installation.
+
+Es läuft [wie jedes Update](#wie-ein-update-ablauft): ein Backup, zuerst die neue
+Definition auf einer Kopie der Daten, dann das Umschalten, die Prüfungen und bei einem
+Fehler die Rückkehr zur alten Definition, ihren Images und den Daten von kurz davor.
+
+**Was die Kopie erreichen darf.** Die Kopie der neuen Definition bekommt den Weg nach
+außen, den **die neue Definition** beschreibt, nicht die alte: Software, die einen Host
+braucht, den nur die neue Version nennt (der Modelldienst lädt ClamAV-Signaturen von
+`database.clamav.net`, wenn seine Einstellung `malware_scan` an ist), würde auf einer
+Kopie ohne ihn scheitern, und der Test sagte nichts aus. Dieser Weg nach außen ist nie
+mehr als das, was du freigibst: Eine Definition, die mehr erreichen darf als die
+Anwendung vorher, wartet immer auf eine Person (siehe unten), und die Kopie erreicht
+weiterhin nie das lokale Netz, den Host oder andere Anwendungen. Einen Host, den die neue
+Definition nicht mehr nennt, erreicht die Kopie auch nicht.
+
+**Wann es sich von selbst installiert.** Dieselben Regeln wie für Images, je nachdem, was
+sich ändert:
+
+| Was sich ändert | Installiert |
+| --- | --- |
+| Nur Images innerhalb von Fehlerbehebungen (oder ein neuer Digest) und Prüfungen | von selbst im Wartungsfenster, nach der Regel für Korrekturen |
+| Mehr Weg nach außen (ein Host, das Internet, das lokale Netz), ein von außen erreichbarer Port, ein Gerät oder eine Capability | **immer erst nach deiner Freigabe**, wie eine neue Hauptversion |
+| Alles andere (Einstellungen, Ressourcen, wegfallende Ports, Dateien) | nach der Regel für Upgrades, die standardmäßig fragt |
+
+*Immer fragen* und *Nicht von selbst anbieten* an der Anwendung gelten, ebenso der
+Notschalter. Ein Adapter-Update, das nicht funktioniert hat, wird nicht von selbst erneut
+versucht.
+
+**Neben Image-Angeboten.** Ein Adapter-Update ersetzt die Image-Angebote, die es abdeckt:
+Für einen Dienst, dessen Image es ändert, wird nur das Adapter-Update angeboten. Für einen
+mit OpsTend gelieferten Adapter wird kein Image für sich angeboten, solange ein
+Adapter-Update wartet: Die Images eines Systemdienstes (der Modelldienst, das KI-Gateway,
+der Schwachstellendienst, der öffentliche Eingang, OpenBao) werden zusammen in
+den Versionen erprobt, die der Adapter nennt, und ein späteres Image wird angeboten,
+sobald die Anwendung mit dieser Version des Adapters läuft. Für einen eigenen Adapter
+werden Images von Diensten, die das Adapter-Update unverändert lässt, weiter angeboten.
+Ein Image, das neuer ist als das des neuen Adapters (ein früheres Image-Update ging
+darüber hinaus), wird behalten, und die Vorschau sagt das.
+
+**Genaue Bytes.** Die Vorschau nennt jedes Image mit seinem Digest. Ein Adapter, der ein
+Image nur über seinen Tag benennt, bekommt den Digest von der Registry, wenn OpsTend nach
+neuen Versionen sucht; bis dahin sagt das Angebot, dass zuerst gesucht werden muss. Die
+Freigabe gilt für die Adapter-Version und diese Digests: Hat der Katalog bis dahin eine
+andere Version oder wird ein Image mit einem anderen Digest angeboten, ist die Vorschau
+veraltet, und nichts ändert sich.
+
+**Nicht angeboten**, wenn die neue Version ein Volume nicht mehr hat, das Daten der
+Anwendung hält, oder einen Wert für eine neue Einstellung ohne Standard braucht; das
+Angebot sagt warum und was zu tun ist. **Einstellungen** einer Anwendung sind die der
+Version, mit der sie läuft: Eine Einstellung, die erst eine neuere Version hat, wird mit
+*Aktualisiere die Anwendung zuerst auf Adapter-Version …* abgelehnt.
+
+**Systemdienste.** Nach einem Adapter-Update (und nach einer Änderung der Einstellungen,
+einer Wiederherstellung oder einem Umzug) liest OpsTend die Verbindung des
+[Modelldienstes](../model-service.md), den Zorec nutzt, neu ein, wie nach seiner
+Installation, ebenso die des
+[Schwachstellendienstes](schwachstellendaten.md#https). Für den Schwachstellendienst
+auf einfachem HTTP ist das Adapter-Update der Wechsel zu HTTPS auf seiner Karte:
+derselbe Auftrag, der auch seine Verbindung einliest und den Scan darauf umstellt.
+
+## Wie ein Update abläuft
+
+1. Die Anwendung wird [gesichert](backups.md).
+2. Die neue Version startet **in einer abgekapselten Sandbox auf einer Kopie dieser
+   Daten** und muss die Prüfungen der Anwendung bestehen und laufen bleiben. Eine
+   Datenbank-Migration, die fehlschlägt, schlägt hier fehl. Die laufende Anwendung wird
+   nicht angefasst (siehe [was die Kopie erreichen darf](#was-die-kopie-erreichen-darf)).
+3. Noch ein Backup, nach dem die Anwendung angehalten bleibt, damit dazwischen nichts
+   geschrieben wird.
+4. Die neue Version startet und wird erneut geprüft.
+5. Schlägt das fehl, setzt OpsTend dieses letzte Backup zurück und **genau die Images,
+   die vorher liefen**, erkannt am Digest, nicht an dem, worauf ihre Tags bis dahin zeigen.
+
+Geänderte [Einstellungen](../adapters.md#commands-and-settings) und ein eigenes Image für
+den öffentlichen Eingang werden genauso erprobt.
+
+## Was die Kopie erreichen darf
+
+Die Kopie bekommt **denselben Weg nach außen wie die Anwendung, und nicht mehr**:
+
+| Die Anwendung im Betrieb | Die Kopie |
+| --- | --- |
+| Kein Internet | kein Internet |
+| Nur die Hosts ihrer Erlaubnisliste | dieselben Hosts, über einen eigenen ausgehenden Proxy mit derselben Erlaubnisliste und demselben Image |
+| Das Internet | das Internet |
+| Darf Geräte in deinem lokalen Netz erreichen | nie: kein lokales Netz, kein VPN |
+
+Nie den Host selbst, nie andere Anwendungen, kein offener Port, kein Gerät. Software, die
+bei ihrem ersten Start lädt, was sie braucht, etwa der [Modelldienst](../model-service.md)
+beim Laden seines Modells, braucht diesen Weg nach außen, um überhaupt zu starten. Was die
+Kopie erreichen kann, darf die freigegebene Anwendung ohnehin erreichen; die Kopie fügt
+also kein Risiko darüber hinaus hinzu. Es heißt aber, dass die Kopie dort tun kann, was
+die Anwendung tut: Software, die über einen erlaubten Host Mails oder Nachrichten sendet,
+kann sie auch aus der Kopie senden, während der Test läuft.
+
+**Downloads, die sie schon hat.** Volumes, die der Adapter von Backups ausnimmt
+(`backup: false`), enthalten Inhalte, die die Software erneut laden kann, etwa Modelle.
+Die Kopie bekommt eine Kopie davon von der laufenden Anwendung, auf demselben Host, und
+lädt so keine Gigabytes erneut. Dafür braucht es ihre Größe noch einmal auf dem Host,
+solange der Test läuft; die Kopie hält an, bevor weniger als 10 % der Festplatte
+(mindestens 2 GB) frei blieben, und dann schlägt der Test fehl, ohne dass sich etwas
+geändert hat. Ein Volume, das die Anwendung nicht hat, bleibt leer, und die neue Version
+lädt, was sie braucht. Die Kopie schreibt nur in ihre eigene Kopie; alles davon wird
+danach entfernt: Container, ausgehender Proxy, Netze, Geheimnisse und Volumes.
+
+**Auf einen ersten Start, der lange dauert,** wird gewartet wie bei der Installation: so
+lange, wie ihr Download bei 1 MB/s braucht, plus eine halbe Stunde (siehe
+[Adapter](../adapters.md#a-first-start-that-takes-long)). Der Auftrag sagt, wie weit er
+ist.
+
+Eine Version, die nicht funktioniert hat, wird nicht von selbst erneut versucht. Sie
+erscheint unter **Betrieb → Braucht dich** mit der Log-Zeile, die den Grund nennt, und du
+kannst sie erneut versuchen.
+
+## Beispiel aus dem Lab
+
+Ein Adapter, von einem Modell geschrieben, Miniflux mit Postgres, aktualisiert von 2.2.3
+auf 2.3.5: Die Datenbank wurde von Schema 99 auf 135 migriert, und alle Daten blieben
+erhalten; Sandbox-Test, Backup und Umschalten dauerten 80 Sekunden. Postgres 19 für
+dieselbe Anwendung wurde in der Sandbox gestoppt, weil es Daten nicht lesen kann, die
+Postgres 17 geschrieben hat; die laufenden Container wurden nie angefasst.
+
+## Grenzen heute
+
+- Die Anwendung ist zwischen Schritt 3 und dem Ende von Schritt 4 nicht verfügbar.
+- Die Prüfungen entscheiden. Eine neue Version, die antwortet, sich aber falsch verhält,
+  fällt nicht auf.
+- Schritte, die ein Hersteller zwischen Versionen von Hand verlangt, kennt OpsTend nicht:
+  Lies vor neueren Versionen und Hauptversionen die Release Notes.
+- Release Notes und Sicherheitshinweise von Anwendungen werden noch nicht gelesen.
+- Images werden über die Tags ihrer Registry gefunden; Software ohne Versions-Tags bekommt
+  nur Neubauten.
