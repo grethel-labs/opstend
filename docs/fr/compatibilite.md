@@ -26,7 +26,8 @@ Le 5 décembre 2026, sur des machines de laboratoire : la dernière version corr
 chaque version mineure de 0.2 à 0.46, et 0.47.0 (46 versions), chacune installée avec son
 propre installateur et configurée, puis mise à jour vers 0.47.1. Les 46 ont redémarré en
 bonne santé avec leurs données. 0.47.1 a ensuite été mise à jour depuis l'application
-vers 0.47.3, le code de la 1.0.
+vers 0.47.3, puis un laboratoire de cinq nœuds de 0.47.3 vers 0.47.4, le code de la
+1.0, un nœud après l'autre.
 
 - 0.22 et les suivantes se mettent à jour depuis l'application ; 24 d'entre elles l'ont
   fait ici.

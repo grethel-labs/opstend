@@ -95,9 +95,19 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
 - [x] **Usability pass:** every page on a phone and in both languages; accessibility
   checked with axe in the browser tests; every error says what to do.
 - [x] **Scale:** 200 simulated machines and 50 applications; pages and API stay fast.
-- [ ] **Soak:** 8 hours with failures injected (node loss, slow links, full disk, the
-  external host cut off), the daily jobs triggered and the memory trend measured. A
-  first run on 0.35.2 passed (2 to 3 December 2026, five nodes, 12 injected failures all
+- [x] **Soak:** 8 hours with failures injected (node loss, slow links, full disk, the
+  external host cut off), the daily jobs triggered and the memory trend measured.
+  5 December 2026, 09:40 to 17:40 UTC, 0.47.3 on five nodes, sampled every two minutes:
+  no restart and no error outside the node that was stopped. The daily jobs ran twice
+  (9 backups each, each restored in a sandbox, a security scan through advisories, the
+  update check, the mirror refresh), all succeeded. Node loss, a slow link (1 Mbit/s,
+  +300 ms, 3 % loss) and a full disk (98 %) each lasted 15 minutes and healed. The cut
+  of the external host missed its WireGuard link in the window and was repeated after
+  it: its node was suspect after one minute, down after two and healthy a minute after
+  the cut, but the host stayed healthy on the pages; fixed (#165) and checked with the
+  cut once more. The service's memory per node ended between 130 and 323 MB and moved
+  by at most 11 MB in the last 3 h 40 min; earlier it grew in steps at a leader
+  election, the job rounds and a large mirror refresh. A first run on 0.35.2 passed (2 to 3 December 2026, five nodes, 12 injected failures all
   healed, no restart, no error outside the injected cut); the box is ticked by
   a run on the code that becomes 1.0.
 - [x] **Upgrades:** from every minor release of the last two months to 1.0, through the
@@ -112,8 +122,10 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
   found it used up again and took the installer again, healthy with their data. Through
   the app they updated on 2 December 2026, when the limit was free. 0.2 to 0.21 (20
   versions) cannot update from the app and were updated once with the installer, as the
-  app says. 0.47.1 updated to 0.47.3 through the app in 30 s, healthy; 0.47.2 and 0.47.3
-  only add #162 and #163 and change no stored data. A first run to 0.35.2 on 2 December
+  app says. 0.47.1 updated to 0.47.3 through the app in 30 s, healthy, and the
+  five-node lab from 0.47.3 to 0.47.4, the code of 1.0, in 85 s, one node after the
+  other, all healthy. 0.47.2 to 0.47.4 only add #162, #163 and #165 and change no
+  stored data. A first run to 0.35.2 on 2 December
   found that a fresh node looked too old to update itself for its first minute (#115,
   fixed).
 - [x] **Install from the documentation alone** on a fresh VM, in German and English.
@@ -137,7 +149,8 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
   tools, the configuration and the file formats of 1.0 recorded and checked by
   `tests/test_contract.py`; deprecations marked with `Deprecation`/`Sunset` (RFC 9745,
   RFC 8594).
-- [ ] Changelog for 1.0.
+- [x] Changelog for 1.0: [docs/releases/1.0.0.md](docs/releases/1.0.0.md), placed before the
+  list of changes in the release.
 
 ### After 1.0
 

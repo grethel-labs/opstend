@@ -25,7 +25,8 @@ zwischen den Knoten, die Dateien unter `/var/lib/opstend`).
 Am 5. Dezember 2026 auf Lab-Maschinen: die neueste Patch-Version jeder Minor-Version von
 0.2 bis 0.46 und 0.47.0 (46 Versionen), jeweils mit ihrem eigenen Installer installiert
 und eingerichtet, dann auf 0.47.1 aktualisiert. Alle 46 liefen danach gesund und mit
-ihren Daten. 0.47.1 wurde dann über die App auf 0.47.3 aktualisiert, den Code von 1.0.
+ihren Daten. 0.47.1 wurde dann über die App auf 0.47.3 aktualisiert und ein Lab aus
+fünf Knoten von 0.47.3 auf 0.47.4, den Code von 1.0, ein Knoten nach dem anderen.
 
 - Ab 0.22 läuft das Update über die App; hier taten das 24 Versionen.
 - 0.32 und 0.33 fragen nur die API von GitHub nach einer neuen Version; neuere Versionen

@@ -24,7 +24,8 @@ and the internals (Python modules, the protocol between nodes, the files under
 On 5 December 2026, on lab machines: the newest patch release of every minor version
 from 0.2 to 0.46, and 0.47.0 (46 versions), each installed with its own installer and
 set up, then updated to 0.47.1. All 46 came up healthy with their data. 0.47.1 then
-updated through the app to 0.47.3, the code of 1.0.
+updated through the app to 0.47.3, and a lab of five nodes from 0.47.3 to 0.47.4, the
+code of 1.0, one node after the other.
 
 - 0.22 and newer update through the app; 24 of them did so here.
 - 0.32 and 0.33 ask only GitHub's API for a new release; newer versions fall back to the

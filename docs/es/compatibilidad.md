@@ -24,7 +24,8 @@ entre nodos, los archivos bajo `/var/lib/opstend`).
 El 5 de diciembre de 2026, en máquinas de laboratorio: el último parche de cada versión
 menor de 0.2 a 0.46, y 0.47.0 (46 versiones), cada una instalada con su propio instalador
 y configurada, y después actualizada a 0.47.1. Las 46 arrancaron sanas con sus datos.
-Después 0.47.1 se actualizó desde la app a 0.47.3, el código de la 1.0.
+Después 0.47.1 se actualizó desde la app a 0.47.3, y un laboratorio de cinco nodos de
+0.47.3 a 0.47.4, el código de la 1.0, un nodo tras otro.
 
 - 0.22 y posteriores se actualizan desde la app; aquí lo hicieron 24 de ellas.
 - 0.32 y 0.33 solo preguntan a la API de GitHub por una nueva versión; las versiones más

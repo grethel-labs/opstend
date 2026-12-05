@@ -24,7 +24,8 @@ messaggi, l'ordine dei campi in una risposta, le pre-release (il canale di aggio
 Il 5 dicembre 2026, su macchine di laboratorio: l'ultima patch di ogni versione minor da
 0.2 a 0.46, e 0.47.0 (46 versioni), ciascuna installata con il proprio installer e
 configurata, poi aggiornata a 0.47.1. Tutte e 46 sono ripartite sane con i loro dati.
-0.47.1 è stata poi aggiornata dall'app a 0.47.3, il codice della 1.0.
+0.47.1 è stata poi aggiornata dall'app a 0.47.3, e un laboratorio di cinque nodi da
+0.47.3 a 0.47.4, il codice della 1.0, un nodo dopo l'altro.
 
 - 0.22 e le successive si aggiornano dall'app; qui lo hanno fatto 24 di esse.
 - 0.32 e 0.33 chiedono una nuova versione solo all'API di GitHub; le versioni più recenti
