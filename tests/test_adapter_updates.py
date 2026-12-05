@@ -294,8 +294,7 @@ def test_without_the_old_definition_nothing_the_application_had_is_taken_away():
     w.network.egress_hosts = [*w.network.egress_hosts, "mirror.example.org"]
     w.resources.memory_mb = 1024
     target, _ = redefine.rebuilt(w, adapter(), None)
-    assert "mirror.example.org" in target.network.egress_hosts
-    assert "database.clamav.net" in target.network.egress_hosts
+    assert {"mirror.example.org", "database.clamav.net"} <= set(target.network.egress_hosts)
     assert target.resources.memory_mb == 6144  # the larger of both
     # Once updated, it keeps the definition it runs.
     assert redefine.stored(target) == adapter()
@@ -407,7 +406,7 @@ async def test_the_copy_reaches_what_the_new_definition_allows_and_then_it_switc
     after = Workload.model_validate(store.get("workload", "inf-test"))
     assert after.adapter_version == "0.3.0" and after.state == "running"
     assert after.services[0].image == NEW
-    assert "database.clamav.net" in after.network.egress_hosts
+    assert {"database.clamav.net"} <= set(after.network.egress_hosts)
     assert after.settings["malware_scan"] == "off" and after.secrets == {
         "API_KEY": "inf-test-key-1"
     }
@@ -433,7 +432,7 @@ async def test_an_adapter_update_that_fails_for_real_goes_back(monkeypatch):
         await ops.update_adapter("inf-test", adapter(), "0.3.0", {"api": NEW})
     after = Workload.model_validate(store.get("workload", "inf-test"))
     assert after.adapter_version == "0.1.0" and after.state == "running"
-    assert "database.clamav.net" not in after.network.egress_hosts
+    assert set(after.network.egress_hosts).isdisjoint({"database.clamav.net"})
     assert after.services[0].image.startswith("ghcr.io/acme/infer:0.1.0")
 
 
@@ -524,12 +523,12 @@ def test_the_lab_case_through_the_api():
         ).json()
         assert job["steps"][0]["action"] == "workload.update"
         assert f"version {found.version} of its adapter" in job["steps"][0]["effect"]
-        assert "database.clamav.net" in job["reason"]
+        assert "May also reach database.clamav.net" in job["reason"].split(". ")
         assert finish(client, job)["state"] == "succeeded"
 
         after = rt.store.get("workload", "inf-test")
         assert after["adapter_version"] == found.version
-        assert "database.clamav.net" in after["network"]["egress_hosts"]
+        assert {"database.clamav.net"} <= set(after["network"]["egress_hosts"])
         assert after["secrets"] == {"INFERENCE_API_KEY": "inf-test-key"}
         assert client.get("/api/workloads/inf-test/updates").json()["adapter"] is None
         ok = client.post(
