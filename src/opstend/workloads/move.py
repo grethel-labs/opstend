@@ -78,6 +78,36 @@ async def _running(runner: Runner, names: list[str]) -> list[str]:
     return [n for n in names if n not in up]
 
 
+PROXY_PATIENCE = 60  # looks, a second apart, until a started outbound proxy answers
+
+
+async def start_all(
+    runner: Runner, names: list[str], network: str = "", check: bool = True
+) -> None:
+    """Start an application's containers in order. Its outbound proxy comes first, and the
+    others only once it answers (or after `PROXY_PATIENCE` looks): software that downloads
+    at its start would otherwise find no way out yet and stop.
+    """
+    proxy = [n for n in names if n.endswith("-egress")]
+    for name in proxy:
+        await runner.run(["podman", "start", name], check=check, timeout=300)
+    if proxy and network:
+        for _ in range(PROXY_PATIENCE):
+            found = await runner.run(
+                ["podman", "run", "--rm", "--network", network, "--cap-drop=ALL",
+                 manager.PROBE_IMAGE, "-sS", "--max-time", "5", "-o", "/dev/null",
+                 "telnet://egress:3128"],
+                check=False,
+                timeout=60,
+            )  # fmt: skip
+            if found.code in (0, 28, 49):  # connected; the telnet scheme ends with a timeout
+                break
+            await asyncio.sleep(1)
+    for name in names:
+        if name not in proxy:
+            await runner.run(["podman", "start", name], check=check, timeout=300)
+
+
 async def move(
     current: Workload,
     moved: Workload,
@@ -148,8 +178,7 @@ async def move(
         if moved.address:
             await _address(target.runner, "add", moved.address)
         if was_running:
-            for name in names:
-                await target.runner.run(["podman", "start", name], timeout=300)
+            await start_all(target.runner, names, moved.network_name)
             await asyncio.sleep(settle)
             down = await _running(target.runner, names)
             if down:
@@ -167,8 +196,7 @@ async def move(
         if current.address:
             await _address(source.runner, "add", current.address, check=False)
         if was_running:
-            for name in names:
-                await source.runner.run(["podman", "start", name], check=False, timeout=300)
+            await start_all(source.runner, names, current.network_name, check=False)
         raise RuntimeError(
             tr(
                 "The move failed and the service runs on the old host again: {error}",

@@ -117,6 +117,15 @@ class ControlAction(Model):
     command: list[str] = Field(min_length=1, max_length=20)
 
 
+class FirstStart(Model):
+    """A first start that takes long: the software downloads or prepares much before its
+    checks can pass. OpsTend then waits for it, on installation and when it tries a
+    change on a copy of the data (see `opstend.workloads.first_start`).
+    """
+
+    download_gb: float | None = Field(default=None, gt=0, le=1000)
+
+
 class AdapterStatus(StrEnum):
     CURATED = "curated"  # shipped with OpsTend
     DRAFT = "draft"  # drafted by Zorec or a person, not tested
@@ -147,6 +156,7 @@ class Adapter(Model):
     update: str = "minor"  # none | patch | minor | major
     architectures: list[str] = Field(default_factory=lambda: ["amd64", "arm64"])
     notes: list[str] = Field(default_factory=list)
+    first_start: FirstStart | None = None
     origin: str | None = None  # repository the adapter was drafted from
 
     def instantiate(
@@ -263,6 +273,7 @@ __all__ = [
     "ConfigFile",
     "ControlAction",
     "Exposure",
+    "FirstStart",
     "HealthSpec",
     "PortSpec",
     "Setting",

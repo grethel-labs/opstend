@@ -23,7 +23,7 @@ from typing import Any
 
 from opstend.builder import trial as trials
 from opstend.i18n import tr
-from opstend.workloads import manager, updates
+from opstend.workloads import backups, manager, updates
 from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
 from opstend.workloads.models import Workload, WorkloadState
@@ -215,7 +215,7 @@ class UpdateOps(BackupOps):
             proof = await self.backup(current.id, BackupKind.BEFORE_UPDATE)
             outcome = await self.rehearse(proof, target)
         else:
-            outcome = await self._try_without_data(target, side)
+            outcome = await self._try_without_data(current, target, side)
         if not outcome.ok:
             reason = explain(outcome)
             await failed(reason)
@@ -281,15 +281,30 @@ class UpdateOps(BackupOps):
             )
         return output
 
-    async def _try_without_data(self, target: Workload, side: Side) -> trials.Outcome:
+    async def _try_without_data(
+        self, current: Workload, target: Workload, side: Side
+    ) -> trials.Outcome:
+        """Try `target` in an empty sandbox, with the way out and the caches of `current`."""
         sandbox = target.model_copy(deep=True)
         sandbox.id = f"upd-{target.id}"[:40].rstrip("-")
-        sandbox = trials.seal(sandbox)
-        secrets = {
-            sid: await asyncio.to_thread(self.vault.reveal, sid)
-            for sid in set(sandbox.secrets.values())
-        }
-        return await trials.run(sandbox, secrets, side.runner)
+        sandbox = trials.seal(sandbox, current.network)
+        sandbox.host_id = side.host_id
+        await self.write(
+            {
+                "op": "put",
+                "kind": backups.SANDBOX,
+                "id": sandbox.id,
+                "data": {"id": sandbox.id, "workload": current.id,
+                         "sandbox": sandbox.model_dump(mode="json")},
+            }
+        )  # fmt: skip
+        try:
+            return await backups.try_out(
+                sandbox, side, self.vault, self.pull, production=current,
+                seen_by=self.watch_start(sandbox), say=self.say,
+            )  # fmt: skip
+        finally:
+            await self.write({"op": "delete", "kind": backups.SANDBOX, "id": sandbox.id})
 
     async def _switch(self, current: Workload, target: Workload) -> None:
         side, host = self.side(target.host_id or "")

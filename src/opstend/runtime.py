@@ -257,6 +257,7 @@ class Runtime:
             self.backend.write = self.write
             self.backend.vault = self.vault
             self.backend.vpn = self.vpn
+            self.backend.progress = self.engine.progress
         self._policy_raw: str | None = None
         self.governor = Governor(Policy())
         self.reconciler = Reconciler(self.governor, self.engine)
