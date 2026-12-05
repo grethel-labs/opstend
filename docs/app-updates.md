@@ -44,7 +44,16 @@ running version and up to the offered one, collapsed, newest first. Above them, 
 `org.opencontainers.image.source`, read from its registry for the image that runs. Without
 one, from the adapter's `origin` or `homepage` when it names a GitHub repository, and only
 for the adapter's own software: the adapter has one service, or the image is named like
-the repository (a database beside it is not).
+the repository (a database beside it is not). A label that names a repository which only
+packages the software is not its source: those of Docker's official images
+(`docker.io/library/…`, built in `docker-library/…` and similar repositories), `bitnami/containers`
+and `linuxserver/docker-…`. Then the adapter is asked as above, and otherwise the card says
+that the label names a packaging repository.
+
+Every offered version (other than a rebuild) shows either its release notes or why there
+are none: no source, a packaging repository, a source outside GitHub, a repository without
+releases for these versions, not read yet for this version, or the reason the last look
+failed.
 
 **Which releases belong to a version.** A release's tag names a version (`v1.2.3`,
 `1.2.3`, `release-1.2.3`, `app@1.2.3`); pre-releases, drafts and tags that are no versions

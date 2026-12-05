@@ -3037,5 +3037,7 @@
  "The running version {version} is not exact, so security advisories cannot be matched to it.": "La versione in esecuzione {version} non è esatta, quindi non le si possono associare avvisi di sicurezza.",
  "Update {name} to {version}: it fixes security advisories": "Aggiorna {name} a {version}: corregge avvisi di sicurezza",
  "{repository} has no releases for these versions.": "{repository} non ha release per queste versioni.",
- "{service} {version} is affected by {advisory}.": "{service} {version} è interessato da {advisory}."
+ "{service} {version} is affected by {advisory}.": "{service} {version} è interessato da {advisory}.",
+ "The image's source label names its packaging repository {repository}, not the source of {name}.": "L'etichetta sorgente dell'immagine indica il suo repository di pacchettizzazione {repository}, non la sorgente di {name}.",
+ "The release notes of this version are read the next time OpsTend looks for new versions.": "Le note di rilascio di questa versione vengono lette la prossima volta che OpsTend cerca nuove versioni."
 }

@@ -1316,9 +1316,14 @@ class Runtime:
             )
         try:
             notes = await upstream.lookup(w, found, Registry(), adapter, self._notes_cache)
-        except Exception:
+        except Exception as exc:
             log.exception("could not read the release notes of %s", w.id)
-            return
+            # What was read before stays; the card says why the offered versions have none.
+            kept = self.store.get(upstream.KIND, w.id)
+            notes = upstream.AppNotes.model_validate(kept) if kept else upstream.AppNotes(id=w.id)
+            notes.problem = upstream.Problem(
+                code="unreachable", detail=(str(exc) or type(exc).__name__)[:200]
+            )
         await self.write(
             {"op": "put", "kind": upstream.KIND, "id": w.id, "data": notes.model_dump(mode="json")}
         )

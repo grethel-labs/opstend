@@ -575,3 +575,140 @@ def test_the_kept_answers_are_bounded_and_a_broken_file_is_ignored(tmp_path, mon
     assert kept.get("releases:o/r4") is not None and kept.fresh(kept.get("releases:o/r4"))
     path.write_text('{"version": 1, "entries": [], "limited_until": "soon"}')
     assert upstream.Cache(path).data["entries"] == {}
+
+
+# --- every offered version has release notes or says why not ---------------------------
+
+PG_LABELS = {
+    "17-alpine": "https://github.com/docker-library/postgres.git#ac9627dc:17/alpine3.24",
+    "18-alpine": "https://github.com/docker-library/postgres.git#ac9627dc:18/alpine3.24",
+}
+
+
+class ByImage:
+    """The labels of the images in the lab: Docker's official images name docker-library."""
+
+    def __init__(self, broken=False):
+        self.broken = broken
+
+    async def labels(self, image):
+        if self.broken:
+            raise RuntimeError("the registry answered something unexpected")
+        for tag, source in PG_LABELS.items():
+            if f"postgres:{tag}" in image:
+                return {upstream.SOURCE: source, upstream.VERSION: f"{tag[:2]}.7-alpine3.24"}
+        if "acme/notes" in image:
+            return {upstream.SOURCE: "https://github.com/acme/notes"}
+        return {}
+
+
+def releases_of(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/repos/acme/notes/releases":
+        return httpx.Response(200, json=[])  # tags only, no releases
+    if request.url.path.endswith("/releases"):
+        return httpx.Response(200, json=RELEASES)
+    return httpx.Response(404)
+
+
+def postgres_app(wid, current):
+    from test_backups import app
+
+    w = app()
+    w.id, w.name = wid, wid
+    w.services[0].image = f"docker.io/library/postgres:{current}"
+    return w
+
+
+def offer(rt, w, *items):
+    news = AppUpdates(
+        id=w.id,
+        items=[
+            ImageUpdate(service=s, current=next(x.image for x in w.services if x.name == s),
+                        candidate=c, kind=k)
+            for s, c, k in items
+        ],
+    )  # fmt: skip
+    rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    rt.store.put("app_update", w.id, news.model_dump(mode="json"))
+    return news
+
+
+def shown(client, wid):
+    return client.get(f"/api/workloads/{wid}/updates").json()["items"]
+
+
+def assert_every_version_says_something(items):
+    for i in items:
+        if i["kind"] == "rebuild":
+            continue
+        assert i["notes"] is not None, i
+        assert i["notes"]["releases"] or i["notes"]["problem"], i
+
+
+PG19 = f"docker.io/library/postgres:19-alpine@{D}"
+
+
+async def test_every_offered_version_has_release_notes_or_a_reason(demo, monkeypatch):
+    rt, client = demo
+    monkeypatch.setattr(upstream, "transport", httpx.MockTransport(releases_of))
+    monkeypatch.setattr("opstend.runtime.Registry", ByImage)
+    # "reader": postgres 17 to 19; its label names the packaging repository.
+    reader = postgres_app("reader", "17-alpine")
+    news = offer(rt, reader, ("db", PG19, "major"), ("web", f"ghcr.io/acme/notes:2.2@{D}", "minor"))
+    await rt._read_notes(reader, news, None)
+    items = {i["service"]: i for i in shown(client, "reader")}
+    assert items["db"]["notes"]["problem"] == (
+        "The image's source label names its packaging repository docker-library/postgres, "
+        "not the source of postgres."
+    )
+    # A repository without releases says so.
+    assert items["web"]["notes"]["problem"] == "acme/notes has no releases for these versions."
+    # "tools": postgres 18 to 19, the same answer.
+    tools = postgres_app("tools", "18-alpine")
+    news = offer(rt, tools, ("db", PG19, "major"))
+    assert shown(client, "tools")[0]["notes"]["problem"] == (
+        "The release notes of this version are read the next time OpsTend looks for new versions."
+    )  # before anything was read
+    await rt._read_notes(tools, news, None)
+    assert shown(client, "tools")[0]["notes"]["problem"] == items["db"]["notes"]["problem"]
+    assert_every_version_says_something([*items.values(), *shown(client, "tools")])
+    # The tag moved to another digest: the notes of the version still apply.
+    moved = f"docker.io/library/postgres:19-alpine@sha256:{'8' * 64}"
+    offer(rt, tools, ("db", moved, "major"))
+    assert "packaging repository" in shown(client, "tools")[0]["notes"]["problem"]
+    # Another version: the reason that holds for the image holds for it too.
+    offer(rt, tools, ("db", f"docker.io/library/postgres:20-alpine@{D}", "major"))
+    assert "packaging repository" in shown(client, "tools")[0]["notes"]["problem"]
+    # A version the notes were not read for says when they are.
+    offer(rt, reader, ("web", f"ghcr.io/acme/notes:2.3@{D}", "minor"))
+    assert "read the next time" in shown(client, "reader")[0]["notes"]["problem"]
+    # A look that failed says why, where nothing read before answers it.
+    monkeypatch.setattr("opstend.runtime.Registry", lambda: ByImage(broken=True))
+    await rt._read_notes(reader, AppUpdates.model_validate(rt.store.get("app_update", "reader")),
+                         None)  # fmt: skip
+    assert shown(client, "reader")[0]["notes"]["problem"] == (
+        "The release notes could not be fetched: the registry answered something unexpected."
+    )
+    assert "packaging repository" in shown(client, "tools")[0]["notes"]["problem"]
+    assert_every_version_says_something([*shown(client, "reader"), *shown(client, "tools")])
+
+
+async def test_a_packaging_label_gives_way_to_the_adapters_repository(demo, monkeypatch):
+    rt, client = demo
+    monkeypatch.setattr(upstream, "transport", httpx.MockTransport(releases_of))
+    monkeypatch.setattr("opstend.runtime.Registry", ByImage)
+    w = postgres_app("pg", "17-alpine")
+    w.services = [w.services[0]]
+    news = offer(rt, w, ("db", PG19, "major"))
+
+    class Postgres:
+        homepage = "https://github.com/postgres/postgres"
+        origin = None
+
+    await rt._read_notes(w, news, Postgres())
+    notes = shown(client, "pg")[0]["notes"]
+    assert notes["source"] == "https://github.com/postgres/postgres"
+    assert notes["releases"] or notes["problem"]
+    assert upstream.packaging("docker.io/library/nginx:1", "nginx/docker-nginx")
+    assert upstream.packaging("ghcr.io/linuxserver/sonarr:4", "linuxserver/docker-sonarr")
+    assert not upstream.packaging("docker.io/vaultwarden/server:1", "dani-garcia/vaultwarden")

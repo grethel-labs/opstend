@@ -50,7 +50,7 @@ from opstend.core.models import Finding, FindingKind, Severity, Stored, utcnow
 from opstend.i18n import tr
 from opstend.security.scanner import AGENT, osv_severity, update_advice
 from opstend.workloads.models import Workload
-from opstend.workloads.registry import Registry, RegistryError, parse_version
+from opstend.workloads.registry import Registry, RegistryError, image_parts, parse_version
 from opstend.workloads.updates import AppUpdates, UpdateKind, reference
 
 log = logging.getLogger("opstend.updates")
@@ -105,6 +105,7 @@ class Advisory(Stored):
 class Problem(Stored):
     code: str  # see explain()
     detail: str = ""  # technical, not translated
+    subject: str = ""  # what it is about, such as the software's name
 
 
 class Offered(Stored):
@@ -139,11 +140,21 @@ class AppNotes(Stored):
     checked_at: datetime = Field(default_factory=utcnow)
     sources: list[Source] = Field(default_factory=list)
     offered: list[Offered] = Field(default_factory=list)
+    # Why the last look did not complete; what was read before stays.
+    problem: Problem | None = None
 
     def notes_for(self, service: str, candidate: str) -> Offered | None:
-        return next(
+        """The notes of an offered version: by its exact image, else by its version (a tag
+        that moved to another digest has the same release notes)."""
+        exact = next(
             (o for o in self.offered if o.service == service and o.candidate == candidate), None
         )
+        version = reference(candidate)[1]
+        return exact or next(
+            (o for o in self.offered
+             if o.service == service and version and reference(o.candidate)[1] == version),
+            None,
+        )  # fmt: skip
 
     def source_of(self, service: str) -> Source | None:
         return next((s for s in self.sources if s.service == service), None)
@@ -163,6 +174,16 @@ def explain(problem: Problem) -> str:
             "The release notes could not be fetched: {reason}.", reason=problem.detail
         ),
         "not_found": tr("GitHub has no repository {repository}.", repository=problem.detail),
+        "packaging": tr(
+            "The image's source label names its packaging repository {repository}, not the "
+            "source of {name}.",
+            repository=problem.detail,
+            name=problem.subject,
+        ),
+        "not_read": tr(
+            "The release notes of this version are read the next time OpsTend looks for new "
+            "versions."
+        ),
         "no_releases": tr(
             "{repository} has no releases for these versions.", repository=problem.detail
         ),
@@ -199,6 +220,24 @@ def github_repository(url: str) -> str | None:
     if not (_REPO.fullmatch(owner) and _REPO.fullmatch(name)) or name in (".", ".."):
         return None
     return f"{owner}/{name}"
+
+
+# Repositories that build images of software made elsewhere: their releases are not the
+# software's. Docker's official images (docker.io/library/…) all name such a repository.
+PACKAGING_OWNERS = ("docker-library",)
+PACKAGING_REPOSITORIES = ("bitnami/containers",)
+PACKAGING_PREFIXES = ("linuxserver/docker-",)
+
+
+def packaging(image: str, repo: str) -> bool:
+    """Whether `repo`, named by the image's source label, only packages the software."""
+    registry, repository, _ = image_parts(image)
+    return (
+        repo.split("/")[0] in PACKAGING_OWNERS
+        or repo in PACKAGING_REPOSITORIES
+        or repo.startswith(PACKAGING_PREFIXES)
+        or (registry == "docker.io" and repository.startswith("library/"))
+    )
 
 
 def from_adapter(image: str, adapter: Any, services: int) -> str | None:
@@ -856,6 +895,13 @@ async def lookup(
             repo = github_repository(named) if named else None
             source.origin = "label" if named else ""
             source.url = named
+            refused: Problem | None = None
+            if repo is not None and packaging(image, repo):
+                # Not the software's own releases: try the adapter, else say so.
+                refused = Problem(code="packaging", detail=repo,
+                                  subject=reference(image)[0].rsplit("/", 1)[-1])  # fmt: skip
+                repo, named = None, ""
+                source.url, source.origin = "", ""
             if repo is None and not named:
                 repo = from_adapter(image, adapter, len(images))
                 if repo:
@@ -863,7 +909,7 @@ async def lookup(
             source.version = exact_version(tag, labels)
             if repo is None:
                 code = "not_github" if named else "no_source"
-                source.notes = Problem(code=code, detail=named[:200])
+                source.notes = refused or Problem(code=code, detail=named[:200])
                 continue
             source.repository = repo
             offered = [
@@ -881,13 +927,6 @@ async def lookup(
                 if running is not None and wanted is not None:
                     notes.releases, notes.more = between(running, wanted, found)
                 out.offered.append(notes)
-            if (
-                offered
-                and found
-                and source.notes is None
-                and not any(o.releases for o in out.offered if o.service == service.name)
-            ):
-                source.notes = Problem(code="no_releases", detail=repo)
             if not source.version:
                 source.advisory_problem = Problem(code="version_unknown", detail=tag)
                 continue
@@ -923,16 +962,19 @@ def finding_id(target: str, advisory: Advisory, repository: str) -> str:
 
 def shown_notes(notes: AppNotes | None, item: dict[str, Any]) -> dict[str, Any] | None:
     """The release notes of one offered version, for the Versions card: plain text in
-    lines, each line with its marks. None for a rebuild and before anything was read."""
-    if notes is None or item.get("kind") == UpdateKind.REBUILD:
+    lines, each line with its marks. None only for a rebuild (the same version); any
+    other offered version has releases or a `problem` that says why there are none."""
+    if item.get("kind") == UpdateKind.REBUILD:
         return None
-    source = notes.source_of(str(item.get("service")))
-    if source is None:
-        return None
-    offered = notes.notes_for(str(item.get("service")), str(item.get("candidate")))
-    problem = source.notes
-    if offered is None and problem is None:
-        return None  # offered after the notes were read: shown after the next look
+    service, candidate = str(item.get("service")), str(item.get("candidate"))
+    source = notes.source_of(service) if notes else None
+    offered = notes.notes_for(service, candidate) if notes else None
+    problem = source.notes if source else None
+    if problem is None and offered is None:
+        # Not read for this version yet, or the last look failed.
+        problem = (notes.problem if notes else None) or Problem(code="not_read")
+    if problem is None and offered is not None and not offered.releases:
+        problem = Problem(code="no_releases", detail=source.repository if source else "")
     releases = [
         {
             **r.model_dump(exclude={"body"}),
@@ -942,8 +984,10 @@ def shown_notes(notes: AppNotes | None, item: dict[str, Any]) -> dict[str, Any] 
     ]
     found = sorted({m for r in releases for line in r["lines"] for m in line["marks"]})
     return {
-        "source": f"{GITHUB}/{source.repository}" if source.repository else source.url,
-        "via": source.via,
+        "source": (f"{GITHUB}/{source.repository}" if source.repository else source.url)
+        if source
+        else "",
+        "via": source.via if source else "",
         "problem": explain(problem) if problem else "",
         "releases": releases,
         "more": offered.more if offered else 0,
