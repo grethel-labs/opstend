@@ -225,7 +225,7 @@ _RELEASE_TAG = re.compile(r"(?:[A-Za-z][\w.-]*?[-_/@])?v?(\d{1,6}(?:\.\d{1,6}){0
 
 def tag_version(tag: str) -> tuple[int, ...] | None:
     """The version a release tag names, None for anything else."""
-    match = _RELEASE_TAG.fullmatch(tag.strip())
+    match = _RELEASE_TAG.fullmatch(tag.strip()[:100])
     return tuple(int(p) for p in match.group(1).split(".")) if match else None
 
 
@@ -284,7 +284,7 @@ def exact_version(tag: str, labels: dict[str, str]) -> str:
     return ""
 
 
-_CONSTRAINT = re.compile(r"\s*(<=|>=|<|>|=|==)?\s*v?(\d{1,6}(?:\.\d{1,6}){0,3})(?:[-+][\w.]*)?\s*")
+_CONSTRAINT = re.compile(r"(<=|>=|<|>|==|=)?\s?v?(\d{1,6}(?:\.\d{1,6}){0,3})(?:[-+][\w.]{0,40})?")
 
 
 def affected(version: tuple[int, ...], ranges: str) -> bool | None:
@@ -293,7 +293,7 @@ def affected(version: tuple[int, ...], ranges: str) -> bool | None:
     if not ranges.strip():
         return None
     for part in ranges.split(","):
-        match = _CONSTRAINT.fullmatch(part)
+        match = _CONSTRAINT.fullmatch(part.strip()[:80])
         if match is None:
             return None
         op, bound = match.group(1) or "=", _padded(tuple(int(p) for p in match.group(2).split(".")))
@@ -404,9 +404,20 @@ def plain_text(markup: str) -> str:
 
 
 def _tidy(text: str) -> str:
-    text = re.sub(r"<!--.*?-->", "", text.replace("\r\n", "\n").replace("\r", "\n"), flags=re.S)
-    text = re.sub(r"[ \t]+\n", "\n", text)
-    return re.sub(r"\n{3,}", "\n\n", text).strip()
+    """Text without HTML comments, trailing blanks and runs of empty lines."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    kept, at = [], 0
+    while (start := text.find("<!--", at)) >= 0:
+        kept.append(text[at:start])
+        end = text.find("-->", start + 4)
+        at = len(text) if end < 0 else end + 3
+    kept.append(text[at:])
+    lines: list[str] = []
+    for line in "".join(kept).split("\n"):
+        line = line.rstrip()
+        if line or (lines and lines[-1]):
+            lines.append(line)
+    return "\n".join(lines).strip()
 
 
 def _cut(text: str, limit: int) -> tuple[str, bool]:
@@ -444,7 +455,34 @@ def parse_api(repo: str, releases: Any) -> list[Release]:
     return out
 
 
-_ENTRY = re.compile(r"<entry\b[^>]*>(.*?)</entry>", re.S)
+def _parts(text: str, opening: str, closing: str) -> list[tuple[str, str]]:
+    """(attributes, inner text) of every element `opening…>…closing` in order."""
+    out, at = [], 0
+    while (start := text.find(opening, at)) >= 0:
+        head = text.find(">", start)
+        end = text.find(closing, head + 1) if head >= 0 else -1
+        if end < 0:
+            break
+        out.append((text[start + len(opening) : head], text[head + 1 : end]))
+        at = end + len(closing)
+    return out
+
+
+def _tags(text: str, opening: str) -> list[str]:
+    """The attributes of every tag `opening…>`, such as `<link href="…"/>`."""
+    out, at = [], 0
+    while (start := text.find(opening, at)) >= 0:
+        head = text.find(">", start)
+        if head < 0:
+            break
+        out.append(text[start + len(opening) : head])
+        at = head + 1
+    return out
+
+
+def _first(text: str, opening: str, closing: str) -> tuple[str, str] | None:
+    found = _parts(text, opening, closing)
+    return found[0] if found else None
 
 
 def parse_atom(repo: str, feed: str) -> list[Release]:
@@ -452,21 +490,22 @@ def parse_atom(repo: str, feed: str) -> list[Release]:
     does not say which are pre-releases; those whose tag is not a version are left out
     by the matching anyway."""
     out = []
-    for entry in _ENTRY.findall(feed):
-        link = re.search(r'<link\b[^>]*href="([^"]*/releases/tag/[^"]+)"', entry)
-        if link is None:
+    for _, entry in _parts(feed, "<entry", "</entry>"):
+        link = next((a for a in _tags(entry, "<link") if "/releases/tag/" in a), None)
+        href = re.search(r'href="([^"]{1,500})"', link or "")
+        if href is None or "/releases/tag/" not in href.group(1):
             continue
-        tag = unquote(html.unescape(link.group(1)).rpartition("/releases/tag/")[2])
-        title = re.search(r"<title\b[^>]*>(.*?)</title>", entry, re.S)
-        updated = re.search(r"<updated>([^<]*)</updated>", entry)
-        content = re.search(r"<content\b[^>]*>(.*?)</content>", entry, re.S)
+        tag = unquote(html.unescape(href.group(1)).rpartition("/releases/tag/")[2])
+        title = _first(entry, "<title", "</title>")
+        updated = _first(entry, "<updated", "</updated>")
+        content = _first(entry, "<content", "</content>")
         out.append(
             _release(
                 repo,
                 tag,
-                html.unescape(title.group(1)) if title else "",
-                updated.group(1) if updated else "",
-                plain_text(html.unescape(content.group(1))) if content else "",
+                html.unescape(title[1]) if title else "",
+                updated[1].strip() if updated else "",
+                plain_text(html.unescape(content[1])) if content else "",
             )
         )
     return out
@@ -653,9 +692,11 @@ async def _get(
             await response.aclose()
     except httpx.HTTPError as exc:
         raise UpstreamError("unreachable", str(exc) or type(exc).__name__) from exc
-    return httpx.Response(
-        response.status_code, headers=response.headers, content=bytes(body), request=request
-    )
+    # The body is decoded already: the answer no longer says how it was compressed.
+    kept = [(k, v) for k, v in response.headers.multi_items()
+            if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")]  # fmt: skip
+    return httpx.Response(response.status_code, headers=kept, content=bytes(body),
+                          request=request)  # fmt: skip
 
 
 def _limited(response: httpx.Response) -> bool:

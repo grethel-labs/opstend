@@ -1,5 +1,6 @@
 """Release notes and security advisories of applications (opstend.workloads.upstream)."""
 
+import gzip
 import hashlib
 import json
 
@@ -260,7 +261,12 @@ class GitHub:
                     json={"message": "API rate limit exceeded"},
                 )
             if path.endswith("/releases"):
-                return httpx.Response(200, json=RELEASES, headers={"etag": '"r1"'})
+                # Compressed, as GitHub sends it.
+                return httpx.Response(
+                    200,
+                    content=gzip.compress(json.dumps(RELEASES).encode()),
+                    headers={"etag": '"r1"', "content-encoding": "gzip"},
+                )
             if path.endswith("/security-advisories"):
                 return httpx.Response(200, json=ADVISORIES)
         if request.url.host == "github.com" and path.endswith("/releases.atom"):
