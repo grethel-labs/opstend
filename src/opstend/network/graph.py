@@ -146,6 +146,7 @@ def build(
                     "health": d.health,
                     "firmware": d.firmware,
                     "upgrade_to": d.upgrade_to,
+                    "macs": sorted({m.lower() for m in [d.mac, *d.macs] if m}),
                 },
             )
         )
