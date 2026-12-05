@@ -21,12 +21,21 @@ messaggi, l'ordine dei campi in una risposta, le pre-release (il canale di aggio
 
 ## Aggiornamenti provati
 
-Il 2 dicembre 2026, su macchine di laboratorio: l'ultima patch di ogni versione minor da
-0.2 a 0.34 (33 versioni), ciascuna installata con il proprio installer e configurata, poi
-aggiornata a 0.35.2, il codice della 1.0. Tutte e 33 sono ripartite sane con i loro dati.
-0.22 e le successive si sono aggiornate dall'app; da 0.2 a 0.21 non possono aggiornarsi
-dall'app, lo dicono lì, e sono state aggiornate una volta con l'installer
-(`install.sh --version …`).
+Il 5 dicembre 2026, su macchine di laboratorio: l'ultima patch di ogni versione minor da
+0.2 a 0.46, e 0.47.0 (46 versioni), ciascuna installata con il proprio installer e
+configurata, poi aggiornata a 0.47.1. Tutte e 46 sono ripartite sane con i loro dati.
+0.47.1 è stata poi aggiornata dall'app a 0.47.3, e un laboratorio di cinque nodi da
+0.47.3 a 0.47.4, il codice della 1.0, un nodo dopo l'altro.
+
+- 0.22 e le successive si aggiornano dall'app; qui lo hanno fatto 24 di esse.
+- 0.32 e 0.33 chiedono una nuova versione solo all'API di GitHub; le versioni più recenti
+  ripiegano sulle pagine dei rilasci quando il limite dell'API, 60 richieste all'ora per
+  indirizzo, è esaurito. In laboratorio una decina di macchine condivide un indirizzo e
+  lo aveva esaurito, quindi queste due hanno preso l'installer, come dice l'app, verso
+  0.47.1 e verso 0.47.3, e sono ripartite sane con i loro dati. Il 2 dicembre 2026, con
+  il limite libero, si sono aggiornate dall'app.
+- Da 0.2 a 0.21 non possono aggiornarsi dall'app, lo dicono lì, e sono state aggiornate
+  una volta con l'installer (`install.sh --version …`).
 
 Durante un rilascio graduale i nodi della versione vecchia e di quella nuova lavorano
 insieme; un nodo che non torna sano viene riportato alla sua versione precedente.
@@ -36,7 +45,7 @@ insieme; un nodo che non torna sano viene riportato alla sua versione precedente
 Un'operazione destinata a sparire è segnalata nelle risposte dell'API con l'intestazione
 `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), con `Sunset`
 ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) appena è fissata una data, e con
-`deprecated` nella descrizione OpenAPI. Nessuna era deprecata nella 1.0. Da allora:
+`deprecated` nella descrizione OpenAPI. Deprecati nella 1.0, e ancora utilizzabili:
 
 | Deprecato | Da | Al suo posto | Sunset |
 | --- | --- | --- | --- |
@@ -51,9 +60,9 @@ Segnala una vulnerabilità in privato come descritto in
 
 ## Cosa non è stato provato
 
-Tutto quanto sopra è stato provato su macchine virtuali in un laboratorio. Le sorgenti
-di rete diverse dai router Linux su dispositivi reali (UniFi, SNMP, OPNsense, OpenWrt e
-MikroTik sono stati provati con risposte registrate o scritte a mano e un simulatore
-SNMP), i server arm64 e veri
-Mac e telefoni oltre ai test nel browser non lo sono stati. Vedi la
-[ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
+Tutto quanto sopra è stato provato su macchine virtuali in un laboratorio. Così anche le
+sorgenti di rete OPNsense 26.7, OpenWrt 25.12.6, RouterOS 7.24.7 (via REST e via SNMP) e
+Net-SNMP 5.9 su Debian 13, ma non su switch, firewall o access point hardware; UniFi solo
+con risposte registrate ([sorgenti di rete](../network-sources.md#kinds-of-source)). I
+server arm64 e veri Mac e telefoni oltre ai test nel browser non sono stati provati. Vedi
+la [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).

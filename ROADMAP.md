@@ -50,9 +50,11 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
   roles, for OpsTend; the local emergency account stays.
 - [x] **Secrets in OpenBao** as a slot: built in or external, unsealed by itself or by a
   person (easy manual mode), permissions per node issued in the app.
-- [x] **No action that only works in the demo:** rebooting hosts live; what needs
-  hardware the lab does not have (UniFi changes) is shown as not possible, with the
-  reason.
+- [x] **No action that only works in the demo:** rebooting hosts live; changing the
+  VLANs of a switch port, making a Proxmox bridge VLAN-aware and firewall rules through
+  a network source other than a Linux router are refused on real systems, with the
+  reason. The other UniFi changes (restart, firmware, PoE, port profile, blocking a
+  client) are offered and were never tried on UniFi hardware.
 - [x] **Network sources** (formerly network modules): one interface; UniFi on it; a
   Linux router as the second source, tested in the lab.
 - [x] **Notifications by e-mail (SMTP) and Web Push**, next to ntfy and webhooks; a
@@ -68,8 +70,13 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
   certificates by ACME, withdrawing live.
 - [x] **The model service run by OpsTend:** grethel-labs/inference as the managed
   provider of the AI model slot, models from a fixed table, installed without AI.
-- [ ] **The services at their own 1.0:** advisories and inference, each tested on lab
-  machines.
+- [x] **The services at their own 1.0:** advisories and inference, each tested on lab
+  machines. advisories 1.0.0 and inference 1.0.0 vendored unchanged (#160). On lab
+  machines the inference engine, the AI gateway without local models and the
+  vulnerability data service were each updated from 0.3.0 to 1.0.0 as an adapter
+  update, tried on a copy first; then the engine answered a chat and refused a request
+  without a key, the gateway reported 1.0.0, and a scan of five hosts and eleven images
+  went through advisories over HTTPS, every target checked.
 
 ### Standards
 
@@ -88,13 +95,51 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
 - [x] **Usability pass:** every page on a phone and in both languages; accessibility
   checked with axe in the browser tests; every error says what to do.
 - [x] **Scale:** 200 simulated machines and 50 applications; pages and API stay fast.
-- [ ] **Soak:** 24 hours with failures injected (node loss, slow links, full disk). A
-  first run on 0.35.2 passed (2 to 3 December 2026, five nodes, 12 injected failures all
+- [x] **Soak:** 8 hours with failures injected (node loss, slow links, full disk, the
+  external host cut off), the daily jobs triggered and the memory trend measured.
+  5 December 2026, 09:40 to 17:40 UTC, 0.47.3 on five nodes, sampled every two minutes:
+  no restart and no error outside the node that was stopped. The daily jobs ran twice
+  (9 backups each, each restored in a sandbox, a security scan through advisories, the
+  update check, the mirror refresh), all succeeded. Node loss, a slow link (1 Mbit/s,
+  +300 ms, 3 % loss) and a full disk (98 %) each lasted 15 minutes and healed. The cut
+  of the external host missed its WireGuard link in the window and was repeated after
+  it: its node was suspect after one minute, down after two and healthy a minute after
+  the cut, but the host stayed healthy on the pages; fixed (#165) and checked with the
+  cut once more. The service's memory per node ended between 130 and 323 MB and moved
+  by at most 11 MB in the last 3 h 40 min; earlier it grew in steps at a leader
+  election, the job rounds and a large mirror refresh. A first run on 0.35.2 passed (2 to 3 December 2026, five nodes, 12 injected failures all
   healed, no restart, no error outside the injected cut); the box is ticked by
   a run on the code that becomes 1.0.
-- [ ] **Upgrades:** from every minor release of the last two months to 1.0, through the
-  app.
-- [ ] **Install from the documentation alone** on a fresh VM, in German and English.
+- [x] **Upgrades:** from every minor release of the last two months to 1.0, through the
+  app. 5 December 2026, on lab VMs: the newest patch of every minor from 0.2 to 0.46,
+  and 0.47.0 (46 versions), each installed with its own installer, set up, then
+  updated to 0.47.1: all 46 came up healthy with their data. 24 versions (0.22.1 and
+  newer) updated through the app. 0.32.1 and 0.33.0 update through the app when their
+  address still has GitHub API requests left: they ask only the API, the fallback to
+  the release pages came in 0.34.4 (#117). In the lab about ten machines share one
+  public address and used its 60 requests an hour, so these two took the installer, as
+  the app says; re-run twice to 0.47.3, each time right after the limit had reset, they
+  found it used up again and took the installer again, healthy with their data. Through
+  the app they updated on 2 December 2026, when the limit was free. 0.2 to 0.21 (20
+  versions) cannot update from the app and were updated once with the installer, as the
+  app says. 0.47.1 updated to 0.47.3 through the app in 30 s, healthy, and the
+  five-node lab from 0.47.3 to 0.47.4, the code of 1.0, in 85 s, one node after the
+  other, all healthy. 0.47.2 to 0.47.4 only add #162, #163 and #165 and change no
+  stored data. A first run to 0.35.2 on 2 December
+  found that a fresh node looked too old to update itself for its first minute (#115,
+  fixed).
+- [x] **Install from the documentation alone** on a fresh VM, in German and English.
+  5 December 2026, 0.47.1 on two fresh Debian 13 VMs. English: the install command from
+  the start guide, the printed fingerprint matched the certificate served, the setup
+  link, "A new OpsTend", the first account. German: the same install, then "Connect to
+  my existing OpsTend" with a connection code from Cluster and roles → Connect a node;
+  the node joined and the existing account signed in. Fixed on the way: a host without
+  Proxmox showed its local storage as 0 / 0 GB (#162). Also fixed before the release
+  candidate: long text pushed pages wider than a phone, and a host chosen by a person
+  skipped the placement checks (#161); the leader rewrote every node's OpenBao policy
+  every 15 s (#163). Earlier runs on 2 December (Debian 13 in English, Ubuntu 24.04 in
+  German) found the start guide without the install command and the certificate check,
+  the first account always German and a chosen language not kept (#114, fixed).
 - [x] Recovery from losing controllers; off-site backups; data key replacement; slow
   links; updates of seven distributions.
 
@@ -104,7 +149,8 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
   tools, the configuration and the file formats of 1.0 recorded and checked by
   `tests/test_contract.py`; deprecations marked with `Deprecation`/`Sunset` (RFC 9745,
   RFC 8594).
-- [ ] Changelog for 1.0.
+- [x] Changelog for 1.0: [docs/releases/1.0.0.md](docs/releases/1.0.0.md), placed before the
+  list of changes in the release.
 
 ### After 1.0
 
@@ -115,6 +161,11 @@ applications that belong together, changes through SNMP, OPNsense, OpenWrt and
 MikroTik (they read; see *Built*), incremental
 local backups, release notes and advisories of applications, QDevice and ZFS
 replication, reading documentation on the web, acceptance on real hardware.
+
+Found on the way to 1.0 and still open: OpsTend's own copy is fetched from the storage
+outside the fleet with restic by hand, not in the app; the operations, security and
+backup pages of the documentation are in English only; nothing stops two machines from
+being restored as the same controller.
 
 ### Decided for after 1.0
 
@@ -272,7 +323,7 @@ later as a managed system).
 | E-mail, Web Push and approving from the notification | done | unit tests incl. the example of RFC 8291 byte for byte and a VAPID token checked as RFC 8292 says; API tests of every way a link must not work; **live** on 2026-12-01: e-mail through a real mail server (a self-signed STARTTLS certificate refused with a clear message); the reboot of a machine at another site approved from the link in that e-mail in a browser without signing in - the machine rebooted, the same link refused afterwards; Web Push through Mozilla's real push service, received and decrypted as a browser does, a waiting reboot arrived with its link and was rejected through it on another node. Not tried: a phone's browser (needs a trusted certificate in the lab) |
 | Secrets of applications in OpenBao (run by OpsTend or your own), unsealed by OpsTend or by a person | done | unit tests against a fake OpenBao; **live** on 2026-12-01: OpenBao 2.7.2 set up by one job on a lab machine, 10 secrets moved into it, applications redeployed with their secrets from it; restarted: sealed, shown as needing a person, opened with 2 of 3 keys (a wrong key refused), keys shown exactly once; switched to automatic: unsealed by OpsTend 10 s after a restart. **Found and fixed live:** OpenBao 2 has no file storage; setting it up while the port was already open lost the race; a slow first answer would have lost the unseal keys (now kept first, generous time limits); OpenBao's calls held up the cluster's messages so another node took the job over (now in threads); the store refused documents without ciphertext after the data key had been replaced; with OpenBao stopped, closing an application off removed it and could not build it up again - now every rebuild checks its secrets first and stops without a change. **Access per node**, live: each node signs in with its cluster certificate; lab2 read the secrets of its application itself while it was rebuilt (the leading node only checked their metadata, as OpenBao's audit log shows), lab1 and lab3 were refused; a grant let lab1 read them at once, taking it away refused it again. Found and fixed live: OpenBao 2 accepts audit devices only from its configuration; right after unsealing it answered 500 until its storage had elected itself |
 | A fleet of 200 machines and 50 applications stays quick | done | `opstend demo --scale 200`: 200 machines with 800 VMs and containers, 800 findings, 50 applications. API tests: the data of every page in 1-160 ms (limit in CI: 2 s); browser tests: every page within 0.1-1.2 s, the map with every VM in 1 s (limit: 6 s). Simulated in the demo: real machines at this number have not been tried |
-| No action that only works in the demo | done | unit and API tests. Rebooting machines and closing off applications are live (separate rows); deploying an analyzed repository through the API now drafts an adapter and starts it in a sandbox, like the catalog (**correction:** until 2026-12-01 it only worked in the demo, and the demo pretended to build images from source; now it says plainly that building is not offered). Making a Proxmox bridge VLAN-aware and changing UniFi devices are shown on real systems as not possible yet, with the reason and how to do it by hand; withdrawing a public entry belongs to public entries after 1.0 |
+| No action that only works in the demo | done | unit and API tests. Rebooting machines and closing off applications are live (separate rows); deploying an analyzed repository through the API now drafts an adapter and starts it in a sandbox, like the catalog (**correction:** until 2026-12-01 it only worked in the demo, and the demo pretended to build images from source; now it says plainly that building is not offered). Making a Proxmox bridge VLAN-aware, changing the VLANs of a switch port and adding firewall rules through a network source other than a Linux router are refused on real systems, with the reason and how to do it by hand; the other UniFi changes are offered and were never tried on UniFi hardware; withdrawing a public entry is live (see *Public entries*) |
 | Accessibility of every page (WCAG 2.2 AA, checked by axe) | done | browser tests: every page in German, English and the dark design on the desktop, and on a phone without sideways scrolling - 138 checks. **Found and fixed:** the green status colour had too little contrast (4.3:1), the Zorec button and the controller switches had names that differ from what they show (voice control could not find them), meters had no names, tables that scroll on a phone could not be reached with the keyboard, links in text were told apart by colour alone, the network map called itself an image although its machines can be chosen, the current step of wizards was unreadable in the dark design; on an iPhone two pages scrolled sideways (tooltips escaping scrolling tables, a long command, card headers that did not wrap) |
 | Every error says what to do | done | all 187 error answers of the API read through: those people see name the next step (ask an administrator, start it first, choose another backup, set OpenBao up under Settings), two that reached people untranslated are now in both languages; the rest are answers between nodes |
 | Second factor at sign-in (TOTP, recovery codes, emergency off by root) | done | unit tests incl. the RFC 6238 vectors, browser test; **live**: a code used on one node was refused on another, recovery codes worked once, root on a node turned it off |

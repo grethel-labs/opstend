@@ -22,13 +22,25 @@ sous `/var/lib/opstend`).
 
 ## Mises à niveau testées
 
-Le 2 décembre 2026, sur des machines de laboratoire : la dernière version corrective de
-chaque version mineure de 0.2 à 0.34 (33 versions), chacune installée avec son propre
-installateur et configurée, puis mise à jour vers 0.35.2, le code de la 1.0. Les 33 ont
-redémarré en bonne santé avec leurs données. 0.22 et les suivantes se sont mises à jour
-depuis l'application ; 0.2 à 0.21 ne peuvent pas se mettre à jour depuis l'application,
-le disent à cet endroit, et ont été mises à jour une fois avec l'installateur
-(`install.sh --version …`).
+Le 5 décembre 2026, sur des machines de laboratoire : la dernière version corrective de
+chaque version mineure de 0.2 à 0.46, et 0.47.0 (46 versions), chacune installée avec son
+propre installateur et configurée, puis mise à jour vers 0.47.1. Les 46 ont redémarré en
+bonne santé avec leurs données. 0.47.1 a ensuite été mise à jour depuis l'application
+vers 0.47.3, puis un laboratoire de cinq nœuds de 0.47.3 vers 0.47.4, le code de la
+1.0, un nœud après l'autre.
+
+- 0.22 et les suivantes se mettent à jour depuis l'application ; 24 d'entre elles l'ont
+  fait ici.
+- 0.32 et 0.33 ne demandent une nouvelle version qu'à l'API de GitHub ; les versions plus
+  récentes se rabattent sur les pages des versions quand la limite de l'API, 60 requêtes
+  par heure et par adresse, est épuisée. Au laboratoire, une dizaine de machines
+  partagent une adresse et l'avaient épuisée : ces deux versions ont donc pris
+  l'installateur, comme le dit l'application, vers 0.47.1 et vers 0.47.3, et ont
+  redémarré en bonne santé avec leurs données. Le 2 décembre 2026, la limite étant
+  libre, elles se sont mises à jour depuis l'application.
+- 0.2 à 0.21 ne peuvent pas se mettre à jour depuis l'application, le disent à cet
+  endroit, et ont été mises à jour une fois avec l'installateur
+  (`install.sh --version …`).
 
 Pendant un déploiement, les nœuds de l'ancienne et de la nouvelle version travaillent
 ensemble ; un nœud qui ne revient pas en bonne santé est remis sur son ancienne version.
@@ -38,7 +50,8 @@ ensemble ; un nœud qui ne revient pas en bonne santé est remis sur son ancienn
 Une opération destinée à disparaître est signalée dans les réponses de l'API par l'en-tête
 `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), par `Sunset`
 ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) dès qu'une date est fixée, et par
-`deprecated` dans la description OpenAPI. Aucune n'était dépréciée dans la 1.0. Depuis :
+`deprecated` dans la description OpenAPI. Dépréciés dans la 1.0, et toujours
+utilisables :
 
 | Déprécié | Depuis | À la place | Sunset |
 | --- | --- | --- | --- |
@@ -54,8 +67,9 @@ Signalez une vulnérabilité en privé comme décrit dans
 ## Ce qui n'a pas été testé
 
 Tout ce qui précède a été testé sur des machines virtuelles dans un laboratoire. Les
-sources réseau autres que les routeurs Linux sur de vrais appareils (UniFi, SNMP,
-OPNsense, OpenWrt et MikroTik ont été testés avec des réponses enregistrées ou écrites à
-la main et un simulateur SNMP), les serveurs arm64 ainsi que de vrais Mac et téléphones au-delà des tests dans le navigateur
-ne l'ont pas été. Voir la
-[ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
+sources réseau OPNsense 26.7, OpenWrt 25.12.6, RouterOS 7.24.7 (par REST et par SNMP) et
+Net-SNMP 5.9 sur Debian 13 aussi, mais pas sur des commutateurs, pare-feu ou points
+d'accès matériels ; UniFi seulement avec des réponses enregistrées
+([sources réseau](../network-sources.md#kinds-of-source)). Les serveurs arm64 ainsi que
+de vrais Mac et téléphones au-delà des tests dans le navigateur n'ont pas été testés.
+Voir la [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
