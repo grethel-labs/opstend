@@ -121,13 +121,13 @@ den Controller über das VPN (später auch über den öffentlichen Zugang mit An
 Stand dieser Stufe:
 
 1. **Umgesetzt:** Verwaltete Knoten können nichts mehr entscheiden und nur noch über sich
-   selbst berichten ([Sicherheit](../security.md)).
+   selbst berichten ([Sicherheit](sicherheit.md)).
 2. **Umgesetzt:** Sie behalten weder eine Kopie der Cluster-Daten noch den
    Datenschlüssel. Sie bekommen nur, was ihr eigener Auftrag braucht. Ein Einbruch dort
    bleibt so dort.
 3. **Umgesetzt:** In der App festlegen, welche Knoten Controller sein dürfen.
 4. **Umgesetzt:** Der Datenschlüssel für gespeicherte Geheimnisse lässt sich ersetzen
-   ([Sicherheit](../security.md#replacing-the-data-key)).
+   ([Sicherheit](sicherheit.md#den-datenschlussel-ersetzen)).
 
 ## Reihenfolge
 

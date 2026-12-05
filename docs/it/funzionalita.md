@@ -70,9 +70,9 @@ prima in una sandbox.
 - **Proxmox e oltre.** Avvia, ferma, crea snapshot, salva, clona e migra VM, LXC e container con gli stessi pulsanti su Proxmox VE, libvirt e Podman – su qualsiasi distribuzione Linux e architettura.
 - **Una vista di rete che collega i punti.** Porte, VLAN, PoE e Wi-Fi dalle tue sorgenti di rete (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, router Linux; più insieme) uniti ai bridge Proxmox, alle schede di rete di VM e container, alle regole del firewall e a WireGuard. OpsTend trova ciò che nessun sistema vede da solo – *una VM con tag VLAN 40 su una porta che non la trasporta* – e spiega i percorsi: *perché il mio telefono non raggiunge il media server?*
 - **Applicazioni in scatole chiuse.** Ogni app ha la propria rete. Un firewall dell'host la tiene lontana dal suo host e dalla tua rete locale, a meno che tu non lo consenta. Internet è spento, limitato a host con nome o acceso – scegli tu; due app parlano solo tramite un collegamento che crei tu. I container girano nel proprio user namespace: root all'interno è un utente non privilegiato sull'host.
-- **Applicazioni che si aggiornano in sicurezza.** Le nuove versioni vengono prima provate su una copia dei dati; se una fallisce sul serio, tornano i dati e l'esatta versione precedente ([come](../app-updates.md)).
+- **Applicazioni che si aggiornano in sicurezza.** Le nuove versioni vengono prima provate su una copia dei dati; se una fallisce sul serio, tornano i dati e l'esatta versione precedente ([come](aggiornamenti-applicazioni.md)).
 - **Un host guasto non è la fine.** Le sue applicazioni possono partire su un altro host dai loro backup, dopo aver chiesto o da sole ([come, e i suoi limiti](../resilience.md)).
-- **Backup dimostrati.** Ogni notte ogni applicazione viene salvata su un altro host, fermandola solo brevemente; OpsTend ripristina il backup più recente in una sandbox isolata per dimostrare che funziona e può riportare un'applicazione a uno qualsiasi di essi ([dettagli e limiti](../backups.md)).
+- **Backup dimostrati.** Ogni notte ogni applicazione viene salvata su un altro host, fermandola solo brevemente; OpsTend ripristina il backup più recente in una sandbox isolata per dimostrare che funziona e può riportare un'applicazione a uno qualsiasi di essi ([dettagli e limiti](backup.md)).
 - **Qualsiasi software.** Indica un repository GitHub o istruzioni di installazione: il tuo modello scrive l'adattatore, OpsTend lo prova in una sandbox isolata, e il modello lo migliora in base ai risultati finché le verifiche non riescono. Lo approvi prima che entri in esercizio ([come funziona e le sue regole di sicurezza](../adapters.md)). Senza IA, regole fisse producono una prima bozza.
 - **Sandbox prima dell'esercizio.** Prova un'app in una copia a tempo con verifiche, poi mettila in esercizio con un clic.
 - **Sicurezza da sola.** Pacchetti e immagini analizzati con Trivy o OSV, ordinati per CISA KEV, EPSS e raggiungibilità dall'esterno; verifiche di hardening per ogni host.
@@ -166,8 +166,8 @@ torna indietro se la nuova versione non è sana. Passo dopo passo:
 - **Un unico stato replicato.** Raft su TLS reciproco; segreti cifrati con una chiave di cluster che i nuovi nodi ricevono sigillata per la propria chiave.
 - **Ogni modifica è un'operazione.** Anteprima con impronta, approvazione o regola, esecuzione protetta dal leader, rilettura, annullamento e un registro di controllo concatenato con hash.
 
-Leggi [docs/architecture.md](../architecture.md) e [docs/security.md](../security.md)
-(in inglese). Cosa è verificato: [ROADMAP.md](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
+Leggi [docs/architecture.md](../architecture.md) (in inglese) e
+[Sicurezza](sicurezza.md). Cosa è verificato: [ROADMAP.md](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
 
 ## Sviluppare
 

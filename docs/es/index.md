@@ -23,16 +23,18 @@ un modelo de lenguaje pequeño en tu navegador ([qué se descarga](../online-dem
 | **ejecutar mi propio software como servicio**, escrito con IA o por mí, ilustrado paso a paso | [**Añadir tu propio servicio**](../guide/es/services.md) |
 | usar la aplicación en el día a día | [Operación diaria](../guide/es/daily.md) · [Red y clústeres](../guide/es/network.md) |
 | configurar la IA, las cuentas, las notificaciones y la API | [Zorec, ajustes, API](../guide/es/settings.md) |
+| operar, actualizar y hacer copias de seguridad de OpsTend | [Operación](operacion.md) · [Actualizaciones de aplicaciones](actualizaciones-aplicaciones.md) · [Copias de seguridad](copias-de-seguridad.md) |
+| saber cómo protege OpsTend y qué no cubre | [Seguridad](seguridad.md) · [Modelo de amenazas](modelo-de-amenazas.md) |
 | saber qué comprueban las pruebas y qué actualizaciones se probaron | [Compatibilidad](compatibilidad.md) |
+| volver a empezar tras una avería | [Recuperación ante desastres](recuperacion-ante-desastres.md) |
 
 !!! info "Todavía en inglés"
-    Las páginas de *Operación*, *Conceptos* (arquitectura, seguridad, copias de seguridad,
-    actualizaciones) y la referencia solo existen por ahora en inglés.
+    Las páginas sobre arquitectura, adaptadores, programas de IA, publicación,
+    notificaciones y fuentes de red, y la referencia, solo existen por ahora en inglés.
 
 ## Instalar
 
-En cualquier servidor Linux; la lista completa está en [operación](../operations.md) (en
-inglés).
+En cualquier servidor Linux; la lista completa está en [operación](operacion.md).
 
 ```sh
 curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh

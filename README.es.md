@@ -125,8 +125,10 @@ respuestas grabadas. Lo que falta en cada idea: [Qué es OpsTend](docs/es/concep
 
 - [OpsTend en detalle](docs/es/funciones.md) – añadir máquinas, mover aplicaciones, el
   catálogo, Zorec en detalle y más capturas
-- [Arquitectura](docs/architecture.md) · [Seguridad](docs/security.md) ·
-  [Hoja de ruta y verificaciones](ROADMAP.md) (en inglés)
+- [Operación](docs/es/operacion.md) · [Seguridad](docs/es/seguridad.md) ·
+  [Copias de seguridad](docs/es/copias-de-seguridad.md)
+- [Arquitectura](docs/architecture.md) · [Hoja de ruta y verificaciones](ROADMAP.md)
+  (en inglés)
 - [Contribuir](CONTRIBUTING.md)
 
 ## Licencia

@@ -1,0 +1,131 @@
+# Backup delle applicazioni
+
+[English](../backups.md) · [Deutsch](../de/backups.md) · [Français](../fr/sauvegardes.md) · **Italiano** · [Español](../es/copias-de-seguridad.md)
+
+OpsTend esegue il backup dei dati di ogni applicazione installata il cui adattatore marca
+dati da conservare, dimostra che i backup si ripristinano e può riportare
+un'applicazione a uno qualsiasi di essi.
+
+## Che cosa succede, e quando
+
+| | Predefinito |
+| --- | --- |
+| Quanto spesso | ogni notte (tra le 01:00 e le 05:00 nel fuso orario della finestra di manutenzione) |
+| Dove | su un altro host in buona salute: quello che conserva già i backup precedenti, altrimenti uno nella stessa sede |
+| Per quanto | i 3 backup pianificati più recenti; 1 di prima di un ripristino; quelli manuali finché non li elimini. Il backup più recente che ha superato un test di ripristino resta sempre |
+| Test di ripristino | il backup più recente una volta alla settimana |
+
+Puoi cambiarlo per ogni applicazione in **Backup** nella sua pagina. Un backup in ritardo
+di più di un intervallo, ad esempio perché di notte le macchine erano spente, parte
+subito. I backup pianificati e i test seguono le regole dell'automazione (categoria
+*backup*, automatica per impostazione predefinita); l'interruttore di emergenza li ferma.
+
+## Come si fa un backup
+
+1. I dati vengono copiati mentre l'applicazione gira.
+2. L'applicazione si ferma, viene copiato solo ciò che è cambiato dal passo 1, e riparte.
+
+Così la copia è coerente, anche per i database, e la pausa è breve: 0,8 secondi per un
+database Postgres di 67 MB nel lab. Il tempo cresce con quanto cambia durante la prima
+copia e con il numero di file.
+
+## Il test di ripristino
+
+Un backup conta solo dopo essere stato ripristinato. Il test avvia l'applicazione dal
+backup in una **sandbox isolata**: nessuna porta aperta, nessun dispositivo, nessuna rete
+locale, niente dell'host o delle altre applicazioni. Raggiunge ciò che l'applicazione
+raggiunge in esercizio e niente di più, come la copia su cui si prova un
+[aggiornamento](aggiornamenti-applicazioni.md#che-cosa-puo-raggiungere-la-copia):
+un'applicazione senza internet non ne ha nel test, una con un elenco consentito riceve lo
+stesso elenco tramite un proxy in uscita tutto suo. Il test di un'applicazione che può
+inviare posta tramite un host consentito potrebbe quindi inviare posta anche lui. Riceve
+una copia dei download dell'applicazione (volumi con `backup: false`) e attende un primo
+avvio che richiede tempo. I controlli dell'applicazione devono passare e i suoi container
+devono restare attivi. Un test fallito mostra cosa diceva il log dell'applicazione e
+resta in **Operatività → Serve il tuo intervento** finché un test più recente non passa o
+finché non elimini quel backup.
+
+Il test pianificato prende il backup più recente dell'applicazione così come gira ora,
+mai uno che un aggiornamento ha fatto per sé. Non gira mai insieme a un'altra operazione
+sulla stessa applicazione: un test che cade durante un aggiornamento o uno spostamento lo
+attende, e un aggiornamento o uno spostamento attende un test in corso. Quando il test in
+attesa trova il suo backup eliminato, o l'applicazione su immagini diverse da quelle del
+backup, viene **saltato** e l'operazione dice perché (*Saltato: l'applicazione è stata
+aggiornata dopo questo backup; verrà testato il suo prossimo backup.*). Un test saltato
+non è un errore; viene testato il backup successivo.
+
+## Ripristinare
+
+**Ripristina** esegue prima il backup dei dati di oggi, poi rimette i dati *e la
+versione* dell'applicazione com'erano nel backup. Se questo fallisce, OpsTend torna ai
+dati e alla versione di oggi. La collocazione (host, indirizzo, regole di rete,
+dispositivi) resta com'è ora.
+
+Se tutti i dati di un'applicazione sono spariti dal suo host (un disco sostituito, una
+macchina ricostruita), non c'è niente da salvare prima, e il ripristino procede senza.
+OpsTend non ricrea mai volumi di dati mancanti: una riparazione o una nuova distribuzione
+si ferma e ti chiede di ripristinare, perché un'applicazione con dati vuoti sembrerebbe
+sana e verrebbe salvata sopra i backup buoni.
+
+Questi sono i backup delle tue applicazioni. Lo stato di OpsTend stesso ha [copie
+proprie](ripristino-dopo-disastro.md); con uno storage fuori dalla flotta configurato, la
+sua copia più recente – cifrata per il codice di ripristino – va anch'essa lì, con
+l'etichetta `opstend-state`.
+
+## Fuori dalla flotta
+
+I backup sulle tue macchine non servono quando vanno tutte perse, bruciano o vengono
+rubate. In **Impostazioni → Fuori sede** OpsTend copia il backup più recente di ogni
+applicazione in uno storage altrove, con [restic](https://restic.net):
+
+- **Cifrato prima di partire.** Un nuovo repository riceve una password creata da OpsTend
+  e mostrata una volta; conservala con il tuo [codice di
+  ripristino](ripristino-dopo-disastro.md). Con essa restic legge le copie anche senza
+  OpsTend. OpsTend la salva come ogni segreto.
+- **Viene inviato solo ciò che è nuovo**, e i dati identici vengono salvati una volta
+  sola.
+- **S3** (AWS e servizi compatibili come Garage; indica una regione solo se il tuo
+  fornitore la chiede) oppure **SFTP**. Per SFTP inserisci la chiave host del server
+  (`/etc/ssh/ssh_host_ed25519_key.pub` sul server): OpsTend si collega solo a un server
+  con esattamente quella chiave.
+- **Per quanto:** per ogni applicazione un numero di copie giornaliere, settimanali e
+  mensili (7, 4, 6 per impostazione predefinita), indipendentemente da ciò che resta
+  sulle tue macchine; le due più recenti restano sempre.
+- **Quali macchine:** solo le tue copiano i backup fuori. Una [macchina
+  gestita](sicurezza.md#che-cosa-conserva-una-macchina-gestita) non riceve mai le
+  credenziali dello storage, quindi i backup vengono conservati sulle tue macchine
+  finché è configurato uno storage esterno.
+
+Ogni copia è un'operazione come le altre, gira da sola secondo la regola *backup*, e una
+copia fallita viene ritentata dopo sei ore e mostrata in **Operatività**.
+
+**Riportare indietro i dati:** **Impostazioni → Fuori sede → Cosa c'è → Consulta** elenca
+ogni copia, anche quelle che OpsTend non elenca più. **Recupera** ne mette una su una
+delle tue macchine; poi **Ripristina** nella pagina dell'applicazione. Se
+un'applicazione non c'è più, installala di nuovo prima.
+
+**Configurazione più sicura:** dai a OpsTend una chiave che può scrivere ma non
+eliminare, e attiva l'object lock per il bucket. Allora nemmeno chi si impadronisce di
+una delle tue macchine può distruggere le copie più vecchie. Lo sfoltimento allora
+fallisce (e lo dice nel log); lascia invece che sia lo storage a far scadere gli oggetti
+vecchi.
+
+## Dove si trovano i file
+
+Sull'host che li conserva, sotto `/var/lib/opstend-backups/<application>/<backup>/`, una
+cartella per volume di dati, leggibile solo da root. I file portano gli ID utente
+dell'interno del container, quindi un backup si può ripristinare su qualsiasi host.
+
+## Limiti di oggi
+
+- Sulle tue macchine un backup **non è cifrato a riposo**: chi ha root sull'host che lo
+  conserva può leggerlo. Le copie fuori dalla flotta sono cifrate.
+- Sulle tue macchine ogni backup è una copia completa: tre backup da 10 GB occupano 30 GB
+  (solo le copie esterne sono incrementali). OpsTend non controlla ancora lo spazio libero
+  prima di iniziare; un backup che lo esaurisce fallisce e viene rimosso.
+- Con un solo host i backup restano su quell'host e non sopravvivono alla sua perdita, a
+  meno che non vengano copiati fuori.
+- Sono coperti solo i volumi di dati che l'adattatore marca. Le macchine virtuali e i
+  container che gestisci in Proxmox hanno lì il loro job di backup.
+- Quando un host si guasta, le applicazioni possono [partire
+  altrove](../resilience.md) da questi backup.

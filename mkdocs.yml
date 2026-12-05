@@ -96,24 +96,60 @@ nav:
       - Zorec, Einstellungen, API: guide/de/settings.md
       - Zorecs Gesten: de/zorec.md
       - Begriffe: de/begriffe.md
+      - Betrieb, Sicherheit, Backups:
+          - Betrieb: de/betrieb.md
+          - Anwendungs-Updates: de/anwendungs-updates.md
+          - Backups: de/backups.md
+          - Wiederherstellung nach Ausfall: de/wiederherstellung.md
+          - Sicherheit: de/sicherheit.md
+          - Bedrohungsmodell: de/bedrohungsmodell.md
+          - Geheimnisse und OpenBao: de/geheimnisse.md
+          - Schwachstellendaten: de/schwachstellendaten.md
   - Guide (Français):
       - Configurer et connecter: guide/fr/start.md
       - Ajouter votre propre service: guide/fr/services.md
       - Exploitation quotidienne: guide/fr/daily.md
       - Réseau et clusters: guide/fr/network.md
       - Zorec, paramètres, API: guide/fr/settings.md
+      - Exploitation, sécurité, sauvegardes:
+          - Exploitation: fr/exploitation.md
+          - Mises à jour des applications: fr/mises-a-jour-applications.md
+          - Sauvegardes: fr/sauvegardes.md
+          - Reprise après sinistre: fr/reprise-apres-sinistre.md
+          - Sécurité: fr/securite.md
+          - Modèle de menace: fr/modele-de-menace.md
+          - Secrets et OpenBao: fr/secrets.md
+          - Données de vulnérabilités: fr/donnees-de-vulnerabilites.md
   - Guida (Italiano):
       - Configurare e collegare: guide/it/start.md
       - Aggiungere il tuo servizio: guide/it/services.md
       - Uso quotidiano: guide/it/daily.md
       - Rete e cluster: guide/it/network.md
       - Zorec, impostazioni, API: guide/it/settings.md
+      - Gestione, sicurezza, backup:
+          - Gestione: it/gestione.md
+          - Aggiornamenti delle applicazioni: it/aggiornamenti-applicazioni.md
+          - Backup: it/backup.md
+          - Ripristino dopo un disastro: it/ripristino-dopo-disastro.md
+          - Sicurezza: it/sicurezza.md
+          - Modello delle minacce: it/modello-delle-minacce.md
+          - Segreti e OpenBao: it/segreti.md
+          - Dati sulle vulnerabilità: it/dati-di-vulnerabilita.md
   - Guía (Español):
       - Configurar y conectar: guide/es/start.md
       - Añadir tu propio servicio: guide/es/services.md
       - Operación diaria: guide/es/daily.md
       - Red y clústeres: guide/es/network.md
       - Zorec, ajustes, API: guide/es/settings.md
+      - Operación, seguridad, copias de seguridad:
+          - Operación: es/operacion.md
+          - Actualizaciones de aplicaciones: es/actualizaciones-aplicaciones.md
+          - Copias de seguridad: es/copias-de-seguridad.md
+          - Recuperación ante desastres: es/recuperacion-ante-desastres.md
+          - Seguridad: es/seguridad.md
+          - Modelo de amenazas: es/modelo-de-amenazas.md
+          - Secretos y OpenBao: es/secretos.md
+          - Datos de vulnerabilidades: es/datos-de-vulnerabilidades.md
   - Concepts / Verstehen:
       - What OpsTend is: concept.md
       - OpsTend in detail: features.md
@@ -136,13 +172,12 @@ nav:
       - Compatibilité: fr/compatibilite.md
       - Compatibilità: it/compatibilita.md
       - Compatibilidad: es/compatibilidad.md
-  - Operate / Betrieb:
+  - Operate:
       - Adapters built with AI: adapters.md
       - AI programs (MCP): mcp.md
       - Zorec in other agent systems: agents.md
       - Zorec's model, run by OpsTend: model-service.md
       - Disaster recovery: disaster-recovery.md
-      - Wiederherstellung nach Ausfall: de/wiederherstellung.md
       - Backups: backups.md
       - Secrets and OpenBao: secrets.md
       - Publishing an application: publishing.md

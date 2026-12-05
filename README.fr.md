@@ -127,8 +127,10 @@ UniFi seulement contre des réponses enregistrées. Ce qui manque pour chaque id
 
 - [OpsTend en détail](docs/fr/fonctionnalites.md) – ajouter des machines, déplacer des
   applications, le catalogue, Zorec en détail et d'autres captures
-- [Architecture](docs/architecture.md) · [Sécurité](docs/security.md) ·
-  [Feuille de route et vérifications](ROADMAP.md) (en anglais)
+- [Exploitation](docs/fr/exploitation.md) · [Sécurité](docs/fr/securite.md) ·
+  [Sauvegardes](docs/fr/sauvegardes.md)
+- [Architecture](docs/architecture.md) · [Feuille de route et vérifications](ROADMAP.md)
+  (en anglais)
 - [Contribuer](CONTRIBUTING.md)
 
 ## Licence

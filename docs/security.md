@@ -1,5 +1,7 @@
 # Security
 
+**English** · [Deutsch](de/sicherheit.md) · [Français](fr/securite.md) · [Italiano](it/sicurezza.md) · [Español](es/seguridad.md)
+
 Who might attack and what is left over: [threat model](threat-model.md).
 
 ## Trust boundaries
@@ -378,8 +380,7 @@ keys you stored in OpsTend.
 Any current member, including a node without a vote, may forward writes to the leader,
 because its web app lets people work from it. A machine that is broken into could use
 this to change cluster data, which includes jobs. Treat every node as trusted
-infrastructure, and remove one at once if you suspect it. Limiting what non-voting
-nodes may write is planned.
+infrastructure, and remove one at once if you suspect it.
 
 ## What isolation does not cover
 

@@ -1,5 +1,7 @@
 # Threat model
 
+**English** · [Deutsch](de/bedrohungsmodell.md) · [Français](fr/modele-de-menace.md) · [Italiano](it/modello-delle-minacce.md) · [Español](es/modelo-de-amenazas.md)
+
 What OpsTend protects, against whom, where the boundaries are, and what is left over.
 It belongs with [Security](security.md), which describes each protection in detail.
 Reviewed for 1.0 on 1 December 2026; every claim below is covered by a test named in

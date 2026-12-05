@@ -1,0 +1,202 @@
+# Mises à jour des applications
+
+[English](../app-updates.md) · [Deutsch](../de/anwendungs-updates.md) · **Français** · [Italiano](../it/aggiornamenti-applicazioni.md) · [Español](../es/actualizaciones-aplicaciones.md)
+
+OpsTend cherche deux fois par jour des versions plus récentes des images que chaque
+application exécute (ou quand vous appuyez sur **Rechercher de nouvelles versions** sur sa
+page) et les installe de façon sûre.
+
+## Ce qui compte comme mise à jour
+
+| Type | Signification | Installée |
+| --- | --- | --- |
+| Reconstruite | le même tag pointe maintenant vers une nouvelle image, souvent avec des correctifs de sécurité dans sa base | d'elle-même, dans la fenêtre de maintenance |
+| Version corrective | `2.2.3` → `2.2.5` | d'elle-même, dans la fenêtre de maintenance |
+| Version plus récente | `2.2` → `2.3` | après votre approbation |
+| Nouvelle version majeure | `2.x` → `3.x` | seulement quand vous la choisissez vous-même |
+| Plus récente que ce que l'adaptateur permet de lui-même | `2.2` → `2.3` quand son champ `update` vaut `patch` | seulement quand vous la choisissez vous-même |
+
+Une version plus récente doit être un tag de **même forme et même variante** : `2.2.3`
+peut devenir `2.2.5` ou `2.3.0`, jamais `2.4` ni `2.3.0-alpine`. Les préversions sont
+ignorées. Jusqu'où les versions plus récentes vont d'elles-mêmes (`patch`, `minor`,
+`none`) est fixé par le champ `update` de l'adaptateur. Avec `patch`, les versions plus
+récentes sont tout de même affichées, pour que vous les choisissiez. Réglez **Installer
+les mises à jour** de l'application sur *Toujours demander* ou *Ne pas proposer de
+lui-même*. « D'elle-même » suit votre politique d'automatisation : la règle des
+correctifs de sécurité pour les deux premiers types, la règle des mises à niveau (qui
+demande par défaut) pour les versions plus récentes. L'arrêt d'urgence arrête les deux.
+
+Chaque offre nomme l'image exacte : le tag **et le digest** vers lequel pointait le tag
+quand OpsTend a regardé (`ghcr.io/acme/notes:2.3@sha256:…`). L'aperçu montre le début de
+ce digest, et l'approbation couvre exactement ces octets. Si la vérification auprès du
+registre trouve le tag sur un autre digest avant votre approbation, l'aperçu est périmé et
+l'approbation est refusée ; si le tag a bougé après votre approbation, la mise à jour
+s'arrête avant que quoi que ce soit ne change et le dit. Une image nommée par son digest
+(celle de chaque service système) reste nommée ainsi après la mise à jour ; une image
+nommée par son seul tag garde son tag et exécute le digest approuvé.
+
+## Mises à jour d'adaptateur
+
+Une application garde la définition de l'[adaptateur](../adapters.md) avec laquelle elle a
+été installée : ce qu'elle peut atteindre, ses vérifications, commandes, ressources,
+volumes, services et fichiers. Une mise à jour d'image ne fait qu'échanger des images ; un
+adaptateur plus récent (un nouveau paramètre, un autre hôte que son logiciel doit
+atteindre) ne l'atteindrait donc jamais. Quand le catalogue a une version plus récente de
+l'adaptateur de l'application (livré avec OpsTend, ou importé et approuvé par une
+personne), sa page propose une **mise à jour d'adaptateur** sous **Versions** : la version
+de l'adaptateur qu'elle exécute et celle proposée, et ce qui change, en mots simples :
+
+- les images, par tag et digest, et les services nouveaux ou retirés ;
+- les paramètres nouveaux et retirés, avec la valeur de départ de chaque nouveau ;
+- les hôtes qu'elle peut atteindre en plus ou plus du tout, internet, le réseau local ;
+- les ports nouveaux ou retirés et comment ils sont joignables, les nouveaux volumes et
+  les volumes qui ne servent plus ;
+- les appareils et capacités, les ressources, les vérifications, les commandes et les
+  fichiers de configuration.
+
+L'approuver reconstruit l'application à partir de la nouvelle définition et garde ce qui
+est à vous : les valeurs de vos paramètres, les secrets créés par OpsTend, les volumes de
+données, l'hôte, l'adresse fixe, ses chemins vers d'autres applications, et chaque choix
+que vous avez fait par rapport à l'ancienne définition (un autre hôte qu'elle peut
+atteindre, plus de mémoire, la façon dont un port est joignable, un port fermé). Un
+paramètre que la nouvelle version n'a plus est abandonné ; un paramètre dont le type a
+changé (un texte devenu un choix, par exemple) revient à la nouvelle valeur par défaut.
+L'aperçu dit les deux. Un secret que la nouvelle version ajoute est créé ou composé par
+OpsTend, comme à l'installation.
+
+Elle se déroule [comme toute mise à jour](#comment-se-deroule-une-mise-a-jour) : une
+sauvegarde, la nouvelle définition d'abord sur une copie des données, puis la bascule,
+les vérifications, et en cas d'échec le retour à l'ancienne définition, à ses images et
+aux données de juste avant.
+
+**Ce que la copie peut atteindre.** La copie de la nouvelle définition reçoit la voie de
+sortie que décrit **la nouvelle définition**, pas l'ancienne : un logiciel qui a besoin
+d'un hôte que seule la nouvelle version nomme (le service de modèles télécharge les
+signatures ClamAV depuis `database.clamav.net` quand son paramètre `malware_scan` est
+activé) échouerait sur une copie sans lui, et le test ne dirait rien. Cette voie de
+sortie n'est jamais plus que ce que vous approuvez : une définition qui peut atteindre
+plus que ce que l'application pouvait avant attend toujours une personne (voir
+ci-dessous), et la copie n'atteint toujours jamais le réseau local, l'hôte ni d'autres
+applications. Un hôte que la nouvelle définition ne nomme plus n'est pas non plus
+atteint par la copie.
+
+**Quand elle s'installe d'elle-même.** Les mêmes règles que pour les images, selon ce qui
+change :
+
+| Ce qui change | Installée |
+| --- | --- |
+| Seulement des images dans des versions correctives (ou un nouveau digest) et des vérifications | d'elle-même dans la fenêtre de maintenance, selon la règle des correctifs |
+| Plus de voie de sortie (un hôte, internet, le réseau local), un port joignable de l'extérieur, un appareil ou une capacité | **toujours après votre approbation**, comme une nouvelle version majeure |
+| Tout le reste (paramètres, ressources, ports qui disparaissent, fichiers) | selon la règle des mises à niveau, qui demande par défaut |
+
+*Toujours demander* et *Ne pas proposer de lui-même* sur l'application s'appliquent, tout
+comme l'arrêt d'urgence. Une mise à jour d'adaptateur qui n'a pas fonctionné n'est pas
+retentée d'elle-même.
+
+**À côté des offres d'images.** Une mise à jour d'adaptateur remplace les offres d'images
+qu'elle couvre : pour un service dont elle change l'image, seule la mise à jour
+d'adaptateur est proposée. Pour un adaptateur livré avec OpsTend, aucune image n'est
+proposée seule tant qu'une mise à jour d'adaptateur attend : les images d'un service
+système (le service de modèles, la passerelle d'IA, le service de données de
+vulnérabilités, l'entrée publique, OpenBao) sont essayées ensemble dans les versions que
+nomme l'adaptateur, et une image plus récente est proposée une fois que l'application
+exécute cette version de l'adaptateur. Pour votre propre adaptateur, les images des
+services que la mise à jour d'adaptateur laisse tels quels restent proposées. Une image
+plus récente que celle du nouvel adaptateur (une mise à jour d'image précédente est allée
+au-delà) est conservée, et l'aperçu le dit.
+
+**Octets exacts.** L'aperçu nomme chaque image par son digest. Un adaptateur qui nomme une
+image par son seul tag reçoit le digest du registre quand OpsTend cherche de nouvelles
+versions ; d'ici là, l'offre dit qu'il faut d'abord chercher. L'approbation couvre la
+version de l'adaptateur et ces digests : si le catalogue a entre-temps une autre version,
+ou si une image est proposée avec un autre digest, l'aperçu est périmé et rien ne change.
+
+**Non proposée** quand la nouvelle version n'a plus un volume qui contient les données de
+l'application, ou quand elle a besoin d'une valeur pour un nouveau paramètre sans valeur
+par défaut ; l'offre dit pourquoi et quoi faire. Les **paramètres** d'une application
+sont ceux de la version qu'elle exécute : un paramètre que seule une version plus récente
+possède est refusé avec *Mettez d'abord à jour l'application vers la version … de
+l'adaptateur*.
+
+**Services système.** Après une mise à jour d'adaptateur (et après un changement de
+paramètres, une restauration ou un déplacement), OpsTend relit la connexion du [service
+de modèles](../model-service.md) qu'utilise Zorec, comme après son installation, ainsi
+que celle du [service de données de vulnérabilités](donnees-de-vulnerabilites.md#https).
+Pour le service de données de vulnérabilités en HTTP simple, la mise à jour d'adaptateur
+est le passage à HTTPS sur sa carte : la même tâche, qui relit aussi sa connexion et y
+déplace l'analyse.
+
+## Comment se déroule une mise à jour
+
+1. L'application est [sauvegardée](sauvegardes.md).
+2. La nouvelle version démarre **dans un bac à sable isolé sur une copie de ces
+   données** et doit réussir les vérifications de l'application et rester en marche. Une
+   migration de base de données qui échoue échoue ici. L'application en cours n'est pas
+   touchée (voir [ce que la copie peut atteindre](#ce-que-la-copie-peut-atteindre)).
+3. Encore une sauvegarde, après laquelle l'application reste arrêtée, pour que rien ne
+   soit écrit entre-temps.
+4. La nouvelle version démarre et est vérifiée de nouveau.
+5. Si cela échoue, OpsTend remet cette dernière sauvegarde et **exactement les images qui
+   tournaient avant**, identifiées par leur digest, et non par ce vers quoi leurs tags
+   pointent alors.
+
+Les [paramètres](../adapters.md#commands-and-settings) modifiés et une image à vous pour
+l'entrée publique sont essayés de la même façon.
+
+## Ce que la copie peut atteindre
+
+La copie reçoit **la même voie de sortie que l'application, et rien de plus** :
+
+| L'application en exploitation | La copie |
+| --- | --- |
+| Pas d'internet | pas d'internet |
+| Seulement les hôtes de sa liste autorisée | les mêmes hôtes, par un proxy sortant qui lui est propre, avec la même liste et la même image |
+| Internet | internet |
+| Peut atteindre des appareils de votre réseau local | jamais : pas de réseau local, pas de VPN |
+
+Jamais l'hôte lui-même, jamais d'autres applications, aucun port ouvert, aucun appareil.
+Un logiciel qui télécharge ce dont il a besoin à son premier démarrage, comme le [service
+de modèles](../model-service.md) qui charge son modèle, a besoin de cette voie de sortie
+pour démarrer tout court. Ce que la copie peut atteindre, l'application approuvée peut de
+toute façon l'atteindre ; la copie n'ajoute donc aucun risque au-delà. Cela veut dire
+toutefois que la copie peut y faire ce que fait l'application : un logiciel qui envoie
+des e-mails ou des messages par un hôte autorisé peut aussi les envoyer depuis la copie,
+pendant le test.
+
+**Les téléchargements qu'elle a déjà.** Les volumes que l'adaptateur exclut des
+sauvegardes (`backup: false`) contiennent ce que le logiciel peut télécharger de nouveau,
+comme des modèles. La copie en reçoit une copie depuis l'application en cours, sur le même
+hôte, et ne retélécharge donc pas des gigaoctets. Cela demande leur taille une fois de
+plus sur l'hôte pendant le test ; la copie s'arrête avant qu'il reste moins de 10 % du
+disque (au moins 2 Go) de libre, et le test échoue alors sans rien changer. Un volume que
+l'application n'a pas reste vide, et la nouvelle version télécharge ce dont elle a
+besoin. La copie n'écrit que dans sa propre copie ; tout ce qui la concerne est supprimé
+ensuite : conteneurs, proxy sortant, réseaux, secrets et volumes.
+
+**Un premier démarrage qui prend du temps** est attendu comme à l'installation : aussi
+longtemps que ce qu'il télécharge demande à 1 Mo/s, plus une demi-heure (voir
+[adaptateurs](../adapters.md#a-first-start-that-takes-long)). La tâche dit où elle en est.
+
+Une version qui n'a pas fonctionné n'est pas retentée d'elle-même. Elle apparaît sous
+**Exploitation → Nécessite votre intervention** avec la ligne du journal qui dit
+pourquoi, et vous pouvez la réessayer.
+
+## Exemple du lab
+
+Un adaptateur écrit par un modèle, Miniflux avec Postgres, mis à jour de 2.2.3 à 2.3.5 :
+la base de données a migré du schéma 99 au 135 et toutes les données sont restées ; test
+en bac à sable, sauvegarde et bascule ont pris 80 secondes. Postgres 19 pour la même
+application a été arrêté dans le bac à sable, parce qu'il ne sait pas lire des données
+écrites par Postgres 17 ; les conteneurs en cours n'ont jamais été touchés.
+
+## Limites aujourd'hui
+
+- L'application est indisponible entre l'étape 3 et la fin de l'étape 4.
+- Les vérifications décident. Une nouvelle version qui répond mais se comporte mal n'est
+  pas remarquée.
+- Les étapes qu'un éditeur veut voir faites à la main entre deux versions ne sont pas
+  connues d'OpsTend : lisez les notes de version avant les versions plus récentes et
+  majeures.
+- Les notes de version et les avis de sécurité des applications ne sont pas encore lus.
+- Les images sont trouvées par les tags de leur registre ; un logiciel sans tags de
+  version ne reçoit que des reconstructions.

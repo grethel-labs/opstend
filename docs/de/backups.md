@@ -1,0 +1,132 @@
+# Backups von Anwendungen
+
+[English](../backups.md) · **Deutsch** · [Français](../fr/sauvegardes.md) · [Italiano](../it/backup.md) · [Español](../es/copias-de-seguridad.md)
+
+OpsTend sichert die Daten jeder installierten Anwendung, deren Adapter Daten zum Behalten
+markiert, weist nach, dass sich die Backups wiederherstellen lassen, und kann eine
+Anwendung auf jedes davon zurücksetzen.
+
+## Was passiert, und wann
+
+| | Standard |
+| --- | --- |
+| Wie oft | jede Nacht (zwischen 01:00 und 05:00 in der Zeitzone des Wartungsfensters) |
+| Wo | auf einem anderen gesunden Host: dem, der schon frühere Backups hat, sonst einem am selben Standort |
+| Wie lange | die neuesten 3 geplanten Backups; 1 von vor einer Wiederherstellung; manuelle, bis du sie löschst. Das neueste Backup, das einen Wiederherstellungstest bestanden hat, bleibt immer |
+| Wiederherstellungstest | das neueste Backup einmal pro Woche |
+
+Ändern kannst du das je Anwendung unter **Sicherungen** auf ihrer Seite. Ein Backup, das
+mehr als ein Intervall überfällig ist, etwa weil die Rechner nachts aus waren, läuft
+sofort. Geplante Backups und Tests folgen den Regeln der Automatisierung (Kategorie
+*backup*, standardmäßig automatisch); der Notschalter hält sie an.
+
+## Wie ein Backup entsteht
+
+1. Die Daten werden kopiert, während die Anwendung läuft.
+2. Die Anwendung hält an, nur was sich seit Schritt 1 geändert hat, wird kopiert, und sie
+   startet wieder.
+
+So ist die Kopie stimmig, auch bei Datenbanken, und der Halt ist kurz: 0,8 Sekunden für
+eine Postgres-Datenbank mit 67 MB im Lab. Die Zeit wächst damit, wie viel sich während der
+ersten Kopie ändert, und mit der Zahl der Dateien.
+
+## Der Wiederherstellungstest
+
+Ein Backup zählt erst, wenn es wiederhergestellt wurde. Der Test startet die Anwendung aus
+dem Backup in einer **abgekapselten Sandbox**: kein offener Port, kein Gerät, kein lokales
+Netz, nichts vom Host oder von anderen Anwendungen. Sie erreicht, was die Anwendung im
+Betrieb erreicht, und nicht mehr, wie die Kopie, an der ein
+[Update](anwendungs-updates.md#was-die-kopie-erreichen-darf) erprobt wird: Eine Anwendung
+ohne Internet hat im Test keines, eine mit Erlaubnisliste bekommt dieselbe Erlaubnisliste
+über einen eigenen ausgehenden Proxy. Der Test einer Anwendung, die über einen erlaubten
+Host Mails senden darf, könnte also auch Mails senden. Er bekommt eine Kopie der Downloads
+der Anwendung (Volumes mit `backup: false`) und wartet auf einen ersten Start, der lange
+dauert. Die Prüfungen der Anwendung müssen bestehen, und ihre Container müssen laufen
+bleiben. Ein fehlgeschlagener Test zeigt, was das Log der Anwendung sagte, und bleibt unter
+**Betrieb → Braucht dich**, bis ein neuerer Test besteht oder du dieses Backup löschst.
+
+Der geplante Test nimmt das neueste Backup der Anwendung, wie sie jetzt läuft, nie eines,
+das ein Update für sich selbst gemacht hat. Er läuft nie gleichzeitig mit einem anderen
+Auftrag an derselben Anwendung: Ein Test, der in ein Update oder einen Umzug fällt, wartet
+darauf, und ein Update oder ein Umzug wartet auf einen laufenden Test. Findet der wartende
+Test sein Backup gelöscht oder die Anwendung auf anderen Images als im Backup, wird er
+**übersprungen**, und der Auftrag sagt warum (*Übersprungen: Die Anwendung wurde nach
+dieser Sicherung aktualisiert; ihre nächste Sicherung wird getestet.*). Ein übersprungener
+Test ist kein Fehler; das nächste Backup wird getestet.
+
+## Wiederherstellen
+
+**Wiederherstellen** sichert zuerst die heutigen Daten und setzt dann die Daten *und die
+Version* der Anwendung so zurück, wie sie im Backup waren. Schlägt das fehl, kehrt OpsTend
+zu den heutigen Daten und der heutigen Version zurück. Der Ort (Host, Adresse,
+Netzwerkregeln, Geräte) bleibt, wie er jetzt ist.
+
+Sind alle Daten einer Anwendung von ihrem Host verschwunden (eine getauschte Festplatte,
+ein neu aufgesetzter Rechner), gibt es nichts, was vorher zu sichern wäre, und die
+Wiederherstellung läuft ohne das. OpsTend legt fehlende Daten-Volumes nie neu an: Eine
+Reparatur oder ein erneutes Ausrollen hält an und bittet dich, wiederherzustellen, denn
+eine Anwendung mit leeren Daten sähe gesund aus und würde über die guten Backups gesichert.
+
+Das sind Backups deiner Anwendungen. OpsTends eigener Stand hat [eigene
+Kopien](wiederherstellung.md); ist Speicher außerhalb der Flotte eingerichtet, geht seine
+neueste Kopie – für den Wiederherstellungscode verschlüsselt – ebenfalls dorthin, markiert
+mit `opstend-state`.
+
+## Außerhalb der Flotte
+
+Backups auf deinen eigenen Rechnern helfen nicht, wenn alle verloren gehen, abbrennen oder
+gestohlen werden. Unter **Einstellungen → Außer Haus** kopiert OpsTend das neueste Backup
+jeder Anwendung in Speicher anderswo, mit [restic](https://restic.net):
+
+- **Verschlüsselt, bevor es geht.** Ein neues Repository bekommt ein Passwort, das OpsTend
+  erzeugt und einmal anzeigt; bewahre es bei deinem
+  [Wiederherstellungscode](wiederherstellung.md) auf. Damit liest restic die Kopien auch
+  ohne OpsTend. OpsTend speichert es wie jedes Geheimnis.
+- **Nur Neues wird gesendet**, und gleiche Daten werden einmal gespeichert.
+- **S3** (AWS und kompatible Dienste wie Garage; gib eine Region nur an, wenn dein Anbieter
+  eine verlangt) oder **SFTP**. Für SFTP gibst du den Host-Schlüssel des Servers ein
+  (`/etc/ssh/ssh_host_ed25519_key.pub` auf dem Server): OpsTend verbindet sich nur mit einem
+  Server, der genau diesen Schlüssel hat.
+- **Wie lange:** je Anwendung eine Zahl täglicher, wöchentlicher und monatlicher Kopien
+  (standardmäßig 7, 4, 6), unabhängig davon, was auf deinen Rechnern bleibt; die zwei
+  neuesten bleiben immer.
+- **Welche Rechner:** Nur deine eigenen kopieren Backups nach außen. Ein [verwalteter
+  Rechner](sicherheit.md#was-ein-verwalteter-rechner-bei-sich-hat) bekommt nie die
+  Zugangsdaten des Speichers; Backups werden deshalb auf deinen eigenen Rechnern
+  aufbewahrt, solange Speicher außerhalb eingerichtet ist.
+
+Jede Kopie ist ein Auftrag wie jeder andere, läuft von selbst unter der Regel *backup*,
+und eine fehlgeschlagene wird nach sechs Stunden wiederholt und unter **Betrieb**
+angezeigt.
+
+**Daten zurückholen:** **Einstellungen → Außer Haus → Was dort liegt → Nachsehen** listet
+jede Kopie auf, auch die, die OpsTend nicht mehr aufführt. **Zurückholen** legt eine auf
+einen deiner Rechner; dann **Wiederherstellen** auf der Seite der Anwendung. Ist eine
+Anwendung weg, installiere sie zuerst wieder.
+
+**Sicherster Aufbau:** Gib OpsTend einen Schlüssel, der schreiben, aber nicht löschen
+darf, und schalte Object Lock für den Bucket ein. Dann kann selbst jemand, der einen
+deiner Rechner übernimmt, ältere Kopien nicht zerstören. Das Ausdünnen schlägt dann fehl
+(und sagt das im Log); lass stattdessen den Speicher alte Objekte ablaufen.
+
+## Wo die Dateien liegen
+
+Auf dem Host, der sie aufbewahrt, unter `/var/lib/opstend-backups/<application>/<backup>/`,
+ein Ordner je Daten-Volume, nur für root lesbar. Dateien tragen die Benutzer-IDs aus dem
+Container, sodass sich ein Backup auf jedem Host wiederherstellen lässt.
+
+## Grenzen heute
+
+- Auf deinen eigenen Rechnern ist ein Backup **im Ruhezustand nicht verschlüsselt**: Wer
+  root auf dem aufbewahrenden Host hat, kann es lesen. Kopien außerhalb der Flotte sind
+  verschlüsselt.
+- Auf deinen Rechnern ist jedes Backup eine volle Kopie: Drei Backups von 10 GB brauchen
+  30 GB (nur die Kopien außerhalb sind inkrementell). OpsTend prüft vor dem Start noch
+  nicht den freien Platz; ein Backup, dem der Platz ausgeht, schlägt fehl und wird
+  entfernt.
+- Mit einem einzigen Host bleiben Backups auf diesem Host und überstehen seinen Verlust
+  nicht, wenn sie nicht nach außen kopiert werden.
+- Abgedeckt sind nur Daten-Volumes, die der Adapter markiert. Virtuelle Maschinen und
+  Container, die du in Proxmox verwaltest, haben dort ihren eigenen Backup-Auftrag.
+- Fällt ein Host aus, können Anwendungen aus diesen Backups
+  [anderswo starten](../resilience.md).

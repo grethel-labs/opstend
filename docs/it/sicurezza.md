@@ -1,0 +1,428 @@
+# Sicurezza
+
+[English](../security.md) · [Deutsch](../de/sicherheit.md) · [Français](../fr/securite.md) · **Italiano** · [Español](../es/seguridad.md)
+
+Chi potrebbe attaccare e che cosa resta scoperto: [modello delle minacce](modello-delle-minacce.md).
+
+## Confini di fiducia
+
+| Confine | Protezione |
+| --- | --- |
+| Browser → API | HTTPS, password scrypt, sessione HttpOnly SameSite=Strict, header CSRF, controlli dei ruoli (osservatore, operatore, amministratore), limite di frequenza dell'accesso, CSP rigorosa |
+| Primo avvio | Un nodo nuovo si può configurare o collegare solo con il suo codice di configurazione (con limite di frequenza, eliminato dopo) |
+| Script → API | Token API: mostrati una volta; il segreto è la metà privata di una coppia di chiavi e viene salvata solo la metà pubblica; mai più diritti di quelli che il loro creatore ha ora, non possono gestire token né aprire console; revocati su ogni nodo contemporaneamente |
+| API → host | Servizio non privilegiato; il lavoro da root solo tramite l'agente, che consente ogni programma solo nelle forme che OpsTend usa ([modello delle minacce](modello-delle-minacce.md#le-regole-dellagente)); nessuna stringa di shell. Il socket dell'agente appartiene solo all'utente del servizio, e l'agente controlla l'id utente di chi chiama |
+| Nodo ↔ nodo | TLS 1.3 reciproco con la CA del cluster; chi riceve un voto non viene mai deciso attraverso la rete; un volume o un backup lascia una macchina solo con un ticket monouso del leader; i token di adesione sono monouso, scadono dopo 30 min e sono legati alla richiesta di certificato e a ciò che il nodo dice di sé. Un nodo che entra invia la sua richiesta solo su una connessione fissata al certificato web dell'emittente, dopo che la CA del token ha firmato per quel certificato. Il cluster firma la sua risposta (certificato, peer, chiave dei dati) per quella richiesta, così niente tra le due macchine può modificarla |
+| OpsTend → Proxmox e sorgenti di rete | Account con i privilegi minimi (sola lettura dove una sorgente si limita a leggere); certificato HTTPS fissato all'aggiunta; SNMPv3 firmato e cifrato, SNMPv2c solo dove una persona lo ha scelto |
+| OpsTend → Linux | Chiavi SSH, `StrictHostKeyChecking=yes` con un known_hosts fissato |
+| Aggiunta di un host | La persona conferma prima la chiave host SSH o l'impronta del certificato; la password o la chiave viene usata una volta, tenuta solo in memoria e mai replicata |
+| Host esterno → la tua rete | Il firewall dell'hub VPN gli lascia raggiungere solo le due porte di OpsTend, a meno che tu non gli consenta tutta la tua rete; un VPS preso non apre la tua LAN |
+| Configurazione della VPN (root) | Uno schema verificato senza hook né testo libero; applicato con elenchi di argomenti per `ip`, `wg` e `nft` |
+| Spostamento di dati | Da nodo a nodo tramite il TLS reciproco del cluster; l'importazione lato root non segue mai i link simbolici e non elimina nulla da un flusso incompleto |
+| Indirizzi fissi | Solo indirizzi privati; un indirizzo in uso altrove non viene preso, e vengono rimossi solo gli indirizzi aggiunti da OpsTend |
+| Copia di un'applicazione (aggiornamento, impostazioni, test di ripristino) → rete | Una sandbox isolata sull'host dell'applicazione: nessuna porta aperta, nessun dispositivo, nessun indirizzo fisso, nessun percorso verso altre applicazioni. Riceve la stessa via d'uscita dell'applicazione in esercizio e niente di più (nessuna, il suo elenco consentito tramite un proxy in uscita tutto suo, o internet), mai la rete locale o l'host, qualunque cosa l'applicazione possa raggiungere lì ([che cosa può raggiungere la copia](aggiornamenti-applicazioni.md#che-cosa-puo-raggiungere-la-copia)). Le sue cache sono una copia di quelle dell'applicazione, che non torna mai indietro. Tutto ciò che la riguarda viene rimosso dopo. Le sandbox per gli adattatori scritti da un modello non raggiungono nulla |
+| Applicazione → host e rete | Un firewall dell'host (`opstend isolate`) chiude ogni rete dei workload: verso il proprio host solo DNS; nessuna rete privata (LAN, VPN, altre applicazioni) a meno che una persona non le consenta «Può raggiungere dispositivi nella tua rete locale», e anche allora non il proprio host. Viene impostato prima che parta il primo container, ripristinato all'avvio prima che i container tornino, ricostruito ogni volta che l'agente o il nodo si avvia (anche dopo un aggiornamento a una nuova versione, le cui regole possono essere diverse) e dall'agente se è stato rimosso. I container girano inoltre nel proprio user namespace, con tutte le capability rimosse. |
+| Internet → applicazione pubblicata | Solo l'ingresso pubblico è aperto a internet (TCP 80 e 443). Il suo container è isolato come un'applicazione, con una capability in più per tenere queste porte; raggiunge esattamente l'indirizzo e la porta di ogni servizio pubblicato e nient'altro sul suo host, nella tua rete locale o nella VPN. La sua interfaccia di amministrazione è un socket Unix nel container. Una configurazione viene controllata prima di essere caricata, e un nome che non risponde viene ritirato ([Pubblicare un'applicazione](../publishing.md)) |
+| Notifica → approvazione | Disattivata per impostazione predefinita. Un link è firmato con una chiave del cluster (HMAC-SHA256), nomina un'operazione così come è stata vista in anteprima e un account, dura quattro ore e funziona una volta (ricordato su ogni nodo); aprirlo non decide nulla; il ruolo dell'account viene controllato all'uso; le modifiche che richiedono un amministratore non vengono mai approvate così; disattivare la funzione elimina la chiave. I messaggi Web Push sono cifrati per il browser (RFC 8291); i servizi push devono essere indirizzi HTTPS pubblici |
+| Versioni → nodi | Firma Sigstore di SHA256SUMS legata all'identità del workflow di rilascio; checksum del wheel; ogni dipendenza installata nella versione con cui la release è stata testata (il suo `uv.lock` viaggia nel wheel); nel dubbio chiuso; ritorno automatico alla versione precedente quando la nuova non è sana |
+| Modello → azioni | L'output del modello è un dato; le azioni vengono controllate rispetto al registro e richiedono la stessa approvazione di ogni operazione |
+| Altri programmi di IA → OpsTend ([MCP](../mcp.md)) | Un accesso di IA separato che funziona solo su `/mcp` e `/a2a`; al massimo il ruolo di operatore; nessuno strumento approva un'operazione o tocca un segreto, e le route di approvazione rifiutano le sessioni di IA; origini di browser estranee rifiutate; ogni chiamata registrata nell'audit |
+| Altri agenti → Zorec ([MCP `ask_zorec`, A2A](../agents.md)) | Lo stesso accesso di IA decide cosa vede Zorec e se prepara operazioni; un'operazione preparata attende una persona; Zorec non riceve shell, console né app per un altro programma; il suo modello e il permesso di inviare fuori dati della flotta sono impostazioni di OpsTend, mai di chi chiama; 20 domande per accesso in 5 minuti; ogni domanda registrata nell'audit con accesso, protocollo e operazioni; un interruttore lo spegne |
+
+## Altri sistemi di agenti
+
+Sistemi di agenti come Hermes Agent, Claude Code o Codex possono fare domande a Zorec e
+affidargli compiti tramite MCP (`ask_zorec`) o A2A ([come](../agents.md)). Ciò che vale,
+qualunque cosa faccia l'altro agente:
+
+- **Decide l'accesso di IA.** Zorec riceve i diritti dell'accesso, mai più di un
+  operatore. Un accesso in sola visione riceve risposte e proposte, mai un'operazione
+  preparata.
+- **Una persona approva.** Le modifiche di Zorec diventano operazioni richieste da
+  `ai:<access>`; nessun protocollo ha un modo per approvare, e le route di approvazione
+  rifiutano le sessioni di IA.
+- **Meno che nell'app.** Per un altro programma Zorec non ha comandi di shell, console né
+  app in cui agire, qualunque cosa le impostazioni consentano alle persone.
+- **Le regole di OpsTend sul modello.** Il modello, e se i dati della flotta possano
+  lasciare la rete, sono impostazioni di OpsTend. Un modello fuori dalla rete senza quel
+  permesso non viene usato.
+- **Limitato e registrato.** 20 domande per accesso in 5 minuti; ogni domanda è nel log
+  di audit (`zorec.agent`) con l'accesso, il protocollo, le operazioni e il modello. Il
+  nome proprio del programma viene registrato come lo fornisce, il che non prova nulla.
+- **Disattivabile.** *Lavorare per altri agenti di IA* in Impostazioni → Zorec e IA lo
+  disattiva.
+
+Ciò che OpsTend non può controllare è cosa fa l'altro agente con i suoi altri strumenti e
+con le risposte. Una risposta contiene nomi e stati della tua flotta; dai a quell'agente
+solo un accesso con i diritti che gli servono, e leggi un'operazione preparata prima di
+approvarla. L'Agent Card in `/.well-known/agent-card.json` è pubblica, come la pagina di
+accesso: dice che Zorec c'è e in quale versione, niente sulla flotta.
+
+## Macchine in un'altra sede
+
+Un host aggiunto come **esterno** è il più esposto verso l'esterno. Quando lo aggiungi
+scegli quanto ti fidi. **Completamente fidato** lo tratta come una macchina di casa: può
+ricevere un voto e prendere in carico applicazioni, ad esempio in un cluster di server in
+affitto, e chi se ne impadronisce controlla la flotta. **Gestito**, il predefinito, riceve
+gli stessi aggiornamenti, backup e applicazioni di ogni altra macchina, ma si limita a
+eseguire:
+
+- Di tutto ciò che un membro del cluster può chiedere a un altro, può solo riferire su se
+  stesso: che è vivo, l'inventario della propria macchina, la salute delle proprie
+  applicazioni e che ha rimosso una vecchia copia di una di esse. Il leader controlla ogni
+  rapporto rispetto al certificato del nodo. Ogni altra richiesta viene rifiutata e
+  registrata, e così ogni nuovo endpoint finché non è elencato.
+- Non può ricevere un voto, distribuire codici di connessione o comandare altre macchine.
+  La pianificazione non lo rende mai votante.
+- Se una macchina è esterna lo decide chi crea il suo codice di connessione, non la
+  macchina che lo usa.
+- La sua app web mostra solo dove accedere. I token API lì non funzionano.
+
+In **Cluster e ruoli → Può decidere** scegli quali dei tuoi nodi completamente fidati
+possono essere controller. Un nodo escluso perde il suo voto, un nodo alla volta, anche
+quando in quel momento guida. Resta un membro a pieno titolo con i dati del cluster; per
+togliergli anche quelli, aggiungilo di nuovo come gestito.
+
+### Che cosa conserva una macchina gestita
+
+Una macchina gestita non fa parte del consenso del cluster. Non conserva **nessuna copia
+dei dati del cluster e nessuna chiave dei segreti salvati**. Il leader le invia ogni
+pochi secondi una *vista* con solo:
+
+- i nomi e gli indirizzi dei nodi, e quali di essi possono decidere;
+- la propria macchina, le proprie applicazioni (e quelle spostate altrove di cui deve
+  fermare la vecchia copia), i loro adattatori e la loro salute;
+- quali certificati non sono più benvenuti, e il nome della copia più recente dello stato
+  di OpsTend (conserva quella [copia](ripristino-dopo-disastro.md), che non può leggere).
+
+Non conserva account, token API, segreti, regole di automazione, operazioni né nulla
+sulle applicazioni delle altre macchine. Quando un controller le chiede di avviare o
+modificare un'applicazione, il comando porta solo i segreti di cui quell'applicazione ha
+bisogno, e vengono salvati su quella macchina come segreti propri dell'applicazione.
+
+**Le macchine aggiunte prima di questo** avevano una copia completa. Appena eseguono
+questa versione, la eliminano, chiave compresa, e riscrivono i loro file di database. Ciò
+che c'era sul disco prima potrebbe essere ancora recuperabile. Se hai mai dubitato di una
+macchina del genere, rimuovila, [sostituisci la chiave dei
+dati](#sostituire-la-chiave-dei-dati) e cambia i segreti che avevi salvato.
+
+Chi entra in una macchina gestita può leggere ciò che contengono le sue applicazioni, e
+può riferire cose false su se stessa. Non può leggere né cambiare nient'altro tramite
+OpsTend.
+
+## Accesso
+
+Le password sono salvate come hash scrypt; le sessioni sono cookie HttpOnly con
+protezione CSRF, e i tentativi di accesso sono limitati. In **Impostazioni → Sicurezza
+dell'accesso** puoi aggiungere un **secondo fattore**: un codice a tempo da un'app di
+autenticazione (RFC 6238), configurato con un codice QR.
+
+- Un codice funziona una volta, su ogni nodo del cluster.
+- Dieci codici di ripristino vengono mostrati una volta, per un telefono perso; ognuno
+  funziona una volta. Vengono conservati solo i loro hash, e la chiave condivisa è
+  salvata cifrata.
+- I tentativi sono limitati per persona, da qualunque indirizzo arrivino. Chi ha la
+  password può quindi anche tenerti fuori per qualche minuto.
+- Disattivarlo o ottenere nuovi codici di ripristino richiede la password e un codice. I
+  token API non possono cambiare il modo in cui qualcuno accede.
+- Persi entrambi: `sudo opstend second-factor-off <user name>` su una macchina della tua
+  rete. Chi ha root lì controlla comunque OpsTend; le macchine in un'altra sede non
+  possono farlo.
+- I token API sono credenziali separate: il secondo fattore non vale per loro. Dagli una
+  durata breve.
+
+### Account
+
+Gli amministratori aggiungono persone in **Impostazioni → Account**. Un ruolo vale per
+tutta la flotta; i diritti per sede non esistono ancora.
+
+| Ruolo | Può |
+| --- | --- |
+| Osservatore | vedere tutto e non cambiare nulla, tranne la propria password, il secondo fattore e la lingua |
+| Operatore | inoltre modificare i sistemi e approvare operazioni |
+| Amministratore | inoltre gestire account, il cluster, le impostazioni e le console |
+
+- Aggiungere, modificare o rimuovere un account richiede la password dell'amministratore
+  stesso.
+- Ogni richiesta rilegge l'account: un nuovo ruolo, una nuova password o una rimozione
+  chiude le sessioni di quella persona su ogni nodo, appena il nodo ha la modifica.
+  Attivare un secondo fattore chiude allo stesso modo le sue altre sessioni.
+- Rimuovere un account rimuove anche i token API che quella persona ha creato. Un token
+  non ha mai più diritti di quelli che il suo creatore ha ora.
+- C'è sempre almeno un amministratore, e nessuno rimuove il proprio account.
+- Un'operazione già approvata gira comunque quando la persona che l'ha approvata viene
+  rimossa.
+
+Le passkey non sono ancora supportate.
+
+### Accedere con il tuo provider di identità
+
+In **Impostazioni → Account**, OpsTend può offrire un pulsante per accedere con qualsiasi
+provider **OpenID Connect**: authentik, Keycloak, Zitadel, Microsoft Entra ID, Google e
+altri.
+
+1. Presso il provider, crea un client per OpsTend e registra gli indirizzi di
+   reindirizzamento che la pagina mostra, uno per controller
+   (`https://<controller>:8443/api/auth/oidc/callback`). Un client confidenziale riceve
+   un segreto; anche uno pubblico funziona, con il solo PKCE.
+2. In OpsTend inserisci l'indirizzo del provider (il suo *issuer*), l'id e il segreto del
+   client, e quali **gruppi** diventano amministratori, operatori o osservatori. *Prova la
+   connessione* legge le impostazioni e le chiavi del provider.
+
+Come viene controllato:
+
+- Flusso Authorization Code con **PKCE** (S256), `state` e `nonce`; il codice vale solo
+  nel browser che ha iniziato l'accesso, e una volta sola.
+- La firma dell'ID token viene verificata con le chiavi pubblicate del provider (RSA,
+  ECDSA, EdDSA; mai HMAC o "none"), e così emittente, destinatario, scadenza e nonce.
+- I gruppi vengono dal token o dall'endpoint userinfo (claim `groups` per impostazione
+  predefinita; `realm_access.roles` per i ruoli di realm di Keycloak). **Nessuno senza un
+  gruppo che riceve un ruolo viene fatto entrare**, e il ruolo segue i gruppi a ogni
+  accesso.
+- Il segreto del client è salvato cifrato come gli altri segreti; ci si può fidare di una
+  CA privata del provider solo per questa connessione.
+
+Cosa cambia per chi accede in questo modo:
+
+- Non ha una password in OpsTend. Dove un'azione richiede la tua password (account,
+  codice di ripristino, chiave dei dati, storage fuori sede), conta invece un accesso
+  degli **ultimi dieci minuti**; altrimenti esci e accedi di nuovo.
+- Il suo secondo fattore è compito del provider.
+- **Gli account locali continuano a funzionare**, e l'ultimo amministratore locale non
+  può essere rimosso né declassato da nessuno: quando il provider non funziona, quell'account
+  è la via per rientrare.
+
+Provato il 1º dicembre 2026 con Keycloak 26.8 nel lab, in un browser vero, con un client
+confidenziale e la CA propria del provider.
+
+## Le operazioni e cosa possono ricevere
+
+Ogni modifica è un'operazione. `POST /api/jobs` crea operazioni libere solo per azioni i
+cui parametri non richiedono altri controlli; le azioni che modificano applicazioni, il
+cluster o la VPN vengono preparate dai loro endpoint. Chiunque abbia preparato
+un'operazione, eseguirla controlla di nuovo ciò che conta: un'applicazione riceve solo i
+segreti salvati per lei, un backup deve appartenere all'applicazione indicata
+nell'anteprima, e niente viene avviato una seconda volta finché il suo host risponde.
+Rimuovere nodi e modificare la VPN richiedono l'approvazione di un amministratore.
+
+## Vulnerabilità di host e applicazioni
+
+Ogni sei ore il leader analizza ogni host Linux gestito e l'immagine di ogni applicazione
+in esecuzione; **Scansiona ora** nella pagina Sicurezza avvia una scansione nel mezzo (al
+massimo una volta ogni dieci minuti), e un host viene riesaminato quando un'operazione ha
+installato i suoi aggiornamenti.
+
+Da dove viene la conoscenza delle falle è un servizio di sistema, descritto in
+[Dati sulle vulnerabilità](dati-di-vulnerabilita.md):
+
+- **Integrato** (predefinito): il leader interroga da sé osv.dev, il catalogo KEV della
+  CISA e l'API EPSS. I nomi e le versioni dei pacchetti installati lasciano per questo la
+  tua rete. Le immagini vengono analizzate da Trivy, che gira come container di un digest
+  fisso sulla macchina stessa del leader; così nessuno scanner viene installato da
+  nessuna parte, e ogni immagine viene indicata con il digest che gira davvero. Il suo
+  database sta nel volume `opstend-trivy-cache`.
+- **Un servizio di dati sulle vulnerabilità**, gestito da OpsTend o tuo: la scansione
+  interroga solo quel servizio. Per le immagini Trivy si limita allora a elencare il
+  contenuto (un documento CycloneDX) e non scarica alcun database. Niente della
+  scansione lascia la tua rete; una flotta senza internet si può analizzare finché il
+  servizio ha i suoi dati.
+
+Ciò che non si può controllare non viene mai mostrato come pulito: un'immagine che non si
+può analizzare, un host che non risponde, una distribuzione per cui la fonte non ha dati
+(Fedora e Arch Linux non ne hanno da nessuna parte) compaiono ciascuno come *Scansione di
+sicurezza incompleta* con il motivo e cosa fare. Quando il servizio non risponde, un
+rilievo e un problema dicono da quando e perché; ciò che era noto resta, e nel frattempo
+la scansione usa la ricerca integrata, a meno che tu non l'abbia disattivata.
+
+Un rilievo conserva il giorno in cui è stato visto per la prima volta. Uno che una
+scansione successiva non trova più viene mostrato come risolto per 30 giorni.
+
+Un'applicazione conta come raggiunta da internet quando ha un ingresso pubblico attivo e
+aperto a indirizzi fuori dalle reti private – tramite l'ingresso di OpsTend o un tuo
+reverse proxy –, oppure quando offre una porta su una macchina in un'altra sede (davanti
+a un server in affitto non c'è nessuna rete). Conta anche l'ingresso pubblico stesso. Una
+porta che un adattatore marca come per il pubblico, senza ingresso, è raggiungibile solo
+nella rete locale e non conta. Quando un'applicazione raggiunta da internet ha una falla
+dall'elenco della CISA delle vulnerabilità con sfruttamento noto, OpsTend propone di
+**revocare i suoi ingressi pubblici** (il nome smette di rispondere, l'applicazione
+continua a girare all'interno) e di **isolarla**: si riavvia una volta senza porte
+pubblicate e mantiene i suoi dati. *Riapri* ripristina esattamente le porte che aveva.
+Sono tutte operazioni normali con anteprima e ritorno indietro.
+
+## L'ingresso pubblico
+
+L'ingresso è l'unico punto di una flotta pensato per essere aperto a internet; per questo
+è costruito per contenere poco e raggiungere poco.
+
+**Che cos'è.** Un container con Caddy, su un host che scegli tu: dall'immagine ufficiale
+nella versione che l'adattatore di OpsTend nomina, oppure da una tua immagine, indicata
+dal suo digest e controllata prima di girare ([contratto dello
+slot](../reference/interfaces.md#public-entry)). Gira come ogni applicazione: il proprio
+intervallo di utenti, nessun nuovo privilegio, un file system root in sola lettura, tutte
+le capability rimosse tranne quelle che riceve ogni container e `NET_BIND_SERVICE`,
+l'unica che un adattatore può chiedere. Contiene le chiavi private dei certificati per i
+nomi pubblicati e il suo account presso l'autorità di certificazione, e niente di
+OpsTend: nessun token, nessun certificato del cluster, nessun segreto di
+un'applicazione.
+
+**Che cosa può raggiungere.** Da solo nient'altro che internet (per l'autorità di
+certificazione; una tua autorità in una rete privata viene aperta come un indirizzo e
+una porta). Per ogni pubblicazione attiva esattamente un indirizzo e una porta: tramite
+una rete tutta sua con quell'unico servizio sullo stesso host, oppure tramite una regola
+firewall verso un altro host. Finché una pubblicazione è attiva, una porta marcata per il
+pubblico accetta nuove connessioni solo dall'ingresso; se ne occupa una seconda regola
+firewall sull'host dell'applicazione. Un ingresso su un host esterno passa per la VPN,
+dove l'hub gli lascia raggiungere quell'unico indirizzo e quell'unica porta. Revocare o
+rimuovere una pubblicazione toglie di nuovo queste vie;
+`nft list table inet opstend_isolation` su un host le mostra.
+
+**Che cosa significa un'intrusione lì.** Chi si impadronisce del container
+dell'ingresso può leggere e modificare il traffico di ogni nome pubblicato, usare le
+chiavi dei certificati finché non vengono revocati, e parlare con le porte pubblicate
+delle applicazioni pubblicate – ciò che internet può fare comunque per gli ingressi
+aperti, e più di quanto possa fare per gli ingressi limitati a intervalli di indirizzi.
+Non può raggiungere l'host, altre applicazioni, altre porte, la rete locale o OpsTend.
+Limitare un ingresso a intervalli di indirizzi non sostituisce quindi l'accesso proprio
+di un'applicazione.
+
+**Come viene modificato.** Solo tramite operazioni. La configurazione viene generata da
+ciò che è salvato e non contiene mai testo di una persona tranne il nome host
+verificato, gli intervalli di indirizzi e le impostazioni dell'autorità di
+certificazione. Caddy la convalida prima che venga caricata; una configurazione rifiutata
+non sostituisce mai quella in uso. L'interfaccia di amministrazione ascolta su un socket
+Unix nel container, non su una rete. L'agente root di OpsTend accetta le regole firewall
+dell'ingresso solo come elenco verificato (indirizzi, porte, nomi di interfacce), mai come
+testo per il firewall.
+
+**Una tua immagine.** I controlli dicono che l'immagine contiene un Caddy 2 che accetta la
+configurazione di OpsTend e si avvia dentro l'isolamento. Non dicono cos'altro c'è
+dentro. Un plugin gira nello stesso isolamento – non raggiunge più dell'host o della rete
+di quanto possa l'ingresso –, ma vede ogni richiesta di ogni nome pubblicato e le chiavi
+dei certificati. Usa un'immagine che hai costruito tu o di cui ti fidi. Il suo digest
+fissa ciò che gira; OpsTend la analizza per vulnerabilità note come ogni immagine in
+esecuzione e non offre aggiornamenti per essa. Con un tuo reverse proxy non vale nulla di
+questa sezione: OpsTend lì non isola niente.
+
+**Che cosa non c'è.** L'ingresso non chiede a nessuno di accedere, non filtra le
+richieste (nessun web application firewall) e non limita quanto spesso un indirizzo può
+chiedere. Le metriche proprie di Caddy sono disattivate: tengono contatori per ogni
+grafia del nome richiesto, che un estraneo potrebbe usare per riempire la memoria.
+OpsTend conta invece le richieste dal log degli accessi.
+
+## Segreti
+
+I segreti delle applicazioni possono stare in OpenBao invece che nell'archivio di
+OpsTend; vedi [Segreti e OpenBao](segreti.md).
+
+Un segreto che OpsTend ha generato per un'applicazione (ad esempio la password della sua
+pagina) viene mostrato solo a un amministratore che ha effettuato l'accesso all'app web,
+mai con un token API, uno alla volta in **Segreti generati** nella pagina
+dell'applicazione. Ogni volta viene registrata nel log di audit (`workload.secret.reveal`),
+e la risposta non viene messa in cache.
+
+I segreti stanno in file sotto `/etc/opstend/secrets` (0600, proprietario `opstend`) o in
+credenziali di systemd. Non vengono mai salvati nello stato replicato, nelle operazioni,
+nei log o nel contesto di Zorec. I token di adesione sono l'eccezione: il segreto monouso
+viene replicato perché ogni votante possa verificare la prova; scade dopo 30 minuti e
+viene eliminato all'uso.
+
+## Sostituire la chiave dei dati
+
+I segreti salvati sono cifrati con una **chiave dei dati** che possiede ogni nodo che
+conserva i dati del cluster. Sostituiscila in **Impostazioni → Backup di OpsTend**
+(richiede la tua password; i token API non possono), ad esempio dopo aver rimosso una
+macchina di cui non ti fidi più.
+
+1. Il leader crea la nuova chiave. Ogni nodo che conserva i dati la recupera, cifrata per
+   il proprio certificato; le macchine gestite non ne ricevono mai una.
+2. Quando ogni controller raggiungibile la possiede, e almeno una maggioranza, tutti i
+   segreti vengono cifrati di nuovo e la chiave attuale cambia, in un solo passo. Un
+   segreto salvato proprio in quel momento non viene sovrascritto; segue subito dopo.
+3. Da quel momento non viene più accettato nulla di cifrato con una chiave precedente.
+   Ogni nodo rimuove la vecchia chiave appena nulla nella sua copia ne ha bisogno. Un
+   nodo che era assente recupera la nuova chiave quando torna.
+
+Le tue applicazioni continuano a girare; non serve riavviare nulla. Viene subito creata
+una nuova [copia dello stato di OpsTend](ripristino-dopo-disastro.md). Le copie più
+vecchie si aprono ancora con il codice di ripristino e contengono la vecchia chiave.
+
+**Che cosa non fa:** non rende di nuovo segreta una password che qualcuno potrebbe aver
+già letto, ad esempio da un disco rubato. Cambia quelle password stesse.
+
+## Limiti dell'automazione
+
+Il lavoro che crea disservizi attende la finestra di manutenzione, a meno che un
+problema con sfruttamento noto sia raggiungibile dall'esterno. Ogni obiettivo ha un
+budget di tentativi e un tempo di attesa; quando sono esauriti OpsTend si ferma e chiede.
+L'interruttore di emergenza mette in pausa tutte le modifiche automatiche.
+
+Le operazioni che le regole hanno approvato e che attendono ancora vengono giudicate
+secondo le regole come sono nel momento in cui partirebbero: l'interruttore di emergenza
+le trattiene, una categoria non più automatica chiede a te, e una finestra di
+manutenzione spostata le sposta. Ciò che hai approvato tu gira come approvato.
+
+## Il backup e il ripristino di OpsTend stesso
+
+Le copie dello stato di OpsTend contengono tutto ciò che serve per controllare la flotta,
+quindi esistono solo cifrate. Solo il codice di ripristino le apre; il cluster conserva
+la metà pubblica della sua coppia di chiavi. Creare un codice richiede la password
+dell'amministratore, e i token API non possono crearne uno né scaricare una copia.
+Ripristinare richiede root su un nodo.
+
+Dopo un ripristino, i messaggi di prima vengono rifiutati, così un controller dato per
+perso non può riprendersi il cluster (vedi [ripristino dopo un
+disastro](ripristino-dopo-disastro.md)). Un nodo che riceve una storia più recente la
+adotta solo da un controller che conosce. Sulla porta del cluster, un nodo può chiedere
+voti o inviare dati solo a proprio nome.
+
+## Segnalazioni
+
+Segnala le vulnerabilità in modo riservato tramite i GitHub security advisories di
+`grethel-labs/opstend`.
+
+## Certificati del cluster e rimozione di macchine
+
+I nodi parlano tra loro solo tramite TLS 1.3 con certificati della CA propria del
+cluster. Ogni richiesta viene anche controllata rispetto al certificato presentato su
+quella connessione:
+
+- Un nodo riferisce solo su se stesso.
+- Un nodo in un'altra sede **senza voto** (di solito la macchina più esposta) non può
+  comandare le altre: niente comandi, console, aggiornamenti, dati inviati o traffico di
+  consenso.
+- I certificati dei nodi rimossi vengono rifiutati, anche finché sono ancora validi.
+
+I certificati dei nodi valgono 90 giorni. Ogni nodo rinnova il proprio, con la stessa
+chiave, da 30 a 40 giorni prima della scadenza, senza riavvio. La chiave della CA è
+posseduta dai nodi votanti, quindi perdere o rimuovere il primo nodo non blocca i nuovi
+certificati. Se un nodo non è riuscito a rinnovare in tempo, **Operatività** ti chiama in
+causa 14 giorni prima della scadenza.
+
+**Rimuovere una macchina** (Cluster e ruoli → Rimuovi) è un'operazione. L'anteprima
+indica cosa è d'ostacolo (applicazioni che girano ancora su una macchina sana, il
+servizio VPN, troppo pochi votanti rimasti) e cosa andrà perso. Approvarla rifiuta da quel
+momento il certificato della macchina e dimentica le sue applicazioni, i suoi backup e il
+suo inventario.
+
+Ciò che aveva già, lo tiene. Una macchina **gestita** non aveva né copia dei dati del
+cluster né chiave. Un **controller o membro** aveva entrambi: se è stato rubato o
+violato, [sostituisci la chiave dei dati](#sostituire-la-chiave-dei-dati) **e** cambia le
+password, i token e le chiavi che hai salvato in OpsTend.
+
+### Limite noto: ogni membro può scrivere i dati del cluster
+
+Ogni membro attuale, anche un nodo senza voto, può inoltrare scritture al leader, perché
+la sua app web permette di lavorare da lì. Una macchina violata potrebbe usarlo per
+modificare i dati del cluster, che comprendono le operazioni. Tratta ogni nodo come
+infrastruttura fidata, e rimuovine uno subito se lo sospetti.
+
+## Che cosa l'isolamento non copre
+
+- **VM e container che crei tu stesso** in Proxmox o libvirt usano le tue reti come le
+  hai configurate; OpsTend non li isola.
+- Un'applicazione **ammessa nella rete locale** può raggiungere i tuoi dispositivi;
+  consentilo solo dove serve. Gli altri dispositivi di quella rete la vedono come il suo
+  host.
+- Una **falla del kernel** che evade da un container rompe anche questo confine. Tieni
+  aggiornati gli host; esegui in una VM il software di cui non ti fidi affatto.
+- I dispositivi che passi a un container (GPU, USB) sono condivisi con esso.

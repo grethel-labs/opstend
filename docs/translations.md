@@ -7,7 +7,10 @@ as `{name}` differs (`tests/test_i18n.py`).
 
 The French, Italian and Spanish catalogs were translated with AI from English, with the
 terms below, and have not yet been read by native speakers. Corrections are welcome as
-pull requests that change only the catalog.
+pull requests that change only the catalog. The translated pages of the documentation
+(operations, security, backups and the others listed in `tests/test_languages.py`) were
+translated the same way; the tests check that each keeps the headings, code and links of
+its English page.
 
 ## How people are addressed
 

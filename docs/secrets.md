@@ -1,5 +1,7 @@
 # Secrets and OpenBao
 
+**English** · [Deutsch](de/geheimnisse.md) · [Français](fr/secrets.md) · [Italiano](it/segreti.md) · [Español](es/secretos.md)
+
 Applications need passwords and keys. By default OpsTend keeps them in its own store:
 encrypted with the cluster's data key (AES-256-GCM) in the replicated state, never in
 jobs, logs or answers of the API. You can keep them in **OpenBao** instead - run by
