@@ -67,10 +67,9 @@ def propose_adapter(
             f"workload/{w.id}",
             tr("Update {name} to version {version} of its adapter", name=name(w.id),
                version=offered.version),
-            tr(
-                "What changes is listed on the application's page under Versions. It is "
-                "tried on a copy of its data first."
-            ),
+            # What changes is listed on the application's page under Versions.
+            tr("Adapter {before} → {after}", before=offered.current or "–",
+               after=offered.version),
             steps,
             key=f"adapter-update:{w.id}:{key}",
             budget=f"app-update:{w.id}",

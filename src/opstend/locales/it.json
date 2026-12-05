@@ -2972,7 +2972,6 @@
  "Updated to version {version} of its adapter.": "Aggiornato alla versione {version} del suo adattatore.",
  "Version {version} of the adapter needs a value for {setting}, which the application does not have. Install the application again from the catalog with that value.": "La versione {version} dell'adattatore ha bisogno di un valore per {setting}, che l'applicazione non ha. Installa di nuovo l'applicazione dal catalogo con quel valore.",
  "Version {version} of the adapter no longer has the volume {volume}, which holds the application's data. Its author has to keep the volume's name between versions.": "La versione {version} dell'adattatore non ha più il volume {volume}, che contiene i dati dell'applicazione. Il suo autore deve mantenere il nome del volume tra le versioni.",
- "What changes is listed on the application's page under Versions. It is tried on a copy of its data first.": "Ciò che cambia è elencato nella pagina dell'applicazione, sotto Versioni. Viene provato prima su una copia dei suoi dati.",
  "{service} gets the capability {capability}": "{service} ottiene la capacità {capability}",
  "{service} keeps {running}, newer than the adapter's {image}": "{service} mantiene {running}, più recente di {image} dell'adattatore",
  "{service} may write to its own image": "{service} può scrivere nella propria immagine",

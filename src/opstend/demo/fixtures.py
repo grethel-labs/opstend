@@ -50,7 +50,7 @@ from opstend.core.models import (
 )
 from opstend.core.store import Store
 from opstend.workloads.backups import RestoreTest
-from opstend.workloads.models import Workload
+from opstend.workloads.models import UpdatePolicy, Workload
 
 NOW = datetime.now(UTC)
 
@@ -1156,6 +1156,8 @@ def load(store: Store) -> None:
     older = ntfy_adapter.model_copy(deep=True, update={"version": "0.9.0"})
     older.services[0].image = "docker.io/binwiederhier/ntfy:v2.13.0"
     push = older.instantiate("push", "ntfy", {}, {})
+    # Offered, not proposed by itself: the demo's decisions stay those of the guide.
+    push.updates = UpdatePolicy.OFF
     push.host_id, push.state, push.created_by = "linux:host-b", WorkloadState.RUNNING, "anna"
     _containers(store, push)
     # The public entry: Caddy on the machine with the public address.
