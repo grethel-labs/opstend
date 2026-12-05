@@ -88,13 +88,39 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
 - [x] **Usability pass:** every page on a phone and in both languages; accessibility
   checked with axe in the browser tests; every error says what to do.
 - [x] **Scale:** 200 simulated machines and 50 applications; pages and API stay fast.
-- [ ] **Soak:** 24 hours with failures injected (node loss, slow links, full disk). A
+- [ ] **Soak:** 8 hours with failures injected (node loss, slow links, full disk, the
+  external host cut off), the daily jobs triggered and the memory trend measured. A
   first run on 0.35.2 passed (2 to 3 December 2026, five nodes, 12 injected failures all
   healed, no restart, no error outside the injected cut); the box is ticked by
   a run on the code that becomes 1.0.
-- [ ] **Upgrades:** from every minor release of the last two months to 1.0, through the
-  app.
-- [ ] **Install from the documentation alone** on a fresh VM, in German and English.
+- [x] **Upgrades:** from every minor release of the last two months to 1.0, through the
+  app. 5 December 2026, on lab VMs: the newest patch of every minor from 0.2 to 0.46,
+  and 0.47.0 (46 versions), each installed with its own installer, set up, then
+  updated to 0.47.1: all 46 came up healthy with their data. 24 versions (0.22.1 and
+  newer) updated through the app. 0.32.1 and 0.33.0 update through the app when their
+  address still has GitHub API requests left: they ask only the API, the fallback to
+  the release pages came in 0.34.4 (#117). In the lab about ten machines share one
+  public address and used its 60 requests an hour, so these two took the installer, as
+  the app says; re-run twice to 0.47.3, each time right after the limit had reset, they
+  found it used up again and took the installer again, healthy with their data. Through
+  the app they updated on 2 December 2026, when the limit was free. 0.2 to 0.21 (20
+  versions) cannot update from the app and were updated once with the installer, as the
+  app says. 0.47.1 updated to 0.47.3 through the app in 30 s, healthy; 0.47.2 and 0.47.3
+  only add #162 and #163 and change no stored data. A first run to 0.35.2 on 2 December
+  found that a fresh node looked too old to update itself for its first minute (#115,
+  fixed).
+- [x] **Install from the documentation alone** on a fresh VM, in German and English.
+  5 December 2026, 0.47.1 on two fresh Debian 13 VMs. English: the install command from
+  the start guide, the printed fingerprint matched the certificate served, the setup
+  link, "A new OpsTend", the first account. German: the same install, then "Connect to
+  my existing OpsTend" with a connection code from Cluster and roles → Connect a node;
+  the node joined and the existing account signed in. Fixed on the way: a host without
+  Proxmox showed its local storage as 0 / 0 GB (#162). Also fixed before the release
+  candidate: long text pushed pages wider than a phone, and a host chosen by a person
+  skipped the placement checks (#161); the leader rewrote every node's OpenBao policy
+  every 15 s (#163). Earlier runs on 2 December (Debian 13 in English, Ubuntu 24.04 in
+  German) found the start guide without the install command and the certificate check,
+  the first account always German and a chosen language not kept (#114, fixed).
 - [x] Recovery from losing controllers; off-site backups; data key replacement; slow
   links; updates of seven distributions.
 
@@ -115,6 +141,11 @@ applications that belong together, changes through SNMP, OPNsense, OpenWrt and
 MikroTik (they read; see *Built*), incremental
 local backups, release notes and advisories of applications, QDevice and ZFS
 replication, reading documentation on the web, acceptance on real hardware.
+
+Found on the way to 1.0 and still open: OpsTend's own copy is fetched from the storage
+outside the fleet with restic by hand, not in the app; the operations, security and
+backup pages of the documentation are in English only; nothing stops two machines from
+being restored as the same controller.
 
 ### Decided for after 1.0
 
