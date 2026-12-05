@@ -36,7 +36,13 @@ nodo que no vuelve sano se devuelve a su versión anterior.
 Una operación que va a desaparecer se marca en las respuestas de la API con la cabecera
 `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), con `Sunset`
 ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) en cuanto hay una fecha, y con
-`deprecated` en la descripción OpenAPI. Ninguna está obsoleta en la 1.0.
+`deprecated` en la descripción OpenAPI. Ninguna estaba obsoleta en la 1.0. Desde entonces:
+
+| Obsoleto | Desde | En su lugar | Sunset |
+| --- | --- | --- | --- |
+| `GET /api/network/modules` | 4 de diciembre de 2026 | `GET /api/network/sources` (la misma lista) | ninguno |
+| clave de configuración `integrations.unifi` | 4 de diciembre de 2026 | `integrations.network` con `type: unifi`; la clave antigua se sigue leyendo y se adopta, con un aviso en el registro | ninguno |
+| nombres de acciones `unifi.*` (por ejemplo `unifi.device_restart`) | 4 de diciembre de 2026 | `network.*`; los nombres antiguos ejecutan las nuevas acciones | ninguno |
 
 ## Seguridad
 
@@ -45,7 +51,9 @@ Informa de una vulnerabilidad en privado como se describe en
 
 ## Qué no se probó
 
-Todo lo anterior se probó en máquinas virtuales en un laboratorio. Los cambios en
-dispositivos UniFi (mostrados como no posibles, con el motivo), los servidores arm64 y
+Todo lo anterior se probó en máquinas virtuales en un laboratorio. Las fuentes de red
+distintas de los routers Linux en dispositivos reales (UniFi, SNMP, OPNsense, OpenWrt y
+MikroTik se probaron con respuestas grabadas o escritas a mano y un simulador SNMP), los
+servidores arm64 y
 Mac y teléfonos reales más allá de las pruebas en el navegador no se probaron. Consulta la
 [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).

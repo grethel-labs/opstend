@@ -66,7 +66,7 @@ Each failed check says what to do, for example which DNS record to create.
   under **Public address of this entry** so that OpsTend can check names against it.
 - At home, **forward TCP ports 80 and 443** on your router to the entry's host.
 - A host with a public address somewhere else (a rented server) needs no forwarding. It
-  reaches applications at home through [OpsTend's VPN](network-modules.md); OpsTend opens
+  reaches applications at home through [OpsTend's VPN](operations.md#the-site-vpn); OpsTend opens
   exactly the one address and port each publication needs. OpsTend knows such a host
   only by its address inside the VPN: enter its public address under **Public address
   of this entry**, otherwise the checks cannot tell whether a name points to it.

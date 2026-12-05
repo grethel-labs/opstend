@@ -27,6 +27,7 @@ export const PAGES = [
   "/network/vlans",
   "/network/path",
   "/network/vpn",
+  "/network/sources",
   "/security",
   "/updates",
   "/jobs",

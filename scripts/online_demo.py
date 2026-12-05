@@ -35,7 +35,8 @@ LISTS = (
     "/api/disaster", "/api/offsite", "/api/data-key", "/api/onboarding",
     "/api/onboarding/vpn-plan", "/api/proxmox", "/api/zorec/status", "/api/zorec/settings",
     "/api/zorec/selection", "/api/push", "/api/secrets", "/api/secrets/access",
-    "/api/model-service", "/api/vulnerability-data", "/api/network/modules",
+    "/api/model-service", "/api/vulnerability-data", "/api/network/sources",
+    "/api/network/source-types",
     "/api/public-entry", "/api/publications",
 )  # fmt: skip
 
@@ -202,7 +203,7 @@ class Recorder:
                         "title": f"Firmware {device['name']}",
                         "target": device["id"],
                         "steps": [
-                            {"action": "unifi.device_upgrade", "params": {"device": device["id"]}}
+                            {"action": "network.device_upgrade", "params": {"device": device["id"]}}
                         ],
                     },
                 )

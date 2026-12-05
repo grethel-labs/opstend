@@ -1,8 +1,9 @@
 """Shared domain model.
 
 Every object that OpsTend shows or acts on is one of these types. Adapters
-translate native APIs (Proxmox, Podman, libvirt, UniFi) into this model, so the
-UI, the automation and Zorec work the same way on every platform.
+translate native APIs (Proxmox, Podman, libvirt, network sources such as UniFi, SNMP or
+OPNsense) into this model, so the UI, the automation and Zorec work the same way on
+every platform.
 """
 
 from __future__ import annotations
@@ -163,7 +164,7 @@ class HostDevice(Stored):
 
 
 class Host(Stored):
-    """A managed system: a Proxmox node, a Linux server or a UniFi console."""
+    """A managed system: a Proxmox node or a Linux server."""
 
     id: str
     name: str
@@ -287,6 +288,12 @@ class Device(Stored):
     poe_budget_watts: float | None = None
     site: str = "default"
     observed: Observed | None = None
+    # The network sources that report this device (ids, see opstend.network.sources).
+    sources: list[str] = Field(default_factory=list)
+    # Further MAC addresses of the device (other interfaces), and its LLDP chassis id
+    # when that is not a MAC address: what merging and the network graph match on.
+    macs: list[str] = Field(default_factory=list)
+    chassis_id: str | None = None
 
 
 class Network(Stored):
@@ -299,7 +306,9 @@ class Network(Stored):
     dhcp_stop: str | None = None
     purpose: str = "corporate"
     isolated: bool = False
-    source: str = "unifi"
+    # The kind of network source that reports it (unifi, snmp, opnsense, …) and which one.
+    source: str = ""
+    source_id: str = ""
 
 
 class Client(Stored):
@@ -314,6 +323,7 @@ class Client(Stored):
     signal_dbm: int | None = None
     guest_id: str | None = None
     last_seen: datetime | None = None
+    sources: list[str] = Field(default_factory=list)
 
 
 class RuleAction(StrEnum):
@@ -331,7 +341,23 @@ class FirewallRule(Stored):
     ports: str | None = None
     enabled: bool = True
     order: int = 1000
-    source: str = "unifi"
+    source: str = ""
+    source_id: str = ""
+
+
+class PortForward(Stored):
+    """Traffic that arrives on a gateway's port and is sent on to a machine inside."""
+
+    id: str
+    name: str = ""
+    protocol: str = "tcp"
+    interface: str = ""
+    external_port: str = ""  # a port or range, as the source says
+    target: str = ""  # the address inside
+    target_port: str = ""
+    enabled: bool = True
+    source: str = ""
+    source_id: str = ""
 
 
 class Tunnel(Stored):

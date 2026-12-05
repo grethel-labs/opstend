@@ -20,11 +20,27 @@ integrations:
       cluster: home
       cert_file: /etc/opstend/pve-home.pem     # confirmed during adoption
       site: Workshop
-  unifi:
-    - name: workshop
+  network:                         # network sources; usually added in the web app instead
+    - type: unifi
+      name: workshop
       url: https://10.20.10.1
       username: opstend
       password_file: /etc/opstend/secrets/unifi-workshop
+      cert_file: /etc/opstend/unifi-workshop.pem
+      site: Workshop
+    - type: snmp                   # any managed switch: LLDP, ports, VLANs, MAC tables
+      name: basement switch
+      address: 10.20.10.5
+      user: opstend
+      auth_password_file: /etc/opstend/secrets/snmp-basement-auth
+      priv_password_file: /etc/opstend/secrets/snmp-basement-priv
+      site: Workshop
+    - type: opnsense
+      name: firewall
+      url: https://10.20.10.254
+      api_key: 3kX9…               # the key is not secret; its secret is
+      api_secret_file: /etc/opstend/secrets/opnsense-firewall
+      cert_file: /etc/opstend/opnsense-firewall.pem
       site: Workshop
   linux:
     - name: nuc-a

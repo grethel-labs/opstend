@@ -233,7 +233,7 @@ class Runtime:
             self.backend = actions.LiveBackend(
                 self.store,
                 self.integrations.compute,
-                self.integrations.unifi,
+                lambda: {src.id: src for src in network_modules.sources(self)},
                 self.machines,  # type: ignore[arg-type]
             )
         actions.register(self.registry, self.store, self.backend)
@@ -2096,7 +2096,7 @@ class Runtime:
                 target="unifi:sw",
                 reason="New firmware fixes PoE shutdowns under load",
                 requested_by="zorec",
-                steps=[Step(action="unifi.device_upgrade", params={"device": "unifi:sw"})],
+                steps=[Step(action="network.device_upgrade", params={"device": "unifi:sw"})],
             )
         )
         for _ in range(3):

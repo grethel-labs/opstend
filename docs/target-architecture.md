@@ -66,15 +66,21 @@ hardware, offers models from a fixed table and downloads them by digest. Zorec i
 rule-based until then. Setup offers **no AI, run it here, or an external API**. The
 service holds no secrets and can trigger nothing in the cluster.
 
-## Network modules
+## Network sources
 
-UniFi is **one** module among several. Each declares what it can read (devices, ports,
-networks, clients, firewall rules) and change (VLANs, rules, firmware). The network map
-and checks use only these general terms, and the app offers only what a module can do.
-Order: move UniFi to the common interface; add a Linux router (nftables, bridges, VLANs)
-as a second module that can be tested in the lab; then OpenWrt, OPNsense and MikroTik;
-read-only SNMP/LLDP for other switches. Every module says whether it was tested on real
-hardware. Code that changes a network never comes unreviewed from AI.
+UniFi is **one** network source among several. Each declares what it can read (devices,
+ports, LLDP neighbours, networks, clients, firewall rules, port forwards, DHCP leases)
+and change (restart, firmware, PoE, port profiles, VLANs, blocks). The network map and
+checks use only these general terms, several sources at once are joined into one
+picture, and the app offers only what a source can do. Every source says how it was
+tested. Code that changes a network never comes unreviewed from AI.
+
+**Built:** the common contract; UniFi and the Linux router on it; SNMP, OPNsense,
+OpenWrt and MikroTik reading through their official interfaces; adding any of them in
+the web app; the merge ([network sources](network-sources.md)). **Not built:** changes
+through SNMP, OPNsense, OpenWrt and MikroTik (a change needs a documented interface and
+a test on a real device); UniFi through Ubiquiti's official Network API, which offers no
+firewall rules and port profiles.
 
 ## Applications that belong together
 
@@ -110,7 +116,8 @@ default. People work on a controller; a managed node's web app only points there
 ## Order
 
 1. ~~Managed nodes without a data copy and key; selectable controllers~~ (done).
-2. Network module interface: move UniFi, add the Linux router.
+2. ~~Network source interface: UniFi and the Linux router on it; SNMP, OPNsense,
+   OpenWrt and MikroTik~~ (built; reading only, except UniFi and Linux routers).
 3. Application groups and connectors, also across hosts.
 4. Slots in the adapter format; first identity (OIDC sign-in to OpsTend with groups, the
    emergency account stays), then OpenBao, the credential broker and the model service.

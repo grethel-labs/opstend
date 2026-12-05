@@ -135,8 +135,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/guests/{guest_id}` | viewer | One VM or container with its host, actions, service, recent jobs and insights |
 | `POST /api/guests/{guest_id}/jobs` | operator | Preview a job for a guest: `power`, `snapshot`, `snapshot_rollback`, `snapshot_delete`, `backup`, `clone` or `migrate` |
 | `GET /api/services` | viewer | All services with the guest and host they run on |
-| `GET /api/network` | viewer | Devices, networks, clients, firewall rules, tunnels, publications and network insights |
-| `GET /api/network/modules` | viewer | The network modules (UniFi, Linux routers) and what each can change |
+| `GET /api/network` | viewer | Devices, networks, clients, firewall rules, port forwards, tunnels, publications and network insights |
+| `GET /api/network/modules` | viewer | Deprecated: the same sources as `GET /api/network/sources`, which replaces it, with the ids and capability names of before (`block_between` of a Linux router) |
 | `PUT /api/network/modules/router` | admin | Treat a Linux machine OpsTend manages as a router between networks, or no more |
 | `POST /api/network/blocks` | operator | Prepare a job that blocks traffic from one network of a router to another |
 | `POST /api/network/blocks/remove` | operator | Prepare a job that allows traffic again that OpsTend blocked on a router |
@@ -227,11 +227,16 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/onboarding/linux` | admin | Add a Linux host: install OpsTend over SSH with a one-time login and join it |
 | `POST /api/onboarding/proxmox` | admin | Add a Proxmox VE node or cluster with one root login; only a least-privilege API token is stored |
 | `POST /api/onboarding/command` | admin | A one-line install command with a one-time connection code, to run on a new Linux machine |
-| `GET /api/integrations` | viewer | Connected Proxmox and UniFi systems (without tokens) |
+| `GET /api/integrations` | viewer | Connected Proxmox systems (without tokens) |
 | `DELETE /api/integrations/{integration_id}` | admin | Disconnect a system added in the web app; its inventory disappears |
 | `GET /api/vpn` | viewer | The site VPN: hub, virtual address, peers and their live handshakes |
 | `POST /api/vpn/access` | admin | Preview changing what an external host may reach through the VPN: only OpsTend (`cluster`, the default) or your local networks (`network`) |
 | `POST /api/vpn/move` | admin | Preview moving the VPN service to another node |
+| `GET /api/network/sources` | viewer | Every network source (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux routers): where it comes from (`origin`: `app`, `file` or `router`), what it reads and can change, and how its last read went (`ok`, `problem`, `gaps`, `counts`, `since`) |
+| `POST /api/network/sources` | admin | Add a network source |
+| `GET /api/network/source-types` | viewer | The kinds of network source that can be added, with the standard each uses, what it reads and changes, how it was tested and the fields to fill in |
+| `POST /api/network/sources/certificate` | admin | The SHA-256 fingerprint of the certificate at an `https://` address, for the person to compare with the one the device shows before anything is sent to it |
+| `DELETE /api/network/sources/{source_id}` | admin | Remove a network source added in the web app, with its sealed secrets |
 | `GET /api/proxmox` | viewer | Connected Proxmox clusters: nodes, quorum, votes and highly available guests |
 | `POST /api/proxmox/preflight` | admin | Check whether standalone Proxmox nodes can form a cluster |
 | `POST /api/proxmox/cluster` | admin | Join standalone Proxmox nodes into one cluster |
@@ -1252,7 +1257,8 @@ Role: **admin**.
 
 ### `GET /api/integrations`
 
-Connected Proxmox and UniFi systems (without tokens).
+Connected Proxmox systems (without tokens). Network sources are listed under
+`/api/network/sources`.
 
 Role: **viewer**.
 
@@ -1947,13 +1953,16 @@ Role: **operator**.
 
 ### `GET /api/network`
 
-Devices, networks, clients, firewall rules, tunnels, publications and network insights.
+Devices, networks, clients, firewall rules, port forwards, tunnels, publications and
+network insights. Devices, clients, networks, rules and forwards name the network
+sources that report them (`sources`, `source_id`).
 
 Role: **viewer**.
 
 ### `GET /api/network/modules`
 
-The network modules (UniFi, Linux routers) and what each can change.
+Deprecated: the same sources as `GET /api/network/sources`, which replaces it, with
+the ids and capability names of before (`block_between` of a Linux router).
 
 Role: **viewer**.
 
@@ -2065,6 +2074,67 @@ Body (`VpnMove`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `target` | string | **required** |  |
+
+### `GET /api/network/sources`
+
+Every network source (UniFi, SNMP, OPNsense, OpenWrt, MikroTik, Linux routers):
+where it comes from (`origin`: `app`, `file` or `router`), what it reads and can
+change, and how its last read went (`ok`, `problem`, `gaps`, `counts`, `since`).
+Secrets are never part of the answer.
+
+Role: **viewer**.
+
+### `POST /api/network/sources`
+
+Add a network source. OpsTend first reads it once with what was entered (and, for
+`https://`, only with the certificate whose fingerprint the person confirmed); the
+secrets are stored sealed only when that worked. Answers 422 with the reason
+otherwise.
+
+Role: **admin**.
+
+Body (`NewSource`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `type` | string | **required** |  |
+| `name` | string | **required** |  |
+| `site` | string | `"default"` |  |
+| `values` | map to string \\| integer \\| boolean |  |  |
+| `secrets` | map to string |  |  |
+| `fingerprint` | string |  |  |
+
+### `GET /api/network/source-types`
+
+The kinds of network source that can be added, with the standard each uses, what
+it reads and changes, how it was tested and the fields to fill in.
+
+Role: **viewer**.
+
+### `POST /api/network/sources/certificate`
+
+The SHA-256 fingerprint of the certificate at an `https://` address, for the person
+to compare with the one the device shows before anything is sent to it.
+
+Role: **admin**.
+
+Body (`CertificateQuestion`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `url` | string | **required** |  |
+
+### `DELETE /api/network/sources/{source_id}`
+
+Remove a network source added in the web app, with its sealed secrets. What only it
+reported disappears with the next read. Sources from the configuration file are
+removed there.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `source_id` | path | string | yes |
 
 ## Jobs, updates and policy
 

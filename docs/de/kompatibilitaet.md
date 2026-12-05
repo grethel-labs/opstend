@@ -37,7 +37,13 @@ Knoten, der nicht gesund zurückkommt, wird auf seine alte Version zurückgesetz
 Eine Operation, die entfernt werden soll, wird in den Antworten der API mit dem Header
 `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) markiert, mit
 `Sunset` ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)), sobald ein Datum feststeht,
-und mit `deprecated` in der OpenAPI-Beschreibung. In 1.0 ist keine abgekündigt.
+und mit `deprecated` in der OpenAPI-Beschreibung. In 1.0 war keine abgekündigt. Seitdem:
+
+| Abgekündigt | Seit | Stattdessen | Sunset |
+| --- | --- | --- | --- |
+| `GET /api/network/modules` | 4. Dezember 2026 | `GET /api/network/sources` (dieselbe Liste) | keiner gesetzt |
+| Konfigurationsschlüssel `integrations.unifi` | 4. Dezember 2026 | `integrations.network` mit `type: unifi`; der alte Schlüssel wird weiter gelesen und übernommen, mit einer Warnung im Log | keiner gesetzt |
+| Aktionsnamen `unifi.*` (etwa `unifi.device_restart`) | 4. Dezember 2026 | `network.*`; die alten Namen führen die neuen Aktionen aus | keiner gesetzt |
 
 ## Sicherheit
 
@@ -46,7 +52,9 @@ Eine Schwachstelle meldest du vertraulich, wie in
 
 ## Was nicht getestet wurde
 
-Alles oben wurde auf virtuellen Maschinen in einem Lab getestet. Änderungen an
-UniFi-Geräten (als nicht möglich angezeigt, mit Begründung), arm64-Server und echte Macs
+Alles oben wurde auf virtuellen Maschinen in einem Lab getestet. Netzwerkquellen außer
+Linux-Routern an echten Geräten (UniFi, SNMP, OPNsense, OpenWrt und MikroTik wurden gegen
+aufgezeichnete oder von Hand geschriebene Antworten und einen SNMP-Simulator getestet),
+arm64-Server und echte Macs
 und Telefone über die Browser-Tests hinaus wurden es nicht. Siehe die
 [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).

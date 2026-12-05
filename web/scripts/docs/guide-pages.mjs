@@ -190,10 +190,19 @@ export const views = [
   {
     id: "topology", area: "network", url: "/#/network/topology?layers=physical,network", wait: 5000,
     title: { en: "Network diagram" },
-    intro: { en: "The diagram comes from UniFi, Proxmox and Linux and is drawn with excaliplant. Elements are clickable." },
+    intro: { en: "The diagram comes from your network sources, Proxmox and Linux and is drawn with excaliplant. Elements are clickable." },
     marks: [
-      { find: css(".content .tabs, .content [role=tablist]"), en: "Overview, devices, clients, networks, path check and VPN." },
+      { find: css(".content .tabs, .content [role=tablist]"), en: "Overview, devices, clients, networks, path check, VPN and the network sources." },
       { find: css(".topo"), en: "The diagram, with layers for cabling, networks and access." },
+    ],
+  },
+  {
+    id: "network-sources", area: "network", url: "/#/network/sources",
+    title: { en: "Network sources" },
+    intro: { en: "Everything OpsTend knows about the network comes from its sources: UniFi, SNMP switches, OPNsense, OpenWrt, MikroTik and Linux routers. Several at once are joined into one picture." },
+    marks: [
+      { find: (page) => page.getByTestId("source-snmp-basement"), en: "Each source with its interface, what it reads, what it can change and how its last read went." },
+      { find: button("Add a network source"), en: "Add a controller, firewall, router or switch; the form asks for what that kind needs." },
     ],
   },
   {

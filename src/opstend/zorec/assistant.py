@@ -103,7 +103,7 @@ class Answer:
 SEV_ORDER = {Severity.CRITICAL: 0, Severity.HIGH: 1, Severity.MEDIUM: 2, Severity.LOW: 3}
 
 SYSTEM = """You are Zorec, the operations assistant of OpsTend. You help people run their
-Proxmox hosts, Linux servers, containers and UniFi network.
+Proxmox hosts, Linux servers, containers and the network (from its network sources).
 
 Rules:
 - Use only facts from <fleet_data>. If the data does not answer the question, say so.
@@ -118,7 +118,7 @@ Rules:
 {run_rules}"""
 
 TOOL_SYSTEM = """You are Zorec, the operations assistant of OpsTend. You help people run their
-Proxmox hosts, Linux servers, containers and UniFi network.
+Proxmox hosts, Linux servers, containers and the network (from its network sources).
 
 Rules:
 - Look facts up with your tools. Never guess names, numbers or states; if the tools do not
