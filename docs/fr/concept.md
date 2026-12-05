@@ -64,13 +64,14 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 - OpsTend enregistre son propre état, chiffré pour un code de récupération que vous seul détenez, sur chaque nœud et, si un stockage hors site est configuré, hors du parc. Avec un seul contrôleur restant, il continue ; sans aucun, il est restauré sur une nouvelle machine. Les applications dont les données ont disparu ne sont jamais démarrées à vide. Les deux voies ont été testées sur des machines de laboratoire, y compris après la perte d'un site entier.
 - Les applications sont sauvegardées chaque nuit vers un autre hôte, avec un arrêt de quelques secondes au plus pour de petites données ; OpsTend restaure la sauvegarde la plus récente dans un bac à sable isolé pour prouver qu'elle fonctionne, et peut ramener une application à n'importe quelle sauvegarde.
 - Les applications se mettent à jour d'elles-mêmes - images reconstruites et versions correctives dans la fenêtre de maintenance, versions plus récentes après demande. Chaque version doit d'abord fonctionner sur une copie des données ; si elle échoue en réel, les données et l'ancienne version exacte reviennent. Testé en réel, y compris une migration de base de données.
+- Chaque version proposée d'une application affiche ses notes de version depuis la version en service, issues du dépôt GitHub que nomme son image ou son adaptateur ; les lignes sur les changements incompatibles, les migrations et la sécurité sont signalées. Les avis de sécurité de l'application elle-même (GitHub et OSV) qui concernent la version en service deviennent des constats classés comme ceux de l'analyse, et rendent plus urgente une mise à jour qui les corrige - une version plus récente attend toujours votre accord.
 - Quand un hôte a disparu depuis 10 minutes, ses applications peuvent démarrer sur un autre hôte à partir de leurs sauvegardes, après demande ou d'elles-mêmes. Un hôte qui revient arrête son ancienne copie et garde ses données. Testé en éteignant une machine.
 
 **Pas encore**
 
 - Sur Alpine, Arch et openSUSE, les mises à jour de sécurité ne peuvent pas être distinguées ; Alpine et openSUSE installent donc toutes les mises à jour d'elles-mêmes, Arch vous attend. Chaque machine peut être réglée autrement.
 - Une mise à jour d'hôte qui échoue n'est pas annulée.
-- La lecture des notes de version et des avis de sécurité des applications.
+- Les notes de version ne sont lues que sur GitHub, ni sur d'autres plateformes ni dans des fichiers de changements ; les avis ne sont associés qu'à une version en service connue exactement.
 - Sur vos propres machines, chaque sauvegarde est une copie complète ; seules les copies hors du parc ne conservent que ce qui a changé.
 - Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public. Le retrait de l'accès public par OpsTend lui-même est construit et testé, mais n'a pas tourné sur les machines du labo.
 

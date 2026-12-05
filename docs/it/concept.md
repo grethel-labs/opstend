@@ -63,13 +63,14 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - OpsTend salva il proprio stato, cifrato per un codice di ripristino che hai solo tu, su ogni nodo e, con uno storage fuori sede configurato, fuori dalla flotta. Con un solo controller rimasto continua; senza nessuno viene ripristinato su una nuova macchina. Le applicazioni i cui dati sono spariti non vengono mai avviate vuote. Entrambe le vie provate su macchine di laboratorio, anche dopo la perdita di un'intera sede.
 - Le applicazioni vengono salvate ogni notte su un altro host, con una pausa di pochi secondi al massimo per dati piccoli; OpsTend ripristina il backup più recente in una sandbox isolata per dimostrare che funziona, e può riportare un'applicazione a qualsiasi backup.
 - Le applicazioni si aggiornano da sole - immagini ricostruite e versioni correttive nella finestra di manutenzione, versioni più recenti dopo aver chiesto. Ogni versione deve prima funzionare su una copia dei dati; se fallisce sul serio, tornano i dati e l'esatta versione precedente. Provato dal vivo, inclusa una migrazione del database.
+- Ogni versione offerta di un'applicazione mostra le sue note di rilascio dalla versione in esecuzione, dal repository GitHub indicato dalla sua immagine o dal suo adattatore; le righe su modifiche incompatibili, migrazioni e sicurezza sono evidenziate. Gli avvisi di sicurezza dell'applicazione stessa (GitHub e OSV) che riguardano la versione in esecuzione diventano rilievi ordinati come quelli della scansione, e rendono più urgente un aggiornamento che li corregge - una versione più recente aspetta comunque te.
 - Quando un host è sparito da 10 minuti, le sue applicazioni possono partire su un altro host dai loro backup, dopo aver chiesto o da sole. Un host che torna ferma la sua vecchia copia e conserva i suoi dati. Provato spegnendo una macchina.
 
 **Non ancora**
 
 - Su Alpine, Arch e openSUSE gli aggiornamenti di sicurezza non si possono distinguere; Alpine e openSUSE installano quindi da soli tutti gli aggiornamenti, Arch ti aspetta. Ogni macchina può essere impostata diversamente.
 - Un aggiornamento dell'host non riuscito non viene annullato.
-- La lettura delle note di rilascio e degli avvisi di sicurezza delle applicazioni.
+- Le note di rilascio vengono lette solo da GitHub, non da altre piattaforme né da file di modifiche; gli avvisi vengono associati solo a una versione in esecuzione nota con esattezza.
 - Sulle tue macchine ogni backup è una copia completa; solo le copie fuori dalla flotta conservano ciò che è cambiato.
 - Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico. Il ritiro dell'accesso pubblico da parte di OpsTend stesso è costruito e provato, ma non ha girato sulle macchine del laboratorio.
 

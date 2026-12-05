@@ -24,7 +24,7 @@ from opstend.entry import service as entry_service
 from opstend.i18n import tr, translate
 from opstend.selfmanage import recovery
 from opstend.system_services import role_of
-from opstend.workloads import configure, first_start, manager, redefine
+from opstend.workloads import configure, first_start, manager, redefine, upstream
 from opstend.workloads.address import lan_address
 from opstend.workloads.backup_ops import storage_node
 from opstend.workloads.backups import Backup, data_volumes
@@ -655,20 +655,34 @@ def routes(
             (i.service, i.candidate)
             for i in redefine.covered(news.items if news else [], offered, curated)
         }
+        kept = rt.store.get(upstream.KIND, w.id)
+        notes = upstream.AppNotes.model_validate(kept) if kept else None
+        items = [
+            {
+                **i,
+                "failed": failed.get(f"{i['service']} {i['candidate']}"),
+                "notes": upstream.shown_notes(notes, i),
+            }
+            for i in data.get("items", [])
+            # What no longer applies to the running version is not offered, nor what
+            # an adapter update covers.
+            if current.get(i["service"]) == i["current"] and (i["service"], i["candidate"]) in still
+        ]
+        exploited = (
+            {f["id"] for f in rt.store.list("finding") if f.get("kev")}
+            if notes is not None and any(s.advisories for s in notes.sources)
+            else set()
+        )
         return {
             "workload": w.id,
             "name": w.name,
             "policy": w.updates,
             "checked_at": data.get("checked_at"),
             "error": data.get("error", ""),
-            "items": [
-                {**i, "failed": failed.get(f"{i['service']} {i['candidate']}")}
-                for i in data.get("items", [])
-                # What no longer applies to the running version is not offered, nor what
-                # an adapter update covers.
-                if current.get(i["service"]) == i["current"]
-                and (i["service"], i["candidate"]) in still
-            ],
+            "items": items,
+            # Release notes and advisories (see workloads.upstream): text of others, to be
+            # shown as plain text only.
+            **upstream.shown_advisories(notes, f"workload/{w.id}", items, exploited),
             # A newer version of the application's adapter (see workloads.redefine).
             "adapter": {
                 **dump(offered),
@@ -839,7 +853,12 @@ def routes(
 
     @app.get("/api/workloads/{workload_id}/updates")
     async def app_updates(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
-        """Newer versions of one application, and when OpsTend last looked."""
+        """Newer versions of one application, and when OpsTend last looked. Each offered
+        version has `notes`: the releases in between from the application's source
+        repository, as plain-text `lines` with `marks` (breaking, migration, security), or a
+        `problem` saying why there are none. `advisories` are the security advisories the
+        running version is in, with the offered version that fixes each (`fixed_by`).
+        The texts are written by others: show them as text, never as HTML."""
         return versions_of(get(workload_id))
 
     @app.post("/api/workloads/{workload_id}/check-updates")

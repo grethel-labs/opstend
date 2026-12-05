@@ -33,6 +33,74 @@ and says so. An image named by its digest (every system service's) stays named t
 way after the update; one named by its tag alone keeps its tag and runs the approved
 digest.
 
+## Release notes and security advisories
+
+Under **Versions** on an application's page, every offered version (not a rebuild) has
+its **release notes**: the releases of the application's source repository after the
+running version and up to the offered one, collapsed, newest first. Above them, the
+**security advisories** of the application's own software that the running version is in.
+
+**Where the source comes from.** From the image's label or annotation
+`org.opencontainers.image.source`, read from its registry for the image that runs. Without
+one, from the adapter's `origin` or `homepage` when it names a GitHub repository, and only
+for the adapter's own software: the adapter has one service, or the image is named like
+the repository (a database beside it is not).
+
+**Which releases belong to a version.** A release's tag names a version (`v1.2.3`,
+`1.2.3`, `release-1.2.3`, `app@1.2.3`); pre-releases, drafts and tags that are no versions
+are left out. A version is compared as far as the image tag names it: after the tag `1`
+comes `2.0.0`, up to the tag `2` goes every `2.x`. With more than eight releases in
+between, the newest seven and the first one after the running version are shown and the
+rest are counted.
+
+**How they are read.** The leading node reads them when it looks for new versions, from
+GitHub's API (the newest 100 releases). Without an account GitHub answers 60 questions an
+hour per address; when they are used up it reads the Atom feed of the releases instead,
+which lists the newest ten, and says so. Answers are kept for six hours in
+`cache/upstream.json` in its data directory (at most 400) and asked for again with their
+ETag. Every request has a time-out of 15 seconds and at most 4 MB.
+
+**Plain text only.** Release notes are text written by others. OpsTend keeps them as plain
+text (the HTML of the feed becomes text), at most 3,000 characters per release with a link
+to the rest, shows them as text and never as HTML, and never gives them to a model.
+
+**Marked lines.** Lines are marked by fixed keyword rules, without a model; the summary of
+the collapsed notes names what they mention:
+
+| Mark | A line mentions (any case) |
+| --- | --- |
+| Breaking change | *breaking*, *backward(s) incompatible*, *incompatible*, *no longer supported*, *removed support*, *drop(ped/s) support*, *action required* |
+| Migration | *migrate(s/d)*, *migration(s)*, *migrating*, *upgrade guide/notes/steps/instructions*, *schema change*, *manual step(s)/action/intervention*, *before upgrading* |
+| Security | *security*, a CVE or GHSA id, *vulnerab…*, *XSS*, *CSRF*, *SSRF*, *RCE*, *injection*, *exploit…* |
+
+**Advisories.** For the running version, OpsTend reads the published security advisories
+of the repository on GitHub and OSV's entries for the repository at the version's tag, and
+counts one flaw once. Each says which version fixes it and whether the offered version
+does. They are matched only to an **exact** version: the image's label
+`org.opencontainers.image.version` when it agrees with the tag, or a tag with three
+numbers. A tag such as `1` that moves with every release is not exact; the card says so.
+
+Each advisory becomes a **finding** of the application, of the same kind as the image
+scan's, at the next [security scan](security.md): ranked with the others by the KEV
+catalog, EPSS and whether the internet reaches the application. When the advisories
+could not be read, the findings known before stay.
+
+**What it changes about updates.** An advisory never installs anything that would not
+install anyway:
+
+- An offered update that fixes one says so in its reason (*Fixes the security advisories
+  …*). If the flaw is known to be exploited, it does not wait for the maintenance window;
+  whether it installs by itself or asks stays as described above.
+- A newer or major version that only a person chooses, and that fixes an advisory no other
+  offer fixes, is proposed as a job **that always waits for your approval**, with what it
+  fixes and the advice to read its release notes first. Known exploited flaws make it
+  urgent; it is still never installed by itself. *Do not offer by itself* turns this off.
+
+**Without internet.** Nothing else depends on it: looking for new versions works as before,
+and the card says why there are no notes or advisories (*The release notes could not be
+fetched: …*, *GitHub has no repository …*, *Release notes are read from GitHub only; this
+image comes from …*).
+
 ## Adapter updates
 
 An application keeps the [adapter](adapters.md) definition it was installed with: what it
@@ -170,8 +238,9 @@ touched.
 
 - The application is unavailable between step 3 and the end of step 4.
 - The checks decide. A new version that answers but misbehaves is not noticed.
-- Steps a vendor wants done by hand between versions are not known to OpsTend: read the
-  release notes before newer and major versions.
-- Release notes and security advisories of applications are not read yet.
+- Steps a vendor wants done by hand between versions are not carried out by OpsTend: read
+  the release notes under **Versions** before newer and major versions.
+- Release notes are read from GitHub only, not from other forges (GitLab, Codeberg) or from
+  changelog files in a repository; advisories only for an exact running version.
 - Images are found by their registry tags; software without version tags only gets
   rebuilds.

@@ -1796,7 +1796,12 @@ Role: **viewer**.
 
 ### `GET /api/workloads/{workload_id}/updates`
 
-Newer versions of one application, and when OpsTend last looked.
+Newer versions of one application, and when OpsTend last looked. Each offered
+version has `notes`: the releases in between from the application's source
+repository, as plain-text `lines` with `marks` (breaking, migration, security), or a
+`problem` saying why there are none. `advisories` are the security advisories the
+running version is in, with the offered version that fixes each (`fixed_by`).
+The texts are written by others: show them as text, never as HTML.
 
 Role: **viewer**.
 

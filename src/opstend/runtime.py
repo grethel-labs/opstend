@@ -90,7 +90,7 @@ from opstend.vpn.manager import (
     rank_hubs,
     status_on,
 )
-from opstend.workloads import fence, outside, redefine
+from opstend.workloads import fence, outside, redefine, upstream
 from opstend.workloads import updates as app_versions
 from opstend.workloads.catalog import Adapter, AdapterStatus, load_builtin
 from opstend.workloads.models import Workload
@@ -166,6 +166,8 @@ class Runtime:
         self.demo = demo
         data = Path(config.data_dir)
         self.data_dir = data
+        # GitHub's and OSV's answers about applications, kept on this node (see upstream).
+        self._notes_cache: upstream.Cache | None = None
         if not demo:
             data.mkdir(parents=True, exist_ok=True)
             setup.apply_pending_join(data)
@@ -1302,7 +1304,24 @@ class Runtime:
         )
         data = found.model_dump(mode="json")
         await self.write({"op": "put", "kind": "app_update", "id": w.id, "data": data})
+        await self._read_notes(w, found, adapter)
         return data
+
+    async def _read_notes(self, w: Workload, found: app_versions.AppUpdates, adapter: Any) -> None:
+        """Release notes of the offered versions and advisories of the running ones (see
+        `workloads.upstream`). A failure here never stops looking for new versions."""
+        if self._notes_cache is None:
+            self._notes_cache = upstream.Cache(
+                None if self.demo else self.data_dir / "cache" / "upstream.json"
+            )
+        try:
+            notes = await upstream.lookup(w, found, Registry(), adapter, self._notes_cache)
+        except Exception:
+            log.exception("could not read the release notes of %s", w.id)
+            return
+        await self.write(
+            {"op": "put", "kind": upstream.KIND, "id": w.id, "data": notes.model_dump(mode="json")}
+        )
 
     def adapter_update(self, w: Workload) -> tuple[redefine.AdapterUpdate | None, list[Step]]:
         """The adapter update the catalog offers for an application, and the steps of the
@@ -1748,6 +1767,7 @@ class Runtime:
             workloads=self.store.list("workload"),
             backups=self.store.list("backup"),
             app_updates=self.store.list("app_update"),
+            app_notes=self.store.list(upstream.KIND),
             adapter_updates=self.adapter_updates(),
             hosts=fleet.hosts(),
             update_modes={

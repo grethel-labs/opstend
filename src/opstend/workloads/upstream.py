@@ -1,0 +1,983 @@
+"""Release notes and security advisories of applications, read where their software is
+published.
+
+* **Source.** Where an image comes from is read from its registry: the label or
+  annotation `org.opencontainers.image.source` of the image that runs. Without one, the
+  adapter's `origin` or `homepage` when it names a GitHub repository and the adapter has
+  one service, or the image is named like the repository.
+* **Release notes.** For a GitHub repository, its newest 100 releases from GitHub's API;
+  when the API's limit for this address is used up, the Atom feed of its releases, which
+  lists the newest ten. A release belongs to an offered version when its tag names a
+  version after the running one and up to the offered one (`between`). Drafts and
+  pre-releases are left out.
+* **Advisories.** The published security advisories of the repository on GitHub and
+  OSV's entries for the repository at the tag of the running version. Matched only to
+  an exact running version: the label `org.opencontainers.image.version`, or a tag
+  with three numbers.
+* **Untrusted text.** What is fetched is written by others. It is kept as plain text (the
+  HTML of the Atom feed is turned into text), cut to `MAX_BODY` characters per release
+  and `MAX_RELEASES` releases per offered version, never rendered as HTML, and never
+  given to a model.
+* **Marks.** Lines that mention breaking changes, migrations or security are marked by
+  the fixed keyword rules in `RULES`, not by a model.
+
+The leader fetches all of it when it looks for new versions (`Runtime.check_app_updates`),
+with time-outs and size limits, and keeps the answers for six hours in a file in its data
+directory (`Cache`), asking GitHub again with the answer's ETag. What each application
+needs is stored as `KIND`, so that every node shows it.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import html
+import json
+import logging
+import os
+import re
+import time
+from datetime import datetime
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote, unquote, urlsplit
+
+import httpx
+from pydantic import Field
+
+from opstend.core.models import Finding, FindingKind, Severity, Stored, utcnow
+from opstend.i18n import tr
+from opstend.security.scanner import AGENT, osv_severity, update_advice
+from opstend.workloads.models import Workload
+from opstend.workloads.registry import Registry, RegistryError, parse_version
+from opstend.workloads.updates import AppUpdates, UpdateKind, reference
+
+log = logging.getLogger("opstend.updates")
+
+KIND = "app_notes"
+API = "https://api.github.com"
+GITHUB = "https://github.com"
+OSV_QUERY = "https://api.osv.dev/v1/query"
+TIMEOUT = 15.0
+MAX_ANSWER = 4 * 1024 * 1024  # bytes of one answer
+MAX_BODY = 3000  # characters kept of one release's notes
+MAX_RELEASES = 8  # releases kept per offered version
+MAX_ADVISORIES = 20
+MAX_SUMMARY = 300
+FRESH = 6 * 3600.0  # seconds an answer is used without asking again
+SOURCE = "org.opencontainers.image.source"
+VERSION = "org.opencontainers.image.version"
+
+# Set by tests: GitHub and OSV are then asked here.
+transport: httpx.AsyncBaseTransport | None = None
+
+
+class UpstreamError(RuntimeError):
+    """Something could not be fetched. `code` names the reason (see `explain`)."""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(detail or code)
+        self.code, self.detail = code, detail
+
+
+# -- what is stored ----------------------------------------------------------------------
+
+
+class Release(Stored):
+    tag: str
+    name: str = ""
+    published: str = ""
+    url: str
+    body: str = ""
+    cut: bool = False  # longer at the source
+
+
+class Advisory(Stored):
+    id: str  # GHSA-… or OSV's id
+    cve: str | None = None
+    summary: str = ""
+    severity: str = "medium"
+    url: str = ""
+    fixed: str | None = None  # the first version that fixes it, if known
+
+
+class Problem(Stored):
+    code: str  # see explain()
+    detail: str = ""  # technical, not translated
+
+
+class Offered(Stored):
+    """Release notes for one offered version."""
+
+    service: str
+    candidate: str
+    releases: list[Release] = Field(default_factory=list)
+    more: int = 0  # releases in between that are not kept
+    fixes: list[str] = Field(default_factory=list)  # advisories the version fixes
+
+
+class Source(Stored):
+    """Where one service's image comes from, and what is known about its version."""
+
+    service: str
+    repository: str = ""  # owner/name on GitHub
+    url: str = ""  # the source as named, also when it is not on GitHub
+    origin: str = ""  # label | adapter
+    version: str = ""  # the exact running version, when known
+    via: str = ""  # api | atom: where the releases came from
+    notes: Problem | None = None  # why there are no release notes
+    advisories: list[Advisory] = Field(default_factory=list)
+    advisories_checked: bool = False
+    advisory_problem: Problem | None = None
+
+
+class AppNotes(Stored):
+    """Release notes and advisories of one application. The id is the application's."""
+
+    id: str
+    checked_at: datetime = Field(default_factory=utcnow)
+    sources: list[Source] = Field(default_factory=list)
+    offered: list[Offered] = Field(default_factory=list)
+
+    def notes_for(self, service: str, candidate: str) -> Offered | None:
+        return next(
+            (o for o in self.offered if o.service == service and o.candidate == candidate), None
+        )
+
+    def source_of(self, service: str) -> Source | None:
+        return next((s for s in self.sources if s.service == service), None)
+
+
+def explain(problem: Problem) -> str:
+    """Why release notes or advisories are missing, in the reader's language."""
+    texts = {
+        "no_source": tr(
+            "No source repository is known for this image, so its release notes cannot be shown."
+        ),
+        "not_github": tr(
+            "Release notes are read from GitHub only; this image comes from {url}.",
+            url=problem.detail,
+        ),
+        "unreachable": tr(
+            "The release notes could not be fetched: {reason}.", reason=problem.detail
+        ),
+        "not_found": tr("GitHub has no repository {repository}.", repository=problem.detail),
+        "no_releases": tr(
+            "{repository} has no releases for these versions.", repository=problem.detail
+        ),
+        "version_unknown": tr(
+            "The running version {version} is not exact, so security advisories cannot be "
+            "matched to it.",
+            version=problem.detail,
+        ),
+        "advisories_unreachable": tr(
+            "Security advisories could not be fetched: {reason}.", reason=problem.detail
+        ),
+    }
+    return texts.get(problem.code, problem.detail or problem.code)
+
+
+# -- where an image comes from -----------------------------------------------------------
+
+_REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}")
+
+
+def github_repository(url: str) -> str | None:
+    """'owner/name' of a GitHub address (https://github.com/owner/name[.git][/…])."""
+    url = url.strip().removeprefix("git+")
+    parts = urlsplit(url if "://" in url else f"https://{url}")
+    if parts.scheme not in ("https", "http") or (parts.hostname or "") not in (
+        "github.com",
+        "www.github.com",
+    ):
+        return None
+    path = [p for p in parts.path.split("/") if p]
+    if len(path) < 2:
+        return None
+    owner, name = path[0], path[1].removesuffix(".git")
+    if not (_REPO.fullmatch(owner) and _REPO.fullmatch(name)) or name in (".", ".."):
+        return None
+    return f"{owner}/{name}"
+
+
+def from_adapter(image: str, adapter: Any, services: int) -> str | None:
+    """The adapter's repository, for an image that is clearly its software: the adapter
+    has one service, or the image is named like the repository (a database beside it is
+    not)."""
+    if adapter is None:
+        return None
+    for url in (getattr(adapter, "origin", None), getattr(adapter, "homepage", None)):
+        repo = github_repository(url or "")
+        if repo is None:
+            continue
+        name = reference(image)[0].rsplit("/", 1)[-1].lower()
+        if services == 1 or name == repo.split("/")[1].lower():
+            return repo
+    return None
+
+
+# -- versions ----------------------------------------------------------------------------
+
+# v1.2.3, 1.2, release-1.2.3, server-v1.2.3, app@1.2.3; never a pre-release (1.2.3-rc1).
+_RELEASE_TAG = re.compile(r"(?:[A-Za-z][\w.-]*?[-_/@])?v?(\d{1,6}(?:\.\d{1,6}){0,3})")
+
+
+def tag_version(tag: str) -> tuple[int, ...] | None:
+    """The version a release tag names, None for anything else."""
+    match = _RELEASE_TAG.fullmatch(tag.strip())
+    return tuple(int(p) for p in match.group(1).split(".")) if match else None
+
+
+def image_version(tag: str) -> tuple[int, ...] | None:
+    """The version an image tag names, without its variant (2.3-alpine is 2.3)."""
+    parsed = parse_version(tag)
+    if parsed is None or parsed[0][0] >= 10000:  # dates are not versions
+        return None
+    return parsed[0]
+
+
+def between(
+    current: tuple[int, ...], offered: tuple[int, ...], releases: list[Release]
+) -> tuple[list[Release], int]:
+    """The releases after `current` and up to `offered`, newest first, and how many more
+    there are than `MAX_RELEASES`. A version is compared as far as the image tag names it:
+    after tag `1` comes 2.0.0, up to tag `2` goes 2.9.1.
+
+    With too many, the newest ones are kept and the first one after `current` (which
+    usually says what changes most), and the rest are counted.
+    """
+    seen: dict[tuple[int, ...], Release] = {}
+    for r in releases:
+        version = tag_version(r.tag)
+        if version is None:
+            continue
+        if version[: len(current)] > current and version[: len(offered)] <= offered:
+            # One release per version: a plain tag (v1.2.3) before one with a prefix.
+            known = seen.get(version)
+            if known is None or (_plain(r.tag) and not _plain(known.tag)):
+                seen[version] = r
+    ordered = [seen[v] for v in sorted(seen, reverse=True)]
+    if len(ordered) <= MAX_RELEASES:
+        return ordered, 0
+    return [*ordered[: MAX_RELEASES - 1], ordered[-1]], len(ordered) - MAX_RELEASES
+
+
+def _plain(tag: str) -> bool:
+    return re.fullmatch(r"v?[\d.]+", tag) is not None
+
+
+def _padded(v: tuple[int, ...]) -> tuple[int, ...]:
+    return (*v, 0, 0, 0, 0)[:4]
+
+
+def exact_version(tag: str, labels: dict[str, str]) -> str:
+    """The exact version that runs: the image's version label if it agrees with the tag,
+    else the tag if it names three numbers; empty when neither does."""
+    named = image_version(tag)
+    label = labels.get(VERSION, "")
+    found = tag_version(label) if label else None
+    if found is not None and len(found) >= 3 and (named is None or found[: len(named)] == named):
+        return ".".join(map(str, found))
+    if named is not None and len(named) >= 3:
+        return ".".join(map(str, named))
+    return ""
+
+
+_CONSTRAINT = re.compile(r"\s*(<=|>=|<|>|=|==)?\s*v?(\d{1,6}(?:\.\d{1,6}){0,3})(?:[-+][\w.]*)?\s*")
+
+
+def affected(version: tuple[int, ...], ranges: str) -> bool | None:
+    """Whether `version` is within a range such as '>= 1.0.0, < 1.23.9'. None when the
+    range cannot be read."""
+    if not ranges.strip():
+        return None
+    for part in ranges.split(","):
+        match = _CONSTRAINT.fullmatch(part)
+        if match is None:
+            return None
+        op, bound = match.group(1) or "=", _padded(tuple(int(p) for p in match.group(2).split(".")))
+        here = _padded(version)
+        ok = {
+            "<": here < bound,
+            "<=": here <= bound,
+            ">": here > bound,
+            ">=": here >= bound,
+            "=": here == bound,
+            "==": here == bound,
+        }[op]
+        if not ok:
+            return False
+    return True
+
+
+def first_fix(patched: str, running: tuple[int, ...]) -> str | None:
+    """The lowest of the patched versions that is newer than the running one."""
+    found: list[tuple[int, ...]] = []
+    for part in re.split(r"[,\s]+", patched or ""):
+        version = tag_version(part.lstrip(">=").strip())
+        if version is not None and _padded(version) > _padded(running):
+            found.append(version)
+    return ".".join(map(str, sorted(found, key=_padded)[0])) if found else None
+
+
+def fixes(candidate: tuple[int, ...], fixed: str | None) -> bool:
+    """Whether an offered version (as far as its tag names it) includes a fix."""
+    version = tag_version(fixed or "")
+    if version is None:
+        return False
+    return _padded(candidate[: len(version)]) >= _padded(version[: len(candidate)])
+
+
+# -- marking lines -----------------------------------------------------------------------
+
+# Fixed keyword rules, matched without regard to case. A line can carry several marks.
+RULES: dict[str, re.Pattern[str]] = {
+    "breaking": re.compile(
+        r"\bbreaking\b|\bbackwards?[- ]incompatib|\bincompatible\b|\bno longer supported\b"
+        r"|\bremoved support\b|\bdrop(?:ped|s)? support\b|\baction required\b",
+        re.I,
+    ),
+    "migration": re.compile(
+        r"\bmigrat(?:e|es|ed|ion|ions|ing)\b|\bupgrade (?:guide|notes|steps|instructions)\b"
+        r"|\bschema change|\bmanual (?:step|steps|action|intervention)\b|\bbefore upgrading\b",
+        re.I,
+    ),
+    "security": re.compile(
+        r"\bsecurity\b|\bCVE-\d{4}-\d{4,}\b|\bGHSA-\w{4}-\w{4}-\w{4}\b|\bvulnerab"
+        r"|\bXSS\b|\bCSRF\b|\bSSRF\b|\bRCE\b|\binjection\b|\bexploit",
+        re.I,
+    ),
+}
+
+
+def marks(line: str) -> list[str]:
+    """Which of `RULES` a line of release notes mentions."""
+    return [name for name, rule in RULES.items() if rule.search(line)]
+
+
+def marked_lines(body: str) -> list[dict[str, Any]]:
+    """The lines of a release's notes, each with its marks."""
+    return [{"text": line, "marks": marks(line)} for line in body.splitlines()]
+
+
+# -- turning fetched text into plain text ------------------------------------------------
+
+
+class _Text(HTMLParser):
+    BLOCKS = frozenset(
+        {"p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "pre",
+         "tr", "table", "blockquote", "hr", "details", "summary"}
+    )  # fmt: skip
+    SKIP = frozenset({"script", "style", "template"})
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.out: list[str] = []
+        self.skipping = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self.SKIP:
+            self.skipping += 1
+        elif tag in self.BLOCKS:
+            self.out.append("\n")
+            if tag == "li":
+                self.out.append("- ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self.SKIP:
+            self.skipping = max(0, self.skipping - 1)
+        elif tag in self.BLOCKS:
+            self.out.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self.skipping:
+            self.out.append(data)
+
+
+def plain_text(markup: str) -> str:
+    """The text of HTML, without any of its tags."""
+    parser = _Text()
+    parser.feed(markup)
+    parser.close()
+    return _tidy("".join(parser.out))
+
+
+def _tidy(text: str) -> str:
+    text = re.sub(r"<!--.*?-->", "", text.replace("\r\n", "\n").replace("\r", "\n"), flags=re.S)
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _cut(text: str, limit: int) -> tuple[str, bool]:
+    if len(text) <= limit:
+        return text, False
+    return text[:limit].rsplit("\n", 1)[0].rstrip(), True
+
+
+def _release(repo: str, tag: str, name: str, published: str, body: str) -> Release:
+    text, cut = _cut(_tidy(body), MAX_BODY)
+    return Release(
+        tag=tag[:100],
+        name=re.sub(r"\s+", " ", name).strip()[:200],
+        published=published[:40],
+        # Always an address of the repository's own release, whatever the answer says.
+        url=f"{GITHUB}/{repo}/releases/tag/{quote(tag, safe='')}",
+        body=text,
+        cut=cut,
+    )
+
+
+def parse_api(repo: str, releases: Any) -> list[Release]:
+    """Releases from GitHub's API, without drafts and pre-releases."""
+    out = []
+    for r in releases if isinstance(releases, list) else []:
+        if not isinstance(r, dict) or r.get("draft") or r.get("prerelease"):
+            continue
+        tag = str(r.get("tag_name") or "")
+        if not tag:
+            continue
+        out.append(
+            _release(repo, tag, str(r.get("name") or ""), str(r.get("published_at") or ""),
+                     str(r.get("body") or ""))
+        )  # fmt: skip
+    return out
+
+
+_ENTRY = re.compile(r"<entry\b[^>]*>(.*?)</entry>", re.S)
+
+
+def parse_atom(repo: str, feed: str) -> list[Release]:
+    """Releases from the Atom feed of a repository's releases (the newest ten). The feed
+    does not say which are pre-releases; those whose tag is not a version are left out
+    by the matching anyway."""
+    out = []
+    for entry in _ENTRY.findall(feed):
+        link = re.search(r'<link\b[^>]*href="([^"]*/releases/tag/[^"]+)"', entry)
+        if link is None:
+            continue
+        tag = unquote(html.unescape(link.group(1)).rpartition("/releases/tag/")[2])
+        title = re.search(r"<title\b[^>]*>(.*?)</title>", entry, re.S)
+        updated = re.search(r"<updated>([^<]*)</updated>", entry)
+        content = re.search(r"<content\b[^>]*>(.*?)</content>", entry, re.S)
+        out.append(
+            _release(
+                repo,
+                tag,
+                html.unescape(title.group(1)) if title else "",
+                updated.group(1) if updated else "",
+                plain_text(html.unescape(content.group(1))) if content else "",
+            )
+        )
+    return out
+
+
+def parse_github_advisories(advisories: Any, running: tuple[int, ...]) -> list[Advisory]:
+    """The published, not withdrawn advisories of a repository that `running` is in."""
+    out = []
+    for a in advisories if isinstance(advisories, list) else []:
+        if (
+            not isinstance(a, dict)
+            or a.get("withdrawn_at")
+            or a.get("state")
+            not in (
+                None,
+                "published",
+            )
+        ):
+            continue
+        hit, fixed = False, None
+        for v in a.get("vulnerabilities") or []:
+            if not isinstance(v, dict) or not affected(
+                running, str(v.get("vulnerable_version_range") or "")
+            ):
+                continue
+            hit = True
+            fixed = fixed or first_fix(str(v.get("patched_versions") or ""), running)
+        ghsa = str(a.get("ghsa_id") or "")
+        if hit and re.fullmatch(r"GHSA(-[23456789cfghjmpqrvwx]{4}){3}", ghsa):
+            out.append(
+                Advisory(
+                    id=ghsa,
+                    cve=_cve(a.get("cve_id")),
+                    summary=str(a.get("summary") or "")[:MAX_SUMMARY],
+                    severity=_severity(a.get("severity")),
+                    url=f"{GITHUB}/advisories/{ghsa}",
+                    fixed=fixed,
+                )
+            )
+    return out
+
+
+def parse_osv(answer: Any, running: tuple[int, ...]) -> list[Advisory]:
+    """OSV's entries for a repository at a tag (OSV has already matched the version)."""
+    out = []
+    vulns = answer.get("vulns") if isinstance(answer, dict) else None
+    for v in vulns if isinstance(vulns, list) else []:
+        if not isinstance(v, dict) or v.get("withdrawn"):
+            continue
+        vid = str(v.get("id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,80}", vid):
+            continue
+        fixed = []
+        for a in v.get("affected") or []:
+            for r in (a or {}).get("ranges") or []:
+                if (r or {}).get("type") in ("SEMVER", "ECOSYSTEM"):
+                    fixed += [str(e["fixed"]) for e in r.get("events") or [] if "fixed" in e]
+        aliases = [str(x) for x in v.get("aliases") or []]
+        out.append(
+            Advisory(
+                id=vid,
+                cve=next((_cve(x) for x in [vid, *aliases] if _cve(x)), None),
+                summary=str(v.get("summary") or v.get("details") or "")[:MAX_SUMMARY],
+                severity=osv_severity(v).value,
+                url=f"https://osv.dev/vulnerability/{vid}",
+                fixed=first_fix(",".join(fixed), running),
+            )
+        )
+    return out
+
+
+def _cve(value: Any) -> str | None:
+    text = str(value or "")
+    return text if re.fullmatch(r"CVE-\d{4}-\d{4,}", text) else None
+
+
+def _severity(value: Any) -> str:
+    text = str(value or "").lower()
+    return text if text in ("low", "medium", "high", "critical") else "medium"
+
+
+def merged(*sources: list[Advisory]) -> list[Advisory]:
+    """One advisory per flaw: an OSV entry for a GHSA or CVE already listed is the same."""
+    out: list[Advisory] = []
+    known: set[str] = set()
+    for found in sources:
+        for a in found:
+            names = {a.id, *([a.cve] if a.cve else [])}
+            if names & known:
+                continue
+            known |= names
+            out.append(a)
+    return out[:MAX_ADVISORIES]
+
+
+# -- what is kept between looks ----------------------------------------------------------
+
+
+class Cache:
+    """Answers of GitHub and OSV by what was asked, on the leader's disk (not replicated:
+    everything in it can be fetched again). At most `MAX_ENTRIES`; entries nobody used for
+    two weeks are dropped. Tests and the demo keep it in memory."""
+
+    MAX_ENTRIES = 400
+    UNUSED_AFTER = 14 * 86400.0
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path
+        self.data: dict[str, Any] = {"version": 1, "entries": {}, "limited_until": 0.0}
+        if path is not None:
+            with contextlib.suppress(OSError, ValueError):
+                kept = json.loads(path.read_text())
+                if (
+                    isinstance(kept, dict)
+                    and kept.get("version") == 1
+                    and isinstance(kept.get("entries"), dict)
+                    and isinstance(kept.get("limited_until", 0), int | float)
+                ):
+                    self.data.update(kept)
+
+    def get(self, key: str) -> dict[str, Any] | None:
+        entry = self.data["entries"].get(key)
+        if isinstance(entry, dict):
+            entry["used"] = time.time()
+            return entry
+        return None
+
+    def fresh(self, entry: dict[str, Any] | None) -> bool:
+        return entry is not None and time.time() - float(entry.get("at", 0)) < FRESH
+
+    def put(self, key: str, data: Any, etag: str = "") -> None:
+        now = time.time()
+        self.data["entries"][key] = {"at": now, "used": now, "etag": etag, "data": data}
+
+    def limited(self) -> bool:
+        return time.time() < float(self.data.get("limited_until") or 0)
+
+    def limit_until(self, moment: float) -> None:
+        self.data["limited_until"] = min(moment, time.time() + 3600.0)
+
+    def save(self) -> None:
+        if self.path is None:
+            return
+        now = time.time()
+        entries = {
+            k: v
+            for k, v in self.data["entries"].items()
+            if now - float(v.get("used", 0)) < self.UNUSED_AFTER
+        }
+        newest = sorted(entries, key=lambda k: entries[k].get("used", 0), reverse=True)
+        self.data["entries"] = {k: entries[k] for k in newest[: self.MAX_ENTRIES]}
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.data, separators=(",", ":")))
+            os.replace(tmp, self.path)
+        except OSError as exc:
+            log.warning("release notes were not kept: %s", exc)
+
+
+# -- asking ------------------------------------------------------------------------------
+
+
+async def _get(
+    client: httpx.AsyncClient,
+    method: str,
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    **kw: Any,
+) -> httpx.Response:
+    """One answer of at most `MAX_ANSWER` bytes; a longer one is an error."""
+    try:
+        request = client.build_request(method, url, headers={"user-agent": AGENT,
+                                                             **(headers or {})}, **kw)  # fmt: skip
+        response = await client.send(request, stream=True)
+        try:
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                body += chunk
+                if len(body) > MAX_ANSWER:
+                    raise UpstreamError("unreachable", "the answer is too large")
+        finally:
+            await response.aclose()
+    except httpx.HTTPError as exc:
+        raise UpstreamError("unreachable", str(exc) or type(exc).__name__) from exc
+    return httpx.Response(
+        response.status_code, headers=response.headers, content=bytes(body), request=request
+    )
+
+
+def _limited(response: httpx.Response) -> bool:
+    """GitHub's API refused because too many questions came from this address."""
+    return response.status_code == 429 or (
+        response.status_code == 403
+        and (
+            response.headers.get("x-ratelimit-remaining") == "0"
+            or "rate limit" in response.text.lower()
+        )
+    )
+
+
+GITHUB_HEADERS = {"accept": "application/vnd.github+json", "x-github-api-version": "2022-11-28"}
+
+
+async def _api(
+    client: httpx.AsyncClient, cache: Cache, key: str, url: str, params: dict[str, Any]
+) -> tuple[Any, bool]:
+    """GitHub's answer to one question: (data, False), or (None, True) when the API's
+    limit is used up. Asks again only after `FRESH`, and then with the answer's ETag."""
+    kept = cache.get(key)
+    if kept is not None and cache.fresh(kept):
+        return kept["data"], False
+    if cache.limited():
+        if kept is not None:
+            return kept["data"], False
+        return None, True
+    headers = dict(GITHUB_HEADERS)
+    if kept is not None and kept.get("etag"):
+        headers["if-none-match"] = kept["etag"]
+    response = await _get(client, "GET", url, headers=headers, params=params)
+    if response.status_code == 304 and kept is not None:
+        cache.put(key, kept["data"], kept.get("etag", ""))
+        return kept["data"], False
+    if _limited(response):
+        with contextlib.suppress(ValueError):
+            cache.limit_until(float(response.headers.get("x-ratelimit-reset", "0")))
+        if not cache.limited():
+            cache.limit_until(time.time() + 600)
+        return (kept["data"], False) if kept is not None else (None, True)
+    if response.status_code == 404:
+        raise UpstreamError("not_found", key.partition(":")[2])
+    if response.status_code != 200:
+        raise UpstreamError("unreachable", f"GitHub answered {response.status_code}")
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise UpstreamError("unreachable", "GitHub's answer is unreadable") from exc
+    cache.put(key, data, response.headers.get("etag", ""))
+    return data, False
+
+
+async def releases(client: httpx.AsyncClient, cache: Cache, repo: str) -> tuple[list[Release], str]:
+    """The releases of a GitHub repository, and where they came from (api or atom)."""
+    found, limited = await _api(
+        client, cache, f"releases:{repo}", f"{API}/repos/{repo}/releases", {"per_page": 100}
+    )
+    if not limited:
+        return parse_api(repo, found), "api"
+    # GitHub's API allows 60 questions an hour per address without an account; the feed
+    # of the releases has no such limit (see updates.selfupdate).
+    key = f"atom:{repo}"
+    kept = cache.get(key)
+    if kept is not None and cache.fresh(kept):
+        return parse_atom(repo, kept["data"]), "atom"
+    response = await _get(client, "GET", f"{GITHUB}/{repo}/releases.atom")
+    if response.status_code == 404:
+        raise UpstreamError("not_found", repo)
+    if response.status_code != 200:
+        raise UpstreamError("unreachable", f"GitHub answered {response.status_code}")
+    cache.put(key, response.text)
+    return parse_atom(repo, response.text), "atom"
+
+
+async def advisories(
+    client: httpx.AsyncClient,
+    cache: Cache,
+    repo: str,
+    running: tuple[int, ...],
+    tag: str,
+) -> list[Advisory]:
+    """Advisories the running version is in: GitHub's for the repository, and OSV's for
+    the repository at the tag `tag`. Raises `UpstreamError` when neither answered."""
+    found: list[list[Advisory]] = []
+    problems: list[str] = []
+    try:
+        data, limited = await _api(
+            client, cache, f"advisories:{repo}", f"{API}/repos/{repo}/security-advisories",
+            {"per_page": 100, "state": "published"},
+        )  # fmt: skip
+        if limited:
+            problems.append("GitHub's limit for questions is used up")
+        else:
+            found.append(parse_github_advisories(data, running))
+    except UpstreamError as exc:
+        problems.append(exc.detail or exc.code)
+    if tag:
+        key = f"osv:{repo}@{tag}"
+        kept = cache.get(key)
+        try:
+            if kept is not None and cache.fresh(kept):
+                answer = kept["data"]
+            else:
+                query = {"package": {"ecosystem": "GIT", "name": f"{GITHUB}/{repo}"},
+                         "version": tag}  # fmt: skip
+                response = await _get(client, "POST", OSV_QUERY, json=query)
+                if response.status_code != 200:
+                    raise UpstreamError("unreachable", f"OSV answered {response.status_code}")
+                answer = response.json()
+                cache.put(key, answer)
+            found.append(parse_osv(answer, running))
+        except (UpstreamError, ValueError) as exc:
+            problems.append(str(exc))
+    if not found:
+        raise UpstreamError("advisories_unreachable", "; ".join(problems)[:300])
+    return merged(*found)
+
+
+def _release_tag(version: str, found: list[Release]) -> str:
+    """The tag of a version in the repository: the release's, or the form its other
+    releases use (v1.2.3 or 1.2.3)."""
+    wanted = tag_version(version)
+    for r in found:
+        if wanted is not None and tag_version(r.tag) == wanted and _plain(r.tag):
+            return r.tag
+    prefixed = sum(1 for r in found if re.fullmatch(r"v\d[\d.]*", r.tag))
+    return f"v{version}" if prefixed * 2 > len(found) else version
+
+
+async def lookup(
+    w: Workload,
+    news: AppUpdates,
+    registry: Registry,
+    adapter: Any = None,
+    cache: Cache | None = None,
+) -> AppNotes:
+    """Release notes for every version offered to `w`, and the advisories of the versions
+    it runs. Asks each repository once, whatever the number of services."""
+    cache = cache or Cache()
+    out = AppNotes(id=w.id)
+    images = [s for s in w.services if s.image]
+    async with httpx.AsyncClient(timeout=TIMEOUT, transport=transport) as client:
+        for service in images:
+            image = str(service.image)
+            name, tag = reference(image)
+            if not tag or name.startswith("localhost/"):
+                continue
+            source = Source(service=service.name)
+            out.sources.append(source)
+            labels: dict[str, str] = {}
+            try:
+                labels = await registry.labels(w.pins.get(service.name) or image)
+            except RegistryError as exc:
+                log.info("could not read the labels of %s: %s", image, exc)
+            named = labels.get(SOURCE, "")
+            repo = github_repository(named) if named else None
+            source.origin = "label" if named else ""
+            source.url = named
+            if repo is None and not named:
+                repo = from_adapter(image, adapter, len(images))
+                if repo:
+                    source.origin, source.url = "adapter", f"{GITHUB}/{repo}"
+            source.version = exact_version(tag, labels)
+            if repo is None:
+                code = "not_github" if named else "no_source"
+                source.notes = Problem(code=code, detail=named[:200])
+                continue
+            source.repository = repo
+            offered = [
+                i for i in news.items if i.service == service.name and i.kind != UpdateKind.REBUILD
+            ]
+            found: list[Release] = []
+            try:
+                found, source.via = await releases(client, cache, repo)
+            except UpstreamError as exc:
+                source.notes = Problem(code=exc.code, detail=exc.detail or repo)
+            running = image_version(tag)
+            for item in offered:
+                wanted = image_version(reference(item.candidate)[1])
+                notes = Offered(service=service.name, candidate=item.candidate)
+                if running is not None and wanted is not None:
+                    notes.releases, notes.more = between(running, wanted, found)
+                out.offered.append(notes)
+            if (
+                offered
+                and found
+                and source.notes is None
+                and not any(o.releases for o in out.offered if o.service == service.name)
+            ):
+                source.notes = Problem(code="no_releases", detail=repo)
+            if not source.version:
+                source.advisory_problem = Problem(code="version_unknown", detail=tag)
+                continue
+            version = tag_version(source.version) or ()
+            try:
+                source.advisories = await advisories(
+                    client, cache, repo, version, _release_tag(source.version, found)
+                )
+                source.advisories_checked = True
+            except UpstreamError as exc:
+                source.advisory_problem = Problem(code=exc.code, detail=exc.detail)
+            for notes in out.offered:
+                if notes.service != service.name:
+                    continue
+                wanted = image_version(reference(notes.candidate)[1])
+                notes.fixes = [
+                    a.id for a in source.advisories if wanted is not None and fixes(wanted, a.fixed)
+                ]
+    cache.save()
+    return out
+
+
+# -- what the app shows ------------------------------------------------------------------
+
+
+def finding_id(target: str, advisory: Advisory, repository: str) -> str:
+    """The id of the security finding an advisory makes for an application."""
+    digest = hashlib.sha1(
+        f"{target}|{advisory.id}|{repository}".encode(), usedforsecurity=False
+    ).hexdigest()
+    return f"adv-{digest[:14]}"
+
+
+def shown_notes(notes: AppNotes | None, item: dict[str, Any]) -> dict[str, Any] | None:
+    """The release notes of one offered version, for the Versions card: plain text in
+    lines, each line with its marks. None for a rebuild and before anything was read."""
+    if notes is None or item.get("kind") == UpdateKind.REBUILD:
+        return None
+    source = notes.source_of(str(item.get("service")))
+    if source is None:
+        return None
+    offered = notes.notes_for(str(item.get("service")), str(item.get("candidate")))
+    problem = source.notes
+    if offered is None and problem is None:
+        return None  # offered after the notes were read: shown after the next look
+    releases = [
+        {
+            **r.model_dump(exclude={"body"}),
+            "lines": marked_lines(r.body),
+        }
+        for r in (offered.releases if offered else [])
+    ]
+    found = sorted({m for r in releases for line in r["lines"] for m in line["marks"]})
+    return {
+        "source": f"{GITHUB}/{source.repository}" if source.repository else source.url,
+        "via": source.via,
+        "problem": explain(problem) if problem else "",
+        "releases": releases,
+        "more": offered.more if offered else 0,
+        "marks": found,
+        "fixes": offered.fixes if offered else [],
+    }
+
+
+def shown_advisories(
+    notes: AppNotes | None, target: str, items: list[dict[str, Any]], kev: set[str]
+) -> dict[str, Any]:
+    """Advisories the running versions are in, which offered version fixes each, and why
+    none could be matched for a service. `kev`: ids of findings known to be exploited."""
+    out: list[dict[str, Any]] = []
+    problems: list[dict[str, str]] = []
+    if notes is None:
+        return {"advisories": out, "advisory_problems": problems}
+    for source in notes.sources:
+        if source.advisory_problem is not None and source.repository:
+            problems.append({"service": source.service, "text": explain(source.advisory_problem)})
+        for a in source.advisories:
+            fixed_by = next(
+                (
+                    i["candidate"]
+                    for i in items
+                    if i.get("service") == source.service
+                    and (n := notes.notes_for(source.service, str(i.get("candidate")))) is not None
+                    and a.id in n.fixes
+                ),
+                None,
+            )
+            out.append(
+                {
+                    **a.model_dump(),
+                    "service": source.service,
+                    "version": source.version,
+                    "fixed_by": fixed_by,
+                    "kev": finding_id(target, a, source.repository) in kev,
+                }
+            )
+    return {"advisories": out, "advisory_problems": problems}
+
+
+def findings(notes: AppNotes, name: str) -> list[Finding]:
+    """Security findings of an application from the advisories its running versions are
+    in: the same kind as the image scan's, so they are ranked with them (KEV, EPSS,
+    exposure)."""
+    target = f"workload/{notes.id}"
+    out = []
+    for source in notes.sources:
+        for a in source.advisories:
+            out.append(
+                Finding(
+                    id=finding_id(target, a, source.repository),
+                    target=target,
+                    kind=FindingKind.VULNERABILITY,
+                    severity=Severity(a.severity),
+                    title=f"{a.cve or a.id} in {source.repository}",
+                    detail=a.summary,
+                    cve=a.cve,
+                    package=source.repository,
+                    installed=source.version,
+                    fixed=a.fixed,
+                    recommendation=update_advice(name, a.fixed),
+                )
+            )
+    return out
+
+
+def unknown(notes: AppNotes) -> bool:
+    """Whether a service's advisories could not be looked up although they could be:
+    then what was known about them stays."""
+    return any(
+        s.repository
+        and s.advisory_problem is not None
+        and s.advisory_problem.code != "version_unknown"
+        for s in notes.sources
+    )

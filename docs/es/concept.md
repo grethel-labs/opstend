@@ -64,13 +64,14 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 - OpsTend guarda su propio estado, cifrado para un código de recuperación que solo tienes tú, en cada nodo y, con un almacenamiento fuera de las instalaciones configurado, fuera de la flota. Con un solo controlador restante sigue funcionando; sin ninguno, se restaura en una máquina nueva. Las aplicaciones cuyos datos han desaparecido nunca se inician vacías. Ambas vías probadas en máquinas de laboratorio, también tras perder una sede entera.
 - Las aplicaciones se copian cada noche a otro host, con una parada de unos pocos segundos como máximo para datos pequeños; OpsTend restaura la copia más reciente en un sandbox aislado para demostrar que funciona, y puede devolver una aplicación a cualquier copia.
 - Las aplicaciones se actualizan solas: imágenes reconstruidas y versiones de corrección en la ventana de mantenimiento, versiones nuevas tras preguntar. Cada versión debe funcionar primero en una copia de los datos; si falla de verdad, vuelven los datos y la versión anterior exacta. Probado en real, incluida una migración de base de datos.
+- Cada versión ofrecida de una aplicación muestra sus notas de versión desde la versión en marcha, del repositorio de GitHub que nombra su imagen o su adaptador; las líneas sobre cambios incompatibles, migraciones y seguridad aparecen marcadas. Los avisos de seguridad de la propia aplicación (GitHub y OSV) que afectan a la versión en marcha se convierten en hallazgos ordenados como los del análisis, y hacen más urgente una actualización que los corrige; una versión más reciente sigue esperándote.
 - Cuando un host lleva 10 minutos desaparecido, sus aplicaciones pueden iniciarse en otro host desde sus copias de seguridad, tras preguntar o por sí solas. Un host que vuelve detiene su copia antigua y conserva sus datos. Probado apagando una máquina.
 
 **Todavía no**
 
 - En Alpine, Arch y openSUSE no se pueden distinguir las actualizaciones de seguridad; Alpine y openSUSE instalan por eso todas las actualizaciones solas, Arch te espera. Cada máquina se puede configurar de otra forma.
 - Una actualización fallida del host no se revierte.
-- La lectura de notas de versión y avisos de seguridad de las aplicaciones.
+- Las notas de versión solo se leen de GitHub, no de otras plataformas ni de archivos de cambios; los avisos solo se asignan a una versión en marcha conocida con exactitud.
 - En tus propias máquinas cada copia de seguridad es una copia completa; solo las copias fuera de la flota guardan lo que ha cambiado.
 - Publicar una aplicación a través de un nodo de entrada se ha ejecutado en las máquinas del laboratorio, con una autoridad de certificación propia del laboratorio, no con Let's Encrypt ni DNS público. La retirada del acceso público por el propio OpsTend está construida y probada, pero no se ha ejecutado en las máquinas del laboratorio.
 

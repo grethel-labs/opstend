@@ -316,6 +316,31 @@ test("a newer application version is offered and installed as a job", async ({ p
   await page.getByRole("button", { name: "Cancel" }).click();
 });
 
+test("an offered version shows its release notes as text and the advisory it fixes", async ({ page }) => {
+  await page.goto("/#/apps/kuma");
+  const advisories = page.getByTestId("advisories");
+  await expect(advisories).toContainText("app 1.23.16 is affected by GHSA-demo-0001-kuma.");
+  await expect(advisories).toContainText("The offered version 2 fixes it.");
+  await expect(advisories.getByRole("link", { name: "Read the advisory" })).toHaveAttribute("href", "https://github.com/louislam/uptime-kuma/security/advisories");
+  await expect(page.getByText("Fixes a security advisory").first()).toBeVisible();
+  const notes = page.getByTestId("release-notes");
+  // Collapsed: what it mentions is visible, the text only when opened.
+  await expect(notes.locator("summary")).toContainText("Release notes (2)");
+  await expect(notes.locator("summary")).toContainText("Breaking change");
+  await expect(notes.locator("summary")).toContainText("Migration");
+  await expect(notes.getByText("Node.js 18 is no longer supported.")).toBeHidden();
+  await notes.locator("summary").click();
+  const line = notes.locator(".marked", { hasText: "Node.js 18 is no longer supported." });
+  await expect(line).toBeVisible();
+  await expect(line.locator(".mark")).toHaveText("Breaking change");
+  await expect(notes.locator(".marked", { hasText: "migrated to a new database layout" }).locator(".mark")).toHaveText("Migration");
+  await expect(notes.getByRole("link", { name: "On GitHub" }).first()).toHaveAttribute("href", "https://github.com/louislam/uptime-kuma/releases/tag/2.0.1");
+  await expect(notes.getByRole("link", { name: "Source repository" })).toHaveAttribute("href", "https://github.com/louislam/uptime-kuma");
+  // The proposal to install the version that fixes it waits for a person.
+  await page.goto("/#/updates");
+  await expect(page.getByRole("link", { name: /Uptime Kuma/ })).toContainText("Fixes a security advisory");
+});
+
 test("an application is backed up and shows that its backup restores", async ({ page }) => {
   await page.goto("/#/apps/kuma");
   const card = page.locator(".card", { has: page.getByRole("button", { name: "Back up now" }) }).first();

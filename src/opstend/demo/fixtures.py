@@ -1219,6 +1219,7 @@ def load(store: Store) -> None:
         )
         store.put("app_update", wl.id, news.model_dump(mode="json"))
         _containers(store, wl)
+    _notes(store, kuma, f"docker.io/louislam/uptime-kuma:2@sha256:{'2' * 64}")
     # The digest of the newer adapter's image, as the registry check finds it (made up).
     found = AppUpdates(id="push", adapter_digests={str(ntfy_adapter.services[0].image):
                                                    f"sha256:{'5' * 64}"})  # fmt: skip
@@ -1227,6 +1228,76 @@ def load(store: Store) -> None:
     store.set_meta("demo", "true")
     if store.meta("zorec") is None:
         _ai(store)
+
+
+def _notes(store: Store, wl: Workload, candidate: str) -> None:
+    """Release notes of the offered major version and an advisory of the running one, as
+    the leader reads them from GitHub (see workloads.upstream). The texts and the advisory
+    are made up for the demo."""
+    from opstend.workloads import upstream
+
+    repo = "louislam/uptime-kuma"
+    advisory = upstream.Advisory(
+        id="GHSA-demo-0001-kuma",
+        summary="Example advisory: a signed-in user could read the notification settings "
+        "of every monitor.",
+        severity="high",
+        url=f"https://github.com/{repo}/security/advisories",
+        fixed="2.0.0",
+    )
+    release = "https://github.com/" + repo + "/releases/tag/{}"
+    notes = upstream.AppNotes(
+        id=wl.id,
+        sources=[
+            upstream.Source(
+                service=wl.services[0].name,
+                repository=repo,
+                url=f"https://github.com/{repo}",
+                origin="adapter",
+                version="1.23.16",
+                via="api",
+                advisories=[advisory],
+                advisories_checked=True,
+            )
+        ],
+        offered=[
+            upstream.Offered(
+                service=wl.services[0].name,
+                candidate=candidate,
+                fixes=[advisory.id],
+                releases=[
+                    upstream.Release(
+                        tag="2.0.1",
+                        name="2.0.1",
+                        published="2026-11-20T09:00:00Z",
+                        url=release.format("2.0.1"),
+                        body="Example release notes of the demo.\n\n### Fixes\n"
+                        "- The dashboard loads faster with many monitors.\n"
+                        "- Translations were updated.",
+                    ),
+                    upstream.Release(
+                        tag="2.0.0",
+                        name="2.0.0",
+                        published="2026-10-19T09:00:00Z",
+                        url=release.format("2.0.0"),
+                        body="Example release notes of the demo.\n\n### Breaking changes\n"
+                        "- Node.js 18 is no longer supported.\n"
+                        "- At its first start the data is migrated to a new database "
+                        "layout; with a long history this takes a while.\n\n"
+                        "### Security\n- Fixes GHSA-demo-0001-kuma: notification settings "
+                        "could be read without the right to.\n\n### New\n"
+                        "- MariaDB can be used as the database.",
+                    ),
+                ],
+            )
+        ],
+    )
+    store.replace_kind(upstream.KIND, {})
+    store.put(upstream.KIND, wl.id, notes.model_dump(mode="json"))
+    # The finding the security scan makes of it, ranked with the others.
+    for finding in upstream.findings(notes, wl.name):
+        finding.first_seen = NOW - timedelta(days=3)
+        store.put("finding", finding.id, finding.model_dump(mode="json"))
 
 
 def _containers(store: Store, wl: Workload) -> None:
