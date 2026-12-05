@@ -13,8 +13,9 @@ from opstend.adapters.base import Compute, Inventory
 from opstend.adapters.linux import Linux
 from opstend.adapters.proxmox import Proxmox
 from opstend.adapters.runner import Runner, ssh_prefix
-from opstend.adapters.unifi import Unifi
-from opstend.config import Config, read_secret
+from opstend.config import Config, NetworkSourceConfig, read_secret
+from opstend.network.sources import NetworkSource, SourceSnapshot
+from opstend.network.sources import registry as source_types
 
 log = logging.getLogger("opstend.integrations")
 
@@ -27,7 +28,12 @@ def _pem(path: str | None) -> str | None:
 class Integrations:
     compute: dict[str, Compute] = field(default_factory=dict)  # host id prefix -> adapter
     linux: dict[str, Linux] = field(default_factory=dict)  # host id -> adapter
-    unifi: dict[str, Unifi] = field(default_factory=dict)  # site -> adapter
+    # Network sources of this node's configuration file: source id -> source. Those
+    # added in the web app: source id -> (document hash, source).
+    network: dict[str, NetworkSource] = field(default_factory=dict)
+    stored_network: dict[str, tuple[str, NetworkSource]] = field(default_factory=dict)
+    # What each network source reported last (leader only): kept while it does not answer.
+    last_network: dict[str, SourceSnapshot] = field(default_factory=dict)
     proxmox: list[Proxmox] = field(default_factory=list)
     local: set[str] = field(default_factory=set)  # host ids of this node's own machine
     # Integrations added in the web app: id -> (document hash, compute prefix, adapter)
@@ -37,6 +43,30 @@ class Integrations:
     configured: dict[str, dict[str, str]] = field(default_factory=dict)
     # Prefixes whose last collection failed; their documents stay as they were.
     missed: set[str] = field(default_factory=set)
+
+    def sources(self) -> dict[str, NetworkSource]:
+        """Every network source this node can read, but the Linux routers."""
+        return {**self.network, **{k: v[1] for k, v in self.stored_network.items()}}
+
+    def refresh_network(self, docs: list[dict[str, Any]], reveal: Callable[[str], str]) -> None:
+        """Apply the network sources added in the web app (kind `network_source`)."""
+        wanted = {d["id"]: d for d in docs}
+        for key in [k for k in self.stored_network if k not in wanted]:
+            self.stored_network.pop(key)
+        for key, doc in wanted.items():
+            digest = json.dumps(doc, sort_keys=True)
+            if key in self.stored_network and self.stored_network[key][0] == digest:
+                continue
+            try:
+                secrets = json.loads(reveal(doc["secret_id"])) if doc.get("secret_id") else {}
+                source = source_types.build(
+                    doc["type"], key, doc["name"], doc.get("site") or "default",
+                    doc.get("values") or {}, secrets, doc.get("cert_pem"),
+                )  # fmt: skip
+            except (KeyError, ValueError, TypeError) as exc:
+                log.error("network source %s disabled: %s", key, type(exc).__name__)
+                continue
+            self.stored_network[key] = (digest, source)
 
     def refresh(self, docs: list[dict[str, Any]], reveal: Callable[[str], str]) -> None:
         """Apply integrations from the replicated store, changing the maps in place."""
@@ -119,18 +149,11 @@ class Integrations:
                 out.local.add(host_id)
             out.linux[host_id] = adapter
             out.compute[f"{host_id}:"] = adapter
-        for u in config.integrations.unifi:
+        for n in config.integrations.network:
             try:
-                out.unifi[u.site] = Unifi(
-                    u.url,
-                    u.username,
-                    read_secret(u.password_file) or "",
-                    site=u.unifi_site,
-                    unifi_os=u.unifi_os,
-                    cert_pem=_pem(u.cert_file),
-                )
-            except OSError as exc:
-                log.error("unifi %s disabled: %s", u.name, exc)
+                out.network[configured_id(n)] = from_config(n)
+            except (OSError, ValueError) as exc:
+                log.error("network source %s disabled: %s", n.name, exc)
         return out
 
     async def collect_own(self) -> dict[str, dict[str, dict[str, Any]]]:
@@ -163,8 +186,8 @@ class Integrations:
         return _kinds(merged)
 
     async def collect(self, skip: set[str] | None = None) -> dict[str, dict[str, dict[str, Any]]]:
-        """Everything else: Proxmox, UniFi and Linux hosts reached over SSH (leader only).
-        Proxmox clusters in `skip` are read by another node."""
+        """Everything else: Proxmox and Linux hosts reached over SSH (leader only). Proxmox
+        clusters in `skip` are read by another node. Network sources: network.modules."""
         wanted = {self.prefix_of(pve) for pve in self.proxmox} - (skip or set())
         out = await self.collect_proxmox(wanted)
         merged = Inventory()
@@ -173,27 +196,24 @@ class Integrations:
                 _merge(merged, await lx.inventory())
         for kind, docs in _kinds(merged).items():
             out[kind].update(docs)
-        devices: dict[str, Any] = {}
-        clients: dict[str, Any] = {}
-        networks: dict[str, Any] = {}
-        rules: dict[str, Any] = {}
-        for site, unifi in self.unifi.items():
-            try:
-                snap = await unifi.snapshot()
-            except Exception as exc:
-                log.warning("unifi %s failed: %s", site, exc)
-                continue
-            for d in snap["devices"]:
-                d.site = site
-                devices[d.id] = d.model_dump(mode="json")
-            clients.update({c.mac: c.model_dump(mode="json") for c in snap["clients"]})
-            networks.update({n.id: n.model_dump(mode="json") for n in snap["networks"]})
-            rules.update({r.id: r.model_dump(mode="json") for r in snap["firewall"]})
-        if self.unifi:
-            out.update(
-                {"device": devices, "client": clients, "network": networks, "firewall": rules}
-            )
         return out
+
+
+def configured_id(n: NetworkSourceConfig) -> str:
+    """The id of a network source from the configuration file."""
+    return f"conf-{source_types.slug(n.name)}"
+
+
+def from_config(n: NetworkSourceConfig) -> NetworkSource:
+    secrets = {
+        key: read_secret(getattr(n, f"{key}_file")) or ""
+        for key in ("password", "api_secret", "community", "auth_password", "priv_password")
+        if getattr(n, f"{key}_file")
+    }
+    values = n.model_dump(exclude={"type", "name", "site", "cert_file"})
+    return source_types.build(
+        n.type, configured_id(n), n.name, n.site, values, secrets, _pem(n.cert_file)
+    )
 
 
 def _kinds(merged: Inventory) -> dict[str, dict[str, dict[str, Any]]]:

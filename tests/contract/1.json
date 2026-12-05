@@ -16,6 +16,12 @@
    "required": [],
    "body": []
   },
+  "DELETE /api/network/sources/{source_id}": {
+   "required": [
+    "path:source_id"
+   ],
+   "body": []
+  },
   "DELETE /api/offsite": {
    "required": [],
    "body": []
@@ -202,6 +208,14 @@
    "body": []
   },
   "GET /api/network/modules": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/network/source-types": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/network/sources": {
    "required": [],
    "body": []
   },
@@ -807,6 +821,28 @@
     "path:insight_id"
    ],
    "body": []
+  },
+  "POST /api/network/sources": {
+   "required": [
+    "body:name",
+    "body:type"
+   ],
+   "body": [
+    "fingerprint",
+    "name",
+    "secrets",
+    "site",
+    "type",
+    "values"
+   ]
+  },
+  "POST /api/network/sources/certificate": {
+   "required": [
+    "body:url"
+   ],
+   "body": [
+    "url"
+   ]
   },
   "POST /api/notifications/test": {
    "required": [],
@@ -1713,6 +1749,28 @@
   "config:integrations.linux[].site",
   "config:integrations.linux[].ssh_key_file",
   "config:integrations.linux[].ssh_user",
+  "config:integrations.network",
+  "config:integrations.network[].address",
+  "config:integrations.network[].api_key",
+  "config:integrations.network[].api_secret_file",
+  "config:integrations.network[].auth_password_file",
+  "config:integrations.network[].auth_protocol",
+  "config:integrations.network[].cert_file",
+  "config:integrations.network[].community_file",
+  "config:integrations.network[].context",
+  "config:integrations.network[].name",
+  "config:integrations.network[].password_file",
+  "config:integrations.network[].port",
+  "config:integrations.network[].priv_password_file",
+  "config:integrations.network[].priv_protocol",
+  "config:integrations.network[].site",
+  "config:integrations.network[].type",
+  "config:integrations.network[].unifi_os",
+  "config:integrations.network[].unifi_site",
+  "config:integrations.network[].url",
+  "config:integrations.network[].user",
+  "config:integrations.network[].username",
+  "config:integrations.network[].version",
   "config:integrations.proxmox",
   "config:integrations.proxmox[].cert_file",
   "config:integrations.proxmox[].cluster",

@@ -11,7 +11,7 @@ the last section.
 | --- | --- |
 | Root on every machine | The agent on each machine (`opstend-agent`, root, Unix socket) |
 | Data of applications | Volumes on the machines, backups (local and outside the fleet) |
-| Secrets: passwords of applications, Proxmox and UniFi accounts, tokens, the data key | Encrypted in the replicated store; the data key in `/etc/opstend/secrets` |
+| Secrets: passwords of applications, Proxmox accounts and network sources (UniFi, SNMP, OPNsense, OpenWrt, MikroTik), tokens, the data key | Encrypted in the replicated store; the data key in `/etc/opstend/secrets` |
 | Control of the fleet | Accounts and sessions, API tokens, AI accesses, the cluster's certificates |
 | Integrity of OpsTend itself | Signed releases, the installation under `/opt/opstend` (root) |
 
@@ -80,8 +80,12 @@ with `/` mounted or `--privileged=true`, `podman --runtime`, a bind-mounted volu
 - **The leader.** Whoever controls the leading controller controls the fleet's
   decisions. Controllers should be machines you trust most; managed machines at other
   sites never lead.
-- **Proxmox and UniFi accounts** are as powerful as the roles you give them; OpsTend
-  creates a role with only what it needs when it adds a Proxmox host ([Operations](operations.md)).
+- **Proxmox accounts and the accounts of network sources** are as powerful as the roles
+  you give them; OpsTend creates a role with only what it needs when it adds a Proxmox
+  host ([Operations](operations.md)), and [network sources](network-sources.md) lists
+  the least each kind of source needs. Answers of network sources are data: OpsTend
+  follows no redirects, takes no text of their errors into its own answers, and a source
+  can change nothing it did not declare.
 - **A kernel flaw** that breaks out of a container breaks the isolation of applications.
   Keep machines updated (OpsTend does this) and run software you do not trust at all in
   a VM.

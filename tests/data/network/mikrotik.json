@@ -1,0 +1,52 @@
+{
+ "_note": "WRITTEN BY HAND from the RouterOS v7 documentation (REST API, Bridging and Switching, IP Neighbor discovery, Firewall NAT) for RouterOS 7.20. Not recorded from a device; corrected after a recording from RouterOS 7.24.7 (neighbours carry system-caps and system-caps-enabled). Keys are the paths OpsTend asks for; RouterOS gives every value as text.",
+ "/rest/system/identity": {"name": "core-sw"},
+ "/rest/system/resource": {"architecture-name": "arm64", "board-name": "CRS326-24G-2S+", "version": "7.20.4 (stable)", "uptime": "3w2d", "cpu-load": "3"},
+ "/rest/interface": [
+  {".id": "*1", "name": "ether1", "type": "ether", "running": "true", "disabled": "false", "mac-address": "48:A9:8A:00:00:01", "rx-error": "0", "tx-error": "0", "comment": "uplink"},
+  {".id": "*2", "name": "ether2", "type": "ether", "running": "true", "disabled": "false", "mac-address": "48:A9:8A:00:00:02", "rx-error": "5", "tx-error": "1"},
+  {".id": "*3", "name": "ether3", "type": "ether", "running": "false", "disabled": "false", "mac-address": "48:A9:8A:00:00:03", "rx-error": "0", "tx-error": "0"},
+  {".id": "*A", "name": "bridge", "type": "bridge", "running": "true", "disabled": "false", "mac-address": "48:A9:8A:00:00:10"},
+  {".id": "*B", "name": "vlan30", "type": "vlan", "running": "true", "disabled": "false", "mac-address": "48:A9:8A:00:00:10"}
+ ],
+ "/rest/interface/vlan": [{".id": "*1", "name": "vlan30", "vlan-id": "30", "interface": "bridge", "disabled": "false"}],
+ "/rest/interface/bridge/vlan": [
+  {".id": "*1", "bridge": "bridge", "vlan-ids": "30", "tagged": "bridge,ether1", "untagged": "ether2", "current-tagged": "bridge,ether1", "current-untagged": "ether2", "disabled": "false"},
+  {".id": "*2", "bridge": "bridge", "vlan-ids": "1", "tagged": "", "untagged": "", "current-tagged": "", "current-untagged": "bridge,ether1,ether3", "dynamic": "true", "disabled": "false"}
+ ],
+ "/rest/interface/bridge/port": [
+  {".id": "*1", "interface": "ether1", "bridge": "bridge", "pvid": "1"},
+  {".id": "*2", "interface": "ether2", "bridge": "bridge", "pvid": "30"},
+  {".id": "*3", "interface": "ether3", "bridge": "bridge", "pvid": "1"}
+ ],
+ "/rest/interface/bridge/host": [
+  {".id": "*1", "mac-address": "B8:27:EB:30:00:01", "on-interface": "ether2", "bridge": "bridge", "vid": "30", "dynamic": "true", "local": "false"},
+  {".id": "*2", "mac-address": "78:45:58:30:00:09", "on-interface": "ether1", "bridge": "bridge", "vid": "1", "dynamic": "true", "local": "false"},
+  {".id": "*3", "mac-address": "48:A9:8A:00:00:10", "on-interface": "bridge", "bridge": "bridge", "vid": "1", "dynamic": "false", "local": "true"}
+ ],
+ "/rest/ip/neighbor": [
+  {".id": "*1", "interface": "ether1,bridge", "address": "192.0.2.2", "mac-address": "78:45:58:30:00:09", "identity": "gw-office", "platform": "", "interface-name": "port 5", "system-caps": "bridge,router", "system-caps-enabled": "router", "discovered-by": "lldp"}
+ ],
+ "/rest/ip/address": [
+  {".id": "*1", "address": "192.0.2.3/24", "network": "192.0.2.0", "interface": "bridge", "dynamic": "false", "disabled": "false"},
+  {".id": "*2", "address": "198.51.100.1/24", "network": "198.51.100.0", "interface": "vlan30", "dynamic": "false", "disabled": "false"},
+  {".id": "*3", "address": "203.0.113.9/24", "network": "203.0.113.0", "interface": "ether1", "dynamic": "true", "disabled": "false"}
+ ],
+ "/rest/ip/arp": [
+  {".id": "*1", "address": "198.51.100.40", "mac-address": "B8:27:EB:30:00:01", "interface": "vlan30", "complete": "true", "dynamic": "true"}
+ ],
+ "/rest/ip/dhcp-server/lease": [
+  {".id": "*1", "address": "198.51.100.40", "mac-address": "B8:27:EB:30:00:01", "host-name": "sensor-hall", "server": "dhcp-iot", "status": "bound", "dynamic": "true"},
+  {".id": "*2", "address": "198.51.100.41", "mac-address": "B8:27:EB:30:00:02", "server": "dhcp-iot", "status": "waiting", "dynamic": "false"}
+ ],
+ "/rest/ip/firewall/filter": [
+  {".id": "*1", "chain": "forward", "action": "fasttrack-connection", "connection-state": "established,related", "disabled": "false"},
+  {".id": "*2", "chain": "forward", "action": "drop", "in-interface": "vlan30", "out-interface": "bridge", "comment": "IoT may not reach LAN", "disabled": "false"},
+  {".id": "*3", "chain": "input", "action": "accept", "protocol": "icmp", "disabled": "false"}
+ ],
+ "/rest/ip/firewall/nat": [
+  {".id": "*1", "chain": "srcnat", "action": "masquerade", "out-interface": "ether1"},
+  {".id": "*2", "chain": "dstnat", "action": "dst-nat", "protocol": "tcp", "dst-port": "8080", "in-interface": "ether1", "to-addresses": "198.51.100.40", "to-ports": "80", "comment": "Sensor page", "disabled": "true"}
+ ],
+ "/rest/interface/wifi/registration-table": "400"
+}

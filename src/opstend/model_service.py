@@ -1065,7 +1065,7 @@ async def wait_for_start(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
         doc["state"] = "failed" if failed else "running"
         await rt.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
         if failed:
-            raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
+            raise RuntimeError(manager.checks_failed(failed))
     finally:
         await _done_starting(rt)
     return {"seconds": int(time.monotonic() - started)}

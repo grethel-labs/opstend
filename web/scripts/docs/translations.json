@@ -743,17 +743,17 @@
   "it": "Diagramma di rete",
   "es": "Diagrama de red"
  },
- "The diagram comes from UniFi, Proxmox and Linux and is drawn with excaliplant. Elements are clickable.": {
-  "de": "Der Plan entsteht aus UniFi, Proxmox und Linux und wird mit excaliplant gezeichnet. Elemente sind anklickbar.",
-  "fr": "Le diagramme provient d'UniFi, de Proxmox et de Linux et est dessiné avec excaliplant. Les éléments sont cliquables.",
-  "it": "Il diagramma proviene da UniFi, Proxmox e Linux ed è disegnato con excaliplant. Gli elementi sono cliccabili.",
-  "es": "El diagrama viene de UniFi, Proxmox y Linux y se dibuja con excaliplant. Los elementos son clicables."
+ "The diagram comes from your network sources, Proxmox and Linux and is drawn with excaliplant. Elements are clickable.": {
+  "de": "Der Plan entsteht aus deinen Netzwerkquellen, Proxmox und Linux und wird mit excaliplant gezeichnet. Elemente sind anklickbar.",
+  "fr": "Le diagramme provient de vos sources réseau, de Proxmox et de Linux et est dessiné avec excaliplant. Les éléments sont cliquables.",
+  "it": "Il diagramma proviene dalle tue sorgenti di rete, da Proxmox e da Linux ed è disegnato con excaliplant. Gli elementi sono cliccabili.",
+  "es": "El diagrama viene de tus fuentes de red, de Proxmox y de Linux y se dibuja con excaliplant. Los elementos son clicables."
  },
- "Overview, devices, clients, networks, path check and VPN.": {
-  "de": "Übersicht, Geräte, Clients, Netze, Pfadprüfung und VPN.",
-  "fr": "Vue d'ensemble, appareils, clients, réseaux, vérification de chemin et VPN.",
-  "it": "Panoramica, dispositivi, client, reti, verifica del percorso e VPN.",
-  "es": "Resumen, dispositivos, clientes, redes, comprobación de rutas y VPN."
+ "Overview, devices, clients, networks, path check, VPN and the network sources.": {
+  "de": "Übersicht, Geräte, Clients, Netze, Pfadprüfung, VPN und die Netzwerkquellen.",
+  "fr": "Vue d'ensemble, appareils, clients, réseaux, vérification de chemin, VPN et les sources réseau.",
+  "it": "Panoramica, dispositivi, client, reti, verifica del percorso, VPN e le sorgenti di rete.",
+  "es": "Resumen, dispositivos, clientes, redes, comprobación de rutas, VPN y las fuentes de red."
  },
  "The diagram, with layers for cabling, networks and access.": {
   "de": "Der Plan; Ebenen für Verkabelung, Netze und Zugriff.",
@@ -958,5 +958,29 @@
   "fr": "Ou OpsTend fait tourner un modèle sur un de vos hôtes : une tâche, du téléchargement jusqu'à son utilisation par Zorec. Plus : [le modèle de Zorec](../../model-service.md).",
   "it": "Oppure OpsTend gestisce un modello su un tuo host: un solo lavoro dal download fino a quando Zorec lo usa. Altro: [il modello di Zorec](../../model-service.md).",
   "es": "O OpsTend ejecuta un modelo en uno de tus hosts: un solo trabajo, desde la descarga hasta que Zorec lo usa. Más: [el modelo de Zorec](../../model-service.md)."
+ },
+ "Network sources": {
+  "de": "Netzwerkquellen",
+  "fr": "Sources réseau",
+  "it": "Sorgenti di rete",
+  "es": "Fuentes de red"
+ },
+ "Everything OpsTend knows about the network comes from its sources: UniFi, SNMP switches, OPNsense, OpenWrt, MikroTik and Linux routers. Several at once are joined into one picture.": {
+  "de": "Alles, was OpsTend über das Netzwerk weiß, kommt aus seinen Quellen: UniFi, SNMP-Switches, OPNsense, OpenWrt, MikroTik und Linux-Router. Mehrere zugleich werden zu einem Bild zusammengeführt.",
+  "fr": "Tout ce qu'OpsTend sait du réseau vient de ses sources : UniFi, commutateurs SNMP, OPNsense, OpenWrt, MikroTik et routeurs Linux. Plusieurs à la fois sont réunies en une seule vue.",
+  "it": "Tutto ciò che OpsTend sa della rete viene dalle sue sorgenti: UniFi, switch SNMP, OPNsense, OpenWrt, MikroTik e router Linux. Più sorgenti insieme vengono unite in un'unica vista.",
+  "es": "Todo lo que OpsTend sabe de la red viene de sus fuentes: UniFi, switches SNMP, OPNsense, OpenWrt, MikroTik y routers Linux. Varias a la vez se unen en una sola vista."
+ },
+ "Each source with its interface, what it reads, what it can change and how its last read went.": {
+  "de": "Jede Quelle mit ihrer Schnittstelle, was sie liest, was sie ändern kann und wie ihr letztes Lesen lief.",
+  "fr": "Chaque source avec son interface, ce qu'elle lit, ce qu'elle peut modifier et comment s'est passée sa dernière lecture.",
+  "it": "Ogni sorgente con la sua interfaccia, ciò che legge, ciò che può modificare e com'è andata la sua ultima lettura.",
+  "es": "Cada fuente con su interfaz, lo que lee, lo que puede cambiar y cómo fue su última lectura."
+ },
+ "Add a controller, firewall, router or switch; the form asks for what that kind needs.": {
+  "de": "Controller, Firewall, Router oder Switch hinzufügen; das Formular fragt, was diese Art braucht.",
+  "fr": "Ajoutez un contrôleur, un pare-feu, un routeur ou un commutateur ; le formulaire demande ce dont ce type a besoin.",
+  "it": "Aggiungi un controller, un firewall, un router o uno switch; il modulo chiede ciò che serve a quel tipo.",
+  "es": "Añade un controlador, cortafuegos, router o switch; el formulario pide lo que necesita ese tipo."
  }
 }

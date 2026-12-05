@@ -13,7 +13,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
-from opstend.core.models import Device, Finding, FindingKind, Severity
+from opstend.core.models import Device, Finding, FindingKind, Network, Severity
 from opstend.i18n import tr
 from opstend.network.graph import NetworkGraph, firewall_decision
 
@@ -112,12 +112,12 @@ def vlan_mismatch(g: NetworkGraph) -> list[Insight]:
                             sw=sw,
                             port_a_port=port.a_port,
                         ),
-                        "action": "unifi.port_vlans",
+                        "action": "network.port_vlans",
                         "device": switch,
                         "port": port.a_port,
                         "add_vlan": vlan,
                     },
-                    tags=["proxmox", "unifi"],
+                    tags=["proxmox", "network"],
                 )
             )
     return out
@@ -384,19 +384,28 @@ def segmentation(g: NetworkGraph) -> list[Insight]:
                             why=why,
                         ),
                         objects=[f"network:{src.id}", f"network:{dst.id}"],
-                        fix={
-                            "summary": tr(
-                                "Block {src_name} → {dst_name} except required ports",
-                                src_name=src.name,
-                                dst_name=dst.name,
-                            ),
-                            "action": "unifi.firewall_block",
-                            "src": src.id,
-                            "dst": dst.id,
-                        },
+                        fix=_block_fix(src, dst),
                     )
                 )
     return out
+
+
+def _block_fix(src: Network, dst: Network) -> dict[str, Any]:
+    """The job that blocks `src` → `dst`: on a Linux router OpsTend manages its own rule,
+    elsewhere a firewall rule of the source that reports the networks."""
+    summary = tr(
+        "Block {src_name} → {dst_name} except required ports", src_name=src.name, dst_name=dst.name
+    )
+    if src.source == dst.source == "linux-router":
+        host, _, source = src.id.removeprefix("router:").rpartition(":")
+        other, _, target = dst.id.removeprefix("router:").rpartition(":")
+        if host == other:
+            summary = tr(
+                "Block traffic from {src_name} to {dst_name}", src_name=src.name, dst_name=dst.name
+            )
+            return {"summary": summary, "action": "router.block", "host": host,
+                    "source": source, "target": target}  # fmt: skip
+    return {"summary": summary, "action": "network.firewall_block", "src": src.id, "dst": dst.id}
 
 
 def analyze(

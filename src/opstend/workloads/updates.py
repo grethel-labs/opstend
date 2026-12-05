@@ -102,7 +102,10 @@ def _shape(tag: str) -> tuple[bool, int, str] | None:
 
 
 def newer(tag: str, tags: list[str], level: str = "minor") -> list[tuple[UpdateKind, str]]:
-    """The newest tag within the allowed level, and the newest major version if any."""
+    """The newest tag within the allowed level, and the newest tag beyond it if any: a
+    new major version, or a newer version than the adapter's `update` level lets in by
+    itself. The second is offered only for a person to choose (`UpdateKind.MAJOR`).
+    """
     shape = _shape(tag)
     here = parse_version(tag)
     if shape is None or here is None or level == "none":
@@ -116,10 +119,8 @@ def newer(tag: str, tags: list[str], level: str = "minor") -> list[tuple[UpdateK
         found = parse_version(other)
         if found is None or found[0] <= numbers:
             continue
-        if found[0][0] != numbers[0]:
+        if found[0][0] != numbers[0] or (level == "patch" and found[0][:2] != numbers[:2]):
             majors.append((found[0], other))
-        elif level == "patch" and found[0][:2] != numbers[:2]:
-            continue
         else:
             within.append((found[0], other))
     out: list[tuple[UpdateKind, str]] = []

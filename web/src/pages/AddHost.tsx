@@ -188,12 +188,13 @@ function Search({ onPick, onBack }: { onPick: (t: Target) => void; onBack: () =>
         {found.map((c) => {
           const waiting = c.kind === "opstend-node" && c.detail.state === "fresh";
           const addable = !c.managed && (waiting || c.kind === "linux" || c.kind === "proxmox");
+          const source = !c.managed && c.kind === "unifi";
           return (
-            <button key={c.address} className="candidate" disabled={!addable} data-zorec={`candidate-${c.address}`}
-              onClick={() => onPick({ address: c.address, kind: waiting ? "opstend" : c.kind === "proxmox" ? "proxmox" : "linux", name: c.name })}>
+            <button key={c.address} className="candidate" disabled={!addable && !source} data-zorec={`candidate-${c.address}`}
+              onClick={() => source ? go(`/network/sources?type=unifi&url=${encodeURIComponent(`https://${c.address}`)}`) : onPick({ address: c.address, kind: waiting ? "opstend" : c.kind === "proxmox" ? "proxmox" : "linux", name: c.name })}>
               <Icon name={KIND_ICON[c.kind] ?? "box"} size={22} />
               <span className="grow"><b>{c.name ?? c.address}</b><span className="small muted">{c.address} · {waiting ? t("OpsTend, waiting to be connected") : label(c)}</span></span>
-              {c.managed ? <span className="pill ok">{t("already added")}</span> : c.kind === "unifi" ? <span className="pill plain">{t("add under UniFi settings")}</span> : c.kind === "opstend-node" && !waiting ? <span className="pill plain">{t("has its own account")}</span> : addable ? <span className="btn small primary" aria-hidden="true"><Icon name="plus" size={14} />{waiting ? t("Connect") : t("Add")}</span> : null}
+              {c.managed ? <span className="pill ok">{t("already added")}</span> : c.kind === "unifi" ? <span className="pill plain">{t("add as a network source")}</span> : c.kind === "opstend-node" && !waiting ? <span className="pill plain">{t("has its own account")}</span> : addable ? <span className="btn small primary" aria-hidden="true"><Icon name="plus" size={14} />{waiting ? t("Connect") : t("Add")}</span> : null}
             </button>
           );
         })}

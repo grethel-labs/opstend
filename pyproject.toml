@@ -1,7 +1,7 @@
 [project]
 name = "opstend"
 dynamic = ["version"]
-description = "Self-managing operations for Proxmox, Linux and UniFi: inventory, network insight, security scans, coordinated updates and AI-assisted deployment."
+description = "Self-managing operations for Proxmox, Linux and the network (UniFi, SNMP, OPNsense, OpenWrt, MikroTik): inventory, network insight, security scans, coordinated updates and AI-assisted deployment."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
@@ -17,6 +17,8 @@ dependencies = [
     "opentelemetry-api<1.46",
     "pydantic>=2.9",
     "pyjwt[crypto]>=2.10",
+    # SNMP v2c and v3 for network sources (opstend.network.sources.snmp); pure Python.
+    "pysnmp>=7.1.33,<8",
     "pyyaml>=6.0.2",
     "segno>=1.6",
     "tzdata>=2025.2",
@@ -44,6 +46,9 @@ dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "pytest-xdist>=3.8.0",
+    # A real SNMP agent for the tests, answering from a recorded walk.
+    "snmpsim>=1.2.2,<2",
+    "pysmi>=2.0.0,<3",  # snmpsim imports it without declaring it
     "ruff>=0.8",
     "types-PyYAML>=6.0",
 ]

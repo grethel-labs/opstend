@@ -33,6 +33,7 @@ from opstend.api import (
     deprecation,
     entry_api,
     model_service_api,
+    network_sources_api,
     onboarding_api,
     proxmox_api,
     secrets_api,
@@ -1009,13 +1010,16 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/network")
     async def network(_: Session = Depends(viewer)) -> dict[str, Any]:
-        """Devices, networks, clients, firewall rules, tunnels, publications and network insights."""
+        """Devices, networks, clients, firewall rules, port forwards, tunnels, publications and
+        network insights. Devices, clients, networks, rules and forwards name the network
+        sources that report them (`sources`, `source_id`)."""
         f = rt.fleet()
         return {
             "devices": dump(f.devices()),
             "networks": dump(f.networks()),
             "clients": dump(f.clients()),
             "firewall": dump(f.firewall()),
+            "forwards": sorted(rt.store.list("forward"), key=lambda x: str(x.get("id"))),
             "tunnels": dump(f.tunnels()),
             "publications": dump(f.publications()),
             "insights": [insight(i) for i in f.insights],
@@ -1023,8 +1027,9 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/network/modules")
     async def network_modules_list(_: Session = Depends(viewer)) -> list[dict[str, Any]]:
-        """The network modules (UniFi, Linux routers) and what each can change."""
-        return network_modules.overview(rt)
+        """Deprecated: the same sources as `GET /api/network/sources`, which replaces it, with
+        the ids and capability names of before (`block_between` of a Linux router)."""
+        return network_modules.legacy(network_modules.overview(rt))
 
     @app.put("/api/network/modules/router")
     async def set_router(body: RouterChoice, s: Session = Depends(admin)) -> list[dict[str, Any]]:
@@ -1041,7 +1046,7 @@ def build_app(rt: Runtime) -> FastAPI:
             await rt.write({"op": "delete", "kind": network_modules.KIND, "id": body.host_id})
         rt.audit.record(s.user, "network.router", f"host/{body.host_id}",
                         detail={"enabled": body.enabled})  # fmt: skip
-        return network_modules.overview(rt)
+        return network_modules.legacy(network_modules.overview(rt))
 
     def router_network(network_id: str) -> tuple[str, str]:
         """(host, interface) of a network a router reports."""
@@ -1191,16 +1196,22 @@ def build_app(rt: Runtime) -> FastAPI:
             if e.kind == "cable" and e.b in hosts and e.a in devices:
                 uplink_of[e.b] = e.a
         targets, actions = [], {}
+        # Firmware is installed only through a source that can do it.
+        upgrade = {
+            e["id"] for e in network_modules.overview(rt) if "device_upgrade" in e["capabilities"]
+        }
         for tid, ups in by_target.items():
             if only and tid not in only:
+                continue
+            if tid in devices and devices[tid].sources and not set(devices[tid].sources) & upgrade:
                 continue
             if tid in devices:
                 d = devices[tid]
                 kind = {
-                    "gateway": rollout.TargetKind.UNIFI_GATEWAY,
-                    "switch": rollout.TargetKind.UNIFI_SWITCH,
-                    "ap": rollout.TargetKind.UNIFI_AP,
-                }.get(d.kind, rollout.TargetKind.UNIFI_SWITCH)
+                    "gateway": rollout.TargetKind.NETWORK_GATEWAY,
+                    "switch": rollout.TargetKind.NETWORK_SWITCH,
+                    "ap": rollout.TargetKind.NETWORK_AP,
+                }.get(d.kind, rollout.TargetKind.NETWORK_SWITCH)
                 dep = [mac_to_id[d.uplink_mac]] if d.uplink_mac in mac_to_id else []
                 targets.append(
                     rollout.Target(
@@ -1213,7 +1224,7 @@ def build_app(rt: Runtime) -> FastAPI:
                         criticality={"ap": 0, "switch": 2}.get(d.kind, 3),
                     )
                 )
-                actions[tid] = "unifi.device_upgrade"
+                actions[tid] = "network.device_upgrade"
             elif tid in hosts:
                 h = hosts[tid]
                 targets.append(
@@ -1311,7 +1322,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 action = actions_for[tid]
                 if action == "host.patch":
                     step = Step(action=action, params={"host": tid, "security_only": False})
-                elif action == "unifi.device_upgrade":
+                elif action == "network.device_upgrade":
                     step = Step(action=action, params={"device": tid})
                 elif action == "self.update":
                     target = next(tg for tg in targets if tg.id == tid)
@@ -1638,6 +1649,7 @@ def build_app(rt: Runtime) -> FastAPI:
     )
     zorec_api.routes(app, rt, viewer, admin, dump)
     onboarding_api.routes(app, rt, viewer, admin, dump)
+    network_sources_api.routes(app, rt, viewer, admin)
     proxmox_api.routes(app, rt, viewer, operator, admin, dump)
     console_api.routes(app, rt, lambda ws: live_session(ws.cookies.get(COOKIE)))
     console_api.screen_routes(
