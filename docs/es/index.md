@@ -18,6 +18,7 @@ un modelo de lenguaje pequeño en tu navegador ([qué se descarga](../online-dem
 | … | Por aquí |
 | --- | --- |
 | entender qué es OpsTend y hasta dónde llega | [Qué es OpsTend](concept.md) |
+| ver todo lo que hace, con capturas y el catálogo de aplicaciones | [OpsTend en detalle](funciones.md) |
 | instalar OpsTend y conectar máquinas | [Configurar y conectar](../guide/es/start.md) |
 | **ejecutar mi propio software como servicio**, escrito con IA o por mí, ilustrado paso a paso | [**Añadir tu propio servicio**](../guide/es/services.md) |
 | usar la aplicación en el día a día | [Operación diaria](../guide/es/daily.md) · [Red y clústeres](../guide/es/network.md) |

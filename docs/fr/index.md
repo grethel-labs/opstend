@@ -19,6 +19,7 @@ souhaitez, Zorec répond avec un petit modèle de langage dans votre navigateur
 | … | Par ici |
 | --- | --- |
 | comprendre ce qu'est OpsTend et où il en est | [Ce qu'est OpsTend](concept.md) |
+| voir tout ce qu'il fait, avec des captures et le catalogue d'applications | [OpsTend en détail](fonctionnalites.md) |
 | installer OpsTend et connecter des machines | [Configurer et connecter](../guide/fr/start.md) |
 | **faire tourner mon propre logiciel comme service** – écrit avec l'IA ou par moi, illustré pas à pas | [**Ajouter votre propre service**](../guide/fr/services.md) |
 | utiliser l'application au quotidien | [Exploitation quotidienne](../guide/fr/daily.md) · [Réseau et clusters](../guide/fr/network.md) |

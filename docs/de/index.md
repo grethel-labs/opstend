@@ -19,6 +19,7 @@ willst, antwortet Zorec mit einem kleinen Sprachmodell in deinem Browser
 | … | Hier entlang |
 | --- | --- |
 | verstehen, was OpsTend ist und wie weit es ist | [Was OpsTend ist](konzept.md) · [Zielbild](zielbild.md) |
+| alles sehen, was es tut, mit Bildern und dem Anwendungskatalog | [OpsTend im Detail](funktionen.md) |
 | wissen, was in **meinem Aufbau** geht (Heimserver, vServer, Cluster, Standorte) | [Aufbau-Szenarien](../reference/scenarios.md) |
 | OpsTend installieren und Rechner verbinden | [Einrichten und verbinden](../guide/de/start.md) |
 | **eine eigene Software als Dienst betreiben** – mit KI oder selbst geschrieben, Schritt für Schritt bebildert | [**Eigenen Dienst erstellen**](../guide/de/services.md) |

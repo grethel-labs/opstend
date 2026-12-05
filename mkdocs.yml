@@ -116,10 +116,15 @@ nav:
       - Zorec, ajustes, API: guide/es/settings.md
   - Concepts / Verstehen:
       - What OpsTend is: concept.md
+      - OpsTend in detail: features.md
       - Was OpsTend ist: de/konzept.md
+      - OpsTend im Detail: de/funktionen.md
       - Ce qu'est OpsTend: fr/concept.md
+      - OpsTend en détail: fr/fonctionnalites.md
       - Che cos'è OpsTend: it/concept.md
+      - OpsTend nel dettaglio: it/funzionalita.md
       - Qué es OpsTend: es/concept.md
+      - OpsTend en detalle: es/funciones.md
       - Zielbild: de/zielbild.md
       - Aufbau-Szenarien / setups: reference/scenarios.md
       - Target architecture: target-architecture.md
