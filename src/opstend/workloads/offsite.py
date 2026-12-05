@@ -265,6 +265,9 @@ class Restic:
                         "time": item["time"],
                         "workload": marks["app"],
                         "backup": marks["backup"],
+                        # The folder it was taken of: the backup's own one, or the working
+                        # copy of the application's backups (see `backup_store`).
+                        "path": (item.get("paths") or [""])[0],
                     }
                 )
         return out
@@ -272,17 +275,24 @@ class Restic:
 
 def push(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     workload, backup = str(request.get("workload")), str(request.get("backup"))
-    directory = Path(transfer.backup_directory(workload, backup))
-    if not directory.is_dir():
+    found = transfer.backup_source(workload, backup)
+    if found is None:
         raise OffsiteError("this backup is not on this machine")
+    directory = Path(found)
+    # The working copy is the same folder every time, so restic reads only what changed.
+    working = directory.name == transfer.MIRROR
     record = directory / RECORD
     record.write_text(json.dumps(request.get("record") or {}))
     record.chmod(0o600)
-    restic.open_or_create()
-    # Removes only locks that no running restic holds any more (a node that died).
-    restic("unlock", check=False)
-    tags = f"opstend,app={workload},backup={backup}"
-    done = restic("backup", "--json", "--host", HOST_TAG, "--tag", tags, str(directory))
+    try:
+        restic.open_or_create()
+        # Removes only locks that no running restic holds any more (a node that died).
+        restic("unlock", check=False)
+        tags = f"opstend,app={workload},backup={backup}"
+        done = restic("backup", "--json", "--host", HOST_TAG, "--tag", tags, str(directory))
+    finally:
+        if working:  # the record belongs to this copy, not to the next backup
+            record.unlink(missing_ok=True)
     summary: dict[str, Any] = {}
     for line in done.stdout.splitlines():
         if line.startswith("{") and '"summary"' in line:
@@ -310,7 +320,10 @@ def fetch(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     os.chmod(transfer.BACKUP_ROOT, 0o700)
     directory.mkdir(parents=True, mode=0o700)
     try:
-        source = f"{item['snapshot']}:{directory}"
+        taken = str(item.get("path") or "")
+        if not taken.startswith(transfer.BACKUP_ROOT + "/") or ".." in taken:
+            taken = str(directory)  # copies of version 1.0 name the backup's own folder
+        source = f"{item['snapshot']}:{taken}"
         restic("restore", source, "--target", str(directory))
         record = json.loads((directory / RECORD).read_text())
     except BaseException:

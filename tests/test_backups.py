@@ -132,7 +132,8 @@ def puller(log, fail_on=0):
             log.append("copy is the second pass")
         if count[0] == fail_on:
             raise RuntimeError("the connection broke")
-        return {"manifest": {"files": {".": [], "a": []}}, "bytes": 10, "files": 1}
+        files = {".": [0o40755, 4096, 0, 0, 0, 0], "a": [0o100644, 10, 0, 0, 0, 0]}
+        return {"manifest": {"files": files}, "bytes": 10, "files": 1}
 
     return pull
 
@@ -168,7 +169,9 @@ async def test_a_backup_copies_while_running_and_stops_only_for_the_rest(monkeyp
     w = app()
     record = await backups.create(w, new_record(w), source, storage, puller(log))
     assert record.state == "complete" and [v.name for v in record.volumes] == ["db"]
-    assert record.volumes[0].files == 2 and record.bytes == 20
+    # The size of the data, not what the two passes sent together.
+    assert record.volumes[0].files == 2 and record.bytes == 10 and record.volumes[0].sent == 20
+    assert record.format == "tree" and record.added_bytes is None, "no key: a full copy"
     first = at(log, "copy opstend-notes-db")
     assert f"into backup:notes/{BID}/opstend-notes-db []" in log[first]
     assert first < at(log, "podman stop --time 30 notes-web") < at(log, "second pass")

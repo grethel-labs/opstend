@@ -293,10 +293,17 @@ RESTIC_OPTIONS = {
 }  # fmt: skip
 
 
+def _restic_value(name: str, given: str) -> None:
+    # The repositories of application backups are opened by `opstend backup-store` only,
+    # which checks every value itself; through the agent nothing reaches into them.
+    if name in ("-r", "--repo") and "opstend-backups" in given:
+        raise refuse("the backups of applications are kept by `opstend backup-store` only")
+
+
 def _restic(args: list[str]) -> None:
     # Repositories and backed-up folders are paths; reading them back is not possible
     # through the agent (no dump, restore, mount or init), nor any other password.
-    plain = _parse(args, "restic", RESTIC_OPTIONS, names=False, paths=RESTIC_PATHS)
+    plain = _parse(args, "restic", RESTIC_OPTIONS, _restic_value, names=False, paths=RESTIC_PATHS)
     if not plain or plain[0] not in RESTIC:
         raise refuse("restic may only back up and list through the agent")
     for a in plain[1:]:

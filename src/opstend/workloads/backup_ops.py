@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -16,7 +17,7 @@ from opstend.disaster import copies
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import backups, first_start, manager, outside
-from opstend.workloads.backups import KIND, Backup, BackupKind, RestoreTest
+from opstend.workloads.backups import KIND, Backup, BackupKind, Format, RestoreTest
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side
@@ -187,6 +188,25 @@ class BackupOps:
             {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
         )
 
+    async def key(self, workload_id: str, create: bool = False) -> str:
+        """The password of the application's backup repositories, made with its first
+        backup. It is sealed with the data key and stays in OpsTend's own store, also when
+        OpenBao keeps the application's secrets: restoring must not depend on an
+        application. Keeping hosts get it only for an operation, never to keep.
+        """
+        sid = backups.key_id(workload_id)
+        if self.store.get("secret", sid) is None:
+            if not create:
+                return ""
+            value = backups.new_key()
+            doc = self.vault.inside(
+                sid, value, label=f"backups of {workload_id}: repository password",
+                owner="backups",
+            )  # fmt: skip
+            await self.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+            return value
+        return await asyncio.to_thread(self.vault.reveal, sid)
+
     def storage(self, record: Backup) -> Side:
         """The node keeping a backup; it must be reachable to read or delete it."""
         node = self.store.get("node", record.node_id)
@@ -222,7 +242,8 @@ class BackupOps:
         # While it is stopped for the copy, the health watch must not "repair" it.
         await self._state(w.id, WorkloadState.BACKING_UP, w.message)
         try:
-            await backups.create(w, record, source, storage, self.pull, leave_stopped)
+            key = await self.key(w.id, create=True)
+            await backups.create(w, record, source, storage, self.pull, leave_stopped, key)
         except BaseException as exc:
             record.state = "failed"
             record.error = _reason(exc)
@@ -244,7 +265,8 @@ class BackupOps:
     async def delete(self, backup_id: str) -> None:
         record = self.record(backup_id)
         if record.state != "failed":
-            await backups.delete(record, self.storage(record).runner)
+            key = await self.key(record.workload_id)
+            await backups.delete(record, self.storage(record).runner, key)
         await self.write({"op": "delete", "kind": KIND, "id": record.id})
 
     async def rehearse(
@@ -267,6 +289,7 @@ class BackupOps:
         outcome = await backups.rehearse(
             record, snapshot, side, storage, self.pull, self.vault, production=production,
             seen_by=self.watch_start(snapshot), say=self.say, way_out=way_out,
+            key=await self.key(record.workload_id),
         )  # fmt: skip
         record.sandbox = None
         await self.save(record)
@@ -375,7 +398,11 @@ class BackupOps:
             record=record.model_dump(mode="json", exclude={"sandbox", "outside"}),
         )
         try:
-            done = await outside.call(runner, body)
+            # A backup in the repository that is not the newest is unpacked meanwhile.
+            async with backups.opened(
+                record, self.storage(record), await self.key(record.workload_id)
+            ):
+                done = await outside.call(runner, body)
         except Exception as exc:
             record.outside = {
                 "state": "failed",
@@ -445,6 +472,8 @@ class BackupOps:
             raise RuntimeError(tr("The record that came with this copy does not match it."))
         record.state, record.node_id, record.stored_on = "complete", node.id, node.host_id
         record.sandbox = record.restore_test = None
+        # It is plain files on that machine now, whatever it was before.
+        record.format, record.repo_snapshot = Format.TREE, ""
         record.outside = {
             "state": "copied",
             "at": utcnow().isoformat(),
@@ -549,7 +578,8 @@ class BackupOps:
             record.state = "failed"
             record.error = tr("The backup was interrupted.")
             try:
-                await backups.delete(record, self.storage(record).runner)
+                key = await self.key(record.workload_id)
+                await backups.delete(record, self.storage(record).runner, key)
             except Exception:
                 log.warning("could not remove the partial backup %s", record.id, exc_info=True)
             await self.save(record)
@@ -612,7 +642,8 @@ class BackupOps:
             if record is not None and storage is not None:
                 if target.address:
                     await _address(side.runner, "add", target.address)
-                await backups.restore(record, target, side, storage, self.pull)
+                key = await self.key(record.workload_id)
+                await backups.restore(record, target, side, storage, self.pull, key=key)
             else:
                 outcome = await trials.observe(target, side.runner, [])
                 if not outcome.ok:
@@ -678,7 +709,8 @@ class BackupOps:
             from opstend.workloads.move import _address
 
             await _address(side.runner, "add", target.address)
-        await backups.restore(record, target, side, storage, self.pull)
+        key = await self.key(record.workload_id)
+        await backups.restore(record, target, side, storage, self.pull, key=key)
 
 
 def restored(current: Workload, record: Backup) -> Workload:

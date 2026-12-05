@@ -410,6 +410,8 @@ test("an application is backed up and shows that its backup restores", async ({ 
   await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
   await page.goto("/#/apps/kuma");
   await expect(page.getByText("By hand").first()).toBeVisible();
+  // Each backup says how big its data is and how much of it took new room.
+  await expect(card.getByText(/ of it stored for the first time/).first()).toBeVisible();
 });
 
 test("an application is installed into a sandbox with isolation preview", async ({ page }) => {

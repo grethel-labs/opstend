@@ -9,6 +9,10 @@ one after it stopped, which only sends what changed since. The stream is a tar
 archive whose last member is the manifest of the source; a stream without it is
 incomplete and is rejected before anything gets deleted.
 
+A backup kept with restic (see `backup_store`) is received into the application's working
+copy on the keeping host. The source then remembers the manifest of the copy it last
+sent there, so that the first pass of the next backup sends only what changed since.
+
 Export and import run as root (``opstend volume-export`` / ``volume-import``
 through the host agent). The import never follows symbolic links, so content
 inside a volume cannot redirect writes outside of it.
@@ -38,6 +42,16 @@ BACKUP = re.compile(
 )
 BACKUP_ROOT = "/var/lib/opstend-backups"
 MANIFEST = ".opstend-manifest.json"
+# In an application's backup folder, names that are never a backup's id: the working copy
+# of its newest backup, what that copy holds, and the restic repository of its backups.
+MIRROR = ".current"
+MIRROR_STATE = ".current.json"
+REPOSITORY = ".repository"
+# On the application's host: the manifest of the copy last sent to the working copy,
+# by volume and backup id.
+SENT = ".sent"
+_BACKUP_ID = re.compile(r"[a-z0-9]{8,32}")
+_WORKLOAD = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
 # Files changed this close to the previous pass are always sent again: file system
 # timestamps are coarse, so a write in the same instant could look unchanged.
 RECENT_NS = 2_000_000_000
@@ -77,11 +91,47 @@ def to_host(ident: int, mapping: IdMap) -> int:
 
 
 def backup_directory(workload: str, backup: str) -> str:
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", workload) or not re.fullmatch(
-        r"[a-z0-9]{8,32}", backup
-    ):
+    if not _WORKLOAD.fullmatch(workload) or not _BACKUP_ID.fullmatch(backup):
         raise ValueError("not a backup")
     return os.path.join(BACKUP_ROOT, workload, backup)
+
+
+def workload_directory(workload: str) -> str:
+    """Where the backups of one application are kept on this host."""
+    if not _WORKLOAD.fullmatch(workload):
+        raise ValueError("not an application")
+    return os.path.join(BACKUP_ROOT, workload)
+
+
+def mirror_directory(workload: str) -> str:
+    return os.path.join(workload_directory(workload), MIRROR)
+
+
+def mirror_state(workload: str) -> dict[str, Any]:
+    """{"backup": id, "phase": "writing" | "complete"}, or {} without a working copy."""
+    path = os.path.join(workload_directory(workload), MIRROR_STATE)
+    try:
+        with open(path) as handle:
+            found = json.load(handle)
+    except (FileNotFoundError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def backup_source(workload: str, backup: str) -> str | None:
+    """The folder that holds a backup on this host as plain files: its own folder (a
+    backup of version 1.0, one brought back from outside, or one taken out of the
+    repository for a while), or the working copy while that holds exactly this backup.
+    """
+    plain = backup_directory(workload, backup)
+    if os.path.isdir(plain):
+        return plain
+    state = mirror_state(workload)
+    if state.get("backup") == backup and state.get("phase") == "complete":
+        mirror = mirror_directory(workload)
+        if os.path.isdir(mirror):
+            return mirror
+    return None
 
 
 def delete_backup(workload: str, backup: str) -> bool:
@@ -94,26 +144,44 @@ def delete_backup(workload: str, backup: str) -> bool:
     return True
 
 
-def _backup_path(match: re.Match[str], create: bool) -> str:
+def private_root() -> None:
+    # Only root may look inside: the files belong to users that mean nothing on this
+    # host, and some may be set-user-ID inside the application.
+    os.makedirs(BACKUP_ROOT, mode=0o700, exist_ok=True)
+    os.chmod(BACKUP_ROOT, 0o700)
+
+
+def _backup_path(match: re.Match[str], create: bool, mirror: bool = False) -> str:
     workload, backup, volume = match.groups()
-    directory = backup_directory(workload, backup)
-    path = os.path.join(directory, volume)
-    if create:
-        # Only root may look inside: the files belong to users that mean nothing on this
-        # host, and some may be set-user-ID inside the application.
-        os.makedirs(BACKUP_ROOT, mode=0o700, exist_ok=True)
-        os.chmod(BACKUP_ROOT, 0o700)
+    backup_directory(workload, backup)  # checks the names
+    if mirror:
+        # Into the working copy, and only while it is being written for this backup.
+        state = mirror_state(workload)
+        if state.get("backup") != backup or state.get("phase") != "writing":
+            raise ValueError("the working copy is not open for this backup")
+        path = os.path.join(mirror_directory(workload), volume)
+        if create:
+            private_root()
+            os.makedirs(path, mode=0o700, exist_ok=True)
+    elif create:
+        path = os.path.join(backup_directory(workload, backup), volume)
+        private_root()
         os.makedirs(path, mode=0o700, exist_ok=True)
-    if not os.path.isdir(path):
+    else:
+        folder = backup_source(workload, backup)
+        path = os.path.join(folder, volume) if folder else ""
+    if not path or not os.path.isdir(path):
         raise ValueError("this backup is not on this machine")
     return path
 
 
-def volume_path(name: str, create: bool = False) -> str:
-    """The directory of an OpsTend volume, or of a volume in a backup, on this host."""
+def volume_path(name: str, create: bool = False, mirror: bool = False) -> str:
+    """The directory of an OpsTend volume, or of a volume in a backup, on this host.
+    `mirror` writes a backup into the application's working copy (see `backup_store`).
+    """
     found = BACKUP.fullmatch(name)
     if found:
-        return _backup_path(found, create)
+        return _backup_path(found, create, mirror)
     if not VOLUME.fullmatch(name):
         raise ValueError("not an OpsTend volume")
     out = subprocess.run(
@@ -172,7 +240,10 @@ class _Exact(io.RawIOBase):
         return data
 
 
-def export(root: str, out: IO[bytes], idmap: IdMap, previous: dict[str, Any] | None = None) -> None:
+def export(
+    root: str, out: IO[bytes], idmap: IdMap, previous: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Write the tar stream of `root`; returns the manifest that ends it."""
     started = time.time_ns()
     known: dict[str, list[int]] = (previous or {}).get("files", {})
     recent = int((previous or {}).get("started", 0)) - RECENT_NS
@@ -212,10 +283,54 @@ def export(root: str, out: IO[bytes], idmap: IdMap, previous: dict[str, Any] | N
                         tar.addfile(member, _Exact(handle, member.size))
             except FileNotFoundError:
                 del manifest[path]
-        body = json.dumps({"started": started, "files": manifest}).encode()
+        result = {"started": started, "files": manifest}
+        body = json.dumps(result).encode()
         end = tarfile.TarInfo(MANIFEST)
         end.size = len(body)
         tar.addfile(end, io.BytesIO(body))
+    return result
+
+
+def data_size(manifest: dict[str, Any]) -> int:
+    """How many bytes the regular files of a manifest hold: the size of the data, however
+    little of it a pass had to send.
+    """
+    total = 0
+    for signature in (manifest or {}).get("files", {}).values():
+        if len(signature) >= 2 and stat.S_ISREG(int(signature[0])):
+            total += int(signature[1])
+    return total
+
+
+def _sent_path(volume: str, backup: str) -> str:
+    if not VOLUME.fullmatch(volume) or not _BACKUP_ID.fullmatch(backup):
+        raise ValueError("not a backup of a volume")
+    return os.path.join(BACKUP_ROOT, SENT, volume, f"{backup}.json")
+
+
+def sent_manifest(volume: str, backup: str) -> dict[str, Any] | None:
+    """The manifest this host sent last for `volume` into backup `backup`, if it kept it."""
+    try:
+        with open(_sent_path(volume, backup)) as handle:
+            found = json.load(handle)
+    except (FileNotFoundError, ValueError):
+        return None
+    return found if isinstance(found, dict) and isinstance(found.get("files"), dict) else None
+
+
+def remember_sent(volume: str, backup: str, manifest: dict[str, Any]) -> None:
+    """Keep the manifest of the copy just sent, and only that one, for the next backup."""
+    path = _sent_path(volume, backup)
+    private_root()
+    folder = os.path.dirname(path)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    for old in os.listdir(folder):
+        os.unlink(os.path.join(folder, old))
+    partial = f"{path}.part"
+    fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with open(fd, "w") as handle:
+        json.dump(manifest, handle)
+    os.replace(partial, path)
 
 
 def _parts(name: str) -> list[str]:
@@ -380,20 +495,27 @@ def _options(stream: IO[bytes]) -> dict[str, Any]:
 
 def cli_export(volume: str) -> int:
     options = _options(sys.stdin.buffer)
-    export(
+    previous = options.get("previous")
+    if previous is None and isinstance(options.get("base"), str):
+        # The first pass of a backup into a working copy that holds backup `base`: what
+        # was sent for it is there already, unless this host no longer knows what that was.
+        previous = sent_manifest(volume, options["base"])
+    manifest = export(
         volume_path(volume),
         sys.stdout.buffer,
         parse_idmap(options.get("idmap", [])),
-        options.get("previous"),
+        previous,
     )
     sys.stdout.buffer.flush()
+    if isinstance(options.get("keep_as"), str):
+        remember_sent(volume, options["keep_as"], manifest)
     return 0
 
 
 def cli_import(volume: str) -> int:
     options = _options(sys.stdin.buffer)
     result = receive(
-        volume_path(volume, create=True),
+        volume_path(volume, create=True, mirror=options.get("mirror") is True),
         sys.stdin.buffer,
         parse_idmap(options.get("idmap", [])),
         keep_free=options.get("keep_free") is True,

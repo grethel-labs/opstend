@@ -8,12 +8,15 @@ type Policy = { enabled: boolean; every_hours: number; keep: number; test_every_
 type Backup = {
   id: string; kind: "manual" | "scheduled" | "before-update" | "before-restore"; state: "running" | "complete" | "failed";
   created_at: string; bytes: number; stored_name: string; same_host: boolean; downtime_s: number; error: string;
+  /** What the backup added to the application's repository on the keeping host; null for a full copy. */
+  added_bytes?: number | null;
   restore_test: { at: string; ok: boolean; detail: string } | null; versions: Record<string, string | null>;
  outside?: { state: string; error?: string } | null;
 };
 type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; backups: Backup[] };
 
 function size(bytes: number) {
+  if (bytes <= 0) return "0 kB";
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
   if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(0)} MB`;
   return `${Math.max(1, Math.round(bytes / 1e3))} kB`;
@@ -73,7 +76,9 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
                   : b.restore_test ? <Pill state={b.restore_test.ok ? "ok" : "failed"}>{b.restore_test.ok ? t("Restore tested") : t("Restore failed")}</Pill>
                   : <span className="pill plain">{t("Not tested yet")}</span>}
               </div>
-              <span className="muted">{b.state === "complete" ? t("{size} on {host}", { size: size(b.bytes), host: b.stored_name }) : b.error}{b.same_host ? ` · ${t("same machine")}` : ""}{b.state === "complete" && b.downtime_s ? ` · ${t("stopped for {seconds} s", { seconds: b.downtime_s })}` : ""}</span>
+              <span className="muted">{b.state !== "complete" ? b.error
+                : b.added_bytes != null ? t("{size} on {host}, {added} of it stored for the first time", { size: size(b.bytes), host: b.stored_name, added: size(b.added_bytes) })
+                : t("{size} on {host}", { size: size(b.bytes), host: b.stored_name })}{b.same_host ? ` · ${t("same machine")}` : ""}{b.state === "complete" && b.downtime_s ? ` · ${t("stopped for {seconds} s", { seconds: b.downtime_s })}` : ""}</span>
               {b.outside?.state === "copied" && <span className="muted">{t("Also outside the fleet")}</span>}
               {b.outside?.state === "failed" && <span>{t("Not outside the fleet: {error}", { error: b.outside.error ?? "" })}</span>}
               {b.restore_test && !b.restore_test.ok && <span>{b.restore_test.detail}</span>}

@@ -430,6 +430,8 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
 
 
 STALE_KEY = "stale data key"
+# The longest a command the leader runs on this node's machine may take.
+EXEC_LIMIT = 6 * 3600.0
 
 
 def _update_result(found: Any) -> dict[str, Any] | None:
@@ -641,7 +643,9 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
             raise HTTPException(422, "argv must be a list of strings")
         stdin = body.get("stdin")
-        timeout = min(float(body.get("timeout") or 120), 1800.0)
+        # Up to six hours: storing or unpacking the backup of a large volume, or copying
+        # it outside the fleet, takes that long (`backups.STORE_TIMEOUT`).
+        timeout = min(float(body.get("timeout") or 120), EXEC_LIMIT)
         data = base64.b64decode(stdin) if isinstance(stdin, str) else None
         if isinstance(body.get("stdin_openbao"), str):
             # This node reads the secret with its own certificate; OpenBao lets it read

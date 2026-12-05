@@ -60,7 +60,15 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        python: ["3.12", "3.13"]
+        # Application backups run against the oldest restic a supported host installs
+        # (Debian 12) and the newest release.
+        include:
+          - python: "3.12"
+            restic: "0.14.0"
+            restic_sha256: c8da7350dc334cd5eaf13b2c9d6e689d51e7377ba1784cc6d65977bd44ee1165
+          - python: "3.13"
+            restic: "0.20.0"
+            restic_sha256: 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,6 +87,18 @@ jobs:
           tar -xzf /tmp/prometheus.tar.gz -C /tmp
           echo "PROMTOOL=/tmp/prometheus-${PROMETHEUS}.linux-amd64/promtool" >> "$GITHUB_ENV"
       - run: uv run pytest # spread over all cores (pyproject: -n auto)
+      - name: restic, pinned
+        env:
+          RESTIC_VERSION: ${{ matrix.restic }}
+          SHA256: ${{ matrix.restic_sha256 }}
+        run: |
+          curl -fsSL -o /tmp/restic.bz2 "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2"
+          echo "${SHA256}  /tmp/restic.bz2" | sha256sum --check -
+          bunzip2 /tmp/restic.bz2
+          chmod +x /tmp/restic
+          echo "RESTIC=/tmp/restic" >> "$GITHUB_ENV"
+      - name: Application backups in a real restic repository
+        run: uv run pytest -m restic -n 0 -v -s tests/test_backup_store.py
 
   cluster:
     name: Cluster failover (3 processes)
