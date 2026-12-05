@@ -277,3 +277,31 @@ def test_a_host_with_only_its_own_containers_is_not_wired():
     # With a switch both hang on, the answer is a plain one again.
     g2, _ = fixture()
     assert graph.reaches_network(g2, "pve:node:nuc-a")
+
+
+def _router_graph(extra_hosts=(), macs=True):
+    host = Host(id="linux:edge", name="edge", platform=Platform.LINUX, address="192.0.2.40")
+    router = Device(
+        id="router:linux:edge",
+        name="edge",
+        kind=DeviceKind.GATEWAY,
+        mac="02:00:00:00:00:40" if macs else "",
+        address="192.0.2.40",
+    )
+    return graph.build(
+        devices=[router], clients=[], networks=[], firewall=[], hosts=[host, *extra_hosts],
+        guests=[], bridges=[],
+        host_macs={"linux:edge": ["02:00:00:00:00:40"]} if macs else None,
+    )  # fmt: skip
+
+
+def test_a_host_and_what_its_own_source_reports_are_one_machine():
+    assert analysis.duplicate_ips(_router_graph()) == []
+    assert analysis.duplicate_ips(_router_graph(macs=False)) == []
+
+
+def test_two_machines_with_one_address_are_still_reported():
+    other = Host(id="linux:other", name="other", platform=Platform.LINUX, address="192.0.2.40")
+    found = analysis.duplicate_ips(_router_graph([other]))
+    assert [i.code for i in found] == ["duplicate-ip"]
+    assert set(found[0].objects) == {"router:linux:edge", "linux:edge", "linux:other"}

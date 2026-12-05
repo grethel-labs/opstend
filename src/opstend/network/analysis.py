@@ -295,12 +295,30 @@ def single_points_of_failure(g: NetworkGraph, voters: list[str]) -> list[Insight
     return []
 
 
+def _machine(g: NetworkGraph, vid: str) -> str:
+    """The host a network device is, when a source reads a managed host itself (a Linux
+    router reports its own interfaces): one machine, not two systems with one address."""
+    v = g.vertices[vid]
+    if v.kind == "host":
+        return vid
+    for mac in v.data.get("macs") or []:
+        owner = g.mac_owner.get(mac)
+        if owner and owner in g.vertices and g.vertices[owner].kind == "host":
+            return owner
+    host = vid.removeprefix("router:")
+    if host != vid and host in g.vertices and g.vertices[host].kind == "host":
+        return host
+    return vid
+
+
 def duplicate_ips(g: NetworkGraph) -> list[Insight]:
     seen: dict[str, list[str]] = defaultdict(list)
+    machines: dict[str, set[str]] = defaultdict(set)
     for vid, v in g.vertices.items():
         ip = v.data.get("ip") or v.data.get("address")
         if ip and "/" not in str(ip) and not str(ip).startswith("http"):
             seen[str(ip)].append(vid)
+            machines[str(ip)].add(_machine(g, vid))
     return [
         Insight(
             code="duplicate-ip",
@@ -310,7 +328,7 @@ def duplicate_ips(g: NetworkGraph) -> list[Insight]:
             objects=ids,
         )
         for ip, ids in seen.items()
-        if len(ids) > 1
+        if len(machines[ip]) > 1
     ]
 
 
