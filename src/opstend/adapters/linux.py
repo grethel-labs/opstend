@@ -287,6 +287,29 @@ def parse_meminfo(text: str) -> tuple[int, int]:
     return total, total - available
 
 
+def parse_df(text: str, path: str = "/var/lib") -> tuple[int, int] | None:
+    """Size and used space in GB of the file system `path` is on, from plain `df` (1K
+    blocks; GNU and BusyBox print the same columns). BusyBox puts a long device name on a
+    line of its own, so its numbers continue on the next line.
+    """
+    best: tuple[int, int, int] | None = None  # length of mount point, size, used
+    words: list[str] = []
+    for line in text.splitlines()[1:]:
+        words += line.split()
+        if len(words) < 6:
+            continue
+        size, used, mount = words[1], words[2], " ".join(words[5:])
+        words = []
+        if not (size.isdigit() and used.isdigit()):
+            continue
+        inside = path == mount or path.startswith(mount.rstrip("/") + "/")
+        if inside and (best is None or len(mount) > best[0]):
+            best = (len(mount), int(size), int(used))
+    if best is None:
+        return None
+    return best[1] // 1024**2, best[2] // 1024**2
+
+
 def parse_podman_ps(text: str, host_id: str) -> list[Guest]:
     guests = []
     for c in json.loads(text or "[]"):
@@ -395,6 +418,12 @@ class Linux:
         total, used = parse_meminfo(await self._out(["cat", "/proc/meminfo"]))
         load = (await self._out(["cat", "/proc/loadavg"])).split()
         cpu_pct = min(100.0, float(load[0]) / max(1, f.cpus) * 100) if load else None
+        # Where applications and their containers keep their data. Plain `df`: the agent
+        # takes no path, and a hanging network mount must not hold up the inventory.
+        try:
+            disk = parse_df((await self.runner.run(["df"], check=False, timeout=15)).stdout)
+        except CommandError:
+            disk = None
         inv.hosts.append(
             Host(
                 id=self.host_id,
@@ -405,9 +434,13 @@ class Linux:
                 os=f"{f.os.get('PRETTY_NAME', 'Linux')} ({f.arch})",
                 version=f.kernel,
                 health=Health.OK,
-                capacity=Resources(cpu_cores=f.cpus, memory_mb=total),
+                capacity=Resources(
+                    cpu_cores=f.cpus, memory_mb=total, disk_gb=disk[0] if disk else 0
+                ),
                 usage=Usage(
-                    cpu_pct=round(cpu_pct, 1) if cpu_pct is not None else None, memory_mb=used
+                    cpu_pct=round(cpu_pct, 1) if cpu_pct is not None else None,
+                    memory_mb=used,
+                    disk_gb=disk[1] if disk else None,
                 ),
                 observed=Observed(source="linux-agent"),
                 tags=[f"arch={f.arch}", f"pkg={f.manager}", f"init={f.init}"],
