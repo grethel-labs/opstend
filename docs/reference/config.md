@@ -101,6 +101,7 @@ zorec:
 | `voters` | list of string |  | Static voter list (normally managed automatically) |
 | `join_token_file` | string | `"/etc/opstend/secrets/join-token"` | A connection code here makes a fresh node join at start |
 | `renew_within_days` | integer |  | Renew this node's certificate this many days before it ends (default 30–39); 90 renews at once |
+| `post_quantum` | `required` \\| `preferred` | `"required"` | Key exchange between nodes: `required` accepts only the post-quantum hybrid group X25519MLKEM768 (enforced where the node's Python can choose TLS groups, 3.15 and later); `preferred` also accepts classical groups, for a node whose OpenSSL lacks the hybrid one |
 
 ## Integrations
 

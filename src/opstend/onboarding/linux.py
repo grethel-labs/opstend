@@ -374,7 +374,7 @@ async def _external(
         vpn, peer = await site.add_peer(
             name, public, direction, endpoint, manager.Access(req.access)
         )
-        cfg = manager.peer_config(vpn, peer)
+        cfg = site.peer_config(vpn, peer)  # with the preshared key it shares with the hub
         await ssh.run(
             f"{manager.BIN} vpn-apply", root=True, stdin=cfg.model_dump_json(), timeout=600
         )
