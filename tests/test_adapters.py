@@ -509,3 +509,25 @@ async def test_every_cluster_node_has_its_own_address():
     pve = Proxmox("https://10.0.0.1:8006", "u@pve!t", "s", transport=httpx.MockTransport(handler))
     inv = await pve.inventory()
     assert [h.address for h in inv.hosts] == ["10.0.0.1", "10.0.0.2"]
+
+
+def test_df_gives_the_file_system_application_data_is_on():
+    from opstend.adapters.linux import parse_df
+
+    gnu = """Filesystem     1K-blocks    Used Available Use% Mounted on
+udev              987654       0    987654   0% /dev
+/dev/sda1       16303240 1137572  14453360   8% /
+tmpfs             201000     900    200100   1% /run
+/dev/sdb1      104857600 52428800 52428800  50% /var/lib
+/dev/sdc1       10485760 1048576  9437184  10% /var/lib2
+"""
+    assert parse_df(gnu) == (100, 50)
+    assert parse_df(gnu.replace("/var/lib\n", "/srv\n")) == (15, 1)
+    # BusyBox (Alpine) puts a long device name on a line of its own.
+    busybox = """Filesystem           1K-blocks      Used Available Use% Mounted on
+/dev/mapper/vg0-lv_root
+                      31441920   3145728  28296192  10% /
+"""
+    assert parse_df(busybox) == (29, 3)
+    assert parse_df("Filesystem 1K-blocks Used Available Use% Mounted on\n") is None
+    assert parse_df("") is None

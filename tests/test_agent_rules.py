@@ -52,6 +52,7 @@ OWN = [
     ["ss", "-Htlnp"],
     ["uname", "-n", "-m"],
     ["nproc"],
+    ["df"],
     ["virsh", "--version"],
     ["virsh", "list", "--all"],
     ["virsh", "snapshot-create-as", "dev", "pre", "--description", "OpsTend snapshot", "--atomic"],
