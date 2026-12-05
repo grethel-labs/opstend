@@ -440,6 +440,9 @@ def describe(
             if held_secret(current, s, None) or not (s.generate or s.template):
                 continue
             lines.append(tr("New secret {setting}, made by OpsTend", setting=s.label))
+        elif base is None and target.settings.get(s.name) in (None, ""):
+            # Without the old definition an empty one may have been there all along.
+            continue
         elif base is None or s.name not in {x.name for x in base.settings}:
             lines.append(tr("New setting {setting}: {value}", setting=s.label,
                             value=_shown(target.settings.get(s.name))))  # fmt: skip
