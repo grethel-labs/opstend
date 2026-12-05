@@ -74,6 +74,12 @@ Until step 3 succeeds, Zorec stays as it was. If step 2 or 3 fails, the applicat
 stays installed and the job says so; **Connect to Zorec** on the same card tries step 3
 again once it runs.
 
+**After changes.** After an [adapter update](app-updates.md#adapter-updates), a change
+of settings, a restore or a move of the application Zorec uses, OpsTend runs the action
+*Show the connection data* again and takes over a new address or certificate authority.
+If the service no longer offers the model Zorec uses, OpsTend's log says so and Zorec
+keeps the source as it was; **Connect to Zorec** connects it again.
+
 Why not the service's one-off `inference fetch` before the start? It needs the
 application's volumes and network, which exist only once the application runs, and it
 would download the same file the service downloads itself at its first start.

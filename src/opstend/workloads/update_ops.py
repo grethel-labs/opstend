@@ -23,10 +23,11 @@ from typing import Any
 
 from opstend.builder import trial as trials
 from opstend.i18n import tr
-from opstend.workloads import backups, manager, updates
+from opstend.workloads import backups, manager, redefine, updates
 from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
-from opstend.workloads.models import Workload, WorkloadState
+from opstend.workloads.catalog import Adapter, SettingType, secret_values
+from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Side
 from opstend.workloads.plan import match_devices, one_off_args, podman_plan
 from opstend.workloads.registry import Registry
@@ -65,22 +66,24 @@ class UpdateOps(BackupOps):
             {"op": "put", "kind": KIND, "id": found.id, "data": found.model_dump(mode="json")}
         )
 
-    async def _failed(self, workload_id: str, images: dict[str, str], reason: str) -> None:
+    async def _failed(
+        self, workload_id: str, images: dict[str, str], reason: str, adapter: str = ""
+    ) -> None:
         found = self.known(workload_id) or AppUpdates(id=workload_id)
-        for name, image in images.items():
-            found.failed[f"{name} {image}"] = Failure(reason=reason)
+        keys = [redefine.failed_key(adapter)] if adapter else []
+        for key in keys or [f"{name} {image}" for name, image in images.items()]:
+            found.failed[key] = Failure(reason=reason)
         await self._remember(found)
 
-    async def _installed(self, workload_id: str, images: dict[str, str]) -> None:
+    async def _installed(self, workload_id: str, images: dict[str, str], adapter: str = "") -> None:
         found = self.known(workload_id)
         if found is None:
             return
         found.items = [i for i in found.items if images.get(i.service) != i.candidate]
-        found.failed = {
-            k: v
-            for k, v in found.failed.items()
-            if k not in {f"{n} {i}" for n, i in images.items()}
-        }
+        done = {f"{n} {i}" for n, i in images.items()}
+        if adapter:
+            done.add(redefine.failed_key(adapter))
+        found.failed = {k: v for k, v in found.failed.items() if k not in done}
         await self._remember(found)
 
     async def update(self, workload_id: str, images: dict[str, str]) -> dict[str, Any]:
@@ -119,6 +122,129 @@ class UpdateOps(BackupOps):
         )
         await self._installed(current.id, images)
         return result
+
+    async def update_adapter(
+        self,
+        workload_id: str,
+        found: Adapter | None,
+        version: str,
+        images: dict[str, str] | None,
+        values: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Build the application again from a newer version of its adapter, on the same
+        careful path as an update: tried on a copy of the data first, with the way out
+        the new definition describes, then switched, checked, and put back on failure.
+
+        `images` are the exact images of the preview; the update stops before anything
+        changes when the offer is another one by now. `values` sets settings the caller
+        knows (a slot's own); None skips comparing the images, for a caller whose
+        preview covered the adapter's version (`vulnerability_data.https`).
+        """
+        current = self.running(workload_id)
+        if found is None or found.version != version or not redefine.is_newer(current, found):
+            raise RuntimeError(
+                tr(
+                    "The preview is out of date: the catalog has another version of the "
+                    "adapter by now. Nothing was changed; check for updates again and approve "
+                    "the new offer."
+                )
+            )
+        known = self.known(current.id)
+        digests = known.adapter_digests if known else {}
+        offered = redefine.offer(current, found, digests)
+        if offered is None or offered.blocked:
+            raise RuntimeError(offered.blocked if offered else tr("Nothing would change."))
+        if images is not None and offered.images != images:
+            raise RuntimeError(
+                tr(
+                    "The preview is out of date: the adapter now names other images than the "
+                    "ones approved. Nothing was changed; check for updates again and approve "
+                    "the new offer."
+                )
+            )
+        if moved := await updates.moved(offered.images, self.registry or Registry()):
+            raise RuntimeError(
+                tr(
+                    "The preview is out of date: {versions} now point to other images than "
+                    "the ones approved. Nothing was changed; check for updates again and "
+                    "approve the new offer.",
+                    versions=", ".join(moved),
+                )
+            )
+        base = redefine.stored(current)
+        made = await self._new_secrets(current, found, base, values or {})
+        target, _notes = redefine.rebuilt(
+            current, found, base, digests=digests, values=values, secret_ids=made
+        )
+
+        async def failed(reason: str) -> None:
+            await self._failed(current.id, offered.images, reason, adapter=found.version)
+
+        try:
+            result = await self.change(
+                current,
+                target,
+                done=tr("Updated to version {version} of its adapter.", version=found.version),
+                not_on_copy=lambda reason: tr(
+                    "The new version of the adapter did not work on a copy of the data, so "
+                    "nothing was changed: {reason}",
+                    reason=reason,
+                ),
+                not_for_real=lambda reason: tr(
+                    "The update failed on the real application; it runs the old version again: {error}",
+                    error=reason,
+                ),
+                failed=failed,
+                way_out=target.network,
+            )
+        except Exception:
+            for secret_id in made.values():
+                await self.write({"op": "delete", "kind": "secret", "id": secret_id})
+            raise
+        await self._installed(current.id, offered.images, adapter=found.version)
+        return {**result, "adapter": found.version}
+
+    async def _new_secrets(
+        self, current: Workload, found: Adapter, base: Adapter | None, values: dict[str, Any]
+    ) -> dict[str, str]:
+        """Store the secrets a new version of the adapter has that the application does
+        not hold yet: made up, or composed from other settings. Returns their ids."""
+        held = {
+            s.name: redefine.held_secret(current, s, None)
+            for s in found.settings
+            if s.type == SettingType.SECRET
+        }
+        before = {s.name: s for s in base.settings} if base else {}
+        for name in held:
+            if not held[name] and name in before:
+                setting = next(s for s in found.settings if s.name == name)
+                held[name] = redefine.held_secret(current, setting, before[name])
+        wanted = [
+            s for s in found.settings
+            if s.type == SettingType.SECRET and not held[s.name] and (s.generate or s.template)
+        ]  # fmt: skip
+        if not wanted:
+            return {}
+        provided = {
+            name: await asyncio.to_thread(self.vault.reveal, sid)
+            for name, sid in held.items()
+            if sid
+        }
+        plain = {**current.settings, **values}
+        made_up = secret_values(found, plain, provided)
+        out: dict[str, str] = {}
+        for setting in wanted:
+            sid = manager.new_secret_id(current.id, setting.name)
+            doc = await asyncio.to_thread(
+                self.vault.seal,
+                sid,
+                made_up[setting.name],
+                label=f"{current.name}: {setting.name}",
+                owner=f"workload/{current.id}",
+            )
+            await self.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+            out[setting.name] = sid
+        return out
 
     async def use_image(self, workload_id: str, images: dict[str, str]) -> dict[str, Any]:
         """Run services from other images, on the same careful path as an update. An
@@ -188,8 +314,12 @@ class UpdateOps(BackupOps):
         not_on_copy: Callable[[str], str],
         not_for_real: Callable[[str], str],
         failed: Callable[[str], Awaitable[None]],
+        way_out: NetworkPolicy | None = None,
     ) -> dict[str, Any]:
-        """Prove `target` on a copy of the data, switch to it, or go back to `current`."""
+        """Prove `target` on a copy of the data, switch to it, or go back to `current`.
+        The copy reaches what `current` may reach, or `way_out` when given: the network
+        policy of a new definition, which the copy needs to work as it describes.
+        """
         side, _host = self.side(current.host_id or "")
         # Going back means these exact images, not whatever their tags point to later.
         current.pins = {**current.pins, **await updates.pins(current, side.runner)}
@@ -213,9 +343,9 @@ class UpdateOps(BackupOps):
         proof: Backup | None = None
         if has_data:
             proof = await self.backup(current.id, BackupKind.BEFORE_UPDATE)
-            outcome = await self.rehearse(proof, target)
+            outcome = await self.rehearse(proof, target, way_out)
         else:
-            outcome = await self._try_without_data(current, target, side)
+            outcome = await self._try_without_data(current, target, side, way_out)
         if not outcome.ok:
             reason = explain(outcome)
             await failed(reason)
@@ -282,12 +412,13 @@ class UpdateOps(BackupOps):
         return output
 
     async def _try_without_data(
-        self, current: Workload, target: Workload, side: Side
+        self, current: Workload, target: Workload, side: Side, way_out: NetworkPolicy | None = None
     ) -> trials.Outcome:
-        """Try `target` in an empty sandbox, with the way out and the caches of `current`."""
+        """Try `target` in an empty sandbox, with the way out (or `way_out`) and the
+        caches of `current`."""
         sandbox = target.model_copy(deep=True)
         sandbox.id = f"upd-{target.id}"[:40].rstrip("-")
-        sandbox = trials.seal(sandbox, current.network)
+        sandbox = trials.seal(sandbox, way_out or current.network)
         sandbox.host_id = side.host_id
         await self.write(
             {

@@ -131,6 +131,10 @@ class Workload(Localized):
     name: str
     adapter: str | None = None  # catalog id
     adapter_version: str | None = None
+    # The adapter as it was when the application was installed or last updated to a
+    # version of it: what it runs, whatever the catalog offers by now (see
+    # `workloads.redefine`). Empty for applications installed before OpsTend kept it.
+    definition: dict[str, Any] | None = None
     environment: Environment = Environment.PRODUCTION
     state: WorkloadState = WorkloadState.DRAFT
     host_id: str | None = None

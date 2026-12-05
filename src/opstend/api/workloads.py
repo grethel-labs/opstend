@@ -23,7 +23,7 @@ from opstend.entry import service as entry_service
 from opstend.i18n import tr, translate
 from opstend.selfmanage import recovery
 from opstend.system_services import role_of
-from opstend.workloads import configure, first_start, manager
+from opstend.workloads import configure, first_start, manager, redefine
 from opstend.workloads.address import lan_address
 from opstend.workloads.backup_ops import storage_node
 from opstend.workloads.backups import Backup, data_volumes
@@ -69,6 +69,8 @@ class WorkloadAction(BaseModel):
     hours: int = Field(default=4, ge=1, le=72)
     backup: str | None = Field(default=None, max_length=32)  # restore, verify, delete
     images: dict[str, str] = Field(default_factory=dict)  # update: service -> new image
+    # update: the version of the adapter, as offered by `/updates` (an adapter update)
+    adapter: str | None = Field(default=None, max_length=40)
     command: str | None = Field(default=None, max_length=32)  # command: the action's id
     host: str | None = None  # move: the new host
     address: str | None = Field(default=None, max_length=18)  # move: fixed LAN address
@@ -142,7 +144,10 @@ def routes(
         return [Workload.model_validate(d) for d in rt.store.list("workload")]
 
     def translated_checks(data: dict[str, Any]) -> dict[str, Any]:
-        """Check names come from the application catalog, which is translated as a whole."""
+        """Check names come from the application catalog, which is translated as a whole.
+        The stored adapter definition is left out: `GET /api/workloads/{id}` gives it,
+        translated, as `adapter`."""
+        data.pop("definition", None)
         data["tests"] = [
             {**c, "name": translate(c["name"])} if c.get("name") else c
             for c in data.get("tests", [])
@@ -326,7 +331,8 @@ def routes(
         w = get(workload_id)
         guests = [g for g in rt.fleet().guests() if f"opstend.workload={w.id}" in g.tags]
         shown = translated_checks(dump(w))
-        found = rt.adapters().get(w.adapter or "")
+        # The definition it runs: its settings, commands and notes, not a newer version's.
+        found = redefine.definition(w, rt.adapters().get(w.adapter or ""))
         shown["host_down"] = w.host_id in silent_hosts()
         address = next((h.address for h in hosts() if h.id == w.host_id), None)
         return {
@@ -635,8 +641,16 @@ def routes(
     def versions_of(w: Workload) -> dict[str, Any]:
         doc = rt.store.get("app_update", w.id)
         current = {s.name: s.image for s in w.services}
-        data: dict[str, Any] = dump(AppUpdates.model_validate(doc)) if doc else {}
+        news = AppUpdates.model_validate(doc) if doc else None
+        data: dict[str, Any] = dump(news) if news else {}
         failed = data.get("failed", {})
+        offered = rt.adapter_update(w)[0] if w.environment == Environment.PRODUCTION else None
+        found = rt.adapters().get(w.adapter or "")
+        curated = found is not None and found.status == AdapterStatus.CURATED
+        still = {
+            (i.service, i.candidate)
+            for i in redefine.covered(news.items if news else [], offered, curated)
+        }
         return {
             "workload": w.id,
             "name": w.name,
@@ -646,9 +660,18 @@ def routes(
             "items": [
                 {**i, "failed": failed.get(f"{i['service']} {i['candidate']}")}
                 for i in data.get("items", [])
-                # What no longer applies to the running version is not offered.
+                # What no longer applies to the running version is not offered, nor what
+                # an adapter update covers.
                 if current.get(i["service"]) == i["current"]
+                and (i["service"], i["candidate"]) in still
             ],
+            # A newer version of the application's adapter (see workloads.redefine).
+            "adapter": {
+                **dump(offered),
+                "failed": failed.get(redefine.failed_key(offered.version)),
+            }
+            if offered
+            else None,
         }
 
     @app.post("/api/workloads/{workload_id}/secrets/{name}/reveal")
@@ -659,7 +682,7 @@ def routes(
         password of the application's own page). Only in the web app, by an administrator;
         each time is recorded."""
         w = get(workload_id)
-        adapter = rt.adapters().get(w.adapter or "")
+        adapter = redefine.definition(w, rt.adapters().get(w.adapter or ""))
         setting = next(
             (x for x in adapter.settings if x.name == name) if adapter else iter(()), None
         )
@@ -679,16 +702,32 @@ def routes(
     async def change_settings(
         workload_id: str, body: NewSettings, s: Any = Depends(operator)
     ) -> Any:
-        """Change settings of an installed application. Only what a person set can change.
+        """Change settings of an installed application. Only what a person set can change,
+        and only settings of the adapter version the application runs: a setting that only
+        a newer version has is refused (409) until the application is updated to it.
         Returns a job; the new settings are first tried on a copy of the data.
         """
         w = get(workload_id)
-        adapter = rt.adapters().get(w.adapter or "")
+        catalog = rt.adapters().get(w.adapter or "")
+        adapter = redefine.definition(w, catalog)
         if adapter is None:
             raise HTTPException(
                 409,
                 tr("The adapter of this application is gone. Install it again from the catalog."),
             )
+        runs = {x.name for x in adapter.settings}
+        for name in [*body.settings, *body.secrets]:
+            newer = next((x for x in catalog.settings if x.name == name), None) if catalog else None
+            if name not in runs and newer is not None and catalog is not None:
+                raise HTTPException(
+                    409,
+                    tr(
+                        "{setting} comes with version {version} of the adapter; the application runs version {running}. Update the application to adapter version {version} first.",
+                        setting=newer.label,
+                        version=catalog.version,
+                        running=w.adapter_version or "–",
+                    ),
+                )
         if w.state != WorkloadState.RUNNING:
             raise HTTPException(
                 409, tr("Only a running application can be changed like this. Start it first.")
@@ -791,7 +830,7 @@ def routes(
             for w in workloads()
             if w.environment == Environment.PRODUCTION
             and w.state != WorkloadState.REMOVED
-            and (found := versions_of(w))["items"]
+            and ((found := versions_of(w))["items"] or found["adapter"])
         ]
 
     @app.get("/api/workloads/{workload_id}/updates")
@@ -932,6 +971,27 @@ def routes(
                 s.user,
                 reason=tr(
                     "Runs once in its own container with the application's data and network, then it is removed."
+                ),
+            )
+        if body.action == "update" and body.adapter:
+            # Only the version the catalog offers, with the images of the offer.
+            found, steps = rt.adapter_update(w)
+            if found is None or found.version != body.adapter:
+                raise HTTPException(409, tr("Choose one of the offered versions."))
+            if found.blocked:
+                raise HTTPException(409, found.blocked)
+            return await job(
+                "",
+                target,
+                steps,
+                s.user,
+                reason=sentences(
+                    [
+                        *found.changes,
+                        tr(
+                            "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
+                        ),
+                    ]
                 ),
             )
         if body.action == "update":

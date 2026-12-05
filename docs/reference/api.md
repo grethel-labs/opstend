@@ -1741,7 +1741,9 @@ Role: **admin (web app only)**.
 
 ### `POST /api/workloads/{workload_id}/settings`
 
-Change settings of an installed application. Only what a person set can change.
+Change settings of an installed application. Only what a person set can change,
+and only settings of the adapter version the application runs: a setting that only
+a newer version has is refused (409) until the application is updated to it.
 Returns a job; the new settings are first tried on a copy of the data.
 
 Role: **operator**.
@@ -1869,6 +1871,7 @@ Body (`WorkloadAction`):
 | `hours` | integer | `4` |  |
 | `backup` | string |  |  |
 | `images` | map to string |  |  |
+| `adapter` | string |  |  |
 | `command` | string |  |  |
 | `host` | string |  |  |
 | `address` | string |  |  |

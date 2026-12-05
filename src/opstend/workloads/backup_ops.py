@@ -18,7 +18,7 @@ from opstend.secrets import Vault
 from opstend.workloads import backups, first_start, manager, outside
 from opstend.workloads.backups import KIND, Backup, BackupKind, RestoreTest
 from opstend.workloads.catalog import Adapter, load_builtin
-from opstend.workloads.models import Workload, WorkloadState
+from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side
 from opstend.workloads.plan import container_names, match_devices, podman_plan
 
@@ -226,21 +226,25 @@ class BackupOps:
             await backups.delete(record, self.storage(record).runner)
         await self.write({"op": "delete", "kind": KIND, "id": record.id})
 
-    async def rehearse(self, record: Backup, snapshot: Workload) -> trials.Outcome:
+    async def rehearse(
+        self, record: Backup, snapshot: Workload, way_out: NetworkPolicy | None = None
+    ) -> trials.Outcome:
         """Run `snapshot` on the backup's data in a sealed sandbox on the application's host.
-        It reaches what the application in operation may reach, nothing more, and gets a
-        copy of its caches; a first start that takes long is waited for.
+        It reaches what the application in operation may reach (or `way_out`, the network
+        policy of a new definition), nothing more, and gets a copy of its caches; a first
+        start that takes long is waited for.
         """
         production = self.workload(record.workload_id)
         side = self.side(production.host_id or "")[0]
         storage = self.storage(record)
+        way_out = way_out or production.network
         # Recorded before anything runs, so that a new leader knows what to remove.
-        sandbox = backups.rehearsal(record, snapshot, side.host_id, production.network)
+        sandbox = backups.rehearsal(record, snapshot, side.host_id, way_out)
         record.sandbox = sandbox.model_dump(mode="json")
         await self.save(record)
         outcome = await backups.rehearse(
             record, snapshot, side, storage, self.pull, self.vault, production=production,
-            seen_by=self.watch_start(snapshot), say=self.say,
+            seen_by=self.watch_start(snapshot), say=self.say, way_out=way_out,
         )  # fmt: skip
         record.sandbox = None
         await self.save(record)

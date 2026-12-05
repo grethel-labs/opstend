@@ -400,6 +400,7 @@ async def rehearse(
     production: Workload | None = None,
     seen_by: first_start.Watch | None = None,
     say: first_start.Say | None = None,
+    way_out: NetworkPolicy | None = None,
 ) -> trial.Outcome:
     """Start `snapshot` from the backup in a sealed sandbox and run its checks.
 
@@ -407,9 +408,11 @@ async def rehearse(
     shows whether an update works with the real data, without touching the application.
     The sandbox reaches no network, or with `production` (the application in operation)
     exactly what that application may reach, never the local network; it gets a copy of
-    the application's caches.
+    the application's caches. `way_out` replaces the application's network policy for
+    the copy: an adapter update tries the new definition with the way out it describes.
     """
-    way_out = production.network if production is not None else None
+    if way_out is None and production is not None:
+        way_out = production.network
     copy = rehearsal(record, snapshot, side.host_id, way_out)
     return await try_out(
         copy, side, vault, pull, record=record, storage=storage, production=production,
