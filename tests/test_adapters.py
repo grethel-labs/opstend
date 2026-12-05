@@ -76,8 +76,9 @@ def test_dnf_apk_pacman_zypper_parsing():
         "busybox-1.37.0-r13 aarch64 {busybox} (GPL-2.0-only) [upgradable from: busybox-1.37.0-r12]\n"
     )
     assert apk == [
-        {"name": "busybox", "current": "1.37.0-r12", "available": "1.37.0-r13", "security": False}
-    ]
+        {"name": "busybox", "current": "1.37.0-r12", "available": "1.37.0-r13",
+         "security": False, "source": "busybox"}
+    ]  # fmt: skip
     assert (
         linux.parse_checkupdates("linux 6.12.1.arch1-1 -> 6.12.2.arch1-1\n")[0]["name"] == "linux"
     )

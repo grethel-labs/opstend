@@ -512,7 +512,7 @@ DNF_OPTIONS = {**FLAGS(["-q", "-y", "--refresh", "--security", "--assumeyes", "-
                         "--cacheonly"], False)}  # fmt: skip
 DNF_VERBS = {"makecache", "check-update", "upgrade", "update", "install", "updateinfo",
              "list", "info", "needs-restarting"}  # fmt: skip
-ZYPPER_OPTIONS = {**FLAGS(["-n", "-q", "--non-interactive", "--quiet"], False),
+ZYPPER_OPTIONS = {**FLAGS(["-n", "-q", "--non-interactive", "--quiet", "--dry-run"], False),
                   "--category": True}  # fmt: skip
 ZYPPER_VERBS = {"refresh", "update", "up", "patch", "install", "in", "list-updates", "lu",
                 "list-patches", "lp", "needs-rebooting", "patch-check"}  # fmt: skip
@@ -522,6 +522,34 @@ APK_OPTIONS = FLAGS(
 APK_VERBS = {"update", "upgrade", "add", "info", "list", "version"}
 FACTS = FLAGS(["-a", "-n", "-m", "-r", "-s", "-v", "-p", "-i", "-o", "-J", "-b", "-d", "-h",
                "-l", "-e", "-x", "--json", "--bytes", "--human"], False)  # fmt: skip
+
+SNAPSHOT_NUMBER = re.compile(r"[1-9][0-9]{0,8}")
+
+
+def _snapper(args: list[str]) -> None:
+    """The way back of a host update: OpsTend's own pre and post snapshots of the root
+    configuration, going back to one, and removing them. Nothing else: no other
+    configuration, no changes of settings, no files restored one by one."""
+    number = SNAPSHOT_NUMBER.fullmatch
+    rest = args[1:] if args[:1] == ["-q"] else []
+    common = ["--cleanup-algorithm", "number", "--print-number", "--description",
+              "OpsTend update"]  # fmt: skip
+    if rest == ["list-configs"]:
+        return
+    if rest[:3] == ["create", "--type", "pre"] and rest[3:] == common:
+        return
+    if (
+        rest[:5] == ["create", "--type", "post", "--pre-number", rest[4] if len(rest) > 4 else ""]
+        and number(rest[4])
+        and rest[5:] == common
+    ):
+        return
+    if len(rest) == 2 and rest[0] == "rollback" and number(rest[1]):
+        return
+    if 2 <= len(rest) <= 3 and rest[0] == "delete" and all(number(n) for n in rest[1:]):
+        return
+    raise refuse("snapper is allowed only for OpsTend's own snapshots of updates")
+
 
 RULES: dict[str, Rule] = {
     "cat": _cat,
@@ -537,6 +565,7 @@ RULES: dict[str, Rule] = {
     "apk": _rule("apk", APK_OPTIONS, APK_VERBS),
     "pacman": _pacman,
     "checkupdates": _rule("checkupdates", FLAGS(["--nosync"], False)),
+    "snapper": _snapper,
     "rpm": _rpm,
     "systemctl": _rule("systemctl", SYSTEMCTL_OPTIONS, SYSTEMCTL),
     "rc-service": _rule("rc-service", {}),

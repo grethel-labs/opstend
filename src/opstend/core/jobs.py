@@ -121,6 +121,12 @@ class JobError(RuntimeError):
     pass
 
 
+class Kept(Exception):
+    """Raised by a rollback: what this step changed stays, on purpose. Its update proved
+    good already, or there is no way back; the step is left done, like one that cannot
+    be taken back."""
+
+
 @dataclass
 class Context:
     """What an action can use while it runs."""
@@ -451,6 +457,8 @@ class Engine:
                     continue
                 await action.rollback(step.params, ctx, result)
                 step.state = StepState.ROLLED_BACK
+            except Kept:
+                kept = True
             except Exception as exc:
                 rolled = False
                 step.error = f"rollback failed: {exc}"

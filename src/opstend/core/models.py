@@ -186,6 +186,9 @@ class Host(Stored):
     # manager failed). Empty when the list can be trusted.
     update_problem: str = ""
     needs_reboot: bool = False  # an installed update takes effect only after a reboot
+    # The MAC addresses of its network cards: a VM or container that has one of them is
+    # this machine (the way back of its updates, updates.host_way_back).
+    macs: list[str] = Field(default_factory=list)
 
 
 class GuestKind(StrEnum):
@@ -486,3 +489,6 @@ class Update(Stored):
     security: bool = False
     reboot: bool = False
     notes: str = ""
+    # The source package it was built from, where the distribution's advisories name
+    # that one (Alpine): libssl3 is fixed as openssl.
+    source: str = ""

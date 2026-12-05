@@ -307,7 +307,9 @@ def test_only_actions_with_a_way_back_claim_one():
     registry = ActionRegistry()
     store = Store()
     actions.register(registry, store, actions.LiveBackend(store, {}, {}, {}))
-    assert not registry.get("host.patch").reversible
+    # An update goes back only to the snapshot its job took (updates.host_way_back).
+    assert registry.get("host.patch").reversible
+    assert not registry.get("host.update_check").reversible
     assert registry.get("vpn.access").reversible
     import inspect
 

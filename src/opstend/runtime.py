@@ -77,7 +77,7 @@ from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
 from opstend.state import Fleet
-from opstend.updates import host_mode, releases, selfupdate
+from opstend.updates import host_mode, host_way_back, releases, selfupdate
 from opstend.vpn.manager import DOC as VPN_DOC
 from opstend.vpn.manager import (
     SiteVpn,
@@ -1791,6 +1791,11 @@ class Runtime:
             hosts=fleet.hosts(),
             update_modes={
                 h.id: host_mode.effective(self.store, h)
+                for h in fleet.hosts()
+                if h.platform == Platform.LINUX
+            },
+            way_backs={
+                h.id: host_way_back.find(self.store, h.id)
                 for h in fleet.hosts()
                 if h.platform == Platform.LINUX
             },

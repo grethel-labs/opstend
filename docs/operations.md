@@ -207,25 +207,78 @@ and **Updates** say so instead of showing "no updates".
 
 | Distribution | Updates found and installed | Security updates told apart | Installs by itself (default) |
 | --- | --- | --- | --- |
-| Debian, Ubuntu | yes | yes | security updates |
-| AlmaLinux and other RHEL relatives, Fedora | yes | yes | security updates |
-| openSUSE | yes | no | all updates |
-| Alpine | yes | no | all updates |
-| Arch (needs `pacman-contrib` and `fakeroot`; the installer brings them) | yes | no | nothing; start updates under **Updates** |
+| Debian, Ubuntu | yes | yes, marked by apt | security updates |
+| AlmaLinux and other RHEL relatives, Fedora | yes | yes, marked by dnf | security updates |
+| openSUSE Leap, SUSE Linux Enterprise | yes | yes, through security patches (`zypper patch --category security`) | security updates |
+| openSUSE Tumbleweed | yes | yes, from OpsTend's vulnerability data | security updates; all updates while that data is missing |
+| Alpine | yes | yes, from OpsTend's vulnerability data | security updates; all updates while that data is missing |
+| Arch (needs `pacman-contrib` and `fakeroot`; the installer brings them) | yes | yes, from the Arch Linux security tracker | nothing; start updates under **Updates** |
+| Arch Linux ARM | yes | no | nothing; start updates under **Updates** |
 
 Each machine can be set otherwise on its page (**Systems → the machine → Updates**):
 *automatic* (the default above), *security updates*, *all updates* or *only when I start
-them*. Distributions that do not mark security updates offer no *security updates*: there,
-installing everything is the way to close known holes, and doing nothing the alternative.
-Whatever a machine installs by itself runs in the maintenance window and follows the
-automation rules (kill switch, budgets).
+them*. Whatever a machine installs by itself runs in the maintenance window and follows
+the automation rules (kill switch, budgets).
 
-Which **known flaws** the installed packages have is a separate question, answered by
-the security scan (see [Vulnerability data](vulnerability-data.md)): for Debian, Ubuntu,
-Alpine, AlmaLinux, Rocky Linux, Red Hat Enterprise Linux, SUSE and openSUSE. For
-**Fedora** and **Arch Linux** nobody publishes data that can be checked package by
-package; these machines get their updates, and the Security page shows them as not
-checked.
+**Where the package manager does not mark security updates** (Alpine, openSUSE
+Tumbleweed, Arch), OpsTend compares each waiting update with the findings of its
+security scan: an update fixes a security issue when a known flaw of the installed
+version is fixed in the version the update brings. Alpine's advisories name the source
+package (`openssl` for `libssl3`), so the packages built from it count too. In the mode
+*security updates* OpsTend installs exactly those packages (`apk upgrade <packages>`,
+`zypper update <packages>`). **Arch** supports only complete upgrades: when one waiting
+update fixes a security issue, OpsTend upgrades everything (`pacman -Syu`), and without
+one it waits; the job says so before it runs.
+
+When that comparison is not possible - the packages were never compared, the last scan
+of the machine did not complete, its result is older than a day, or the vulnerability
+data could not be reached - the machine's page says why, and nothing is installed as a
+security update. On *automatic*, Alpine and openSUSE Tumbleweed then install all updates,
+as they did before OpsTend could tell security updates apart; chosen on purpose,
+*security updates* installs nothing until the data is there again.
+
+On openSUSE and Alpine, *automatic* meant all updates up to OpsTend 1.0.0; it now means
+**security updates** where OpsTend can tell them apart. Machines whose mode was chosen on
+their page keep it. To keep installing everything, choose *all updates* on the machine's
+page. Arch stays at *only when I start them* on *automatic*, because a security update
+there still brings every other update.
+
+Which **known flaws** the installed packages have is answered by the security scan (see
+[Vulnerability data](vulnerability-data.md)): for Debian, Ubuntu, Alpine, AlmaLinux,
+Rocky Linux, Red Hat Enterprise Linux, SUSE, openSUSE and, through its own tracker,
+Arch Linux. For **Fedora** and **Arch Linux ARM** nobody publishes data that can be
+checked package by package; these machines get their updates, and the Security page
+shows them as not checked.
+
+### The way back of an update
+
+Before OpsTend installs the updates of a machine, it takes a way back where one exists,
+and the job's preview shows it:
+
+| The machine | Way back | Going back |
+| --- | --- | --- |
+| a VM or container on a Proxmox VE that OpsTend manages (recognised by its network cards) | a Proxmox snapshot of the guest, `opstend-update-<job>` | rolls the guest back to the snapshot and starts it |
+| openSUSE or SUSE Linux Enterprise with a btrfs root managed by snapper (their default) | a snapper pre and post snapshot, described "OpsTend update" | `snapper rollback` and a reboot |
+| anything else (bare metal without snapper, ZFS or other roots) | none | none: the preview says "No way back on this host: …" before anyone approves |
+
+The update is followed by a check: if the update asks for a reboot, the machine reboots
+(unless that would leave too few controllers; then the reboot is proposed later); its
+agent must answer and its OpsTend node, if any, be healthy again within 15 minutes; and
+no service may have failed that did not fail before (on systemd machines). If the
+package manager fails or the check fails, OpsTend goes back. Once the update proved
+good, the snapshots of earlier updates are removed; the newest stays as the way back
+until the next update proved good.
+
+A Proxmox snapshot is not taken when OpsTend itself runs on the machine: going back
+would also turn back OpsTend's own data. snapper leaves `/var`, and so OpsTend's data,
+alone. When Proxmox or snapper cannot take a snapshot (for example on storage without
+snapshots), nothing is changed, the job says why, and for a week the next updates of the
+machine run without a way back, as their preview says. ZFS roots are left out: a running
+root file system cannot be rolled back safely from inside.
+
+If a machine does not come back after going back to its snapper snapshot, choose that
+snapshot in its boot menu. Within one rollout, a machine whose update proved good keeps
+it when a later machine fails; the job says that what was installed there stays.
 
 ### Rebooting a machine
 
@@ -236,8 +289,7 @@ and its OpsTend node has reported again since. OpsTend refuses, already in the p
 a reboot that would leave too few controllers to decide. A controller may reboot itself:
 another one carries the job on and waits, without rebooting it twice.
 
-A package update is not rolled back. If a later step of the same rollout fails, the job
-says that what was installed stays. On Ubuntu and Debian, OpsTend tells `needrestart`
+On Ubuntu and Debian, OpsTend tells `needrestart`
 not to restart it in the middle of an update
 (`/etc/needrestart/conf.d/opstend.conf`); updated system libraries reach OpsTend at its
 next restart.
