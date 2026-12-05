@@ -106,7 +106,7 @@ export function AddSoftware() {
             <details>
               <summary>{t("Documentation on other web sites")}</summary>
               <div className="grid" style={{ marginTop: 8 }}>
-                <p className="small muted">{t("OpsTend reads up to four pages, as text only, from public addresses. The model gets them as information, never as instructions; images that only a page names still need your approval.")}</p>
+                <div className="small muted">{t("OpsTend reads up to four pages, as text only, from public addresses. The model gets them as information, never as instructions; images that only a page names still need your approval.")}</div>
                 <textarea name="pages" className="field" rows={3} value={pages} onChange={(e) => setPages(e.target.value)} aria-label={t("Addresses of documentation pages, one per line")} placeholder="https://docs.example.org/install" />
                 <label className="row small"><input type="checkbox" name="readme-links" checked={readmeLinks} onChange={(e) => setReadmeLinks(e.target.checked)} />{t("Also read the installation pages the README links to")}</label>
               </div>
