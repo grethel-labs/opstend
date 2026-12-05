@@ -95,7 +95,7 @@ jobs:
       - run: uv run pytest -m cluster -n 5 tests/integration -v --durations=5
 
   entry:
-    name: Public entry (Caddy, ACME, host firewall)
+    name: Public entry and sandboxes (Caddy, ACME, host firewall)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,6 +138,11 @@ jobs:
           ENTRY_HOST: "1"
           ENTRY_LOGS: "1"
         run: uv run pytest -m entry -n 0 tests/integration/test_entry_host.py -v -s --durations=5
+      # A change tried on a copy: the application's way out through its proxy, nothing more.
+      - name: A copy with the way out of its application, on a real host
+        env:
+          ENTRY_HOST: "1"
+        run: uv run pytest -m entry -n 0 tests/integration/test_rehearsal_host.py -v -s --durations=5
 
   web:
     name: Web app

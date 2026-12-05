@@ -43,6 +43,10 @@ MANIFEST = ".opstend-manifest.json"
 RECENT_NS = 2_000_000_000
 
 IdMap = list[tuple[int, int, int]]  # (id in container, id on host, how many)
+# A copy that may be left out (a cache for a sandbox) keeps this much of the file system
+# free: the larger of the two. The applications on the host need their room more.
+KEEP_FREE_BYTES = 2_000_000_000
+KEEP_FREE_SHARE = 0.1
 
 
 def parse_idmap(entries: list[str]) -> IdMap:
@@ -254,8 +258,23 @@ def _parent_of(root: int, parts: list[str]) -> int:
     return current
 
 
-def receive(root: str, source: IO[bytes], idmap: IdMap, chown: bool = True) -> dict[str, Any]:
-    """Apply an export stream to a directory; returns the source manifest and counters."""
+def _room(directory: int, wanted: int) -> None:
+    """Refuse to write `wanted` bytes when less than the reserve would stay free."""
+    info = os.fstatvfs(directory)
+    free = info.f_bavail * info.f_frsize
+    keep = max(KEEP_FREE_BYTES, int(info.f_blocks * info.f_frsize * KEEP_FREE_SHARE))
+    if free - wanted < keep:
+        raise ValueError(
+            f"not enough free space: {free / 1e9:.1f} GB free, {keep / 1e9:.1f} GB must stay free"
+        )
+
+
+def receive(
+    root: str, source: IO[bytes], idmap: IdMap, chown: bool = True, keep_free: bool = False
+) -> dict[str, Any]:
+    """Apply an export stream to a directory; returns the source manifest and counters.
+    With `keep_free` it stops before the file system gets fuller than `_room` allows.
+    """
     top = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     manifest: dict[str, Any] | None = None
     directories: list[tuple[str, int]] = []
@@ -294,6 +313,8 @@ def receive(root: str, source: IO[bytes], idmap: IdMap, chown: bool = True) -> d
                     elif member.isfifo():
                         os.mkfifo(name, member.mode, dir_fd=parent)
                     elif member.isreg():
+                        if keep_free:
+                            _room(top, member.size)
                         fd = os.open(
                             name,
                             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
@@ -372,7 +393,10 @@ def cli_export(volume: str) -> int:
 def cli_import(volume: str) -> int:
     options = _options(sys.stdin.buffer)
     result = receive(
-        volume_path(volume, create=True), sys.stdin.buffer, parse_idmap(options.get("idmap", []))
+        volume_path(volume, create=True),
+        sys.stdin.buffer,
+        parse_idmap(options.get("idmap", [])),
+        keep_free=options.get("keep_free") is True,
     )
     # Swallow the tar padding so the sender does not see a closed pipe.
     while sys.stdin.buffer.read(1024 * 1024):

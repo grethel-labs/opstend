@@ -2927,5 +2927,9 @@
  "The certificate of {workload} does not name {address}, where OpsTend reaches it. Read its connection again under System services, Vulnerability data: that puts the address into its setting names first.": "Le certificat de {workload} ne nomme pas {address}, où OpsTend la joint. Relisez sa connexion sous Services système, Données de vulnérabilités : cela met d'abord l'adresse dans son réglage names.",
  "The service OpsTend runs offers no TLS connection to read.": "Le service qu'exécute OpsTend n'offre aucune connexion TLS à lire.",
  "The service did not give its certificate authority.": "Le service n'a pas donné son autorité de certification.",
- "The service names {url} as its address; OpsTend expects HTTPS on port {port}.": "Le service indique {url} comme adresse ; OpsTend attend HTTPS sur le port {port}."
+ "The service names {url} as its address; OpsTend expects HTTPS on port {port}.": "Le service indique {url} comme adresse ; OpsTend attend HTTPS sur le port {port}.",
+ "The volume {name}, which holds downloads, could not be copied for the test: {error}": "Le volume {name}, qui contient des téléchargements, n'a pas pu être copié pour le test : {error}",
+ "This application has no first start to wait for.": "Cette application n'a pas de premier démarrage à attendre.",
+ "Wait until {workload} answers on port {port}, up to {time}; its first start takes long. Then run its checks": "Attendre que {workload} réponde sur le port {port}, jusqu'à {time} ; son premier démarrage est long. Puis lancer ses vérifications",
+ "{workload} did not finish its first start within {time}.": "{workload} n'a pas terminé son premier démarrage en {time}."
 }

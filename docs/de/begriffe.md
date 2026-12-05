@@ -31,7 +31,7 @@
 | **Anwendung** | Eine installierte Software mit einem oder mehreren Containern |
 | **Adapter** | Die Beschreibung, wie OpsTend eine Software betreibt ([Format](../reference/adapter.md)) |
 | **Entwurf → getestet → freigegeben** | Zustände eigener Adapter. „Getestet“ heißt: Prüfungen in der Sandbox bestanden. Erst „freigegeben“ läuft im Betrieb |
-| **Sandbox** | Abgeschottete Kopie ohne Internet und echte Daten, die sich selbst entfernt |
+| **Sandbox** | Abgeschottete Kopie, die sich selbst entfernt. Beim Ausprobieren eines Adapters: kein Internet, keine echten Daten. Beim Ausprobieren eines Updates oder eines Backups: eine Kopie der Daten, und Internet nur so weit, wie die Anwendung es erreichen darf |
 | **Katalog** | Eingebaute und freigegebene Adapter |
 | **Systemdienst** | Eine Anwendung (oder ein eingebauter Teil), die das System selbst braucht, etwa Benachrichtigungen. In der App violett |
 | **Eigenständige Anwendung** | Alles andere. In der App blau |

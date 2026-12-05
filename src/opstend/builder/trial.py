@@ -48,14 +48,31 @@ class _Throwaway:
         return self.values[secret_id]
 
 
-def seal(w: Workload) -> Workload:
-    """A sandbox that nothing can reach and that reaches nothing."""
+def same_way_out(production: NetworkPolicy) -> NetworkPolicy:
+    """What a copy of an application in operation may reach: the same way out as the
+    application (its allowlist through its own outbound proxy, or the internet), never
+    more, and never the local network.
+    """
+    egress = Egress(production.egress)
+    return NetworkPolicy(
+        egress=egress,
+        egress_hosts=list(production.egress_hosts) if egress == Egress.ALLOWLIST else [],
+        lan=False,
+    )
+
+
+def seal(w: Workload, way_out: NetworkPolicy | None = None) -> Workload:
+    """A sandbox that nothing can reach. It reaches nothing, unless it is a copy of an
+    application in operation: then `way_out` is that application's network policy, and
+    the copy gets the same way out (`same_way_out`), never the local network, the host
+    or other applications.
+    """
     w.environment = Environment.SANDBOX
     w.expires_at = datetime.now(UTC) + timedelta(hours=2)
     w.devices = []
     w.connections = []
     w.address = None
-    w.network = NetworkPolicy(egress=Egress.NONE)
+    w.network = same_way_out(way_out) if way_out else NetworkPolicy(egress=Egress.NONE)
     for service in w.services:
         for port in service.ports:
             port.exposure = Exposure.INTERNAL

@@ -62,6 +62,27 @@ as it is. Passwords OpsTend generated cannot be changed (a database keeps the pa
 its data was created with), and values composed from your settings are recomposed. Some
 software reads a password only at its first start; then change it in the software.
 
+## A first start that takes long
+
+Some software downloads or prepares much before it answers, such as a model of several
+gigabytes. Its checks would fail long before it is ready, so an adapter says so:
+
+```yaml
+first_start:
+  download_gb: 1.4   # about what the first start downloads
+```
+
+OpsTend then installs it in two steps of one job: it starts the application and checks
+only its way out, then waits until the port of its first check opens and runs all its
+checks. It waits as long as the download needs at 1 MB/s, plus half an hour; two hours
+when `first_start` gives no size. The same wait applies when an update, changed settings
+or a backup are [tried on a copy](app-updates.md#what-the-copy-may-reach). For the model
+service of grethel-labs and its AI gateway OpsTend knows the size of the chosen model from
+their model table and reads how far the download is in the service's log; their adapters
+need no `first_start`. Mark volumes with downloads the software can make again
+`backup: false`: backups leave them out, and a copy for a test gets them from the
+running application instead of downloading them again.
+
 ## Safety rules
 
 The project's files, the logs and the model's answer are all treated as untrusted.
