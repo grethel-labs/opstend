@@ -1166,6 +1166,54 @@ async def connect(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def follow(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
+    """After the application Zorec uses was built again (an adapter update, a change of
+    settings, a restore, a move): read its connection again, as `connect` does after the
+    installation, and take over a new address or authority. Nothing happens for any
+    other application or one without the action `connection`.
+    """
+    managed = load(rt)
+    wid = str(p.get("workload") or "")
+    if managed is None or managed.workload != wid:
+        return {}
+    doc = _workload(rt, wid)
+    found = rt.adapters().get(doc.get("adapter") or "")
+    fit = contract(found) if found else None
+    if fit is None or fit.connection is None:
+        return {}
+    if rt.demo:
+        data = _demo_connection(doc)
+    else:
+        live: Any = rt.backend  # only the live backend runs commands in containers
+        output = await live.backup_ops().run_command(
+            wid, fit.connection.command, fit.connection.service
+        )
+        data = parse_connection(output)
+    ai = rt.ai
+    cfg = ai.provider(managed.provider)
+    if cfg is None:
+        return {}
+    offered = [str(m.get("id")) for m in data.get("models") or [] if m.get("id")]
+    if offered and cfg.model not in offered:
+        raise RuntimeError(
+            tr("The model service does not offer {model}; it offers {models}.",
+               model=cfg.model or "–", models=", ".join(offered))
+        )  # fmt: skip
+    url, ca_pem = str(data["url"]), data.get("ca_pem") or None
+    if (cfg.url, cfg.ca_pem) == (url, ca_pem):
+        return {"changed": False}
+    new = ai.model_copy(deep=True)
+    new.providers = [
+        x.model_copy(update={"url": url, "ca_pem": ca_pem}) if x.id == cfg.id else x
+        for x in new.providers
+    ]
+    await rt.save_ai(new)
+    await save(rt, managed.model_copy(update={"address": url}))
+    rt.publish({"type": "zorec.settings"})
+    rt.audit.record("opstend", "model_service.follow", f"workload/{wid}", detail={"url": url})
+    return {"changed": True}
+
+
 async def forget(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     """Zorec stops using the service: its model source and the copy of the key go."""
     managed = load(rt)
@@ -1239,6 +1287,8 @@ async def action(rt: Runtime, name: str, p: dict[str, Any]) -> Any:
         return await connect(rt, p)
     if name == "model_service.forget":
         return await forget(rt, p)
+    if name == "model_service.follow":
+        return await follow(rt, p)
     if name == "verify:model_service.start":
         doc = rt.store.get("workload", p["workload"]) or {}
         return doc.get("state") == "running" and all(t.get("ok") for t in doc.get("tests") or [])

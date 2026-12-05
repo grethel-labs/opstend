@@ -716,44 +716,34 @@ async def back_from_connect(rt: Runtime, result: dict[str, Any]) -> None:
 
 def redefined(rt: Runtime, workload_id: str) -> Any:
     """The application as its adapter describes it now, with its settings, its secrets,
-    its host and its data: what `vulnerability_data.https` switches it to. The setting
-    `names` gets the address OpsTend reaches it at."""
-    from opstend.workloads.catalog import SettingType
+    its host and its data: what `vulnerability_data.https` switches it to. This is the
+    adapter update every application gets (`workloads.redefine`), with the setting
+    `names` set to the address OpsTend reaches it at."""
+    from opstend.workloads import redefine
     from opstend.workloads.models import Workload
 
     current = Workload.model_validate(rt.store.get("workload", workload_id) or {})
     found = rt.adapters().get(current.adapter or "")
     if found is None or connection_action(found) is None:
         raise RuntimeError(tr("The application does not say how to connect to it with TLS."))
-    values = {k: v for k, v in current.settings.items() if any(s.name == k for s in found.settings)}
-    if any(s.name == NAMES_SETTING for s in found.settings):
-        address = names_value(rt, workload_id)
-        if not address:
-            raise RuntimeError(tr("OpsTend does not know the address of {workload}.",
-                                  workload=workload_id))  # fmt: skip
-        values[NAMES_SETTING] = address
-    secret_ids: dict[str, str] = {}
-    for setting in found.settings:
-        if setting.type != SettingType.SECRET:
-            continue
-        envs = [t.env for t in setting.targets()] or [setting.name]
-        held = next((current.secrets[e] for e in envs if e in current.secrets), None)
-        if held is None:
-            raise RuntimeError(tr("The application has no key that OpsTend could use."))
-        secret_ids[setting.name] = held
-    built = found.instantiate(current.id, current.name, values, secret_ids)
-    return current.model_copy(
-        update={
-            "services": built.services,
-            "settings": built.settings,
-            "secrets": built.secrets,
-            "files": built.files,
-            "tests": built.tests,
-            "network": built.network,
-            "adapter_version": built.adapter_version,
-        },
-        deep=True,
+    key = next((s for s in found.settings if s.name == KEY_SETTING), None)
+    if key is not None and not redefine.held_secret(current, key, None):
+        raise RuntimeError(tr("The application has no key that OpsTend could use."))
+    target, _notes = redefine.rebuilt(
+        current, found, redefine.stored(current), values=_names(rt, workload_id, found)
     )
+    return target
+
+
+def _names(rt: Runtime, workload_id: str, found: Adapter) -> dict[str, Any]:
+    """The setting `names` of a new definition: the address OpsTend reaches it at."""
+    if not any(s.name == NAMES_SETTING for s in found.settings):
+        return {}
+    address = names_value(rt, workload_id)
+    if not address:
+        raise RuntimeError(tr("OpsTend does not know the address of {workload}.",
+                              workload=workload_id))  # fmt: skip
+    return {NAMES_SETTING: address}
 
 
 def reconnect_steps(rt: Runtime) -> list[str]:
@@ -777,6 +767,37 @@ def reconnect_steps(rt: Runtime) -> list[str]:
     return steps
 
 
+def reconnect_job(rt: Runtime) -> list[Any]:
+    """The steps of `reconnect_steps` with their parameters, as one job carries them."""
+    from opstend.core.jobs import Step
+
+    settings = load(rt)
+    wid = settings.workload
+    wanted = settings.model_copy(update={"provider": "managed", "workload": wid})
+    return [
+        Step(action=action, params={"workload": wid})
+        if action != "vulnerability_data.use"
+        else Step(action=action, params={"settings": wanted.model_dump(mode="json")})
+        for action in reconnect_steps(rt)
+    ]
+
+
+def adapter_update_steps(rt: Runtime, workload_id: str) -> list[Any]:
+    """How the service the scan uses is updated to a newer adapter while OpsTend reaches
+    it without TLS: switched to HTTPS with its connection read and the scan moved, in
+    one job (the card's button does the same). Empty for every other application, and
+    for this one once its connection is known: then the plain adapter update applies,
+    after which OpsTend reads the connection again by itself."""
+    settings = load(rt)
+    if settings.provider != "managed" or settings.workload != workload_id:
+        return []
+    if known_connection(rt, workload_id) is not None:
+        return []
+    if "vulnerability_data.https" not in reconnect_steps(rt):
+        return []
+    return reconnect_job(rt)
+
+
 async def to_https(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     """Switch the application to its adapter as it is now (HTTPS only, the address in
     its certificate), on the careful path of a change of settings: tried on a copy of
@@ -788,11 +809,19 @@ async def to_https(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
         await rt.write({"op": "put", "kind": "workload", "id": target.id,
                         "data": target.model_dump(mode="json")})  # fmt: skip
     else:
+        from opstend.workloads import redefine
         from opstend.workloads.models import Workload
 
+        found = rt.adapters().get(before.get("adapter") or "")
         live: Any = rt.backend
         ops = live.backup_ops()
-        await ops.configure(ops.running(p["workload"]), Workload.model_validate(target))
+        current = ops.running(p["workload"])
+        if found is not None and redefine.is_newer(current, found):
+            # The adapter update of every application, with the address in its certificate.
+            await ops.update_adapter(p["workload"], found, found.version, None,
+                                     values=_names(rt, p["workload"], found))  # fmt: skip
+        else:  # the same version: only the address in its certificate changes
+            await ops.configure(current, Workload.model_validate(target))
     await forget_connection(rt, p["workload"])
     return {"before": before}
 

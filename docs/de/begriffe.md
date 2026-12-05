@@ -30,6 +30,7 @@
 | --- | --- |
 | **Anwendung** | Eine installierte Software mit einem oder mehreren Containern |
 | **Adapter** | Die Beschreibung, wie OpsTend eine Software betreibt ([Format](../reference/adapter.md)) |
+| **Adapter-Update** | Eine installierte Anwendung, neu aufgebaut aus einer neueren Version ihres Adapters; Einstellungen, Geheimnisse und Daten bleiben ([Anwendungs-Updates](../app-updates.md#adapter-updates)) |
 | **Entwurf → getestet → freigegeben** | Zustände eigener Adapter. „Getestet“ heißt: Prüfungen in der Sandbox bestanden. Erst „freigegeben“ läuft im Betrieb |
 | **Sandbox** | Abgeschottete Kopie, die sich selbst entfernt. Beim Ausprobieren eines Adapters: kein Internet, keine echten Daten. Beim Ausprobieren eines Updates oder eines Backups: eine Kopie der Daten, und Internet nur so weit, wie die Anwendung es erreichen darf |
 | **Katalog** | Eingebaute und freigegebene Adapter |

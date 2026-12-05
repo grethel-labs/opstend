@@ -19,6 +19,16 @@ the order of fields in an answer, pre-releases (the `preview` update channel), t
 and the internals (Python modules, the protocol between nodes, the files under
 `/var/lib/opstend`).
 
+## Added since 1.0
+
+Additions keep what 1.0 offered; a client that does not know them works as before.
+
+| Where | What |
+| --- | --- |
+| `POST /api/workloads/{workload_id}/actions` | `adapter` with the action `update`: install the [adapter update](app-updates.md#adapter-updates) offered for that version |
+| `GET /api/workloads/{workload_id}/updates`, `GET /api/app-updates` | `adapter`: the adapter update offered (`current`, `version`, `images`, `changes`, `asks`, `fixes_only`, `blocked`, `failed`), or `null` |
+| `POST /api/workloads/{workload_id}/settings` | 409 for a setting that only a newer version of the application's adapter has |
+
 ## Upgrades that were tested
 
 On 2 December 2026, on lab machines: the newest patch release of every minor version

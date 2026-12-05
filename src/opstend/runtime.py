@@ -90,9 +90,9 @@ from opstend.vpn.manager import (
     rank_hubs,
     status_on,
 )
-from opstend.workloads import fence, outside
+from opstend.workloads import fence, outside, redefine
 from opstend.workloads import updates as app_versions
-from opstend.workloads.catalog import Adapter, load_builtin
+from opstend.workloads.catalog import Adapter, AdapterStatus, load_builtin
 from opstend.workloads.models import Workload
 from opstend.workloads.registry import Registry
 from opstend.zorec import selection
@@ -1289,17 +1289,51 @@ class Runtime:
         if not w.host_id or w.host_id not in self.machines:
             raise RuntimeError(tr("No managed Linux host for this workload"))
         adapter = self.adapters().get(w.adapter or "")
+        running = redefine.definition(w, adapter)
+        newer = adapter if adapter is not None and redefine.is_newer(w, adapter) else None
         previous = self.store.get("app_update", w.id)
         found = await app_versions.find(
             w,
-            adapter.update if adapter else "minor",
+            running.update if running else "minor",
             Registry(),
             self.machines[w.host_id].runner,
             app_versions.AppUpdates.model_validate(previous) if previous else None,
+            redefine.unpinned_images(newer) if newer else None,
         )
         data = found.model_dump(mode="json")
         await self.write({"op": "put", "kind": "app_update", "id": w.id, "data": data})
         return data
+
+    def adapter_update(self, w: Workload) -> tuple[redefine.AdapterUpdate | None, list[Step]]:
+        """The adapter update the catalog offers for an application, and the steps of the
+        job that installs it (see `workloads.redefine`)."""
+        found = self.adapters().get(w.adapter or "")
+        doc = self.store.get("app_update", w.id) or {}
+        offered = redefine.offer(w, found, doc.get("adapter_digests") or {})
+        if offered is None:
+            return None, []
+        own = vulndata.adapter_update_steps(self, w.id)
+        if own:
+            return offered, own
+        params = {"workload": w.id, "adapter": offered.version, "images": offered.images}
+        return offered, [Step(action="workload.update", params=params)]
+
+    def adapter_updates(self) -> list[dict[str, Any]]:
+        """Adapter updates of every application in operation, for self-management."""
+        out = []
+        for doc in self.store.list("workload"):
+            if doc.get("environment", "production") != "production":
+                continue
+            if doc.get("state") != "running":
+                continue
+            w = Workload.model_validate(doc)
+            offered, steps = self.adapter_update(w)
+            if offered is not None:
+                found = self.adapters().get(w.adapter or "")
+                curated = found is not None and found.status == AdapterStatus.CURATED
+                out.append({"workload": w.id, "offer": offered, "steps": steps,
+                            "curated": curated})  # fmt: skip
+        return out
 
     async def _check_app_updates(self) -> None:
         """Every application twice a day, one per round, to stay within registry limits."""
@@ -1714,6 +1748,7 @@ class Runtime:
             workloads=self.store.list("workload"),
             backups=self.store.list("backup"),
             app_updates=self.store.list("app_update"),
+            adapter_updates=self.adapter_updates(),
             hosts=fleet.hosts(),
             update_modes={
                 h.id: host_mode.effective(self.store, h)

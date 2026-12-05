@@ -57,6 +57,8 @@ class Observations:
     updates: list[Update] = field(default_factory=list)
     backups: list[dict[str, Any]] = field(default_factory=list)
     app_updates: list[dict[str, Any]] = field(default_factory=list)
+    # Newer adapter versions: {"workload", "offer" (AdapterUpdate), "steps", "curated"}.
+    adapter_updates: list[dict[str, Any]] = field(default_factory=list)
     hosts: list[Host] = field(default_factory=list)
     # role -> nodes it is assigned to; None when no placement is known
     roles: dict[str, list[str]] | None = None
@@ -353,7 +355,7 @@ class Reconciler:
                     )
                 )
         out += recovery.propose(obs.workloads, obs.backups, obs.nodes, obs.hosts, now, obs.name)
-        out += app_updates.propose(obs.workloads, obs.app_updates, obs.name)
+        out += app_updates.propose(obs.workloads, obs.app_updates, obs.name, obs.adapter_updates)
         out += backups.propose(
             obs.workloads,
             obs.backups,

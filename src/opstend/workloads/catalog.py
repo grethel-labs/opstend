@@ -203,6 +203,7 @@ class Adapter(Model):
             name=name,
             adapter=self.id,
             adapter_version=self.version,
+            definition=self.model_dump(mode="json"),
             services=services,
             settings=settings,
             secrets=secrets,

@@ -11,6 +11,7 @@ it runs only where the job asks for it: `ENTRY_HOST=1`, with Podman, nftables an
 without a password, and a way to github.com.
 """
 
+import functools
 import os
 import shutil
 import subprocess
@@ -179,3 +180,40 @@ async def test_a_copy_of_an_application_without_a_way_out_gets_none(here):
     outcome, log = await _try(production, "upd-closed")
     assert not outcome.ok and "no way out" in log, trial.report(outcome)
     assert not leftovers("upd-closed")
+
+
+async def test_an_adapter_update_tries_its_copy_with_the_way_out_of_the_new_definition(
+    here, monkeypatch
+):
+    """An application without a way out, whose newer adapter allows the host it needs
+    at its start: the copy of the new definition reaches that host and nothing else; with
+    the application's own way out it would have none."""
+    from opstend.core.models import Host, Platform
+    from opstend.workloads.update_ops import UpdateOps
+
+    current = application("redefined", {"egress": "none"}, here)
+    target = application("redefined", {"egress": "allowlist", "egress_hosts": [ALLOWED]}, here)
+    store = Store(":memory:")
+    store.put("workload", current.id, current.model_dump(mode="json"))
+
+    async def write(command):
+        return store.apply(command)
+
+    async def no_copies(*_args):
+        raise AssertionError("nothing is copied here")
+
+    side = Side("linux:here", "node-here", "127.0.0.1", Here())
+    host = Host(id="linux:here", name="here", platform=Platform.LINUX, address=here)
+    ops = UpdateOps(store=store, write=write, vault=Vault(store, DataKey.generate()),
+                    pull=no_copies, side=lambda _h: (side, host),
+                    restore_checks=lambda _w: None)  # fmt: skip
+    # Time for the script to say what it reached, as in the tests above.
+    monkeypatch.setattr(backups, "try_out", functools.partial(backups.try_out, settle=30))
+    outcome = await ops._try_without_data(current, target, side, target.network)
+    log = outcome.logs.get("app", "")
+    assert outcome.ok, trial.report(outcome)
+    assert "reached the allowed host" in log, log
+    for refused in ("other proxy", "lan proxy", "host proxy", "allowed direct"):
+        assert f"refused {refused}" in log, (refused, log)
+    assert not leftovers("upd-redefined"), "everything of the copy is removed"
+    assert not store.list(backups.SANDBOX)

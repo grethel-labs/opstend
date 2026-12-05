@@ -31,6 +31,82 @@ and says so. An image named by its digest (every system service's) stays named t
 way after the update; one named by its tag alone keeps its tag and runs the approved
 digest.
 
+## Adapter updates
+
+An application keeps the [adapter](adapters.md) definition it was installed with: what it
+may reach, its checks, commands, resources, volumes, services and files. An image update
+only swaps images, so a newer adapter (a new setting, another host its software must
+reach) would never reach it. When the catalog has a newer version of the application's
+adapter (one shipped with OpsTend, or one a person imported and approved), its page
+offers an **adapter update** under **Versions**: the adapter version it runs and the
+one offered, and what changes in plain words:
+
+- images, by tag and digest, and new or removed services;
+- new and removed settings, with the value each new one starts with;
+- hosts it may reach in addition or no longer, the internet, the local network;
+- new or removed ports and how they are reachable, new volumes and volumes no longer used;
+- devices and capabilities, resources, checks, commands and configuration files.
+
+Approving it builds the application again from the new definition and keeps what is
+yours: the values of your settings, the secrets OpsTend made, the data volumes, the host,
+the fixed address, its paths to other applications, and every choice you made against the
+old definition (another host it may reach, more memory, how a port is reachable, a port
+closed off). A setting the new version no longer has is dropped; one whose kind changed
+(text that became a choice, for example) goes back to the new default. The preview says
+both. A secret the new version adds is made up or composed by OpsTend, as at installation.
+
+It runs [as every update does](#how-an-update-runs): a backup, the new definition on a
+copy of the data first, then the switch, the checks, and going back to the old definition,
+its images and the data of right before on failure.
+
+**What the copy may reach.** The copy of the new definition gets the way out **the new
+definition** describes, not the old one: software that needs a host only the new version
+names (the model service downloads ClamAV signatures from `database.clamav.net` when its
+setting `malware_scan` is on) would fail on a copy without it, and the test would say
+nothing. That way out is never more than what you approve: a definition that may reach
+more than the application could before always waits for a person (see below), and the
+copy still never reaches the local network, the host or other applications. A host the new
+definition no longer names is not reached by the copy either.
+
+**When it installs by itself.** The same rules as for images, by what changes:
+
+| What changes | Installed |
+| --- | --- |
+| Only images within fix releases (or a new digest) and checks | by itself in the maintenance window, by the rule for fixes |
+| More way out (a host, the internet, the local network), a port reachable from outside, a device or a capability | **always after you approve it**, as a new major version |
+| Anything else (settings, resources, ports that go, files) | by the rule for upgrades, which asks by default |
+
+*Always ask* and *Do not offer by itself* on the application apply, and so does the kill
+switch. An adapter update that did not work is not tried again by itself.
+
+**Next to image offers.** An adapter update replaces the image offers it covers: for a
+service whose image it changes, only the adapter update is offered. For an adapter shipped
+with OpsTend no image is offered on its own while an adapter update waits: the images of a
+system service (the model service, the AI gateway, the vulnerability data service, the
+public entry, OpenBao) are tried together in the versions the adapter names, and a later
+image is offered once the application runs that version of the adapter. For an adapter of
+your own, images of services the adapter update leaves as they are are still offered. An
+image newer than the new adapter's (an earlier image update went beyond it) is kept, and
+the preview says so.
+
+**Exact bytes.** The preview names every image by its digest. An adapter that names an
+image by its tag alone gets the digest from the registry when OpsTend looks for new
+versions; until then the offer says to look first. The approval covers the adapter
+version and those digests: if the catalog has another version by then, or an image is
+offered with another digest, the preview is out of date and nothing changes.
+
+**Not offered** when the new version no longer has a volume that holds the application's
+data, or needs a value for a new setting that has no default; the offer says why and what
+to do. **Settings** of an application are those of the version it runs: a setting only a
+newer version has is refused with *Update the application to adapter version … first*.
+
+**System services.** After an adapter update (and after a change of settings, a restore
+or a move) OpsTend reads the connection of the [model service](model-service.md) Zorec
+uses again, as after its installation, and that of the
+[vulnerability data service](vulnerability-data.md#https). For the vulnerability data
+service on plain HTTP, the adapter update is the switch to HTTPS on its card: the same
+job, which also reads its connection and moves the scan to it.
+
 ## How an update runs
 
 1. The application is [backed up](backups.md).

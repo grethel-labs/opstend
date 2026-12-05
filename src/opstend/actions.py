@@ -92,8 +92,32 @@ def adapter_of(store: Store, workload_id: str) -> Any:
     return load_builtin().get(name)
 
 
+def running_adapter(store: Store, workload_id: str) -> Any:
+    """The adapter definition an application runs: the one stored with it, else the
+    catalog's as far as it applies (see `workloads.redefine.definition`)."""
+    from opstend.workloads import redefine
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", workload_id)
+    if doc is None:
+        return adapter_of(store, workload_id)
+    return redefine.definition(Workload.model_validate(doc), adapter_of(store, workload_id))
+
+
+def adapter_offer(store: Store, workload_id: str) -> Any:
+    """The adapter update offered for an application now, or None."""
+    from opstend.workloads import redefine
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", workload_id)
+    if doc is None:
+        return None
+    digests = (store.get("app_update", workload_id) or {}).get("adapter_digests") or {}
+    return redefine.offer(Workload.model_validate(doc), adapter_of(store, workload_id), digests)
+
+
 def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
-    adapter = adapter_of(store, p["workload"])
+    adapter = running_adapter(store, p["workload"])
     found = next((a for a in adapter.actions if a.id == p["command"]), None) if adapter else None
     if found is None:
         raise JobError(tr("This application has no such command."))
@@ -203,6 +227,18 @@ ADMIN_ONLY = frozenset(
 )
 
 
+async def follow_model_service(slot: Any, action: str, p: dict[str, Any]) -> None:
+    """After an application was built again: if Zorec uses it as its model service, its
+    connection is read again (a new address, a new authority, other models after an
+    adapter update). A failure is logged; the change itself succeeded."""
+    if action not in VULNERABILITY_FOLLOWS or not p.get("workload") or slot is None:
+        return
+    try:
+        await slot("model_service.follow", {"workload": p["workload"]})
+    except Exception as exc:
+        log.warning("reading the model service %s again failed: %s", p["workload"], exc)
+
+
 async def follow_vulnerability(slot: Any, action: str, p: dict[str, Any]) -> None:
     """After an application was built again: the vulnerability data slot reads its
     connection again if it is the service the scan uses. A failure is logged and left
@@ -273,6 +309,25 @@ def _version(image: str) -> str:
 
     tag, digest = tag_and_digest(image_parts(image)[2])
     return f"{tag} ({digest[:19]})" if digest else tag
+
+
+def _adapter_update_text(p: dict[str, Any], workload: str) -> str:
+    """The step of an adapter update: the version and the exact images it runs."""
+    images = p.get("images") or {}
+    if not images:
+        return tr(
+            "Update {workload} to version {version} of its adapter; its images stay. First "
+            "tried on a copy of its data",
+            workload=workload,
+            version=p["adapter"],
+        )
+    return tr(
+        "Update {workload} to version {version} of its adapter: {versions}. First tried on a "
+        "copy of its data",
+        workload=workload,
+        version=p["adapter"],
+        versions=", ".join(f"{name} {_version(image)}" for name, image in sorted(images.items())),
+    )
 
 
 def _backup_time(store: Store, p: dict[str, Any]) -> datetime:
@@ -459,12 +514,16 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.update": (
             Category.DEPLOY,
-            lambda p: tr(
-                "Update {workload}: {versions}. First tried on a copy of its data",
-                workload=w(p),
-                versions=", ".join(
-                    f"{name} {_version(image)}" for name, image in sorted(p["images"].items())
-                ),
+            lambda p: (
+                _adapter_update_text(p, w(p))
+                if p.get("adapter")
+                else tr(
+                    "Update {workload}: {versions}. First tried on a copy of its data",
+                    workload=w(p),
+                    versions=", ".join(
+                        f"{name} {_version(image)}" for name, image in sorted(p["images"].items())
+                    ),
+                )
             ),
         ),
         "workload.run_action": (
@@ -845,6 +904,16 @@ async def mark_tested(
         )
 
 
+def _adapter_facts(p: dict[str, Any], s: Store) -> Any:
+    offered = adapter_offer(s, p["workload"])
+    return [
+        (s.get("workload", p["workload"]) or {}).get("adapter_version"),
+        offered.version if offered else None,
+        sorted((offered.images if offered else {}).items()),
+        offered.blocked if offered else None,
+    ]
+
+
 def _backup_facts(p: dict[str, Any], s: Store) -> Any:
     """A restore replaces data: it must still mean the backup and application it showed."""
     record = s.get("backup", str(p.get("backup"))) or {}
@@ -911,6 +980,9 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
             k: (s.get("workload", p["workload"]) or {}).get(k)
             for k in ("services", "host_id", "environment")
         },
+        # An adapter update: the version the application runs, the one offered, and the
+        # exact images of the offer. A newer catalog or another digest makes it stale.
+        **({"adapter": _adapter_facts(p, s)} if p.get("adapter") else {}),
         # What is offered now, with digests: a tag that moved makes the preview stale.
         "offered": sorted(
             f"{i.get('service')} {i.get('candidate')}"
@@ -1501,6 +1573,7 @@ class LiveBackend:
             # The public entry follows an application that was built again or moved.
             await self.entry("follow", action, p, result)
         await follow_vulnerability(self.vulnerability, action, p)
+        await follow_model_service(self.model_service, action, p)
         return result
 
     async def _call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
@@ -1928,6 +2001,11 @@ class LiveBackend:
             )
         if p.get("backup") and ops.record(p["backup"]).workload_id != p["workload"]:
             raise RuntimeError(tr("This backup belongs to another application."))
+        if action == "workload.update" and p.get("adapter"):
+            found = adapter_of(self.store, p["workload"])
+            return dict(
+                await ops.update_adapter(p["workload"], found, p["adapter"], p.get("images") or {})
+            )
         if action == "workload.update":
             return dict(await ops.update(p["workload"], p["images"]))
         if action == "workload.recover":
@@ -1940,7 +2018,7 @@ class LiveBackend:
             own_secrets(self.store, p["workload"], p["secrets"])
             current = ops.running(p["workload"])
             target = configure.reconfigured(
-                current, adapter_of(self.store, current.id), p["settings"], p["secrets"]
+                current, running_adapter(self.store, current.id), p["settings"], p["secrets"]
             )
             return dict(await ops.configure(current, target))
         if action == "workload.backup":
