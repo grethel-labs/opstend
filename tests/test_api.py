@@ -325,3 +325,21 @@ def test_details_can_be_asked_by_name(client):
     client.rt.store.put("host", twin["id"], twin)
     again = client.get(f"/api/hosts/{host['name']}")
     assert again.status_code == 409 and twin["id"] in again.json()["detail"]
+
+
+def test_a_host_that_cannot_be_reached_is_not_shown_as_healthy(client):
+    rt = client.rt
+    # edge-01's facts are older than they may be (the demo makes them so): not reachable.
+    hosts = {h["id"]: h for h in client.get("/api/hosts").json()}
+    assert hosts["linux:edge-01"]["stale"] and hosts["linux:edge-01"]["health"] == "unknown"
+    assert hosts["linux:nuc-c"]["health"] == "ok" and not hosts["linux:nuc-c"]["stale"]
+    sites = {s["name"]: s for s in client.get("/api/overview").json()["sites"]}
+    assert (sites["External"]["ok"], sites["External"]["hosts"]) == (0, 1)
+    # A host whose OpsTend node is down, before its facts are old.
+    node = next(n for n in rt.fleet().nodes() if n.host_id == "linux:nuc-c")
+    rt.store.put("node", node.id, node.model_copy(update={"state": "down"}).model_dump(mode="json"))
+    assert client.get("/api/hosts/linux:nuc-c").json()["host"]["health"] == "unknown"
+    workshop = {s["name"]: s for s in client.get("/api/overview").json()["sites"]}["Workshop"]
+    assert workshop["ok"] == workshop["hosts"] - 1
+    # The stored facts are not changed: the health comes back with the node.
+    assert next(h for h in rt.fleet().hosts() if h.id == "linux:nuc-c").health == "ok"
