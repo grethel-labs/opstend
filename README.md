@@ -63,7 +63,7 @@ person should decide.**
   each other.
 - **Zorec, the infrastructure agent.** In the app it explains, opens the right page, draws
   diagrams and prepares jobs; in a console, `@zorec` answers about what is on the screen.
-  Other agents – Hermes Agent, Claude Code, Codex – hand it questions and tasks over MCP or
+  Other agents – for example Hermes Agent – hand it questions and tasks over MCP or
   A2A ([how](docs/agents.md)). It uses a local model or a cloud provider of your choice;
   everything else works without AI.
 - **You decide, and everything is on record.** Every change is a job: a preview in plain

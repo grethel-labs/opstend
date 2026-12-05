@@ -63,7 +63,7 @@ qualcosa solo quando deve decidere una persona.**
   ciò che nessun sistema da solo vede e spiega perché due dispositivi si raggiungono o no.
 - **Zorec, l'agente dell'infrastruttura.** Nell'app spiega, apre la pagina giusta, disegna
   diagrammi e prepara operazioni; in una console, `@zorec` risponde su ciò che è sullo
-  schermo. Altri agenti – Hermes Agent, Claude Code, Codex – gli affidano domande e compiti
+  schermo. Altri agenti – ad esempio Hermes Agent – gli affidano domande e compiti
   tramite MCP o A2A ([come](docs/agents.md), in inglese). Usa un modello locale o un
   provider cloud a tua scelta; tutto il resto funziona senza IA.
 - **Decidi tu, e tutto resta registrato.** Ogni modifica è un'operazione: un'anteprima in

@@ -65,7 +65,7 @@ te pregunta cuando debe decidir una persona.**
   o no.
 - **Zorec, el agente de infraestructura.** En la aplicación explica, abre la página
   correcta, dibuja diagramas y prepara tareas; en una consola, `@zorec` responde sobre lo
-  que hay en la pantalla. Otros agentes – Hermes Agent, Claude Code, Codex – le pasan
+  que hay en la pantalla. Otros agentes – por ejemplo Hermes Agent – le pasan
   preguntas y tareas por MCP o A2A ([cómo](docs/agents.md), en inglés). Usa un modelo local
   o el proveedor en la nube que elijas; todo lo demás funciona sin IA.
 - **Tú decides, y todo queda registrado.** Cada cambio es una tarea: una vista previa en

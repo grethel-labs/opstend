@@ -64,7 +64,7 @@ dich nur, wenn ein Mensch entscheiden soll.**
   kein einzelnes System sieht, und erklärt, warum zwei Geräte einander erreichen oder nicht.
 - **Zorec, der Infrastruktur-Agent.** In der App erklärt er, öffnet die richtige Seite,
   zeichnet Diagramme und bereitet Aufträge vor; in einer Konsole antwortet `@zorec` auf das,
-  was auf dem Bildschirm steht. Andere Agenten – Hermes Agent, Claude Code, Codex – geben
+  was auf dem Bildschirm steht. Andere Agenten – etwa Hermes Agent – geben
   ihm Fragen und Aufgaben über MCP oder A2A ([wie](docs/agents.md), englisch). Er nutzt ein
   lokales Modell oder einen Cloud-Anbieter deiner Wahl; alles andere funktioniert ohne KI.
 - **Du entscheidest, und alles ist festgehalten.** Jede Änderung ist ein Auftrag: eine Vorschau

@@ -66,7 +66,7 @@ ne vous sollicite que lorsqu'une personne doit décider.**
   joignent ou non.
 - **Zorec, l'agent d'infrastructure.** Dans l'application, il explique, ouvre la bonne page,
   dessine des schémas et prépare des tâches ; dans une console, `@zorec` répond sur ce qui
-  est à l'écran. D'autres agents – Hermes Agent, Claude Code, Codex – lui confient questions
+  est à l'écran. D'autres agents – par exemple Hermes Agent – lui confient questions
   et tâches via MCP ou A2A ([comment](docs/agents.md), en anglais). Il utilise un modèle
   local ou le fournisseur cloud de votre choix ; tout le reste fonctionne sans IA.
 - **Vous décidez, et tout est consigné.** Chaque changement est une tâche : un aperçu en mots
