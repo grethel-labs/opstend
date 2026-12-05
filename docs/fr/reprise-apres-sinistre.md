@@ -146,6 +146,43 @@ celui que vous avez téléchargé, ou celui que `opstend recovery fetch` a enreg
    Il demande le code de récupération. `--code-file` le lit plutôt dans un fichier.
 3. Connectez-vous avec votre compte comme avant.
 
+### Deux machines ne sont jamais le même contrôleur
+
+Deux machines portant le nom d'un même contrôleur revendiqueraient toutes deux sa voix.
+Avant d'écrire quoi que ce soit, la restauration vérifie si une autre machine est déjà
+le contrôleur que vous avez nommé. Elle utilise pour cela les certificats du cluster
+contenus dans la copie : seules comptent les machines de ce cluster.
+
+1. **Sa dernière adresse.** Si le contrôleur y répond encore avec son propre
+   certificat, la restauration s'arrête : *« b répond encore à 192.0.2.12 en tant que ce
+   contrôleur. Ne le restaurez que lorsque cette machine est éteinte pour de bon :
+   arrêtez OpsTend sur celle-ci ou éteignez-la, puis réessayez. »* Chaque adresse a trois
+   secondes ; une adresse qui ne répond pas, ou à laquelle autre chose répond, peut être
+   remplacée.
+2. **Les autres contrôleurs de la copie.** Chacun de ceux qui répondent en cinq secondes
+   dit ce qu'il sait :
+   - il a eu des nouvelles de ce contrôleur au cours des 90 dernières secondes : une autre
+     machine fonctionne encore en tant que lui. Éteignez cette machine, attendez deux
+     minutes et réessayez.
+   - une machine a été restaurée en tant que lui, ou l'a rejoint en tant que lui, **après
+     la création de la copie** : c'est cette machine qui est désormais le contrôleur. Si
+     elle a disparu pour de bon, restaurez à partir d'une copie plus récente ; le
+     contrôleur qui a répondu les conserve dans `/var/lib/opstend/recovery/`. Pour cela,
+     chaque restauration et chaque arrivée dans le cluster sont notées dans l'état du
+     cluster.
+
+Quand tout a pu être vérifié, elle dit auprès de qui : *« Vérifié auprès de a, c : aucune
+autre machine n'est b. »* Quand personne n'a pu être interrogé - l'ancienne adresse et les
+autres contrôleurs se taisent, comme après un vrai sinistre -, la restauration continue
+et dit qu'elle n'a pas pu vérifier. Il vous revient alors de veiller à ce que l'ancienne
+machine reste éteinte.
+
+Aucune option ne permet de restaurer malgré un refus. Chaque refus repose sur ce qu'une
+machine du cluster a dit, et chacun a une issue qui n'en a pas besoin : éteindre l'autre
+machine, ou prendre une copie plus récente. Passer outre ne ferait que créer deux machines
+avec une seule identité. La même vérification a lieu partout où une restauration
+commence, pas seulement dans cette commande.
+
 À quoi vous attendre :
 
 - Les machines qui ont survécu se reconnectent d'elles-mêmes. Le VPN d'OpsTend revient
