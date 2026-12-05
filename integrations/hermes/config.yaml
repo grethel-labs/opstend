@@ -1,0 +1,19 @@
+# Add to ~/.hermes/config.yaml. Put the AI access into ~/.hermes/.env:
+#   OPSTEND_TOKEN=ot_…
+# OpsTend's web app shows this with your address filled in (Settings → API →
+# Agent systems). Leave out ssl_verify when OpsTend's certificate is trusted already.
+mcp_servers:
+  opstend:
+    url: "https://opstend.example:8443/mcp"
+    headers:
+      Authorization: "Bearer ${OPSTEND_TOKEN}"
+    ssl_verify: "${HOME}/.hermes/opstend.crt"
+    timeout: 300
+a2a_agents:
+  zorec:
+    url: "https://opstend.example:8443"
+    auth:
+      type: bearer
+      token: "${OPSTEND_TOKEN}"
+    timeout: 300
+    capabilities: [infrastructure, operations]

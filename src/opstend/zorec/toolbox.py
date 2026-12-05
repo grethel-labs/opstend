@@ -8,7 +8,7 @@ person presses one. And it has tools of its own for acting in the app.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -37,18 +37,35 @@ class Toolbox:
     and never more than an operator.
     """
 
-    def __init__(self, app: ASGIApp, person: Session, record: Callable[..., Any]) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        person: Session,
+        record: Callable[..., Any],
+        *,
+        prepare: Callable[[Tool, dict[str, Any], str], Awaitable[str]] | None = None,
+        propose_only: bool = False,
+    ) -> None:
+        """`prepare` (for another AI program whose access may prepare changes): a changing
+        tool prepares its job at once, and the model reads the real result. `propose_only`
+        (for an access that may only look): changing tools only record what a person
+        could do; nothing is prepared.
+        """
         self.app = app
         most = min(person.role, Role.OPERATOR, key=RANK.__getitem__)
         self.session = Session(
             "", f"zorec:{person.user}", person.name, most, "", 0, lang=person.lang, ai=True
         )
         self.note = server.audit_with(record)
+        self.prepare = prepare
+        self.propose_only = propose_only
 
     def looking(self) -> list[Tool]:
         return [tool for tool in server.allowed(self.session, FOR_ZOREC) if not tool.changes]
 
     def changing(self) -> list[Tool]:
+        if self.propose_only:  # they only record a proposal, so the role does not matter
+            return [tool for tool in FOR_ZOREC if tool.changes]
         return [tool for tool in server.allowed(self.session, FOR_ZOREC) if tool.changes]
 
     def client(self, local: Sequence[server.Local]) -> Client:
@@ -86,8 +103,12 @@ def _text(value: Any, limit: int) -> str:
     return str(value or "")[:limit]
 
 
-def offers(toolbox: Toolbox, found: Collected) -> list[server.Local]:
-    """Every changing tool the person may use, as an offer: a button, nothing else."""
+def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[server.Local]:
+    """Every changing tool the person may use, as an offer: a button, nothing else. For
+    another AI program (`agent`) whose access may prepare changes, the call prepares the
+    job at once (`Toolbox.prepare`) and the model reads what really happened; a person
+    then approves it. For an access that may only look, it records a proposal.
+    """
 
     def make(tool: Tool) -> server.Local:
         schema = tool.input_schema()
@@ -100,17 +121,35 @@ def offers(toolbox: Toolbox, found: Collected) -> list[server.Local]:
         async def offer(arguments: dict[str, Any]) -> str:
             label = _text(arguments.pop("label", ""), 80)
             bridge.request_for(tool, arguments)  # says at once what is wrong with them
+            if agent and toolbox.prepare is not None:
+                return await toolbox.prepare(tool, arguments, label or tool.title)
             if len(found.offers) >= 5:
                 raise bridge.ToolError("five buttons are enough for one answer")
             found.offers.append(
                 {"title": label or tool.title, "tool": tool.name, "arguments": arguments}
             )
+            if agent:
+                return (
+                    "Recorded as a proposal. Nothing was prepared: this access may only look. "
+                    "A person can do it in OpsTend."
+                )
             return "The person now has a button for this. Nothing has happened yet."
 
+        if agent and toolbox.prepare is not None:
+            lead = (
+                "Prepares a job now and returns its id, or why it could not be prepared. "
+                "The job waits until a person approves it in OpsTend. "
+            )
+        elif agent:
+            lead = "Records what a person could do in OpsTend; prepares nothing. "
+        else:
+            lead = (
+                "Offers the person a button. Only if they press it is a job prepared, "
+                "which they then approve. "
+            )
         spec = types.Tool(
             name=tool.name,
-            description="Offers the person a button. Only if they press it is a job prepared, "
-            "which they then approve. " + tool.description.replace("It does NOT run: ", ""),
+            description=lead + tool.description.replace("It does NOT run: ", ""),
             input_schema=schema,
         )
         return server.Local(spec, offer)

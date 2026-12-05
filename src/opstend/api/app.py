@@ -22,7 +22,7 @@ from opstend import __version__, actions, i18n, system_services, webtls
 from opstend import metrics as opstend_metrics
 from opstend import setup as first_start
 from opstend.adapters.base import Capability
-from opstend.ai_tools import bridge
+from opstend.ai_tools import a2a, bridge
 from opstend.ai_tools import catalog as tools_catalog
 from opstend.ai_tools import http as mcp_http
 from opstend.ai_tools import server as mcp_server
@@ -57,6 +57,7 @@ from opstend.api.auth import (
     new_api_token,
     parse_api_token,
 )
+from opstend.api.names import by_id_or_name
 from opstend.builder import sources
 from opstend.cluster import placement, rollout
 from opstend.cluster.consensus import NotLeader
@@ -64,7 +65,7 @@ from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
 from opstend.cluster.placement import ROLES
 from opstend.core.jobs import Job, JobError, JobState, Step
-from opstend.core.models import Guest, GuestKind, Host, Platform
+from opstend.core.models import GuestKind, Platform
 from opstend.core.policy import Policy
 from opstend.core.store import StaleKey
 from opstend.deploy import analyzer
@@ -253,27 +254,6 @@ async def fetch_repo(url: str) -> tuple[dict[str, str], str | None]:
         return await sources.fetch_github(url)
     except sources.SourceError as exc:
         raise HTTPException(422, str(exc)) from exc
-
-
-def by_id_or_name[T: (Host, Guest)](items: list[T], wanted: str, missing: str) -> T:
-    """One item by its id, or by a name that only it has (people and models use names).
-    Several items of that name: 409 with their ids."""
-    found = next((x for x in items if x.id == wanted), None)
-    if found is not None:
-        return found
-    named = [x for x in items if x.name.lower() == wanted.strip().lower()]
-    if len(named) == 1:
-        return named[0]
-    if named:
-        raise HTTPException(
-            409,
-            tr(
-                "Several systems are called {name}. Use one of these ids: {ids}",
-                name=wanted,
-                ids=", ".join(sorted(x.id for x in named)[:6]),
-            ),
-        )
-    raise HTTPException(404, missing)
 
 
 def build_app(rt: Runtime) -> FastAPI:
@@ -972,6 +952,8 @@ def build_app(rt: Runtime) -> FastAPI:
         }
         if body.action not in allowed:
             raise HTTPException(422, "unknown action")
+        # Models and people use names: a name that only one VM or container has works too.
+        guest_id = by_id_or_name(rt.fleet().guests(), guest_id, tr("VM or container not found")).id
         params = {**body.params, "guest": guest_id}
         if body.action == "clone":
             params = {
@@ -1581,6 +1563,9 @@ def build_app(rt: Runtime) -> FastAPI:
         """Ask Zorec. `mode` `edit` lets it prepare jobs (operators). The answer can contain text,
         links, proposed jobs, actions in the app and commands.
         """
+        if s.ai:
+            # AI programs ask at /api/zorec/agent, with its permission, limits and records.
+            raise HTTPException(403, tr("This is for people. AI programs use ask_zorec."))
         mode = body.mode if RANK[s.role] >= RANK[Role.OPERATOR] else Mode.READ
         answer = await rt.zorec().ask(
             body.question,
@@ -1659,7 +1644,7 @@ def build_app(rt: Runtime) -> FastAPI:
     # -- web app -----------------------------------------------------------
 
     # Serve only files that exist in the built web app, by exact name.
-    def ai_access(request: Request) -> Session:
+    def ai_access(request: Request, via: str = "mcp") -> Session:
         value = bearer_value(request)
         try:
             if value is None:
@@ -1671,6 +1656,10 @@ def build_app(rt: Runtime) -> FastAPI:
             raise PermissionError(str(exc.detail)) from exc
         found.ai, found.user = True, f"ai:{found.name}"
         found.lang = i18n.pick(request.headers.get("accept-language"), "en")
+        # Who the program says it is (MCP replaces this with its clientInfo when sent).
+        found.agent = request.headers.get("user-agent", "")[:80]
+        found.via = via
+        found.origin = f"{request.url.scheme}://{request.headers.get('host', request.url.netloc)}"
         return found
 
     def no_ai_here(_request: Request) -> str | None:
@@ -1686,6 +1675,12 @@ def build_app(rt: Runtime) -> FastAPI:
     mcp = mcp_http.Endpoint(app, ai_access, no_ai_here, mcp_server.audit_with(rt.audit.record))
     app.state.mcp = mcp
     app.router.routes.append(Route("/mcp", endpoint=mcp, methods=["GET", "POST", "DELETE"]))
+    agent = a2a.Endpoint(app, lambda request: ai_access(request, "a2a"), no_ai_here)
+    app.state.a2a = agent
+    app.router.routes.append(Route(a2a.PATH, endpoint=agent, methods=["POST"]))
+    app.router.routes.append(
+        Route(a2a.CARD_PATH, endpoint=a2a.CardEndpoint(no_ai_here), methods=["GET"])
+    )
 
     @app.get("/metrics", tags=["API tokens"], response_class=Response)
     async def metrics(_: Session = Depends(viewer)) -> Response:

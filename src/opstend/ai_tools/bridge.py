@@ -34,6 +34,22 @@ class ToolError(Exception):
     """Why a call did not work, in words the model can act on."""
 
 
+def refusal(exc: ToolError) -> tuple[str, str]:
+    """The HTTP status of a refused call (or "") and its words, without the JSON quoting."""
+    status, sep, detail = str(exc).partition(": ")
+    if not sep or not status.isdigit():
+        return "", str(exc)
+    try:
+        found = json.loads(detail)
+    except ValueError:
+        found = detail
+    return status, found if isinstance(found, str) else detail
+
+
+def reason(exc: ToolError) -> str:
+    return refusal(exc)[1]
+
+
 def request_for(tool: Tool, arguments: dict[str, Any]) -> tuple[str, dict[str, Any], Any]:
     """The path, query and body of a call; refuses what the tool does not take."""
     schema = tool.input_schema()

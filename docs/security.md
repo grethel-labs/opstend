@@ -24,7 +24,33 @@ Who might attack and what is left over: [threat model](threat-model.md).
 | Notification → approval | Off by default. A link is signed by a key of the cluster (HMAC-SHA256), names one job as previewed and one account, lasts four hours and works once (remembered on every node); opening it decides nothing; the account's role is checked when it is used; changes that need an administrator are never approved this way; turning the feature off deletes the key. Web Push messages are encrypted for the browser (RFC 8291); push services must be public HTTPS addresses |
 | Releases → nodes | Sigstore signature of SHA256SUMS bound to the release workflow identity; checksum of the wheel; every dependency installed at the version the release was tested with (its `uv.lock` travels in the wheel); fail closed; automatic rollback when the new version is unhealthy |
 | Model → actions | Model output is data; actions are checked against the registry and need the same approval as any job |
-| Other AI programs → OpsTend ([MCP](mcp.md)) | A separate AI access that works only on `/mcp`; at most the operator role; no tool approves a job or touches a secret, and the approving routes refuse AI sessions; foreign browser origins refused; every call audited |
+| Other AI programs → OpsTend ([MCP](mcp.md)) | A separate AI access that works only on `/mcp` and `/a2a`; at most the operator role; no tool approves a job or touches a secret, and the approving routes refuse AI sessions; foreign browser origins refused; every call audited |
+| Other agents → Zorec ([MCP `ask_zorec`, A2A](agents.md)) | The same AI access decides what Zorec sees and whether it prepares jobs; a prepared job waits for a person; Zorec gets no shell, no console and no app for another program; its model and the permission to send fleet data out are OpsTend's settings, never the caller's; 20 questions per access in 5 minutes; every question audited with access, protocol and jobs; one switch turns it off |
+
+## Other agent systems
+
+Agent systems such as Hermes Agent, Claude Code or Codex can ask Zorec questions and
+hand it tasks over MCP (`ask_zorec`) or A2A ([how](agents.md)). What holds whatever the
+other agent does:
+
+- **The AI access decides.** Zorec gets the access's rights, never more than an operator.
+  A look-only access gets answers and proposals, never a prepared job.
+- **A person approves.** Zorec's changes become jobs requested by `ai:<access>`; no
+  protocol has a way to approve, and the approving routes refuse AI sessions.
+- **Less than in the app.** For another program Zorec has no shell commands, no console
+  and no app to act in, whatever the settings allow for people.
+- **OpsTend's model rules.** The model, and whether fleet data may leave the network, are
+  OpsTend's settings. A model outside the network without that permission is not used.
+- **Limited and recorded.** 20 questions per access in 5 minutes; each question is in the
+  audit log (`zorec.agent`) with the access, the protocol, the jobs and the model. The
+  program's own name is recorded as it gives it, which proves nothing.
+- **Switchable.** *Work for other AI agents* under Settings → Zorec & AI turns it off.
+
+What OpsTend cannot control is what the other agent does with its other tools and with
+the answers. An answer contains names and states of your fleet; give that agent only an
+access with the rights it needs, and read a prepared job before you approve it. The Agent
+Card at `/.well-known/agent-card.json` is public, like the sign-in page: it says that
+Zorec is there and which version, nothing about the fleet.
 
 ## Machines at another site
 

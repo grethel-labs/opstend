@@ -58,6 +58,8 @@ VIEWER_MAY = {
     ("PUT", "/api/session/lang"),
     ("POST", "/api/network/explain"),
     ("POST", "/api/zorec"),
+    # A look-only AI access asks Zorec there; a viewer prepares nothing (test_zorec_agents.py).
+    ("POST", "/api/zorec/agent"),
     ("PUT", "/api/account/password"),
     ("POST", "/api/account/second-factor"),
     ("POST", "/api/account/second-factor/confirm"),

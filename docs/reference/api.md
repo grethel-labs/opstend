@@ -216,6 +216,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/zorec/providers/test` | admin | Try a model provider before saving it |
 | `GET /api/zorec/selection` | admin | The state and recent results of the automatic model search |
 | `POST /api/zorec/selection` | admin | Start the automatic model search now |
+| `POST /api/zorec/agent` | viewer | Zorec as an agent for other AI programs (MCP `ask_zorec`, A2A) |
 | `POST /api/zorec/console` | admin | `@zorec` in a console: explain the output and propose commands, which run only when you press Enter |
 | `POST /api/zorec/run` | admin | Run a command Zorec proposed in the chat, if the settings allow it |
 | `POST /api/policy/preset` | admin | Apply an automation preset: `careful`, `balanced` or `full` |
@@ -2490,6 +2491,23 @@ Role: **admin**.
 Start the automatic model search now.
 
 Role: **admin**.
+
+### `POST /api/zorec/agent`
+
+Zorec as an agent for other AI programs (MCP `ask_zorec`, A2A). Only an AI access
+reaches it. Answers what the access may see; with `prepare` and an access that may
+prepare changes, the jobs Zorec proposes are prepared and wait for a person's
+approval. At most 20 questions per access in 5 minutes.
+
+Role: **viewer**.
+
+Body (`AgentAsk`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `question` | string | **required** | The question or task |
+| `prepare` | boolean | `false` | Prepare the jobs Zorec proposes; they wait for a person's approval. Needs an access that may prepare changes. |
+| `history` | list of Turn |  | Earlier turns of this conversation |
 
 ### `POST /api/zorec/console`
 

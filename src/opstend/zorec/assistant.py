@@ -133,6 +133,20 @@ Rules:
 TOOL_EDIT_RULE = """- To suggest a change, call the matching prepare_* tool: the person only gets a
   button. Say what the button would do; do not say it is done or prepared."""
 TOOL_READ_RULE = "- Read-only mode: do not suggest changes."
+TOOL_AGENT_EDIT_RULE = """- To make a change, first look the object up with a list_* or get_* tool and use its
+  id; then call the matching prepare_* tool. The call prepares a job at once and returns its
+  id, or why it could not be prepared. A prepared job waits until a person approves it in
+  OpsTend. Report only what the calls returned: never say a job was prepared when the call
+  failed, and never say a change is done."""
+AGENT_LOOK_RULE = """- This access may only look: nothing can be prepared or changed through it. When asked
+  for a change, say so plainly and that a person can do it in OpsTend. Never ask for a
+  confirmation: there is nothing to confirm here."""
+TOOL_AGENT_LOOK_RULE = """- This access may only look: nothing can be prepared or changed through it. If you are
+  asked for a change, call the matching prepare_* tool only to record what a person could do;
+  it prepares nothing. Say plainly that this access may only look and that a person can do it
+  in OpsTend. Never ask for a confirmation: there is nothing to confirm here."""
+AGENT_RULE = """- You answer another AI program that acts for a person, not a person in the app. Give
+  names, ids and states plainly; there are no pages, buttons or shell commands for it."""
 TOOL_UI_RULE = """- You can act in the app: open_page, highlight, fill_field and show_diagram.
   Pages: {pages}."""
 TOOL_RUN_RULE = """- To look into a machine or a container, use propose_command. {change} While you wait
@@ -263,6 +277,28 @@ LANGUAGE_NAMES = {
     "nl": "Dutch",
     "pl": "Polish",
 }
+
+
+_FORGES = ("github.", "gitlab.", "codeberg.")
+
+
+def repository(text: str) -> str | None:
+    """The first repository address in a text: an http(s) address with `.git` in it, or one
+    on GitHub, GitLab or Codeberg. Word by word, so a long text costs linear time."""
+    for word in text.split():
+        start = min(
+            (i for i in (word.find("http://"), word.find("https://")) if i >= 0), default=-1
+        )
+        if start < 0:
+            continue
+        word = word[start:]
+        rest = word.split("://", 1)[1]
+        end = rest.rfind(".git")
+        if end > 0:
+            return word[: len(word) - len(rest) + end + 4]
+        if rest.startswith(_FORGES) and len(rest) > rest.index(".") + 1:
+            return word
+    return None
 
 
 class Zorec:
@@ -784,7 +820,7 @@ class Zorec:
                     if self.can(Capability.GUIDE)
                     else [],
                 )
-        url = re.search(r"https?://\S+\.git|https?://(github|gitlab|codeberg)\.\S+", q)
+        url = repository(q)
         if url or re.search(_any("deploy"), ql):
             text = tr(
                 "Give me the repository URL. I read the Compose file or Containerfile, propose a configuration and show you what will happen before anything starts."
@@ -794,7 +830,7 @@ class Zorec:
                     ProposedAction(
                         tr("Analyze repository"),
                         "deploy.analyze",
-                        {"repo": url.group(0)},
+                        {"repo": url},
                     )
                 ]
                 if url and mode == Mode.EDIT
@@ -940,14 +976,18 @@ class Zorec:
         lang: str,
         history: list[dict[str, str]],
         ruled: Answer | None,
+        agent: bool = False,
     ) -> Answer:
         """The model looks things up itself, with Zorec's tools over MCP."""
         found = Collected()
         local: list[server.Local] = []
-        rules = []
+        rules = [AGENT_RULE] if agent else []
         if mode == Mode.EDIT:
-            local += offers(toolbox, found)
-            rules.append(TOOL_EDIT_RULE)
+            local += offers(toolbox, found, agent=agent)
+            if not agent:
+                rules.append(TOOL_EDIT_RULE)
+            else:
+                rules.append(TOOL_AGENT_LOOK_RULE if toolbox.propose_only else TOOL_AGENT_EDIT_RULE)
         else:
             rules.append(TOOL_READ_RULE)
         if self.can(Capability.GUIDE):
@@ -1078,7 +1118,9 @@ class Zorec:
         lang: str | None = None,
         history: list[dict[str, str]] | None = None,
         toolbox: Toolbox | None = None,
+        agent: bool = False,
     ) -> Answer:
+        """`agent`: the question comes from another AI program (see `zorec.agents`)."""
         question = question.strip()[:2000]
         lang = lang or i18n.current.get()
         if not self.can(Capability.PROPOSE):
@@ -1116,6 +1158,10 @@ class Zorec:
             if self.can(Capability.EXECUTE) and self.run_mode != "off"
             else "",
         )
+        if agent:
+            system += "\n" + AGENT_RULE
+            if toolbox is not None and toolbox.propose_only:
+                system += "\n" + AGENT_LOOK_RULE
         reply = None
         error: ProviderError | None = None
         used: Provider | None = None
@@ -1123,7 +1169,7 @@ class Zorec:
             if toolbox is not None and uses_tools(provider):
                 try:
                     return await self._with_tools(
-                        provider, toolbox, question, page, mode, lang, history or [], ruled
+                        provider, toolbox, question, page, mode, lang, history or [], ruled, agent
                     )
                 except ToolsUnsupported as exc:
                     log.info("%s cannot call tools: %s", provider.model, exc)

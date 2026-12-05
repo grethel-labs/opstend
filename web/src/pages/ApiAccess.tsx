@@ -3,10 +3,39 @@ import { api } from "../api";
 import { Copy } from "../components/Copy";
 import { Icon } from "../components/Icon";
 import { Card, Dialog, Empty, Loading } from "../components/ui";
-import { useCan, useData, useLang, useT, when } from "../lib";
+import { useCan, useData, useLang, useSession, useT, when } from "../lib";
 
 type Token = { id: string; name: string; role: string; kind?: "api" | "ai"; created_by: string; created_at: number; expires: number | null; expired: boolean };
 type Certificate = { pem: string; fingerprint: string; names: string[]; address: string; covers: boolean };
+type Made = { token: string; kind: "api" | "ai"; hermes?: boolean };
+
+/** What Hermes Agent's ~/.hermes/config.yaml needs: OpsTend over MCP and Zorec over A2A.
+ * The token stays in ~/.hermes/.env; Hermes fills in ${OPSTEND_TOKEN}. */
+export function hermesConfig(origin: string, certificate: boolean): string {
+  return [
+    "mcp_servers:",
+    "  opstend:",
+    `    url: "${origin}/mcp"`,
+    "    headers:",
+    '      Authorization: "Bearer ${OPSTEND_TOKEN}"',
+    ...(certificate ? ['    ssl_verify: "${HOME}/.hermes/opstend.crt"'] : []),
+    "    timeout: 300",
+    "a2a_agents:",
+    "  zorec:",
+    `    url: "${origin}"`,
+    "    auth:",
+    "      type: bearer",
+    '      token: "${OPSTEND_TOKEN}"',
+    "    timeout: 300",
+    "    capabilities: [infrastructure, operations]",
+  ].join("\n");
+}
+
+/** Download and enable the OpsTend plugin for Hermes (its skill), from this version's release. */
+export function hermesPlugin(version: string): string {
+  const url = `https://github.com/grethel-labs/opstend/releases/download/v${version}/opstend-hermes-plugin.tar.gz`;
+  return `mkdir -p ~/.hermes/plugins && curl -fsSL ${url} | tar -xz -C ~/.hermes/plugins && hermes plugins enable opstend`;
+}
 
 /** Access for programs: API tokens for scripts, and AI access over MCP. */
 export function ApiAccess() {
@@ -18,7 +47,7 @@ export function ApiAccess() {
   const [role, setRole] = useState("operator");
   const [days, setDays] = useState(90);
   const [kind, setKind] = useState<"api" | "ai">("api");
-  const [created, setCreated] = useState<{ token: string; kind: "api" | "ai" } | null>(null);
+  const [created, setCreated] = useState<Made | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!isAdmin) return <Card title="API"><p className="muted">{t("Only administrators can manage API tokens.")}</p></Card>;
   if (!data) return <Loading />;
@@ -72,6 +101,7 @@ export function ApiAccess() {
         {error && <div className="banner warn">{error}</div>}
       </Card>
       <McpCard origin={origin} />
+      <AgentsCard taken={data.map((x) => x.name)} onCreated={(token) => { setCreated({ token, kind: "ai", hermes: true }); reload(); }} />
       <Card title={t("Use the API")}>
         <div className="stack small">
           <Copy value={`curl -H "Authorization: Bearer $OPSTEND_TOKEN" ${origin}/api/hosts`} label="curl" />
@@ -83,7 +113,8 @@ export function ApiAccess() {
         <div className="stack" data-testid="new-token">
           <p className="small">{t("Copy it now. It cannot be shown again.")}</p>
           {created && <Copy value={created.token} label={created.kind === "ai" ? t("AI access") : t("API token")} />}
-          {created?.kind === "ai" && (
+          {created?.hermes && <HermesSteps origin={origin} token={created.token} />}
+          {created?.kind === "ai" && !created.hermes && (
             <>
               <p className="small">{t("Give your AI program this address and the token. For Claude Code, one command does it:")}</p>
               <Copy value={`claude mcp add --transport http opstend ${origin}/mcp --header "Authorization: Bearer ${created.token}"`} label="Claude Code" />
@@ -94,6 +125,66 @@ export function ApiAccess() {
         </div>
       </Dialog>
     </>
+  );
+}
+
+/** Agent systems such as Hermes Agent: one click makes their access, with least rights. */
+function AgentsCard({ taken, onCreated }: { taken: string[]; onCreated: (token: string) => void }) {
+  const t = useT();
+  const [role, setRole] = useState("viewer");
+  const [error, setError] = useState<string | null>(null);
+  async function connect() {
+    setError(null);
+    let name = "hermes";
+    for (let n = 2; taken.includes(name); n++) name = `hermes-${n}`;
+    try {
+      const r = await api.post<{ token: string }>("/api/tokens", { name, role, days: 90, kind: "ai" });
+      onCreated(r.token);
+    } catch (e) {
+      setError(String((e as Error).message));
+    }
+  }
+  return (
+    <Card title={t("Agent systems: Hermes Agent and others")} sub={t("Zorec works as an infrastructure agent inside other agent systems. They ask it questions or hand it tasks over MCP or A2A; changes become jobs that you approve here.")}>
+      <div className="stack small" data-testid="agent-systems">
+        <div className="row wrap">
+          <label className="lbl">{t("Rights")}<select className="field" name="agent-role" value={role} onChange={(e) => setRole(e.target.value)}>
+            <option value="viewer">{t("Look only")}</option><option value="operator">{t("Look and prepare changes (you approve them)")}</option>
+          </select></label>
+          <button className="btn primary" onClick={connect}><Icon name="plus" size={14} />{t("Connect Hermes Agent")}</button>
+        </div>
+        <p className="muted">{t("This creates an AI access for 90 days and shows what to paste into Hermes. Other agent systems use the same access: Claude Code, Codex and any program that speaks MCP or A2A.")}</p>
+        {error && <div className="banner warn">{error}</div>}
+      </div>
+    </Card>
+  );
+}
+
+/** The steps in Hermes, with the new access filled in. */
+function HermesSteps({ origin, token }: { origin: string; token: string }) {
+  const t = useT();
+  const { session } = useSession();
+  const { data: cert } = useData<Certificate>("/api/web-certificate");
+  const download = cert ? `data:application/x-pem-file;charset=utf-8,${encodeURIComponent(cert.pem)}` : "";
+  let shown = 0;
+  const step = () => `${++shown}. `;
+  return (
+    <div className="stack" data-testid="hermes-steps">
+      <p className="small">{step()}{t("Put the token into Hermes's secrets file ~/.hermes/.env:")}</p>
+      <Copy value={`OPSTEND_TOKEN=${token}`} label="~/.hermes/.env" />
+      {cert && (
+        <>
+          <p className="small">{step()}{t("Save OpsTend's certificate as ~/.hermes/opstend.crt, so that Hermes trusts this address:")}</p>
+          <div className="row wrap"><a className="btn small" download="opstend.crt" href={download}>{t("Download certificate")}</a></div>
+        </>
+      )}
+      <p className="small">{step()}{t("Add this to ~/.hermes/config.yaml:")}</p>
+      <Copy value={hermesConfig(origin, !!cert)} label="~/.hermes/config.yaml" block />
+      <p className="small">{step()}{t("Install the OpsTend plugin, which teaches Hermes when to ask Zorec and that you approve every change. Then start a new Hermes session.")}</p>
+      <Copy value={hermesPlugin(session.version)} label={t("Command")} />
+      <p className="small muted">{t("Zorec as an A2A agent also needs Hermes's a2a tools: hermes tools enable a2a --platform cli")}</p>
+      {cert && <p className="small muted">{t("Over A2A, Hermes trusts only the certificates of its system: add opstend.crt to them (Debian and Ubuntu: copy it to /usr/local/share/ca-certificates/ and run sudo update-ca-certificates).")}</p>}
+    </div>
   );
 }
 

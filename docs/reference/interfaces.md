@@ -14,7 +14,9 @@ interface must update this page.
 | Second factor | **TOTP** (RFC 6238), recovery codes | tested against the RFC's vectors |
 | Sign-in through your identity provider | **OpenID Connect** Authorization Code flow with **PKCE** (RFC 7636, S256), discovery, keys from **JWKS** (RFC 7517), asymmetric signatures only | groups map to roles; the local emergency account stays |
 | Approving from a notification | a link with an **HMAC-SHA256** signature, one job, one account, four hours, once | [notifications](../notifications.md#approving-from-the-notification) |
-| AI programs | **Model Context Protocol** 2026-07-28 and 2025-11-25 … 2024-11-05, Streamable HTTP | [MCP](../mcp.md) |
+| AI programs | **Model Context Protocol** 2026-07-28 and 2025-11-25 … 2024-11-05, Streamable HTTP | [MCP](../mcp.md); `ask_zorec` hands Zorec a question or a task |
+| Zorec as an agent for other agent systems | **Agent2Agent (A2A) 1.0**, JSON-RPC 2.0 binding: Agent Card at `/.well-known/agent-card.json`, `SendMessage`, `GetTask`, `ListTasks`, `CancelTask` at `/a2a`, `A2A-Version: 1.0`, the AI access as a **Bearer** token (RFC 6750) | no streaming and no push notifications (the card says so; those methods answer with A2A's own errors); no signed Agent Card. [Use Zorec from Hermes and other agents](../agents.md) |
+| Instructions for other agents | **Agent Skills** (`SKILL.md`), packed as an **Agent Plugins 1.0** package (`plugin.json` and `skills/`) | the connection is not in the package: Agent Plugins forbids credentials in it and allows no variables in addresses. Tested with Hermes Agent 0.23.3 |
 | Monitoring | **Prometheus text exposition** 0.0.4 at `/metrics` | read with any API token |
 | Desired state | YAML described by **JSON Schema** 2020-12: [apply](apply.schema.json), [adapters](adapter.schema.json) | editors check files with it |
 | Adapters from repositories | **Compose Specification** and Containerfiles are read to draft an adapter | the adapter format itself is OpsTend's own |

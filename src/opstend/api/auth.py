@@ -75,6 +75,11 @@ class Session:
     ai: bool = False
     signed_in_at: float = 0.0  # wall clock; how fresh the proof of identity is
     source: str = "local"  # or "oidc": signed in at an identity provider
+    # An AI program over MCP or A2A: what it calls itself (its own word, not proven),
+    # which protocol, and the address it used to reach OpsTend (for links back).
+    agent: str = ""
+    via: str = ""
+    origin: str = ""
 
 
 @dataclass

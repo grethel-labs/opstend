@@ -396,6 +396,7 @@
     "body:question"
    ],
    "body": [
+    "prepare",
     "question"
    ]
   },
@@ -1313,6 +1314,16 @@
     "history",
     "mode",
     "page",
+    "question"
+   ]
+  },
+  "POST /api/zorec/agent": {
+   "required": [
+    "body:question"
+   ],
+   "body": [
+    "history",
+    "prepare",
     "question"
    ]
   },

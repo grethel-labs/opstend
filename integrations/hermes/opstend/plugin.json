@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "opstend",
+  "version": "1.0.0",
+  "description": "Zorec, OpsTend's infrastructure agent, in your agent: when to ask it, how to hand it tasks, and that a person approves every change in OpsTend. The connection itself (MCP and A2A, with an AI access) is set in the agent's own configuration.",
+  "author": { "name": "grethel-labs", "url": "https://github.com/grethel-labs" },
+  "homepage": "https://grethel-labs.github.io/opstend/agents/",
+  "repository": "https://github.com/grethel-labs/opstend",
+  "license": "Apache-2.0",
+  "keywords": ["infrastructure", "operations", "homelab", "mcp", "a2a", "opstend", "zorec"]
+}
