@@ -185,7 +185,8 @@ che una macchina del cluster ha detto, e ognuno ha una via d'uscita che non ne h
 bisogno: sostituire il controller nel cluster che funziona, spegnere l'altra macchina,
 oppure usare una copia più recente. Andare oltre
 creerebbe soltanto due macchine con un'unica identità. Lo stesso controllo avviene
-ovunque inizi un ripristino, non solo in questo comando.
+nella prima schermata di una nuova installazione (**Ripristina il mio OpsTend**); lì un
+rifiuto compare nella tua lingua.
 
 Cosa aspettarsi:
 

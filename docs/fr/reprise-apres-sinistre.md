@@ -196,8 +196,8 @@ Aucune option ne permet de restaurer malgré un refus. Chaque refus repose sur c
 machine du cluster a dit, et chacun a une issue qui n'en a pas besoin : remplacer le
 contrôleur dans le cluster qui fonctionne, éteindre l'autre machine, ou prendre une copie
 plus récente. Passer outre ne ferait que créer deux machines
-avec une seule identité. La même vérification a lieu partout où une restauration
-commence, pas seulement dans cette commande.
+avec une seule identité. La même vérification a lieu sur le premier écran d'une
+nouvelle installation (**Restaurer mon OpsTend**) ; un refus y apparaît dans votre langue.
 
 À quoi vous attendre :
 
