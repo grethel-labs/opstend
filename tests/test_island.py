@@ -104,7 +104,7 @@ class Fake:
         self.backups.append(ident)
         return {"bytes": 10}
 
-    async def forget(self, w, ident):
+    async def forget(self, w, ident, _form):
         self.forgotten.append(ident)
 
     async def cut_off(self):
@@ -452,6 +452,40 @@ async def test_an_island_writes_nothing_to_the_cluster(monkeypatch):
 # --- local backups --------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("password", ["pw", None])
+async def test_backups_while_cut_off_go_into_the_applications_repository(monkeypatch, password):
+    """Like the cluster's backups, into the restic repository on the machine, with the
+    password the cluster made; without it here, a full copy. An island makes none.
+    """
+    from opstend.workloads import backups as copies
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    found = island.for_runtime(rt)  # type: ignore[arg-type]
+    if password:
+        rt.store.put("secret", copies.key_id("shop"), {"id": copies.key_id("shop")})
+        monkeypatch.setattr(rt.vault, "reveal", lambda sid: password)
+    rt.machines = {"linux:far": SimpleNamespace(runner="runner")}  # type: ignore[assignment]
+    made, deleted = [], []
+
+    async def create(w, record, source, storage, pull, leave_stopped=False, key="", known=None,
+                     found=None):  # fmt: skip
+        made.append((key, known))
+        record.format = copies.Format.RESTIC if key else copies.Format.TREE
+        return record
+
+    async def delete(record, runner, key=""):
+        deleted.append((record.id, record.format, key))
+
+    monkeypatch.setattr(copies, "create", create)
+    monkeypatch.setattr(copies, "delete", delete)
+    done = await found.host.backup(workload(), "island1")  # type: ignore[misc]
+    assert made == [(password or "", None)], "never asks to clear what the cluster keeps"
+    assert done["format"] == ("restic" if password else "tree")
+    await found.host.forget_backup(workload(), "island1", done["format"])  # type: ignore[misc]
+    assert deleted == [("island1", done["format"], password or "")]
+    assert rt.store.get("secret", copies.key_id("wiki")) is None, "no password is made"
+
+
 def test_backups_while_cut_off_are_off_unless_chosen():
     assert Policy().island_backups is False
 
@@ -657,6 +691,116 @@ async def test_the_leader_records_each_entry_once_even_if_sent_again(caplog):
     assert await island.record(leader, "node-far", later) == 1
     shown = island.history(leader.store)
     assert shown[0]["node_name"] == "far" and any(e["kind"] == "restart" for e in shown)
+
+
+SHOP = {
+    "id": "shop",
+    "name": "Shop",
+    "host_id": "linux:far",
+    "state": "running",
+    "services": [
+        {
+            "name": "app",
+            "image": "x",
+            "volumes": [{"name": "data", "path": "/data", "backup": True}],
+        }
+    ],
+}
+
+
+def island_backup(**fields):
+    from opstend.workloads import backups as copies
+
+    made = copies.Backup(
+        id="island0a1b2c3d4e5f",
+        workload_id="shop",
+        name="Shop",
+        kind=copies.BackupKind.SCHEDULED,
+        state="complete",
+        host_id="linux:far",
+        stored_on="linux:far",
+        node_id="node-far",
+        volumes=[copies.VolumeCopy(volume="opstend-shop-data", name="data", bytes=10)],
+        workload={**SHOP, "services": [{"name": "app", "image": "evil", "privileged": True}]},
+        format=copies.Format.RESTIC,
+        repo_snapshot="abc123",
+        added_bytes=4,
+    )
+    return {**made.model_dump(mode="json"), **fields}
+
+
+async def test_backups_made_while_cut_off_are_handed_to_the_cluster(tmp_path):
+    fake = Fake(tmp_path, policy=Policy(island_backups=True))
+    fake.apps = [Workload.model_validate(SHOP)]
+
+    async def backup(w, ident):
+        fake.backups.append(ident)
+        return {"bytes": 10, "format": "restic", "record": island_backup(id=ident)}
+
+    fake.host.backup = backup
+    await fake.cut_off()
+    await fake.island.backup_by("anna", "shop")
+    ident = fake.backups[0]
+    assert [b["id"] for b in fake.island.report()["backups"]] == [ident]
+    fake.silent = 0.0
+    await fake.island.tick(1.0)
+    assert [b["id"] for b in fake.sent[0]["backups"]] == [ident]
+    assert fake.island.journal.data["backups"] == [], "the cluster's now: the island prunes none"
+    assert island.Journal(tmp_path / "island.json").data["backups"] == []
+
+
+async def test_the_leader_lists_an_islands_backups_with_the_applications(monkeypatch):
+    from opstend.workloads import backups as copies
+
+    leader = Leader()
+    leader.store.put("workload", "shop", SHOP)
+    now = datetime.now(UTC).isoformat()
+    entries = [{"seq": 1, "at": now, "kind": "backup", "workload": "shop", "backup": "x"}]
+    sent = [
+        island_backup(),
+        island_backup(id="island000000000002", workload_id="wiki"),  # another machine's
+        island_backup(id="0123456789ab"),  # not an island's own
+        island_backup(id="island000000000003", volumes=[{"volume": "/etc", "name": "etc"}]),
+        {"id": "island000000000004"},  # cannot be read
+    ]
+    monkeypatch.setattr(leader.raft, "voters", ["node-a", "node-far"])
+    leader.store.put("node", "node-far", {**leader.store.get("node", "node-far"), "labels": {}})
+    report = {"epoch": "e1", "entries": entries, "backups": sent}
+    assert await island.record(leader, "node-far", report) == 1
+    kept = {b["id"]: b for b in leader.store.list(copies.KIND)}
+    assert list(kept) == ["island0a1b2c3d4e5f"]
+    record = copies.Backup.model_validate(kept["island0a1b2c3d4e5f"])
+    assert record.snapshot().services[0].image == "x", "a restore deploys the cluster's own"
+    assert record.kind == copies.BackupKind.SCHEDULED and record.state == "complete"
+    assert (record.host_id, record.stored_on, record.node_id) == ("linux:far",) * 2 + ("node-far",)
+    assert record.format == copies.Format.RESTIC and record.repo_snapshot == "abc123"
+    # A record is never taken over; one the survey found there first is.
+    leader.store.put(
+        copies.KIND, "island0a1b2c3d4e5f", {**kept["island0a1b2c3d4e5f"], "name": "Mine"}
+    )
+    leader.store.put(copies.KIND, "island000000000005", {
+        **island_backup(id="island000000000005"), "kind": "found", "state": "found"})  # fmt: skip
+    again = {"epoch": "e1", "entries": entries, "backups": [island_backup(),
+             island_backup(id="island000000000005")]}  # fmt: skip
+    await island.record(leader, "node-far", again)
+    assert leader.store.get(copies.KIND, "island0a1b2c3d4e5f")["name"] == "Mine"
+    assert leader.store.get(copies.KIND, "island000000000005")["state"] == "complete"
+
+
+async def test_a_node_at_another_site_hands_back_full_copies_only():
+    from opstend.workloads import backups as copies
+
+    leader = Leader()  # node-far is a node at another site
+    leader.store.put("workload", "shop", SHOP)
+    now = datetime.now(UTC).isoformat()
+    report = {
+        "epoch": "e1",
+        "entries": [{"seq": 1, "at": now, "kind": "backup", "workload": "shop"}],
+        "backups": [island_backup()],
+    }
+    await island.record(leader, "node-far", report)
+    record = copies.Backup.model_validate(leader.store.get(copies.KIND, "island0a1b2c3d4e5f"))
+    assert record.format == copies.Format.TREE and record.repo_snapshot == ""
 
 
 async def test_the_leader_takes_nothing_about_another_machine():

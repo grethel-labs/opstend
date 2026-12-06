@@ -259,9 +259,13 @@ class Journal:
         self.data["until"] = self.now().isoformat()
         self.add(Kind.LEFT)
 
-    def handed_back(self, upto: int) -> None:
-        """The leader has everything up to `upto`."""
+    def handed_back(self, upto: int, backups: set[str] | None = None) -> None:
+        """The leader has everything up to `upto`, and recorded these backups: from now
+        on they are the cluster's, listed and kept like its own.
+        """
         self.data["entries"] = [e for e in self.entries if int(e["seq"]) > upto]
+        if backups:
+            self.data["backups"] = [b for b in self.data["backups"] if b["id"] not in backups]
         self.data["dropped"] = 0
         self.data["codes"] = {}
         if not self.entries and self.data.get("until"):
@@ -303,7 +307,8 @@ class Host:
     # a node that was cut off before it restarted stays an island until one arrives.
     leader_heard: Callable[[], bool]
     backup: Callable[[Workload, str], Awaitable[dict[str, Any]]] | None = None
-    forget_backup: Callable[[Workload, str], Awaitable[None]] | None = None
+    # Removes one of the island's own backups: its id, and how it was stored.
+    forget_backup: Callable[[Workload, str, str], Awaitable[None]] | None = None
     backup_records: Callable[[str], list[dict[str, Any]]] = lambda _w: []
     # Automatic jobs the cluster ran: (category, target) -> when, for the budget.
     recent_jobs: Callable[[str, str], list[datetime]] = lambda _c, _t: []
@@ -631,7 +636,14 @@ class Island:
                 return {"done": False, "detail": str(exc)[:MAX_DETAIL]}
             size = int(made.get("bytes") or 0)
             self.journal.data["backups"].append(
-                {"workload": w.id, "id": ident, "at": self.journal.now().isoformat(), "bytes": size}
+                {
+                    "workload": w.id,
+                    "id": ident,
+                    "at": self.journal.now().isoformat(),
+                    "bytes": size,
+                    "format": str(made.get("format") or ""),
+                    "record": made.get("record"),
+                }
             )
             self.journal.add(
                 Kind.BACKUP, workload=w.id, name=w.name, ok=True, backup=ident, bytes=size, by=by
@@ -644,7 +656,7 @@ class Island:
         for old in mine[:-KEEP_BACKUPS]:
             if self.host.forget_backup is not None:
                 try:
-                    await self.host.forget_backup(w, str(old["id"]))
+                    await self.host.forget_backup(w, str(old["id"]), str(old.get("format") or ""))
                 except Exception as exc:  # it stays listed and is tried again next time
                     log.warning("could not remove the copy %s: %s", old["id"], exc)
                     continue
@@ -707,6 +719,8 @@ class Island:
             "dropped": int(data.get("dropped") or 0),
             "entries": list(self.journal.entries),
             "codes": dict(data.get("codes") or {}),
+            # The backups it still keeps, for the cluster to list with the application's.
+            "backups": [b["record"] for b in data["backups"] if b.get("record")],
         }
 
     async def hand_back(self) -> bool:
@@ -718,7 +732,10 @@ class Island:
         except Exception as exc:  # tried again in a few seconds
             log.info("the island journal could not be handed back yet: %s", exc)
             return False
-        self.journal.handed_back(max(int(e["seq"]) for e in report["entries"]))
+        self.journal.handed_back(
+            max(int(e["seq"]) for e in report["entries"]),
+            {str(b.get("id")) for b in report["backups"]},
+        )
         log.info(
             "handed the island journal back to the cluster (%d entries)", len(report["entries"])
         )
@@ -823,17 +840,79 @@ def accept(
     return record, fresh
 
 
+def adopt(store: Any, node: dict[str, Any], sent: Any, people: bool) -> list[dict[str, Any]]:
+    """The backups an island made and still keeps, as records of the cluster: listed with
+    the application's backups, restorable, and kept or removed like its own. Only what
+    the node can know is taken from it; the rest comes from the cluster's data.
+    """
+    from opstend.workloads import backups as copies
+
+    if not isinstance(sent, list):
+        return []
+    host = node.get("host_id")
+    out = []
+    for raw in sent[:MAX_ENTRIES]:
+        try:
+            made = copies.Backup.model_validate(raw)
+        except (ValueError, TypeError):
+            log.warning("an island backup of %s cannot be read", node["id"])
+            continue
+        doc = store.get("workload", made.workload_id)
+        if not made.id.startswith(BACKUP_PREFIX) or doc is None or not host:
+            continue
+        if doc.get("host_id") != host:
+            continue  # not an application of that machine
+        before = store.get(copies.KIND, made.id)
+        found_there = (
+            before is not None
+            and before.get("kind") == copies.BackupKind.FOUND
+            and before.get("node_id") == node["id"]
+            and before.get("workload_id") == made.workload_id
+        )
+        if before is not None and not found_there:
+            continue  # recorded already; a record is never taken over
+        w = Workload.model_validate(doc)
+        volumes = copies.data_volumes(w)
+        kept = [v for v in made.volumes if v.volume in volumes]
+        if not kept or len(kept) != len(made.volumes):
+            continue
+        record = copies.Backup(
+            id=made.id,
+            workload_id=w.id,
+            name=w.name,
+            kind=copies.BackupKind.SCHEDULED,
+            state="complete",
+            created_at=made.created_at,
+            host_id=host,
+            stored_on=host,
+            node_id=node["id"],
+            volumes=kept,
+            # What a restore deploys comes from the cluster, never from the node.
+            workload=w.model_dump(mode="json"),
+            downtime_s=max(0.0, float(made.downtime_s)),
+            # A node at another site holds no secrets, so no repository password either.
+            format=made.format if people else copies.Format.TREE,
+            repo_snapshot=made.repo_snapshot[:MAX_TEXT] if people else "",
+            added_bytes=made.added_bytes if people else None,
+        )
+        out.append(record.model_dump(mode="json"))
+    return out
+
+
 async def record(rt: Runtime, node_id: str, report: Any) -> int:
     """On the leader: record a cut-off node's journal in the cluster's history, each
     entry once. The number of entries that were new.
     """
     from opstend.cluster.peers import restricted
+    from opstend.workloads import backups as copies
 
     node = rt.store.get("node", node_id)
     if node is None:
         raise Refused("unknown node")
     people = not restricted(rt.store, rt.raft.voters, node_id)
     doc, fresh = accept(rt.store, node, report, people)
+    for kept in adopt(rt.store, node, report.get("backups"), people):
+        await rt.write({"op": "put", "kind": copies.KIND, "id": kept["id"], "data": kept})
     before = rt.store.get(KIND, node_id) or {}
     if not fresh and before.get("epoch") == doc["epoch"] and before.get("upto") == doc["upto"]:
         return 0  # sent again: everything is recorded already
@@ -950,6 +1029,7 @@ def for_runtime(rt: Runtime) -> Island:
             host_id=here.host_id,
             stored_on=here.host_id,
             node_id=me,
+            workload=w.model_dump(mode="json"),
         )
 
         async def pull(
@@ -957,15 +1037,43 @@ def for_runtime(rt: Runtime) -> Island:
         ) -> dict[str, Any]:
             return await rt.pull_volume_here(volume, source, out, into)  # nothing leaves
 
-        done = await copies.create(w, made, here, here, pull)
-        return {"bytes": done.bytes}
+        # Into the application's repository on this machine, adding only what changed, as
+        # the cluster's backups do; without its password here, a full copy (see create).
+        # `known` stays unset: an island never clears what the cluster keeps.
+        done = await copies.create(w, made, here, here, pull, key=await repository_key(w.id))
+        return {
+            "bytes": done.bytes,
+            "format": str(done.format),
+            "record": done.model_dump(mode="json"),
+        }
 
-    async def forget_backup(w: Workload, ident: str) -> None:
+    async def repository_key(workload_id: str) -> str:
+        """The password of the application's backup repositories, as the cluster made it
+        with its first backup. An island makes none (that would be a write), and a node at
+        another site holds no secrets: both back up as a full copy.
+        """
+        sid = copies.key_id(workload_id)
+        if rt.store.get("secret", sid) is None:
+            return ""
+        try:
+            return str(await asyncio.to_thread(rt.vault.reveal, sid))
+        except Exception as exc:
+            log.warning("the backup password of %s cannot be read here: %s", workload_id, exc)
+            return ""
+
+    async def forget_backup(w: Workload, ident: str, form: str) -> None:
         stub = copies.Backup(
             id=ident, workload_id=w.id, name=w.name, host_id=w.host_id or "",
             stored_on=w.host_id or "", node_id=me,
         )  # fmt: skip
-        await copies.delete(stub, side(w).runner)
+        if form == copies.Format.RESTIC:
+            stub.format = copies.Format.RESTIC
+            key = await repository_key(w.id)
+            if not key:
+                raise RuntimeError("the backup password is not known here")
+            await copies.delete(stub, side(w).runner, key)
+        else:
+            await copies.delete(stub, side(w).runner)
 
     def recent_jobs(category: str, target: str) -> list[datetime]:
         with contextlib.suppress(Exception):

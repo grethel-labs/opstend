@@ -63,7 +63,7 @@ last received them, let it do without asking:
 | Restart | an application of this machine after three failed checks in a row; if parts of it are missing, it is deployed again from its stored definition. Within the retry budget and cooldown, counted on the node on top of the automatic jobs the cluster had run. |
 | Firewall | rebuilt around the applications of this machine when the node is cut off and after an application was deployed again (`opstend isolate`). |
 | Public entry | an entry on this machine is checked and restarted like any application; Caddy renews its certificates itself while it runs. |
-| Backups | only if **Settings → Automation → When a node is cut off** says so: to the same machine, at the application's usual times, two copies per application, in `/var/lib/opstend-backups/<application>/island…`. Off by default: such a copy does not survive the loss of the machine, it takes room there, and the application stops for a moment as with every backup. |
+| Backups | only if **Settings → Automation → When a node is cut off** says so: to the same machine, at the application's usual times, two copies per application. They go into the application's backup repository on that machine and add only what changed, like the cluster's backups; where the node does not hold the repository's password (a node at another site, or an application the cluster never backed up), as a full copy. Once the node is back, the cluster lists them with the application's backups, and they are kept and restored like the others. Off by default: such a copy does not survive the loss of the machine, it takes room there, and the application stops for a moment as with every backup. |
 | Kill switch | on: nothing is changed at all. |
 
 It never writes the cluster's data, touches another machine, changes members, roles,
@@ -97,8 +97,10 @@ page shows the notice, and `sudo opstend island` shows the journal.
 count as cut off until that leader stops sending (a leader without its majority for 90
 seconds stops sending to nodes at other sites). If the cluster started one of the
 node's applications elsewhere meanwhile, the node stops its own copy when it is back
-(see above); an island action still under way finishes first. A copy made while cut
-off is not listed with the cluster's backups; restore it by hand from its folder.
+(see above); an island action still under way finishes first. An application that a
+job of the cluster was working on when the link was lost (for example a host update
+that stopped it before its snapshot) is left as that job left it: no restart, no
+backup, also not by a person.
 
 ## Slow or broken links between places
 

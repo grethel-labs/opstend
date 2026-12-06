@@ -376,8 +376,12 @@ def _island(args: argparse.Namespace) -> int:
     if data.get("dropped"):
         print(f"{data['dropped']} older entries did not fit and were dropped.")
     for copy in data.get("backups", []):
-        folder = f"/var/lib/opstend-backups/{copy['workload']}/{copy['id']}"
-        print(f"Copy made while cut off: {folder} ({copy['at']})")
+        folder = f"/var/lib/opstend-backups/{copy['workload']}"
+        if copy.get("format") == "restic":  # a snapshot in the application's repository
+            where = f"{folder}/.repository, tag backup={copy['id']}"
+        else:  # a full copy as plain files
+            where = f"{folder}/{copy['id']}"
+        print(f"Copy made while cut off: {where} ({copy['at']})")
     return 0
 
 
