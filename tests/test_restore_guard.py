@@ -111,7 +111,7 @@ def test_a_controller_another_one_heard_from_just_now_runs_somewhere(tmp_path):
     text = refused(tmp_path, network, "heard from")
     assert text.startswith("c heard from b at 10.0.9.9 12 seconds ago: another machine still")
     assert "wait two minutes" in text
-    assert sorted(network.asked) == [(A, "node-b"), (C, "node-b")], "the copy's other voters"
+    assert {(A, "node-b"), (C, "node-b")} <= set(network.asked), "the copy's other voters"
 
 
 def test_restored_or_joined_after_the_copy_means_another_machine_is_it(tmp_path):
@@ -147,7 +147,37 @@ def test_when_nothing_can_be_asked_the_restore_goes_on_and_says_so(tmp_path):
     done = restore(tmp_path, network)
     assert done["node"] == "b" and Identity(tmp_path).exists
     assert done["checked"].startswith("Could not check whether another machine already is b")
-    assert network.probed == [("10.0.0.2", 47471)] and len(network.asked) == 2
+    assert network.probed == [("10.0.0.2", 47471)] and len(network.asked) == 3
+
+
+def test_a_copy_made_while_the_controller_was_alone_still_asks_the_others(tmp_path):
+    """Found in the lab: a copy made right after a restore (or `recovery quorum`) names
+    only this controller as a voter. The other nodes it knows came back since and may
+    run the cluster again; asking only the copy's voters asked nobody, and the restore
+    would have started a new history over a working cluster.
+    """
+    alone = {**a_payload(ClusterCA.create("home")), "voters": ["node-b"]}
+    network = Fake(says={A: heard(3600, cluster=LEADS)})
+    refused(tmp_path, network, "still works", alone)
+    network = Fake(says={C: heard(5, address="10.0.9.9")})
+    refused(tmp_path, network, "heard from b", alone)
+
+
+def test_the_copys_controllers_are_asked_first_and_a_large_fleet_only_in_part(tmp_path):
+    ca = ClusterCA.create("home")
+    payload = a_payload(ca)
+    nodes, peers = payload["state"]["docs"]["node"], json.loads(payload["state"]["meta"]["peers"])
+    for i in range(200):
+        nodes[f"node-w{i}"] = {"id": f"node-w{i}", "name": f"w{i}", "address": f"10.1.{i}.1",
+                               "state": "healthy", "last_seen": f"2026-12-01T00:{i % 60:02d}:00+00:00"}  # fmt: skip
+        peers[f"node-w{i}"] = f"https://10.1.{i}.1:47471"
+    payload["state"]["meta"]["peers"] = json.dumps(peers)
+    network = Fake()
+    restore(tmp_path, network, payload)
+    urls = [url for url, _ in network.asked]
+    assert {A, C} <= set(urls) and len(urls) == guard.ASK_AT_MOST
+    # Of the others, those seen last in the copy are the likeliest to be there still.
+    assert "https://10.1.59.1:47471" in urls and "https://10.1.0.1:47471" not in urls
 
 
 def test_a_second_restore_from_the_same_copy_sees_the_first(tmp_path, monkeypatch):

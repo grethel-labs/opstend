@@ -141,11 +141,11 @@ is written, the restore looks whether another machine already is the controller 
 named. It uses the cluster's certificates from the copy, so only machines of this cluster
 count.
 
-**While the cluster still works, nothing is restored.** First the restore asks the
-other controllers of the copy. If one of them follows a leader that a majority follows,
-it stops: *"The cluster still works: a leads it with 2 of 3 controllers. Do not restore
-from a copy: it would undo what the cluster decided since the copy was made. To replace
-b, open Cluster and roles, choose Remove next to it and approve, then add the new
+**While the cluster still works, nothing is restored.** First the restore asks the other
+nodes of the copy, its controllers first. If one of them follows a leader that a majority
+follows, it stops: *"The cluster still works: a leads it with 2 of 3 controllers. Do not
+restore from a copy: it would undo what the cluster decided since the copy was made. To
+replace b, open Cluster and roles, choose Remove next to it and approve, then add the new
 machine with Connect a node."* A copy would start a new history and throw away what was
 decided since. Replace the controller in the running cluster instead: open **Cluster and
 roles**, choose **Remove** next to the lost controller, then **Create preview** and
@@ -159,25 +159,27 @@ When the cluster does not work, the restore looks for the controller itself:
    when that machine is switched off for good: stop OpsTend there or switch it off, then
    try again."* Each address gets three seconds; one that does not answer, or where
    something else answers, is fine to replace.
-2. **The other controllers of the copy.** Each that answers within five seconds says
-   what it knows:
+2. **The other nodes of the copy.** First its controllers, then up to 32 other nodes it
+   knows, those seen last first. A copy made right after a restore or `recovery quorum`
+   names this controller as the only one, while the others may run the cluster again by
+   now. Each node that answers within five seconds says what it knows:
    - it heard from that controller in the last 90 seconds: another machine still runs
      as it. Switch that machine off, wait two minutes, and try again.
    - a machine was restored as it, or joined as it, **after the copy was made**: that
      machine is the controller now. If it is gone for good, restore from a newer copy;
-     the controller that answered keeps them in `/var/lib/opstend/recovery/`. Every
+     the node that answered keeps them in `/var/lib/opstend/recovery/`. Every
      restore and every join is recorded in the cluster's state for this.
 
 When everything was checked, it says with whom: *"Checked with a, c: no other machine is
-b."* When nobody could be asked - the old address and the other controllers are silent,
+b."* When nobody could be asked - the old address and the other nodes are silent,
 as after a real disaster - the restore goes on and says that it could not check. Then it
 is up to you that the old machine stays switched off.
 
-There is no option to restore past a refusal. Each one rests on something a machine of
-the cluster said, and each has a way out that needs none: replace the controller in the
-working cluster, switch the other machine off, or take a newer copy. Going past it would only make two machines with one identity.
-The same check runs on the first screen of a fresh installation (**Restore my OpsTend**);
-there a refusal is shown in your language.
+There is no option to restore past a refusal. Each one rests on something a machine of the
+cluster said, and each has a way out that needs none: replace the controller in the
+working cluster, switch the other machine off, or take a newer copy. Going past it would
+only make two machines with one identity. The same check runs on the first screen of a
+fresh installation (**Restore my OpsTend**); there a refusal is shown in your language.
 
 What to expect:
 

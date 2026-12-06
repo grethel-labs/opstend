@@ -8,14 +8,17 @@ certificate authority and a certificate for the controller it is about to become
 
 First of all, a restore from a copy is never the way while the cluster still works: it
 would start a new history and undo whatever the cluster decided since the copy was
-made. When another controller of the copy reports a leader that a majority follows,
+made. When another node of the copy reports a leader that a majority follows,
 the restore is refused and the person is shown how to replace the controller instead.
 When the cluster does not work, the restoring machine looks for the controller itself:
 
 1. **Its last address.** Whatever answers on the controller's cluster port shows its
    certificate. One issued by the cluster's authority to that controller means it still
    runs. Anything else (nothing, another node, another program) is fine to replace.
-2. **The other controllers of the copy.** Each that answers says when it last heard of
+2. **The other nodes of the copy**, its controllers first, then the others it knows
+   (at most `ASK_AT_MOST`, the ones seen last first): a copy made right after a restore
+   or `recovery quorum` names this controller as the only one, while the others may run
+   the cluster again by now. Each that answers says when it last heard of
    that controller and when a machine last joined or was restored as it
    (`ARRIVALS`, kept in the replicated state). Heard of less than `RECENT` ago means
    another machine still runs as it; an arrival after the copy was made means another
@@ -54,6 +57,7 @@ ARRIVALS = "arrivals"  # store meta: node id -> how and when a machine last beca
 CLUSTER_PORT = 47471
 CONNECT_TIMEOUT = 3.0  # seconds for one address to answer
 ASK_TIMEOUT = 5.0  # seconds for another controller to say what it knows
+ASK_AT_MOST = 32  # nodes asked in all: the copy's controllers, then those seen last
 RECENT = 90  # seconds: a node not heard of for longer counts as down (see runtime)
 PATH = "/cluster/recovery/controller"
 MACHINE_ID = (Path("/etc/machine-id"), Path("/var/lib/dbus/machine-id"))
@@ -88,7 +92,7 @@ class Checked:
                 name=self.node,
             )
         return tr(
-            "Could not check whether another machine already is {name}: nothing answers as it at its last address, and no other controller could be asked. Make sure the old machine stays switched off.",
+            "Could not check whether another machine already is {name}: nothing answers as it at its last address, and no other node of the cluster could be asked. Make sure the old machine stays switched off.",
             name=self.node,
         )
 
@@ -184,6 +188,19 @@ def _addresses(payload: dict[str, Any], me: str) -> list[tuple[str, int]]:
     return found
 
 
+def _to_ask(payload: dict[str, Any], me: str, peers: dict[str, Any]) -> list[str]:
+    """The nodes to ask: the copy's controllers, then the other nodes it knows, the ones
+    seen last first, at most `ASK_AT_MOST` in all."""
+    nodes = payload["state"]["docs"]["node"]
+    voters = [v for v in payload["voters"] if v != me and peers.get(v)]
+    rest = sorted(
+        (n for n in peers if n != me and n not in voters and peers.get(n)),
+        key=lambda n: str((nodes.get(n) or {}).get("last_seen") or "")[:19],
+        reverse=True,
+    )
+    return (voters + rest)[:ASK_AT_MOST]
+
+
 def _created(payload: dict[str, Any]) -> datetime | None:
     try:
         created = datetime.fromisoformat(str(payload.get("created")))
@@ -203,9 +220,9 @@ def check(
     nodes = payload["state"]["docs"]["node"]
     name = str(nodes.get(me, {}).get("name") or me.removeprefix("node-"))
     peers = json.loads(payload["state"]["meta"].get("peers") or "{}")
-    others = [v for v in payload["voters"] if v != me and peers.get(v)]
+    others = _to_ask(payload, me, peers)
     addresses = _addresses(payload, me)
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=16) as pool:
         identities = list(pool.map(lambda a: network.identity_at(*a), addresses))
         answers = list(pool.map(lambda v: network.ask(str(peers[v]), me), others))
     asked = {
