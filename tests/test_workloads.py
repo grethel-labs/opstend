@@ -520,11 +520,11 @@ def solo(cores=2, mem=4096, used=900, measured=True):
     )
 
 
-def want(adapter_id, host_id=None):
+def want(adapter_id, host_id=None, settings=None):
     from opstend.workloads import manager
 
     adapter = CATALOG[adapter_id]
-    w = adapter.instantiate("app", "App", {}, manager.secret_placeholders(adapter))
+    w = adapter.instantiate("app", "App", settings or {}, manager.secret_placeholders(adapter))
     w.host_id = host_id
     return adapter, w
 
@@ -565,7 +565,7 @@ def test_a_host_without_room_says_how_much_is_needed_and_how_much_is_free():
     result = manager.preview(w, adapter, [solo(cores=2, mem=1500, used=800)], [])
     assert result["host"] is None
     text = str(result["problems"][0])
-    assert "needs 2.0 CPU and 1024 MB memory" in text
+    assert "needs 1.8 CPU and 1024 MB memory" in text
     assert "solo: only 475 MB memory free, 1024 MB needed" in text
     assert "CPU free" not in text, "the CPU is enough: only what is lacking is said"
 
@@ -606,3 +606,121 @@ def test_without_any_host_there_is_nowhere_to_run():
     adapter, w = want("vaultwarden")
     problem = manager.preview(w, adapter, [], [])["problems"][0]
     assert "nowhere to run App" in str(problem)
+
+
+# --- what a host has left ------------------------------------------------------------------
+def placed(app_id, name, host_id="linux:solo", state="running", **kw):
+    adapter = CATALOG[app_id]
+    from opstend.workloads import manager
+
+    w = adapter.instantiate(name, name, {}, manager.secret_placeholders(adapter))
+    w.host_id, w.state = host_id, state
+    for key, value in kw.items():
+        setattr(w, key, value)
+    return w
+
+
+def test_a_first_install_that_failed_before_anything_ran_reserves_nothing():
+    from opstend.workloads import manager
+    from opstend.workloads.plan import reservations
+
+    broken = placed("gitea", "git", state="failed")  # never started: nothing pinned
+    adapter, w = want("advisories")
+    assert reservations([broken]) == {}
+    result = manager.preview(w, adapter, [solo(cores=2, mem=4096, used=700)], [broken])
+    assert result["host"] == "linux:solo", result["problems"]
+
+
+def test_a_failed_application_that_ran_before_still_holds_its_room_and_is_named():
+    from opstend.workloads import manager
+
+    ran = placed("gitea", "git", state="failed", pins={"server": "x@sha256:" + "a" * 64})
+    adapter, w = want("advisories")
+    result = manager.preview(w, adapter, [solo(cores=2, mem=4096, used=700)], [ran])
+    assert result["host"] is None
+    text = str(result["problems"][0])
+    assert "only 0.8 CPU free, 1.8 needed" in text
+    assert "git failed on solo and still holds its room" in text and "Remove it" in text
+
+
+def test_a_failed_application_is_only_named_when_it_is_part_of_the_reason():
+    from opstend.workloads import manager
+
+    ran = placed("gitea", "git", state="failed", pins={"server": "x@sha256:" + "a" * 64})
+    adapter, w = want("vaultwarden")
+    other = Host(
+        id="linux:arm", name="arm", platform=Platform.LINUX, address="10.0.0.9",
+        capacity=Resources(cpu_cores=8, memory_mb=16384), tags=["arch=riscv64"],
+    )  # fmt: skip
+    result = manager.preview(w, adapter, [solo(cores=8, mem=16384, used=700), other], [ran])
+    assert result["host"] == "linux:solo", "it fits with the failed one in place"
+    adapter = CATALOG["advisories"]
+    _, big = want("advisories")
+    big.resources = big.resources.model_copy(update={"memory_mb": 100_000})
+    text = str(
+        manager.preview(big, adapter, [solo(cores=8, mem=16384, used=700)], [ran])["problems"][0]
+    )
+    assert "git failed" not in text, "its room is not why this does not fit"
+
+
+def test_a_running_application_is_counted_once_not_twice():
+    from opstend.workloads.plan import candidates, reservations
+
+    running = placed("advisories", "adv")  # reserves 1024 MB
+
+    def free(host, others):
+        return candidates(want("vaultwarden")[1], [host], [], reservations(others))[
+            0
+        ].free_memory_mb
+
+    # Measured use already holds the running application: its limit is not added again.
+    assert free(solo(mem=4096, used=1900), [running]) == int(4096 * 0.85) - 1900
+    # Little measured use yet: its limit counts instead, the larger of the two.
+    assert free(solo(mem=4096, used=300), [running]) == int(4096 * 0.85) - 1024
+    # Nothing running: only what is measured.
+    assert free(solo(mem=4096, used=300), []) == int(4096 * 0.85) - 300
+    # A stopped application uses nothing now, but keeps its room for when it starts.
+    stopped = placed("advisories", "adv", state="stopped")
+    assert free(solo(mem=4096, used=1900), [stopped]) == int(4096 * 0.85) - 1900 - 1024
+    both = free(solo(mem=4096, used=1900), [running, stopped])
+    assert both == int(4096 * 0.85) - max(1900, 1024) - 1024
+
+
+def test_the_refusal_names_the_cpu_a_host_is_asked_for_not_more_than_it_has():
+    from opstend.workloads import manager
+
+    adapter, w = want("inference-gateway", settings={"names": "lab"})  # asks for 6 CPU
+    text = str(manager.preview(w, adapter, [solo(cores=2, mem=4096)], [])["problems"][0])
+    assert "needs 1.8 CPU and 7168 MB memory" in text, text
+    assert "6.0" not in text
+    # With a bigger host in the fleet the larger need is the one that counts.
+    text = str(
+        manager.preview(w, adapter, [solo(cores=2, mem=4096), solo(cores=4, mem=4096)], [])[
+            "problems"
+        ][0]
+    )
+    assert "needs 3.6 CPU" in text
+
+
+@pytest.mark.parametrize("lang", ["de", "es", "fr", "it"])
+def test_the_failed_application_that_holds_a_host_is_named_in_every_language(lang):
+    from opstend import i18n
+    from opstend.workloads import manager
+
+    ran = placed("gitea", "git", state="failed", pins={"server": "x@sha256:" + "a" * 64})
+    adapter, w = want("advisories")
+    token = i18n.current.set(lang)
+    try:
+        auto = str(
+            manager.preview(w, adapter, [solo(cores=2, mem=4096, used=700)], [ran])["problems"][0]
+        )
+        w.host_id = "linux:solo"
+        named = str(
+            manager.preview(w, adapter, [solo(cores=2, mem=4096, used=700)], [ran])["problems"][0]
+        )
+    finally:
+        i18n.current.reset(token)
+    for text in (auto, named):
+        assert "git" in text and "solo" in text and "0.8" in text and "1.8" in text, (lang, text)
+        for english in ("failed", "Remove", "only", "needed", "cannot take", "No host"):
+            assert english not in text, (lang, english, text)

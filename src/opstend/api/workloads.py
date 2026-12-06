@@ -501,7 +501,7 @@ def routes(
             [
                 Step(
                     action="workload.deploy",
-                    params={**(deploy or {}), "workload": w.id, "host": w.host_id},
+                    params={**(deploy or {}), "workload": w.id, "host": w.host_id, "fresh": True},
                 ),
                 *(
                     [Step(action="workload.first_start", params=waiting(w.id, long))]

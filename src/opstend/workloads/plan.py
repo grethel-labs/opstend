@@ -18,7 +18,7 @@ import ipaddress
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 from opstend.core.models import Guest, Host, HostDevice, Platform
 from opstend.deploy.spec import Exposure, ServiceSpec
@@ -29,6 +29,7 @@ from opstend.workloads.models import (
     DeviceRequest,
     Egress,
     Workload,
+    WorkloadState,
 )
 from opstend.workloads.ports import EVERY_ADDRESS, Listener
 
@@ -188,7 +189,7 @@ def port_clashes(
             if (
                 other.id != w.id
                 and other.host_id == host.id
-                and other.state not in ("removed", "expired", "draft")
+                and holds_room(other)
                 and (there == here or EVERY_ADDRESS in (there, here))
                 and (port, protocol) in published(other)
             ):
@@ -224,7 +225,7 @@ def candidates(
     workload: Workload,
     hosts: list[Host],
     guests: list[Guest],
-    reserved: dict[str, tuple[float, int]],
+    reserved: dict[str, Reserved],
     architectures: list[str] | None = None,
     others: list[Workload] | None = None,
     listening: dict[str, list[Listener]] | None = None,
@@ -235,9 +236,9 @@ def candidates(
     for h in hosts:
         reasons: list[str] = []
         arch = next((t.split("=", 1)[1] for t in h.tags if t.startswith("arch=")), "amd64")
-        used_cpu, used_mem = reserved.get(h.id, (0.0, 0))
-        free_cpu = h.capacity.cpu_cores * CPU_SHARE - used_cpu
-        free_mem = int(h.capacity.memory_mb * MEMORY_SHARE) - (h.usage.memory_mb or 0) - used_mem
+        held = reserved.get(h.id, Reserved())
+        free_cpu = h.capacity.cpu_cores * CPU_SHARE - held.cpu
+        free_mem = int(h.capacity.memory_mb * MEMORY_SHARE) - memory_committed(h, held)
         if Platform(h.platform) != Platform.LINUX:
             reasons.append(tr("containers run on Linux hosts"))
         if architectures and arch not in architectures:
@@ -248,7 +249,7 @@ def candidates(
         else:
             # The CPU of an application is a ceiling, not a share of its own: asking for more
             # than the machine has must not keep a small host from taking it.
-            need_cpu = min(workload.resources.cpus, h.capacity.cpu_cores * CPU_SHARE)
+            need_cpu = cpu_need(workload, h)
             if free_cpu < need_cpu:
                 reasons.append(
                     tr(
@@ -287,13 +288,63 @@ def candidates(
     return sorted(out, key=lambda c: c.score, reverse=True)
 
 
-def reservations(workloads: list[Workload]) -> dict[str, tuple[float, int]]:
-    out: dict[str, tuple[float, int]] = {}
+class Reserved(NamedTuple):
+    """What the applications of a host hold of it: their CPU ceilings, the memory of those
+    that run (already part of what the host measures) and of those that do not run now but
+    will need theirs again."""
+
+    cpu: float = 0.0
+    running_mb: int = 0
+    idle_mb: int = 0
+
+
+RUNNING_STATES = {
+    WorkloadState.DEPLOYING,
+    WorkloadState.MOVING,
+    WorkloadState.BACKING_UP,
+    WorkloadState.RESTORING,
+    WorkloadState.UPDATING,
+    WorkloadState.TESTING,
+    WorkloadState.RUNNING,
+}
+
+
+def holds_room(w: Workload) -> bool:
+    """Whether the application has a claim on its host. Not one that was removed, one that
+    never left the draft, and not an installation that failed before anything ran: nothing
+    of it exists on the host, and it must not keep other applications out. (A failed one
+    that has run before still holds what it had until a person removes it.)"""
+    if not w.host_id or w.state in ("removed", "expired", "draft"):
+        return False
+    return not (w.state == WorkloadState.FAILED and not w.pins and not w.has_data)
+
+
+def reservations(workloads: list[Workload]) -> dict[str, Reserved]:
+    out: dict[str, Reserved] = {}
     for w in workloads:
-        if w.host_id and w.state not in ("removed", "expired", "draft"):
-            cpu, mem = out.get(w.host_id, (0.0, 0))
-            out[w.host_id] = (cpu + w.resources.cpus, mem + w.resources.memory_mb)
+        if holds_room(w):
+            held = out.get(w.host_id or "", Reserved())
+            running = w.state in RUNNING_STATES
+            out[w.host_id or ""] = Reserved(
+                held.cpu + w.resources.cpus,
+                held.running_mb + (w.resources.memory_mb if running else 0),
+                held.idle_mb + (0 if running else w.resources.memory_mb),
+            )
     return out
+
+
+def memory_committed(host: Host, held: Reserved) -> int:
+    """The memory of a host that is spoken for. What a running application uses is part of
+    what the host measures, and its limit is what it may use: it counts once, as the
+    larger of the two (the limits of all that run, against the measure). Applications that
+    do not run now are added: they will need theirs again."""
+    return max(host.usage.memory_mb or 0, held.running_mb) + held.idle_mb
+
+
+def cpu_need(w: Workload, host: Host) -> float:
+    """The CPU an application needs of a host: its ceiling, but no more than applications
+    may use of that machine at all."""
+    return min(w.resources.cpus, host.capacity.cpu_cores * CPU_SHARE)
 
 
 # --- podman -----------------------------------------------------------------------------------

@@ -8,6 +8,7 @@ from opstend.core.models import Host, Platform, Resources, Usage
 from opstend.workloads import manager
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.ports import Listener, parse_listeners, read_listeners
+from wired import followed
 
 CATALOG = load_builtin()
 
@@ -196,3 +197,201 @@ def test_the_refusal_is_translated(lang):
         assert "{" not in text
         for english in ("No host", "listens on", "another port", "is used by", "cannot take"):
             assert english not in text, (lang, english, text)
+
+
+# --- when the deployment starts -------------------------------------------------------------
+class Started(Exception):
+    """The deployment got as far as starting a container."""
+
+
+class Machine:
+    """A host for a deployment: what `ss` says, and what Podman does when it starts."""
+
+    def __init__(
+        self, listening=SS, bind_failure="", fail_on=("podman", "run"), stop_at_start=False
+    ):
+        self.listening, self.bind_failure, self.fail_on = listening, bind_failure, fail_on
+        self.stop_at_start = stop_at_start
+        self.calls: list[list[str]] = []
+
+    async def run(self, argv, **kw):
+        from opstend.adapters.runner import Result
+
+        self.calls.append(list(argv))
+        if argv[:2] == ["ss", "-Htulnp"]:
+            return Result(argv, 0, self.listening, "")
+        if self.stop_at_start and argv[:2] == ["podman", "run"]:
+            raise Started()
+        if self.bind_failure and tuple(argv[:2]) == self.fail_on and "server" in " ".join(argv):
+            return Result(argv, 126, "", self.bind_failure)
+        return Result(argv, 0, "", "")
+
+
+def backend_with(machine, workload, others=(), moving=False):
+    from opstend import actions
+    from opstend.core.store import Store
+
+    store = Store(":memory:")
+    for h in ("solo", "other"):
+        doc = host().model_dump(mode="json")
+        store.put("host", f"linux:{h}", {**doc, "id": f"linux:{h}", "name": h})
+        store.put("node", f"node-{h}", {"id": f"node-{h}", "host_id": f"linux:{h}"})
+    store.put("workload", workload.id, workload.model_dump(mode="json"))
+    for o in others:
+        store.put("workload", o.id, o.model_dump(mode="json"))
+    shown = type("Linux", (), {"runner": machine})
+    backend = actions.LiveBackend(store, {}, {}, {"linux:solo": shown(), "linux:other": shown()})
+
+    async def write(command):
+        store.apply(command)
+
+    backend.write = write
+    return backend, store
+
+
+def fresh_gitea():
+    w = gitea("10.0.0.40/24")
+    w.host_id = "linux:solo"
+    return w
+
+
+async def test_a_fresh_install_is_checked_again_when_it_starts():
+    machine = Machine()
+    backend, store = backend_with(machine, fresh_gitea())
+    params = {"workload": "git", "host": "linux:solo", "fresh": True}
+    with pytest.raises(RuntimeError) as refused:
+        await backend.call("workload.deploy", params)
+    text = str(refused.value.args[0])
+    assert "port 22 is used by sshd" in text and "solo" in text
+    assert "another port or one address only" in text and "Choose another host" in text
+    assert [c for c in machine.calls if c[0] == "podman"] == [], "nothing was started"
+    doc = store.get("workload", "git")
+    assert doc["state"] == "failed" and "sshd" in doc["message"]
+
+
+async def test_the_refusal_when_it_starts_is_the_same_in_every_language():
+    backend, store = backend_with(Machine(), fresh_gitea())
+    with pytest.raises(RuntimeError) as refused:
+        await backend.call(
+            "workload.deploy", {"workload": "git", "host": "linux:solo", "fresh": True}
+        )
+    shown = followed(store.get("workload", "git"))
+    for lang in ("de", "es", "fr", "it"):
+        said = i18n.localize(shown, lang)["message"]
+        assert "sshd" in said and "22" in said, (lang, said)
+        for english in ("is used by", "listens on", "cannot take"):
+            assert english not in said, (lang, said)
+    assert refused.value
+
+
+async def test_a_copy_next_to_the_original_is_not_refused_for_its_ports():
+    """Promote and sandbox copies deploy while the original still holds the port."""
+    machine = Machine(stop_at_start=True)
+    backend, _ = backend_with(machine, fresh_gitea())
+    with pytest.raises(Started):
+        await backend.call("workload.deploy", {"workload": "git", "host": "linux:solo"})
+    assert not [c for c in machine.calls if c[:2] == ["ss", "-Htulnp"]]
+
+
+async def test_a_host_that_cannot_be_asked_does_not_stop_a_fresh_install():
+    machine = Machine(listening="", stop_at_start=True)
+    machine.run_ss = machine.run
+
+    async def silent(argv, **kw):
+        from opstend.adapters.runner import Result
+
+        if argv[:1] == ["ss"]:
+            return Result(argv, 1, "", "ss: not found")
+        return await machine.run_ss(argv, **kw)
+
+    machine.run = silent
+    backend, _ = backend_with(machine, fresh_gitea())
+    with pytest.raises(Started):
+        await backend.call(
+            "workload.deploy", {"workload": "git", "host": "linux:solo", "fresh": True}
+        )
+
+
+async def test_a_move_is_refused_before_anything_is_copied():
+    w = fresh_gitea()
+    w.host_id, w.state = "linux:other", "running"
+    machine = Machine()
+    backend, store = backend_with(machine, w)
+    with pytest.raises(RuntimeError) as refused:
+        await backend.call(
+            "workload.move", {"workload": "git", "host": "linux:solo", "address": "10.0.0.40/24"}
+        )
+    text = str(refused.value.args[0])
+    assert "port 22 is used by sshd" in text and "solo" in text
+    assert [c for c in machine.calls if c[0] == "podman"] == []
+    assert store.get("workload", "git")["state"] == "running", "it stays where it was"
+
+
+BIND = (
+    "Error: cannot listen on the TCP port: listen tcp4 10.0.0.40:3000: bind: address already in use"
+)
+
+
+async def test_a_port_taken_in_the_last_moment_is_told_in_plain_words():
+    """Between the check and `podman run` another program took the port."""
+    machine = Machine(
+        listening='tcp LISTEN 0 511 0.0.0.0:3000 0.0.0.0:* users:(("nginx",pid=7,fd=6))\n',
+        bind_failure=BIND,
+    )
+    from opstend.workloads import manager
+    from opstend.workloads.plan import podman_plan
+
+    w = gitea("10.0.0.40/24")
+    with pytest.raises(RuntimeError) as failed:
+        await manager.execute(podman_plan(w, "10.0.0.40", []), machine, None)
+    text = str(failed.value.args[0])
+    assert "cannot listen" not in text and "bind:" not in text, "no podman line"
+    assert "port 3000" in text and "10.0.0.40" in text and "nginx" in text
+    assert "Choose another host" in text and "another port or one address only" in text
+    assert "Start server" in text, "which step"
+
+
+async def test_a_bind_failure_without_a_known_holder_still_says_what_to_do():
+    from opstend.workloads import manager
+    from opstend.workloads.plan import podman_plan
+
+    machine = Machine(listening="", bind_failure=BIND)
+    with pytest.raises(RuntimeError) as failed:
+        await manager.execute(podman_plan(gitea("10.0.0.40/24"), "10.0.0.40", []), machine, None)
+    text = str(failed.value.args[0])
+    assert "port 3000" in text and "another program" in text and "Choose another host" in text
+    assert "bind:" not in text
+
+
+async def test_other_failures_of_a_step_keep_their_own_words():
+    from opstend.workloads import manager
+    from opstend.workloads.plan import podman_plan
+
+    machine = Machine(listening="", bind_failure="Error: no space left on device")
+    with pytest.raises(RuntimeError) as failed:
+        await manager.execute(podman_plan(gitea("10.0.0.40/24"), "10.0.0.40", []), machine, None)
+    assert "no space left on device" in str(failed.value.args[0])
+
+
+@pytest.mark.parametrize("lang", ["de", "es", "fr", "it"])
+async def test_the_bind_failure_is_translated(lang):
+    from opstend.workloads import manager
+    from opstend.workloads.plan import podman_plan
+
+    machine = Machine(
+        listening='tcp LISTEN 0 511 0.0.0.0:3000 0.0.0.0:* users:(("nginx",pid=7,fd=6))\n',
+        bind_failure=BIND,
+    )
+    token = i18n.current.set(lang)
+    try:
+        with pytest.raises(RuntimeError) as failed:
+            await manager.execute(
+                podman_plan(gitea("10.0.0.40/24"), "10.0.0.40", []), machine, None
+            )
+    finally:
+        i18n.current.reset(token)
+    text = str(failed.value.args[0])
+    for kept in ("3000", "nginx", "10.0.0.40"):
+        assert kept in text, (lang, text)
+    for english in ("Choose", "another port", "already used", "Start ", "cannot", "bind"):
+        assert english not in text, (lang, english, text)
