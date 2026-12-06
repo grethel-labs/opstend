@@ -1655,6 +1655,7 @@ class LiveBackend:
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
         self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
+        self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
 
     async def _secrets_first(self, workload_id: str) -> None:
         """Read every secret an application needs before anything of it is taken down:
@@ -1675,7 +1676,6 @@ class LiveBackend:
                         reason=str(exc),
                     )
                 ) from exc
-        self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
 
     async def _router_rules(self, host_id: str) -> None:
         """Show a router's rules as they are now, not only after the next inventory."""
