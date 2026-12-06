@@ -1,6 +1,7 @@
 """The setting for security updates: install at once, known exploited at once (default),
 or all in the window; with an optional threshold (severity, EPSS)."""
 
+import json
 from datetime import UTC, datetime, time, timedelta
 
 import pytest
@@ -10,6 +11,7 @@ from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, Job, JobState, Step
 from opstend.core.models import Finding, FindingKind, Host, Node, NodeState, Severity, Update
 from opstend.core.policy import (
+    SECURITY_UPDATES,
     Autonomy,
     Category,
     Governor,
@@ -18,11 +20,18 @@ from opstend.core.policy import (
     SecurityUpdates,
 )
 from opstend.core.store import Store
-from opstend.core.windows import Window
+from opstend.core.windows import DAYS, Window
 from opstend.selfmanage import security_timing
 from opstend.selfmanage.reconciler import Observations, Reconciler
 from opstend.selfmanage.security_timing import Rule
+from opstend.state import Fleet
+from opstend.updates import host_mode, host_security
+from opstend.updates import host_way_back as wb
 
+# The steps of a host update with a way back (updates.host_way_back).
+WAY_BACK_STEPS = ("host.update_snapshot", "host.update_check", "host.update_keep",
+                  "host.update_vote", "host.update_vote_back", "host.update_apps_stop",
+                  "host.update_apps_start")  # fmt: skip
 # A Tuesday: the window (Mondays 02:00 UTC) is closed.
 TUESDAY = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 HOST = "linux:web"
@@ -45,7 +54,7 @@ def flaw(cve="CVE-2026-1000", severity=Severity.CRITICAL, kev=False, epss=None, 
 
 def setup(setting=None, patch=Autonomy.AUTO, **policy):
     reg = ActionRegistry()
-    for name in ("host.patch", "host.reboot", "workload.update"):
+    for name in ("host.patch", "host.reboot", "workload.update", *WAY_BACK_STEPS):
 
         async def ok(params, ctx):
             return {}
@@ -281,13 +290,15 @@ def controllers(*, other_down=False):
     ]  # fmt: skip
 
 
-async def reboot_after_patch(setting, urgent_patch=True, other_down=False):
+async def reboot_after_patch(setting, urgent_patch=True, other_down=False, way=None):
     rec, engine = setup(setting)
+    steps = [Step(action="host.patch", params={"host": HOST, "security_only": True})]
+    if way is not None:  # an update with a way back whose check could not reboot
+        steps = wb.steps(HOST, True, way)
     done = await engine.preview(
-        Job(title="t", category="patch", target=HOST, urgent=urgent_patch,
-            steps=[Step(action="host.patch", params={"host": HOST, "security_only": True})]),
+        Job(title="t", category="patch", target=HOST, urgent=urgent_patch, steps=steps),
         auto_approve=True,
-    )  # fmt: skip
+    )
     await engine.run(done.id)
     host = Host(id=HOST, name="web", platform="linux", address="1", needs_reboot=True)
     obs = Observations(hosts=[host], nodes=controllers(other_down=other_down))
@@ -434,3 +445,161 @@ async def test_an_application_update_runs_now_or_waits_by_the_setting():
     [job] = engine.list()
     assert job.state == JobState.AWAITING_APPROVAL and job.urgent
     assert "Urgent: your setting installs every security update at once" in job.reason
+
+
+# -- where it meets the security updates OpsTend finds from its data and the way back --
+
+
+def data_fleet(kind, flaw_severity="high", kev=False):
+    """A machine whose package manager does not mark security updates: OpsTend marks them
+    from its vulnerability data (updates.host_security). Alpine, Arch (complete upgrades
+    only, in the mode chosen for security updates) and openSUSE Tumbleweed with snapper."""
+    store = Store()
+    tags, mode, pending, flaw = {
+        "alpine": (["pkg=apk", "security=data"], None, [("libssl3", "3.3.1-r3", "3.3.2-r0",
+                   "openssl")], ("openssl", "3.3.1-r3", "3.3.2-r0")),
+        "arch": (["pkg=pacman", "security=data"], "security", [("curl", "8.3.0-1", "8.4.0-1",
+                 ""), ("glibc", "2.37-2", "2.38-1", "")], ("curl", "8.3.0-1", "8.4.0-1")),
+        "tumbleweed": (["pkg=zypper", "security=data", "rollback=snapper"], None,
+                       [("openssl-3", "3.1.4-1.1", "3.1.4-2.1", "")],
+                       ("openssl-3", "3.1.4-1.1", "3.1.4-2.1")),
+    }[kind]  # fmt: skip
+    host = Host(id=HOST, name="web", platform="linux", address="10.0.0.1", tags=tags)
+    store.put("host", HOST, host.model_dump(mode="json"))
+    if mode:
+        store.put(host_mode.KIND, HOST, {"id": HOST, "updates": mode})
+    for name, current, available, source in pending:
+        u = Update(id=f"{HOST}:{name}", target=HOST, kind="package", current=current,
+                   available=available, source=source)  # fmt: skip
+        store.put("update", u.id, u.model_dump(mode="json"))
+    package, installed, fixed = flaw
+    found = Finding(id=f"{HOST}:CVE-2026-2000", target=HOST, kind="vulnerability",
+                    severity=flaw_severity, title="t", cve="CVE-2026-2000", package=package,
+                    installed=installed, fixed=fixed, kev=kev)  # fmt: skip
+    store.put("finding", found.id, found.model_dump(mode="json"))
+    checked = {HOST: {"at": datetime.now(UTC).isoformat(), "complete": True}}
+    store.set_meta(host_security.SCAN, json.dumps({"used": "builtin",
+                                                   host_security.CHECKED: checked}))  # fmt: skip
+    fleet = Fleet(store)
+    return Observations(
+        findings=fleet.findings(),
+        updates=fleet.updates(),
+        update_modes={HOST: host_mode.effective(store, host)},
+        way_backs={HOST: wb.find(store, HOST)},
+        names={HOST: "web"},
+    )
+
+
+@pytest.mark.parametrize("kind", ["alpine", "arch", "tumbleweed"])
+async def test_security_updates_found_from_the_data_follow_the_setting(kind):
+    obs = data_fleet(kind)
+    assert [u.id for u in obs.updates if u.security] in ([f"{HOST}:libssl3"], [f"{HOST}:curl"],
+                                                          [f"{HOST}:openssl-3"])  # fmt: skip
+    rec, engine = setup()
+    job, _ = await patch_job(rec, engine, obs)
+    assert waits_for_window(job) and "known exploited at once, the rest" in job.reason
+    patch = next(s for s in job.steps if s.action == "host.patch")
+    assert patch.params["security_only"] is True  # Arch: the machine upgrades completely
+    if kind == "tumbleweed":  # the way back stays part of the update
+        assert [s.action for s in job.steps] == [
+            "host.update_snapshot",
+            "host.patch",
+            "host.update_check",
+            "host.update_keep",
+        ]
+    rec, engine = setup(SecurityUpdates(min_severity="high"))
+    job, _ = await patch_job(rec, engine, obs)
+    assert runs_now(job) and "Runs now: fixes a high-severity flaw, CVE-2026-2000" in job.reason
+    rec, engine = setup(SecurityUpdates(timing=SecurityTiming.IN_WINDOW))
+    job, _ = await patch_job(rec, engine, data_fleet(kind, kev=True))
+    assert waits_for_window(job) and "Until then the flaw stays open" in job.reason
+    rec, engine = setup(SecurityUpdates(timing=SecurityTiming.AT_ONCE))
+    job, _ = await patch_job(rec, engine, obs)
+    assert runs_now(job)
+
+
+async def test_the_preview_of_an_update_with_a_way_back_says_where_its_reboot_happens():
+    obs = data_fleet("tumbleweed")
+    rec, engine = setup(SecurityUpdates(timing=SecurityTiming.AT_ONCE))
+    job, _ = await patch_job(rec, engine, obs)
+    assert "A reboot it needs follows within this job, also outside the maintenance window, " \
+        "unless it would leave too few controllers" in job.reason  # fmt: skip
+    rec, engine = setup()
+    job, _ = await patch_job(rec, engine, data_fleet("tumbleweed"))
+    assert "when the job runs at once outside the window, the reboot is proposed for the " \
+        "window" in job.reason  # fmt: skip
+
+
+class Rebooting:
+    """A machine whose update needs a reboot until it has rebooted (see test_host_way_back)."""
+
+    def __init__(self):
+        from test_host_way_back import Machine
+
+        self.m = Machine()
+
+        async def reboot_required():
+            return self.m.boot == "boot-1"
+
+        self.m.reboot_required = reboot_required
+
+
+def window_policy(store, opened, setting):
+    now = datetime.now(UTC)
+    if opened:  # open for the next hours, whatever the hour
+        window = Window(days=list(DAYS), start=time((now.hour - 1) % 24, 0),
+                        duration_minutes=180, timezone="UTC")  # fmt: skip
+    else:  # three days from now
+        window = Window(days=[DAYS[(now.weekday() + 3) % 7]], start=time(2, 0),
+                        duration_minutes=60, timezone="UTC")  # fmt: skip
+    store.set_meta("policy", Policy(window=window).model_dump_json(exclude={"security_updates"}))
+    store.set_meta(SECURITY_UPDATES, setting.model_dump_json())
+
+
+async def checked_update(setting, *, opened=False, urgent=True, by_person=False):
+    from test_host_way_back import engine_for, fleet
+
+    store = fleet(tags=("pkg=zypper", "rollback=snapper"))
+    store.delete("guest", "pve:c:101")
+    window_policy(store, opened, setting)
+    machine = Rebooting().m
+    engine = engine_for(store, machine)
+    job = await engine.preview(
+        Job(title="t", category="patch", target="linux:a", urgent=urgent,
+            steps=wb.steps("linux:a", True, wb.find(store, "linux:a"))),
+        auto_approve=not by_person,
+    )  # fmt: skip
+    if by_person:
+        await engine.approve(job.id, "admin", job.fingerprint)
+    done = await engine.run(job.id)
+    check = next(s for s in done.steps if s.action == "host.update_check")
+    rebooted = ["systemctl", "--no-block", "reboot"] in machine.ran
+    return done, check.output, rebooted
+
+
+async def test_the_reboot_within_a_way_back_check_follows_the_setting():
+    # Run at once outside the window: the reboot waits, the update is checked and kept.
+    done, out, rebooted = await checked_update(SecurityUpdates())
+    assert done.state == JobState.SUCCEEDED and not rebooted and not out["rebooted"]
+    assert "the reboot it needs waits for the window" in out["reboot_waits"]
+    done, out, rebooted = await checked_update(SecurityUpdates(timing=SecurityTiming.IN_WINDOW))
+    assert not rebooted and out["reboot_waits"]
+    # Install at once: it reboots within the check (the reboot itself checks controllers).
+    done, out, rebooted = await checked_update(SecurityUpdates(timing=SecurityTiming.AT_ONCE))
+    assert done.state == JobState.SUCCEEDED and rebooted and out["rebooted"]
+    # In the window, or started by a person, it reboots as before.
+    _, _, rebooted = await checked_update(SecurityUpdates(), opened=True)
+    assert rebooted
+    _, _, rebooted = await checked_update(SecurityUpdates(), urgent=False, by_person=True)
+    assert rebooted
+
+
+async def test_the_reboot_after_a_way_back_update_follows_the_reboot_rule():
+    way = wb.Way(wb.SNAPPER)
+    p = await reboot_after_patch(SecurityUpdates(timing=SecurityTiming.AT_ONCE), way=way)
+    assert p.urgent and "does not wait for the window either" in p.reason
+    p = await reboot_after_patch(SecurityUpdates(), way=way)
+    assert not p.urgent
+    p = await reboot_after_patch(SecurityUpdates(timing=SecurityTiming.AT_ONCE), way=way,
+                                 other_down=True)  # fmt: skip
+    assert not p.urgent and "Rebooting now would leave 1 of 2 needed controllers" in p.reason

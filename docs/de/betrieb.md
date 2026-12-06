@@ -301,8 +301,9 @@ einen gibt, und die Vorschau des Auftrags zeigt ihn:
 | alles andere (Bare Metal ohne snapper, ZFS- oder andere Roots) | keiner | keins: Die Vorschau sagt „Kein Weg zurück auf diesem Host: …“, bevor jemand freigibt |
 
 Auf das Update folgt eine Prüfung: Verlangt das Update einen Neustart, startet der
-Rechner neu (außer dann blieben zu wenige Controller übrig; dann wird der Neustart später
-vorgeschlagen); sein Agent muss antworten und sein OpsTend-Knoten, falls vorhanden,
+Rechner neu (außer dann blieben zu wenige Controller übrig, oder das Update lief sofort
+außerhalb des Wartungsfensters und die [Einstellung](#wann-sicherheitsupdates-installiert-werden)
+ist nicht *Sofort installieren*; dann wird der Neustart später vorgeschlagen); sein Agent muss antworten und sein OpsTend-Knoten, falls vorhanden,
 innerhalb von 15 Minuten wieder gesund sein; und kein Dienst darf fehlgeschlagen sein,
 der vorher nicht fehlschlug (auf Rechnern mit systemd). Schlägt der Paketmanager oder die
 Prüfung fehl, geht OpsTend zurück. Hat sich das Update bewährt, werden die Snapshots

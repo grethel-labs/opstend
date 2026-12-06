@@ -300,8 +300,10 @@ dove ne esiste una, e l'anteprima dell'operazione la mostra:
 | tutto il resto (bare metal senza snapper, root ZFS o altre) | nessuna | nessuno: l'anteprima dice «Nessuna via di ritorno su questo host: …» prima che qualcuno approvi |
 
 All'aggiornamento segue un controllo: se l'aggiornamento chiede un riavvio, la macchina
-si riavvia (a meno che ciò lasci troppo pochi controller; allora il riavvio viene
-proposto più tardi); il suo agente deve rispondere e il suo nodo OpsTend, se c'è, essere
+si riavvia (a meno che ciò lasci troppo pochi controller, o l'aggiornamento sia stato
+eseguito subito fuori dalla finestra di manutenzione e
+l'[impostazione](#quando-si-installano-gli-aggiornamenti-di-sicurezza) non sia *Installa
+subito*; allora il riavvio viene proposto più tardi); il suo agente deve rispondere e il suo nodo OpsTend, se c'è, essere
 di nuovo sano entro 15 minuti; e nessun servizio deve essere fallito che prima non
 falliva (sulle macchine con systemd). Se il gestore di pacchetti o il controllo
 fallisce, OpsTend torna indietro. Quando l'aggiornamento si è dimostrato valido, gli

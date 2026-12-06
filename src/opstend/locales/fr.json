@@ -3167,5 +3167,8 @@
  "Waits for the window on {start:%a %H:%M} (your setting: known exploited at once, the rest in the window)": "Attend la fenêtre du {start:%a %H:%M} (votre réglage : exploitation connue tout de suite, le reste dans la fenêtre)",
  "When security updates install": "Quand les mises à jour de sécurité s'installent",
  "When security updates of machines and applications install. Autonomy, loop limits and the kill switch still apply.": "Quand les mises à jour de sécurité des machines et des applications s'installent. Les niveaux d'autonomie, les limites de boucle et l'arrêt d'urgence s'appliquent toujours.",
- "{chance} chance of being exploited soon": "{chance} de probabilité d'être exploitée bientôt"
+ "{chance} chance of being exploited soon": "{chance} de probabilité d'être exploitée bientôt",
+ "The update ran at once outside the maintenance window; the reboot it needs waits for the window on {start:%a %H:%M} (your setting)": "La mise à jour s'est exécutée tout de suite hors de la fenêtre de maintenance ; le redémarrage nécessaire attend la fenêtre du {start:%a %H:%M} (votre réglage)",
+ "A reboot it needs follows within this job, also outside the maintenance window, unless it would leave too few controllers to decide; then it is proposed for the window": "Un redémarrage nécessaire suit dans cette tâche, aussi hors de la fenêtre de maintenance, sauf s'il laissait trop peu de contrôleurs pour décider ; il est alors proposé pour la fenêtre",
+ "A reboot it needs follows within this job in the maintenance window; when the job runs at once outside the window, the reboot is proposed for the window": "Un redémarrage nécessaire suit dans cette tâche dans la fenêtre de maintenance ; quand la tâche s'exécute tout de suite hors de la fenêtre, le redémarrage est proposé pour la fenêtre"
 }

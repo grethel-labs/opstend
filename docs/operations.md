@@ -277,7 +277,9 @@ and the job's preview shows it:
 | anything else (bare metal without snapper, ZFS or other roots) | none | none: the preview says "No way back on this host: …" before anyone approves |
 
 The update is followed by a check: if the update asks for a reboot, the machine reboots
-(unless that would leave too few controllers; then the reboot is proposed later); its
+(unless that would leave too few controllers, or the update ran at once outside the
+maintenance window and the [setting](#when-security-updates-install) is not *Install at
+once*; then the reboot is proposed later); its
 agent must answer and its OpsTend node, if any, be healthy again within 15 minutes; and
 no service may have failed that did not fail before (on systemd machines). If the
 package manager fails or the check fails, OpsTend goes back. Once the update proved

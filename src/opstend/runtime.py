@@ -80,9 +80,9 @@ from opstend.core.policy import (
     Category,
     Governor,
     Policy,
-    SecurityUpdates,
     Verdict,
 )
+from opstend.core.policy import stored as stored_policy
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
 from opstend.entry import service as entry_service
@@ -564,10 +564,7 @@ class Runtime:
         raw = (self.store.meta("policy"), self.store.meta(SECURITY_UPDATES))
         if raw != self._policy_raw:
             self._policy_raw = raw
-            policy = Policy.model_validate_json(raw[0]) if raw[0] else Policy()
-            if raw[1]:
-                policy.security_updates = SecurityUpdates.model_validate_json(raw[1])
-            self.governor.policy = policy
+            self.governor.policy = stored_policy(*raw)
         return self.governor.policy
 
     async def save_policy(self, policy: Policy) -> None:

@@ -18,11 +18,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 
 from opstend.core.models import Finding, Node, NodeState, Severity
-from opstend.core.policy import SecurityTiming, SecurityUpdates, Verdict
+from opstend.core.policy import SECURITY_UPDATES, SecurityTiming, SecurityUpdates, Verdict
+from opstend.core.policy import stored as stored_policy
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
 
@@ -148,6 +150,29 @@ def says(t: Timing, verdict: Verdict, start: datetime | None) -> str | None:
             start=start,
         )
     return None
+
+
+def reboot_waits(store: Any, job_id: str, now: datetime | None = None) -> str | None:
+    """Why the reboot within a host update (the check after an update with a way back,
+    see updates.host_update_ops) waits for the maintenance window; None when it may
+    reboot now. It waits when the rules started the update at once outside the window
+    and the setting is not "install at once". An update in the window, or one a person
+    approved, reboots as it checks; leaving enough controllers is checked by the reboot
+    itself (hostpower)."""
+    job = store.get("job", job_id) or {}
+    if not job.get("urgent") or job.get("approved_by") != "policy":
+        return None
+    policy = stored_policy(store.meta("policy"), store.meta(SECURITY_UPDATES))
+    if SecurityTiming(policy.security_updates.timing) is SecurityTiming.AT_ONCE:
+        return None
+    now = now or datetime.now(UTC)
+    if policy.window.is_open(now):
+        return None
+    return tr(
+        "The update ran at once outside the maintenance window; the reboot it needs waits "
+        "for the window on {start:%a %H:%M} (your setting)",
+        start=policy.window.next_open(now)[0],
+    )
 
 
 def controllers_short(nodes: list[Node], host_id: str) -> tuple[int, int] | None:

@@ -114,6 +114,15 @@ class Policy(Model):
     )
 
 
+def stored(policy: str | None, security_updates: str | None) -> Policy:
+    """The policy as the replicated store keeps it: the policy, and apart from it the
+    setting for security updates (`SECURITY_UPDATES`). Missing parts are the defaults."""
+    found = Policy.model_validate_json(policy) if policy else Policy()
+    if security_updates:
+        found.security_updates = SecurityUpdates.model_validate_json(security_updates)
+    return found
+
+
 class Verdict(StrEnum):
     RUN = "run"
     WAIT_APPROVAL = "wait_approval"

@@ -301,8 +301,10 @@ donde exista una, y la vista previa de la tarea la muestra:
 | todo lo demás (bare metal sin snapper, raíces ZFS u otras) | ninguna | ninguna: la vista previa dice «No hay vía de vuelta en este host: …» antes de que nadie apruebe |
 
 A la actualización le sigue una comprobación: si la actualización pide un reinicio, la
-máquina se reinicia (salvo que eso dejara demasiado pocos controladores; entonces el
-reinicio se propone más tarde); su agente debe responder y su nodo OpsTend, si lo hay,
+máquina se reinicia (salvo que eso dejara demasiado pocos controladores, o que la
+actualización se ejecutara enseguida fuera de la ventana de mantenimiento y el
+[ajuste](#cuando-se-instalan-las-actualizaciones-de-seguridad) no sea *Instalar enseguida*;
+entonces el reinicio se propone más tarde); su agente debe responder y su nodo OpsTend, si lo hay,
 volver a estar sano en 15 minutos; y ningún servicio puede haber fallado que antes no
 fallara (en máquinas con systemd). Si el gestor de paquetes o la comprobación falla,
 OpsTend vuelve atrás. Cuando la actualización ha demostrado estar bien, se eliminan las

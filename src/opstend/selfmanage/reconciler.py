@@ -152,9 +152,22 @@ class Reconciler:
         timing = self.governor.policy.security_updates.timing
         return SecurityTiming(timing) is SecurityTiming.AT_ONCE
 
-    def _reboot_note(self) -> str:
-        """What happens with a reboot a host's security update needs: the update itself
-        never reboots; the reboot is a job of its own."""
+    def _reboot_note(self, way: Way) -> str:
+        """What happens with a reboot a host's security update needs. Without a way back
+        the update never reboots; the reboot is a job of its own. With one, the check
+        after the update reboots, unless the update ran at once outside the window and
+        the setting is not "install at once" (security_timing.reboot_waits)."""
+        if way.way and self._at_once():
+            return tr(
+                "A reboot it needs follows within this job, also outside the maintenance "
+                "window, unless it would leave too few controllers to decide; then it is "
+                "proposed for the window"
+            )
+        if way.way:
+            return tr(
+                "A reboot it needs follows within this job in the maintenance window; when "
+                "the job runs at once outside the window, the reboot is proposed for the window"
+            )
         if self._at_once():
             return tr(
                 "A reboot it needs is proposed at once as well, unless it would leave too few "
@@ -371,7 +384,7 @@ class Reconciler:
                     key=f"patch:{target}",
                     security=any(u.security for u in ups) or bool(_fixes(obs, target)),
                     fixes=_fixes(obs, target),
-                    note=self._reboot_note(),
+                    note=self._reboot_note(obs.way_backs.get(target, Way())),
                 )
             )
         for target, ups in security_by_target.items():
@@ -389,7 +402,7 @@ class Reconciler:
                     key=f"patch:{target}",
                     security=True,
                     fixes=_fixes(obs, target),
-                    note=self._reboot_note(),
+                    note=self._reboot_note(obs.way_backs.get(target, Way())),
                 )
             )
         for wl in obs.workloads:
