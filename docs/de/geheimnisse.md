@@ -4,7 +4,7 @@
 
 **OpenBao hält die Geheimnisse von Anwendungen und Diensten. OpsTend behält nur seine
 eigenen Zugangsdaten fest eingebaut: was es braucht, um Menschen anzumelden, Hosts zu
-erreichen und zu ändern, zu benachrichtigen und OpenBao zu öffnen oder
+erreichen und zu ändern, zu benachrichtigen, Sicherungen wiederherzustellen und OpenBao zu öffnen oder
 wiederherzustellen.** Es gibt einen Ort für Geheimnisse, und um OpenBao zu reparieren
 oder wiederherzustellen, braucht es nie OpenBao. **Einstellungen → Geheimnisse.**
 
@@ -20,6 +20,7 @@ der API.
 | Schlüssel von KI-Anbietern, des Modell-Dienstes, den OpsTend betreibt, des Dienstes für Schwachstellendaten | OpenBao, `opstend/services/…` | die Geheimnisse von Diensten; nur OpsTend liest sie |
 | OpsTends Weg zu OpenBao (AppRole), die Unseal-Schlüssel im automatischen Modus, OpenBaos eigener TLS-Schlüssel | eingebaut | OpenBao öffnen und reparieren |
 | Zugangsdaten und Repository-Passwort des Speichers außerhalb der Flotte | eingebaut | OpenBao aus seiner Sicherung außerhalb der Flotte wiederherstellen |
+| Passwörter der Sicherungs-Repositorys von Anwendungen, OpenBaos eingeschlossen | eingebaut | eine Anwendung oder OpenBao aus ihrer Sicherung wiederherstellen, ohne OpenBao |
 | Proxmox-Tokens, der Schlüssel des VPN-Hubs, Zugangsdaten von Netzwerkquellen | eingebaut | Hosts erreichen und ändern |
 | Tokens für Benachrichtigungen, der Schlüssel der Freigabe-Links, der Web-Push-Schlüssel | eingebaut | Menschen sagen, dass OpenBao ausgefallen ist, und sie die Reparatur freigeben lassen |
 | Das Client-Geheimnis des Anmeldedienstes, zweite Faktoren | eingebaut | Menschen können sich anmelden |

@@ -6,7 +6,7 @@
 - **external**: your own OpenBao or HashiCorp Vault. Nothing is installed.
 
 OpsTend keeps only its own access data built in (`opstend.secrets.ACCESS_DATA`): what it
-needs to sign people in, reach and change hosts, notify, and open or restore OpenBao -
+needs to sign people in, reach and change hosts, notify, restore backups, and open or restore OpenBao -
 the way into OpenBao (its address, the certificate to trust, OpsTend's AppRole), the
 unseal key shares in automatic mode, the secrets of the application that runs OpenBao,
 and the credentials of the storage outside the fleet. So repairing or restoring OpenBao
@@ -203,6 +203,7 @@ def access_data(rt: Runtime) -> list[dict[str, Any]]:
         "sign in": tr("Sign people in"),
         "reach hosts": tr("Reach and change hosts"),
         "notify": tr("Notify"),
+        "restore backups": tr("Restore backups"),
         "open OpenBao": tr("Open OpenBao"),
         "restore OpenBao": tr("Restore OpenBao"),
     }
@@ -347,6 +348,18 @@ def choose_host(rt: Runtime, w: Workload, found: Any) -> tuple[str | None, str]:
     return None, tr("No host can run OpenBao now ({reasons}).", reasons=reasons)
 
 
+def rendered(w: Workload, adapter: Any) -> None:
+    """Fill the workload's settings into the environment its services start with again."""
+    from opstend.workloads.catalog import SettingType
+
+    ids = {item.name: w.secrets[item.env] for item in adapter.settings
+           if item.type == SettingType.SECRET and item.env in w.secrets}  # fmt: skip
+    fresh = {svc.name: svc for svc in adapter.instantiate(w.id, w.name, w.settings, ids).services}
+    for svc in w.services:
+        if svc.name in fresh:
+            svc.env = fresh[svc.name].env
+
+
 async def setup(
     rt: Runtime,
     user: str,
@@ -411,6 +424,9 @@ async def setup(
         await rt.write({"op": "put", "kind": "secret", "id": secret_id, "data": doc})
     else:
         cert = str(w.settings.get("tls_cert") or before.ca_pem)
+    w.settings["tls_cert"] = cert
+    # The certificate exists only now that the host is known: the services start with it.
+    rendered(w, found)
     # When its host is gone, OpsTend starts it elsewhere from its backup by itself.
     w.recovery = RecoveryPolicy.AUTOMATIC
     w.created_by = w.created_by or user

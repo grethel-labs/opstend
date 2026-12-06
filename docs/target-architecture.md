@@ -31,7 +31,7 @@ fallback), run by OpsTend, or your own external one.
 1. **No chicken-and-egg.** Whatever restoring a service needs is never only inside it.
    OpenBao holds the secrets of applications and services; OpsTend keeps only its own
    access data built in - what it needs to sign people in, reach and change hosts,
-   notify, and open or restore OpenBao. A local emergency account works without the
+   notify, restore backups, and open or restore OpenBao. A local emergency account works without the
    identity service.
 2. **A service that fails leaves management usable**, and OpsTend says what is
    unavailable.

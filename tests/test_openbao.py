@@ -795,7 +795,7 @@ def test_only_opstends_own_access_data_stays_built_in():
     from opstend.secrets import access_purpose, bootstrap, outside_path
 
     for owner in ("secrets", "offsite", "integration/pve", "vpn/site", "network_source/gw",
-                  "notifications", "identity", "user/ada"):  # fmt: skip
+                  "notifications", "identity", "user/ada", "backups"):  # fmt: skip
         assert bootstrap(owner), owner
     for owner in ("workload/wiki", "zorec/cloud", "vulnerability-data"):
         assert not bootstrap(owner), owner
@@ -850,6 +850,36 @@ async def test_a_new_opstend_sets_openbao_up_by_itself_as_a_system_service(rt, b
     await secretstore.move(rt, "openbao")
     doc = rt.vault.seal("wiki-pw", "hunter2-long", label="x", owner="workload/wiki")
     assert doc["held"] == HELD_OUTSIDE and bao.kv["apps/wiki/wiki-pw"] == "hunter2-long"
+
+
+def started_with(w: dict, name: str) -> str:
+    """The value of an environment variable a service of this workload starts with."""
+    return next(e["value"] for svc in w["services"] for e in svc["env"] if e["name"] == name)
+
+
+async def test_openbao_starts_with_the_certificate_it_was_given(rt, bao):
+    # Found live: the certificate is made once the host is known, after the application was
+    # built, and OpenBao started with the placeholder instead and never came up.
+    live(rt)
+    await secretstore.save(rt, secretstore.Settings(provider="managed"))
+    await secretstore.ensure(rt)
+    job = secretstore.setting_up(rt)
+    assert job is not None
+    w = rt.store.get("workload", job.steps[0].params["workload"])
+    cert = job.steps[1].params["settings"]["ca_pem"]
+    assert "BEGIN CERTIFICATE" in cert
+    assert w["settings"]["tls_cert"] == cert
+    assert started_with(w, "TLS_CERT") == cert
+    # An earlier try stored with the placeholder is repaired when it is set up again.
+    for svc in w["services"]:
+        for e in svc["env"]:
+            if e["name"] == "TLS_CERT":
+                e["value"] = "pending"
+    await rt.write(followed({"op": "put", "kind": "workload", "id": w["id"], "data": w}))
+    await rt.engine.reject(job.id, "ada")
+    again = await secretstore.setup(rt, "ada")
+    w = rt.store.get("workload", again.steps[0].params["workload"])
+    assert started_with(w, "TLS_CERT") == w["settings"]["tls_cert"] == cert
 
 
 async def test_with_your_own_openbao_nothing_is_installed(rt, bao):
@@ -1018,6 +1048,25 @@ async def test_services_secrets_move_too_but_access_data_stays(rt, bao):
     # No node may read the secrets of services.
     rules = secretstore.node_policy(rt, "node-nuc-c")
     assert "services/" not in rules
+
+
+async def test_the_passwords_of_backups_stay_built_in_so_restoring_never_needs_openbao(rt, bao):
+    # Found live: the move took them along, OpenBao's own among them, so OpenBao's backups
+    # could only be opened with OpenBao.
+    from opstend.workloads import backups
+
+    for app in ("wiki", "openbao"):
+        sid = backups.key_id(app)
+        doc = rt.vault.inside(sid, f"repo-{app}-long", label="backups", owner="backups")
+        await rt.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+    await managed(rt)
+    await secretstore.move(rt, "openbao")
+    for app in ("wiki", "openbao"):
+        assert "sealed" in rt.store.get("secret", backups.key_id(app)), app
+        assert rt.vault.reveal(backups.key_id(app)) == f"repo-{app}-long"
+    assert not [d for d in secretstore.movable(rt) if d.get("owner") == "backups"]
+    titles = {a["purpose"] for a in secretstore.overview(rt)["access_data"]}
+    assert "restore backups" in titles
 
 
 async def test_openbao_is_reached_at_its_new_address_after_a_recovery(rt, bao):

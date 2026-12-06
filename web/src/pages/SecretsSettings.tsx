@@ -43,7 +43,7 @@ export function SecretsSettings() {
 
   return (
     <>
-      <Card title={t("Where secrets are kept")} sub={t("OpenBao holds the secrets of applications and services. OpsTend keeps only its own access data built in: what it needs to sign people in, reach and change hosts, notify, and open or restore OpenBao.")}>
+      <Card title={t("Where secrets are kept")} sub={t("OpenBao holds the secrets of applications and services. OpsTend keeps only its own access data built in: what it needs to sign people in, reach and change hosts, notify, restore backups, and open or restore OpenBao.")}>
         <div className="stack" data-testid="secrets-where">
           <div className="row between"><b>{where}</b>{data.address && <span className="mono small">{data.address}</span>}</div>
           <p className="small muted">{tn("{n} secret of applications and services: {inside} in OpenBao, {builtin} still in the built-in store.", "{n} secrets of applications and services: {inside} in OpenBao, {builtin} still in the built-in store.", data.secrets.total, { n: data.secrets.total, inside: data.secrets.in_openbao, builtin: data.secrets.built_in })}</p>

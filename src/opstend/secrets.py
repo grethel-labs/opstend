@@ -1,7 +1,7 @@
 """Secrets by id: in OpenBao, or sealed in the replicated state as OpsTend's own access data.
 
 **OpenBao holds the secrets of applications and services.** OpsTend keeps only its own
-access data built in: what it needs to sign people in, reach and change hosts, notify,
+access data built in: what it needs to sign people in, reach and change hosts, notify, restore backups,
 and open or restore OpenBao (`bootstrap`, `ACCESS_DATA`). So repairing or restoring
 OpenBao never needs OpenBao, and there is one place for every other secret.
 
@@ -62,6 +62,7 @@ log = logging.getLogger("opstend.secrets")
 ACCESS_DATA: dict[str, str] = {
     "secrets": "open OpenBao",  # its AppRole, the unseal key shares
     "offsite": "restore OpenBao",  # storage outside the fleet with OpenBao's backups
+    "backups": "restore backups",  # the passwords of backup repositories, OpenBao's among them
     "integration/": "reach hosts",  # Proxmox tokens
     "vpn/": "reach hosts",  # the VPN hub's key
     "network_source/": "reach hosts",  # routers and switches the network map reads

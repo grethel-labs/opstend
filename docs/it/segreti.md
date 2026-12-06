@@ -4,7 +4,7 @@
 
 **OpenBao tiene i segreti di applicazioni e servizi. OpsTend tiene integrati solo i propri
 dati di accesso: ciò che gli serve per far accedere le persone, raggiungere e modificare
-gli host, notificare e aprire o ripristinare OpenBao.** C'è un solo posto per i segreti,
+gli host, notificare, ripristinare i backup e aprire o ripristinare OpenBao.** C'è un solo posto per i segreti,
 e riparare o ripristinare OpenBao non ha mai bisogno di OpenBao.
 **Impostazioni → Segreti.**
 
@@ -20,6 +20,7 @@ Zorec o nelle risposte dell'API.
 | Chiavi dei fornitori di IA, del servizio di modelli che OpsTend esegue, del servizio dei dati sulle vulnerabilità | OpenBao, `opstend/services/…` | i segreti dei servizi; li legge solo OpsTend |
 | L'accesso di OpsTend a OpenBao (AppRole), le chiavi di unseal in modalità automatica, la chiave TLS di OpenBao | integrato | aprire e riparare OpenBao |
 | Credenziali e password del repository dello spazio fuori dalla flotta | integrato | ripristinare OpenBao dal suo backup fuori dalla flotta |
+| Password dei repository di backup delle applicazioni, compreso quello di OpenBao | integrato | ripristinare un'applicazione o OpenBao dal suo backup, senza OpenBao |
 | Token di Proxmox, la chiave dell'hub VPN, credenziali delle sorgenti di rete | integrato | raggiungere e modificare gli host |
 | Token delle notifiche, la chiave dei link di approvazione, la chiave Web Push | integrato | dire alle persone che OpenBao è fuori uso e far loro approvare la riparazione |
 | Il segreto client del fornitore di accesso, i secondi fattori | integrato | le persone possono accedere |

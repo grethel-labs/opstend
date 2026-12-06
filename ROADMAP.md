@@ -163,7 +163,7 @@ QDevice and ZFS replication, reading documentation on the web, acceptance on rea
 
 **Secrets: OpenBao only** (owner, 6 December 2026). OpenBao holds the secrets of
 applications and services; OpsTend keeps only its own access data built in - what it
-needs to sign people in, reach and change hosts, notify, and open or restore OpenBao
+needs to sign people in, reach and change hosts, notify, restore backups, and open or restore OpenBao
 ([secrets](docs/secrets.md)). Built: a new OpsTend sets OpenBao up by itself on a
 suitable host, approved by policy; an updated fleet is offered the move as a job (all
 or nothing, read back first); with OpenBao down, jobs that need a secret wait and say

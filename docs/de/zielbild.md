@@ -31,7 +31,7 @@ Drei Regeln halten das stabil:
 1. **Keine Henne-Ei-Fallen.** Was nötig ist, um einen Dienst wiederherzustellen, liegt nie
    nur in diesem Dienst. OpenBao hält die Geheimnisse von Anwendungen und Diensten;
    OpsTend behält nur seine eigenen Zugangsdaten fest eingebaut - was es braucht, um
-   Menschen anzumelden, Hosts zu erreichen und zu ändern, zu benachrichtigen und OpenBao
+   Menschen anzumelden, Hosts zu erreichen und zu ändern, zu benachrichtigen, Sicherungen wiederherzustellen und OpenBao
    zu öffnen oder wiederherzustellen. Ein lokales Notfall-Konto funktioniert auch ohne
    Identitätsdienst.
 2. **Fällt ein Dienst aus, bleibt die Verwaltung bedienbar.** Sie sagt, was gerade nicht

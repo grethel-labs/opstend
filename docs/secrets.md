@@ -3,7 +3,7 @@
 **English** · [Deutsch](de/geheimnisse.md) · [Français](fr/secrets.md) · [Italiano](it/segreti.md) · [Español](es/secretos.md)
 
 **OpenBao holds the secrets of applications and services. OpsTend keeps only its own
-access data built in: what it needs to sign people in, reach and change hosts, notify,
+access data built in: what it needs to sign people in, reach and change hosts, notify, restore backups,
 and open or restore OpenBao.** There is one place for secrets, and repairing or
 restoring OpenBao never needs OpenBao. **Settings → Secrets.**
 
@@ -18,6 +18,7 @@ Vault. Secrets never appear in jobs, logs, Zorec's context or answers of the API
 | Keys of AI providers, of the model service OpsTend runs, of the vulnerability data service | OpenBao, `opstend/services/…` | the secrets of services; only OpsTend reads them |
 | OpsTend's way into OpenBao (AppRole), the unseal keys in automatic mode, OpenBao's own TLS key | built in | open and repair OpenBao |
 | Credentials and repository password of the storage outside the fleet | built in | restore OpenBao from its backup outside the fleet |
+| Passwords of the backup repositories of applications, OpenBao's among them | built in | restore an application or OpenBao from its backup, without OpenBao |
 | Proxmox tokens, the VPN hub's key, credentials of network sources | built in | reach and change hosts |
 | Notification tokens, the key of approval links, the Web Push key | built in | tell people that OpenBao is down and let them approve the repair |
 | The sign-in provider's client secret, second factors | built in | people can sign in |
