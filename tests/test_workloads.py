@@ -505,3 +505,104 @@ async def test_a_failing_secret_still_undoes_the_plan():
     with pytest.raises(RuntimeError, match="disk full"):
         await manager.execute(podman_plan(w, "10.0.0.5", []), host, NoVault())
     assert ["podman", "network", "rm", "-f", "opstend-wl-vault"] in host.calls
+
+
+# --- a small single node -------------------------------------------------------------------
+def solo(cores=2, mem=4096, used=900, measured=True):
+    return Host(
+        id="linux:solo",
+        name="solo",
+        platform=Platform.LINUX,
+        address="10.0.0.5",
+        capacity=Resources(cpu_cores=cores if measured else 0, memory_mb=mem if measured else 0),
+        usage=Usage(memory_mb=used),
+        tags=["arch=amd64"],
+    )
+
+
+def want(adapter_id, host_id=None):
+    from opstend.workloads import manager
+
+    adapter = CATALOG[adapter_id]
+    w = adapter.instantiate("app", "App", {}, manager.secret_placeholders(adapter))
+    w.host_id = host_id
+    return adapter, w
+
+
+@pytest.mark.parametrize("chosen", [None, "linux:solo"])
+@pytest.mark.parametrize(
+    ("app", "cores", "mem"),
+    [
+        ("advisories", 2, 4096),  # asks 2 CPU as a ceiling, on a machine with 2 cores
+        ("jellyfin", 2, 4096),
+        ("vaultwarden", 1, 2048),  # asks 1 CPU on a machine with 1 core
+    ],
+)
+def test_a_small_single_node_takes_an_application_when_it_has_room(app, cores, mem, chosen):
+    from opstend.workloads import manager
+
+    adapter, w = want(app, chosen)
+    result = manager.preview(w, adapter, [solo(cores, mem)], [])
+    assert result["host"] == "linux:solo", result["problems"]
+    assert not result["problems"]
+
+
+def test_automatic_choice_and_a_named_host_agree_on_a_single_node():
+    from opstend.workloads import manager
+
+    for node in (solo(), solo(mem=1100), solo(measured=False), solo(cores=1, mem=8192)):
+        for app in ("advisories", "vaultwarden", "paperless"):
+            adapter, auto = want(app)
+            _, named = want(app, "linux:solo")
+            asked = manager.preview(auto, adapter, [node], [])["host"]
+            assert manager.preview(named, adapter, [node], [])["host"] == asked, (app, node)
+
+
+def test_a_host_without_room_says_how_much_is_needed_and_how_much_is_free():
+    from opstend.workloads import manager
+
+    adapter, w = want("advisories")  # 2 CPU, 1024 MB
+    result = manager.preview(w, adapter, [solo(cores=2, mem=1500, used=800)], [])
+    assert result["host"] is None
+    text = str(result["problems"][0])
+    assert "needs 2.0 CPU and 1024 MB memory" in text
+    assert "solo: only 475 MB memory free, 1024 MB needed" in text
+    assert "CPU free" not in text, "the CPU is enough: only what is lacking is said"
+
+
+@pytest.mark.parametrize("lang", ["de", "es", "fr", "it"])
+def test_the_lack_of_room_is_told_in_every_language(lang):
+    from opstend import i18n
+    from opstend.workloads import manager
+
+    adapter, w = want("advisories")
+    token = i18n.current.set(lang)
+    try:
+        problem = manager.preview(w, adapter, [solo(cores=1, mem=1500, used=800)], [])["problems"][
+            0
+        ]
+        measured = manager.preview(w, adapter, [solo(measured=False)], [])["problems"][0]
+    finally:
+        i18n.current.reset(token)
+    for text in (str(problem), str(measured)):
+        assert "{" not in text
+        for english in ("No host", "needs", "memory", "only", "measured", "CPU free"):
+            assert english not in text, (lang, english, text)
+    for number in ("1024", "475", "solo"):
+        assert number in str(problem), (lang, problem)
+
+
+def test_a_host_that_is_not_measured_yet_is_not_called_full():
+    from opstend.workloads import manager
+
+    adapter, w = want("vaultwarden")
+    problem = manager.preview(w, adapter, [solo(measured=False)], [])["problems"][0]
+    assert "not been measured yet" in str(problem) and "0 MB" not in str(problem)
+
+
+def test_without_any_host_there_is_nowhere_to_run():
+    from opstend.workloads import manager
+
+    adapter, w = want("vaultwarden")
+    problem = manager.preview(w, adapter, [], [])["problems"][0]
+    assert "nowhere to run App" in str(problem)

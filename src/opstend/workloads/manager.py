@@ -75,6 +75,19 @@ def secret_placeholders(adapter: Adapter) -> dict[str, str]:
     return {s.name: f"preview-{s.name}" for s in adapter.settings if s.type == SettingType.SECRET}
 
 
+def nowhere(w: Workload, ranked: list[Any]) -> str:
+    """Why no host takes the application: what it needs, and what each host lacks."""
+    if not ranked:
+        return tr("No host is known yet, so there is nowhere to run {name}.", name=w.name)
+    return tr(
+        "No host can take {name}, which needs {cpus} CPU and {memory} MB memory. {hosts}",
+        name=w.name,
+        cpus=w.resources.cpus,
+        memory=w.resources.memory_mb,
+        hosts="; ".join(f"{c.name}: {', '.join(c.reasons) or '–'}" for c in ranked) + ".",
+    )
+
+
 def not_there(w: Workload, host: Host | None, reasons: list[str], others: list[Workload]) -> str:
     """Why the application cannot go to the host a person chose, and what to do instead.
     A taken port is solved by another host or by a fixed address of the application's own
@@ -117,7 +130,7 @@ def preview(
     else:
         host = next((c for c in ranked if c.fits), None)
         if host is None:
-            problems.append(tr("No host has enough free resources and the requested devices."))
+            problems.append(nowhere(w, ranked))
     devices: list[HostDevice] = []
     host_doc = next((h for h in hosts if host and h.id == host.host_id), None)
     if host_doc:

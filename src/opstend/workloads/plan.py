@@ -190,6 +190,11 @@ def port_conflicts(w: Workload, host: Host, others: list[Workload]) -> list[str]
     ]
 
 
+# What of a host applications may use: the rest is kept for the system and OpsTend.
+CPU_SHARE = 0.9
+MEMORY_SHARE = 0.85
+
+
 def candidates(
     workload: Workload,
     hosts: list[Host],
@@ -204,16 +209,35 @@ def candidates(
         reasons: list[str] = []
         arch = next((t.split("=", 1)[1] for t in h.tags if t.startswith("arch=")), "amd64")
         used_cpu, used_mem = reserved.get(h.id, (0.0, 0))
-        free_cpu = h.capacity.cpu_cores * 0.9 - used_cpu
-        free_mem = int(h.capacity.memory_mb * 0.85) - (h.usage.memory_mb or 0) - used_mem
+        free_cpu = h.capacity.cpu_cores * CPU_SHARE - used_cpu
+        free_mem = int(h.capacity.memory_mb * MEMORY_SHARE) - (h.usage.memory_mb or 0) - used_mem
         if Platform(h.platform) != Platform.LINUX:
             reasons.append(tr("containers run on Linux hosts"))
         if architectures and arch not in architectures:
             reasons.append(tr("the images do not support {arch}", arch=arch))
-        if free_cpu < workload.resources.cpus:
-            reasons.append(tr("only {free:.1f} CPU free", free=max(free_cpu, 0)))
-        if free_mem < workload.resources.memory_mb:
-            reasons.append(tr("only {free} MB memory free", free=max(free_mem, 0)))
+        if h.capacity.cpu_cores <= 0 or h.capacity.memory_mb <= 0:
+            # Nothing is known about its size yet (the first reading is still to come).
+            reasons.append(tr("its resources have not been measured yet; try again in a moment"))
+        else:
+            # The CPU of an application is a ceiling, not a share of its own: asking for more
+            # than the machine has must not keep a small host from taking it.
+            need_cpu = min(workload.resources.cpus, h.capacity.cpu_cores * CPU_SHARE)
+            if free_cpu < need_cpu:
+                reasons.append(
+                    tr(
+                        "only {free:.1f} CPU free, {needed:.1f} needed",
+                        free=max(free_cpu, 0),
+                        needed=need_cpu,
+                    )
+                )
+            if free_mem < workload.resources.memory_mb:
+                reasons.append(
+                    tr(
+                        "only {free} MB memory free, {needed} MB needed",
+                        free=max(free_mem, 0),
+                        needed=workload.resources.memory_mb,
+                    )
+                )
         if h.health in ("critical",):
             reasons.append(tr("the host is not healthy"))
         chosen, missing = match_devices(workload.devices, h.devices, workload.id)
