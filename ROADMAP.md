@@ -219,8 +219,9 @@ mutual TLS, the bootstrap that opens and restores OpenBao, one local emergency s
 and the host agent with its Podman repair path. Repairing a service container must never
 need that same service ([target architecture](docs/target-architecture.md#slots-instead-of-fixed-dependencies)).
 
-- **Secrets:** OpenBao only; only the bootstrap that opens and restores it stays built in.
-- **Vulnerability data:** the advisories service only.
+- **Secrets:** OpenBao only; only OpsTend's own access data, which opens and restores it,
+  stays built in (built).
+- **Vulnerability data:** the advisories service only (built).
 - **Identity:** an identity container that OpsTend itself uses for sign-in, with one
   local emergency account.
 - **Remote access:** the WireGuard hub as a system-service container.

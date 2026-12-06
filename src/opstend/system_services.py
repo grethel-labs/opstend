@@ -58,6 +58,8 @@ class Provider(StrEnum):
 # An application in one of these states does not serve its slot now.
 DOWN = {WorkloadState.STOPPED, WorkloadState.FAILED, WorkloadState.EXPIRED}
 DEFAULT_PORTS = {"https": 443, "http": 80, "smtp": 25}
+# How a slot's own settings name their provider.
+KINDS = {"builtin": Provider.BUILTIN, "managed": Provider.MANAGED, "external": Provider.EXTERNAL}
 
 
 def titles() -> dict[Slot, str]:
@@ -271,7 +273,7 @@ def _secrets(f: _Fleet) -> Filled:
             tr("Still in the built-in store: {n} of {total}.", n=left, total=len(docs))
         )
     sentences += f.down(using)
-    kind = Provider.MANAGED if settings.provider == "managed" else Provider.EXTERNAL
+    kind = KINDS.get(settings.provider, Provider.NONE)
     return Filled(kind, sentences, link, using)
 
 
@@ -360,7 +362,7 @@ def _vulnerability_data(f: _Fleet) -> Filled:
         else tr("If it does not answer, no new flaws are found until it is back."),
         *f.down(using),
     ]
-    kind = Provider.MANAGED if settings.provider == "managed" else Provider.EXTERNAL
+    kind = KINDS.get(settings.provider, Provider.NONE)
     return Filled(kind, sentences, "/security", using)
 
 
