@@ -210,6 +210,9 @@
   "{model} takes at most {limit} token.",
   "limit"
  ],
+ "{name} failed its check {count} times in a row: {detail}": [
+  "{name} failed its check: {detail}"
+ ],
  "{node} did not hand over its vote within {minutes} minutes. Nothing was changed on the machine.": [
   "{node} did not hand over its vote within {minutes} minute. Nothing was changed on the machine.",
   "minutes"

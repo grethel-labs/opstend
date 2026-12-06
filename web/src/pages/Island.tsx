@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type IslandEntry, type IslandStatus } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading, Pill } from "../components/ui";
-import { href, useCan, useData, useLang, useT, type Island } from "../lib";
+import { href, useCan, useData, useLang, useT, useTn, type Island } from "../lib";
 
 /** On every page while this node is cut off from the cluster. */
 export function IslandBanner({ island, journal = true }: { island: Island; journal?: boolean }) {
@@ -41,6 +41,7 @@ export function IslandEntries({ entries, nodes }: { entries: IslandEntry[]; node
 /** Island mode: what this node does for its own machine while it is cut off, and its journal. */
 export function IslandPage() {
   const t = useT();
+  const tn = useTn();
   const canAct = useCan("operator");
   const { data, reload } = useData<IslandStatus>("/api/island");
   const [busy, setBusy] = useState<string | null>(null);
@@ -113,7 +114,7 @@ export function IslandPage() {
       )}
       <Card title={t("Journal of this node")} sub={data.waiting > 0 && !data.active ? t("Handed to the cluster as soon as it answers.") : undefined} flush>
         <IslandEntries entries={data.journal} />
-        {data.dropped > 0 && <div className="item small muted">{data.dropped === 1 ? t("One older entry did not fit and was dropped.") : t("{count} older entries did not fit and were dropped.", { count: data.dropped })}</div>}
+        {data.dropped > 0 && <div className="item small muted">{tn("One older entry did not fit and was dropped.", "{count} older entries did not fit and were dropped.", data.dropped)}</div>}
       </Card>
       <Card title={t("What nodes did while cut off")} flush>
         <IslandEntries entries={data.history} nodes />

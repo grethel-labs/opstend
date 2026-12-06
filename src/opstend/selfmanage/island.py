@@ -47,7 +47,7 @@ from opstend.adapters.runner import Runner
 from opstend.core.jobs import JobState
 from opstend.core.models import DOWN_AFTER
 from opstend.core.policy import Autonomy, Category, Governor, Policy, Verdict
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.workloads.models import Workload
@@ -123,9 +123,8 @@ def describe(entry: dict[str, Any]) -> str:
         return tr("Reached the cluster again.")
     if kind == Kind.CHECK_FAILED:
         count = int(entry.get("count") or 1)
-        if count == 1:
-            return tr("{name} failed its check: {detail}", name=name, detail=detail)
-        return tr(
+        return trn(
+            "{name} failed its check: {detail}",
             "{name} failed its check {count} times in a row: {detail}",
             name=name,
             count=count,
