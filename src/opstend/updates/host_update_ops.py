@@ -22,6 +22,7 @@ from opstend.cluster import lent_votes
 from opstend.core.jobs import Kept
 from opstend.core.models import GuestState
 from opstend.i18n import tr
+from opstend.selfmanage import security_timing
 from opstend.updates import host_security
 from opstend.updates import host_way_back as wb
 
@@ -354,13 +355,18 @@ class HostUpdates:
         machine = self.b.linux[host_id]
         minutes = round(self.b.reboot_patience / 60)
         rebooted, waits = False, ""
-        if await machine.reboot_required() or hostpower.under_way(
-            self.store, host_id, f"{job}:check"
-        ):
+        under_way = hostpower.under_way(self.store, host_id, f"{job}:check")
+        # Ran at once outside the window: the reboot follows the setting for security
+        # updates. One that began already is carried on.
+        later = None if under_way else security_timing.reboot_waits(self.store, job)
+        needs = bool(under_way) or await machine.reboot_required()
+        if needs and later:
+            waits = later  # it is proposed for the window, as a reboot of its own
+        elif needs:
             try:
                 started = await self.b._reboot({"host": host_id, "job": f"{job}:check"})
             except hostpower.RebootRefused as exc:
-                waits = str(exc)  # it reboots later, when that is possible
+                waits = exc.args[0] if exc.args else str(exc)  # it reboots later, when it can
             else:
                 rebooted = True
                 if not await self.b._back({"host": host_id}, started):
@@ -390,7 +396,8 @@ class HostUpdates:
                     units=", ".join(sorted(now - set(before))[:10]),
                 )
             )
-        return {"rebooted": rebooted, "reboot_waits": waits}
+        # Shown under the step, in the reader's language.
+        return i18n.with_text({"rebooted": rebooted}, "reboot_waits", waits)
 
     # -- 4. keep ---------------------------------------------------------------------
 

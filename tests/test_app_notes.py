@@ -528,7 +528,9 @@ def test_an_advisory_is_a_finding_ranked_like_the_scans(tmp_path):
     assert fleet.advisory_findings(store, store.list("workload")) == []
 
 
-def proposals(kind, kev=False, policy="automatic"):
+def proposals(kind, kev=False, policy="automatic", setting=None, **finding):
+    from opstend.core.policy import SecurityUpdates
+    from opstend.selfmanage import security_timing
     from test_backups import app
 
     item = ImageUpdate(service="web", current="ghcr.io/acme/notes:2.1",
@@ -539,9 +541,13 @@ def proposals(kind, kev=False, policy="automatic"):
     w = app(updates=policy).model_dump(mode="json")
     finding = Finding(
         id=upstream.finding_id("workload/notes", notes.sources[0].advisories[0], "acme/notes"),
-        target="workload/notes", kind="vulnerability", severity="high", title="x", kev=kev,
+        target="workload/notes", kind="vulnerability", title="x", kev=kev,
+        **{"severity": "high", **finding},
     )  # fmt: skip
-    return planner.propose([w], [news], str, [], [notes.model_dump(mode="json")], [finding])
+    found = planner.propose([w], [news], str, [], [notes.model_dump(mode="json")], [finding])
+    # As the reconciler does: the setting for security updates decides what is urgent.
+    security_timing.apply(found, setting or SecurityUpdates())
+    return found
 
 
 def test_an_update_that_fixes_an_advisory_says_so_and_a_known_exploited_one_is_urgent():

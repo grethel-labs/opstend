@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from opstend.core.jobs import Step
+from opstend.core.models import Finding
 from opstend.core.policy import Category
+
+if TYPE_CHECKING:
+    from opstend.selfmanage.security_timing import Timing
 
 
 @dataclass
@@ -19,3 +24,9 @@ class Proposal:
     key: str = ""
     budget: str = ""  # what shares retries and pauses; the target when empty
     ask: bool = False  # a person has to approve, whatever the policy says
+    # A security update: the setting for security updates decides `urgent` from the
+    # findings it fixes (see selfmanage.security_timing).
+    security: bool = False
+    fixes: list[Finding] = field(default_factory=list)
+    timing: Timing | None = None  # how that setting decided
+    note: str = ""  # a last sentence for the reason, after the rule that decided when

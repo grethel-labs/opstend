@@ -376,7 +376,10 @@ eux-mêmes.
 ## Limites de l'automatisation
 
 Le travail perturbant attend la fenêtre de maintenance, sauf si un problème dont
-l'exploitation est connue est joignable de l'extérieur. Chaque cible a un budget de
+l'exploitation est connue est joignable de l'extérieur. Quand les mises à jour de sécurité
+s'installent (tout de suite, exploitation connue tout de suite, ou toutes dans la fenêtre,
+avec un seuil facultatif selon la gravité ou l'EPSS) est un réglage à part
+([exploitation](exploitation.md#quand-les-mises-a-jour-de-securite-sinstallent)). Chaque cible a un budget de
 nouvelles tentatives et un délai de refroidissement ; quand ils sont épuisés, OpsTend
 s'arrête et demande. L'arrêt d'urgence met en pause tous les changements automatiques.
 

@@ -147,6 +147,12 @@ def capture(fields: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {k: v.meta() for k, v in fields.items() if isinstance(v, I18nStr)}
 
 
+def renders(meta: dict[str, Any], text: Any) -> bool:
+    """Whether `text` is what the stored template `meta` says, in one of the languages
+    (a text is stored as rendered in the language of whoever caused it)."""
+    return isinstance(text, str) and any(render(meta, lang) == text for lang in languages())
+
+
 def with_text(doc: dict[str, Any], field: str, text: str) -> dict[str, Any]:
     """`doc` with `field` set to `text` as plain data, the way the cluster stores it: a
     translated text keeps its template in the doc's `i18n` map, any other text drops the
