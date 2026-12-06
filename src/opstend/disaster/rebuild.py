@@ -1,7 +1,8 @@
 """Starting again after a disaster. Both ways run as root with the service stopped.
 
 **Restore** builds a controller on a new machine from a copy of the state. It takes the
-name of one of the lost controllers, so that machines that survived recognise it.
+name of one of the lost controllers, so that machines that survived recognise it. First it
+makes sure that no other machine is that controller (see guard).
 
 **Quorum** carries on with one surviving voter when the others are gone for good.
 
@@ -25,6 +26,7 @@ from opstend.cluster.enrollment import ClusterCA, key_pem, make_csr, new_key
 from opstend.cluster.node import Identity
 from opstend.core.jobs import Job, JobState
 from opstend.core.store import Store
+from opstend.disaster import guard
 from opstend.i18n import tr
 from opstend.secrets import DataKey, MissingKey, Vault, sealed_here
 from opstend.setup import NODE_FILE, NODE_NAME
@@ -113,8 +115,13 @@ def restore(
     address: str,
     cluster_port: int,
     take_over: str = "",
+    network: guard.Network | None = None,
 ) -> dict[str, Any]:
-    """Write a controller's identity and state into a fresh or unused data directory."""
+    """Write a controller's identity and state into a fresh or unused data directory.
+
+    Refused while another machine is that controller, or became it after the copy was
+    made (see guard); `network` stands in for the real one in tests.
+    """
     identity = Identity(data_dir)
     if identity.exists and not _unused(data_dir):
         raise RebuildError(
@@ -136,11 +143,18 @@ def restore(
 
     ca = ClusterCA(payload["ca_certificate"].encode(), payload["ca_key"].encode())
     ca.check_pair()
-    if identity.exists:  # only now: the copy is usable
+    key = new_key()
+    cert = ca.sign(make_csr(key, me, [address]))
+    here = guard.machine()
+    try:
+        network = network or guard.ClusterNetwork(ca.cert_pem, cert, key_pem(key))
+        checked = guard.check(payload, me, network, here, address)
+    except guard.Refused as exc:
+        raise RebuildError(*exc.args) from None
+    if identity.exists:  # only now: the copy is usable and nobody else is this controller
         _forget(data_dir)
     store = Store(data_dir / "state.db")
     store.restore(payload["state"])
-    key = new_key()
     identity.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     identity._write("ca.crt", ca.cert_pem)
     identity._write("ca.key", ca.key_pem(), secret=True)
@@ -152,6 +166,8 @@ def restore(
     mine = f"https://{address}:{cluster_port}"
     peers = {**json.loads(store.meta("peers") or "{}"), me: mine}
     store.set_meta("peers", json.dumps(peers))
+    # So that a second restore as this controller, from an older copy, sees this one.
+    store.set_meta(guard.ARRIVALS, guard.arrival(store, me, "restored", address))
     identity._save_membership([me], {}, founder=True)
 
     node = store.get("node", me) or {}
@@ -171,9 +187,10 @@ def restore(
     )
     (data_dir / NODE_FILE).write_text(json.dumps({"name": name}))
     # Written last: it marks the identity as complete.
-    identity._write("node.crt", ca.sign(make_csr(key, me, [address])))
+    identity._write("node.crt", cert)
     return {
         "node": name,
+        "checked": checked.note(),
         "others": sorted(set(nodes) - {me}),
         "interrupted_jobs": interrupted,
         "cancelled_jobs": cancelled,

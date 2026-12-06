@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import logging
 import os
 import re
 import socket
@@ -111,6 +112,8 @@ def _give_back(data: Path, owner: os.stat_result) -> None:
 
 
 def run(args: argparse.Namespace) -> int:
+    # Each question to the other controllers would show as an httpx INFO line.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
         return _run(args)
     except (
@@ -281,6 +284,7 @@ def _run(args: argparse.Namespace) -> int:
             take_over=args.take_over,
         )
         _give_back(data, owner)
+        print(done["checked"])
         print(f"Restored. This machine is now the controller '{done['node']}'.")
     else:
         if not args.force:

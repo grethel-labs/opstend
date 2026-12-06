@@ -145,6 +145,57 @@ sobrevivido, el que descargaste o el que guardó `opstend recovery fetch`.
    Pide el código de recuperación. `--code-file` lo lee de un archivo en su lugar.
 3. Inicia sesión con tu cuenta como antes.
 
+### Dos máquinas nunca son el mismo controlador
+
+Dos máquinas con el nombre de un mismo controlador reclamarían ambas su voto. Antes de
+escribir nada, la restauración comprueba si otra máquina ya es el controlador que has
+indicado. Para ello usa los certificados del clúster que contiene la copia: solo cuentan
+las máquinas de este clúster.
+
+**Mientras el clúster funciona, no se restaura nada.** Primero la restauración pregunta a
+los demás nodos de la copia, primero a sus controladores. Si uno de ellos sigue a un líder
+al que sigue una mayoría, se detiene: *«El clúster todavía funciona: a lo dirige con 2 de
+3 controladores. No restaures desde una copia: desharía lo que el clúster ha decidido
+desde que se hizo la copia. Para sustituir b, abre Clúster y roles, elige Eliminar junto a
+él y apruébalo; después añade la máquina nueva con Conectar un nodo.»* Una copia empezaría
+una historia nueva y tiraría lo decidido desde entonces. Sustituye en cambio el
+controlador en el clúster en marcha: abre **Clúster y roles**, elige **Eliminar** junto al
+controlador perdido y luego **Crear vista previa** y **Aprobar y ejecutar**. Añade la
+máquina nueva con **Conectar un nodo**; OpsTend le da el voto por sí solo. Esto va
+primero, también cuando el controlador antiguo todavía funciona.
+
+Cuando el clúster no funciona, la restauración busca el controlador por sí misma:
+
+1. **Su última dirección.** Si el controlador todavía responde allí con su propio
+   certificado, la restauración se detiene: *«b todavía responde en 192.0.2.12 como este
+   controlador. Restáuralo solo cuando esa máquina esté apagada para siempre: detén
+   OpsTend allí o apágala y vuelve a intentarlo.»* Cada dirección tiene tres segundos;
+   una que no responde, o en la que responde otra cosa, se puede sustituir.
+2. **Los demás nodos de la copia.** Primero sus controladores, después hasta 32 nodos
+   más que conoce, primero los vistos más recientemente. Una copia hecha justo después de
+   una restauración o de `recovery quorum` solo nombra a este controlador, mientras que
+   los demás quizá ya vuelvan a hacer funcionar el clúster. Cada nodo que responde en
+   cinco segundos dice lo que sabe:
+   - tuvo noticias de ese controlador en los últimos 90 segundos: otra máquina todavía
+     funciona como él. Apaga esa máquina, espera dos minutos y vuelve a intentarlo.
+   - una máquina se restauró como él, o se unió al clúster como él, **después de hacerse
+     la copia**: ahora el controlador es esa máquina. Si ya no existe, restaura desde una
+     copia más reciente; el nodo que respondió las guarda en
+     `/var/lib/opstend/recovery/`. Para ello el clúster anota en su estado cada
+     restauración y cada incorporación.
+
+Cuando pudo comprobarlo todo, dice con quién: *«Comprobado con a, c: ninguna otra máquina
+es b.»* Cuando no pudo preguntar a nadie - la dirección antigua y los demás nodos callan,
+como tras un desastre real -, la restauración continúa y dice que no pudo comprobarlo.
+Entonces te toca a ti asegurarte de que la máquina antigua siga apagada.
+
+No hay ninguna opción para restaurar a pesar de un rechazo. Cada rechazo se basa en lo que
+dijo una máquina del clúster, y cada uno tiene una salida que no la necesita: sustituir el
+controlador en el clúster que funciona, apagar la otra máquina o usar una copia más
+reciente. Saltárselo solo crearía dos máquinas con una misma identidad. La misma
+comprobación se hace en la primera pantalla de una instalación nueva (**Restaurar mi
+OpsTend**); allí un rechazo aparece en tu idioma.
+
 Qué esperar:
 
 - Las máquinas que sobrevivieron vuelven a conectarse por sí solas. La VPN de OpsTend
