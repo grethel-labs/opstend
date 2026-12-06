@@ -37,7 +37,7 @@ A, C = "https://10.0.0.1:47471", "https://10.0.0.3:47471"
 
 def heard(seconds, **more):
     return {"known": True, "address": "10.0.0.2", "lost": False, "seen_seconds_ago": seconds,
-            "arrival": None, **more}  # fmt: skip
+            "arrival": None, "cluster": None, **more}  # fmt: skip
 
 
 def restore(tmp_path, network, payload=None, **kwargs):
@@ -61,6 +61,28 @@ def refused(tmp_path, network, words, payload=None):
         "nothing is written"
     )
     return str(found.value)
+
+
+LEADS = {"leader": "node-a", "leader_name": "a", "healthy": 2, "controllers": 3}
+
+
+def test_while_the_cluster_works_nothing_is_restored_from_a_copy(tmp_path):
+    """A copy would start a new history and undo what the cluster decided since. This
+    comes first: also when b still runs, replacing it in the cluster is the way.
+    """
+    working = heard(3600, cluster=LEADS)
+    text = refused(tmp_path, Fake(says={A: working, C: heard(3600)}), "still works")
+    assert text == (
+        "The cluster still works: a leads it with 2 of 3 controllers. Do not restore from a "
+        "copy: it would undo what the cluster decided since the copy was made. To replace b, "
+        "open Cluster and roles, choose Remove next to it and approve, then add the new "
+        "machine with Connect a node."
+    )
+    network = Fake(at={"10.0.0.2": "node-b"}, says={C: heard(2, cluster=LEADS)})
+    refused(tmp_path, network, "still works")
+    # A controller that knows of no leader followed by a majority: the cluster is down.
+    down = heard(3600, cluster={**LEADS, "leader": None})
+    assert restore(tmp_path, Fake(says={A: down}))["node"] == "b"
 
 
 def test_a_controller_that_still_answers_is_not_restored_elsewhere(tmp_path):
@@ -155,7 +177,14 @@ def test_a_controller_reports_what_it_knows_about_another():
     found = guard.report(store, "node-b", now)
     assert found["seen_seconds_ago"] == 40 and not found["lost"]
     assert found["arrival"]["how"] == "joined" and found["arrival"]["machine"] == ""
-    assert guard.report(store, "node-zz") == {"known": False, "arrival": None}
+    assert guard.report(store, "node-zz") == {"known": False, "arrival": None, "cluster": None}
+    store.put("node", "node-a", {"id": "node-a", "name": "a", "state": "healthy"})
+    store.put("node", "node-c", {"id": "node-c", "name": "c", "state": "down"})
+    voters = ["node-a", "node-b", "node-c"]
+    assert guard.leadership(store, voters, "node-a") == {
+        "leader": "node-a", "leader_name": "a", "healthy": 1, "controllers": 3
+    }  # fmt: skip
+    assert guard.leadership(store, voters, None)["leader"] is None
 
 
 def test_only_members_of_the_cluster_may_ask(tmp_path):
@@ -176,6 +205,16 @@ def test_only_members_of_the_cluster_may_ask(tmp_path):
     caller.peer = certificate(ca, "node-b")
     answer = client.post(guard.PATH, json={"node": "node-b"})
     assert answer.status_code == 200 and answer.json()["address"] == "10.0.0.2"
+    # Leading alone, with its quorum: the cluster works. A follower that heard from no
+    # leader lately knows of none.
+    from opstend.cluster.consensus import Role
+
+    me = rt.config.node.id
+    rt.raft.voters, rt.raft.role, rt.raft.leader_id = [me], Role.LEADER, me
+    found = client.post(guard.PATH, json={"node": "node-b"}).json()["cluster"]
+    assert found["leader"] == me and found["controllers"] == 1
+    rt.raft.voters, rt.raft.role, rt.raft.leader_id = [me, "node-b", "node-c"], Role.FOLLOWER, None
+    assert client.post(guard.PATH, json={"node": "node-b"}).json()["cluster"]["leader"] is None
     caller.peer = certificate(ca, "node-vps")
     assert client.post(guard.PATH, json={"node": "node-b"}).status_code == 403
 
