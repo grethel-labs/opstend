@@ -584,7 +584,7 @@ class Runtime:
 
     async def write(self, command: dict[str, Any], patience: float = 10.0) -> Any:
         """Replicate a command. During a leader change, wait and retry for up to `patience` s."""
-        if self.island.active:  # cut off for longer than a leader change takes
+        if self.island.cut_off:  # cut off, also when it restarted as an island (see island)
             raise NotLeader(None)
         command = wire.plain(command)  # refused here if it could not reach the other nodes
         loop = asyncio.get_running_loop()
@@ -1068,7 +1068,7 @@ class Runtime:
 
     async def _watch_workloads(self) -> None:
         """Check the applications on this node's own machine (see selfmanage.workloads)."""
-        if self.island.active:
+        if self.island.cut_off:
             return  # the island checks them and keeps the results on this machine
         mine = set(self.own_hosts())
         wanted = set()

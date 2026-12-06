@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import stat
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from opstend import i18n, second_factor
 from opstend.api import account
+from opstend.api import island as island_api
 from opstend.api.app import build_app
 from opstend.api.auth import hash_password
 from opstend.cluster.consensus import (
@@ -46,6 +48,7 @@ class Fake:
 
     def __init__(self, tmp_path=None, policy=None):
         self.silent = 0.0
+        self.heard = True  # a leader's word arrived since this process started
         self.policy = policy if policy is not None else Policy()
         self.apps = [workload()]
         self.results: list[ProbeResult] = []
@@ -68,6 +71,7 @@ class Fake:
             firewall=self.firewall,
             send=self.send,
             leader_known=lambda: self.silent == 0,
+            leader_heard=lambda: self.heard,
             backup=self.backup,
             forget_backup=self.forget,
             recent_jobs=lambda _c, _t: list(self.jobs),
@@ -128,6 +132,7 @@ async def test_a_node_becomes_an_island_only_after_the_time_that_makes_a_node_do
     since, state_from = fake.island.times()
     assert since and state_from, "known before the next round writes them down"
     await fake.cut_off()
+    assert fake.island.times() == (since, state_from), "the banner's time does not move"
     assert fake.island.active
     assert fake.kinds()[:2] == ["entered", "firewall"]
     status = fake.island.status()
@@ -187,6 +192,26 @@ async def test_the_island_ends_before_anything_new_from_the_leader_is_applied():
     )
     answer = await node.handle_append(request)
     assert answer.success and seen and seen[0][1] is False
+
+
+def test_a_fresh_start_is_no_word_from_a_leader():
+    clock = [1000.0]
+    node = raft(clock, SimpleNamespace())
+    assert not node.led_since_start
+    assert node.leader_heard_at() == 1000.0, "the wait before acting still counts from the start"
+    node.receiving("a")  # part of a large message: not yet the leader's word
+    assert not node.led_since_start
+
+
+async def test_only_a_leaders_message_after_the_start_counts():
+    clock = [1000.0]
+    node = raft(clock, SimpleNamespace(apply=lambda _c: None))
+    clock[0] += 5
+    request = AppendRequest(
+        term=2, leader="a", prev_index=0, prev_term=0, entries=[], commit=0, history=node.history
+    )
+    assert (await node.handle_append(request)).success
+    assert node.led_since_start and node.leader_heard_at() == 1005.0
 
 
 def test_a_leader_without_its_majority_counts_as_unheard():
@@ -421,6 +446,71 @@ async def test_the_journal_survives_a_restart_and_the_island_goes_on(tmp_path):
     assert len(spent) == 1, "the budget is counted across restarts"
 
 
+async def test_a_restart_while_cut_off_goes_on_with_the_same_island(tmp_path):
+    fake = Fake(tmp_path)
+    await fake.cut_off()
+    since, state_from = fake.island.journal.data["since"], fake.island.journal.data["state_from"]
+    again = Fake(tmp_path)  # the machine rebooted; the controllers are still away
+    again.heard = False
+    again.silent = 3.0  # just started: the start counts for the wait, it is no leader
+    await again.island.tick(0.0)
+    assert "left" not in again.kinds() and again.sent == []
+    assert not again.island.active, "it waits as long as at any start before it acts"
+    assert again.island.cut_off and again.repairs == [] and again.firewalls == 0
+    status = again.island.status()
+    assert status["active"] and status["since"] == since and status["state_from"] == state_from
+    assert again.island.times() == (since, state_from), "the banner keeps its time"
+    await again.island.restart_by("anna", "shop")
+    assert again.repairs == ["shop"], "a person may act meanwhile"
+    again.silent = DOWN_AFTER.total_seconds() + 1
+    await again.island.tick(1.0)
+    assert again.island.active and again.firewalls == 1
+    assert again.kinds().count("entered") == 1 and "left" not in again.kinds()
+    assert again.island.journal.data["since"] == since
+    again.heard, again.silent = True, 0.0  # now a leader is heard
+    await again.island.tick(2.0)
+    assert not again.island.cut_off
+    assert again.sent[0]["entries"][-1]["kind"] == "left"
+    assert [e["kind"] for e in again.sent[0]["entries"]].count("left") == 1
+
+
+async def test_a_restart_after_the_cluster_is_back_ends_the_island_and_hands_it_back(tmp_path):
+    fake = Fake(tmp_path)
+    await fake.cut_off()
+    again = Fake(tmp_path)  # restarted, and the leader answers at once
+    again.heard, again.silent = True, 0.0
+    assert not again.island.cut_off
+    await again.island.tick(0.0)
+    assert again.sent[0]["entries"][-1]["kind"] == "left"
+    assert again.island.journal.entries == [] and again.island.status()["since"] is None
+
+
+async def test_the_runtime_counts_only_a_leaders_word_since_it_started(monkeypatch):
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    rt.island.host.enabled = lambda: True
+    rt.island.journal.begin(datetime.now(UTC) - timedelta(minutes=5))  # cut off before it stopped
+    try:
+        assert not rt.raft.led_since_start
+        assert rt.island.continued and rt.island.cut_off and not rt.island.active
+        assert island_api.banner(rt) == {
+            "since": rt.island.journal.data["since"],
+            "state_from": rt.island.journal.data["state_from"],
+        }
+        proposed = []
+
+        async def propose(command):
+            proposed.append(command)
+
+        monkeypatch.setattr(rt.raft, "propose", propose)
+        with pytest.raises(NotLeader):
+            await rt.write({"op": "meta", "key": "x", "value": "1"})
+        assert proposed == []
+        rt.raft._led()  # a leader's message arrives
+        assert not rt.island.cut_off and island_api.banner(rt) is None
+    finally:
+        rt.island.journal.data.update(since=None, state_from=None, until=None, entries=[])
+
+
 def test_the_journal_is_bounded(tmp_path):
     journal = island.Journal(tmp_path / "island.json")
     for n in range(island.MAX_ENTRIES + 50):
@@ -474,19 +564,29 @@ class Leader:
         self.store.apply(command)
 
 
-async def test_the_leader_records_each_entry_once_even_if_sent_again():
+async def test_the_leader_records_each_entry_once_even_if_sent_again(caplog):
     fake = Fake()
     await fake.cut_off()
     await fake.rounds([ProbeResult.UNHEALTHY] * 3)
     report = json.loads(json.dumps(fake.island.report()))
     leader = Leader()
-    assert await island.record(leader, "node-far", report) == len(report["entries"])
+    caplog.set_level(logging.INFO, logger="opstend.island")
+    asked_in = i18n.current.set("de")  # whoever forwarded it, the service log is English
+    try:
+        assert await island.record(leader, "node-far", report) == len(report["entries"])
+    finally:
+        i18n.current.reset(asked_in)
+    logged = [r.getMessage() for r in caplog.records if r.name == "opstend.island"]
+    assert len([m for m in logged if m.startswith("While cut off (")]) == len(report["entries"])
+    assert any(m.endswith("far: Restarted Shop.") for m in logged), logged
     events = leader.audit.entries()
     assert any(e["action"] == "island.restart" for e in events)
     title = i18n.localize(next(e for e in events if e["action"] == "island.restart")["detail"])
     assert title["title"].startswith("While cut off (") and "far: Restarted Shop." in title["title"]
+    caplog.clear()
     assert await island.record(leader, "node-far", report) == 0, "a retry records nothing"
     assert len(leader.audit.entries()) == len(events)
+    assert not [r for r in caplog.records if r.getMessage().startswith("While cut off (")]
     later = {**report, "entries": [*report["entries"], {"seq": 99, "at": report["entries"][0]["at"],
                                                         "kind": "left"}]}  # fmt: skip
     assert await island.record(leader, "node-far", later) == 1
@@ -540,8 +640,8 @@ async def test_codes_used_on_a_member_island_stay_used():
 # --- the web app on a cut-off node -------------------------------------------------------
 
 
-@pytest.fixture
-def cut_off(monkeypatch):
+@pytest.fixture(params=["acting", "restarted"])
+def cut_off(monkeypatch, request):
     rt = Runtime(Config(), demo=True, demo_delay=0.0)
     with TestClient(build_app(rt)) as c:
         rt.store.put(
@@ -556,7 +656,11 @@ def cut_off(monkeypatch):
             },
         )
         rt.island.host.enabled = lambda: True
-        rt.island.host.silent_for = lambda: 600.0
+        if request.param == "acting":
+            rt.island.host.silent_for = lambda: 600.0
+        else:  # restarted while cut off: no leader heard yet, the wait runs again
+            rt.island.host.silent_for = lambda: 5.0
+            rt.island.host.leader_heard = lambda: False
         rt.island.journal.begin(datetime.now(UTC) - timedelta(minutes=10))
         monkeypatch.setattr(rt, "demo", False)
         clock = [1_800_000_000.0]

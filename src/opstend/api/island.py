@@ -31,7 +31,7 @@ def needs_cluster() -> str:
 
 def banner(rt: Runtime) -> dict[str, Any] | None:
     """What every page says while this node is cut off; None while it is not."""
-    if not rt.island.active:
+    if not rt.island.cut_off:
         return None
     since, state_from = rt.island.times()
     return {"since": since, "state_from": state_from}

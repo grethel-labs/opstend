@@ -236,9 +236,9 @@ class Journal:
     def pending(self, entry: dict[str, Any] | None) -> bool:
         return entry is not None and any(e is entry for e in self.entries)
 
-    def begin(self, state_from: datetime) -> None:
+    def begin(self, state_from: datetime, since: datetime | None = None) -> None:
         self.data.update(
-            since=self.now().isoformat(), state_from=state_from.isoformat(), until=None
+            since=(since or self.now()).isoformat(), state_from=state_from.isoformat(), until=None
         )
         self.add(Kind.ENTERED)
 
@@ -286,6 +286,9 @@ class Host:
     firewall: Callable[[], Awaitable[tuple[bool, str]]]
     send: Callable[[dict[str, Any]], Awaitable[None]]  # to the leader; raises if not now
     leader_known: Callable[[], bool]
+    # A leader's own message arrived since this process started. A start is no such word:
+    # a node that was cut off before it restarted stays an island until one arrives.
+    leader_heard: Callable[[], bool]
     backup: Callable[[Workload, str], Awaitable[dict[str, Any]]] | None = None
     forget_backup: Callable[[Workload, str], Awaitable[None]] | None = None
     backup_records: Callable[[str], list[dict[str, Any]]] = lambda _w: []
@@ -318,29 +321,64 @@ class Island:
         except Exception:  # an island only when that is certain
             return False
 
-    def times(self) -> tuple[str | None, str | None]:
-        """Since when this node is cut off, and from when its data is. Known before the
-        next round writes them down.
+    @property
+    def continued(self) -> bool:
+        """This node was cut off when it stopped, and no leader has been heard since it
+        started again: the same island goes on. It acts again only once `active` says so
+        (the same wait as at any start).
         """
+        data = self.journal.data
+        try:
+            return (
+                bool(data.get("since"))
+                and not data.get("until")
+                and self.host.enabled()
+                and not self.host.leader_heard()
+            )
+        except Exception:
+            return False
+
+    @property
+    def cut_off(self) -> bool:
+        """What the web app and sign-in go by: acting as an island, or one that goes on
+        after a restart and waits before it acts.
+        """
+        return self.active or self.continued
+
+    def times(self) -> tuple[str | None, str | None]:
+        """Since when this node is cut off, and from when its data is. Whoever notices
+        first, a page or the next round, writes them down, so they never change.
+        """
+        if self.cut_off:
+            self._begin()
         data = self.journal.data
         if data.get("since") and not data.get("until"):
             return data["since"], data.get("state_from")
-        if not self.active:
-            return None, None
+        return None, None
+
+    def _begin(self) -> None:
+        """Write the start of the island down, once: when the leader was last heard,
+        and that time plus how long it takes to call a node down.
+        """
+        data = self.journal.data
+        if data.get("since") and not data.get("until"):
+            return
         heard = _now() - timedelta(seconds=self.host.silent_for())
-        return (heard + DOWN_AFTER).isoformat(), heard.isoformat()
+        self.journal.begin(heard, heard + DOWN_AFTER)
+        log.warning("no leader heard for %s: acting for this machine only", DOWN_AFTER)
 
     def status(self) -> dict[str, Any]:
         data = self.journal.data
-        policy = self.host.policy() if self.active else None
+        cut_off = self.cut_off
+        policy = self.host.policy() if cut_off else None
         since, state_from = self.times()
         return {
-            "active": self.active,
-            "since": since if self.active else data.get("since"),
-            "state_from": state_from if self.active else data.get("state_from"),
+            "active": cut_off,
+            "since": since if cut_off else data.get("since"),
+            "state_from": state_from if cut_off else data.get("state_from"),
             "until": data.get("until"),
             "waiting": len(self.journal.entries),
-            "rules_known": policy is not None or not self.active,
+            "rules_known": policy is not None or not cut_off,
             "kill_switch": bool(policy and policy.kill_switch),
             "restarts": bool(policy and policy.autonomy.get(Category.RESTART) == Autonomy.AUTO),
             "backups": bool(policy and policy.island_backups),
@@ -361,6 +399,8 @@ class Island:
         clock = asyncio.get_running_loop().time() if clock is None else clock
         if not self.active:
             self._seen = False
+            if self.continued:
+                return  # restarted while cut off: the island goes on, it waits to act
             if self.journal.data.get("since") and not self.journal.data.get("until"):
                 self.journal.end()
                 log.info("a leader is heard again: this node is no island any more")
@@ -373,10 +413,7 @@ class Island:
             self._streaks.clear()
             self._refusals.clear()
             self._next_check = clock
-            if not self.journal.data.get("since") or self.journal.data.get("until"):
-                heard = _now() - timedelta(seconds=self.host.silent_for())
-                self.journal.begin(heard)
-                log.warning("no leader heard for %s: acting for this machine only", DOWN_AFTER)
+            self._begin()
             await self._firewall(self.host.policy(), "")
         if clock >= self._next_check:
             self._next_check = clock + CHECK_EVERY
@@ -472,7 +509,7 @@ class Island:
                 self._refuse("restart", w, why)
                 return {"done": False, "reason": why}
         async with self.lock:
-            if not self.active:  # a leader was heard: the cluster decides again
+            if not self._may_act(by):  # a leader was heard: the cluster decides again
                 return {"done": False}
             if not by and policy is not None:
                 self._spend(policy, Category.RESTART, target)
@@ -554,7 +591,7 @@ class Island:
             return {"done": False}
         ident = f"{BACKUP_PREFIX}{secrets.token_hex(6)}"
         async with self.lock:
-            if not self.active:
+            if not self._may_act(by):
                 return {"done": False}
             try:
                 made = await self.host.backup(w, ident)
@@ -587,8 +624,15 @@ class Island:
 
     # -- what a person asks for on the island ------------------------------------------
 
+    def _may_act(self, by: str) -> bool:
+        """Automatic actions wait until the island acts (`active`); a person may act as
+        soon as the machine is cut off, also right after a restart. Either stops the
+        moment a leader is heard.
+        """
+        return self.cut_off if by else self.active
+
     def _own(self, workload_id: str) -> Workload:
-        if not self.active:
+        if not self.cut_off:
             raise IslandError(tr("This machine is connected to the cluster again."))
         found = next((w for w in self.host.workloads() if w.id == workload_id), None)
         if found is None:
@@ -773,6 +817,9 @@ async def record(rt: Runtime, node_id: str, report: Any) -> int:
             what=describe(entry),
         )
         failed = entry.get("ok") is False
+        meta = i18n.capture({"title": text})
+        # Also in the service log of the leader, in English like the rest of it.
+        log.info("%s", i18n.render(meta["title"], i18n.DEFAULT))
         rt.audit.record(
             f"{entry['by']} ({node_id})" if entry.get("by") else node_id,
             f"island.{entry['kind']}",
@@ -782,7 +829,7 @@ async def record(rt: Runtime, node_id: str, report: Any) -> int:
                 "title": text,
                 "node": node_id,
                 "at": entry["at"],
-                "i18n": i18n.capture({"title": text}),
+                "i18n": meta,
             },
         )
     await _codes_used(rt, node, report.get("codes"))
@@ -917,6 +964,7 @@ def for_runtime(rt: Runtime) -> Island:
             firewall=firewall,
             send=send,
             leader_known=lambda: bool(rt.raft.leader_id),
+            leader_heard=lambda: rt.raft.led_since_start,
             backup=backup,
             forget_backup=forget_backup,
             backup_records=lambda wid: [

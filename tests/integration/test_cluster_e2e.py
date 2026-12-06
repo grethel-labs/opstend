@@ -795,6 +795,19 @@ def test_a_node_cut_off_looks_after_its_own_machine_and_reports_back(tmp_path):
         assert kinds[0] == "entered" and "check_failed" in kinds and "restart" in kinds, kinds
         assert stat_mode(far.dir / "data" / "island.json") == 0o600
 
+        # The far node restarts while still cut off: the same island goes on, with the
+        # same time and no word of having reached the cluster.
+        far.stop()
+        far.start()
+        far.wait(60)
+        for _ in range(10):
+            banner = far.client.get("/api/session").json().get("island")
+            assert banner and banner["since"] == cut_off["since"], banner
+            time.sleep(1)
+        journal = json.loads((far.dir / "data" / "island.json").read_text())
+        assert journal["since"] == cut_off["since"] and not journal["until"], journal
+        assert "left" not in [e["kind"] for e in journal["entries"]], journal["entries"]
+
         # The controllers come back: the island ends and hands its journal back.
         for n in (a, b):
             n.start()

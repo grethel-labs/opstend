@@ -307,7 +307,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.exception_handler(NotLeader)
     async def leadership_changing(_request: Request, _exc: NotLeader) -> JSONResponse:
-        if rt.island.active:
+        if rt.island.cut_off:
             return JSONResponse({"detail": island_api.needs_cluster()}, status_code=503)
         if not rt.raft.has_quorum:
             return JSONResponse(

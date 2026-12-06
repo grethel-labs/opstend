@@ -50,6 +50,11 @@ applies to every node: one at another site, and a controller on the smaller side
 split. The moment it hears a leader again, it stops; anything new from the leader is
 acted on only after that.
 
+A node that restarts while cut off (the service or the whole machine) stays cut off,
+with the same start time, until a leader's own message reaches it. Starting is no
+word from a leader: its own actions wait the same 90 seconds after the start, while the
+web app, sign-in and operators' restarts work from the first moment.
+
 While cut off, OpsTend on that node does only what your automation rules, as the node
 last received them, let it do without asking:
 
@@ -73,8 +78,9 @@ reboot.
 **Journal.** Everything the node did or refused while cut off is kept in a journal on
 the node (`island.json` in its data directory, at most 200 entries, kept across
 restarts and reboots). `sudo opstend island` shows it. Once a leader answers, the node
-hands the journal over, the cluster records each entry once in its log ("While cut off
-… far: Restarted Shop."), and the node clears it. Health reports are written again
+hands the journal over, the leader records each entry once in the cluster's log and
+in its own service log, in English ("While cut off … far: Restarted Shop."), and the
+node clears it. Health reports are written again
 as before. **Jobs and log → Log** lists what nodes did while cut off.
 
 **The web app on a cut-off node** shows on every page since when it is cut off and how

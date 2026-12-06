@@ -266,6 +266,9 @@ class RaftNode:
         self._next_heartbeat = 0.0
         self._heard: dict[str, float] = {}  # when each voter last answered this leader
         self._led_at = self.clock()  # when a leader was last heard; a start counts
+        # Whether a leader was really heard since this process started: the start above
+        # only delays an election, it is no word from a leader (see `led_since_start`).
+        self._led_since_start = False
         self._lock = asyncio.Lock()
         self._bulk: dict[str, asyncio.Task[None]] = {}  # large messages under way
         self._flying: dict[str, asyncio.Task[None]] = {}  # answers still awaited
@@ -323,6 +326,17 @@ class RaftNode:
         heard = sorted((self._heard.get(p, float("-inf")) for p in self.peers), reverse=True)
         last = heard[need - 1] if len(heard) >= need else float("-inf")
         return max(last, self._led_at)
+
+    @property
+    def led_since_start(self) -> bool:
+        """Whether a leader's own message, or a majority voting for this node, has
+        arrived since this process started. A start alone is no word from a leader.
+        """
+        return self._led_since_start
+
+    def _led(self) -> None:
+        self._led_at = self.clock()
+        self._led_since_start = True
 
     @property
     def known_history(self) -> int:
@@ -457,7 +471,7 @@ class RaftNode:
 
     async def _become_leader(self) -> None:
         self.leader_id = self.id
-        self._led_at = self.clock()  # a majority just voted for it
+        self._led()  # a majority just voted for it
         for p in self.targets:
             self.next_index[p] = self.last_index + 1
             self.match_index[p] = 0
@@ -761,7 +775,7 @@ class RaftNode:
             if req.term > self.term or self.role != Role.FOLLOWER:
                 await self._step_down(req.term)
             self.leader_id = req.leader
-            self._led_at = self.clock()
+            self._led()
             self._deadline = self._new_deadline()
             if req.prev_index > self.last_index:
                 return AppendResponse(self.term, False, self.last_index, self.history)
@@ -810,7 +824,7 @@ class RaftNode:
             else:
                 await self._step_down(req.term)
             self.leader_id = req.leader
-            self._led_at = self.clock()
+            self._led()
             if not takes_over and req.index <= self.commit_index:
                 return AppendResponse(self.term, True, self.commit_index, self.history)
             self.machine.restore(req.data)
@@ -853,7 +867,7 @@ class RaftNode:
                 self.storage.save_state(self.term, None)
             await self._set_role(Role.FOLLOWER)
             self.leader_id = req.leader
-            self._led_at = self.clock()
+            self._led()
             changed = req.data != self.machine.dump() or list(req.voters) != self.voters
             self.voters = list(req.voters)
             self.log = []
