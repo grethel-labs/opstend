@@ -74,7 +74,7 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 **Todavía no**
 
 - Los hosts que no son ni una VM o un contenedor de un Proxmox VE gestionado ni openSUSE con snapper (máquinas físicas, raíces ZFS) no tienen vía de vuelta de una actualización; la tarea lo dice antes de ejecutarse.
-- En Arch, las actualizaciones de seguridad solo se distinguen con la búsqueda integrada, no con un servicio de datos de vulnerabilidades; Arch Linux ARM no tiene fuente.
+- En Arch, las actualizaciones de seguridad solo se distinguen con un servicio de datos de vulnerabilidades que replica el rastreador de seguridad de Arch Linux; hasta que OpsTend incluya una versión así del servicio advisories, los equipos Arch muestran el análisis de seguridad como incompleto. Arch Linux ARM no tiene fuente.
 - Las notas de versión solo se leen de GitHub, no de otras plataformas ni de archivos de cambios; los avisos solo se asignan a una versión en marcha conocida con exactitud.
 - Publicar una aplicación a través de un nodo de entrada se ha ejecutado en las máquinas del laboratorio, con una autoridad de certificación propia del laboratorio, no con Let's Encrypt ni DNS público. La retirada del acceso público por el propio OpsTend está construida y probada, pero no se ha ejecutado en las máquinas del laboratorio.
 

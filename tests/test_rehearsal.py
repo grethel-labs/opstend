@@ -469,6 +469,7 @@ def test_a_plain_install_of_the_model_service_waits_for_its_first_start(web):
         "environment": "production",
     }
     job = web.post("/api/workloads", json=ask).json()
+    assert "steps" in job, job
     assert [s["action"] for s in job["steps"]][:2] == ["workload.deploy", "workload.first_start"]
     assert job["steps"][0]["params"]["later"] is True
     wait = job["steps"][1]

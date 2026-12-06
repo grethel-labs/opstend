@@ -91,9 +91,11 @@ modèle ; le résumé des notes repliées dit ce qu'elles mentionnent :
 | Migration | *migrate(s/d)*, *migration(s)*, *migrating*, *upgrade guide/notes/steps/instructions*, *schema change*, *manual step(s)/action/intervention*, *before upgrading* |
 | Sécurité | *security*, un identifiant CVE ou GHSA, *vulnerab…*, *XSS*, *CSRF*, *SSRF*, *RCE*, *injection*, *exploit…* |
 
-**Avis.** Pour la version en service, OpsTend lit les avis de sécurité publiés du dépôt sur
-GitHub et les entrées d'OSV pour le dépôt au tag de la version, et compte une faille une
-seule fois. Chacun dit quelle version le corrige et si la version proposée le fait. Ils ne
+**Avis.** Pour la version en service, OpsTend demande au
+[service de données de vulnérabilités](donnees-de-vulnerabilites.md) les avis de sécurité
+publiés du dépôt sur GitHub et les entrées d'OSV pour le dépôt au tag de la version, et
+compte une faille une seule fois. Le service interroge GitHub et api.osv.dev et garde
+chaque réponse six heures ; OpsTend n'interroge aucun des deux lui-même. Chacun dit quelle version le corrige et si la version proposée le fait. Ils ne
 sont associés qu'à une version **exacte** : l'étiquette
 `org.opencontainers.image.version` de l'image quand elle concorde avec le tag, ou un tag à
 trois nombres. Un tag comme `1`, qui avance à chaque publication, n'est pas exact ; la

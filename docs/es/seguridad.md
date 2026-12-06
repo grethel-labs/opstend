@@ -239,32 +239,31 @@ tarea ha instalado sus actualizaciones.
 De dónde viene el conocimiento sobre los fallos es un servicio del sistema, descrito en
 [Datos de vulnerabilidades](datos-de-vulnerabilidades.md):
 
-- **Integrado** (por defecto): el líder consulta él mismo osv.dev, el catálogo KEV de la
-  CISA y la API de EPSS. Los nombres y versiones de los paquetes instalados salen de tu
-  red para ello. Las imágenes las analiza Trivy, que se ejecuta como contenedor de un
-  digest fijo en la propia máquina del líder; así no se instala ningún escáner en ningún
-  sitio, y cada imagen se nombra por el digest que de verdad se ejecuta. Su base de datos
-  está en el volumen `opstend-trivy-cache`.
-- **Un servicio de datos de vulnerabilidades**, gestionado por OpsTend o tuyo: el
-  análisis solo consulta ese servicio. Para las imágenes, Trivy solo lista entonces el
-  contenido (un documento CycloneDX) y no descarga ninguna base de datos. Nada del
-  análisis sale de tu red; una flota sin internet se puede analizar mientras el servicio
-  tenga sus datos.
+- El [servicio de datos de vulnerabilidades](https://github.com/grethel-labs/advisories),
+  gestionado por OpsTend como servicio del sistema (una instalación nueva lo configura
+  sola) o tuyo en otro lugar. El análisis solo consulta ese servicio; OpsTend no tiene
+  consulta propia. Para las imágenes, Trivy se ejecuta como contenedor de un digest fijo,
+  así no se instala ningún escáner en ningún sitio, y solo lista el contenido (un
+  documento CycloneDX) del digest que de verdad se ejecuta; no descarga ninguna base de
+  datos. Nada del análisis sale de tu red; una flota sin internet se puede analizar
+  mientras el servicio tenga sus datos.
 
 Lo que no se puede comprobar nunca se muestra como limpio: una imagen que no se puede
-analizar, un host que no responde, una distribución para la que la fuente no tiene datos
-(Fedora y Arch Linux ARM no tienen en ninguna parte; Arch Linux solo
-mediante su propio rastreador de seguridad, con la consulta integrada) aparecen cada uno como *Análisis de
-seguridad incompleto* con el motivo y qué hacer. Cuando el servicio no responde, un
-hallazgo y una incidencia dicen desde cuándo y por qué; lo que se sabía se queda, y
-mientras tanto el análisis usa la consulta integrada, salvo que la hayas desactivado.
+analizar, un host que no responde, una distribución para la que el servicio no tiene
+datos (Fedora y Arch Linux ARM no tienen en ninguna parte; Arch Linux solo en un servicio que copia su propio rastreador de seguridad) aparecen cada uno como *Análisis
+de seguridad incompleto* con el motivo y qué hacer. Sin datos de vulnerabilidades (sin
+servicio, aún cargando, sin respuesta) un hallazgo y una incidencia dicen *Datos de
+vulnerabilidades no disponibles desde …* y por qué; lo que se sabía se queda, se sigue
+comprobando el endurecimiento de los hosts, y los pasos de protección que dependen de
+hallazgos conocidos siguen adelante. OpsTend repara y traslada un servicio que gestiona
+como cualquier aplicación.
 
 Además de los fallos en los paquetes de una imagen, el análisis informa de los **avisos de
 seguridad del propio software de la aplicación** que afectan a su versión en marcha: los
-avisos de GitHub de su repositorio de origen y las entradas de OSV sobre él, leídos cuando
-OpsTend busca versiones nuevas (ver
+avisos de GitHub de su repositorio de origen y las entradas de OSV sobre él, que obtiene el
+servicio de datos de vulnerabilidades cuando OpsTend busca versiones nuevas (ver
 [Actualizaciones de aplicaciones](actualizaciones-aplicaciones.md#notas-de-la-version-y-avisos-de-seguridad)).
-Son hallazgos del mismo tipo y se ordenan igual; GitHub y OSV solo reciben el nombre del
+Son hallazgos del mismo tipo y se ordenan igual; GitHub y OSV solo reciben del servicio el nombre del
 repositorio y la versión en marcha. Una versión que corrige uno se ofrece con más urgencia,
 nunca se instala sola donde de otro modo preguntaría.
 

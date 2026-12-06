@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import Field, SkipValidation
+from pydantic import Field, SkipValidation, field_validator
 
 from opstend.core.models import Model
 from opstend.core.windows import Window
@@ -35,6 +35,8 @@ class Category(StrEnum):
     BACKUP = "backup"  # run backups and restore tests
     POWER = "power"  # start/stop/reboot guests and hosts
     SANDBOX = "sandbox"  # remove expired sandboxes
+    # Install and repair OpsTend's own system services (the vulnerability data service).
+    SYSTEM = "system"
 
 
 DISRUPTIVE = {Category.PATCH, Category.UPGRADE, Category.POWER, Category.NETWORK}
@@ -105,11 +107,25 @@ class Policy(Model):
             Category.BACKUP: Autonomy.AUTO,
             Category.POWER: Autonomy.PROPOSE,
             Category.SANDBOX: Autonomy.AUTO,
+            Category.SYSTEM: Autonomy.AUTO,
         }
     )
     budget: Budget = Field(default_factory=Budget)
     window: Window = Field(default_factory=Window)
     kill_switch: bool = False
+
+    @field_validator("autonomy", mode="after")
+    @classmethod
+    def _system_like_recovery(cls, autonomy: dict[str, Autonomy]) -> dict[str, Autonomy]:
+        """A policy stored before the category `system` existed: OpsTend's own system
+        services are set up and repaired as freely as applications are recovered."""
+        if Category.SYSTEM.value not in autonomy and autonomy:
+            autonomy = {
+                **autonomy,
+                Category.SYSTEM.value: autonomy.get(Category.RESCHEDULE.value, Autonomy.PROPOSE),
+            }
+        return autonomy
+
     require_backup_before_disruptive: bool = True
     # While a node is cut off from the cluster, back up its applications to the same
     # machine at their usual schedule (see selfmanage.island). Off by default: such a

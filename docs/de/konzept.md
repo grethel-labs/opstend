@@ -74,7 +74,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 **Noch nicht**
 
 - Hosts, die weder VM oder Container eines verwalteten Proxmox VE noch openSUSE mit snapper sind (Bare Metal, ZFS-Wurzel), haben keinen Weg zurück aus einem Update; der Auftrag sagt das, bevor er läuft.
-- Unter Arch werden Sicherheitsupdates nur mit der eingebauten Abfrage unterschieden, nicht mit einem Schwachstellendaten-Dienst; Arch Linux ARM hat keine Quelle.
+- Unter Arch werden Sicherheitsupdates nur mit einem Schwachstellendaten-Dienst unterschieden, der den Arch Linux Security Tracker spiegelt; bis OpsTend eine solche Version des advisories-Dienstes mitbringt, zeigen Arch-Rechner den Sicherheits-Scan als unvollständig. Arch Linux ARM hat keine Quelle.
 - Versionshinweise werden nur von GitHub gelesen, nicht von anderen Plattformen oder aus Changelog-Dateien; Sicherheitsmeldungen werden nur einer genau bekannten laufenden Version zugeordnet.
 - Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS. Öffentliche Zugänge selbst zurücknehmen ist gebaut und geprüft, aber auf Lab-Maschinen nicht gelaufen.
 

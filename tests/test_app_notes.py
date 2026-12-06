@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from opstend import i18n
+from opstend import i18n, vulndata
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.models import Finding
@@ -36,6 +36,7 @@ from opstend.workloads.upstream import (
     plain_text,
     tag_version,
 )
+from test_vulnerability_data import FakeAdvisories
 
 D = "sha256:" + "2" * 64
 
@@ -200,7 +201,7 @@ def test_the_first_fix_after_the_running_version_counts():
     assert not fixes((1, 36, 9), "1.37.4") and not fixes((2,), None)
 
 
-# --- a fake GitHub and OSV --------------------------------------------------------------
+# --- a fake GitHub, and the vulnerability data service --------------------------------------------------------------
 
 RELEASES = [
     {"tag_name": "2.0.1", "name": "2.0.1", "published_at": "2026-11-20T09:00:00Z",
@@ -241,8 +242,28 @@ ATOM = """<?xml version="1.0" encoding="UTF-8"?>
 </feed>"""
 
 
+OSV_RECORDS = [
+    # The same flaw as GitHub's advisory: one entry, not two.
+    {"id": "GHSA-2222-3333-4444", "aliases": ["CVE-2026-11111"]},
+    {"id": "OSV-2026-77", "summary": "Crash on import",
+     "affected": [{"ranges": [{"type": "SEMVER",
+                               "events": [{"introduced": "0"}, {"fixed": "2.0.1"}]}]}]},
+]  # fmt: skip
+KUMA = "https://github.com/louislam/uptime-kuma"
+
+
+def advisories_service():
+    """The vulnerability data service, which answers about source repositories."""
+    service = FakeAdvisories()
+    service.key = None  # the demo's key: any
+    service.repositories = {"louislam/uptime-kuma": ADVISORIES}
+    service.git = {KUMA: OSV_RECORDS}
+    return service
+
+
 class GitHub:
-    """GitHub's API, its release feed and OSV, as their documentation describes them."""
+    """GitHub's API and its release feed, as their documentation describes them. Release
+    notes are read from GitHub; advisories come from the vulnerability data service."""
 
     def __init__(self, limited=False, down=False):
         self.limited, self.down = limited, down
@@ -267,27 +288,8 @@ class GitHub:
                     content=gzip.compress(json.dumps(RELEASES).encode()),
                     headers={"etag": '"r1"', "content-encoding": "gzip"},
                 )
-            if path.endswith("/security-advisories"):
-                return httpx.Response(200, json=ADVISORIES)
         if request.url.host == "github.com" and path.endswith("/releases.atom"):
             return httpx.Response(200, text=ATOM)
-        if request.url.host == "api.osv.dev":
-            query = json.loads(request.content)
-            assert query == {
-                "package": {"ecosystem": "GIT", "name": "https://github.com/louislam/uptime-kuma"},
-                "version": "1.23.16",
-            }
-            return httpx.Response(
-                200,
-                json={"vulns": [
-                    # The same flaw as GitHub's advisory: one entry, not two.
-                    {"id": "GHSA-2222-3333-4444", "aliases": ["CVE-2026-11111"]},
-                    {"id": "OSV-2026-77", "summary": "Crash on import",
-                     "affected": [{"ranges": [{"type": "SEMVER",
-                                               "events": [{"introduced": "0"},
-                                                          {"fixed": "2.0.1"}]}]}]},
-                ]},
-            )  # fmt: skip
         return httpx.Response(404)
 
 
@@ -313,8 +315,10 @@ def kuma_news(rt):
     return AppUpdates.model_validate(rt.store.get("app_update", "kuma"))
 
 
-async def read(rt, monkeypatch, github, labels=None):
+async def read(rt, monkeypatch, github, labels=None, service=None):
     monkeypatch.setattr(upstream, "transport", httpx.MockTransport(github))
+    service = service or advisories_service()
+    monkeypatch.setattr(vulndata, "transport", httpx.MockTransport(service))
     monkeypatch.setattr("opstend.runtime.Registry", lambda: labels or Labels())
     from opstend.workloads.models import Workload
 
@@ -324,8 +328,8 @@ async def read(rt, monkeypatch, github, labels=None):
 
 async def test_the_versions_card_shows_the_release_notes_from_github(demo, monkeypatch):
     rt, client = demo
-    github = GitHub()
-    await read(rt, monkeypatch, github, Labels({upstream.VERSION: "1.23.16"}))
+    github, service = GitHub(), advisories_service()
+    await read(rt, monkeypatch, github, Labels({upstream.VERSION: "1.23.16"}), service)
     found = client.get("/api/workloads/kuma/updates").json()
     notes = found["items"][0]["notes"]
     # Uptime Kuma's image has no source label: the adapter's homepage names it.
@@ -346,9 +350,13 @@ async def test_the_versions_card_shows_the_release_notes_from_github(demo, monke
     assert advisories["GHSA-2222-3333-4444"]["fixed_by"] == found["items"][0]["candidate"]
     assert advisories["OSV-2026-77"]["fixed"] == "2.0.1"
     assert notes["fixes"] == ["GHSA-2222-3333-4444", "OSV-2026-77"]
+    # The advisories came from the vulnerability data service, never from GitHub or OSV.
+    assert service.queries == [{"package": {"ecosystem": "GIT", "name": KUMA},
+                                "version": "1.23.16"}]  # fmt: skip
+    assert not [a for a in github.asked if "security-advisories" in a or "osv" in a]
     # Asked once; the next look within six hours uses what was kept.
     asked = len(github.asked)
-    await read(rt, monkeypatch, github, Labels({upstream.VERSION: "1.23.16"}))
+    await read(rt, monkeypatch, github, Labels({upstream.VERSION: "1.23.16"}), service)
     assert len(github.asked) == asked
 
 
@@ -374,13 +382,15 @@ async def test_when_the_api_limit_is_used_up_the_release_feed_is_read(demo, monk
 
 async def test_without_internet_the_card_says_why_there_are_no_notes(demo, monkeypatch):
     rt, client = demo
-    await read(rt, monkeypatch, GitHub(down=True), Labels({upstream.VERSION: "1.23.16"}))
+    service = advisories_service()
+    service.down = True
+    await read(rt, monkeypatch, GitHub(down=True), Labels({upstream.VERSION: "1.23.16"}), service)
     found = client.get("/api/workloads/kuma/updates").json()
     notes = found["items"][0]["notes"]
     assert notes["releases"] == []
     assert notes["problem"] == "The release notes could not be fetched: no route to host."
     assert found["advisory_problems"][0]["text"].startswith(
-        "Security advisories could not be fetched: no route to host"
+        "Security advisories could not be fetched: the vulnerability data service: no connection"
     )
     # In every language: the reason is stored, the sentence is made for each reader.
     token = i18n.current.set("de")
@@ -512,9 +522,8 @@ def test_an_advisory_is_a_finding_ranked_like_the_scans(tmp_path):
     ]
     assert found[0].kind == "vulnerability" and found[0].id.startswith("adv-")
     # Known to be exploited and reachable from the internet: the same ranking as any.
-    ranked = scanner.prioritize(
-        found, {"CVE-2026-11111"}, {}, scanner.Exposure({"workload/notes"}, set())
-    )
+    found[0].kev = True  # as the vulnerability data service says (fleet.threatened)
+    ranked = scanner.prioritize(found, scanner.Exposure({"workload/notes"}, set()))
     assert ranked[0].severity == "critical" and ranked[0].kev
     store.put("finding", found[0].id, ranked[0].model_dump(mode="json"))
     # When the advisories could not be read, what was known stays.

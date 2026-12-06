@@ -221,29 +221,28 @@ ten minutes), and a host is looked at again when a job has installed its updates
 Where the knowledge about flaws comes from is a system service, described in
 [Vulnerability data](vulnerability-data.md):
 
-- **Built in** (default): the leader asks osv.dev, the CISA KEV catalog and the EPSS API
-  itself. The names and versions of installed packages leave your network for that.
-  Images are scanned by Trivy, which runs as a container of a fixed digest on the
-  leader's own machine, so no scanner is installed anywhere, and each image is named by
-  the digest that actually runs. Its database lives in the volume `opstend-trivy-cache`.
-- **A vulnerability data service**, run by OpsTend or your own: the scan asks only that
-  service. For images Trivy then only lists the contents (a CycloneDX document) and
-  downloads no database. Nothing of the scan leaves your network; a fleet without
-  internet can be scanned as long as the service has its data.
+- The [vulnerability data service](https://github.com/grethel-labs/advisories), run by
+  OpsTend as a system service (a new installation sets it up by itself) or your own
+  elsewhere. The scan asks only that service; OpsTend has no lookup of its own. For
+  images, Trivy runs as a container of a fixed digest, so no scanner is installed
+  anywhere, and only lists the contents (a CycloneDX document) of the digest that
+  actually runs; it downloads no database. Nothing of the scan leaves your network; a
+  fleet without internet can be scanned as long as the service has its data.
 
 What cannot be checked is never shown as clean: an image that cannot be scanned, a host
-that does not answer, a distribution the source has no data for (Fedora and Arch Linux
-ARM have none anywhere; Arch Linux only through its own security tracker, with the
-built-in lookup) each show up as *Security scan incomplete* with the reason and what
-to do. When the service does not answer, one finding and one incident say since when and
-why; what was known stays, and the scan uses the built-in lookup meanwhile unless you
-turned that off.
+that does not answer, a distribution the service has no data for (Fedora and Arch Linux
+ARM have none anywhere; Arch Linux only in a service that mirrors its own security tracker) each show up as *Security scan incomplete* with the reason and what
+to do. Without vulnerability data (no service, still loading, not answering) one finding
+and one incident say *Vulnerability data unavailable since …* and why; what was known
+stays, hosts are still checked for hardening, and protective steps that rest on known
+findings go ahead. OpsTend repairs and moves a service it runs like every application.
 
 Besides the flaws in an image's packages, the scan reports the **security advisories of
 the application's own software** that its running version is in: GitHub's advisories of
-its source repository and OSV's entries for it, read when OpsTend looks for new versions
-(see [Application updates](app-updates.md#release-notes-and-security-advisories)). They
-are findings of the same kind and ranked the same way; they leave GitHub and OSV the
+its source repository and OSV's entries for it, which the vulnerability data service
+fetches when OpsTend looks for new versions (see
+[Application updates](app-updates.md#release-notes-and-security-advisories)). They are
+findings of the same kind and ranked the same way; the service sends GitHub and OSV the
 repository's name and the running version, nothing else. A version that fixes one is
 offered more urgently, never installed by itself where it would otherwise ask.
 

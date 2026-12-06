@@ -54,8 +54,8 @@ qualcosa solo quando deve decidere una persona.**
   Internet è spento, limitato a host con nome, o acceso.
 - **Trova le vulnerabilità.** Le macchine e le immagini delle applicazioni vengono analizzate e
   i rilievi ordinati per ciò che è sfruttato attivamente (CISA KEV), quanto è probabile (EPSS) e
-  se il servizio è raggiungibile dall'esterno. I dati vengono da fonti pubbliche o dal
-  [servizio advisories](https://github.com/grethel-labs/advisories) di OpsTend, che funziona
+  se il servizio è raggiungibile dall'esterno. I dati vengono dal
+  [servizio advisories](https://github.com/grethel-labs/advisories) di OpsTend, che OpsTend configura da sé e che funziona
   anche senza Internet. Un'analisi che non è potuta partire è un rilievo, mai "tutto a posto".
 - **Vede tutta la rete.** UniFi, OPNsense, OpenWrt, MikroTik, switch SNMP e router Linux – più
   di uno alla volta, uniti per indirizzo MAC, LLDP e indirizzo – insieme ai bridge Proxmox,

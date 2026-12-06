@@ -1,13 +1,12 @@
 """Vulnerabilities in the images of applications, and which applications the internet
 reaches.
 
-Every image is scanned once per run by Trivy, which runs as a container of a fixed
-digest on the leader's own machine: no scanner is installed on any machine, and the
-image is named by the digest that actually runs. Trivy keeps its database in a volume.
-
-With a vulnerability data service (see opstend.vulndata), Trivy only lists what an image
-contains, as a CycloneDX document and without downloading its vulnerability database;
-the service says which of it has known flaws.
+Every image is looked at once per run by Trivy, which runs as a container of a fixed
+digest where the image runs (the leader's own machine as the last resort): no scanner
+is installed on any machine, and the image is named by the digest that actually runs.
+Trivy only lists what an image contains, as a CycloneDX document and without
+downloading a vulnerability database; the vulnerability data service (see
+opstend.vulndata) says which of it has known flaws.
 """
 
 from __future__ import annotations
@@ -45,13 +44,6 @@ def images(workloads: list[dict[str, Any]]) -> dict[str, list[str]]:
                 if w["id"] not in found[ref]:
                     found[ref].append(w["id"])
     return found
-
-
-def command(ref: str) -> list[str]:
-    return [
-        "podman", "run", "--rm", "--pull=missing", "-v", f"{CACHE}:/root/.cache",
-        TRIVY, "image", "--quiet", "--format", "json", "--scanners", "vuln", ref,
-    ]  # fmt: skip
 
 
 def bom_command(ref: str) -> list[str]:
@@ -117,30 +109,15 @@ def _runners(runner: Any, where: dict[str, list[Any]] | None, ref: str) -> list[
     return found
 
 
-async def scan(
-    runner: Any, workloads: list[dict[str, Any]], where: dict[str, list[Any]] | None = None
-) -> list[Finding]:
-    """Findings for every application, each finding on `workload/<id>`. `where`: per
-    image, the machines to scan it on first (those that run it); then `runner`."""
-    out: list[Finding] = []
-    for ref, owners in images(workloads).items():
-        report, reason = await _first(_runners(runner, where, ref), command(ref), ref)
-        if report is None:
-            out += _not_scanned(ref, owners, reason)
-            continue
-        for owner in owners:
-            out += scanner.parse_trivy(report, f"workload/{owner}")
-    return out
-
-
 async def scan_with_service(
     runner: Any,
     workloads: list[dict[str, Any]],
     service: advisories.Client,
     where: dict[str, list[Any]] | None = None,
 ) -> tuple[list[Finding], list[advisories.Coverage]]:
-    """The same with a vulnerability data service: Trivy lists the contents of each
-    image, the service says what is known about them. Raises `advisories.Unavailable`
+    """Findings for every application, each on `workload/<id>`: Trivy lists the
+    contents of each image, the service says what is known about them. `where`: per
+    image, the machines to list it on first (those that run it); then `runner`. Raises `advisories.Unavailable`
     when the service fails; an image that cannot be listed is a gap of its applications.
     """
     out: list[Finding] = []

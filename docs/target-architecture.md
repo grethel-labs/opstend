@@ -58,6 +58,27 @@ permission to have something done:
 Each permission names who, where, what and for how long; writing may need approval; all of
 it is logged.
 
+## System services in OpsTend's own containers
+
+Decided on 6 December 2026: system services run as OpsTend's own containers wherever that
+is possible and sensible, and OpsTend uses them itself. There is no double upkeep: a slot
+that a container run by OpsTend fills gets no built-in twin. Providers elsewhere stay
+selectable.
+
+- **Vulnerability data** is the first slot built this way: the advisories service, which
+  a new installation sets up by itself, or your own elsewhere. OpsTend's direct lookup
+  (osv.dev, KEV and EPSS asked by the leader) is removed, together with its fallback.
+  Without the service there is no data, and OpsTend says since when and why; known
+  findings and the protective steps that rest on them stay. Repairing or moving the
+  service needs no vulnerability data, so rule 1 above holds. See
+  [Vulnerability data](vulnerability-data.md); the status is in the roadmap.
+- Self-management sets up and repairs such services in the policy area **Set up and
+  repair system services**; with *Careful* it waits for an approval, and the automation
+  settings offer it right there. A switch that changes how an existing installation works
+  (from the removed lookup to the service) always waits for one.
+- The other slots follow one at a time; until a slot is switched, its row in the table
+  above stays as it is.
+
 ## Installing the AI service without AI
 
 The model service is an independent application that fills the AI slot. It is a

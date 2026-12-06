@@ -248,33 +248,32 @@ tâche a installé ses mises à jour.
 D'où vient le savoir sur les failles est un service système, décrit dans
 [Données de vulnérabilités](donnees-de-vulnerabilites.md) :
 
-- **Intégré** (par défaut) : le leader interroge lui-même osv.dev, le catalogue KEV de la
-  CISA et l'API EPSS. Les noms et versions des paquets installés quittent pour cela votre
-  réseau. Les images sont analysées par Trivy, qui tourne comme conteneur d'un digest
-  fixe sur la machine même du leader ; ainsi aucun scanner n'est installé nulle part, et
-  chaque image est nommée par le digest qui tourne réellement. Sa base de données se
-  trouve dans le volume `opstend-trivy-cache`.
-- **Un service de données de vulnérabilités**, géré par OpsTend ou le vôtre : l'analyse
-  n'interroge que ce service. Pour les images, Trivy ne fait alors que lister le contenu
-  (un document CycloneDX) et ne télécharge aucune base. Rien de l'analyse ne quitte votre
-  réseau ; un parc sans internet peut être analysé tant que le service a ses données.
+- Le [service de données de vulnérabilités](https://github.com/grethel-labs/advisories),
+  géré par OpsTend comme service système (une nouvelle installation le met en place
+  d'elle-même) ou le vôtre ailleurs. L'analyse n'interroge que ce service ; OpsTend n'a
+  pas de recherche propre. Pour les images, Trivy tourne comme conteneur d'un digest
+  fixe, ainsi aucun scanner n'est installé nulle part, et ne fait que lister le contenu
+  (un document CycloneDX) du digest qui tourne réellement ; il ne télécharge aucune base.
+  Rien de l'analyse ne quitte votre réseau ; un parc sans internet peut être analysé tant
+  que le service a ses données.
 
 Ce qui ne peut pas être vérifié n'est jamais montré comme sain : une image qui ne peut
-pas être analysée, un hôte qui ne répond pas, une distribution pour laquelle la source
-n'a pas de données (Fedora et Arch Linux ARM n'en ont nulle part ; Arch Linux seulement
-par son propre suivi de sécurité, avec la recherche intégrée) apparaissent chacun comme
-*Analyse de sécurité incomplète* avec la raison et quoi faire. Quand le service ne répond
-pas, un constat et un incident disent depuis quand et pourquoi ; ce qui était connu
-reste, et l'analyse utilise entre-temps la recherche intégrée, sauf si vous l'avez
-désactivée.
+pas être analysée, un hôte qui ne répond pas, une distribution pour laquelle le service
+n'a pas de données (Fedora et Arch Linux ARM n'en ont nulle part ; Arch Linux seulement dans un service qui copie son propre suivi de sécurité) apparaissent chacun comme
+*Analyse de sécurité incomplète* avec la raison et quoi faire. Sans données de
+vulnérabilités (pas de service, chargement en cours, pas de réponse), un constat et un
+incident indiquent *Données de vulnérabilités indisponibles depuis …* et pourquoi ; ce
+qui était connu reste, le durcissement des hôtes est toujours vérifié, et les mesures de
+protection fondées sur des constats connus continuent. OpsTend répare et déplace un
+service qu'il gère comme toute application.
 
 En plus des failles des paquets d'une image, l'analyse signale les **avis de sécurité du
 logiciel de l'application lui-même** qui concernent sa version en service : les avis de
-GitHub sur son dépôt source et les entrées d'OSV le concernant, lus quand OpsTend recherche
-de nouvelles versions (voir
+GitHub sur son dépôt source et les entrées d'OSV le concernant, que le service de données de
+vulnérabilités récupère quand OpsTend recherche de nouvelles versions (voir
 [Mises à jour des applications](mises-a-jour-applications.md#notes-de-version-et-avis-de-securite)).
 Ce sont des constats du même type, classés de la même façon ; GitHub et OSV n'apprennent
-que le nom du dépôt et la version en service. Une version qui en corrige un est proposée de
+du service que le nom du dépôt et la version en service. Une version qui en corrige un est proposée de
 façon plus urgente, jamais installée d'elle-même là où elle demanderait sinon.
 
 Un constat garde le jour où il a été vu pour la première fois. Un constat qu'une analyse

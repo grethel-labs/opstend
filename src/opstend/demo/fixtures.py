@@ -1097,17 +1097,17 @@ def load(store: Store) -> None:
     put_all("node", [n.model_copy(update={"last_seen": seen}) for n in NODES])
     put_all("update", UPDATES)
     put_all("finding", FINDINGS)
-    # The last security scan, as the built-in lookup leaves it.
+    # The last security scan, with the vulnerability data service OpsTend runs.
     scanned = datetime.now(UTC) - timedelta(hours=2)
     store.set_meta(
         "security.scan",
         json.dumps(
             {
-                "provider": "builtin",
-                "used": "builtin",
+                "provider": "managed",
+                "used": "service",
                 "started": (scanned - timedelta(minutes=3)).isoformat(),
                 "finished": scanned.isoformat(),
-                "data_updated": None,
+                "data_updated": (scanned - timedelta(hours=3)).isoformat(),
                 "unreachable_since": None,
                 "problem": "",
                 "hosts": len(HOSTS),
@@ -1170,7 +1170,24 @@ def load(store: Store) -> None:
     )
     entry.host_id, entry.state, entry.created_by = "linux:edge-01", WorkloadState.RUNNING, "anna"
     _containers(store, entry)
-    for wl in (kuma, mqtt, sandbox, push, entry):
+    # The vulnerability data service, set up by OpsTend itself (see opstend.vulndata).
+    from opstend import vulndata
+
+    advisories = catalog["advisories"].instantiate(
+        "advisories", catalog["advisories"].name, {vulndata.NAMES_SETTING: "10.20.30.21"}, {}
+    )
+    advisories.host_id, advisories.state = "linux:pi-sensor", WorkloadState.RUNNING
+    advisories.created_by = "opstend"
+    _containers(store, advisories)
+    store.set_meta(
+        vulndata.CONFIG,
+        vulndata.Settings(
+            provider="managed",
+            address=f"https://10.20.30.21:{vulndata.port(catalog['advisories'])}",
+            workload="advisories",
+        ).model_dump_json(),
+    )
+    for wl in (kuma, mqtt, sandbox, push, entry, advisories):
         wl.tests = [{**t, "ok": True, "detail": "200"} for t in wl.tests]
         store.put("workload", wl.id, wl.model_dump(mode="json"))
     # The entry serves exactly what is stored: nothing to bring up to date.

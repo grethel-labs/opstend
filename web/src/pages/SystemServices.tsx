@@ -1,3 +1,4 @@
+import { SystemApprovals } from "../components/SystemApprovals";
 import { Card, Loading, Pill } from "../components/ui";
 import { href, useData, useT } from "../lib";
 
@@ -17,6 +18,8 @@ export function SystemServices() {
     none: t("Not set up"), planned: t("Not possible yet"),
   };
   return (
+    <>
+    <SystemApprovals />
     <Card title={t("System services")} sub={t("What the system itself needs. Each place is filled by something built in, an application OpsTend runs, or somebody else's service.")} flush>
       <ul className="slots">
         {data.map((s) => (
@@ -34,5 +37,6 @@ export function SystemServices() {
         ))}
       </ul>
     </Card>
+    </>
   );
 }

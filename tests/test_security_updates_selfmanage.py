@@ -27,36 +27,8 @@ def test_osv_ecosystems():
     assert (
         scanner.osv_ecosystem("Alpine", {"ID": "alpine", "VERSION_ID": "3.21.2"}) == "Alpine:v3.21"
     )
-    assert scanner.osv_ecosystem("Arch", {"ID": "arch"}) is None
-
-
-def test_trivy_and_osv_parsing():
-    report = {
-        "Results": [
-            {
-                "Vulnerabilities": [
-                    {
-                        "VulnerabilityID": "CVE-2026-0001",
-                        "PkgName": "openssl",
-                        "InstalledVersion": "3.0.1",
-                        "FixedVersion": "3.0.2",
-                        "Severity": "CRITICAL",
-                        "Title": "Heap overflow",
-                    }
-                ]
-            }
-        ]
-    }
-    f = scanner.parse_trivy(report, "host/a")[0]
-    assert f.severity == Severity.CRITICAL and f.fixed == "3.0.2" and "3.0.2" in f.recommendation
-    v = {
-        "id": "DSA-1",
-        "aliases": ["CVE-2026-0002"],
-        "summary": "x",
-        "affected": [{"ranges": [{"events": [{"introduced": "0"}, {"fixed": "1.2"}]}]}],
-    }
-    f2 = scanner.parse_osv_vuln(v, "host/a", "zlib", "1.1")
-    assert f2.cve == "CVE-2026-0002" and f2.fixed == "1.2"
+    # the name under which the vulnerability data service mirrors the Arch Linux tracker
+    assert scanner.osv_ecosystem("Arch", {"ID": "arch"}) == "Arch Linux"
 
 
 def test_prioritize_kev_and_exposure():
@@ -68,12 +40,13 @@ def test_prioritize_kev_and_exposure():
             severity=sev,
             title=cve,
             cve=cve,
+            # KEV and EPSS come with each finding from the vulnerability data service.
+            kev=cve == "CVE-1",
+            epss=0.01 if cve == "CVE-2" else None,
         )
 
     findings = [mk("CVE-1", "service/media"), mk("CVE-1", "service/internal"), mk("CVE-2", "x")]
-    out = scanner.prioritize(
-        findings, {"CVE-1"}, {"CVE-2": 0.01}, scanner.Exposure(public={"service/media"}, lan=set())
-    )
+    out = scanner.prioritize(findings, scanner.Exposure(public={"service/media"}, lan=set()))
     assert out[0].target == "service/media" and out[0].severity == Severity.CRITICAL
     assert next(f for f in out if f.target == "service/internal").severity == Severity.HIGH
 
