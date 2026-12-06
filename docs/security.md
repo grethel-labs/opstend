@@ -393,6 +393,22 @@ because its web app lets people work from it. A machine that is broken into coul
 this to change cluster data, which includes jobs. Treat every node as trusted
 infrastructure, and remove one at once if you suspect it.
 
+## Key exchange and quantum computers
+
+Somebody who records encrypted traffic today might open it later with a quantum
+computer. This is what each connection of OpsTend uses:
+
+| Connection | Key exchange |
+| --- | --- |
+| Node ↔ node (cluster port, mutual TLS 1.3) | `X25519MLKEM768`, X25519 combined with ML-KEM-768. Where the node's Python can choose TLS groups (3.15 and later), the cluster port accepts nothing else. With Python 3.13, which the installer brings today, OpenSSL 3.5 puts this group first, so nodes agree on it, but a client that offers only classical groups is not refused. `cluster.post_quantum: preferred` also accepts classical groups, for a node whose OpenSSL lacks the hybrid one |
+| Browsers and other clients ↔ web port | `X25519MLKEM768` first; X25519 and the NIST curves are still accepted, so older clients keep working. Clients that speak only TLS 1.2 get a classical group |
+| Keys handed to a node (the data key at joining, data keys and the CA key over the cluster port) | ECDH P-256 and ML-KEM-768 together: both shared secrets go into one HKDF-SHA256, as in X-Wing. A node of an earlier version offers no ML-KEM key and gets ECDH P-256 alone |
+| WireGuard between the VPN hub and OpsTend's nodes at other sites | Curve25519 and a random preshared key for each pair, kept encrypted in the cluster, replaced every day and after a node was removed. Tunnels from before get one by themselves once every node runs a version that keeps it. A VPN you run yourself uses what its configuration says |
+| SSH to hosts | OpenSSH's own choice, on current versions `mlkem768x25519-sha256` |
+
+Not covered by this: the signatures of certificates (ECDSA, Ed25519), Web Push (P-256,
+fixed by its standard) and the encryption of OpsTend's own state copies.
+
 ## What isolation does not cover
 
 - **VMs and containers you create yourself** in Proxmox or libvirt use your networks as
