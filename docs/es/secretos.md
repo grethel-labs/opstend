@@ -69,6 +69,10 @@ OpsTend ofrece una tarea, como decisión para ti: ejecutar OpenBao y mover los s
   se pierde nada y la flota sigue funcionando.
 - La comprobación de la tarea confirma que cada secreto está en OpenBao; si falla un
   paso posterior, el movimiento se deshace.
+- Mientras OpsTend se actualiza nodo a nodo, no se mueve nada: la oferta espera a que
+  cada nodo que guarda los datos del clúster tenga la nueva versión, porque una más
+  antigua no leería los secretos en OpenBao. Hasta entonces, los secretos se quedan donde
+  cada nodo los lee, y Ajustes, Secretos nombra los nodos que faltan por actualizar.
 
 Si la rechazas, la oferta sigue en **Ajustes → Secretos** (**Ejecutar OpenBao**, o
 **Usar tu propio OpenBao o Vault**). Una flota que ya usaba OpenBao recibe una tarea más

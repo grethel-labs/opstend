@@ -71,6 +71,11 @@ Geheimnisse umziehen.
   bleibt, wie er war: nichts geht verloren, und die Flotte arbeitet weiter.
 - Die Prüfung des Auftrags bestätigt, dass jedes Geheimnis in OpenBao liegt; schlägt ein
   späterer Schritt fehl, wird der Umzug zurückgenommen.
+- Während OpsTend Knoten für Knoten aktualisiert wird, zieht nichts um: Das Angebot
+  wartet, bis jeder Knoten, der die Daten des Clusters hält, die neue Version hat, denn
+  eine ältere würde die Geheimnisse in OpenBao nicht lesen. Bis dahin bleiben die
+  Geheimnisse, wo jeder Knoten sie liest, und Einstellungen, Geheimnisse nennt die
+  Knoten, die noch zu aktualisieren sind.
 
 Lehnst du ab, bleibt das Angebot unter **Einstellungen → Geheimnisse** (**OpenBao
 betreiben** oder **Eigenes OpenBao oder Vault nutzen**). Eine Flotte, die OpenBao schon

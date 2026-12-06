@@ -10,7 +10,7 @@ from opstend import openbao, secretstore
 from opstend.api.app import build_app
 from opstend.cluster import datakey
 from opstend.config import Config
-from opstend.runtime import Runtime
+from opstend.runtime import FEATURES, Runtime
 from opstend.secrets import HELD_OUTSIDE
 from wired import followed
 
@@ -168,6 +168,9 @@ def rt():
     # With the demo's data, but as a real system with no OpenBao yet (the demo shows one).
     runtime.store.delete("workload", "openbao")
     runtime.demo = False
+    # Every node runs this release (the demo's nodes do not say so themselves).
+    for node in runtime.store.list("node"):
+        runtime.store.put("node", node["id"], {**node, "features": [*FEATURES]})
     # Set up: someone has an account (a fresh node leaves the slot alone).
     runtime.store.apply({"op": "put", "kind": "user", "id": "ada",
                          "data": {"id": "ada", "username": "ada", "role": "admin"}})  # fmt: skip
@@ -923,6 +926,46 @@ async def test_an_updated_fleet_keeps_working_and_is_offered_the_move_once(rt, b
     await secretstore.ensure(rt)
     assert secretstore.setting_up(rt) is None  # offered once; Settings offers it again
     assert rt.vault.reveal("wiki-pw") == "hunter2-long"
+
+
+async def test_a_node_on_the_previous_release_keeps_reading_the_built_in_store_until_it_is_updated(
+    rt, bao, monkeypatch
+):
+    """A rolling update: the previous release reads OpenBao only for applications, and only
+    once the slot is active. So nothing moves while a node that keeps the cluster's data
+    still runs it; until then every secret stays where that node reads it."""
+    from opstend.core.models import Node, NodeState
+
+    live(rt)
+    rt.raft.voters = ["node-a", "node-c"]
+    monkeypatch.setattr(rt.config.node, "id", "node-a")
+
+    def nodes(c_features):  # two controllers next to the demo's machines
+        for name, features in (("a", [*FEATURES]), ("c", c_features)):
+            node = Node(id=f"node-{name}", name=name, address="x", state=NodeState.HEALTHY,
+                        features=list(features))  # fmt: skip
+            rt.store.put("node", node.id, node)
+
+    nodes(c_features=[f for f in FEATURES if f != secretstore.FEATURE])  # c: not updated yet
+    app = rt.vault.seal("wiki-pw", "hunter2-long", label="x", owner="workload/wiki")
+    key = rt.vault.seal("zorec-key", "sk-provider-key", label="x", owner="zorec/openai")
+    for doc in (app, key):
+        await rt.write({"op": "put", "kind": "secret", "id": doc["id"], "data": doc})
+    await secretstore.ensure(rt)
+    assert secretstore.setting_up(rt) is None, "no move is offered while c runs the old release"
+    with pytest.raises(RuntimeError, match="c"):
+        await secretstore.setup(rt, "ada")
+    with pytest.raises(RuntimeError, match="c"):
+        await secretstore.move(rt, "openbao")
+    assert "Update OpsTend on these nodes first: c." in secretstore.overview(rt)["problem"]
+    # c reads every secret as it always did: sealed with the data key it holds.
+    for doc_id, value in (("wiki-pw", "hunter2-long"), ("zorec-key", "sk-provider-key")):
+        stored = rt.store.get("secret", doc_id)
+        assert "sealed" in stored and rt.vault.open(doc_id, stored["sealed"]) == value
+    # Once c is updated, the move is offered.
+    nodes(c_features=[*FEATURES])
+    await secretstore.ensure(rt)
+    assert secretstore.setting_up(rt) is not None
 
 
 async def test_the_move_is_all_or_nothing(rt, bao, monkeypatch):

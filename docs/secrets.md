@@ -65,6 +65,10 @@ and how many secrets move.
   nothing is lost, and the fleet keeps working.
 - The job's check confirms that every secret is in OpenBao; a failed later step takes
   the move back.
+- While OpsTend is being updated node by node, nothing moves: the offer waits until
+  every node that keeps the cluster's data runs the new version, because an older one
+  would not read the secrets in OpenBao. Until then the secrets stay where every node
+  reads them, and Settings, Secrets names the nodes still to update.
 
 Declined, the offer stays on **Settings → Secrets** (**Run OpenBao**, or **Use your own
 OpenBao or Vault**). A fleet that used OpenBao already gets a smaller job for what was

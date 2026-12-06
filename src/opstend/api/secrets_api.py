@@ -185,6 +185,8 @@ def routes(
         """
         if body.to != "openbao":
             raise no_way_back()
+        if old := secretstore.behind(rt):
+            raise HTTPException(409, old)
         if not secretstore.load(rt).address:
             raise HTTPException(
                 409, tr("OpenBao is not set up. Set it up under Settings, Secrets.")

@@ -71,6 +71,10 @@ les secrets. Son aperçu nomme l'hôte et le nombre de secrets déplacés.
   quel : rien n'est perdu, et la flotte continue de fonctionner.
 - La vérification de la tâche confirme que chaque secret est dans OpenBao ; si une étape
   suivante échoue, le déplacement est annulé.
+- Pendant qu'OpsTend est mis à jour nœud par nœud, rien ne bouge : l'offre attend que
+  chaque nœud qui garde les données du cluster ait la nouvelle version, car une plus
+  ancienne ne lirait pas les secrets dans OpenBao. D'ici là, les secrets restent là où
+  chaque nœud les lit, et Paramètres, Secrets nomme les nœuds encore à mettre à jour.
 
 Refusée, l'offre reste sur **Paramètres → Secrets** (**Faire tourner OpenBao**, ou
 **Utiliser votre propre OpenBao ou Vault**). Une flotte qui utilisait déjà OpenBao reçoit

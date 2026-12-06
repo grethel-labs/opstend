@@ -128,7 +128,14 @@ log = logging.getLogger("opstend")
 
 UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 # What this version does that the rest of the cluster relies on.
-FEATURES = ["fence", releases.FEATURE, views.FEATURE, datakey.FEATURE, selfupdate.RUNTIME_FEATURE]
+FEATURES = [
+    "fence",
+    releases.FEATURE,
+    views.FEATURE,
+    datakey.FEATURE,
+    selfupdate.RUNTIME_FEATURE,
+    secretstore.FEATURE,
+]
 RELEASE_CHECK = timedelta(hours=6)
 SOON_SECONDS = 2.0  # when a background task could not run yet
 VIEW_TIMEOUT = 5.0  # for a view to arrive, plus time for its size

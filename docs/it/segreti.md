@@ -69,6 +69,10 @@ spostarci i segreti. La sua anteprima nomina l'host e quanti segreti vengono spo
   non si perde nulla e la flotta continua a funzionare.
 - Il controllo dell'operazione conferma che ogni segreto è in OpenBao; se un passo
   successivo non riesce, lo spostamento viene annullato.
+- Mentre OpsTend viene aggiornato nodo per nodo, non si sposta nulla: l'offerta attende
+  che ogni nodo che tiene i dati del cluster abbia la nuova versione, perché una più
+  vecchia non leggerebbe i segreti in OpenBao. Fino ad allora i segreti restano dove ogni
+  nodo li legge, e Impostazioni, Segreti nomina i nodi ancora da aggiornare.
 
 Se rifiuti, l'offerta resta in **Impostazioni → Segreti** (**Esegui OpenBao**, oppure
 **Usa il tuo OpenBao o Vault**). Una flotta che usava già OpenBao riceve un'operazione

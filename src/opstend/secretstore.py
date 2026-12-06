@@ -59,6 +59,9 @@ TARGET = "secrets/openbao"
 # The job that sets OpenBao up is tried again after this long when it failed.
 RETRY_S = 900.0
 OFFERED = "secrets.offered"  # store meta: the move of an updated fleet was offered
+# From this version on, a node reads every secret of applications and services from
+# OpenBao. The previous release did so only for applications, once the slot was active.
+FEATURE = "openbao-only"
 
 
 class Settings(BaseModel):
@@ -235,6 +238,8 @@ def overview(rt: Runtime) -> dict[str, Any]:
     if rt.demo and settings.active:
         state["status"] = openbao.Status(True, False, version="2.7.2").__dict__
         return state
+    if not settings.active and held < len(docs):
+        state["problem"] = behind(rt)  # the move waits for every node to be updated
     bao = client(rt, settings)
     if bao is not None:
         try:
@@ -365,6 +370,8 @@ async def setup(
     if found is None:
         raise RuntimeError(tr("Adapter not found"))
     before = load(rt)
+    if before.provider == "builtin" and (old := behind(rt)):
+        raise RuntimeError(old)  # an updated fleet: its secrets would move
     earlier = before.workload or rt.store.meta(SETUP_WORKLOAD) or ""
     existing = rt.store.get("workload", earlier) if earlier else None
     if existing is not None and existing.get("state") == WorkloadState.REMOVED:
@@ -505,7 +512,7 @@ async def ensure(rt: Runtime) -> None:
         await rt.write({"op": "meta", "key": OFFERED, "value": "setup"})
         return
     if settings.active and where(rt) in ("mixed", "builtin"):
-        if rt.store.meta(OFFERED) == "move":
+        if rt.store.meta(OFFERED) == "move" or behind(rt):
             return
         await offer_move(rt)
         await rt.write({"op": "meta", "key": OFFERED, "value": "move"})
@@ -698,6 +705,28 @@ def waits_for_a_person(rt: Runtime) -> list[str] | None:
 # -- moving the secrets ----------------------------------------------------------------
 
 
+def behind(rt: Runtime) -> str:
+    """Why the secrets cannot move into OpenBao yet: a node that keeps the cluster's data
+    still runs a release that would not read them there. "" when nothing stands in the way.
+    Until then every secret stays where those nodes read it, and the fleet keeps working.
+    """
+    from opstend.cluster.datakey import keeps_keys
+
+    if rt.demo:
+        return ""
+    voters = list(rt.raft.voters)
+    old = [
+        n.name for n in rt.fleet().nodes() if keeps_keys(n, voters) and FEATURE not in n.features
+    ]
+    if not old:
+        return ""
+    return tr(
+        "Update OpsTend on these nodes first: {names}. Until then the secrets stay in the "
+        "built-in store, where they read them, and everything keeps working.",
+        names=", ".join(sorted(old)),
+    )
+
+
 async def move(rt: Runtime, to: str) -> dict[str, Any]:
     """Move every secret that is not OpsTend's own access data into OpenBao
     (`to="openbao"`), all or nothing: every value is written and read back first, and
@@ -705,6 +734,8 @@ async def move(rt: Runtime, to: str) -> dict[str, Any]:
     written and leaves the store as it was. `to="builtin"` is only the way back of that
     job for an updated fleet: what it moved is sealed here again as before.
     """
+    if to == "openbao" and (old := behind(rt)):
+        raise RuntimeError(old)
     settings = load(rt)
     bao = client(rt, settings)
     if bao is None:
