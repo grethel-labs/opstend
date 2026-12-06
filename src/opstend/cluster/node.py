@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import ssl
 from datetime import UTC, datetime
 from pathlib import Path
@@ -432,6 +433,15 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
 STALE_KEY = "stale data key"
 
 
+def _python_of(found: Any) -> dict[str, Any] | None:
+    """What a node says it runs on, cut to what is expected; an older version says nothing."""
+    if not isinstance(found, dict) or not re.fullmatch(
+        r"\d{1,2}\.\d{1,3}\.\d{1,3}", str(found.get("version", ""))
+    ):
+        return None
+    return {"version": str(found["version"]), "own": found.get("own") is True}
+
+
 def _update_result(found: Any) -> dict[str, Any] | None:
     """What a node says about its last update, cut to what is expected."""
     if not isinstance(found, dict):
@@ -788,6 +798,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             [str(f)[:32] for f in features[:16]] if isinstance(features, list) else []
         )
         node["update_result"] = _update_result(body.get("update_result"))
+        node["python"] = _python_of(body.get("python"))
         held = body.get("data_keys")
         node["data_keys"] = (
             [k for k in held[:16] if isinstance(k, str) and KEY_ID.fullmatch(k)]

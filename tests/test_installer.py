@@ -33,7 +33,7 @@ def test_reading_os_release_keeps_version(tmp_path):
 def test_platforms_without_a_standalone_python_use_the_distributions():
     """Regression: the install on 32-bit x86 failed on every release."""
     text = INSTALLER.read_text()
-    fallback = text.split('if ! retry "$PREFIX/bin/uv" python install -q 3.13; then')[1]
+    fallback = text.split('if ! retry "$PREFIX/bin/uv" python install -q "$PYTHON"; then')[1]
     assert "sys.version_info < (3, 12)" in fallback.split("\nfi\n")[0]
     assert 'venv -q --python "$PYTHON"' in text and "python3-dev" in text
 

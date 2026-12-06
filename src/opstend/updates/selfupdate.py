@@ -7,7 +7,10 @@ The release pipeline publishes the wheel, `SHA256SUMS` and a Sigstore bundle for
 1. finds the newest release for the channel,
 2. verifies the Sigstore signature of SHA256SUMS against the release workflow
    identity (fails closed), then the wheel's SHA-256,
-3. installs the wheel into a fresh environment `releases/<version>`,
+3. installs the wheel into a fresh environment `releases/<version>`, on OpsTend's
+   Python (`PYTHON`) if this node runs on one OpsTend brought (otherwise, and if that
+   Python or a dependency for it cannot be had, on the interpreter it runs on now);
+   earlier Pythons stay, so that the previous release still starts,
 4. switches the `current` link atomically and restarts the service,
 5. waits until the new version answers, otherwise switches back and restarts again,
 6. restarts the host agent, so that it runs the new version too; a starting agent
@@ -46,6 +49,13 @@ IDENTITY = f"https://github.com/{REPO}/.github/workflows/release.yml@refs/heads/
 ISSUER = "https://token.actions.githubusercontent.com"
 MAX_WHEEL = 64 * 1024 * 1024
 COMMAND = "/opt/opstend/current/bin/opstend"
+# The Python releases run on: python-build-standalone, fetched and checked (SHA-256) by
+# the installed uv. Keep in step with packaging/install.sh (PYTHON).
+PYTHON = "3.15.2"
+# From this version on a node moves itself onto `PYTHON` when asked to update to the
+# version it already runs (see `runtime`): a node updated by an earlier version's code
+# arrives on that version's interpreter.
+RUNTIME_FEATURE = "python-move"
 RESULT = "update-result.json"
 UNIT = "opstend-self-update"
 SYSTEMD = Path("/run/systemd/system")
@@ -76,6 +86,36 @@ def parse_version(text: str) -> tuple[int, int, int, tuple[Any, ...]]:
 
 def newer(candidate: str, current: str) -> bool:
     return parse_version(candidate) > parse_version(current)
+
+
+def _numbers(version: str) -> tuple[int, ...]:
+    try:
+        return tuple(int(x) for x in version.split("."))
+    except ValueError:
+        return (0,)
+
+
+def brought(root: Path = Path("/opt/opstend")) -> bool:
+    """Whether this process runs on a Python OpsTend brought along (not the
+    distribution's, which is used where no standalone build exists).
+    """
+    current = str(getattr(sys, "_base_executable", "") or sys.executable)
+    managed = root / "python"
+    return any(Path(p).is_relative_to(managed) for p in (current, os.path.realpath(current)))
+
+
+def runtime(root: Path = Path("/opt/opstend")) -> dict[str, Any]:
+    """What this node runs on, as it reports it to the leader."""
+    return {"version": ".".join(str(n) for n in sys.version_info[:3]), "own": brought(root)}
+
+
+def should_move(info: Any) -> bool:
+    """Whether a node with this `runtime()` can move onto OpsTend's current Python."""
+    return (
+        isinstance(info, dict)
+        and info.get("own") is True
+        and _numbers(str(info.get("version", "0"))) < _numbers(PYTHON)
+    )
 
 
 @dataclass
@@ -415,10 +455,16 @@ class SelfUpdater:
             return None
         if limited(resp):
             rel = self._published(version)
-            return rel if rel and newer(rel.version, self.current) else None
-        resp.raise_for_status()
-        rel = pick_release([resp.json()], "preview")
-        return rel if rel and newer(rel.version, self.current) else None
+        else:
+            resp.raise_for_status()
+            rel = pick_release([resp.json()], "preview")
+        return rel if rel and self._wanted(rel.version) else None
+
+    def _wanted(self, version: str) -> bool:
+        """A newer version, or the same one onto OpsTend's current Python."""
+        if newer(version, self.current):
+            return True
+        return version == self.current and should_move(runtime(self.layout.root))
 
     def _get(self, url: str, limit: int) -> bytes:
         with self.client.stream("GET", url) as resp:
@@ -441,42 +487,101 @@ class SelfUpdater:
         path = work / rel.wheel_name
         path.write_bytes(wheel)
         dest = self.layout.releases / rel.version
-        if dest.exists():
-            shutil.rmtree(dest)
+        moving = dest.exists() and dest.resolve() == self.layout.current.resolve()
+        if moving:
+            # The same version onto another Python: beside the running one, which stays
+            # for going back.
+            dest = self.layout.releases / f"{rel.version}+python{PYTHON}"
         uv = str(self.layout.root / "bin" / "uv")
         env = {
             **os.environ,
             "UV_PYTHON_INSTALL_DIR": str(self.layout.root / "python"),
             "UV_CACHE_DIR": str(self.layout.root / "cache"),
         }
-        # The same interpreter as now: on some architectures none can be downloaded.
-        python = str(getattr(sys, "_base_executable", "") or "3.13")
-        subprocess.run([uv, "venv", "-q", "--python", python, str(dest)], check=True, env=env)
+        # Every dependency at the version the release was tested with; a package that came
+        # out an hour ago never reaches a node.
+        pins = tested_versions(path, work / "locked", uv, env)
+        self.build(uv, env, dest, path, pins, moving)
+        # Keep the package: hosts added through this node get exactly this version.
+        (dest / "wheel").mkdir(exist_ok=True)
+        shutil.copy2(path, dest / "wheel" / rel.wheel_name)
+        return dest
+
+    def build(
+        self,
+        uv: str,
+        env: dict[str, str],
+        dest: Path,
+        wheel: Path,
+        pins: list[str],
+        moving: bool = False,
+    ) -> str:
+        """The environment of a release at `dest`; returns the Python it runs on."""
+        pythons = self.interpreters(uv, env)
+        if moving and pythons[0] != PYTHON:
+            raise UpdateError(
+                f"Python {PYTHON} cannot be installed here; this node stays on "
+                f"{runtime(self.layout.root)['version']}"
+            )
+        for python in pythons:
+            try:
+                self._environment(uv, env, python, dest, wheel, pins)
+                return python
+            except subprocess.CalledProcessError:
+                if python == pythons[-1] or moving:
+                    raise
+                # E.g. a dependency that cannot be built for it here: the release runs on
+                # the interpreter the node has now.
+                print(f"could not install for Python {python}; using {pythons[-1]}")
+        raise UpdateError("no Python to install the release with")
+
+    def interpreters(self, uv: str, env: dict[str, str]) -> list[str]:
+        """The Pythons to try for a new release, best first: OpsTend's own (`PYTHON`)
+        where the node runs on one OpsTend brought, then the one it runs on now.
+        """
+        current = str(getattr(sys, "_base_executable", "") or sys.executable)
+        if not brought(self.layout.root):
+            # The distribution's Python, where no standalone build exists (32-bit x86).
+            return [current]
+        if not should_move(runtime(self.layout.root)):
+            return [current]
+        try:
+            # Checked against the SHA-256 the installed uv knows for this build.
+            subprocess.run(
+                [uv, "python", "install", "-q", PYTHON], check=True, env=env, timeout=1800
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+            print(f"Python {PYTHON} could not be installed ({exc}); staying on {current}")
+            return [current]
+        return [PYTHON, current]
+
+    def _environment(
+        self, uv: str, env: dict[str, str], python: str, dest: Path, wheel: Path, pins: list[str]
+    ) -> None:
+        if dest.exists():
+            shutil.rmtree(dest)
+        venv = [uv, "venv", "-q", "--python", python, str(dest)]
+        if python == PYTHON:
+            venv[2:2] = ["--managed-python"]
+        subprocess.run(venv, check=True, env=env)
         extra = (
             ["--extra-index-url", "https://www.piwheels.org/simple"]
             if platform.machine().startswith("armv7")
             else []
         )
-        # Every dependency at the version the release was tested with; a package that came
-        # out an hour ago never reaches a node.
-        pins = tested_versions(path, work / "locked", uv, env)
         target = {**env, "VIRTUAL_ENV": str(dest)}
         install = [uv, "pip", "install", "-q", *extra]
         try:
-            subprocess.run([*install, *pins, f"{path}[signing]"], check=True, env=target)
+            subprocess.run([*install, *pins, f"{wheel}[signing]"], check=True, env=target)
         except subprocess.CalledProcessError:
             # piwheels builds for armv7 can lag behind: there, versions at least two weeks old.
             if not (extra and pins):
                 raise
             subprocess.run(
-                [*install, "--exclude-newer", two_weeks_ago(), f"{path}[signing]"],
+                [*install, "--exclude-newer", two_weeks_ago(), f"{wheel}[signing]"],
                 check=True,
                 env=target,
             )
-        # Keep the package: hosts added through this node get exactly this version.
-        (dest / "wheel").mkdir(exist_ok=True)
-        shutil.copy2(path, dest / "wheel" / rel.wheel_name)
-        return dest
 
     def apply(self, rel: Release, health_url: str) -> str:
         """Install, switch, restart and confirm. Returns the active version afterwards."""
@@ -484,7 +589,7 @@ class SelfUpdater:
         installed = self.layout.root == Path("/opt/opstend")
         try:
             dest = self.stage(rel)
-            previous = self.layout.switch(rel.version)
+            previous = self.layout.switch(dest.name)
             if installed:
                 install_units(dest)
             restart_service()
