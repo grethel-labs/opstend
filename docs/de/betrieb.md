@@ -222,9 +222,9 @@ ersten Starts oder `--name`).
 
 ## Updates
 
-Sicherheits-Patches für Hosts werden im Wartungsfenster installiert. Alles andere
-(OpsTend, Proxmox, Firmware) läuft als ein abgestimmter Rollout, den du unter **Updates**
-startest.
+Sicherheits-Patches für Hosts werden im Wartungsfenster installiert, oder sofort, wie es
+die Einstellung für Sicherheitsupdates sagt (siehe unten). Alles andere (OpsTend, Proxmox,
+Firmware) läuft als ein abgestimmter Rollout, den du unter **Updates** startest.
 
 ### Updates von Linux-Rechnern
 
@@ -344,6 +344,42 @@ diesen Snapshot in seinem Bootmenü. Innerhalb eines Rollouts behält ein Rechne
 Update sich bewährt hat, es, wenn ein späterer Rechner fehlschlägt; der Auftrag sagt,
 dass das dort Installierte bleibt.
 
+### Wann Sicherheitsupdates installiert werden
+
+Unter **Einstellungen → Automatisierung → Sicherheitsupdates** wählst du, wann
+Sicherheitsupdates installiert werden: die von Linux-Rechnern und Updates von
+Anwendungen, die eine Sicherheitsmeldung beheben
+([Anwendungs-Updates](anwendungs-updates.md#versionshinweise-und-sicherheitsmeldungen)).
+
+| Einstellung | Läuft sofort | Wartet auf das Wartungsfenster |
+| --- | --- | --- |
+| *Sofort installieren* | jedes Sicherheitsupdate | nichts |
+| *Nachweislich ausgenutzte sofort, der Rest im Fenster* (Standard) | Korrekturen von Schwachstellen auf der Liste nachweislich ausgenutzter Schwachstellen (KEV) und die ab der Schwelle | der Rest |
+| *Alle im Fenster* | nichts | jedes Sicherheitsupdate, auch Korrekturen nachweislich ausgenutzter Schwachstellen |
+
+Die **Schwelle** gehört zum Standard und ist aus, bis du sie setzt: Sofort laufen dann
+auch Updates, die eine Schwachstelle von mindestens *kritischem* (oder *hohem*)
+Schweregrad beheben oder deren EPSS-Wahrscheinlichkeit, bald ausgenutzt zu werden,
+mindestens den gewählten Wert erreicht (zum Beispiel 10 %). Auf einem Rechner zählen nur
+Schwachstellen, für die eine Korrektur veröffentlicht ist. Eine Richtlinie, die gespeichert
+wurde, bevor es die Einstellung gab, behält den Standard.
+
+*Alle im Fenster* lässt eine Schwachstelle, die Angreifer schon nutzen, bis zum Fenster
+offen, bei einem wöchentlichen Fenster bis zu sieben Tage; die App sagt das dort, wo du es
+wählst, und der Auftrag in seinem Grund. Schutz berührt es nicht: Eine Anwendung, die das
+Internet erreicht und eine nachweislich ausgenutzte Schwachstelle hat, verliert ihren
+öffentlichen Zugang trotzdem sofort oder wird sofort abgeschottet.
+
+Die Einstellung ändert nur, **wann** ein Update läuft, nie **ob**. Die Stufe der
+Automatisierung für den Bereich gilt weiter (bei *Vorschlagen* gibt eine Person frei;
+Auftrag und Nachricht sagen, dass es dringend ist und warum), ebenso Budgets,
+Abkühlzeiten und der Notschalter. Eine neuere Hauptversion einer Anwendung installiert sich
+nie von selbst. Jeder Auftrag nennt die Regel in seinem Grund, zum Beispiel *Läuft jetzt:
+behebt CVE-… (wird nachweislich ausgenutzt)*, *Läuft jetzt: behebt eine kritische
+Schwachstelle, CVE-… (deine Einstellung)* oder *Wartet auf das Fenster am So. 03:00 (deine
+Einstellung: alle im Fenster)*. Ein Auftrag, der schon wartet, folgt einer geänderten
+Einstellung bei der nächsten Runde der Selbstverwaltung.
+
 ### Einen Rechner neu starten
 
 Wirkt ein installiertes Update erst nach einem Neustart (apt, dnf, zypper sagen das),
@@ -353,6 +389,16 @@ Rechner einen neuen Start meldet und sein OpsTend-Knoten sich seitdem wieder gem
 OpsTend lehnt schon in der Vorschau einen Neustart ab, nach dem zu wenige Controller zum
 Entscheiden übrig wären. Ein Controller darf sich selbst neu starten: Ein anderer führt
 den Auftrag weiter und wartet, ohne ihn zweimal neu zu starten.
+
+Ohne Weg zurück startet ein Update den Rechner nie selbst neu; der Neustart ist ein
+eigener Auftrag und wartet auf das Wartungsfenster. Mit einem Weg zurück startet die
+Prüfung nach dem Update den Rechner neu, wenn das Update im Fenster läuft oder eine Person
+es gestartet hat. Ein Update, das sofort außerhalb des Fensters läuft (siehe
+[wann Sicherheitsupdates installiert werden](#wann-sicherheitsupdates-installiert-werden)),
+startet den Rechner nur bei *Sofort installieren* gleich neu, und nur, wenn genug
+Controller zum Entscheiden bleiben: in seiner Prüfung oder, nach einem Update ohne Weg
+zurück, als eigener Neustart. Sonst wartet der Neustart auf das Fenster, und der Grund
+sagt das. Die Vorschau eines Sicherheitsupdates sagt, was davon gilt.
 
 Unter Ubuntu und Debian sagt OpsTend `needrestart`, es nicht mitten in einem Update neu zu starten
 (`/etc/needrestart/conf.d/opstend.conf`); aktualisierte Systembibliotheken erreichen

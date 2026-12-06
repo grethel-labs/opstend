@@ -217,9 +217,9 @@ o `--name`).
 
 ## Aggiornamenti
 
-Le patch di sicurezza per gli host si installano nella finestra di manutenzione. Tutto il
-resto (OpsTend, Proxmox, firmware) passa per un rollout coordinato che avvii in
-**Aggiornamenti**.
+Le patch di sicurezza per gli host si installano nella finestra di manutenzione, o subito,
+come dice l'impostazione per gli aggiornamenti di sicurezza (vedi sotto). Tutto il resto
+(OpsTend, Proxmox, firmware) passa per un rollout coordinato che avvii in **Aggiornamenti**.
 
 ### Aggiornamenti delle macchine Linux
 
@@ -341,6 +341,42 @@ snapshot nel suo menu di avvio. All'interno di un rollout, una macchina il cui
 aggiornamento si è dimostrato valido lo mantiene quando una macchina successiva
 fallisce; l'operazione dice che ciò che vi è stato installato resta.
 
+### Quando si installano gli aggiornamenti di sicurezza
+
+In **Impostazioni → Automazione → Aggiornamenti di sicurezza** scegli quando si installano
+gli aggiornamenti di sicurezza: quelli delle macchine Linux, e gli aggiornamenti di
+applicazioni che correggono un avviso di sicurezza
+([aggiornamenti delle applicazioni](aggiornamenti-applicazioni.md#note-di-rilascio-e-avvisi-di-sicurezza)).
+
+| Impostazione | Eseguito subito | Attende la finestra di manutenzione |
+| --- | --- | --- |
+| *Installa subito* | ogni aggiornamento di sicurezza | nulla |
+| *Sfruttate in modo noto subito, il resto nella finestra* (predefinito) | le correzioni di falle nell'elenco delle vulnerabilità sfruttate in modo noto (KEV), e quelle dalla soglia in su | il resto |
+| *Tutti nella finestra* | nulla | ogni aggiornamento di sicurezza, anche le correzioni di falle sfruttate in modo noto |
+
+La **soglia** fa parte del predefinito ed è disattivata finché non la imposti: vengono
+eseguiti subito anche gli aggiornamenti che correggono una falla di gravità almeno
+*critica* (o *alta*), o la cui probabilità EPSS di essere sfruttata presto raggiunge almeno
+il valore scelto (per esempio 10 %). Su una macchina contano solo le falle per cui è
+pubblicata una correzione. Una regola salvata prima che l'impostazione esistesse mantiene
+il predefinito.
+
+*Tutti nella finestra* lascia aperta fino alla finestra una falla che gli attaccanti usano
+già, con una finestra settimanale fino a sette giorni; l'app lo dice dove la scegli, e
+l'operazione lo dice nel suo motivo. La protezione non ne dipende: un'applicazione
+raggiunta da internet che ha una falla sfruttata in modo noto perde comunque subito il suo
+accesso pubblico, o viene isolata subito.
+
+L'impostazione cambia solo **quando** un aggiornamento viene eseguito, mai **se**. Il
+livello di automazione dell'area vale comunque (con *Proponi* approva una persona;
+l'operazione e il messaggio dicono che è urgente e perché), e così i budget, i tempi di
+attesa e l'interruttore di emergenza. Una versione principale più recente di
+un'applicazione non si installa mai da sola. Ogni operazione nomina la regola nel suo
+motivo, per esempio *In esecuzione ora: corregge CVE-… (sfruttata in modo noto)*, *In
+esecuzione ora: corregge una vulnerabilità critica, CVE-… (la tua impostazione)* o *Attende
+la finestra di dom 03:00 (la tua impostazione: tutti nella finestra)*. Un'operazione che
+attende già segue un'impostazione cambiata al giro successivo dell'autogestione.
+
 ### Riavviare una macchina
 
 Quando un aggiornamento installato ha effetto solo dopo un riavvio (apt, dnf, zypper lo
@@ -350,6 +386,17 @@ concluso quando la macchina segnala un nuovo avvio e il suo nodo OpsTend si è f
 sentire di nuovo da allora. OpsTend rifiuta, già nell'anteprima, un riavvio che
 lascerebbe troppo pochi controller per decidere. Un controller può riavviare se stesso:
 un altro porta avanti l'operazione e attende, senza riavviarlo due volte.
+
+Senza una via di ritorno, installare un aggiornamento non riavvia mai la macchina; il
+riavvio è un'operazione a sé e attende la finestra di manutenzione. Con una via di
+ritorno, il controllo dopo l'aggiornamento riavvia la macchina quando l'aggiornamento gira
+nella finestra o l'ha avviato una persona. Un aggiornamento eseguito subito fuori dalla
+finestra (vedi
+[quando si installano gli aggiornamenti di sicurezza](#quando-si-installano-gli-aggiornamenti-di-sicurezza))
+riavvia subito solo con *Installa subito*, e solo se restano abbastanza controller per
+decidere: nel suo controllo o, dopo un aggiornamento senza via di ritorno, con un riavvio a
+sé. Altrimenti il riavvio attende la finestra, e il motivo lo dice. L'anteprima di un
+aggiornamento di sicurezza dice cosa vale.
 
 Su Ubuntu e Debian OpsTend dice a `needrestart` di non riavviarlo nel mezzo di un aggiornamento
 (`/etc/needrestart/conf.d/opstend.conf`); le librerie di sistema aggiornate raggiungono

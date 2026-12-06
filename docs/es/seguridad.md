@@ -365,7 +365,10 @@ leído, por ejemplo de un disco robado. Cambia esas contraseñas.
 ## Límites de la automatización
 
 El trabajo que causa interrupciones espera a la ventana de mantenimiento, salvo que un
-problema con explotación conocida sea accesible desde fuera. Cada objetivo tiene un
+problema con explotación conocida sea accesible desde fuera. Cuándo se instalan las
+actualizaciones de seguridad (enseguida, las explotadas de forma conocida enseguida, o
+todas en la ventana, con un umbral opcional por gravedad o EPSS) es un ajuste aparte
+([operación](operacion.md#cuando-se-instalan-las-actualizaciones-de-seguridad)). Cada objetivo tiene un
 presupuesto de reintentos y un tiempo de espera; cuando se agotan, OpsTend se detiene y
 pregunta. El interruptor de emergencia pausa todos los cambios automáticos.
 

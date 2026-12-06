@@ -7,9 +7,10 @@ Something that did not work is not tried again by itself.
 
 A security advisory of the application's own software (see workloads.upstream) makes an
 offer stronger, never automatic beyond the rules above: an update that fixes one says
-so and does not wait for the maintenance window when the flaw is known to be exploited;
-a newer or major version that fixes one, which is otherwise only shown, is proposed for
-a person to approve.
+so and is a security update, which runs at once or waits for the maintenance window as
+the setting for security updates says (selfmanage.security_timing; by default at once
+when the flaw is known to be exploited); a newer or major version that fixes one, which
+is otherwise only shown, is proposed for a person to approve.
 """
 
 from __future__ import annotations
@@ -95,16 +96,19 @@ def _fixed(notes: AppNotes | None, items: list[ImageUpdate]) -> list[str]:
     return found
 
 
-def _exploited(notes: AppNotes | None, advisories: list[str], kev: set[str]) -> bool:
-    """Whether one of these advisories is known to be exploited (its finding is in KEV)."""
+def _fixing(
+    notes: AppNotes | None, advisories: list[str], findings: dict[str, Finding]
+) -> list[Finding]:
+    """The security findings of these advisories, as the scan ranked them (KEV, EPSS)."""
     if notes is None:
-        return False
+        return []
     target = f"workload/{notes.id}"
-    return any(
-        a.id in advisories and finding_id(target, a, s.repository) in kev
+    return [
+        f
         for s in notes.sources
         for a in s.advisories
-    )
+        if a.id in advisories and (f := findings.get(finding_id(target, a, s.repository)))
+    ]
 
 
 def propose(
@@ -118,7 +122,7 @@ def propose(
     out: list[Proposal] = []
     apps = {w["id"]: Workload.model_validate(w) for w in workloads}
     notes_of = {doc.get("id"): AppNotes.model_validate(doc) for doc in notes or []}
-    kev = {f.id for f in findings or [] if f.kev}
+    by_id = {f.id: f for f in findings or []}
     news_of = {doc.get("id"): AppUpdates.model_validate(doc) for doc in found}
     redefined: dict[str, dict[str, Any]] = {}
     for item in adapter_updates or []:
@@ -162,8 +166,10 @@ def propose(
                     key=f"app-update:{w.id}:{key}",
                     budget=f"app-update:{w.id}",
                     ask=w.updates == UpdatePolicy.ASK,
-                    # A known exploited flaw does not wait for the maintenance window.
-                    urgent=_exploited(known, fixed, kev),
+                    # Whether it waits for the maintenance window: the setting for
+                    # security updates decides.
+                    security=bool(fixed),
+                    fixes=_fixing(known, fixed, by_id),
                 )
             )  # fmt: skip
         # A version only a person chooses (a major one, or newer than the adapter lets in)
@@ -197,7 +203,8 @@ def propose(
                     key=f"app-update-advisory:{w.id}:{key}",
                     budget=f"app-update:{w.id}",
                     ask=True,  # never installed by itself
-                    urgent=_exploited(known, more, kev),
+                    security=True,
+                    fixes=_fixing(known, more, by_id),
                 )
             )  # fmt: skip
         # A major version is only ever tried by a person, who saw that it did not work.

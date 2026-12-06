@@ -362,7 +362,10 @@ già letto, ad esempio da un disco rubato. Cambia quelle password stesse.
 ## Limiti dell'automazione
 
 Il lavoro che crea disservizi attende la finestra di manutenzione, a meno che un
-problema con sfruttamento noto sia raggiungibile dall'esterno. Ogni obiettivo ha un
+problema con sfruttamento noto sia raggiungibile dall'esterno. Quando si installano gli
+aggiornamenti di sicurezza (subito, sfruttate in modo noto subito, o tutti nella finestra,
+con una soglia facoltativa per gravità o EPSS) è un'impostazione a sé
+([gestione](gestione.md#quando-si-installano-gli-aggiornamenti-di-sicurezza)). Ogni obiettivo ha un
 budget di tentativi e un tempo di attesa; quando sono esauriti OpsTend si ferma e chiede.
 L'interruttore di emergenza mette in pausa tutte le modifiche automatiche.
 

@@ -73,7 +73,16 @@ from opstend.core.models import (
     Usage,
     trust_of,
 )
-from opstend.core.policy import DISRUPTIVE, Autonomy, Category, Governor, Policy, Verdict
+from opstend.core.policy import (
+    DISRUPTIVE,
+    SECURITY_UPDATES,
+    Autonomy,
+    Category,
+    Governor,
+    Policy,
+    SecurityUpdates,
+    Verdict,
+)
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
 from opstend.entry import service as entry_service
@@ -270,7 +279,7 @@ class Runtime:
             self.backend.vault = self.vault
             self.backend.vpn = self.vpn
             self.backend.progress = self.engine.progress
-        self._policy_raw: str | None = None
+        self._policy_raw: tuple[str | None, str | None] | None = None
         self.governor = Governor(Policy())
         self.reconciler = Reconciler(self.governor, self.engine)
         self.probes: dict[str, list[ProbeResult]] = {}
@@ -552,16 +561,24 @@ class Runtime:
     @property
     def policy(self) -> Policy:
         """The replicated policy; followers see changes as soon as they are committed."""
-        raw = self.store.meta("policy")
+        raw = (self.store.meta("policy"), self.store.meta(SECURITY_UPDATES))
         if raw != self._policy_raw:
             self._policy_raw = raw
-            self.governor.policy = Policy.model_validate_json(raw) if raw else Policy()
+            policy = Policy.model_validate_json(raw[0]) if raw[0] else Policy()
+            if raw[1]:
+                policy.security_updates = SecurityUpdates.model_validate_json(raw[1])
+            self.governor.policy = policy
         return self.governor.policy
 
     async def save_policy(self, policy: Policy) -> None:
-        await self.write({"op": "meta", "key": "policy", "value": policy.model_dump_json()})
+        # The setting for security updates is kept apart: a node of an earlier version,
+        # during a rollout, still reads the policy it knows.
+        kept = policy.model_dump_json(exclude={"security_updates"})
+        await self.write({"op": "meta", "key": "policy", "value": kept})
+        timing = policy.security_updates.model_dump_json()
+        await self.write({"op": "meta", "key": SECURITY_UPDATES, "value": timing})
         self.governor.policy = policy
-        self._policy_raw = self.store.meta("policy")
+        self._policy_raw = (self.store.meta("policy"), self.store.meta(SECURITY_UPDATES))
 
     async def write(self, command: dict[str, Any], patience: float = 10.0) -> Any:
         """Replicate a command. During a leader change, wait and retry for up to `patience` s."""

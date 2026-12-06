@@ -1489,6 +1489,7 @@
     "budget",
     "kill_switch",
     "require_backup_before_disruptive",
+    "security_updates",
     "window"
    ]
   },

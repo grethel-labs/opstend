@@ -106,12 +106,15 @@ gli avvisi non si sono potuti leggere, restano i rilievi noti prima.
 installerebbe comunque:
 
 - Un aggiornamento offerto che ne corregge uno lo dice nel suo motivo (*Corregge gli avvisi
-  di sicurezza …*). Se la falla è notoriamente sfruttata, non aspetta la finestra di
-  manutenzione; se si installa da solo o chiede resta come descritto sopra.
+  di sicurezza …*). È un aggiornamento di sicurezza: se aspetta la finestra di
+  manutenzione segue
+  l'[impostazione per gli aggiornamenti di sicurezza](gestione.md#quando-si-installano-gli-aggiornamenti-di-sicurezza);
+  per impostazione predefinita una falla notoriamente sfruttata non aspetta. Se si installa
+  da solo o chiede resta come descritto sopra.
 - Una versione più recente o principale che sceglie solo una persona, e che corregge un
   avviso che nessun'altra offerta corregge, viene proposta come operazione **che aspetta
   sempre la tua approvazione**, con ciò che corregge e il consiglio di leggere prima le sue
-  note di rilascio. Le falle notoriamente sfruttate la rendono urgente; non si installa
+  note di rilascio. La stessa impostazione può renderla urgente; non si installa
   comunque mai da sola. *Non proporre da solo* disattiva questo.
 
 **Senza internet.** Nient'altro ne dipende: la ricerca di nuove versioni funziona come

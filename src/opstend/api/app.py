@@ -1573,8 +1573,11 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/policy")
     async def get_policy(_: Session = Depends(viewer)) -> Any:
-        """The automation policy: autonomy per category, budgets, maintenance window and kill
-        switch.
+        """The automation policy: autonomy per category, budgets, maintenance window, kill
+        switch, and when security updates install (`security_updates`: `timing` is
+        `at_once`, `exploited_at_once` (default) or `in_window`; with `exploited_at_once`,
+        `min_severity` (`high`, `critical`) and `min_epss` (0 to 1) also count as at once,
+        both empty by default). A policy without `security_updates` keeps the default.
         """
         return dump(rt.policy)
 

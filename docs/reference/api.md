@@ -164,7 +164,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/cluster/nodes/{node_id}/removal` | admin | What stands in the way of removing a node, and what removing it would do |
 | `POST /api/cluster/nodes/{node_id}/remove` | admin | Previews removing a node from the cluster |
 | `POST /api/cluster/tokens` | admin | A one-time connection code for a new node, valid for 30 minutes |
-| `GET /api/policy` | viewer | The automation policy: autonomy per category, budgets, maintenance window and kill switch |
+| `GET /api/policy` | viewer | The automation policy: autonomy per category, budgets, maintenance window, kill switch, and when security updates install (`security_updates`: `timing` is `at_once`, `exploited_at_once` (default) or `in_window`; with `exploited_at_once`, `min_severity` (`high`, `critical`) and `min_epss` (0 to 1) also count as at once, both empty by default) |
 | `PUT /api/policy` | admin | Replace the automation policy |
 | `POST /api/zorec` | viewer | Ask Zorec |
 | `POST /api/zorec/prepare` | operator | The person pressed a button Zorec offered: prepare that tool's job, as the person |
@@ -2298,8 +2298,11 @@ Body (`Reject`):
 
 ### `GET /api/policy`
 
-The automation policy: autonomy per category, budgets, maintenance window and kill
-switch.
+The automation policy: autonomy per category, budgets, maintenance window, kill
+switch, and when security updates install (`security_updates`: `timing` is
+`at_once`, `exploited_at_once` (default) or `in_window`; with `exploited_at_once`,
+`min_severity` (`high`, `critical`) and `min_epss` (0 to 1) also count as at once,
+both empty by default). A policy without `security_updates` keeps the default.
 
 Role: **viewer**.
 
@@ -2318,6 +2321,7 @@ Body (`Policy`):
 | `window` | Window |  |  |
 | `kill_switch` | boolean | `false` |  |
 | `require_backup_before_disruptive` | boolean | `true` |  |
+| `security_updates` | SecurityUpdates |  | When security updates install: at once, known exploited at once and the rest in the maintenance window (default), or all in the window. |
 
 ### `POST /api/policy/preset`
 
