@@ -76,23 +76,63 @@ Kopien [außerhalb der Flotte](backups.md#auerhalb-der-flotte) die Daten zurück
 
 ## Kein Controller ist übrig
 
-Du brauchst eine Kopie und den Wiederherstellungscode. Nimm die neueste `.opr`-Datei aus
-dem Ordner `recovery` eines Knotens, der überlebt hat, nimm die heruntergeladene, oder
-hole sie mit [restic](https://restic.net) aus dem Speicher außerhalb der Flotte
-(`apt install restic` oder das Paket deiner Distribution) – das Passwort des Repositorys
-ist das, das OpsTend beim Einrichten angezeigt hat:
+Du brauchst eine Kopie und den Wiederherstellungscode. Installiere OpsTend wie gewohnt
+auf einer frischen Maschine und **richte es nicht** als neues OpsTend ein. Dann nimm
+einen dieser Wege.
+
+### Aus dem Speicher außerhalb der Flotte, in der App
+
+Ist [Speicher außerhalb der Flotte](backups.md#auerhalb-der-flotte) eingerichtet, liegt
+die neueste Kopie dort. Du brauchst, was du unter **Einstellungen → Außer Haus**
+eingegeben hast (S3: Serveradresse, Bucket, Ordner, Zugangs- und geheimer Schlüssel;
+SFTP: Server, Port, Benutzer, Ordner, Host-Schlüssel und privater Schlüssel), das
+Passwort des Repositorys, das OpsTend damals gezeigt hat, und den Wiederherstellungscode.
+
+1. Öffne den Link, den das Installationsprogramm ausgegeben hat. Wähle auf dem ersten
+   Bildschirm **Mein OpsTend wiederherstellen**.
+2. Gib den Speicher und das Passwort ein, dann **Nach Kopien suchen**. OpsTend zeigt die
+   Kopien dort mit Zeit und Größe; die neueste ist ausgewählt.
+3. Gib den Wiederherstellungscode ein. Soll die Maschine den Platz eines bestimmten
+   verlorenen Controllers einnehmen, öffne **Den Platz eines anderen verlorenen
+   Controllers einnehmen** und gib seinen Namen ein; leer heißt der erste Controller in
+   der Kopie. Wähle **Wiederherstellen**.
+4. Die Maschine startet mit dem wiederhergestellten Zustand neu. Melde dich mit deinem
+   Konto an wie bisher.
+
+Der Einrichtungscode schützt diesen Bildschirm wie jeden anderen ersten Schritt. Die
+Angaben zum Speicher, sein Passwort und der Wiederherstellungscode dienen nur dieser einen
+Wiederherstellung: OpsTend behält sie nicht, protokolliert sie nicht und zeigt sie nicht
+an. Die Kopie wird geprüft wie eine Datei für `opstend recovery restore`: Ihre Größe ist
+begrenzt, und sie muss sich mit dem Wiederherstellungscode öffnen lassen. Bis dahin
+ändert sich auf der Maschine nichts.
+
+### Aus dem Speicher außerhalb der Flotte, auf der Befehlszeile
+
+Ohne Browser zeigt `opstend recovery fetch` die Kopien dort und speichert eine (die
+neueste oder die mit `--copy` genannte). Es nutzt das restic, das OpsTend installiert.
+Das Passwort des Repositorys kommt aus `--password-file` oder `RESTIC_PASSWORD`, die
+S3-Schlüssel aus `AWS_ACCESS_KEY_ID` und `AWS_SECRET_ACCESS_KEY`; was fehlt, fragt es ab.
 
 ```sh
-# S3: also AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY; SFTP: -r sftp:user@host:/path
-export RESTIC_REPOSITORY=s3:https://s3.example.com/bucket/prefix RESTIC_PASSWORD=…
-restic restore latest --tag opstend-state --target /root/opstend-copy
-find /root/opstend-copy -name 'opstend-state-*.opr'
+# S3
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder --list
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder
+# SFTP
+sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
+  --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
 ```
 
-1. Installiere OpsTend wie gewohnt auf einer frischen Maschine. **Richte es nicht** im
-   Browser ein.
-2. Ohne Code ansehen, was die Kopie ist: `opstend recovery show opstend-state-….opr`
-3. Wiederherstellen. Nenne einen der verlorenen Controller; die neue Maschine nimmt
+Es speichert `opstend-state-….opr` im aktuellen Ordner (`--to` nennt einen anderen, der
+angelegt wird, wenn es ihn nicht gibt) und überschreibt nie eine Datei; liegt dieselbe
+Kopie schon dort, sagt es das. Dann stelle sie wie unten wieder her.
+
+### Aus einer Datei
+
+Nimm die neueste `.opr`-Datei aus dem Ordner `recovery` eines Knotens, der überlebt hat,
+die heruntergeladene oder die, die `opstend recovery fetch` gespeichert hat.
+
+1. Ohne Code ansehen, was die Kopie ist: `opstend recovery show opstend-state-….opr`
+2. Wiederherstellen. Nenne einen der verlorenen Controller; die neue Maschine nimmt
    dessen Platz ein, damit die überlebenden Rechner sie erkennen:
 
    ```sh
@@ -103,7 +143,7 @@ find /root/opstend-copy -name 'opstend-state-*.opr'
 
    Der Befehl fragt nach dem Wiederherstellungscode. `--code-file` liest ihn stattdessen
    aus einer Datei.
-4. Melde dich mit deinem Konto an wie bisher.
+3. Melde dich mit deinem Konto an wie bisher.
 
 Was dich erwartet:
 

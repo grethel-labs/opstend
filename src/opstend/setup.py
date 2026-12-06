@@ -8,6 +8,10 @@ Joining from the web app happens in two steps. First the node enrolls into the
 other cluster while it keeps running, into a staging directory, so a wrong code or
 an unreachable cluster changes nothing. Then it restarts, and before anything is
 opened the staged identity replaces its own one-node cluster.
+
+Restoring a copy of the state from the web app (`disaster.outside`) stages the same
+way, with the restored databases next to the identity; they replace the one-node
+cluster's at the next start too.
 """
 
 from __future__ import annotations
@@ -105,7 +109,8 @@ def apply_node_name(data_dir: Path, config: Config) -> None:
 
 
 def apply_pending_join(data_dir: Path) -> bool:
-    """At start-up, before any database is opened: switch to the staged cluster."""
+    """At start-up, before any database is opened: switch to the staged cluster, and to
+    its state if a restore staged that too."""
     staging = data_dir / STAGING
     if not (staging / READY).exists():
         shutil.rmtree(staging, ignore_errors=True)  # an interrupted attempt
@@ -115,15 +120,19 @@ def apply_pending_join(data_dir: Path) -> bool:
     if (data_dir / "cluster").exists():
         (data_dir / "cluster").rename(previous)
     (staging / "cluster").rename(data_dir / "cluster")
-    # The state of the one-node cluster; the new cluster sends its own. The audit log stays.
+    # The state of the one-node cluster; the new cluster sends its own, or a restore
+    # staged it. The audit log stays.
     for name in ("state.db", "raft.db"):
+        staged = (staging / name).exists()
         for suffix in ("", "-wal", "-shm"):
             (data_dir / f"{name}{suffix}").unlink(missing_ok=True)
+            if staged and (staging / f"{name}{suffix}").exists():
+                (staging / f"{name}{suffix}").rename(data_dir / f"{name}{suffix}")
     (data_dir / NODE_FILE).unlink(missing_ok=True)
     if (staging / NODE_FILE).exists():
         (staging / NODE_FILE).rename(data_dir / NODE_FILE)
     shutil.rmtree(staging)
     shutil.rmtree(previous, ignore_errors=True)
     consume(data_dir)
-    log.info("switched to the joined cluster")
+    log.info("switched to the staged cluster")
     return True

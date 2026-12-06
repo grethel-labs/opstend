@@ -1988,6 +1988,7 @@ class LiveBackend:
             restore_checks=lambda w: manager.restore_checks(w, self._adapters()),
             adapters=self._adapters,
             say=say,
+            secret_access=self.secret_access,
         )
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:

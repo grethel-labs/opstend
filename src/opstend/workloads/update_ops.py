@@ -430,12 +430,14 @@ class UpdateOps(BackupOps):
             }
         )  # fmt: skip
         try:
+            await self.follow_secrets()
             return await backups.try_out(
                 sandbox, side, self.vault, self.pull, production=current,
                 seen_by=self.watch_start(sandbox), say=self.say,
             )  # fmt: skip
         finally:
             await self.write({"op": "delete", "kind": backups.SANDBOX, "id": sandbox.id})
+            await self.follow_secrets()
 
     async def _switch(self, current: Workload, target: Workload) -> None:
         side, host = self.side(target.host_id or "")

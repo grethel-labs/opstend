@@ -96,6 +96,18 @@ def explain(outcome: trials.Outcome) -> str:
     return outcome.error
 
 
+# Sandboxes that could not be removed yet, and why: said once, tried again every round
+# (their host may be lost, as right after a restore, until it is back or replaced).
+_LEFT: dict[str, str] = {}
+
+
+def _stays(sandbox: str, exc: Exception) -> None:
+    why = " ".join(str(exc).split())[:200] or type(exc).__name__
+    if _LEFT.get(sandbox) != why:
+        _LEFT[sandbox] = why
+        log.warning("the sandbox %s stays until its host can be reached: %s", sandbox, why)
+
+
 class BackupOps:
     def __init__(
         self,
@@ -108,6 +120,7 @@ class BackupOps:
         restore_checks: Callable[[Workload], None],
         adapters: Callable[[], dict[str, Adapter]] | None = None,
         say: first_start.Say | None = None,
+        secret_access: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.store = store
         self.write = write
@@ -118,6 +131,14 @@ class BackupOps:
         self.adapters = adapters or load_builtin
         # Tells the job how far a long step is (a first start in a sandbox).
         self.say = say
+        # Brings the access of nodes to secrets in OpenBao up to date at once: a sandbox's
+        # host may read the application's secrets while the sandbox is recorded, and no
+        # longer afterwards (`secretstore.starting`).
+        self.secret_access = secret_access
+
+    async def follow_secrets(self) -> None:
+        if self.secret_access is not None:
+            await self.secret_access()
 
     def watch_start(self, w: Workload) -> first_start.Watch | None:
         """How a first start of `w` that takes long is followed, or None."""
@@ -242,12 +263,14 @@ class BackupOps:
         sandbox = backups.rehearsal(record, snapshot, side.host_id, way_out)
         record.sandbox = sandbox.model_dump(mode="json")
         await self.save(record)
+        await self.follow_secrets()
         outcome = await backups.rehearse(
             record, snapshot, side, storage, self.pull, self.vault, production=production,
             seen_by=self.watch_start(snapshot), say=self.say, way_out=way_out,
         )  # fmt: skip
         record.sandbox = None
         await self.save(record)
+        await self.follow_secrets()
         if not outcome.ok:
             log.warning(
                 "sandbox from backup %s failed: %s\n%s",
@@ -501,9 +524,10 @@ class BackupOps:
                 sandbox = Workload.model_validate(doc["sandbox"])
                 runner = self.side(sandbox.host_id or "")[0].runner
                 await manager.remove(sandbox, runner, purge=True)
-            except Exception:
-                log.warning("could not remove the sandbox %s", doc.get("id"), exc_info=True)
+            except Exception as exc:
+                _stays(str(doc.get("id")), exc)
                 continue
+            _LEFT.pop(str(doc.get("id")), None)
             await self.write({"op": "delete", "kind": backups.SANDBOX, "id": doc["id"]})
         for doc in self.store.list(KIND):
             if doc.get("sandbox") and f"workload/{doc['workload_id']}" not in busy:
@@ -512,9 +536,10 @@ class BackupOps:
                 try:
                     runner = self.side(sandbox.host_id or "")[0].runner
                     await manager.remove(sandbox, runner, purge=True)
-                except Exception:
-                    log.warning("could not remove the sandbox of %s", record.id, exc_info=True)
+                except Exception as exc:
+                    _stays(f"of backup {record.id}", exc)
                     continue
+                _LEFT.pop(f"of backup {record.id}", None)
                 record.sandbox = None
                 await self.save(record)
         for doc in self.store.list(KIND):

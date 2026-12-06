@@ -32,6 +32,7 @@ INFO = b"opstend state archive v1"
 # Letters and digits that are hard to confuse (no I, L, O, U).
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 MAX_ARCHIVE = 256 * 1024 * 1024
+DAMAGED = "the copy is damaged"
 # Notes the running cluster keeps for itself, also about the copies: not decisions.
 RUNNING_NOTES = frozenset(
     {"placement", "incidents", "notifications.sent", "zorec.selection", "disaster.latest"}
@@ -155,7 +156,7 @@ def open_copy(blob: bytes, code: str) -> dict[str, Any]:
         data = AESGCM(key).decrypt(base64.b64decode(described["nonce"]), body, header)
         payload = json.loads(gzip.decompress(data))
     except (InvalidTag, ValueError, KeyError, OSError) as exc:
-        raise ArchiveError("the copy is damaged") from exc
+        raise ArchiveError(DAMAGED) from exc
     return dict(payload)
 
 
