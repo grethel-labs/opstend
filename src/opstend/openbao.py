@@ -86,6 +86,8 @@ class Client:
             if self.ca_pem
             else ssl.create_default_context()
         )
+        # TLS 1.2 at least: your own OpenBao or Vault may not speak 1.3 yet.
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         if self.pinned and self.ca_pem:
             # Only the holder of the pinned certificate's key passes the verification that
             # stays on; the name in it is not what is checked.

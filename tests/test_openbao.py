@@ -1005,6 +1005,7 @@ def test_a_pinned_certificate_is_trusted_at_any_address_and_nothing_else(tmp_pat
     (tmp_path / "c.pem").write_bytes(cert)
     (tmp_path / "k.pem").write_bytes(key)
     server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.minimum_version = ssl.TLSVersion.TLSv1_2
     server.load_cert_chain(tmp_path / "c.pem", tmp_path / "k.pem")
     listener = socket.create_server(("127.0.0.1", 0))
     port = listener.getsockname()[1]
@@ -1031,6 +1032,11 @@ def test_a_pinned_certificate_is_trusted_at_any_address_and_nothing_else(tmp_pat
             return False
 
     address = f"https://127.0.0.1:{port}"
+    for client in (
+        openbao.Client(address, cert.decode(), pinned=True),
+        openbao.Client(address, ""),
+    ):
+        assert client.ssl_context().minimum_version >= ssl.TLSVersion.TLSv1_2  # no TLS 1.0/1.1
     assert connects(openbao.Client(address, cert.decode(), pinned=True))
     assert not connects(openbao.Client(address, cert.decode()))  # the name is checked
     other, _ = webtls.make(["127.0.0.1"])
