@@ -469,6 +469,8 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
     if only is None:
         await _save(rt, {**before, "started": now.isoformat(), "finished": None})
     service = vulndata.client(rt, settings)
+    # A text in every language (`tr`), not a plain string: the pages show it to each
+    # reader in their own.
     used, reason, certificate = "none", "", False
     notices: list[Finding] = []
     done: Pass | None = None
@@ -477,7 +479,7 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
             done = await collect(rt, service, only)
             used = "service"
         except advisories.Unavailable as exc:
-            reason, certificate = str(exc.reason), exc.certificate
+            reason, certificate = exc.reason, exc.certificate
             log.warning("vulnerability data service at %s: %s", settings.address, exc)
     if done is None:
         # No data: the hardening of hosts is still checked; vulnerabilities stay.
@@ -492,7 +494,7 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
     elif service is None:
         missing = vulndata.gap(rt) or {}
         since = advisories.moment(missing.get("since")) or now
-        reason = str(missing.get("reason") or "")
+        reason = missing.get("reason") or ""
         notices.append(unavailable_notice(since, reason, vulndata.pending_job(rt) is not None))
     updated = min((c.updated for c in done.coverage if c.updated), default=None)
     if used == "service" and updated is not None and now - updated > STALE_AFTER:
