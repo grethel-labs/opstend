@@ -17,7 +17,7 @@ from pydantic import ValidationError
 
 from opstend.deploy.analyzer import SECRET_HINT
 from opstend.deploy.spec import FORBIDDEN_PATHS, Exposure, WorkloadSpec, validate
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.system_services import Slot
 from opstend.workloads.catalog import PLACEHOLDER, Adapter, AdapterStatus, SettingType
 from opstend.workloads.models import ID, Egress
@@ -365,7 +365,9 @@ def _check_settings(adapter: Adapter, draft: Draft) -> None:
 def _check_actions(adapter: Adapter, draft: Draft) -> None:
     services = {s.name for s in adapter.services}
     if len(adapter.actions) > 8:
-        draft.problems.append(tr("At most {max} actions.", max=8))
+        draft.problems.append(
+            trn("At most {max} action.", "At most {max} actions.", max=8, by="max")
+        )
     if len({a.id for a in adapter.actions}) != len(adapter.actions):
         draft.problems.append(tr("Action ids must be unique."))
     for action in adapter.actions:
@@ -473,7 +475,14 @@ def check(
     if not ID.fullmatch(adapter.id):
         draft.problems.append(tr("ids use lowercase letters, digits and dashes"))
     if not 1 <= len(adapter.services) <= MAX_SERVICES:
-        draft.problems.append(tr("An adapter has 1 to {max} services.", max=MAX_SERVICES))
+        draft.problems.append(
+            trn(
+                "An adapter has 1 service.",
+                "An adapter has 1 to {max} services.",
+                max=MAX_SERVICES,
+                by="max",
+            )
+        )
     if Slot.PUBLIC_ENTRY in adapter.provides:
         # What OpsTend writes for the entry is Caddy's configuration, loaded through
         # Caddy's admin socket: an adapter of one's own could only repeat OpsTend's.

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading, Pill } from "../components/ui";
-import { useCan, useData, useLang, useRoute, useT, when } from "../lib";
+import { useCan, useData, useLang, useRoute, useT, when, useTn } from "../lib";
 
 type About = { label?: string; standard?: string; reads?: string[]; actions?: string[]; tested?: string; official?: boolean };
 export type SourceInfo = {
@@ -45,6 +45,7 @@ export function useSourceWords() {
 /** Every network source: UniFi, SNMP, OPNsense, OpenWrt, MikroTik and Linux routers. */
 export function NetworkSources() {
   const t = useT();
+  const tn = useTn();
   const lang = useLang();
   const isAdmin = useCan("admin");
   const { data, reload } = useSources();
@@ -75,7 +76,7 @@ export function NetworkSources() {
             <span className="small"><b>{t("Reads")}:</b> {(s.about.reads ?? []).map((r) => words.reads[r] ?? r).join(", ") || "–"}</span>
             <span className="small"><b>{t("Can change")}:</b> {(s.about.actions ?? []).map((a) => words.actions[a] ?? a).join(", ") || t("nothing (reads only)")}</span>
             <span className="small muted">{s.about.standard}{s.about.official === false ? ` · ${t("not the official interface")}` : ""} · {s.about.tested}</span>
-            {s.counts.devices !== undefined && <span className="small muted">{t("{devices} devices, {clients} clients, {networks} networks", { devices: s.counts.devices, clients: s.counts.clients ?? 0, networks: s.counts.networks ?? 0 })}</span>}
+            {s.counts.devices !== undefined && <span className="small muted">{t("{devices}, {clients}, {networks}", { devices: tn("{count} device", "{count} devices", s.counts.devices), clients: tn("{count} client", "{count} clients", s.counts.clients ?? 0), networks: tn("{count} network", "{count} networks", s.counts.networks ?? 0) })}</span>}
           </div>
         ))}
       </Card>
@@ -94,6 +95,7 @@ function defaults(kind: SourceKind | undefined, url: string | null): Record<stri
 /** Add a source of any kind, with the fields that kind needs. */
 function AddSource({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   const t = useT();
+  const tn = useTn();
   const { params } = useRoute();
   const words = useSourceWords();
   const { data: kinds } = useData<SourceKind[]>("/api/network/source-types", []);
@@ -131,7 +133,7 @@ function AddSource({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
       const plain = Object.fromEntries(Object.entries(vals).filter(([k]) => shownKeys.has(k) && vals[k] !== ""));
       const hidden = Object.fromEntries(Object.entries(secrets).filter(([k, v]) => shownKeys.has(k) && v));
       const done = await api.post<{ id: string; counts: Record<string, number> }>("/api/network/sources", { type: kind.type, name, site, values: plain, secrets: hidden, fingerprint: https ? fingerprint : null });
-      setNote({ ok: true, text: t("Added. {devices} devices and {clients} clients read.", { devices: done.counts.devices ?? 0, clients: done.counts.clients ?? 0 }) });
+      setNote({ ok: true, text: t("Added. {devices} and {clients} read.", { devices: tn("{count} device", "{count} devices", done.counts.devices ?? 0), clients: tn("{count} client", "{count} clients", done.counts.clients ?? 0) }) });
       onDone();
     } catch (e) {
       setNote({ ok: false, text: String((e as Error).message) });

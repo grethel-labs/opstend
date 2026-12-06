@@ -24,7 +24,7 @@ from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError
 from opstend.core.models import Guest, GuestKind, GuestState, Health
 from opstend.core.policy import Category
 from opstend.core.store import Store
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.network.sources import Action
 from opstend.workloads import closeoff
 
@@ -352,8 +352,8 @@ def _minutes(p: dict[str, Any]) -> str:
     """The time a step waits at most, from its `minutes`."""
     minutes = int(p.get("minutes") or 0)
     if minutes < 120:
-        return tr("{minutes} minutes", minutes=minutes)
-    return tr("{hours} hours", hours=-(-minutes // 60))
+        return trn("{minutes} minute", "{minutes} minutes", minutes=minutes, by="minutes")
+    return trn("{hours} hour", "{hours} hours", hours=-(-minutes // 60), by="hours")
 
 
 def _patch_effect(store: Store, p: dict[str, Any], host: str) -> str:
@@ -413,17 +413,23 @@ def _apps_stop_effect(store: Store, p: dict[str, Any], host: str) -> str:
             text=text,
         )
     if last:
-        return tr(
+        return trn(
+            "{text}. They start again after the check; at the last update of this machine they "
+            "were stopped for {minutes} minute",
             "{text}. They start again after the check; at the last update of this machine "
             "they were stopped for {minutes} minutes",
             text=text,
             minutes=last,
+            by="minutes",
         )
-    return tr(
+    return trn(
+        "{text}. They start again after the check, expected after about {minutes} minute; longer "
+        "if the machine has to reboot",
         "{text}. They start again after the check, expected after about {minutes} minutes; "
         "longer if the machine has to reboot",
         text=text,
         minutes=APPS_STOP_GUESS,
+        by="minutes",
     )
 
 
@@ -501,12 +507,16 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "host.update_check": (
             Category.PATCH,
-            lambda p: tr(
+            lambda p: trn(
+                "Check {host} after the update: reboot it if the update asks for it, wait up to "
+                "{minutes} minute for its agent and its OpsTend node, and compare its failed "
+                "services with before. If the check fails, go back to the snapshot",
                 "Check {host} after the update: reboot it if the update asks for it, wait up "
                 "to {minutes} minutes for its agent and its OpsTend node, and compare its "
                 "failed services with before. If the check fails, go back to the snapshot",
                 host=h(p),
                 minutes=round(hostpower.PATIENCE / 60),
+                by="minutes",
             ),
         ),
         "host.update_keep": (
@@ -722,11 +732,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "secrets.initialize": (
             Category.DEPLOY,
-            lambda p: tr(
+            lambda p: trn(
+                "Set up OpenBao: {shares} unseal key share, {threshold} needed; OpsTend gets an "
+                "AppRole of its own and gives the root token up",
                 "Set up OpenBao: {shares} unseal key shares, {threshold} needed; OpsTend gets "
                 "an AppRole of its own and gives the root token up",
                 shares=p.get("shares", 1),
                 threshold=p.get("threshold", 1),
+                by="shares",
             ),
         ),
         "secrets.move": (
@@ -748,7 +761,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     time=_minutes(p),
                 )
                 if not p.get("size")
-                else tr(
+                else trn(
+                    "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
+                    "{minutes} minute; the job shows how far the download is. Then run its checks",
                     "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
                     "{minutes} minutes; the job shows how far the download is. Then run its "
                     "checks",
@@ -756,15 +771,19 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     model=p.get("name") or p["model"],
                     size=p.get("size") or "?",
                     minutes=p.get("minutes") or 0,
+                    by="minutes",
                 )
                 if int(p.get("minutes") or 0) < 120
-                else tr(
+                else trn(
+                    "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
+                    "{hours} hour; the job shows how far the download is. Then run its checks",
                     "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
                     "{hours} hours; the job shows how far the download is. Then run its checks",
                     workload=w(p),
                     model=p.get("name") or p["model"],
                     size=p.get("size") or "?",
                     hours=-(-int(p.get("minutes") or 0) // 60),
+                    by="hours",
                 )
             ),
         ),
@@ -908,7 +927,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     time=_minutes(p),
                 )
                 if not p.get("size")
-                else tr(
+                else trn(
+                    "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
+                    "{minutes} minute; the job shows how far the download is. Then run its checks",
                     "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
                     "{minutes} minutes; the job shows how far the download is. Then run its "
                     "checks",
@@ -916,15 +937,19 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     model=p.get("name") or p.get("model") or "?",
                     size=p.get("size") or "?",
                     minutes=p.get("minutes") or 0,
+                    by="minutes",
                 )
                 if int(p.get("minutes") or 0) < 120
-                else tr(
+                else trn(
+                    "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
+                    "{hours} hour; the job shows how far the download is. Then run its checks",
                     "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
                     "{hours} hours; the job shows how far the download is. Then run its checks",
                     workload=w(p),
                     model=p.get("name") or p.get("model") or "?",
                     size=p.get("size") or "?",
                     hours=-(-int(p.get("minutes") or 0) // 60),
+                    by="hours",
                 )
             ),
         ),
@@ -997,7 +1022,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "adapter.build": (
             Category.DEPLOY,
-            lambda p: tr(
+            lambda p: trn(
+                "Let {model} write an adapter for {name} and test it in sealed sandboxes, up to "
+                "{count} attempt",
                 "Let {model} write an adapter for {name} and test it in sealed sandboxes, up to {count} attempts",
                 model=(store.get("adapter_build", p["build"]) or {}).get("model"),
                 name=_name(store, "adapter_build", p["build"]),
@@ -2081,7 +2108,9 @@ class LiveBackend:
         doc["state"] = "failed" if failed else "running"
         await self._save_workload(doc)
         if failed:
-            raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
+            raise RuntimeError(
+                trn("{count} check failed", "{count} checks failed", count=len(failed))
+            )
         return {"seconds": seconds}
 
     async def _repair_workload(self, svc: dict[str, Any]) -> dict[str, Any]:

@@ -7,7 +7,7 @@ import { Icon } from "../components/Icon";
 import { Topology } from "../components/Topology";
 import { RoleLegend } from "../components/ServiceRole";
 import { Card, Empty, HealthPill, Kpi, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
-import { go, href, useCan, useData, useRoute, useT } from "../lib";
+import { go, href, useCan, useData, useRoute, useT, useTn } from "../lib";
 
 type Client = { mac: string; name: string | null; ip: string | null; vlan: number | null; device_mac: string | null; port: number | null; wired: boolean; signal_dbm: number | null; sources?: string[] };
 type Net = { id: string; name: string; vlan: number | null; subnet: string | null; purpose: string; isolated: boolean; source?: string; source_id?: string };
@@ -57,6 +57,7 @@ export function Network() {
 
 function NetOverview({ data }: { data: NetworkData }) {
   const t = useT();
+  const tn = useTn();
   const canAct = useCan("operator");
   const flow = useJobFlow();
   const upgrades = data.devices.filter((d) => d.upgrade_to).length;
@@ -66,7 +67,7 @@ function NetOverview({ data }: { data: NetworkData }) {
       <div className="grid cols-4">
         <Kpi label={t("Devices")} value={data.devices.length} hint={upgrades ? t("{upgrades} with new firmware", { upgrades }) : t("Firmware current")} onClick={() => go("/network/devices")} />
         <Kpi label={t("Clients")} value={data.clients.length} hint={t("{wifi} on Wi-Fi", { wifi })} onClick={() => go("/network/clients")} />
-        <Kpi label={t("Networks")} value={data.networks.length} hint={`${data.firewall.length} ${t("firewall rules")}`} onClick={() => go("/network/vlans")} />
+        <Kpi label={t("Networks")} value={data.networks.length} hint={tn("{count} firewall rule", "{count} firewall rules", data.firewall.length)} onClick={() => go("/network/vlans")} />
         <Kpi label={t("Insights")} value={data.insights.length} hint={t("across all systems")} />
       </div>
       <Card title={t("What OpsTend finds in the network")}

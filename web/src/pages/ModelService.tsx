@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Job } from "../api";
 import { Card, Loading, useJobFlow } from "../components/ui";
-import { href, useData, useT } from "../lib";
+import { href, useData, useT, useTn } from "../lib";
 
 type HostChoice = { id: string; name: string; address: string; gpu: "yes" | "unknown" | "no" };
 type State = {
@@ -84,6 +84,7 @@ export function ModelService() {
 
 function RunForm({ hosts, start }: { hosts: HostChoice[]; start: (create: () => Promise<Job>) => void }) {
   const t = useT();
+  const tn = useTn();
   const [host, setHost] = useState(hosts[0]?.id ?? "");
   const { data } = useData<Choices>(host ? `/api/model-service/choices?host=${encodeURIComponent(host)}` : null, []);
   const [source, setSource] = useState("");
@@ -121,8 +122,8 @@ function RunForm({ hosts, start }: { hosts: HostChoice[]; start: (create: () => 
   const chosen = listed ? choices.find((c) => key(c) === picked && c.fits) : choices.find((c) => c.fits);
   const where = (c: Choice) => (c.gpu ? t("on the GPU") : t("on the CPU"));
   const room = (c: Choice) => c.size
-    ? t("{size} GB download, reserves {memory} MB memory and {cpus} CPUs", { size: gb(c.size), memory: c.memory_mb, cpus: c.cpus })
-    : t("Reserves {memory} MB memory and {cpus} CPUs", { memory: c.memory_mb, cpus: c.cpus });
+    ? tn("{size} GB download, reserves {memory} MB memory and {cpus} CPU", "{size} GB download, reserves {memory} MB memory and {cpus} CPUs", c.cpus, { size: gb(c.size), memory: c.memory_mb, cpus: c.cpus })
+    : tn("Reserves {memory} MB memory and {cpus} CPU", "Reserves {memory} MB memory and {cpus} CPUs", c.cpus, { memory: c.memory_mb, cpus: c.cpus });
 
   return (
     <form className="stack" onSubmit={(e) => {

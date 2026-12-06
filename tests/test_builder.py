@@ -348,7 +348,7 @@ async def test_a_passing_trial_publishes_nothing_and_leaves_nothing(monkeypatch)
 @pytest.mark.parametrize(
     ("runner", "error"),
     [
-        (FakeRunner(status="502"), "check(s) failed"),
+        (FakeRunner(status="502"), "check failed"),
         (FakeRunner(restarts=(1, 3)), "Not stable"),
         (FakeRunner(fail="podman pull"), "manifest unknown"),
     ],
@@ -392,7 +392,7 @@ def builder(script, outcomes, runner=None):
         if result == "hang":
             await asyncio.sleep(60)
         return trial.Outcome(
-            ok=result, error="" if result else "1 check(s) failed", logs={"web": "boom"}
+            ok=result, error="" if result else "1 check failed", logs={"web": "boom"}
         )
 
     host = Host(

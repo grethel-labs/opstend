@@ -25,11 +25,12 @@ import ssl
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
 from opstend.core.models import Finding, FindingKind, Severity
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.security import scanner
 
 # One request carries at most this many packages; a service that finds it too large
@@ -306,6 +307,17 @@ class Client:
         resp = await self._call("GET", "/v1/status", timeout=15.0)
         return parse_status(_json(resp))
 
+    async def vuln(self, vuln_id: str) -> dict[str, Any] | None:
+        """One OSV record as the service holds it; None when it holds none by that id."""
+        try:
+            resp = await self._call("GET", f"/v1/vulns/{quote(vuln_id, safe='')}", timeout=30.0)
+        except Unavailable as exc:
+            if exc.status == 404:
+                return None
+            raise
+        doc = _json(resp)
+        return doc if isinstance(doc, dict) else None
+
     async def report(self, packages: list[dict[str, str]]) -> Report:
         """Findings for a list of packages (`{ecosystem, name, version}` each)."""
         total = Report()
@@ -457,7 +469,9 @@ def gaps(report: Report, target: str, what: str = "") -> list[Finding]:
                 out.append(
                     scanner.coverage_gap(
                         target,
-                        tr(
+                        trn(
+                            "No vulnerability data exists for {count} system package of {what} "
+                            "({kind}): nothing is known about it.",
                             "No vulnerability data exists for {count} system packages of "
                             "{what} ({kind}): nothing is known about them.",
                             count=c.packages,
@@ -476,7 +490,9 @@ def gaps(report: Report, target: str, what: str = "") -> list[Finding]:
         out.append(
             scanner.coverage_gap(
                 target,
-                tr(
+                trn(
+                    "The vulnerability data service has no data for {ecosystem}: nothing is "
+                    "known about {count} package of {what}.",
                     "The vulnerability data service has no data for {ecosystem}: nothing is "
                     "known about {count} packages of {what}.",
                     ecosystem=c.ecosystem,
@@ -515,7 +531,9 @@ def notes(report: Report, target: str, what: str = "") -> list[Finding]:
                 kind=FindingKind.CONFIGURATION,
                 severity=Severity.LOW,
                 title=tr("Contents that no vulnerability data covers"),
-                detail=tr(
+                detail=trn(
+                    "{count} entry of {what} cannot be looked up: there is no vulnerability data "
+                    "for contents of this kind ({kind}).",
                     "{count} entries of {what} cannot be looked up: there is no "
                     "vulnerability data for contents of this kind ({kind}).",
                     count=c.packages,
@@ -555,7 +573,10 @@ def unsupported(
                 kind=FindingKind.CONFIGURATION,
                 severity=Severity.HIGH,
                 title=tr("{ecosystem} gets no security advisories any more", ecosystem=c.ecosystem),
-                detail=tr(
+                detail=trn(
+                    "The newest advisory for {ecosystem} is from {date}. Its {count} package in "
+                    "{what} is probably no longer fixed, and new flaws in it are not recorded, "
+                    "so few findings do not mean it is safe.",
                     "The newest advisory for {ecosystem} is from {date}. Its {count} packages "
                     "in {what} are probably no longer fixed, and new flaws in them are not "
                     "recorded, so few findings do not mean they are safe.",

@@ -34,7 +34,7 @@ from opstend.core.models import (
     Update,
 )
 from opstend.core.policy import Category, Decision, Governor, SecurityTiming, Verdict
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.selfmanage import app_updates, backups, recovery, security_timing
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
@@ -138,7 +138,12 @@ class Reconciler:
     def _why(self, target: str) -> str:
         """Failed checks, and what the last repair said when it failed: that is what a
         person needs ("its data is not on its host any more ... restore it")."""
-        failed = tr("{failures} health checks in a row failed", failures=self.failures)
+        failed = trn(
+            "{failures} health check failed",
+            "{failures} health checks in a row failed",
+            failures=self.failures,
+            by="failures",
+        )
         try:
             last = next((j for j in self.engine.list() if j.target == target), None)
         except Exception:  # only an addition to the text
@@ -207,12 +212,16 @@ class Reconciler:
                     True,
                 )
             else:
-                why = tr(
+                why = trn(
+                    "A security update that was installed at once takes effect only after a "
+                    "reboot. Rebooting now would leave {left} of {needed} needed controller, so "
+                    "the reboot waits for the maintenance window",
                     "A security update that was installed at once takes effect only after a "
                     "reboot. Rebooting now would leave {left} of {needed} needed controllers, "
                     "so the reboot waits for the maintenance window",
                     left=short[0],
                     needed=short[1],
+                    by="needed",
                 )
         return Proposal(
             Category.POWER,
@@ -374,7 +383,8 @@ class Reconciler:
                 Proposal(
                     Category.PATCH,
                     target,
-                    tr(
+                    trn(
+                        "Install {count} update on {name}",
                         "Install {count} updates on {name}",
                         count=len(ups),
                         name=obs.name(target),
@@ -392,10 +402,12 @@ class Reconciler:
                 Proposal(
                     Category.PATCH,
                     target,
-                    tr(
+                    trn(
+                        "Install {len_ups} security update on {obs_name_target}",
                         "Install {len_ups} security updates on {obs_name_target}",
                         len_ups=len(ups),
                         obs_name_target=obs.name(target),
+                        by="len_ups",
                     ),
                     tr("Security updates are available"),
                     update_steps(target, True, obs.way_backs.get(target, Way())),

@@ -14,12 +14,12 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field, SecretStr
 
 from opstend.core.jobs import Job, Step
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.onboarding import connect, linux, scan, wgconf
 from opstend.onboarding import ssh as ssh_module
 from opstend.onboarding.proxmox import Admin, ProxmoxAdminError, integration_name, member_urls
 from opstend.onboarding.ssh import SSHError
-from opstend.onboarding.tasks import Progress
+from opstend.onboarding.tasks import Progress, inventory_summary
 
 log = logging.getLogger("opstend.onboarding")
 
@@ -217,7 +217,7 @@ def routes(
                     found = SCAN
                 else:
                     found = await scan.scan(wanted, managed())
-                return tr("{n} systems found", n=len(found))
+                return trn("{n} system found", "{n} systems found", n=len(found), by="n")
 
             await progress.step(0, run)
             return {"candidates": found, "networks": wanted}
@@ -560,7 +560,13 @@ async def _adopt(
         await admin_client.login(password)
         facts = await admin_client.facts()
         where = (
-            tr("cluster {name} with {n} nodes", name=facts.cluster, n=len(facts.members))
+            trn(
+                "cluster {name} with {n} node",
+                "cluster {name} with {n} nodes",
+                name=facts.cluster,
+                n=len(facts.members),
+                by="n",
+            )
             if facts.cluster
             else tr("single node {name}", name=facts.node)
         )
@@ -615,11 +621,7 @@ async def save_proxmox(
         inventory = await client.inventory()
     finally:
         await client.close()
-    summary = tr(
-        "{hosts} hosts, {guests} VMs and containers",
-        hosts=len(inventory.hosts),
-        guests=len(inventory.guests),
-    )
+    summary = inventory_summary(len(inventory.hosts), len(inventory.guests))
     sealed = rt.vault.seal(
         secret_id, token[1], label=f"Proxmox {cluster}", owner=f"integration/{integration_id}"
     )
@@ -673,9 +675,7 @@ async def _demo_proxmox(rt: Runtime, body: ProxmoxHost, progress: Progress) -> d
     await progress.step(0, lambda: wait(body.fingerprint[:47] + "…"))
     await progress.step(1, lambda: wait(f"Proxmox VE 9.3.1, {tr('single node {name}', name=name)}"))
     await progress.step(2, lambda: wait("opstend@pve!opstend"))
-    await progress.step(
-        3, lambda: wait(tr("{hosts} hosts, {guests} VMs and containers", hosts=1, guests=0))
-    )
+    await progress.step(3, lambda: wait(inventory_summary(1, 0)))
     host = Host(
         id=f"pve:{name}:node:{name}",
         name=name,

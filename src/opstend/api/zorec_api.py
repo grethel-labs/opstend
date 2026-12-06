@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from opstend.api.console_api import shell_on
 from opstend.core.policy import PRESETS as POLICY_PRESETS
 from opstend.core.policy import preset as policy_preset
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.zorec import agents
 from opstend.zorec.assistant import console_help
 from opstend.zorec.commands import Decision, classify, decide
@@ -271,9 +271,15 @@ def routes(
             raise HTTPException(
                 429,
                 tr(
-                    "Zorec answers at most {count} questions in {minutes} minutes for one AI access. Wait a moment.",
-                    count=limiter.limit,
-                    minutes=round(limiter.window / 60),
+                    "Zorec answers at most {questions} in {minutes} for one AI access. Wait a "
+                    "moment.",
+                    questions=trn("{count} question", "{count} questions", count=limiter.limit),
+                    minutes=trn(
+                        "{minutes} minute",
+                        "{minutes} minutes",
+                        minutes=round(limiter.window / 60),
+                        by="minutes",
+                    ),
                 ),
             )
         return await agents.delegate(

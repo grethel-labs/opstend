@@ -75,7 +75,7 @@ export function Empty({ children }: { children: ReactNode }) {
 
 export function Loading() {
   const t = useT();
-  return <div className="empty">{t("Loading …")}</div>;
+  return <div className="empty" data-testid="loading">{t("Loading …")}</div>;
 }
 
 export function Dialog({ open, onClose, title, children, footer }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode }) {

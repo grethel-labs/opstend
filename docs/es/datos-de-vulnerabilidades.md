@@ -178,6 +178,26 @@ Los mismos hallazgos dicen qué actualizaciones pendientes de Alpine, openSUSE T
 y Arch Linux corrigen un problema de seguridad (sus gestores de paquetes no lo dicen):
 ver [Actualizaciones de máquinas Linux](operacion.md#actualizaciones-de-maquinas-linux).
 
+## Versiones de una distribución
+
+Las distribuciones corrigen fallos en los paquetes de cada versión sin subir la versión
+de upstream (backports): bash 4.4 en openSUSE Leap 15.6 está corregido, aunque un aviso
+sobre Tumbleweed diga que bash está afectado hasta la versión 7.0. Un aviso sobre otra
+versión no dice, por tanto, nada de los paquetes de un host.
+
+- OpsTend pregunta con el nombre OSV de la versión del host: `Debian:12`,
+  `Ubuntu:24.04:LTS`, `Alpine:v3.21`, `openSUSE:Leap 15.6`, `openSUSE:Tumbleweed`,
+  `SUSE:Linux Enterprise Micro 5.5`.
+- **SUSE Linux Enterprise**, **SUSE Linux Micro** y **Red Hat Enterprise Linux** no
+  tienen un nombre así: sus avisos nombran los productos y módulos de un service pack, o
+  los flujos de una versión. OpsTend pregunta con el nombre simple (`SUSE`, `Red Hat`)
+  y solo cuenta lo que un aviso dice de la versión del host (por ejemplo cada producto
+  de SUSE Linux Enterprise 15 SP6, o RHEL 9 y el flujo EUS de 9.4). Un aviso que solo
+  trata de otras versiones es *desconocido*, nunca un fallo abierto: el host muestra
+  una sola nota de gravedad baja, *Avisos de otras versiones no aplicados*, con su
+  número. Con un servicio de datos de vulnerabilidades, OpsTend lee esos avisos del
+  servicio (`/v1/vulns/<id>`).
+
 ## Lo que muestra la página Seguridad
 
 - De dónde vinieron los datos del último análisis, cuándo se hizo el análisis y qué
