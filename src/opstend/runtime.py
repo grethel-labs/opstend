@@ -32,6 +32,7 @@ from opstend import (
     notify,
     secretstore,
     setup,
+    tlsgroups,
     vulndata,
     webpush,
 )
@@ -103,6 +104,7 @@ from opstend.state import Fleet
 from opstend.updates import host_mode, host_way_back, releases, selfupdate
 from opstend.vpn.manager import DOC as VPN_DOC
 from opstend.vpn.manager import (
+    PSK_FEATURE,
     SiteVpn,
     Vpn,
     free_address,
@@ -128,7 +130,16 @@ log = logging.getLogger("opstend")
 
 UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 # What this version does that the rest of the cluster relies on.
-FEATURES = ["fence", releases.FEATURE, views.FEATURE, datakey.FEATURE]
+FEATURES = [
+    "fence",
+    releases.FEATURE,
+    views.FEATURE,
+    datakey.FEATURE,
+    PSK_FEATURE,
+    selfupdate.RUNTIME_FEATURE,
+]
+if tlsgroups.hybrid_available():
+    FEATURES.append(tlsgroups.FEATURE)
 RELEASE_CHECK = timedelta(hours=6)
 SOON_SECONDS = 2.0  # when a background task could not run yet
 VIEW_TIMEOUT = 5.0  # for a view to arrive, plus time for its size
@@ -187,6 +198,26 @@ class _QuietServer(uvicorn.Server):
         yield
 
 
+# How bad a node's state is, for judging it no better than it was.
+_RANK = {
+    NodeState.HEALTHY: 0,
+    NodeState.JOINING: 0,
+    NodeState.SUSPECT: 1,
+    NodeState.DOWN: 2,
+    NodeState.DRAINING: 0,
+    NodeState.LEFT: 0,
+}
+
+
+def _judged(silent: timedelta) -> NodeState:
+    """A node's state from how long nothing was heard of it."""
+    if silent > DOWN_AFTER:
+        return NodeState.DOWN
+    if silent > SUSPECT_AFTER:
+        return NodeState.SUSPECT
+    return NodeState.HEALTHY
+
+
 class Runtime:
     def __init__(
         self, config: Config, *, demo: bool = False, demo_delay: float = 0.6, scale: int = 0
@@ -202,7 +233,9 @@ class Runtime:
             setup.apply_pending_join(data)
             setup.apply_node_name(data, config)
         self.store = Store(":memory:" if demo else data / "state.db")
-        self.identity: Identity | None = None if demo else Identity(data)
+        self.identity: Identity | None = (
+            None if demo else Identity(data, config.cluster.post_quantum == "required")
+        )
         main = None if demo else data / "cluster" / "data.key"
         self.vault = Vault(self.store, DataKey.generate() if demo else _data_key(data), main)
         self.vault.outside = secretstore.router(self)
@@ -306,6 +339,8 @@ class Runtime:
         self._restarts: dict[str, dict[str, int]] = {}  # workload -> container restart counts
         # job id -> (lane, what it touches, task)
         self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
+        # The term this node leads in, and when it first saw that (see _membership).
+        self._leading: tuple[int, datetime] | None = None
         # When each machine was last asked what it keeps of each application
         # (`BackupOps.survey`); empty after a start, so that all are asked at once.
         self._surveyed: dict[tuple[str, str], float] = {}
@@ -676,6 +711,9 @@ class Runtime:
             self._tasks.append(
                 asyncio.create_task(self._loop(self._certificates, 10.0, leader_only=False))
             )
+            self._tasks.append(
+                asyncio.create_task(self._loop(self._tls_policy, 10.0, leader_only=False))
+            )
         self._tasks.append(asyncio.create_task(self.raft.run()))
         self._tasks.append(asyncio.create_task(self._loop(self.dispatch, 1.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._reconcile, 20.0)))
@@ -711,6 +749,7 @@ class Runtime:
                 asyncio.create_task(self._loop(self._collect_own, 60.0, leader_only=False))
             )
             self._tasks.append(asyncio.create_task(self._loop(self._vpn_watch, 10.0)))
+            self._tasks.append(asyncio.create_task(self._loop(self._vpn_keys, 60.0)))
             self._tasks.append(
                 asyncio.create_task(self._loop(self._watch_workloads, 30.0, leader_only=False))
             )
@@ -755,6 +794,7 @@ class Runtime:
                 self.identity.bootstrap(cfg.cluster.name, cfg.node.id, [cfg.node.address])
                 log.info("created a new cluster %s", cfg.cluster.name)
         peers = {**json.loads(self.store.meta("peers") or "{}"), **cfg.cluster.peers}
+        self.identity.post_quantum = self._post_quantum_between_nodes()
         self._client_tls = self.identity.client_context()
         self.raft.transport = HttpTransport(peers, self._client_tls, refused=self._refused)
         host, _, port = cfg.listen.cluster.rpartition(":")
@@ -773,6 +813,9 @@ class Runtime:
                 ssl_cert_reqs=ssl.CERT_REQUIRED,
             )
         )
+        # OpsTend's own context: TLS 1.3 and the key exchange groups (see tlsgroups).
+        tlsgroups.load_cluster(config, self.identity.server_context())
+        log.info("%s", tlsgroups.describe(self.identity.post_quantum, self._without_hybrid()))
         self._cluster_server = server
         self._cluster_config = config
         self._tasks.append(asyncio.create_task(server.serve()))
@@ -804,6 +847,7 @@ class Runtime:
                             "usage": local_resources()[1].model_dump(),
                             "host_id": next(iter(self.own_hosts()), None),
                             "features": FEATURES,
+                            "python": selfupdate.runtime(),
                             "update_result": selfupdate.read_result(),
                             "data_keys": sorted(self.vault.ring),
                             "recovery_copy": next(
@@ -1027,6 +1071,8 @@ class Runtime:
             self.runner_for,
             lambda: self.fleet().nodes(),
             verify_seconds=3 if self.demo else 45,
+            psk_verify_seconds=3 if self.demo else 150,
+            psk_pause=0.1 if self.demo else 5,
         )
 
     async def vpn_defaults(self, ping_used: bool = True) -> dict[str, Any]:
@@ -1205,6 +1251,56 @@ class Runtime:
         fixed = await self.vpn().enforce()
         if fixed:
             self.audit.record("opstend", "vpn.enforce", "vpn/site", detail={"nodes": fixed})
+
+    def _post_quantum_between_nodes(self) -> bool:
+        """Refuse classical key exchange between nodes only while every node can do the
+        hybrid one (see tlsgroups); otherwise a node would lose contact.
+        """
+        features = [
+            list(n.get("features") or [])
+            for n in self.store.list("node")
+            if n.get("state") != NodeState.LEFT
+        ]
+        return tlsgroups.strict_between(features, self.config.cluster.post_quantum == "required")
+
+    def _without_hybrid(self) -> list[str]:
+        """Names of the nodes that keep the cluster port from requiring the hybrid group,
+        where it is configured to.
+        """
+        if self.config.cluster.post_quantum != "required":
+            return []
+        return [
+            # One printable line in the log, whatever a node was called.
+            "".join(c for c in str(n.get("name") or n.get("id")) if c.isprintable())[:40]
+            for n in self.store.list("node")
+            if n.get("state") != NodeState.LEFT
+            and tlsgroups.FEATURE not in (n.get("features") or [])
+        ]
+
+    async def _tls_policy(self) -> None:
+        """Follow the nodes' abilities: strict once all can, relaxed when one cannot."""
+        if self.identity is None or getattr(self, "_cluster_config", None) is None:
+            return
+        strict = self._post_quantum_between_nodes()
+        if strict == self.identity.post_quantum:
+            return
+        self.identity.post_quantum = strict
+        for ctx in (getattr(self, "_client_tls", None), self._cluster_config.ssl):
+            if ctx is not None:
+                tlsgroups.cluster(ctx, strict)
+        log.info("%s", tlsgroups.describe(strict, self._without_hybrid()))
+
+    async def _vpn_keys(self) -> None:
+        """Preshared keys of the site VPN: new ones, daily ones, after a node left."""
+        if self.load_vpn() is None:
+            return
+        try:
+            done = await self.vpn().keep_keys()
+        except Exception as exc:  # tried again later with the same key
+            log.warning("VPN preshared key: %s", exc)
+            return
+        if done is not None:
+            self.audit.record("opstend", "vpn.psk", "vpn/site", detail=done)
 
     async def stop(self) -> None:
         beacons = getattr(self, "_beacons", None)
@@ -1453,6 +1549,8 @@ class Runtime:
         if vpn is not None and not self.demo:
             for peer in [p for p in vpn.peers if p.node_id == node_id]:
                 await self.vpn().remove_peer(peer.name)
+            # The node may know the preshared keys of the others: replace them.
+            await self.vpn().renew_psks()
         result = await retire.forget(self.store, self.write, node_id)
         if isinstance(self.raft.transport, HttpTransport):
             self.raft.transport.peers.pop(node_id, None)
@@ -1942,27 +2040,30 @@ class Runtime:
     async def _membership(self) -> None:
         """Mark silent nodes suspect or down and re-plan roles when membership changes."""
         now = datetime.now(UTC)
+        if self._leading is None or self._leading[0] != self.raft.term:
+            self._leading = (self.raft.term, now)
+        leading = self._leading[1]
         nodes = self.fleet().nodes()
         for node in nodes:
             if node.id == self.config.node.id:
                 node.last_seen, node.version = now, __version__
                 node.features = FEATURES
+                node.python = selfupdate.runtime()
                 node.update_result = selfupdate.read_result()
                 node.data_keys = sorted(self.vault.ring)
                 node.capacity, node.usage = local_resources()
                 if self.identity is not None:
                     node.cert_expires = certificates.expires(self.identity)
-            age = now - node.last_seen
             state = NodeState(node.state)
             new = state
             if state not in (NodeState.DRAINING, NodeState.LEFT):
-                new = (
-                    NodeState.DOWN
-                    if age > DOWN_AFTER
-                    else NodeState.SUSPECT
-                    if age > SUSPECT_AFTER
-                    else NodeState.HEALTHY
-                )
+                new = _judged(now - node.last_seen)
+                if _RANK[new] > _RANK[state]:
+                    # Silence from before this leader took over may be the cluster's own:
+                    # without a majority nobody could record a report. A node is judged
+                    # worse only on what this leader could have heard itself.
+                    heard = _judged(now - max(node.last_seen, leading))
+                    new = max(state, heard, key=_RANK.__getitem__)
             if new != state or node.id == self.config.node.id:
                 if node.id == self.config.node.id and not self.demo:
                     node.host_id = next(iter(self.own_hosts()), None)
@@ -1992,6 +2093,7 @@ class Runtime:
                 # From the first record on: an update asked for right after setup
                 # otherwise found a node that seemed too old to update itself.
                 features=FEATURES,
+                python=selfupdate.runtime(),
             )
             await self.write(
                 {"op": "put", "kind": "node", "id": me.id, "data": me.model_dump(mode="json")}

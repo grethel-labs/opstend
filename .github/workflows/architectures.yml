@@ -1,23 +1,28 @@
 # Installs a published release on the architectures CI does not have natively.
-# Started by the Release workflow; can also be run by hand for any version. Once a week
-# it tests the latest release without any cache, so that building everything from source
-# stays proven.
+# Started by the Release workflow; can also be run by hand for any version, or for a
+# branch before it is merged (`build`). Once a week it tests the latest release without
+# any cache, so that building everything from source stays proven.
 name: Architectures
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Released version without the v, for example 0.8.0
-        required: true
+        description: Released version without the v, for example 0.8.0 (empty with build)
+        required: false
         type: string
+      build:
+        description: Build the wheel and take the installer from the chosen branch instead
+        required: false
+        type: boolean
+        default: false
   schedule:
     - cron: "41 1 * * 0"
 
 permissions:
   contents: read
 
-run-name: Architectures ${{ inputs.version || 'latest, without cache' }}
+run-name: Architectures ${{ inputs.build && format('of {0}', github.ref_name) || inputs.version || 'latest, without cache' }}
 
 jobs:
   install:
@@ -33,7 +38,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        if: inputs.build
+      - name: Build the wheel of this branch
+        if: inputs.build
+        run: |
+          uv build --wheel -o release
+          cp packaging/install.sh release/
       - name: Download the release and verify its checksums
+        if: ${{ !inputs.build }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
@@ -59,9 +72,16 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           mkdir -p wheel-cache
-          docker run --rm --platform "$PLATFORM" -v "$PWD:/src:ro" \
+          docker run --rm --platform "$PLATFORM" -e PLATFORM -v "$PWD:/src:ro" \
             -v "$PWD/wheel-cache:/opt/opstend/cache" debian:13 sh -c '
-            sh /src/release/install.sh --wheel /src/release/opstend-*-py3-none-any.whl --no-service'
+            set -e
+            sh /src/release/install.sh --wheel /src/release/opstend-*-py3-none-any.whl --no-service
+            /opt/opstend/current/bin/opstend --version
+            # The Python the installer brings, except on 32-bit x86 (the distribution'"'"'s).
+            want="$(sed -n "s/^PYTHON=\([0-9]*\.[0-9]*\).*/\1/p" /src/release/install.sh)"
+            have="$(/opt/opstend/current/bin/python -c "import sys; print(\"%d.%d\" % sys.version_info[:2])")"
+            echo "Python $have (installer: $want)"
+            [ "$PLATFORM" = linux/386 ] || [ "$have" = "$want" ]'
           sudo chown -R "$(id -u):$(id -g)" wheel-cache
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.cache.outputs.cache-hit != 'true'

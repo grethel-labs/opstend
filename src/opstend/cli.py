@@ -21,6 +21,7 @@ RESTART_EXIT = 75
 def _serve(args: argparse.Namespace, demo: bool) -> int:
     import uvicorn
 
+    from opstend import tlsgroups
     from opstend.api.app import build_app
     from opstend.config import Config
     from opstend.runtime import Runtime
@@ -33,18 +34,19 @@ def _serve(args: argparse.Namespace, demo: bool) -> int:
     if args.tls_cert and args.tls_key:
         ssl = {"ssl_certfile": args.tls_cert, "ssl_keyfile": args.tls_key}
         rt.web_certificate = Path(args.tls_cert)
-    server = uvicorn.Server(
-        uvicorn.Config(
-            build_app(rt),
-            host=host or "127.0.0.1",
-            port=int(port),
-            log_level="info",
-            proxy_headers=False,
-            server_header=False,
-            timeout_graceful_shutdown=5,
-            **ssl,
-        )
+    config_web = uvicorn.Config(
+        build_app(rt),
+        host=host or "127.0.0.1",
+        port=int(port),
+        log_level="info",
+        proxy_headers=False,
+        server_header=False,
+        timeout_graceful_shutdown=5,
+        **ssl,
     )
+    # The post-quantum hybrid key exchange first; older clients still get in.
+    tlsgroups.load_public(config_web)
+    server = uvicorn.Server(config_web)
     rt.restart_hook = lambda: setattr(server, "should_exit", True)
     server.run()
     # A non-zero exit makes systemd (Restart=on-failure) and OpenRC start us again.

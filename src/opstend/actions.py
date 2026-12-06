@@ -1920,6 +1920,8 @@ class LiveBackend:
             raise RuntimeError(tr("This node is not part of the cluster any more."))
         name = node.get("name", node_id)
         if node.get("version") == version:
+            if self._may_move_python(node):
+                return await self._move_python(node_id, version)
             return {"already": True}
         if "self-update" not in node.get("features", []):
             raise RuntimeError(
@@ -1960,6 +1962,9 @@ class LiveBackend:
             await asyncio.sleep(self.update_every)
             node = self.store.get("node", node_id) or {}
             if node.get("version") == version and node.get("state") == "healthy":
+                if self._may_move_python(node):
+                    # Updated by its earlier version's code, on that version's Python.
+                    return {"updated": True, **await self._move_python(node_id, version)}
                 return {"updated": True}
             told = node.get("update_result") or {}
             if told.get("version") == version and told.get("at", "") > before and not told["ok"]:
@@ -1978,6 +1983,44 @@ class LiveBackend:
                 version=version,
             )
         )
+
+    @staticmethod
+    def _may_move_python(node: dict[str, Any]) -> bool:
+        from opstend.updates import selfupdate
+
+        return selfupdate.RUNTIME_FEATURE in node.get("features", []) and selfupdate.should_move(
+            node.get("python")
+        )
+
+    async def _move_python(self, node_id: str, version: str) -> dict[str, Any]:
+        """Ask a node to install the version it runs again, on OpsTend's current Python.
+        Its old environment stays, so it goes back if the new one does not answer. Not
+        getting there leaves the node as it is, on the same version: that is said, but
+        the update of the fleet goes on.
+        """
+        from opstend.updates import selfupdate
+
+        node = self.store.get("node", node_id) or {}
+        was = str((node.get("python") or {}).get("version", "?"))
+        before = (node.get("update_result") or {}).get("at", "")
+        try:
+            started = await self.node_update(node_id, version)
+        except (httpx.HTTPError, OSError) as exc:
+            return {"python": was, "python_kept": str(exc)[:200]}
+        if started.get("code") != 0:
+            return {"python": was, "python_kept": str(started.get("output", ""))[-300:]}
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.update_patience
+        while loop.time() < deadline:
+            await asyncio.sleep(self.update_every)
+            node = self.store.get("node", node_id) or {}
+            now = (node.get("python") or {}).get("version")
+            if now == selfupdate.PYTHON and node.get("state") == "healthy":
+                return {"python": now}
+            told = node.get("update_result") or {}
+            if told.get("version") == version and told.get("at", "") > before and not told["ok"]:
+                return {"python": was, "python_kept": str(told.get("message", ""))[:300]}
+        return {"python": was, "python_kept": "the node did not report a new Python in time"}
 
     def _adapters(self) -> dict[str, Any]:
         from opstend.workloads.catalog import Adapter, load_builtin
