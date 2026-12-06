@@ -224,26 +224,86 @@ programma necessario, **Sistemi** e **Aggiornamenti** lo dicono invece di mostra
 
 | Distribuzione | Aggiornamenti trovati e installati | Aggiornamenti di sicurezza distinti | Installa da sola (predefinito) |
 | --- | --- | --- | --- |
-| Debian, Ubuntu | sì | sì | aggiornamenti di sicurezza |
-| AlmaLinux e altre derivate di RHEL, Fedora | sì | sì | aggiornamenti di sicurezza |
-| openSUSE | sì | no | tutti gli aggiornamenti |
-| Alpine | sì | no | tutti gli aggiornamenti |
-| Arch (richiede `pacman-contrib` e `fakeroot`; li porta l'installer) | sì | no | niente; avvia gli aggiornamenti in **Aggiornamenti** |
+| Debian, Ubuntu | sì | sì, marcati da apt | aggiornamenti di sicurezza |
+| AlmaLinux e altre derivate di RHEL, Fedora | sì | sì, marcati da dnf | aggiornamenti di sicurezza |
+| openSUSE Leap, SUSE Linux Enterprise | sì | sì, tramite le patch di sicurezza (`zypper patch --category security`) | aggiornamenti di sicurezza |
+| openSUSE Tumbleweed | sì | sì, dai dati sulle vulnerabilità di OpsTend | aggiornamenti di sicurezza; tutti gli aggiornamenti finché quei dati mancano |
+| Alpine | sì | sì, dai dati sulle vulnerabilità di OpsTend | aggiornamenti di sicurezza; tutti gli aggiornamenti finché quei dati mancano |
+| Arch (richiede `pacman-contrib` e `fakeroot`; li porta l'installer) | sì | sì, dal security tracker di Arch Linux | niente; avvia gli aggiornamenti in **Aggiornamenti** |
+| Arch Linux ARM | sì | no | niente; avvia gli aggiornamenti in **Aggiornamenti** |
 
 Ogni macchina si può impostare diversamente nella sua pagina (**Sistemi → la macchina →
 Aggiornamenti**): *automatico* (il predefinito sopra), *aggiornamenti di sicurezza*,
-*tutti gli aggiornamenti* o *solo quando li avvio io*. Le distribuzioni che non marcano
-gli aggiornamenti di sicurezza non offrono *aggiornamenti di sicurezza*: lì installare
-tutto è il modo per chiudere le falle note, e non fare nulla l'alternativa. Ciò che una
-macchina installa da sola gira nella finestra di manutenzione e segue le regole
-dell'automazione (interruttore di emergenza, budget).
+*tutti gli aggiornamenti* o *solo quando li avvio io*. Ciò che una macchina installa da
+sola gira nella finestra di manutenzione e segue le regole dell'automazione
+(interruttore di emergenza, budget).
 
-Quali **falle note** hanno i pacchetti installati è una domanda a parte, a cui risponde
-la scansione di sicurezza (vedi [dati sulle vulnerabilità](dati-di-vulnerabilita.md)): per
-Debian, Ubuntu, Alpine, AlmaLinux, Rocky Linux, Red Hat Enterprise Linux, SUSE e
-openSUSE. Per **Fedora** e **Arch Linux** nessuno pubblica dati verificabili pacchetto
-per pacchetto; queste macchine ricevono i loro aggiornamenti, e la pagina Sicurezza le
-mostra come non verificate.
+**Dove il gestore di pacchetti non marca gli aggiornamenti di sicurezza** (Alpine,
+openSUSE Tumbleweed, Arch), OpsTend confronta ogni aggiornamento in attesa con i rilievi
+della sua scansione di sicurezza: un aggiornamento corregge un problema di sicurezza
+quando una falla nota della versione installata è corretta nella versione che
+l'aggiornamento porta. Gli avvisi di Alpine nominano il pacchetto sorgente (`openssl`
+per `libssl3`), quindi contano anche i pacchetti costruiti da esso. Nella modalità
+*aggiornamenti di sicurezza* OpsTend installa esattamente quei pacchetti
+(`apk upgrade <packages>`, `zypper update <packages>`). **Arch** conosce solo
+aggiornamenti completi: quando un aggiornamento in attesa corregge un problema di
+sicurezza, OpsTend aggiorna tutto (`pacman -Syu`), altrimenti attende; l'operazione lo
+dice prima di partire.
+
+Quando questo confronto non è possibile – i pacchetti non sono mai stati confrontati,
+l'ultima scansione della macchina non si è conclusa, il suo risultato ha più di un giorno
+o i dati sulle vulnerabilità non erano raggiungibili –, la pagina della macchina dice
+perché, e nulla viene installato come aggiornamento di sicurezza. Su *automatico*, Alpine
+e openSUSE Tumbleweed installano allora tutti gli aggiornamenti, come prima che OpsTend
+sapesse distinguere gli aggiornamenti di sicurezza; scelto di proposito, *aggiornamenti
+di sicurezza* non installa nulla finché i dati non tornano.
+
+Su openSUSE e Alpine, *automatico* significava tutti gli aggiornamenti fino a OpsTend
+1.0.0; ora significa **aggiornamenti di sicurezza** dove OpsTend sa distinguerli. Le
+macchine la cui modalità è stata scelta nella loro pagina la mantengono. Per continuare a
+installare tutto, scegli *tutti gli aggiornamenti* nella pagina della macchina. Arch
+resta su *solo quando li avvio io* con *automatico*, perché lì un aggiornamento di
+sicurezza porta comunque con sé tutti gli altri.
+
+Quali **falle note** hanno i pacchetti installati lo dice la scansione di sicurezza
+(vedi [dati sulle vulnerabilità](dati-di-vulnerabilita.md)): per Debian, Ubuntu, Alpine,
+AlmaLinux, Rocky Linux, Red Hat Enterprise Linux, SUSE, openSUSE e, tramite il suo
+tracker, Arch Linux. Per **Fedora** e **Arch Linux ARM** nessuno pubblica dati
+verificabili pacchetto per pacchetto; queste macchine ricevono i loro aggiornamenti, e la
+pagina Sicurezza le mostra come non verificate.
+
+### La via di ritorno di un aggiornamento
+
+Prima di installare gli aggiornamenti di una macchina, OpsTend prepara una via di ritorno
+dove ne esiste una, e l'anteprima dell'operazione la mostra:
+
+| La macchina | Via di ritorno | Tornare indietro |
+| --- | --- | --- |
+| una VM o un container su un Proxmox VE gestito da OpsTend (riconosciuto dalle sue schede di rete) | uno snapshot Proxmox del guest, `opstend-update-<job>` | riporta il guest allo snapshot e lo avvia |
+| openSUSE o SUSE Linux Enterprise con una root btrfs gestita da snapper (il loro predefinito) | uno snapshot snapper prima e dopo, descritto «OpsTend update» | `snapper rollback` e un riavvio |
+| tutto il resto (bare metal senza snapper, root ZFS o altre) | nessuna | nessuno: l'anteprima dice «Nessuna via di ritorno su questo host: …» prima che qualcuno approvi |
+
+All'aggiornamento segue un controllo: se l'aggiornamento chiede un riavvio, la macchina
+si riavvia (a meno che ciò lasci troppo pochi controller; allora il riavvio viene
+proposto più tardi); il suo agente deve rispondere e il suo nodo OpsTend, se c'è, essere
+di nuovo sano entro 15 minuti; e nessun servizio deve essere fallito che prima non
+falliva (sulle macchine con systemd). Se il gestore di pacchetti o il controllo
+fallisce, OpsTend torna indietro. Quando l'aggiornamento si è dimostrato valido, gli
+snapshot degli aggiornamenti precedenti vengono rimossi; il più recente resta come via
+di ritorno finché il prossimo aggiornamento non si è dimostrato valido.
+
+Uno snapshot Proxmox non viene preso quando OpsTend stesso gira sulla macchina: tornare
+indietro riporterebbe indietro anche i dati di OpsTend. snapper lascia stare `/var`, e
+quindi i dati di OpsTend. Quando Proxmox o snapper non riesce a prendere uno snapshot
+(per esempio su uno storage senza snapshot), nulla viene cambiato, l'operazione dice
+perché, e per una settimana i successivi aggiornamenti della macchina girano senza via
+di ritorno, come dice la loro anteprima. Le root ZFS restano escluse: un file system
+root in uso non si può riportare indietro in modo sicuro dall'interno.
+
+Se una macchina non torna dopo il ritorno al suo snapshot snapper, scegli quello
+snapshot nel suo menu di avvio. All'interno di un rollout, una macchina il cui
+aggiornamento si è dimostrato valido lo mantiene quando una macchina successiva
+fallisce; l'operazione dice che ciò che vi è stato installato resta.
 
 ### Riavviare una macchina
 
@@ -255,9 +315,7 @@ sentire di nuovo da allora. OpsTend rifiuta, già nell'anteprima, un riavvio che
 lascerebbe troppo pochi controller per decidere. Un controller può riavviare se stesso:
 un altro porta avanti l'operazione e attende, senza riavviarlo due volte.
 
-Un aggiornamento di pacchetti non viene annullato. Se un passo successivo dello stesso
-rollout fallisce, l'operazione dice che ciò che è stato installato resta. Su Ubuntu e
-Debian OpsTend dice a `needrestart` di non riavviarlo nel mezzo di un aggiornamento
+Su Ubuntu e Debian OpsTend dice a `needrestart` di non riavviarlo nel mezzo di un aggiornamento
 (`/etc/needrestart/conf.d/opstend.conf`); le librerie di sistema aggiornate raggiungono
 OpsTend al suo prossimo riavvio.
 

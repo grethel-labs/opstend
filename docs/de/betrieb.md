@@ -228,26 +228,83 @@ Programm fehlt, sagen **Systeme** und **Updates** das, statt „keine Updates“
 
 | Distribution | Updates gefunden und installiert | Sicherheitsupdates unterschieden | Installiert von selbst (Standard) |
 | --- | --- | --- | --- |
-| Debian, Ubuntu | ja | ja | Sicherheitsupdates |
-| AlmaLinux und andere RHEL-Verwandte, Fedora | ja | ja | Sicherheitsupdates |
-| openSUSE | ja | nein | alle Updates |
-| Alpine | ja | nein | alle Updates |
-| Arch (braucht `pacman-contrib` und `fakeroot`; der Installer bringt sie mit) | ja | nein | nichts; starte Updates unter **Updates** |
+| Debian, Ubuntu | ja | ja, von apt gekennzeichnet | Sicherheitsupdates |
+| AlmaLinux und andere RHEL-Verwandte, Fedora | ja | ja, von dnf gekennzeichnet | Sicherheitsupdates |
+| openSUSE Leap, SUSE Linux Enterprise | ja | ja, über Sicherheitspatches (`zypper patch --category security`) | Sicherheitsupdates |
+| openSUSE Tumbleweed | ja | ja, aus den Schwachstellendaten von OpsTend | Sicherheitsupdates; alle Updates, solange diese Daten fehlen |
+| Alpine | ja | ja, aus den Schwachstellendaten von OpsTend | Sicherheitsupdates; alle Updates, solange diese Daten fehlen |
+| Arch (braucht `pacman-contrib` und `fakeroot`; der Installer bringt sie mit) | ja | ja, aus dem Arch Linux Security Tracker | nichts; starte Updates unter **Updates** |
+| Arch Linux ARM | ja | nein | nichts; starte Updates unter **Updates** |
 
 Jeder Rechner lässt sich auf seiner Seite anders einstellen (**Systeme → der Rechner →
 Updates**): *automatisch* (der Standard oben), *Sicherheitsupdates*, *alle Updates* oder
-*nur wenn ich sie starte*. Distributionen, die Sicherheitsupdates nicht kennzeichnen,
-bieten kein *Sicherheitsupdates* an: Dort ist alles zu installieren der Weg, bekannte
-Lücken zu schließen, und nichts zu tun die Alternative. Was ein Rechner von selbst
-installiert, läuft im Wartungsfenster und folgt den Regeln der Automatisierung
-(Notschalter, Budgets).
+*nur wenn ich sie starte*. Was ein Rechner von selbst installiert, läuft im
+Wartungsfenster und folgt den Regeln der Automatisierung (Notschalter, Budgets).
 
-Welche **bekannten Schwachstellen** die installierten Pakete haben, ist eine eigene
-Frage, die der Sicherheits-Scan beantwortet (siehe
-[Schwachstellendaten](schwachstellendaten.md)): für Debian, Ubuntu, Alpine, AlmaLinux,
-Rocky Linux, Red Hat Enterprise Linux, SUSE und openSUSE. Für **Fedora** und **Arch
-Linux** veröffentlicht niemand Daten, die sich Paket für Paket prüfen lassen; diese
-Rechner bekommen ihre Updates, und die Seite Sicherheit zeigt sie als nicht geprüft.
+**Wo der Paketmanager Sicherheitsupdates nicht kennzeichnet** (Alpine, openSUSE
+Tumbleweed, Arch), vergleicht OpsTend jedes wartende Update mit den Befunden seines
+Sicherheits-Scans: Ein Update behebt eine Sicherheitslücke, wenn eine bekannte
+Schwachstelle der installierten Version in der Version behoben ist, die das Update
+bringt. Die Meldungen von Alpine nennen das Quellpaket (`openssl` für `libssl3`), also
+zählen auch die daraus gebauten Pakete. Im Modus *Sicherheitsupdates* installiert
+OpsTend genau diese Pakete (`apk upgrade <packages>`, `zypper update <packages>`).
+**Arch** kennt nur vollständige Upgrades: Behebt ein wartendes Update eine
+Sicherheitslücke, aktualisiert OpsTend alles (`pacman -Syu`), sonst wartet es; der
+Auftrag sagt das, bevor er läuft.
+
+Wenn dieser Vergleich nicht möglich ist – die Pakete wurden nie verglichen, der letzte
+Scan des Rechners wurde nicht fertig, sein Ergebnis ist älter als ein Tag oder die
+Schwachstellendaten waren nicht erreichbar –, sagt die Seite des Rechners warum, und
+nichts wird als Sicherheitsupdate installiert. Auf *automatisch* installieren Alpine und
+openSUSE Tumbleweed dann alle Updates, wie bevor OpsTend Sicherheitsupdates unterscheiden
+konnte; bewusst gewählt, installiert *Sicherheitsupdates* nichts, bis die Daten wieder
+da sind.
+
+Unter openSUSE und Alpine hieß *automatisch* bis OpsTend 1.0.0 alle Updates; jetzt heißt
+es **Sicherheitsupdates**, wo OpsTend sie unterscheiden kann. Rechner, deren Modus auf
+ihrer Seite gewählt wurde, behalten ihn. Wer weiter alles installieren will, wählt *alle
+Updates* auf der Seite des Rechners. Arch bleibt auf *automatisch* bei *nur wenn ich sie
+starte*, weil ein Sicherheitsupdate dort weiterhin jedes andere Update mitbringt.
+
+Welche **bekannten Schwachstellen** die installierten Pakete haben, beantwortet der
+Sicherheits-Scan (siehe [Schwachstellendaten](schwachstellendaten.md)): für Debian,
+Ubuntu, Alpine, AlmaLinux, Rocky Linux, Red Hat Enterprise Linux, SUSE, openSUSE und,
+über seinen eigenen Tracker, Arch Linux. Für **Fedora** und **Arch Linux ARM**
+veröffentlicht niemand Daten, die sich Paket für Paket prüfen lassen; diese Rechner
+bekommen ihre Updates, und die Seite Sicherheit zeigt sie als nicht geprüft.
+
+### Der Weg zurück eines Updates
+
+Bevor OpsTend die Updates eines Rechners installiert, legt es einen Weg zurück an, wo es
+einen gibt, und die Vorschau des Auftrags zeigt ihn:
+
+| Der Rechner | Weg zurück | Zurückgehen |
+| --- | --- | --- |
+| eine VM oder ein Container auf einem Proxmox VE, das OpsTend verwaltet (erkannt an seinen Netzwerkkarten) | ein Proxmox-Snapshot des Gasts, `opstend-update-<job>` | setzt den Gast auf den Snapshot zurück und startet ihn |
+| openSUSE oder SUSE Linux Enterprise mit einem von snapper verwalteten btrfs-Root (ihr Standard) | ein snapper-Snapshot vorher und nachher, beschrieben als „OpsTend update“ | `snapper rollback` und ein Neustart |
+| alles andere (Bare Metal ohne snapper, ZFS- oder andere Roots) | keiner | keins: Die Vorschau sagt „Kein Weg zurück auf diesem Host: …“, bevor jemand freigibt |
+
+Auf das Update folgt eine Prüfung: Verlangt das Update einen Neustart, startet der
+Rechner neu (außer dann blieben zu wenige Controller übrig; dann wird der Neustart später
+vorgeschlagen); sein Agent muss antworten und sein OpsTend-Knoten, falls vorhanden,
+innerhalb von 15 Minuten wieder gesund sein; und kein Dienst darf fehlgeschlagen sein,
+der vorher nicht fehlschlug (auf Rechnern mit systemd). Schlägt der Paketmanager oder die
+Prüfung fehl, geht OpsTend zurück. Hat sich das Update bewährt, werden die Snapshots
+früherer Updates entfernt; der neueste bleibt als Weg zurück, bis sich das nächste
+Update bewährt hat.
+
+Ein Proxmox-Snapshot wird nicht angelegt, wenn OpsTend selbst auf dem Rechner läuft: Das
+Zurückgehen würde auch die eigenen Daten von OpsTend zurückdrehen. snapper lässt `/var`
+und damit die Daten von OpsTend in Ruhe. Können Proxmox oder snapper keinen Snapshot
+anlegen (etwa auf Speicher ohne Snapshots), wird nichts verändert, der Auftrag sagt
+warum, und eine Woche lang laufen die nächsten Updates des Rechners ohne Weg zurück, wie
+ihre Vorschau sagt. ZFS-Roots bleiben außen vor: Ein laufendes Root-Dateisystem lässt
+sich nicht sicher von innen zurücksetzen.
+
+Kommt ein Rechner nach dem Zurückgehen auf seinen snapper-Snapshot nicht wieder, wähle
+diesen Snapshot in seinem Bootmenü. Innerhalb eines Rollouts behält ein Rechner, dessen
+Update sich bewährt hat, es, wenn ein späterer Rechner fehlschlägt; der Auftrag sagt,
+dass das dort Installierte bleibt.
 
 ### Einen Rechner neu starten
 
@@ -259,9 +316,7 @@ OpsTend lehnt schon in der Vorschau einen Neustart ab, nach dem zu wenige Contro
 Entscheiden übrig wären. Ein Controller darf sich selbst neu starten: Ein anderer führt
 den Auftrag weiter und wartet, ohne ihn zweimal neu zu starten.
 
-Ein Paket-Update wird nicht zurückgenommen. Schlägt ein späterer Schritt desselben
-Rollouts fehl, sagt der Auftrag, dass das Installierte bleibt. Unter Ubuntu und Debian
-sagt OpsTend `needrestart`, es nicht mitten in einem Update neu zu starten
+Unter Ubuntu und Debian sagt OpsTend `needrestart`, es nicht mitten in einem Update neu zu starten
 (`/etc/needrestart/conf.d/opstend.conf`); aktualisierte Systembibliotheken erreichen
 OpsTend bei seinem nächsten Neustart.
 
