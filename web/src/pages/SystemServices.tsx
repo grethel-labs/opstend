@@ -4,7 +4,7 @@ import { href, useData, useT } from "../lib";
 type Provider = "builtin" | "managed" | "external" | "none" | "planned";
 type Slot = {
   slot: string; title: string; provider: Provider; detail: string; link: string;
-  applications: { id: string; name: string; host_name: string | null; state: string }[];
+  applications: { id: string; name: string; host_name: string | null; state: string; in_use: boolean }[];
 };
 
 /** Everything the system itself needs, and what provides it today. */
@@ -16,6 +16,8 @@ export function SystemServices() {
     builtin: t("Built in"), managed: t("Run by OpsTend"), external: t("External"),
     none: t("Not set up"), planned: t("Not possible yet"),
   };
+  // What a person must know about an application next to its name.
+  const down: Record<string, string> = { stopped: t("Stopped"), failed: t("Failed"), expired: t("Expired") };
   return (
     <Card title={t("System services")} sub={t("What the system itself needs. Each place is filled by something built in, an application OpsTend runs, or somebody else's service.")} flush>
       <ul className="slots">
@@ -27,7 +29,11 @@ export function SystemServices() {
             </div>
             <span className="small muted">{s.detail}</span>
             <span className="row small">
-              {s.applications.map((a) => <a key={a.id} className="chip role-system" href={href(`/apps/${a.id}`)}>{a.name}{a.host_name ? ` · ${a.host_name}` : ""}</a>)}
+              {s.applications.map((a) => (
+                <a key={a.id} className={`chip ${a.in_use ? "role-system" : "unused"}`} href={href(`/apps/${a.id}`)} data-zorec={`slot-app-${a.id}`}>
+                  {a.name}{a.host_name ? ` · ${a.host_name}` : ""}{down[a.state] ? ` · ${down[a.state]}` : ""}{a.in_use ? "" : ` · ${t("not in use")}`}
+                </a>
+              ))}
               {s.link && <a href={href(s.link)}>{s.provider === "none" ? t("Set up") : t("Open")}</a>}
             </span>
           </li>
