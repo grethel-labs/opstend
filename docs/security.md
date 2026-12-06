@@ -298,7 +298,8 @@ log instead.
 
 ## Secrets
 
-The secrets of applications can live in OpenBao instead of OpsTend's own store; see [Secrets and OpenBao](secrets.md).
+OpenBao holds the secrets of applications and services; OpsTend keeps only its own
+access data built in. See [Secrets and OpenBao](secrets.md).
 
 A secret OpsTend generated for an application (the password of its own page, for example)
 is shown only to an administrator signed in to the web app, never with an API token, one

@@ -42,9 +42,8 @@ puntuaciones EPSS, y responde con una petición por host o imagen. OpsTend le en
   base de datos de vulnerabilidades.
 
 No se envía nada más: ni nombres de host, ni direcciones, ni configuración. La clave que
-envía OpsTend se guarda cifrada en el almacén propio de OpsTend, sea lo que sea lo que
-llene la ranura de los secretos, y no aparece en ninguna tarea, registro ni respuesta de
-la API.
+envía OpsTend se guarda en OpenBao con los secretos de los demás servicios, solo OpsTend
+la lee, y no aparece en ninguna tarea, registro ni respuesta de la API.
 
 Así se puede analizar una flota sin internet, siempre que el servicio tenga sus datos.
 La propia imagen de Trivy tiene que descargarse entonces una vez, o venir de tu espejo

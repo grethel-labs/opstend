@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import shlex
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -245,6 +246,19 @@ async def follow_model_service(slot: Any, action: str, p: dict[str, Any]) -> Non
         await slot("model_service.follow", {"workload": p["workload"]})
     except Exception as exc:
         log.warning("reading the model service %s again failed: %s", p["workload"], exc)
+
+
+async def follow_secrets(slot: Any, action: str, p: dict[str, Any]) -> None:
+    """After an application was built again: if it runs OpenBao, OpsTend reaches it at
+    the address of its host now (a move, a recovery on another host). A failure is
+    logged; the slot then says that OpenBao cannot be reached.
+    """
+    if action not in VULNERABILITY_FOLLOWS or not p.get("workload") or slot is None:
+        return
+    try:
+        await slot("secrets.follow", {"workload": p["workload"]})
+    except Exception as exc:
+        log.warning("following OpenBao to %s failed: %s", p["workload"], exc)
 
 
 async def follow_vulnerability(slot: Any, action: str, p: dict[str, Any]) -> None:
@@ -731,11 +745,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "secrets.move": (
             Category.DEPLOY,
-            lambda p: (
-                tr("Move the secrets of applications into OpenBao")
-                if p["to"] == "openbao"
-                else tr("Move the secrets of applications back into OpsTend's own store")
+            lambda p: tr(
+                "Move every secret of applications and services into OpenBao; each is read "
+                "back before its copy in the built-in store goes"
             ),
+        ),
+        "secrets.follow": (
+            Category.DEPLOY,
+            lambda p: tr("Reach OpenBao at its new address"),
         ),
         "model_service.start": (
             Category.DEPLOY,
@@ -1263,7 +1280,7 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
             describe: Callable[[dict[str, Any]], str] = describe,
         ) -> FunctionAction:
             async def execute(params: dict[str, Any], ctx: Context) -> dict[str, Any]:
-                if real in WITH_JOB:  # it says on its job how far it is
+                if real in WITH_JOB or real in REBUILDS:  # it says on its job how far it is
                     params = {**params, "job": ctx.job.id}
                 return await backend.call(real, params)
 
@@ -1657,25 +1674,46 @@ class LiveBackend:
         self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
         self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
 
-    async def _secrets_first(self, workload_id: str) -> None:
+    # How long a job waits for OpenBao before it gives up (OpsTend restarts OpenBao, or
+    # starts it on another host from its backup, meanwhile).
+    secrets_patience = 900.0
+    secrets_poll = 15.0
+
+    async def _secrets_first(self, workload_id: str, job_id: str | None = None) -> None:
         """Read every secret an application needs before anything of it is taken down:
         when its secrets are in OpenBao and OpenBao cannot be reached or is sealed, the
-        job stops here, and the application keeps running as it was.
+        job waits here and says why on the job; the application keeps running as it was.
+        If OpenBao does not come back in time, the job stops without changing anything.
         """
         doc = self.store.get("workload", workload_id) or {}
-        for secret_id in set((doc.get("secrets") or {}).values()):
+        until = time.monotonic() + self.secrets_patience
+        while True:
             try:
-                await asyncio.to_thread(self.vault.check, str(secret_id))
-            except KeyError:
-                continue  # removed with the application; its own step says so
+                for secret_id in set((doc.get("secrets") or {}).values()):
+                    try:
+                        await asyncio.to_thread(self.vault.check, str(secret_id))
+                    except KeyError:
+                        continue  # removed with the application; its own step says so
+                return
             except RuntimeError as exc:  # OpenBao unreachable or sealed, a key missing
-                raise RuntimeError(
-                    tr(
-                        "The secrets of this application cannot be read, so nothing was "
-                        "changed and it keeps running: {reason}",
-                        reason=str(exc),
+                if time.monotonic() >= until:
+                    raise RuntimeError(
+                        tr(
+                            "The secrets of this application cannot be read, so nothing was "
+                            "changed and it keeps running: {reason}",
+                            reason=str(exc),
+                        )
+                    ) from exc
+                if job_id and self.progress is not None:
+                    await self.progress(
+                        job_id,
+                        tr(
+                            "Waiting for OpenBao, which keeps the secrets of this "
+                            "application; it keeps running meanwhile: {reason}",
+                            reason=str(exc),
+                        ),
                     )
-                ) from exc
+                await asyncio.sleep(self.secrets_poll)
 
     async def _router_rules(self, host_id: str) -> None:
         """Show a router's rules as they are now, not only after the next inventory."""
@@ -1717,6 +1755,7 @@ class LiveBackend:
 
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         result = await self._call(action, p)
+        await follow_secrets(self.secrets, action, p)
         if action in ENTRY_FOLLOWS and p.get("workload") and self.entry is not None:
             # The public entry follows an application that was built again or moved.
             await self.entry("follow", action, p, result)
@@ -1726,7 +1765,7 @@ class LiveBackend:
 
     async def _call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         if action in REBUILDS and p.get("workload"):
-            await self._secrets_first(p["workload"])
+            await self._secrets_first(p["workload"], p.get("job"))
             if self.secret_access is not None:
                 # The node the application goes to may read its secrets before it starts.
                 await self.secret_access()
@@ -2368,6 +2407,7 @@ class LiveBackend:
 
     reversible = frozenset(
         {"adapter.build", "vpn.access", "network.port_profile", "workload.close", "secrets.move",
+         "secrets.initialize",
          "router.block", "router.unblock", "model_service.connect", "model_service.forget",
          "vulnerability_data.connect", "vulnerability_data.https", "vulnerability_data.use",
          "host.update_snapshot", "host.patch", "host.update_vote", "host.update_apps_stop",
@@ -2396,8 +2436,11 @@ class LiveBackend:
             await self.vulnerability("undo:" + action, result)
             return
         if action == "secrets.move":
-            back = "builtin" if p["to"] == "openbao" else "openbao"
-            await self.secrets("secrets.move", {"to": back})
+            # The way back of moving an updated fleet's secrets: as they were before.
+            await self.secrets("secrets.move", {"to": "builtin"})
+            return
+        if action == "secrets.initialize":
+            await self.secrets("undo:secrets.initialize", result)
             return
         if action in (
             "entry.image", "publication.publish", "publication.withdraw", "publication.remove"

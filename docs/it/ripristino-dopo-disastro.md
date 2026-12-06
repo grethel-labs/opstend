@@ -33,7 +33,7 @@ con il codice.
 | Account, secondi fattori, chiavi dei token API | I dati delle tue applicazioni (vedi [backup](backup.md)) |
 | Impostazioni, regole, integrazioni, notifiche | Misure e inventario più vecchi della copia (vengono riletti) |
 | Applicazioni e i loro adattatori, registro dei backup | Ciò che è stato deciso dopo la copia |
-| Segreti salvati, la chiave che li apre, l'autorità di certificazione del cluster | |
+| I dati di accesso propri di OpsTend (tra cui l'accesso a OpenBao e allo spazio fuori dalla flotta), la chiave che li apre, l'autorità di certificazione del cluster | I segreti di applicazioni e servizi: li tiene OpenBao, salvato come un'applicazione |
 
 Chi apre una copia controlla la flotta. Per questo viene salvata solo cifrata: una nuova
 coppia di chiavi per ogni codice di ripristino (X25519), AES-256-GCM per il contenuto.

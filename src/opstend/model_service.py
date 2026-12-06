@@ -1128,8 +1128,8 @@ async def connect(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     )
     checked = {"demo": True} if rt.demo else await check(cfg, key, fit.connection is not None)
     wanted = cfg.model or wanted
-    sealed = rt.vault.inside(cfg.secret_id or "", key, label=f"Zorec: {cfg.label}",
-                             owner=f"zorec/{pid}")  # fmt: skip
+    sealed = await asyncio.to_thread(rt.vault.seal, cfg.secret_id or "", key,
+                                     label=f"Zorec: {cfg.label}", owner=f"zorec/{pid}")  # fmt: skip
     await rt.write({"op": "put", "kind": "secret", "id": cfg.secret_id, "data": sealed})
     new = ai.model_copy(deep=True)
     new.providers = [*(x for x in new.providers if x.id != pid), cfg]
@@ -1270,8 +1270,9 @@ async def _restore(rt: Runtime, result: dict[str, Any], key_from: str = "") -> N
         for x in before.providers:
             if x.preset == PRESET and x.secret_id and rt.store.get("secret", x.secret_id) is None:
                 key = workload_key(rt, key_from)
-                sealed = rt.vault.inside(x.secret_id, key, label=f"Zorec: {x.label}",
-                                         owner=f"zorec/{x.id}")  # fmt: skip
+                sealed = await asyncio.to_thread(rt.vault.seal, x.secret_id, key,
+                                                 label=f"Zorec: {x.label}",
+                                                 owner=f"zorec/{x.id}")  # fmt: skip
                 await rt.write({"op": "put", "kind": "secret", "id": x.secret_id, "data": sealed})
     await rt.save_ai(before)
     previous = result.get("managed")

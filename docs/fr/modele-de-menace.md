@@ -13,7 +13,8 @@ la dernière section.
 | --- | --- |
 | Root sur chaque machine | L'agent sur chaque machine (`opstend-agent`, root, socket Unix) |
 | Données des applications | Les volumes sur les machines, les sauvegardes (locales et hors du parc) |
-| Secrets : mots de passe des applications, comptes Proxmox et sources réseau (UniFi, SNMP, OPNsense, OpenWrt, MikroTik), jetons, la clé de données | Chiffrés dans le stockage répliqué ; la clé de données dans `/etc/opstend/secrets` |
+| Secrets des applications et des services (mots de passe, clés des fournisseurs d'IA) | Dans OpenBao : son volume et ses sauvegardes |
+| Données d'accès propres à OpsTend : comptes Proxmox et sources réseau (UniFi, SNMP, OPNsense, OpenWrt, MikroTik), jetons, l'accès à OpenBao ; la clé de données | Chiffrés dans le stockage répliqué ; la clé de données dans `/etc/opstend/secrets` |
 | Le contrôle du parc | Comptes et sessions, jetons d'API, accès d'IA, les certificats du cluster |
 | L'intégrité d'OpsTend lui-même | Versions signées, l'installation sous `/opt/opstend` (root) |
 

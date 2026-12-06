@@ -14,8 +14,8 @@
 - **external**: a service of that kind which runs somewhere else: its address, a key,
   and optionally the certificate authority to trust.
 
-The key is OpsTend's own secret: it stays in the built-in store, whatever fills the
-secrets slot. The address and the authority are settings and replicate with the
+The key is a secret of a service: like every secret that is not OpsTend's own access
+data, it lives in OpenBao (see `opstend.secrets`). The address and the authority are settings and replicate with the
 cluster's data.
 
 When the service does not answer, the scan says so (a finding and an incident, with
@@ -53,7 +53,7 @@ log = logging.getLogger("opstend.security")
 SLOT = "vulnerability-data"
 CONFIG = "vulnerability-data.provider"  # store meta
 LOADING = "vulnerability-data.loading"  # store meta: how far a first load is
-KEY = "vulnerability-data-key"  # OpsTend's own secret: the key it sends
+KEY = "vulnerability-data-key"  # the key OpsTend sends; in OpenBao
 ADAPTER = "advisories"  # the default; any adapter that meets the contract below may run
 SLOT = "vulnerability-data"
 KEY_SETTING = "api_key"  # the adapter's setting that takes the first key
@@ -90,9 +90,14 @@ async def save(rt: Runtime, settings: Settings) -> None:
 
 
 def _key(rt: Runtime) -> str:
+    """The key, or "" when there is none or OpenBao cannot give it now: the service then
+    refuses, and the scan says so.
+    """
+    from opstend.secrets import MissingKey
+
     try:
         return str(rt.vault.reveal(KEY))
-    except KeyError:
+    except (KeyError, MissingKey):
         return ""
 
 
@@ -864,7 +869,9 @@ async def follow(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
 
 
 async def put_key(rt: Runtime, key: str) -> None:
-    doc = rt.vault.inside(KEY, key, label="Vulnerability data: OpsTend's key", owner=SLOT)
+    doc = await asyncio.to_thread(
+        rt.vault.seal, KEY, key, label="Vulnerability data: OpsTend's key", owner=SLOT
+    )
     await rt.write({"op": "put", "kind": "secret", "id": KEY, "data": doc})
 
 

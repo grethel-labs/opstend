@@ -31,7 +31,7 @@ and keep it with the code.
 | Accounts, second factors, API token keys | The data of your applications (see [backups](backups.md)) |
 | Settings, policy, integrations, notifications | Measurements and inventory older than the copy (they are read again) |
 | Applications and their adapters, backup records | What was decided after the copy was made |
-| Stored secrets, the key that opens them, the cluster's certificate authority | |
+| OpsTend's own access data (among it the way into OpenBao and to the storage outside the fleet), the key that opens it, the cluster's certificate authority | The secrets of applications and services: OpenBao keeps them, backed up like an application |
 
 Whoever opens a copy controls the fleet. That is why it is only ever stored encrypted:
 a new key pair per recovery code (X25519), AES-256-GCM for the content. The cluster

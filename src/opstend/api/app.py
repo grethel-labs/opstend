@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.routing import Route
 
-from opstend import __version__, actions, i18n, system_services, webtls
+from opstend import __version__, actions, i18n, openbao, secretstore, system_services, webtls
 from opstend import metrics as opstend_metrics
 from opstend import setup as first_start
 from opstend.adapters.base import Capability
@@ -76,6 +76,7 @@ from opstend.network import graph as netgraph
 from opstend.network import modules as network_modules
 from opstend.network import plantuml
 from opstend.runtime import Runtime
+from opstend.secrets import NotReady
 from opstend.security import fleet as security_scan
 from opstend.updates import host_mode, host_way_back, releases
 from opstend.workloads.models import Workload
@@ -104,6 +105,11 @@ class Login(BaseModel):
 
 class FirstAdmin(Login):
     code: str = Field(default="", max_length=40, description="The setup code of this installation")
+    secrets: Literal["openbao", "own"] = Field(
+        default="openbao",
+        description="`openbao`: OpsTend runs OpenBao for the secrets by itself; `own`: your "
+        "own OpenBao or Vault, entered under Settings, Secrets (nothing is installed)",
+    )
 
 
 class NewToken(BaseModel):
@@ -296,6 +302,27 @@ def build_app(rt: Runtime) -> FastAPI:
         # Raised with a sentence written for people, e.g. for something not possible yet.
         reason = exc.args[0] if exc.args else ""
         return JSONResponse({"detail": i18n.localize(reason)}, status_code=409)
+
+    @app.exception_handler(NotReady)
+    async def secrets_not_ready(_request: Request, exc: NotReady) -> JSONResponse:
+        # A secret that belongs in OpenBao before OpenBao is set up: the text says why.
+        reason = exc.args[0] if exc.args else ""
+        return JSONResponse({"detail": i18n.localize(reason)}, status_code=409)
+
+    @app.exception_handler(openbao.Unavailable)
+    async def openbao_down(_request: Request, exc: openbao.Unavailable) -> JSONResponse:
+        return JSONResponse(
+            {
+                "detail": i18n.localize(
+                    tr(
+                        "OpenBao, which keeps the secrets, cannot take this now ({reason}). "
+                        "Nothing was changed; try again once it is back.",
+                        reason=str(exc),
+                    )
+                )
+            },
+            status_code=503,
+        )
 
     @app.exception_handler(StaleKey)
     async def key_replaced(_request: Request, _exc: StaleKey) -> JSONResponse:
@@ -631,7 +658,9 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.post("/api/setup")
     async def setup(body: FirstAdmin, request: Request, response: Response) -> dict[str, Any]:
-        """Create the first administrator on a fresh node. Needs the node's setup code."""
+        """Create the first administrator on a fresh node. Needs the node's setup code. OpsTend
+        then sets OpenBao up for the secrets by itself, unless `secrets` is `own`.
+        """
         claim(request, body.code)
         try:
             hashed = hash_password(body.password)
@@ -653,6 +682,14 @@ def build_app(rt: Runtime) -> FastAPI:
                     "lang": lang,
                 },
             }
+        )
+        # OpsTend runs OpenBao for the secrets by itself (secretstore.ensure), unless the
+        # person brings their own.
+        await secretstore.save(
+            rt,
+            secretstore.Settings(provider="managed")
+            if body.secrets == "openbao"
+            else secretstore.Settings(provider="external", unseal="external"),
         )
         if not rt.demo:
             first_start.consume(rt.data_dir)
