@@ -8,8 +8,10 @@ OpenBao never needs OpenBao, and there is one place for every other secret.
 OpsTend's own access data is stored as AES-256-GCM ciphertext under kind ``secret``
 (``sealed``). The data key exists only on cluster
 nodes that keep the cluster's data (``<data_dir>/cluster/data.key``, 0600). A joining
-node receives it encrypted to its own key pair (ECDH P-256 + HKDF + AES-GCM), so a
-party that relays the join exchange learns nothing.
+node receives it encrypted to its own key pair, so a party that relays the join exchange
+learns nothing. With a node that can open it, the encryption is hybrid: ECDH P-256 and
+ML-KEM-768 both feed the key (see ``seal_for``), so a recording of the join stays closed
+even to somebody who can later break elliptic curves.
 
 The key can be replaced (see ``cluster.datakey``). Each ciphertext names its key, and
 a node keeps older or announced keys beside the current one (``cluster/keys/``) for as
@@ -27,8 +29,10 @@ OpenBao has run; nothing new goes there once OpenBao fills the slot.
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets as pysecrets
@@ -38,9 +42,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from cryptography.exceptions import InvalidTag
+from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, mlkem
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
@@ -49,6 +53,8 @@ from opstend.i18n import tr
 
 INFO = b"opstend data key v1"
 HELD_OUTSIDE = "openbao"
+
+log = logging.getLogger("opstend.secrets")
 
 # OpsTend's own access data, by owner (exact, or a prefix ending in "/"), and what OpsTend
 # needs it for while OpenBao is down. The secrets of the application that runs OpenBao
@@ -170,36 +176,163 @@ class DataKey:
 
 
 # --- key transport for joining nodes ------------------------------------------------
+#
+# Two formats. The receiver says which ones it can open (`offer`); the sender uses the
+# best of those it can make itself, so nodes of different versions keep working together
+# during a rolling update.
+#
+# * ``p256`` (format 1): ECDH P-256 with an ephemeral key, HKDF-SHA256, AES-256-GCM.
+# * ``p256+mlkem768`` (format 2): the same ECDH share combined with ML-KEM-768
+#   (FIPS 203). Both shared secrets go into one HKDF, as in X-Wing and in the TLS group
+#   X25519MLKEM768: the key stays secret as long as either of the two holds.
+#
+# Format 1 is still made for receivers that do not offer format 2 (nodes of an earlier
+# version, or a `cryptography` build without ML-KEM) and still opened for answers from
+# such senders. It can be dropped once no supported version needs it.
+
+CLASSIC = "p256"
+HYBRID = "p256+mlkem768"
+INFO_HYBRID = b"opstend sealed v2 p256+mlkem768"
 
 
 def _derive(shared: bytes) -> bytes:
     return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=INFO).derive(shared)
 
 
-def seal_for(public_key_pem: bytes, data: bytes) -> dict[str, str]:
-    """Encrypt `data` so only the holder of the matching private key can read it."""
+def _framed(*parts: bytes) -> bytes:
+    """Each part with its length in front, so that no two inputs give the same bytes."""
+    return b"".join(len(part).to_bytes(4, "big") + part for part in parts)
+
+
+def _combine(
+    kem_secret: bytes, ecdh_secret: bytes, kem_ct: bytes, epk: bytes, ec_pub: bytes, kem_pub: bytes
+) -> bytes:
+    """The hybrid key: HKDF-SHA256 over both shared secrets (ML-KEM first, as in X-Wing
+    and X25519MLKEM768). The salt binds every public value of both exchanges - the
+    ciphertext of ML-KEM, the ephemeral and the recipient's EC key, the recipient's
+    ML-KEM key - so a sealed value cannot be moved to another recipient or mixed with
+    parts of another one.
+    """
+    salt = hashlib.sha256(_framed(INFO_HYBRID, kem_ct, epk, ec_pub, kem_pub)).digest()
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=INFO_HYBRID).derive(
+        kem_secret + ecdh_secret
+    )
+
+
+def _point(key: ec.EllipticCurvePublicKey) -> bytes:
+    return key.public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+    )
+
+
+@functools.cache
+def hybrid_available() -> bool:
+    """Whether this installation can use ML-KEM-768 (a `cryptography` built with it)."""
+    try:
+        mlkem.MLKEM768PrivateKey.generate()
+    except (ImportError, UnsupportedAlgorithm):
+        return False
+    return True
+
+
+def offer() -> tuple[dict[str, Any], mlkem.MLKEM768PrivateKey | None]:
+    """What a node about to receive sealed data sends along: the formats it can open
+    and, for the hybrid one, a fresh ML-KEM-768 public key. Returns the offer and the
+    matching private key (None without ML-KEM), which the node keeps only in memory
+    until it has opened the answer.
+    """
+    if not hybrid_available():
+        return {"opens": [CLASSIC]}, None
+    kem = mlkem.MLKEM768PrivateKey.generate()
+    return {"opens": [CLASSIC, HYBRID], "mlkem768": _b64(kem.public_key().public_bytes_raw())}, kem
+
+
+def _offered_kem(offered: Any) -> mlkem.MLKEM768PublicKey | None:
+    """The receiver's ML-KEM key if it offers the hybrid format and this node can use it."""
+    if not isinstance(offered, dict) or HYBRID not in (offered.get("opens") or []):
+        return None
+    if not hybrid_available():
+        return None
+    try:
+        return mlkem.MLKEM768PublicKey.from_public_bytes(_unb64(str(offered.get("mlkem768"))))
+    except ValueError:
+        # A node that says it can open the format but sends no usable key: format 1.
+        log.warning("the ML-KEM key offered for sealed data cannot be read; using format 1")
+        return None
+
+
+def seal_for(public_key_pem: bytes, data: bytes, offered: Any = None) -> dict[str, Any]:
+    """Encrypt `data` so only the holder of the matching private key can read it.
+
+    `offered` is what the receiver sent with `offer()`. If it can open the hybrid format,
+    that is used; otherwise (nothing offered, an earlier version) format 1.
+    """
     recipient = serialization.load_pem_public_key(public_key_pem)
     if not isinstance(recipient, ec.EllipticCurvePublicKey):
         raise ValueError("an EC public key is required")
     ephemeral = ec.generate_private_key(recipient.curve)
-    key = _derive(ephemeral.exchange(ec.ECDH(), recipient))
+    ecdh_secret = ephemeral.exchange(ec.ECDH(), recipient)
     nonce = pysecrets.token_bytes(12)
     epk = ephemeral.public_key().public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
     )
+    kem_pub = _offered_kem(offered)
+    if kem_pub is None:
+        return {
+            "epk": epk.decode(),
+            "nonce": _b64(nonce),
+            "ct": _b64(AESGCM(_derive(ecdh_secret)).encrypt(nonce, data, INFO)),
+        }
+    kem_secret, kem_ct = kem_pub.encapsulate()
+    key = _combine(
+        kem_secret,
+        ecdh_secret,
+        kem_ct,
+        _point(ephemeral.public_key()),
+        _point(recipient),
+        kem_pub.public_bytes_raw(),
+    )
     return {
+        "v": 2,
+        "alg": HYBRID,
         "epk": epk.decode(),
+        "kem_ct": _b64(kem_ct),
         "nonce": _b64(nonce),
-        "ct": _b64(AESGCM(key).encrypt(nonce, data, INFO)),
+        "ct": _b64(AESGCM(key).encrypt(nonce, data, INFO_HYBRID)),
     }
 
 
-def open_sealed(private_key: ec.EllipticCurvePrivateKey, sealed: dict[str, str]) -> bytes:
-    epk = serialization.load_pem_public_key(sealed["epk"].encode())
+def open_sealed(
+    private_key: ec.EllipticCurvePrivateKey,
+    sealed: dict[str, Any],
+    kem_key: mlkem.MLKEM768PrivateKey | None = None,
+) -> bytes:
+    """Open what `seal_for` made. `kem_key` is the private key from `offer()`; it is
+    needed for the hybrid format. A changed value fails (AES-GCM) instead of opening.
+    """
+    epk = serialization.load_pem_public_key(str(sealed["epk"]).encode())
     if not isinstance(epk, ec.EllipticCurvePublicKey):
         raise ValueError("invalid sealed data")
-    key = _derive(private_key.exchange(ec.ECDH(), epk))
-    return AESGCM(key).decrypt(_unb64(sealed["nonce"]), _unb64(sealed["ct"]), INFO)
+    ecdh_secret = private_key.exchange(ec.ECDH(), epk)
+    nonce, ct = _unb64(sealed["nonce"]), _unb64(sealed["ct"])
+    version = sealed.get("v", 1)
+    if version == 1:
+        # Format 1: from a node that predates format 2, or for a receiver without ML-KEM.
+        return AESGCM(_derive(ecdh_secret)).decrypt(nonce, ct, INFO)
+    if version != 2 or sealed.get("alg") != HYBRID:
+        raise ValueError("unknown format of sealed data")
+    if kem_key is None:
+        raise ValueError("this needs the ML-KEM key that was offered for it")
+    kem_ct = _unb64(sealed["kem_ct"])
+    key = _combine(
+        kem_key.decapsulate(kem_ct),
+        ecdh_secret,
+        kem_ct,
+        _point(epk),
+        _point(private_key.public_key()),
+        kem_key.public_key().public_bytes_raw(),
+    )
+    return AESGCM(key).decrypt(nonce, ct, INFO_HYBRID)
 
 
 # --- the store ------------------------------------------------------------------------
