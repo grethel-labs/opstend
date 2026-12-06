@@ -143,3 +143,39 @@ def test_the_agent_lets_the_router_be_read_and_changed_only_this_way():
                 ["nft", "flush", "ruleset"]):  # fmt: skip
         with pytest.raises(PermissionError):
             check(bad)
+
+
+async def test_blocking_still_works_after_an_application_was_built_up_again():
+    """Every action that builds an application up again used to set the leader's way to
+    its routers to nothing: blocking, allowing again and their readback then failed
+    until OpsTend was restarted.
+    """
+    from opstend.actions import LiveBackend
+    from opstend.core.store import Store
+
+    store = Store(":memory:")
+    store.put("workload", "notes", {"id": "notes", "name": "Notes", "host_id": "linux:gone",
+                                    "services": [{"name": "web", "image": "x/notes:1"}]})  # fmt: skip
+    backend = LiveBackend(store, {}, {}, {})
+
+    async def write(command):
+        store.apply(command)
+
+    machine = Machine(TABLE)
+    backend.write = write
+    backend.router = lambda host_id: LinuxRouter(host_id, "gw", "10.94.0.40", machine)
+    for action in ("workload.deploy", "workload.move", "workload.update"):
+        with pytest.raises((RuntimeError, KeyError)):
+            await backend.call(action, {"workload": "notes", "host": "linux:gone"})
+    p = {"host": "linux:gw", "source": "eth1.41", "target": "eth1.40"}
+    result = await backend.call("router.block", p)
+    assert await backend.verify("router.block", p, result)
+    assert store.get("firewall", "router:linux:gw:eth1.41:eth1.40")
+    await backend.undo("router.block", p, result)
+    assert [(b.source, b.target) for b in blocks(machine)] == [("eth1.40", "eth1.41")]
+    result = await backend.call("router.unblock", {**p, "source": "eth1.40", "target": "eth1.41"})
+    assert not blocks(machine) and not store.list("firewall")
+
+
+def blocks(machine):
+    return router.blocks_in(machine.table)
