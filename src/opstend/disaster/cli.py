@@ -173,8 +173,27 @@ def _size(count: int) -> str:
     return f"{max(1, round(count / 1024))} KiB" if count < 1048576 else f"{count / 1048576:.1f} MiB"
 
 
+def _next_steps(path: Path) -> None:
+    print("Restore it on this fresh machine, with the recovery code:")
+    print("  sudo systemctl stop opstend")
+    print(f"  sudo opstend recovery restore {path} --as <name of a lost controller>")
+    print("  sudo systemctl start opstend")
+
+
+def _holds(path: Path, blob: bytes) -> bool:
+    """Whether the file at `path` (never through a link) holds exactly `blob`."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    with os.fdopen(fd, "rb") as handle:
+        if os.fstat(handle.fileno()).st_size != len(blob):
+            return False
+        return handle.read(len(blob) + 1) == blob
+
+
 def _fetch(args: argparse.Namespace) -> int:
-    """List OpsTend's copies outside the fleet and save one: `recovery restore` opens it."""
+    """List OpsTend's copies outside the fleet, or save one: `recovery restore` opens it."""
     target = _target(args)
     secrets = _secrets(args)
     offsite.ensure_restic()
@@ -186,28 +205,40 @@ def _fetch(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    for item in found:
-        print(
-            f"{item['snapshot'][:12]}  {item['time'][:19].replace('T', ' ')}  {_size(item['bytes'])}"
-        )
     if args.list:
+        for item in found:
+            when = item["time"][:19].replace("T", " ")
+            print(f"{item['snapshot'][:12]}  {when}  {_size(item['bytes'])}")
         return 0
     chosen = [c for c in found if c["snapshot"].startswith(args.copy)] if args.copy else found[:1]
     if len(chosen) != 1:
-        print("Name one copy from the list with --copy.", file=sys.stderr)
+        print(
+            f"No single copy there starts with {args.copy!r}; --list shows them.", file=sys.stderr
+        )
         return 1
+    folder = Path(args.to)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     request = {"op": "state-fetch", "snapshot": chosen[0]["snapshot"], "limit": archive.MAX_ARCHIVE}
     blob = outside.decoded(offsite.perform(target, secrets, request), archive.MAX_ARCHIVE)
     facts = archive.facts(blob)
-    path = Path(args.to) / chosen[0]["name"]
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    path = folder / chosen[0]["name"]
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        if _holds(path, blob):
+            print(f"This copy is saved already: {path} (cluster {facts['cluster']}).")
+            _next_steps(path)
+            return 0
+        print(
+            f"{path} exists and holds something else. Move it away, or name another folder "
+            "with --to.",
+            file=sys.stderr,
+        )
+        return 1
     with os.fdopen(fd, "wb") as handle:
         handle.write(blob)
     print(f"Saved {path}: cluster {facts['cluster']}, saved {facts['created']}.")
-    print("Restore it on this fresh machine, with the recovery code:")
-    print("  sudo systemctl stop opstend")
-    print(f"  sudo opstend recovery restore {path} --as <name of a lost controller>")
-    print("  sudo systemctl start opstend")
+    _next_steps(path)
     return 0
 
 

@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import base64
 import contextlib
+import importlib
 import io
 import json
 import os
@@ -18,6 +19,7 @@ from unittest import mock
 import pytest
 from fastapi.testclient import TestClient
 
+from opstend import cli as opstend_cli
 from opstend import i18n, setup
 from opstend.adapters.runner import Result
 from opstend.api.app import build_app
@@ -42,6 +44,28 @@ OLD, NEW = "aa11" * 16, "bb22" * 16
 
 def name_of(stamp: str) -> str:
     return f"opstend-state-{stamp}.opr"
+
+
+@pytest.fixture(autouse=True)
+def nobody_else_answers(monkeypatch):
+    """Where a restore asks the network whether another machine is already the
+    controller (the restore guard), nobody answers: these tests reach no real address."""
+    try:
+        guard = importlib.import_module("opstend.disaster.guard")
+    except ImportError:
+        return
+
+    class Nobody:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def identity_at(self, host, port):
+            return None
+
+        def ask(self, url, node_id):
+            return None
+
+    monkeypatch.setattr(guard, "ClusterNetwork", Nobody)
 
 
 class StateRestic:
@@ -489,8 +513,27 @@ def test_the_command_line_lists_and_saves_the_newest_copy(tmp_path, monkeypatch,
     saved = tmp_path / name_of("20261204T020000Z")
     assert saved.read_bytes() == blob and saved.stat().st_mode & 0o777 == 0o600
     assert archive.open_copy(saved.read_bytes(), code)["cluster"] == "home"
-    assert "recovery restore" in capsys.readouterr().out
-    assert recovery_cli.run(args) == 1, "an existing file is never overwritten"
+    out = capsys.readouterr().out
+    assert "recovery restore" in out and OLD[:12] not in out, "only what was saved"
+    # Seen in the lab: the same copy again said "[Errno 17] File exists".
+    assert recovery_cli.run(args) == 0
+    again = capsys.readouterr()
+    assert f"This copy is saved already: {saved}" in again.out and "Errno" not in again.err
+    assert "recovery restore" in again.out
+    saved.write_bytes(b"something else")
+    # The exit code of the command itself, not of a pipe.
+    assert opstend_cli.main(["recovery", "fetch", "--s3", url, "--to", str(tmp_path)]) == 1
+    refused = capsys.readouterr().err
+    assert "holds something else" in refused and "Errno" not in refused
+    assert saved.read_bytes() == b"something else", "an existing file is never overwritten"
+    # Seen in the lab: a folder that is not there yet said "[Errno 2]".
+    deeper = tmp_path / "copies" / "today"
+    assert (
+        recovery_cli.run(parser.parse_args(["recovery", "fetch", "--s3", url, "--to", str(deeper)]))
+        == 0
+    )
+    assert (deeper / saved.name).read_bytes() == blob
+    assert deeper.stat().st_mode & 0o777 == 0o700
     monkeypatch.setenv("RESTIC_PASSWORD", "a-wrong-password")
     assert recovery_cli.run(listing) == 1
     assert "password is wrong" in capsys.readouterr().err

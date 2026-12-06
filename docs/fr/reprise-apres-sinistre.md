@@ -124,8 +124,9 @@ sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
   --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
 ```
 
-Il enregistre `opstend-state-….opr` dans le dossier courant (`--to` en indique un autre)
-et n'écrase jamais un fichier. Restaurez-le ensuite comme ci-dessous.
+Il enregistre `opstend-state-….opr` dans le dossier courant (`--to` en indique un autre,
+créé s'il n'existe pas) et n'écrase jamais un fichier ; si la même copie s'y trouve
+déjà, il le dit. Restaurez-le ensuite comme ci-dessous.
 
 ### Depuis un fichier
 
