@@ -161,9 +161,6 @@ applications that belong together, changes through SNMP, OPNsense, OpenWrt and
 MikroTik (they read; see *Built*), release notes and advisories of applications,
 QDevice and ZFS replication, reading documentation on the web, acceptance on real hardware.
 
-Found on the way to 1.0 and still open: nothing stops two machines from being restored
-as the same controller.
-
 **Secrets: OpenBao only** (owner, 6 December 2026). OpenBao holds the secrets of
 applications and services; OpsTend keeps only its own access data built in - what it
 needs to sign people in, reach and change hosts, notify, and open or restore OpenBao

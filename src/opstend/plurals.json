@@ -233,6 +233,10 @@
   "{n} system found",
   "n"
  ],
+ "{peer} heard from {name} at {address} {seconds} seconds ago: another machine still runs as this controller. Restore it only when that machine is switched off for good: stop OpsTend there or switch it off, wait two minutes, then try again.": [
+  "{peer} heard from {name} at {address} {seconds} second ago: another machine still runs as this controller. Restore it only when that machine is switched off for good: stop OpsTend there or switch it off, wait two minutes, then try again.",
+  "seconds"
+ ],
  "{service}: at most {cpus} CPUs and {memory} MB memory": [
   "{service}: at most {cpus} CPU and {memory} MB memory",
   "cpus"
