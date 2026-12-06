@@ -431,6 +431,22 @@ porque su aplicación web permite trabajar desde él. Una máquina en la que alg
 podría usarlo para cambiar datos del clúster, entre ellos las tareas. Trata cada nodo
 como infraestructura de confianza, y elimina uno enseguida si sospechas de él.
 
+## Intercambio de claves y ordenadores cuánticos
+
+Quien grabe hoy tráfico cifrado podría abrirlo más tarde con un ordenador cuántico.
+Esto es lo que usa cada conexión de OpsTend:
+
+| Conexión | Intercambio de claves |
+| --- | --- |
+| Nodo ↔ nodo (puerto del clúster, TLS 1.3 mutuo) | `X25519MLKEM768`, X25519 combinado con ML-KEM-768. Donde el Python del nodo puede elegir los grupos TLS (desde 3.15), el puerto del clúster no acepta nada más, mientras cada nodo sepa usar este grupo; mientras uno no pueda (un nodo de una versión anterior durante una actualización, o uno con un OpenSSL más antiguo), los demás aceptan también grupos clásicos, para que siga accesible. Con un Python anterior, OpenSSL 3.5 pone este grupo en primer lugar, así que los nodos se ponen de acuerdo en él, pero un cliente que solo ofrece grupos clásicos no se rechaza. `cluster.post_quantum: preferred` acepta también grupos clásicos, para un nodo cuyo OpenSSL no conoce el híbrido |
+| Navegadores y otros clientes ↔ puerto web | Primero `X25519MLKEM768`; X25519 y las curvas NIST se siguen aceptando, para que los clientes más antiguos sigan funcionando. Los clientes que solo hablan TLS 1.2 obtienen un grupo clásico |
+| Claves que recibe un nodo (la clave de datos al unirse, las claves de datos y la clave de la CA por el puerto del clúster) | ECDH P-256 y ML-KEM-768 juntos: ambos secretos compartidos entran en un único HKDF-SHA256, como en X-Wing. Un nodo de una versión anterior no ofrece clave ML-KEM y recibe solo ECDH P-256 |
+| WireGuard entre el hub VPN y los nodos de OpsTend en otros sitios | Curve25519 y una clave precompartida aleatoria para cada par, guardada cifrada en el clúster, sustituida cada día y después de retirar un nodo. Los túneles existentes reciben una por sí solos en cuanto cada nodo tiene una versión que la conserva. Una VPN que gestionas tú usa lo que diga su configuración |
+| SSH a los hosts | La elección de OpenSSH, con las versiones actuales `mlkem768x25519-sha256` |
+
+No cubierto: las firmas de los certificados (ECDSA, Ed25519), Web Push (P-256, fijado
+por su estándar) y el cifrado de las copias de estado del propio OpsTend.
+
 ## Lo que el aislamiento no cubre
 
 - **Las VM y los contenedores que creas tú mismo** en Proxmox o libvirt usan tus redes tal
