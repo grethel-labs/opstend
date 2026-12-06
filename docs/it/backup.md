@@ -67,6 +67,14 @@ elimini; non si può ripristinare, perché la sua versione non è nota. Quando u
 non tiene più nulla dell'applicazione, anche l'ultimo backup che teneva come file normali
 (`.current/`) viene rimosso.
 
+**Rimuovere un'applicazione.** Se ne tieni i dati, restano anche i suoi backup. Se la
+rimuovi con i suoi dati, se ne vanno anche i suoi backup sulle tue macchine: su ogni
+macchina che ne tiene uno, anche dove l'applicazione è solo stata in esecuzione, insieme
+alle loro registrazioni e alla loro password. Una macchina assente in quel momento viene
+svuotata appena torna; fino ad allora nessun nuovo backup di un'applicazione con lo stesso
+nome viene conservato lì. Le copie fuori dalla flotta restano; eliminale lì se non ti
+servono più.
+
 ## Il test di ripristino
 
 Un backup conta solo dopo essere stato ripristinato. Il test avvia l'applicazione dal

@@ -63,6 +63,13 @@ older copy - is listed as *Found without a record* and kept until you delete it;
 be restored, as its version is not known. Once a machine holds nothing of the application
 any more, the newest backup it kept as plain files (`.current/`) is removed too.
 
+**Removing an application.** When you keep its data, its backups stay too. When you remove
+it with its data, its backups on your machines go as well: on every machine that holds
+one, also where the application only ran, together with their records and their password.
+A machine that is away at the time is emptied when it is back, and until then no new
+backup of an application of the same name is kept there. Copies outside the fleet stay;
+delete them there if you no longer need them.
+
 ## The restore test
 
 A backup only counts once it has been restored. The test starts the application from
