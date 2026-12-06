@@ -155,11 +155,7 @@ class Agent:
                 return
             argv = req["argv"]
             check(argv)
-            env = {
-                k: v
-                for k, v in (req.get("env") or {}).items()
-                if k in ("DEBIAN_FRONTEND", "LC_ALL", "LANG")
-            }
+            env = agent_rules.allowed_env(req.get("env") or {})
             runner = self.runner or Runner()
             stdin = base64.b64decode(req["stdin"]) if req.get("stdin") else None
             result = await runner.run(

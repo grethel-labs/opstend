@@ -9,6 +9,7 @@ import ipaddress
 import itertools
 import json
 import os
+import shutil
 import signal
 import socket
 import sqlite3
@@ -628,6 +629,76 @@ def test_the_data_key_is_replaced_while_a_controller_is_away(tmp_path):
             },
         )
         assert answer.status_code == 200, answer.text
+    finally:
+        for n in nodes:
+            n.stop()
+
+
+def test_a_controller_without_its_vote_comes_back_from_a_snapshot_and_catches_up(tmp_path):
+    """What going back to a Proxmox snapshot does to a node that gave its vote away first
+    (`cluster.lent_votes`): its data is as old as the snapshot, the cluster decided more
+    meanwhile. It must catch up, not vote, and leave the cluster healthy.
+    """
+    a = Node(tmp_path, "a")
+    nodes = [a]
+    try:
+        a.wait()
+        a.login()
+        until(lambda: a.cluster()["raft"]["role"] == "leader", 20)
+        for name in ("b", "c", "d"):
+            token = a.client.post("/api/cluster/tokens").json()["token"]
+            nodes.append(Node(tmp_path, name, token))
+        for n in nodes[1:]:
+            n.wait()
+        until(lambda: len(a.cluster()["raft"]["voters"]) == 3, 120)
+        voters = a.cluster()["raft"]["voters"]
+        target = next(n for n in nodes[1:] if f"node-{n.dir.name}" in voters)
+        node_id = f"node-{target.dir.name}"
+        # Its vote goes away the same way a loan takes it: the cluster changes who votes.
+        put = a.client.put(f"/api/cluster/nodes/{node_id}/controller", json={"may": False})
+        assert put.status_code == 200, put.text
+        until(lambda: node_id not in a.cluster()["raft"]["voters"], 60)
+        until(lambda: len(a.cluster()["raft"]["voters"]) == 3, 60)  # another one stands in
+        target.login()
+        # The snapshot is taken only once the node's own copy says that it does not vote.
+        until(lambda: node_id not in target.cluster()["raft"]["voters"], 30)
+        target.proc.send_signal(signal.SIGSTOP)
+        snapshot = tmp_path / "snapshot"
+        try:
+            shutil.copytree(target.dir / "data", snapshot)
+        finally:
+            target.proc.send_signal(signal.SIGCONT)
+        # The update runs; the cluster decides more meanwhile.
+        policy = a.client.get("/api/policy").json()
+        policy["kill_switch"] = True
+        assert a.client.put("/api/policy", json=policy).status_code == 200
+        before = a.cluster()["raft"]
+        index = before["commit_index"]
+        # The update failed: the machine goes back to its snapshot and starts again.
+        target.proc.kill()
+        target.proc.wait(10)
+        shutil.rmtree(target.dir / "data")
+        shutil.copytree(snapshot, target.dir / "data")
+        log_start = (target.dir / "log").stat().st_size
+        target.start()
+        target.client.cookies.clear()
+        target.client.headers.pop("x-csrf-token", None)
+        target.wait()
+        target.login()
+        until(lambda: target.client.get("/api/policy").json()["kill_switch"] is True, 60)
+        raft = target.cluster()["raft"]
+        assert raft["commit_index"] >= index and node_id not in raft["voters"]
+        now = a.cluster()["raft"]
+        # Its return started no election: same term, same leader, and it follows.
+        assert (now["term"], now["leader"]) == (before["term"], before["leader"]), (before, now)
+        assert now["quorum"] and node_id not in now["voters"] and now["leader"] != node_id
+        assert raft["role"] == "follower" and raft["leader"] == now["leader"]
+        # Decisions made after its return reach it too.
+        policy["kill_switch"] = False
+        assert a.client.put("/api/policy", json=policy).status_code == 200
+        until(lambda: target.client.get("/api/policy").json()["kill_switch"] is False, 30)
+        after = (target.dir / "log").read_text()[log_start:]
+        assert "Traceback" not in after, after[-3000:]
     finally:
         for n in nodes:
             n.stop()

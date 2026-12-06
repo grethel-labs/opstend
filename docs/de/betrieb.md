@@ -221,10 +221,19 @@ startest.
 
 ### Updates von Linux-Rechnern
 
-Jeder Knoten holt alle sechs Stunden die Paketlisten seines Rechners (nach einem Fehler
-jede Stunde) und sieht dann nach, welche Updates warten. Kann er es nicht sagen, weil die
+OpsTend holt alle sechs Stunden die Paketlisten jedes Rechners (nach einem Fehler jede
+Stunde), auch auf Rechnern, die es nur über SSH erreicht, und sieht dann nach, welche
+Updates warten. Kann er es nicht sagen, weil die
 Listen seit einem Tag nicht angekommen sind, der Paketmanager fehlschlägt oder ein nötiges
 Programm fehlt, sagen **Systeme** und **Updates** das, statt „keine Updates“ zu zeigen.
+
+Auf Arch hält OpsTend seine Kopie der Paketlisten in `/var/cache/opstend/checkupdates`,
+wo ein Neustart sie nicht leert, und führt nie `pacman -Sy` aus, das ein halb
+aktualisiertes System hinterlassen würde. Bis die erste Kopie da ist, sagt die Seite des
+Rechners, dass die Listen geholt werden. In einem unprivilegierten Container funktioniert
+die Download-Sandbox von pacman nicht: Die Seite des Rechners bittet, die Zeile
+`DisableSandbox` in `/etc/pacman.conf` einzutragen. Ein fehlendes `fakeroot` wird
+genauso gesagt.
 
 | Distribution | Updates gefunden und installiert | Sicherheitsupdates unterschieden | Installiert von selbst (Standard) |
 | --- | --- | --- | --- |
@@ -293,9 +302,31 @@ Prüfung fehl, geht OpsTend zurück. Hat sich das Update bewährt, werden die Sn
 früherer Updates entfernt; der neueste bleibt als Weg zurück, bis sich das nächste
 Update bewährt hat.
 
-Ein Proxmox-Snapshot wird nicht angelegt, wenn OpsTend selbst auf dem Rechner läuft: Das
-Zurückgehen würde auch die eigenen Daten von OpsTend zurückdrehen. snapper lässt `/var`
-und damit die Daten von OpsTend in Ruhe. Können Proxmox oder snapper keinen Snapshot
+Läuft ein OpsTend-Knoten auf einem Proxmox-Gast, würde das Zurückgehen zu seinem Snapshot
+auch seine Kopie dessen zurückdrehen, was der Cluster entschieden hat. Deshalb vor dem
+Snapshot:
+
+- **Seine Stimme wird verliehen.** Der Knoten stimmt nicht mehr ab; ein anderer Knoten,
+  der abstimmen darf, nimmt seinen Platz ein, wo es einen gibt, sonst entscheiden die
+  anderen Controller allein, bis er zurück ist. Führt er den Cluster, übernimmt ein
+  anderer Controller die Führung und führt den Auftrag weiter. Der Snapshot wird erst
+  angelegt, wenn der Knoten die Entscheidung hält, dass er nicht mehr abstimmt. Nach dem
+  Zurückgehen holt er von den anderen auf wie jeder Knoten ohne Stimme und bekommt seine
+  Stimme zurück, sobald er gesund ist. Ein Cluster mit einem einzigen Controller gibt
+  dessen Stimme und die Führung an einen anderen Knoten, der abstimmen darf; ohne einen
+  solchen hat der Rechner keinen Weg zurück, und die Vorschau sagt warum.
+- **Seine Anwendungen halten an.** OpsTend hält die Anwendungen auf dem Rechner an und
+  entfernt ihre Container (ihre Daten bleiben), damit das Zurückgehen nichts verliert,
+  was sie geschrieben haben. Sie starten nach der Prüfung wieder oder nach dem
+  Zurückgehen. Die Vorschau nennt sie und die erwartete Haltezeit: so lange wie beim
+  letzten Update des Rechners oder etwa zehn Minuten, länger, wenn der Rechner neu
+  starten muss. Laufen dort andere Anwendungen als beim Vorbereiten des Updates, wird
+  nichts verändert.
+
+Der Snapshot, der bleibt, sagt in seiner Beschreibung, den Knoten in OpsTend als
+Controller auszuschließen, bevor man von Hand zu ihm zurückgeht. snapper lässt `/var`
+und damit die Daten von OpsTend in Ruhe; dort wird nichts verliehen oder angehalten.
+Können Proxmox oder snapper keinen Snapshot
 anlegen (etwa auf Speicher ohne Snapshots), wird nichts verändert, der Auftrag sagt
 warum, und eine Woche lang laufen die nächsten Updates des Rechners ohne Weg zurück, wie
 ihre Vorschau sagt. ZFS-Roots bleiben außen vor: Ein laufendes Root-Dateisystem lässt

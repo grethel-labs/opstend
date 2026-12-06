@@ -99,11 +99,18 @@ def way_back(store: Any, host_id: str) -> str:
     found = host_way_back.find(store, host_id)
     if found.way == host_way_back.PROXMOX:
         guest = store.get("guest", found.guest) or {}
-        return tr(
+        text = tr(
             "Before installing updates, OpsTend takes a Proxmox snapshot of {guest} and goes "
             "back to it if the update or the check after it fails.",
             guest=guest.get("name", found.guest),
         )
+        if found.lend:
+            text += " " + tr("Its OpsTend node gives up its vote until the update proved good.")
+        if found.apps:
+            text += " " + tr(
+                "Its applications stop before the snapshot and start again after the check."
+            )
+        return text
     if found.way == host_way_back.SNAPPER:
         return tr(
             "Before installing updates, OpsTend takes a snapper snapshot and goes back to it "

@@ -35,6 +35,14 @@ OWN = [
      "number", "--print-number", "--description", "OpsTend update"],
     ["snapper", "-q", "rollback", "41"],
     ["snapper", "-q", "delete", "41", "42"],
+    # Applications stop for an update with a Proxmox snapshot and start again.
+    ["podman", "stop", "wiki-app", "wiki-in-app"],
+    ["podman", "rm", "wiki-app", "wiki-in-app"],
+    ["podman", "container", "exists", "wiki-app"],
+    # Arch Linux: is the tooling there, is this a container, is the sandbox off.
+    ["pacman", "-Q", "pacman-contrib", "fakeroot"],
+    ["cat", "/run/systemd/container"],
+    ["cat", "/etc/pacman.conf"],
     ["apk", "update", "-q"],
     ["apk", "upgrade", "-q"],
     ["apk", "list", "--installed"],
@@ -542,3 +550,19 @@ def test_every_program_on_the_allowlist_has_a_rule():
 
     # `opstend` itself is checked by the agent: fixed subcommands only.
     assert ALLOWED - {"opstend"} <= set(RULES) | REFUSED
+
+
+def test_a_caller_may_set_only_known_variables_with_their_values():
+    from opstend.agent_rules import allowed_env
+
+    assert allowed_env({"DEBIAN_FRONTEND": "noninteractive", "LC_ALL": "C"}) == {
+        "DEBIAN_FRONTEND": "noninteractive",
+        "LC_ALL": "C",
+    }
+    assert allowed_env({"CHECKUPDATES_DB": "/var/cache/opstend/checkupdates"}) == {
+        "CHECKUPDATES_DB": "/var/cache/opstend/checkupdates"
+    }
+    # Elsewhere, checkupdates would write where an attacker wants, as root.
+    for bad in ("/etc", "/var/cache/opstend/checkupdates/../../../etc", "/tmp/x"):
+        assert allowed_env({"CHECKUPDATES_DB": bad}) == {}
+    assert allowed_env({"LD_PRELOAD": "/tmp/x.so", "PATH": "/tmp", "TMPDIR": "/tmp"}) == {}

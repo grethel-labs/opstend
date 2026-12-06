@@ -315,3 +315,44 @@ def test_only_actions_with_a_way_back_claim_one():
 
     undo = inspect.getsource(actions.LiveBackend.undo)
     assert all(f'"{name}"' in undo for name in actions.LiveBackend.reversible)
+
+
+async def test_a_leader_that_lost_the_lead_during_a_step_saves_nothing_more_of_the_job():
+    """Two nodes never write one job at once: the new leader carries it on."""
+    state: dict = {}
+    leads = {"now": True}
+    engine, _ = _engine(state, leader=lambda: leads["now"])
+
+    async def hand_over(params, ctx):
+        leads["now"] = False  # e.g. it gave its vote away (cluster.lent_votes)
+        return {}
+
+    engine.registry.register(
+        FunctionAction("host.update_vote", "patch", describe=lambda p: "v", execute=hand_over)
+    )
+    job = await engine.preview(
+        Job(title="t", category="patch", target="g1",
+            steps=[Step(action="host.update_vote"), Step(action="a")]),
+        auto_approve=True,
+    )  # fmt: skip
+    await engine.run(job.id)
+    saved = engine.get(job.id)
+    assert saved.state == JobState.RUNNING and saved.steps[0].state == StepState.RUNNING
+    assert "a" not in state
+
+
+async def test_steps_done_under_an_earlier_leader_are_taken_back_too():
+    state: dict = {}
+    engine, _ = _engine(state, fail="c")
+    job = await engine.preview(
+        Job(title="t", category="power", target="g1",
+            steps=[Step(action="a"), Step(action="c")]),
+        auto_approve=True,
+    )  # fmt: skip
+    job.state = JobState.SCHEDULED
+    job.steps[0].state, job.steps[0].output = StepState.DONE, {"before": None}
+    state["a"] = True
+    await engine._save(job)
+    done = await engine.run(job.id)
+    assert done.state == JobState.ROLLED_BACK and "a" not in state
+    assert [s.state for s in done.steps] == [StepState.ROLLED_BACK, StepState.FAILED]

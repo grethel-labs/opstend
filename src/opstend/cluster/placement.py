@@ -54,7 +54,9 @@ ROLES: tuple[RoleSpec, ...] = (
 )
 
 
-def inputs(nodes: list[Node], leader: str = "") -> str:
+def inputs(
+    nodes: list[Node], leader: str = "", lent: set[str] | None = None, away: set[str] | None = None
+) -> str:
     """A fingerprint of everything a plan depends on. A plan is made again when this
     differs, whoever noticed the change first.
     """
@@ -63,7 +65,8 @@ def inputs(nodes: list[Node], leader: str = "") -> str:
          n.capacity.memory_mb, n.capacity.gpu]
         for n in sorted(nodes, key=lambda n: n.id)
     ]  # fmt: skip
-    return hashlib.sha256(json.dumps([leader, facts]).encode()).hexdigest()
+    votes = [sorted(lent or ()), sorted(away or ())]
+    return hashlib.sha256(json.dumps([leader, facts, *votes]).encode()).hexdigest()
 
 
 def may_vote(node: Node) -> bool:
@@ -92,6 +95,9 @@ class Placement:
     reasons: dict[str, str] = field(default_factory=dict)
     unplaced: dict[str, str] = field(default_factory=dict)
     moves: list[tuple[str, str | None, str]] = field(default_factory=list)
+    # Controllers that lent their vote for a while (see `cluster.lent_votes`) keep their
+    # place; these nodes vote for them meanwhile where that is possible.
+    stand_ins: list[str] = field(default_factory=list)
 
     def roles_on(self, node_id: str) -> list[str]:
         return sorted(r for r, ns in self.assignments.items() if node_id in ns)
@@ -102,6 +108,7 @@ class Placement:
             "reasons": self.reasons,
             "unplaced": self.unplaced,
             "moves": [{"role": r, "from": a, "to": b} for r, a, b in self.moves],
+            "stand_ins": self.stand_ins,
         }
 
 
@@ -115,11 +122,19 @@ class Planner:
         nodes: list[Node],
         current: dict[str, list[str]] | None = None,
         leader: str = "",
+        lent: set[str] | None = None,
+        away: set[str] | None = None,
     ) -> Placement:
         """`leader` keeps its vote as long as it may have one: handing the lead over is
         never a matter of which machine has a little more room just now.
+
+        `lent`: controllers that lent their vote while their machine is updated. They
+        keep their place, before anyone else, so that they get the vote back afterwards.
+        `away`: those of them without their vote right now; for each, another node that
+        may vote stands in where one is there (`Placement.stand_ins`).
         """
         current = current or {}
+        lent, away = set(lent or ()), set(away or ())
         eligible = [
             n for n in nodes if NodeState(n.state) in (NodeState.HEALTHY, NodeState.JOINING)
         ]
@@ -194,13 +209,21 @@ class Planner:
                 # A vote is small, and a plan is not made again when load drops: a busy
                 # moment must not leave the cluster without failover. Among equals the
                 # machines with more room still come first.
-                chosen = pick(role, want, pool, big_enough)
                 member_ids = {n.id for n in members}
+                # A controller that lent its vote keeps its place, also while its machine
+                # reboots: it gets the vote back afterwards.
+                seats = [n for n in sorted(lent) if n in member_ids][:want]
+                rest = [n for n in pool if n.id not in seats]
+                chosen = seats + pick(role, want - len(seats), rest, big_enough)
                 for kept in current.get(role.name, []):
                     if len(chosen) >= want:
                         break
                     if kept in member_ids and kept not in chosen:
                         chosen.append(kept)
+                without = [n for n in chosen if n in away]
+                if without:
+                    others = [n for n in pool if n.id not in chosen and n.id not in away]
+                    out.stand_ins = pick(role, len(without), others, big_enough)
                 why = f"{want} voters for {len(members)} nodes, spread across sites"
             elif role.replicas == "per-site":
                 chosen = []

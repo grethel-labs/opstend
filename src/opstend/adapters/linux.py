@@ -266,7 +266,10 @@ def parse_installed(manager: str, text: str) -> list[tuple[str, str]]:
 
 # Fetch the package lists; without this, "no updates" may only mean that nobody looked.
 # Not every distribution does it by itself. checkupdates syncs a copy of its own, since
-# syncing pacman's without upgrading would invite partial upgrades.
+# syncing pacman's without upgrading would invite partial upgrades. Its copy lives in
+# /tmp by default, which a reboot empties; this place survives one.
+CHECKUPDATES_DB = "/var/cache/opstend/checkupdates"  # the agent allows only this one
+CHECKUPDATES_ENV = {"CHECKUPDATES_DB": CHECKUPDATES_DB}
 REFRESH = {
     "apt": ["apt-get", "-q", "-o", "APT::Update::Error-Mode=any", "update"],
     "dnf": ["dnf", "-q", "--refresh", "makecache"],
@@ -314,6 +317,10 @@ class HostFacts:
     libvirt: bool = False
 
     snapper: bool = False  # a snapper configuration covers the btrfs root (openSUSE)
+    # Arch Linux: what keeps pacman from working here, as in `Host.update_problem`
+    # ("tools": fakeroot or checkupdates missing; "sandbox": its download sandbox
+    # cannot work in this container).
+    pacman_problem: str = ""
 
     @property
     def security(self) -> str:
@@ -321,6 +328,21 @@ class HostFacts:
         from opstend.updates.host_security import source_for
 
         return source_for(self.manager, self.os.get("ID", ""))
+
+
+def pacman_sandbox_off(conf: str) -> bool:
+    """Whether /etc/pacman.conf turns pacman's download sandbox off."""
+    return any(line.strip() == "DisableSandbox" for line in conf.splitlines())
+
+
+def refresh_failure(stderr: str) -> str:
+    """Why fetching the package lists failed, as in `Host.update_problem`."""
+    text = stderr.lower()
+    if "fakeroot" in text:
+        return "tools"
+    if "sandbox" in text or "landlock" in text:
+        return "sandbox"
+    return "refresh"
 
 
 def parse_meminfo(text: str) -> tuple[int, int]:
@@ -420,6 +442,7 @@ class Linux:
         self._refresh_due = 0.0
         self._refreshed_at: float | None = None
         self._refresh_failed = False
+        self._refresh_why = ""  # why the last fetch failed, as in `Host.update_problem`
         self._refreshing: asyncio.Task[None] | None = None
         self._listed: list[dict[str, Any]] = []
         self._macs: list[str] = []
@@ -448,8 +471,23 @@ class Linux:
         if f.os.get("ID") in SNAPPER_OS:
             configs = await self.runner.run(["snapper", "-q", "list-configs"], check=False)
             f.snapper = configs.code == 0 and parse_snapper_configs(configs.stdout)
+        if f.manager == "pacman":
+            f.pacman_problem = await self._pacman_problem()
         self.facts = f
         return f
+
+    async def _pacman_problem(self) -> str:
+        """checkupdates needs fakeroot, which pacman-contrib does not bring. pacman's
+        download sandbox fails in an unprivileged LXC container unless it is turned off."""
+        tools = await self.runner.run(["pacman", "-Q", "pacman-contrib", "fakeroot"], check=False)
+        if tools.code != 0:
+            return "tools"
+        container = await self.runner.run(["cat", "/run/systemd/container"], check=False)
+        if container.stdout.strip().startswith("lxc"):
+            conf = await self.runner.run(["cat", "/etc/pacman.conf"], check=False)
+            if not pacman_sandbox_off(conf.stdout):
+                return "sandbox"
+        return ""
 
     async def inventory(self) -> Inventory:
         inv = Inventory()
@@ -632,28 +670,27 @@ class Linux:
         return self._refreshing is not None and not self._refreshing.done()
 
     def _keep_lists_fresh(self) -> None:
-        """Start fetching the package lists when that is due, without waiting for it.
-        Only on this machine itself, where the agent may do it.
-        """
+        """Start fetching the package lists when that is due, without waiting for it:
+        through the agent on this machine, or over SSH."""
         command = REFRESH.get(self.facts.manager)
-        if (
-            command is None
-            or self.runner.ssh
-            or self._fetching()
-            or self.clock() < self._refresh_due
-        ):
+        if command is None or self._fetching() or self.clock() < self._refresh_due:
             return
         self._refreshing = asyncio.create_task(self._refresh(command))
 
     async def _refresh(self, command: list[str]) -> None:
+        pacman = command == ["checkupdates"]
         try:
-            result = await self.runner.run(command, check=False, timeout=900)
+            result = await self.runner.run(
+                command, check=False, timeout=900, env=CHECKUPDATES_ENV if pacman else None
+            )
             # checkupdates says 2 when there is nothing to upgrade.
-            ok = result.code == 0 or (command == ["checkupdates"] and result.code == 2)
+            ok = result.code == 0 or (pacman and result.code == 2)
             why = result.stderr.strip()[-300:]
+            kind = "tools" if result.code == 127 else refresh_failure(why)
         except (CommandError, OSError) as exc:
-            ok, why = False, str(exc)
+            ok, why, kind = False, str(exc), "refresh"
         self._refresh_failed = not ok
+        self._refresh_why = "" if ok else kind
         if ok:
             self._refreshed_at = self.clock()
         else:
@@ -661,7 +698,12 @@ class Linux:
         self._refresh_due = self.clock() + (REFRESH_EVERY if ok else RETRY_AFTER)
 
     def _lists_problem(self) -> str:
-        """A single failure, such as a busy package manager, is no news."""
+        """A single failure, such as a busy package manager, is no news; a missing
+        program or a sandbox that cannot work is. So are lists never fetched."""
+        if self.facts.manager == "pacman" and self.facts.pacman_problem:
+            return self.facts.pacman_problem
+        if self._refresh_failed and self._refresh_why in ("tools", "sandbox"):
+            return self._refresh_why
         recent = self._refreshed_at is not None and self.clock() - self._refreshed_at < STALE_AFTER
         return "refresh" if self._refresh_failed and not recent else ""
 
@@ -704,12 +746,19 @@ class Linux:
         if m == "apk":
             return parse_apk_upgradable(await self._out(["apk", "-u", "list"]))
         if m == "pacman":
-            res = await self.runner.run(["checkupdates", "--nosync"], check=False)
+            res = await self.runner.run(
+                ["checkupdates", "--nosync"], check=False, env=CHECKUPDATES_ENV
+            )
             if res.code == 127:
                 raise UpdatesUnknown("tools")
             if res.code not in (0, 2):
-                if self._refreshed_at is None and not self._refresh_failed:
-                    return []  # the first copy of the lists is still on its way
+                if self._refreshed_at is None:
+                    # No copy of the lists yet: say why, never "no updates".
+                    if self.facts.pacman_problem:
+                        raise UpdatesUnknown(self.facts.pacman_problem)
+                    if self._refresh_failed:
+                        raise UpdatesUnknown(self._refresh_why or "refresh")
+                    raise UpdatesUnknown("fetching")
                 raise UpdatesUnknown("list")
             return parse_checkupdates(res.stdout)
         return []
@@ -777,7 +826,9 @@ class Linux:
         elif m == "zypper":
             await self.runner.run(["zypper", "-n", "-q", "refresh"], timeout=900)
         else:
-            res = await self.runner.run(["checkupdates"], check=False, timeout=900)
+            res = await self.runner.run(
+                ["checkupdates"], check=False, timeout=900, env=CHECKUPDATES_ENV
+            )
             if res.code not in (0, 2):  # 2: nothing to upgrade
                 raise CommandError(["checkupdates"], res.code, res.stderr[-300:])
             self._refreshed_at = self.clock()

@@ -102,8 +102,24 @@ def fleet(tags=("pkg=zypper", "security=marked"), node=False, snapshots=()):
         "name": "web", "state": "running", "nics": [{"name": "net0", "mac": MAC.upper()}],
         "snapshots": [Snapshot(name=n).model_dump() for n in snapshots]})  # fmt: skip
     if node:
-        store.put("node", "n1", {"id": "n1", "host_id": "linux:a", "state": "healthy"})
+        for doc in nodes_with(node):
+            store.put("node", doc["id"], doc)
     return store
+
+
+def nodes_with(node):
+    """The OpsTend node on machine a (`node`: "voter" or "learner") and two others."""
+
+    def one(i, host, voter):
+        # It reported after every reboot of the test (`LiveBackend._node_healthy`).
+        return {"id": f"n{i}", "name": f"node-{i}", "address": f"10.0.0.{i}", "host_id": host,
+                "state": "healthy", "voter": voter,
+                "last_seen": "2999-01-01T00:00:00+00:00"}  # fmt: skip
+
+    return [one(1, "linux:a", node == "voter"), one(2, "linux:b", True), one(3, "linux:c", True)]
+
+
+BACKENDS: list = []  # the backend of each engine made here, newest last
 
 
 def engine_for(store, machine, pve=None, other=None):
@@ -115,6 +131,7 @@ def engine_for(store, machine, pve=None, other=None):
 
     backend.write = write
     backend.reboot_patience = 0.3
+    BACKENDS.append(backend)
     registry = ActionRegistry()
     actions.register(registry, store, backend)
     return Engine(store, AuditLog(), registry)
@@ -136,11 +153,42 @@ def test_a_guest_of_a_managed_proxmox_is_found_by_its_network_card():
     assert wb.find(fleet(), "linux:a") == wb.Way("proxmox", guest="pve:c:101")
 
 
-def test_with_opstend_on_the_machine_proxmox_is_no_way_back_but_snapper_is():
-    found = wb.find(fleet(node=True), "linux:a")
-    assert found.way == "" and "OpsTend itself runs on it" in found.reason
-    snapper = wb.find(fleet(tags=("pkg=zypper", "rollback=snapper"), node=True), "linux:a")
-    assert snapper.way == "snapper"
+def test_with_opstend_on_the_machine_its_vote_is_lent_and_its_applications_stop():
+    store = fleet(node="voter")
+    store.put("workload", "wiki", {"id": "wiki", "name": "Wiki", "host_id": "linux:a",
+                                   "state": "running"})  # fmt: skip
+    store.put("workload", "old", {"id": "old", "name": "Old", "host_id": "linux:a",
+                                  "state": "stopped"})  # fmt: skip
+    found = wb.find(store, "linux:a")
+    assert found == wb.Way("proxmox", guest="pve:c:101", node="n1", lend=True, apps=["wiki"])
+    assert [s.action for s in wb.steps("linux:a", False, found)] == [
+        "host.update_vote", "host.update_apps_stop", "host.update_snapshot", "host.patch",
+        "host.update_check", "host.update_keep", "host.update_apps_start",
+        "host.update_vote_back"]  # fmt: skip
+    # A node without a vote lends nothing; snapper stays as it is.
+    assert wb.find(fleet(node="learner"), "linux:a").lend is False
+    snapper = fleet(tags=("pkg=zypper", "rollback=snapper"), node="voter")
+    snapper.delete("guest", "pve:c:101")
+    assert [s.action for s in wb.steps("linux:a", False, wb.find(snapper, "linux:a"))] == [
+        "host.update_snapshot",
+        "host.patch",
+        "host.update_check",
+        "host.update_keep",
+    ]
+
+
+def test_the_only_controller_lends_its_vote_only_to_a_node_that_may_take_it():
+    store = fleet(node="voter")
+    for gone in ("n2", "n3"):
+        store.delete("node", gone)
+    found = wb.find(store, "linux:a")
+    assert found.way == "" and "the cluster's only controller" in found.reason
+    store.put("node", "n4", {"id": "n4", "name": "n4", "address": "10.0.0.4",
+                             "host_id": "linux:d", "state": "healthy", "voter": False})  # fmt: skip
+    assert wb.find(store, "linux:a").lend is True
+    # A node excluded as a controller may not vote for it.
+    store.put("node", "n4", {**store.get("node", "n4"), "labels": {"voter": "no"}})
+    assert wb.find(store, "linux:a").way == ""
 
 
 async def test_without_a_way_back_the_preview_says_so_plainly():
@@ -298,3 +346,215 @@ async def test_a_job_naming_another_guest_changes_nothing():
     done = await engine.run(job.id)
     assert done.state == JobState.FAILED and pve.taken == [] and not machine.upgraded
     assert "not the one this job names" in done.steps[0].error
+
+
+# --- a machine with an OpsTend node and applications -----------------------------------
+
+
+class Raft:
+    """What the leader knows of who stored the log (`HostUpdates._ready_for_snapshot`)."""
+
+    def __init__(self, confirmed=True):
+        self.targets = ["n1", "n2", "n3"]
+        self.commit_index = 40
+        self.match_index = {"n1": 40 if confirmed else 12, "n2": 40, "n3": 40}
+
+
+def with_node(store, machine, pve, *, hands_over=True, confirmed=True, events=None):
+    """An engine whose cluster takes the vote of n1 away once a loan says so, like
+    `Runtime._membership`, and gives it back when the loan returns."""
+    from opstend.cluster import lent_votes
+
+    events = events if events is not None else []
+    engine = engine_for(store, machine, pve)
+    b = BACKENDS[-1]
+
+    def voters():
+        loan = store.get(lent_votes.KIND, "n1") or {}
+        lent = hands_over and loan.get("state") == lent_votes.LENT
+        return ["n2", "n3"] if lent else ["n1", "n2", "n3"]
+
+    async def start_app(wl):
+        events.append(("start", wl.id))
+        return True
+
+    b.voters, b.consensus, b.poll, b.vote_patience = voters, Raft(confirmed), 0.01, 0.2
+    b._start_app = start_app
+    original = pve.snapshot
+
+    async def snapshot(guest, name, description=""):
+        events.append(("snapshot", name))
+        await original(guest, name, description)
+
+    pve.snapshot = snapshot
+    machine.events = events
+    return engine, events
+
+
+def with_apps(store):
+    store.put("workload", "wiki", {"id": "wiki", "name": "Wiki", "host_id": "linux:a",
+                                   "state": "running",
+                                   "services": [{"name": "app", "image": "wiki:1"}]})  # fmt: skip
+    return store
+
+
+class AppMachine(Machine):
+    """Removing containers is seen by `podman container exists`."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.containers = {"wiki-app"}
+        self.runner = AppRunner(self)
+
+
+class AppRunner(Runner):
+    async def run(self, argv, *, check=True, **kw):
+        if argv[:2] == ["podman", "rm"]:
+            self.m.ran.append(argv)
+            getattr(self.m, "events", []).append(("rm", *argv[2:]))
+            self.m.containers -= set(argv[2:])
+            return Result(argv, 0, "", "")
+        if argv[:3] == ["podman", "container", "exists"]:
+            self.m.ran.append(argv)
+            return Result(argv, 0 if argv[3] in self.m.containers else 1, "", "")
+        return await super().run(argv, check=check, **kw)
+
+
+async def test_a_controller_lends_its_vote_and_the_applications_stop_before_the_snapshot():
+    store, machine = with_apps(fleet(node="voter")), AppMachine()
+    pve = Proxmox(machine)
+    engine, events = with_node(store, machine, pve)
+    job, done = await update(store, engine)
+    assert done.state == JobState.SUCCEEDED, [s.error for s in done.steps]
+    assert ["podman", "stop", "wiki-app"] in machine.ran
+    assert events == [("rm", "wiki-app"), ("snapshot", wb.snapshot_name(job.id)),
+                      ("start", "wiki")]  # fmt: skip
+    assert store.get("workload", "wiki")["state"] == "running"
+    record = store.get(wb.KIND, "linux:a")
+    assert record["apps_minutes"] == 1 and record["current"]["state"] == wb.PROVED
+    from opstend.cluster import lent_votes
+
+    assert store.get(lent_votes.KIND, "n1")["state"] == lent_votes.RETURNING
+    assert done.steps[-1].output["votes"] is True
+
+
+async def test_going_back_starts_the_applications_again_and_returns_the_vote():
+    from opstend.cluster import lent_votes
+
+    store, machine = with_apps(fleet(node="voter")), AppMachine(fail=True)
+    pve = Proxmox(machine)
+    engine, events = with_node(store, machine, pve)
+    _, done = await update(store, engine)
+    assert done.state == JobState.ROLLED_BACK
+    assert pve.rolled == pve.taken and len(pve.rolled) == 1
+    assert events[-1] == ("start", "wiki"), "after going back"
+    assert store.get("workload", "wiki")["state"] == "running"
+    assert store.get(lent_votes.KIND, "n1")["state"] == lent_votes.RETURNING
+    assert [s.state for s in done.steps][:2] == [StepState.ROLLED_BACK] * 2
+
+
+async def test_no_snapshot_before_the_node_holds_the_latest_decisions():
+    """Its copy of the log must say that it lent its vote and that the applications
+    stopped; otherwise nothing is changed, and the applications start again."""
+    store, machine = with_apps(fleet(node="voter")), AppMachine()
+    pve = Proxmox(machine)
+    engine, events = with_node(store, machine, pve, confirmed=False)
+    _, done = await update(store, engine)
+    assert done.state == JobState.ROLLED_BACK and pve.taken == [] and not machine.upgraded
+    assert "did not confirm the latest decisions" in done.steps[2].error
+    assert events == [("rm", "wiki-app"), ("start", "wiki")]
+
+
+async def test_a_vote_that_is_not_handed_over_stops_the_update_before_anything_changes():
+    store, machine = with_apps(fleet(node="voter")), AppMachine()
+    pve = Proxmox(machine)
+    engine, events = with_node(store, machine, pve, hands_over=False)
+    _, done = await update(store, engine)
+    assert done.state == JobState.FAILED and "did not hand over its vote" in done.steps[0].error
+    assert pve.taken == [] and events == [] and not machine.upgraded
+    assert ["podman", "stop", "wiki-app"] not in machine.ran
+    from opstend.cluster import lent_votes
+
+    lent, away = lent_votes.state(store)
+    assert lent == {"n1"} and away == set(), "the job is over: the loan is not needed"
+
+
+async def test_applications_that_appeared_since_the_preview_stop_the_update():
+    store, machine = with_apps(fleet(node="learner")), AppMachine()
+    pve = Proxmox(machine)
+    engine, _ = with_node(store, machine, pve)
+    job = await engine.preview(
+        Job(title="t", category="patch", target="linux:a",
+            steps=wb.steps("linux:a", False, wb.find(store, "linux:a"))),
+        auto_approve=True,
+    )  # fmt: skip
+    store.put("workload", "blog", {"id": "blog", "name": "Blog", "host_id": "linux:a",
+                                   "state": "running"})  # fmt: skip
+    done = await engine.run(job.id)
+    assert done.state == JobState.FAILED and pve.taken == []
+    assert "Other applications run on this machine" in done.steps[0].error
+
+
+async def test_the_preview_says_which_applications_stop_and_for_how_long():
+    store = with_apps(fleet(node="voter"))
+    engine, _ = with_node(store, AppMachine(), Proxmox(AppMachine()))
+    job = await engine.preview(
+        Job(title="t", category="patch", target="linux:a",
+            steps=wb.steps("linux:a", False, wb.find(store, "linux:a"))),
+    )  # fmt: skip
+    effects = [s.effect for s in job.steps]
+    assert effects[0].startswith("Take the vote of node-1 away until the update of a proved")
+    assert "another controller takes over the lead and carries this job on" in effects[0]
+    assert effects[1].startswith("Stop the applications on a (Wiki) and remove their")
+    assert "expected after about 10 minutes" in effects[1]
+    assert effects[-2] == "Start the applications on a again (Wiki) and check them"
+    assert effects[-1] == "Give node-1 its vote back once it is healthy"
+    store.put(wb.KIND, "linux:a", {"id": "linux:a", "apps_minutes": 4})
+    job = await engine.preview(
+        Job(title="t", category="patch", target="linux:a",
+            steps=wb.steps("linux:a", False, wb.find(store, "linux:a"))),
+    )  # fmt: skip
+    assert "at the last update of this machine they were stopped for 4 minutes" in (
+        job.steps[1].effect
+    )
+
+
+async def test_a_new_leader_carries_the_update_on_after_the_old_one_lent_its_vote():
+    """The leader runs on the machine: lending its vote ends its lead. It saves nothing
+    more of the job; the next leader carries it on, and the steps done before are
+    taken back too if the update then fails."""
+    from opstend.cluster import lent_votes
+
+    store, machine = with_apps(fleet(node="voter")), AppMachine(fail=True)
+    pve = Proxmox(machine)
+    old, _ = with_node(store, machine, pve)
+    leads = {"old": True}
+    old._is_leader = lambda: leads["old"]
+    b = BACKENDS[-1]
+    voters = b.voters
+
+    def stepping_down():
+        now = voters()
+        if "n1" not in now:
+            leads["old"] = False  # its vote is gone: it steps down
+        return now
+
+    b.voters = stepping_down
+    job = await old.preview(
+        Job(title="t", category="patch", target="linux:a",
+            steps=wb.steps("linux:a", False, wb.find(store, "linux:a"))),
+        auto_approve=True,
+    )  # fmt: skip
+    left = await old.run(job.id)
+    saved = old.get(job.id)
+    assert saved.state == JobState.RUNNING and saved.steps[0].state == StepState.RUNNING
+    assert pve.taken == [] and left.id == job.id
+    new, events = with_node(store, machine, pve)
+    new._term = lambda: 2
+    adopted = await new.adopt(job.id)
+    assert adopted.state == JobState.SCHEDULED
+    done = await new.run(job.id)
+    assert done.state == JobState.ROLLED_BACK
+    assert done.steps[0].state == StepState.ROLLED_BACK, "the vote comes back"
+    assert pve.rolled == pve.taken and events[-1] == ("start", "wiki")
+    assert store.get(lent_votes.KIND, "n1")["state"] == lent_votes.RETURNING

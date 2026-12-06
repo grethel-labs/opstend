@@ -47,11 +47,21 @@ class JobState(StrEnum):
 
 
 # Steps that may be run again after the node running them stopped: each first looks
-# at what is already so. Updating OpsTend ends with the leader restarting itself.
+# at what is already so. Updating OpsTend ends with the leader restarting itself; the
+# update of a machine with a way back may begin with its controller handing over its
+# vote, and the lead with it (see `cluster.lent_votes`).
 RESUMABLE = frozenset(
     {
         "opstend.self_update",
         "host.reboot",
+        "host.update_vote",
+        "host.update_apps_stop",
+        "host.update_snapshot",
+        "host.patch",
+        "host.update_check",
+        "host.update_keep",
+        "host.update_apps_start",
+        "host.update_vote_back",
         "model_service.start",
         "model_service.connect",
         "vulnerability_data.load",
@@ -388,6 +398,9 @@ class Engine:
         ctx = Context(job=job, store=self.store, log=lambda m: None)
         for step in job.steps:
             if step.state == StepState.DONE:  # carried on after a change of leader
+                # What an earlier leader did is taken back like the rest if a later
+                # step fails.
+                completed.append((step, step.output or {}))
                 continue
             if self._term() != job.term or not self._is_leader():
                 await self._abandoned(job)
@@ -398,6 +411,8 @@ class Engine:
             await self._save(job)
             try:
                 result = await action.run(step.params, ctx)
+                if self._deposed(job):
+                    return job
                 step.output = result
                 if isinstance(result, dict) and result.get(SKIP):
                     # Nothing was done, so there is nothing to read back or take back.
@@ -429,6 +444,8 @@ class Engine:
                     detail={"effect": step.effect},
                 )
             except Exception as exc:
+                if self._deposed(job):
+                    return job
                 step.state = StepState.FAILED
                 step.error = str(exc)
                 step.finished_at = datetime.now(UTC)
@@ -444,6 +461,13 @@ class Engine:
         await self._save(job)
         self.audit.record("opstend", "job.succeeded", job.target, job_id=job.id)
         return job
+
+    def _deposed(self, job: Job) -> bool:
+        """This node no longer leads in the term the job runs in. It saves nothing more
+        of the job: the new leader carries it on where that is safe, and says so where
+        it is not (`adopt`). Two nodes never write one job at the same time.
+        """
+        return self._term() != job.term or not self._is_leader()
 
     async def _rollback(
         self, job: Job, completed: builtins.list[tuple[Step, dict[str, Any]]], ctx: Context

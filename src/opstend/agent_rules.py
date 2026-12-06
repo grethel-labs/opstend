@@ -34,7 +34,28 @@ READABLE = {
     "/var/run/reboot-required",
     "/run/reboot-required",
     "/var/lib/misc/dnsmasq.leases",  # the clients of a router (network.router)
+    "/run/systemd/container",  # which container this machine is, if any
+    "/etc/pacman.conf",  # whether pacman's download sandbox is turned off (Arch Linux)
 }
+# Variables a caller may set for a command, with the values they may have (None: any).
+ENVIRONMENT: dict[str, frozenset[str] | None] = {
+    "DEBIAN_FRONTEND": None,
+    "LC_ALL": None,
+    "LANG": None,
+    # checkupdates keeps its copy of the lists here; nowhere else.
+    "CHECKUPDATES_DB": frozenset({"/var/cache/opstend/checkupdates"}),
+}
+
+
+def allowed_env(env: dict[str, str]) -> dict[str, str]:
+    """The variables of a request that may reach the command; the others are dropped."""
+    return {
+        k: v
+        for k, v in env.items()
+        if k in ENVIRONMENT and (ENVIRONMENT[k] is None or v in (ENVIRONMENT[k] or ()))
+    }
+
+
 NET_FACT = re.compile(r"/sys/class/net/[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,31}/[a-z_]{1,32}")
 
 # Names of packages, services, containers, volumes: never a path or an address.

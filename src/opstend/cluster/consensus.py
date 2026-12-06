@@ -432,6 +432,11 @@ class RaftNode:
                 if req.history > self.known_history:
                     await self._hear_of(req.history)
                 return VoteResponse(self.term, False, self.known_history)
+            if req.candidate not in self.voters:
+                # Not a voter here: a node whose vote was taken away, or one that came
+                # back from a copy of its disk made while it had none. Its election must
+                # not unsettle a cluster that does not count it.
+                return VoteResponse(self.term, False, self.history)
             if req.term > self.term:
                 await self._step_down(req.term)
             up_to_date = (req.last_term, req.last_index) >= (
@@ -588,6 +593,11 @@ class RaftNode:
             self.next_index[peer] = self.match_index[peer] + 1
         else:
             self.next_index[peer] = max(1, min(nxt - 1, resp.match_index + 1))
+            if peer not in self.voters:
+                # A node without a vote may have less than it had (it came back from a
+                # copy of its disk): it is caught up from where it is. Its entries count
+                # for no decision, so this is safe; a voter never goes back like this.
+                self.match_index[peer] = min(self.match_index.get(peer, 0), resp.match_index)
 
     def receiving(self, sender: str) -> None:
         """Part of a message from `sender` has arrived, more is coming: over a slow

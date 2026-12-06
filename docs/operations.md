@@ -200,10 +200,17 @@ Proxmox, firmware) runs as one coordinated rollout that you start under **Update
 
 ### Updates of Linux machines
 
-Each node fetches its machine's package lists every six hours (after a failure, every
-hour), then looks which updates wait. When it cannot tell, because the lists have not
+OpsTend fetches each machine's package lists every six hours (after a failure, every
+hour), also on machines it reaches only over SSH, then looks which updates wait. When it cannot tell, because the lists have not
 arrived for a day, the package manager fails or a needed program is missing, **Systems**
 and **Updates** say so instead of showing "no updates".
+
+On Arch, OpsTend keeps its copy of the package lists in `/var/cache/opstend/checkupdates`,
+where a reboot does not empty it, and never runs `pacman -Sy`, which would leave a
+partly upgraded system. Until the first copy is there, the machine's page says the lists
+are being fetched. In an unprivileged container, pacman's download sandbox does not
+work: the machine's page asks to add the line `DisableSandbox` to `/etc/pacman.conf`.
+A missing `fakeroot` is said the same way.
 
 | Distribution | Updates found and installed | Security updates told apart | Installs by itself (default) |
 | --- | --- | --- | --- |
@@ -269,9 +276,27 @@ package manager fails or the check fails, OpsTend goes back. Once the update pro
 good, the snapshots of earlier updates are removed; the newest stays as the way back
 until the next update proved good.
 
-A Proxmox snapshot is not taken when OpsTend itself runs on the machine: going back
-would also turn back OpsTend's own data. snapper leaves `/var`, and so OpsTend's data,
-alone. When Proxmox or snapper cannot take a snapshot (for example on storage without
+When an OpsTend node runs on a Proxmox guest, going back to its snapshot would also turn
+back its copy of what the cluster decided. So before the snapshot:
+
+- **Its vote is lent.** The node stops voting; another node that may vote takes its
+  place where there is one, otherwise the other controllers decide alone until it is
+  back. If it leads the cluster, another controller takes over the lead and carries the
+  job on. The snapshot is taken only once the node holds the decision that it no longer
+  votes. After going back it catches up from the others like any node without a vote,
+  and it gets its vote back once it is healthy. A cluster with a single controller hands
+  its vote and the lead to another node that may vote; without one, the machine has no
+  way back, and the preview says why.
+- **Its applications stop.** OpsTend stops the applications on the machine and removes
+  their containers (their data stays), so that going back loses nothing they wrote. They
+  start again after the check, or after going back. The preview names them and the
+  expected stop time: as long as at the last update of the machine, or about ten
+  minutes, longer when the machine has to reboot. If other applications run there than
+  when the update was prepared, nothing is changed.
+
+The snapshot that stays says in its description to exclude the node as a controller in
+OpsTend before going back to it by hand. snapper leaves `/var`, and so OpsTend's data,
+alone; nothing is lent or stopped there. When Proxmox or snapper cannot take a snapshot (for example on storage without
 snapshots), nothing is changed, the job says why, and for a week the next updates of the
 machine run without a way back, as their preview says. ZFS roots are left out: a running
 root file system cannot be rolled back safely from inside.

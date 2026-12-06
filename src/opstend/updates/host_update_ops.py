@@ -1,20 +1,24 @@
 """Carrying out a host update with its way back (see `updates.host_way_back`).
 
-The steps run on the leader through the live backend: take the way back, install,
-check, keep. A failing step makes the job engine roll back the steps before it; the
-rollback of the way back and of the update itself both go back to the snapshot, once.
+The steps run on the leader through the live backend: lend the vote of the controller
+on the machine, stop its applications, take the way back, install, check, keep, start
+the applications, give the vote back. A failing step makes the job engine roll back the
+steps before it: the rollback of the way back and of the update itself both go back to
+the snapshot, once; then the applications start again and the vote comes back.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from opstend import hostpower
 from opstend.adapters.base import GuestAction
+from opstend.cluster import lent_votes
 from opstend.core.jobs import Kept
 from opstend.core.models import GuestState
 from opstend.i18n import tr
@@ -50,6 +54,161 @@ class HostUpdates:
         res = await machine.runner.run(FAILED_UNITS, check=False, timeout=60)
         return wb.parse_failed_units(res.stdout) if res.code == 0 else None
 
+    async def _wait(self, done: Any, patience: float) -> bool:
+        """Look every `poll` seconds whether `done()` holds, for up to `patience`."""
+        loop = asyncio.get_running_loop()
+        until = loop.time() + patience
+        while not done():
+            if loop.time() >= until:
+                return False
+            await asyncio.sleep(min(self.b.poll, max(0.0, until - loop.time())))
+        return True
+
+    def _votes(self, node: str) -> bool:
+        voters = getattr(self.b, "voters", None)
+        if callable(voters):
+            return node in voters()
+        return bool((self.store.get("node", node) or {}).get("voter"))
+
+    def _node_name(self, node: str) -> str:
+        return str((self.store.get("node", node) or {}).get("name") or node)
+
+    # -- 0. the vote of the controller on the machine ----------------------------------
+
+    async def lend(self, p: dict[str, Any]) -> dict[str, Any]:
+        """The controller on the machine gives up its vote until the update proved good
+        (see `cluster.lent_votes`). If it leads, another controller takes over the lead
+        and carries this job on: the step is safe to run again."""
+        node, job = p["node"], p["job"]
+        loan = self.store.get(lent_votes.KIND, node) or {}
+        if loan.get("job") != job or loan.get("state") != lent_votes.LENT:
+            doc = lent_votes.lend(node, job, p["host"])
+            await self.b.write({"op": "put", "kind": lent_votes.KIND, "id": node, "data": doc})
+        if not await self._wait(lambda: not self._votes(node), self.b.vote_patience):
+            raise RuntimeError(
+                tr(
+                    "{node} did not hand over its vote within {minutes} minutes. Nothing "
+                    "was changed on the machine.",
+                    node=self._node_name(node),
+                    minutes=math.ceil(self.b.vote_patience / 60),
+                )
+            )
+        return {"node": node, "job": job}
+
+    async def give_back(self, p: dict[str, Any], wait: bool = True) -> dict[str, Any]:
+        """The update is over: the node gets its vote back once it is healthy. Never
+        fails; when the job ends, the vote comes back anyway."""
+        node, job = p["node"], p.get("job")
+        loan = self.store.get(lent_votes.KIND, node) or {}
+        if loan and loan.get("job") == job and loan.get("state") == lent_votes.LENT:
+            doc = {**loan, "state": lent_votes.RETURNING}
+            await self.b.write({"op": "put", "kind": lent_votes.KIND, "id": node, "data": doc})
+        back = not wait or await self._wait(lambda: self._votes(node), self.b.vote_patience)
+        return {"node": node, "votes": self._votes(node), "waited": wait and back}
+
+    # -- 0. the applications on the machine --------------------------------------------
+
+    async def stop_apps(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Stop the applications and remove their containers (their volumes stay), so
+        that a reboot does not start them: whatever they write before going back would
+        be lost. Safe to run again."""
+        from opstend.workloads.models import Workload
+        from opstend.workloads.plan import container_names
+
+        host_id, job, wanted = p["host"], p["job"], list(p["workloads"])
+        doc = wb.record(self.store, host_id)
+        mine = (doc.get("apps") or {}).get("job") == job
+        others = sorted(set(wb.apps_on(self.store, host_id)) - set(wanted))
+        if others:
+            names = ", ".join(self._app_name(w) for w in others)
+            raise RuntimeError(
+                tr(
+                    "Other applications run on this machine than when this update was "
+                    "prepared ({names}). Nothing was changed; prepare the update again.",
+                    names=names,
+                )
+            )
+        if not mine:
+            before = {
+                w: (self.store.get("workload", w) or {}).get("state", "running") for w in wanted
+            }
+            doc["apps"] = {"job": job, "at": datetime.now(UTC).isoformat(), "before": before}
+            await self._save(doc)
+        runner = self.b.linux[host_id].runner
+        for wid in wanted:
+            wdoc = self.store.get("workload", wid)
+            if wdoc is None:
+                continue  # removed in the meantime
+            if wdoc.get("state") != "stopped":
+                wdoc = {
+                    **wdoc,
+                    "state": "stopped",
+                    "message": tr(
+                        "Stopped while its machine is updated; it starts again after the check."
+                    ),
+                }
+                await self.b.write({"op": "put", "kind": "workload", "id": wid, "data": wdoc})
+            containers = container_names(Workload.model_validate(wdoc))
+            if not containers:
+                continue
+            await runner.run(["podman", "stop", *containers], check=False, timeout=300)
+            await runner.run(["podman", "rm", *containers], check=False, timeout=300)
+            for name in containers:
+                there = await runner.run(
+                    ["podman", "container", "exists", name], check=False, timeout=60
+                )
+                if there.code == 0:
+                    raise RuntimeError(
+                        tr(
+                            "{app} could not be stopped for the update ({name} is still there).",
+                            app=wdoc.get("name") or wid,
+                            name=name,
+                        )
+                    )
+        return {"job": job, "workloads": wanted}
+
+    def _app_name(self, wid: str) -> str:
+        return str((self.store.get("workload", wid) or {}).get("name") or wid)
+
+    async def start_apps(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Start the applications this job stopped and check them. What a person changed
+        in the meantime (started, removed) is left as it is."""
+        from opstend.workloads import manager
+        from opstend.workloads.models import Workload
+
+        host_id, job = p["host"], p.get("job")
+        doc = wb.record(self.store, host_id)
+        apps = doc.get("apps") or {}
+        if apps.get("job") != job:
+            return {"started": []}
+        started, failed = [], []
+        for wid, before in (apps.get("before") or {}).items():
+            wdoc = self.store.get("workload", wid)
+            if wdoc is None or wdoc.get("state") != "stopped":
+                continue
+            wl = Workload.model_validate(wdoc)
+            manager.restore_checks(wl, self.b._adapters())
+            try:
+                await self.b._start_app(wl)
+            except Exception as exc:
+                failed.append(f"{wl.name}: {str(exc)[:300]}")
+                wdoc = {**wdoc, "state": "failed", "message": str(exc)[:500]}
+            else:
+                started.append(wid)
+                wdoc = {**wdoc, "state": before if before in wb.APPS else "running", "message": ""}
+            await self.b.write({"op": "put", "kind": "workload", "id": wid, "data": wdoc})
+        at = datetime.fromisoformat(str(apps.get("at")))
+        minutes = max(1, math.ceil((datetime.now(UTC) - at).total_seconds() / 60))
+        doc = wb.record(self.store, host_id)
+        doc["apps"] = {**apps, "done": True}
+        doc["apps_minutes"] = minutes
+        await self._save(doc)
+        if failed:
+            raise RuntimeError(
+                tr("These applications did not start again: {apps}.", apps="; ".join(failed))
+            )
+        return {"started": started, "minutes": minutes}
+
     # -- 1. the way back -------------------------------------------------------------
 
     async def take(self, p: dict[str, Any]) -> dict[str, Any]:
@@ -73,13 +232,16 @@ class HostUpdates:
         current = before.get("current") or {}
         if current.get("job") == job:  # a new leader carries the job on
             return {"job": job, "way": current["way"]}
+        if p["way"] == wb.PROXMOX:
+            await self._ready_for_snapshot(p)
         failed = await self._failed_units(host_id)
         found: dict[str, Any] = {"failed_before": sorted(failed) if failed is not None else None}
         try:
             if p["way"] == wb.PROXMOX:
                 guest, adapter = self.b._guest(p["guest"])
                 name = wb.snapshot_name(job)
-                await adapter.snapshot(guest, name, tr("Before OpsTend installed updates"))
+                if not any(s.name == name for s in guest.snapshots):  # taken already
+                    await adapter.snapshot(guest, name, wb.SNAPSHOT_DESCRIPTION)
                 found |= {"guest": p["guest"], "name": name}
             else:
                 out = await machine.runner.run(
@@ -103,6 +265,45 @@ class HostUpdates:
             "way": p["way"],
             **{k: v for k, v in found.items() if k != "failed_before"},
         }
+
+    async def _ready_for_snapshot(self, p: dict[str, Any]) -> None:
+        """Before a Proxmox snapshot: nothing runs on the machine that going back would
+        lose, its node does not vote, and its copy of the log holds what was decided so
+        far (that its vote was lent, that its applications stopped)."""
+        host_id, node = p["host"], p.get("node") or ""
+        running = wb.apps_on(self.store, host_id)
+        if running:
+            raise RuntimeError(
+                tr(
+                    "Applications run on this machine that this update did not stop "
+                    "({names}). Nothing was changed; prepare the update again.",
+                    names=", ".join(self._app_name(w) for w in running),
+                )
+            )
+        if not node:
+            return
+        if self._votes(node):
+            raise RuntimeError(
+                tr(
+                    "{node} still votes, so no snapshot was taken. Nothing was changed; "
+                    "prepare the update again.",
+                    node=self._node_name(node),
+                )
+            )
+        raft = self.b.consensus
+        if raft is None or node not in raft.targets:
+            return  # it lives from views: a view replaces everything it has
+        target = raft.commit_index
+        if not await self._wait(
+            lambda: raft.match_index.get(node, 0) >= target, self.b.vote_patience
+        ):
+            raise RuntimeError(
+                tr(
+                    "{node} did not confirm the latest decisions of the cluster, so no "
+                    "snapshot was taken. Nothing was changed.",
+                    node=self._node_name(node),
+                )
+            )
 
     # -- 2. the update ---------------------------------------------------------------
 

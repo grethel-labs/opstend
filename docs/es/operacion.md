@@ -216,11 +216,20 @@ demás (OpsTend, Proxmox, firmware) se hace en un despliegue coordinado que inic
 
 ### Actualizaciones de máquinas Linux
 
-Cada nodo descarga las listas de paquetes de su máquina cada seis horas (tras un fallo,
-cada hora) y luego mira qué actualizaciones esperan. Cuando no puede saberlo, porque las
+OpsTend descarga las listas de paquetes de cada máquina cada seis horas (tras un fallo,
+cada hora), también en las máquinas a las que solo llega por SSH, y luego mira qué
+actualizaciones esperan. Cuando no puede saberlo, porque las
 listas no llegan desde hace un día, el gestor de paquetes falla o falta un programa
 necesario, **Sistemas** y **Actualizaciones** lo dicen en lugar de mostrar «no hay
 actualizaciones».
+
+En Arch, OpsTend guarda su copia de las listas de paquetes en
+`/var/cache/opstend/checkupdates`, que un reinicio no vacía, y nunca ejecuta
+`pacman -Sy`, que dejaría un sistema actualizado a medias. Hasta que llega la primera
+copia, la página de la máquina dice que las listas se están descargando. En un
+contenedor sin privilegios, el sandbox de descargas de pacman no funciona: la página de
+la máquina pide añadir la línea `DisableSandbox` a `/etc/pacman.conf`. Si falta
+`fakeroot`, se dice de la misma manera.
 
 | Distribución | Actualizaciones encontradas e instaladas | Actualizaciones de seguridad distinguidas | Instala por sí sola (por defecto) |
 | --- | --- | --- | --- |
@@ -292,9 +301,28 @@ OpsTend vuelve atrás. Cuando la actualización ha demostrado estar bien, se eli
 instantáneas de actualizaciones anteriores; la más reciente se queda como vía de vuelta
 hasta que la siguiente actualización haya demostrado estar bien.
 
-No se toma una instantánea de Proxmox cuando OpsTend mismo se ejecuta en la máquina:
-volver atrás también haría retroceder los propios datos de OpsTend. snapper deja `/var`,
-y con ello los datos de OpsTend, intacto. Cuando Proxmox o snapper no puede tomar una
+Cuando un nodo de OpsTend se ejecuta en un invitado de Proxmox, volver a su instantánea
+también haría retroceder su copia de lo que el clúster decidió. Por eso, antes de la
+instantánea:
+
+- **Su voto se presta.** El nodo deja de votar; otro nodo que puede votar ocupa su lugar
+  si lo hay; si no, los demás controladores deciden solos hasta que vuelva. Si dirige el
+  clúster, otro controlador asume la dirección y continúa la tarea. La instantánea solo
+  se toma cuando el nodo tiene la decisión de que ya no vota. Tras volver atrás, se pone
+  al día con los demás como cualquier nodo sin voto, y recupera su voto en cuanto está
+  sano. Un clúster con un solo controlador pasa su voto y la dirección a otro nodo que
+  puede votar; sin él, la máquina no tiene vía de vuelta, y la vista previa dice por qué.
+- **Sus aplicaciones se detienen.** OpsTend detiene las aplicaciones de la máquina y
+  elimina sus contenedores (sus datos se quedan), para que volver atrás no pierda nada
+  de lo que escribieron. Vuelven a arrancar después de la comprobación, o después de
+  volver atrás. La vista previa las nombra con el tiempo de parada previsto: lo mismo
+  que en la última actualización de la máquina, o unos diez minutos, más si la máquina
+  tiene que reiniciarse. Si allí se ejecutan otras aplicaciones que cuando se preparó la
+  actualización, no se cambia nada.
+
+La instantánea que queda dice en su descripción que se excluya el nodo como controlador
+en OpsTend antes de volver a ella a mano. snapper deja `/var`, y con ello los datos de
+OpsTend, intacto; allí no se presta ni se detiene nada. Cuando Proxmox o snapper no puede tomar una
 instantánea (por ejemplo, en un almacenamiento sin instantáneas), no se cambia nada, la
 tarea dice por qué, y durante una semana las siguientes actualizaciones de la máquina se
 ejecutan sin vía de vuelta, como dice su vista previa. Las raíces ZFS quedan fuera: un
