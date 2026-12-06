@@ -71,8 +71,9 @@ class Keys:
         return token
 
     def revoke(self, name: str) -> None:
-        token, _ = self.keys[name]
-        self.keys[name] = (token, True)
+        """As `key revoke --scope read --if-exists`: a name it never saw is not an error."""
+        if name in self.keys:
+            self.keys[name] = (self.keys[name][0], True)
 
     def who(self, token: str) -> str | None:
         found = None
@@ -136,11 +137,11 @@ def provider_adapter(adapter_id: str, command: str, actions_: bool = True) -> Ad
         [
             ControlAction(
                 id=uses.ADD, label="Make a key", service="server",
-                command=[command, "key", "add", "--scope", "read"],
+                command=[command, "key", "add", "--scope", "read", "--"],
             ),
             ControlAction(
                 id=uses.REVOKE, label="Revoke a key", service="server",
-                command=[command, "key", "revoke"],
+                command=[command, "key", "revoke", "--scope", "read", "--if-exists", "--"],
             ),
         ]
         if actions_
@@ -446,7 +447,7 @@ async def test_deploying_gives_the_address_and_a_key_of_its_own_to_the_service_t
     assert (x.slot, x.url, x.provider, x.address, x.port) == (VULN, "https://10.0.0.5:8444", "advisories", "10.0.0.5", 8444)  # fmt: skip
     # The service made the key when OpsTend asked, once, for this application alone.
     assert world.containers.ran == [
-        ("advisories", ["advisories", "key", "add", "--scope", "read", x.key_name], "server")
+        ("advisories", ["advisories", "key", "add", "--scope", "read", "--", x.key_name], "server")
     ]
     assert x.key_name.startswith("guard-") and world.advisories.active() == {x.key_name}
     # Variables of the receiving service only: the address, the authority, the key as a secret.
@@ -783,7 +784,7 @@ async def test_removing_with_its_data_does_the_same_and_a_service_that_is_away_i
     assert world.advisories.active() == {x.key_name}
     world.containers.down.clear()
     await uses.settle(world.rt)  # ... until it is back
-    assert world.advisories.active() == set() and json.loads(world.rt.store.meta(uses.PENDING)) == []  # fmt: skip
+    assert world.advisories.active() == set() and json.loads(world.rt.store.meta(uses.PENDING) or "[]") == []  # fmt: skip
 
 
 async def test_a_service_that_is_gone_took_its_keys_with_it(world):
@@ -953,9 +954,133 @@ async def test_a_service_whose_adapter_cannot_make_keys_yet_is_not_given_a_share
     out = await uses.wire(world.rt, world.stored())
     assert kinds(out.lines) == {VULN: "unable"}
     said = str(out.lines[0].text)
-    assert "action client-key-add" in said and "Update the adapter of the service" in said
+    assert "needs an update" in said and "action client-key-add" in said
     assert out.wired == [] and world.containers.ran == [] and world.rt.store.list("secret") == []
     assert i18n.localize(out.lines[0].text, "it") != said
+
+
+async def test_the_adapter_shipped_with_opstend_says_the_service_needs_an_update_and_nothing_fails(
+    world,
+):
+    """Until the shipped adapter names an image that has the two actions, the application
+    runs without the service, or is not started when it needs it, and the person is told
+    to update the service in their own language."""
+    shipped = load_builtin()["advisories"]
+    assert not {a.id for a in shipped.actions} & {uses.ADD, uses.REVOKE}
+    await world.advisories_at(actions_=False)
+    world.consumer()
+    out = await uses.wire(world.rt, world.stored())
+    assert out.blocked == "" and kinds(out.lines) == {VULN: "unable"}
+    assert str(out.lines[0].text).startswith("The Vulnerability data service needs an update")
+    for lang in ("de", "es", "fr", "it"):
+        assert i18n.localize(out.lines[0].text, lang) != str(out.lines[0].text)
+    fields = await uses.action(world.rt, "wire", {"workload": "guard"})
+    assert fields["fields"]["wiring"] == []
+    blocked, notes = uses.preview(world.rt, world.stored())
+    assert blocked == "" and any("needs an update" in n for n in notes)
+    world.consumer(required=True)
+    with pytest.raises(
+        RuntimeError, match="was not started: The Vulnerability data service needs an update"
+    ):
+        await uses.action(world.rt, "wire", {"workload": "guard"})
+    blocked, _ = uses.preview(world.rt, world.stored())
+    assert "needs an update" in blocked
+    assert world.containers.ran == []
+
+
+async def test_the_commands_of_the_service_are_run_as_it_documents_them(world):
+    await world.advisories_at()
+    world.consumer()
+    await world.wire()
+    (x,) = world.stored().wiring
+    assert world.containers.ran[0][1] == [
+        "advisories",
+        "key",
+        "add",
+        "--scope",
+        "read",
+        "--",
+        x.key_name,
+    ]
+    await uses.unwire(world.rt, world.stored())
+    assert world.containers.ran[1][1] == ["advisories", "key", "revoke", "--scope", "read", "--if-exists", "--", x.key_name]  # fmt: skip
+
+
+async def test_switching_off_a_key_the_service_never_saw_is_done_and_not_asked_again(world):
+    """The service was installed anew and lost its keys: its answer to the revoke is the
+    same as for a key it switched off, and the list of keys to switch off stays empty."""
+    await world.advisories_at()
+    world.consumer()
+    await world.wire()
+    (x,) = world.stored().wiring
+    world.advisories.keys.clear()
+    await uses.unwire(world.rt, world.stored())
+    assert json.loads(world.rt.store.meta(uses.PENDING) or "[]") == []
+    ran = len(world.containers.ran)
+    await uses.settle(world.rt)
+    assert len(world.containers.ran) == ran and world.rt.store.get("secret", x.secret_id) is None
+
+
+async def test_a_key_that_failed_to_be_made_is_not_left_behind_and_its_name_is_not_used_again(
+    world,
+):
+    await world.advisories_at()
+    world.consumer()
+    real = world.containers.run_command
+    lost = {"n": 0}
+
+    async def reply_lost(workload_id, command, service):
+        out = await real(workload_id, command, service)
+        if command[2] == "add" and lost["n"] == 0:
+            lost["n"] = 1  # the service made the key and the answer never came
+            raise RuntimeError("The command failed with code 255: connection lost")
+        return out
+
+    world.containers.run_command = reply_lost  # type: ignore[method-assign]
+    out = await uses.wire(world.rt, world.stored())
+    assert kinds(out.lines) == {VULN: "unable"} and out.wired == []
+    first = next(c[1][-1] for c in world.containers.ran if c[1][2] == "add")
+    assert world.advisories.active() == set()  # the name was switched off again
+    assert world.rt.store.list("secret") == []
+    await world.wire()  # a new try
+    adds = [c[1][-1] for c in world.containers.ran if c[1][2] == "add"]
+    assert len(adds) == 2 and len(set(adds)) == 2 and first != world.stored().wiring[0].key_name
+    assert world.advisories.active() == {world.stored().wiring[0].key_name}
+    assert json.loads(world.rt.store.meta(uses.PENDING) or "[]") == []
+    # When it cannot be switched off either, the name waits in the list until it can.
+    world.containers.down.add("advisories")
+    world.consumer("other")
+    out = await uses.wire(world.rt, world.stored("other"))
+    assert [p["provider"] for p in json.loads(world.rt.store.meta(uses.PENDING))] == ["advisories"]
+
+
+async def test_a_service_that_lost_its_keys_but_kept_its_authority_gets_the_application_a_new_one(
+    world,
+):
+    await world.advisories_at()
+    world.consumer()
+    await world.wire()
+    first = world.stored().wiring[0]
+    world.advisories.keys.clear()  # the data volume is gone; the authority is the same
+    asked: dict[str, float] = {}
+    refused = await uses.check_keys(world.rt, asked)
+    (item,) = uses.due(world.rt, refused)
+    assert "no longer accepts the key of Guard" in str(item["reason"])
+    for lang in ("de", "es", "fr", "it"):
+        assert i18n.localize(item["reason"], lang) != str(item["reason"])
+    from opstend.selfmanage.service_uses import propose
+
+    (proposal,) = propose([item], lambda i: "Guard")
+    assert proposal.steps[0].action == "workload.rewire"
+    made = await world.wire()  # what the job does: not the same key again
+    second = world.stored().wiring[0]
+    assert second.key_name != first.key_name and second.secret_id != first.secret_id
+    assert made["outcome"].old == [first] and world.advisories.active() == {second.key_name}
+    await uses.action(world.rt, "done", made)
+    assert (
+        json.loads(world.rt.store.meta(uses.PENDING) or "[]") == []
+    )  # the old name: nothing to do
+    assert await uses.check_keys(world.rt, {}) == set()
 
 
 async def test_a_service_that_prints_no_key_or_fails_is_reported_without_its_output(world):

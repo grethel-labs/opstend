@@ -304,8 +304,8 @@ def _actions(rt: Runtime, found: Provided) -> tuple[Any, Any]:
         if needed not in listed:
             raise Unavailable(
                 tr(
-                    "The {service} service cannot give each application a key of its own yet: its "
-                    "adapter has no action {action}. Update the adapter of the service.",
+                    "The {service} service needs an update before it can give each application a key "
+                    "of its own: its adapter has no action {action}.",
                     service=_title(found.slot),
                     action=needed,
                 ),
@@ -341,6 +341,7 @@ async def issue(rt: Runtime, found: Provided, key_name: str) -> str:
     try:
         output = await _run(rt, found.workload, add, key_name)
     except RuntimeError as exc:
+        await _forget(rt, found.workload, key_name)
         raise Unavailable(
             tr(
                 "The {service} service did not make a key: {reason}",
@@ -351,6 +352,7 @@ async def issue(rt: Runtime, found: Provided, key_name: str) -> str:
         ) from None
     first = next((line.strip() for line in output.splitlines() if line.strip()), "")
     if not TOKEN.fullmatch(first):
+        await _forget(rt, found.workload, key_name)
         raise Unavailable(
             tr(
                 "The {service} service did not print a key where its action {action} should.",
@@ -360,6 +362,13 @@ async def issue(rt: Runtime, found: Provided, key_name: str) -> str:
             "unable",
         )
     return first
+
+
+async def _forget(rt: Runtime, provider: str, key_name: str) -> None:
+    """A try to make a key failed, and the service may have made it before it failed: the
+    name is switched off, or kept in the list until it can be. The name is never used again."""
+    if not await revoke(rt, provider, key_name):
+        await _keep_pending(rt, [*_pending(rt), {"provider": provider, "key_name": key_name}])
 
 
 async def revoke(rt: Runtime, provider: str, key_name: str) -> bool:
@@ -458,7 +467,9 @@ class Outcome:
 
 
 def _key_name(workload: str) -> str:
-    return f"{workload}-{pysecrets.token_hex(3)}"
+    # A service uses a name once, also after the key is switched off: every key gets a new one,
+    # also when an earlier try failed.
+    return f"{workload}-{pysecrets.token_hex(4)}"
 
 
 def _same(old: Wired, found: Provided) -> bool:
@@ -482,6 +493,8 @@ async def wire(rt: Runtime, w: Workload, rotate: bool = False) -> Outcome:
             found = provided(rt, use.slot)
             before = held.get(use.slot)
             reuse = before is not None and not rotate and _same(before, found)
+            if before is not None and reuse and await accepted(rt, before) is False:
+                reuse = False  # the service lost its keys (its data was made anew): a new one
             if before is not None and reuse:
                 key_name, secret_id = before.key_name, before.secret_id
             else:
@@ -768,6 +781,7 @@ def preview(rt: Runtime, w: Workload) -> tuple[Any, list[Any]]:
     for use in w.uses:
         try:
             found = provided(rt, use.slot)
+            _actions(rt, found)  # a service that cannot make a key is not "connected"
             notes.append(
                 tr(
                     "Is connected to the {service} service at {url}, with a key of its own.",

@@ -3378,7 +3378,7 @@
  "May also reach the service it uses at {address} on port {port}, and nothing else there.": "Puede alcanzar además el servicio que usa en {address}, puerto {port}, y nada más allí.",
  "Starts without the {service} service ({reason}) and is connected to it as soon as it is there.": "Arranca sin el servicio de {service} ({reason}) y se conecta a él en cuanto exista.",
  "The way to the services of applications could not be set on {host}: {reason}": "No se pudo establecer en {host} la vía hacia los servicios de las aplicaciones: {reason}",
- "The {service} service cannot give each application a key of its own yet: its adapter has no action {action}. Update the adapter of the service.": "El servicio de {service} aún no puede dar a cada aplicación una clave propia: su adaptador no tiene la acción {action}. Actualice el adaptador del servicio.",
+ "The {service} service needs an update before it can give each application a key of its own: its adapter has no action {action}.": "El servicio de {service} necesita una actualización antes de poder dar a cada aplicación una clave propia: su adaptador no tiene la acción {action}.",
  "The {service} service did not make a key: {reason}": "El servicio de {service} no creó una clave: {reason}",
  "The {service} service did not print a key where its action {action} should.": "El servicio de {service} no imprimió una clave donde su acción {action} debía hacerlo.",
  "The {service} service is another one now": "El servicio de {service} es ahora otro",

@@ -347,12 +347,21 @@ actions of the adapter (see `actions`), run in a one-off container beside the se
 
 | Action id | Command | Must |
 | --- | --- | --- |
-| `client-key-add` | the action's command, then the name of the client (lowercase letters, digits, dashes, at most 63) | make a key that opens this service only, with the least right it needs (read), and print it on the **first line** of its output; nothing else about the key is stored by OpsTend but the sealed key |
-| `client-key-revoke` | the action's command, then the same name | switch that key off, and no other, without a restart; asking again for a key already switched off is not an error |
+| `client-key-add` | the action's command, then the name of the client | make a key that opens this service only, with the least right it needs (read), and print it alone on the **first line** of its output |
+| `client-key-revoke` | the action's command, then the same name | switch that key off, and no other, without a restart. It must succeed when the key is switched off already or the service never saw the name (for example after its data was made anew), so that OpsTend can repeat it until it knows it was heard |
+
+The name is made by OpsTend (`<application>-<8 hex digits>`; lowercase letters, digits and
+dashes, at most 63) and is new for every key, also after a failed try; a service may use a
+name only once. It is appended as the last argument, and a command should end in `--` so that the name
+is never taken for an option; the advisories service has the actions `client-key-add` (`advisories key add --scope read --`)
+and `client-key-revoke` (`advisories key revoke --scope read --if-exists --`). When a try to
+make a key fails, OpsTend switches that name off again. When a service has lost its keys,
+it refuses the application's key; OpsTend finds that (it asks the service with the key
+every ten minutes), proposes the job `workload.rewire` and the application gets a new key.
 
 The service finds the key by comparing in constant time, and keeps the keys apart per
-client. A service that does not have the actions is reported to the person, and the
-application is not given a shared key instead.
+client. A service whose adapter does not have the actions yet is reported to the person ("needs an
+update"), and the application is not given a shared key instead.
 
 ## Not built
 
