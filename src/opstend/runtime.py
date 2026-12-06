@@ -286,6 +286,7 @@ class Runtime:
         self.engine.on_change(
             lambda job: self.publish({"type": "job", "id": job.id, "state": job.state})
         )
+        self.engine.on_change(self._secrets_follow_job)
         self.audit.subscribe(lambda e: self.publish({"type": "event", "entry": e}))
         self._config_provider: tuple[ProviderConfig, str | None] | None = None
         if config.zorec.provider != "none":
@@ -1724,6 +1725,19 @@ class Runtime:
     async def _watch_entry(self) -> None:
         if self.store.list("publication"):
             await entry_service.observe(self.entry_ctx())
+
+    async def _secrets_follow_job(self, job: Job) -> None:
+        """A node that starts an application gets to read its secrets as the step begins,
+        and loses that as it ends (see `secretstore.follow_job`). Only the leader writes
+        OpenBao's policies; a failure here is the job's own to find, never a reason to
+        stop saving it.
+        """
+        if self.raft.role != Role.LEADER:
+            return
+        try:
+            await secretstore.follow_job(self, job)
+        except Exception:
+            log.warning("the access of nodes to secrets could not follow a job", exc_info=True)
 
     async def _watch_secrets(self) -> None:
         await asyncio.to_thread(secretstore.watch_sync, self)

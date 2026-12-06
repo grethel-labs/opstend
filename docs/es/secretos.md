@@ -51,7 +51,10 @@ Cada nodo inicia sesión en OpenBao con su propio certificado de clúster (el m�
 certificados de OpenBao, ligado al id del nodo) y recibe una política propia:
 
 - **por sí solo**, un nodo puede leer los secretos de las aplicaciones de su máquina;
-  cuando una aplicación se mueve, el acceso a sus secretos se mueve con ella;
+  cuando una aplicación se mueve, el acceso a sus secretos se mueve con ella. Un nodo que
+  va a iniciar una aplicación – el destino de un traslado o de una recuperación, un
+  sandbox – puede leer sus secretos desde que empieza el paso de su tarea, y ya no
+  cuando ese paso termina, salvo que la aplicación se haya quedado allí;
 - **más** lo concede una persona en **Ajustes → Secretos → Acceso por nodo**: un área
   (`apps/<application>/` o una tuya bajo `opstend/`), para leer o para leer y cambiar, con
   un motivo. Los nodos de otra sede están marcados; quien se apodere de uno puede leer lo

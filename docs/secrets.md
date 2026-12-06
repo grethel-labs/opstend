@@ -47,7 +47,10 @@ Each node signs in to OpenBao with its own cluster certificate (OpenBao's certif
 method, bound to the node's id) and gets a policy of its own:
 
 - **by itself**, a node may read the secrets of the applications on its machine; when an
-  application moves, its secrets' access moves with it;
+  application moves, its secrets' access moves with it. A node that is about to start an
+  application - the target of a move or of a recovery, a sandbox - may read that
+  application's secrets from the moment its job's step begins, and no longer once the step
+  is over, unless the application stayed there;
 - **more**, a person grants under **Settings → Secrets → Access per node**: an area
   (`apps/<application>/` or one of your own under `opstend/`), to read or to read and
   change, with a reason. Nodes at another site are marked; whoever takes one over can

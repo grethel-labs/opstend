@@ -53,7 +53,10 @@ Zertifikatsmethode von OpenBao, gebunden an die ID des Knotens) und bekommt eine
 Policy:
 
 - **von selbst** darf ein Knoten die Geheimnisse der Anwendungen auf seinem Rechner lesen;
-  zieht eine Anwendung um, zieht der Zugriff auf ihre Geheimnisse mit;
+  zieht eine Anwendung um, zieht der Zugriff auf ihre Geheimnisse mit. Ein Knoten, der eine
+  Anwendung gleich startet – das Ziel eines Umzugs oder einer Wiederherstellung, eine
+  Sandbox –, darf ihre Geheimnisse lesen, sobald der Schritt ihres Auftrags beginnt, und
+  nicht mehr, wenn er vorbei ist, außer die Anwendung ist dort geblieben;
 - **mehr** gewährt eine Person unter **Einstellungen → Geheimnisse → Zugriff je Knoten**:
   einen Bereich (`apps/<application>/` oder einen eigenen unter `opstend/`), zum Lesen oder
   zum Lesen und Ändern, mit einem Grund. Knoten an einem anderen Standort sind markiert;
