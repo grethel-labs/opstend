@@ -577,20 +577,50 @@ def test_piwheels_only_for_the_pythons_it_builds_for(tmp_path, monkeypatch):
     assert not selfupdate.piwheels_builds_for(venv("3.15.2"))
     ran: list = []
 
+    envs: list = []
+
     def run(argv, **kw):
         ran.append(argv)
+        envs.append(kw.get("env") or {})
+        if argv[1] == "venv":  # what uv writes into a new environment
+            dest = Path(argv[-1])
+            dest.mkdir(parents=True)
+            (dest / "pyvenv.cfg").write_text(f"version_info = {dest.name}\n")
         return subprocess.CompletedProcess(argv, 0)
 
     monkeypatch.setattr(selfupdate.subprocess, "run", run)
     monkeypatch.setattr(selfupdate.platform, "machine", lambda: "armv7l")
     up = selfupdate.SelfUpdater(Layout(tmp_path), "1.0.0")
     for python, version in ((selfupdate.PYTHON, "3.15.2"), ("/old/python3", "3.13.18")):
-        dest = tmp_path / "r" / version
-        monkeypatch.setattr(selfupdate.shutil, "rmtree", lambda path: None)  # the fake venv stays
-        dest.mkdir(parents=True)
-        (dest / "pyvenv.cfg").write_text(f"version_info = {version}\n")
-        up._environment("uv", {}, python, dest, tmp_path / "w.whl", [])
+        up._environment("uv", {}, python, tmp_path / "r" / version, tmp_path / "w.whl", [])
         uses = "--extra-index-url" in ran[-1]
         assert uses == (version != "3.15.2")
+        assert ("CC" in envs[-1]) == (version == "3.15.2")  # see the next test
     script = (Path(__file__).resolve().parents[1] / "packaging" / "install.sh").read_text()
     assert "sys.version_info >= (3, 14)" in script.split("piwheels.org")[0][-400:]
+
+
+def test_packages_build_on_armv7_with_gcc_despite_clangs_flags(tmp_path, monkeypatch):
+    """Regression: cffi did not build for Python 3.15 on armv7, whose flags hold two
+    that only clang knows.
+    """
+    import subprocess
+
+    from opstend.updates import selfupdate
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "cc").write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    (bin_dir / "cc").chmod(0o755)
+    wrapper = selfupdate.arm_compiler(tmp_path)
+    args = ["-fno-omit-frame-pointer", "-mno-omit-leaf-frame-pointer", "-marm", "-mno-thumb"]
+    out = subprocess.run(
+        [wrapper, *args, "-c", "a b.c"],
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    assert out == ["-fno-omit-frame-pointer", "-marm", "-c", "a b.c"]
+    script = (Path(__file__).resolve().parents[1] / "packaging" / "install.sh").read_text()
+    assert "|".join(selfupdate.CLANG_ONLY) in script

@@ -35,6 +35,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 from dataclasses import dataclass
@@ -106,6 +107,27 @@ def piwheels_builds_for(venv: Path) -> bool:
         return True
     found = re.search(r"^version(?:_info)?\s*=\s*([\d.]+)", cfg, re.M)
     return found is None or _numbers(found.group(1))[:2] < (3, 14)
+
+
+# python-build-standalone builds Python 3.15 for armv7 with clang, and its build flags
+# hold two that GCC does not know on 32-bit ARM (-mno-thumb is GCC's default with
+# -marm; the other only keeps leaf frame pointers). Builds from 20261123 on leave them
+# out. Until then, the compiler call goes without them (packaging/install.sh does the
+# same).
+CLANG_ONLY = ("-mno-omit-leaf-frame-pointer", "-mno-thumb")
+
+
+def arm_compiler(directory: Path) -> str:
+    """A `cc` that leaves out `CLANG_ONLY`, for building packages on armv7."""
+    script = directory / "cc"
+    script.write_text(
+        "#!/bin/sh\n"
+        f'for a do shift; case "$a" in {"|".join(CLANG_ONLY)}) ;; *) set -- "$@" "$a" ;; '
+        "esac; done\n"
+        'exec cc "$@"\n'
+    )
+    script.chmod(0o755)
+    return str(script)
 
 
 def brought(root: Path = Path("/opt/opstend")) -> bool:
@@ -577,24 +599,29 @@ class SelfUpdater:
         if python == PYTHON:
             venv[2:2] = ["--managed-python"]
         subprocess.run(venv, check=True, env=env)
+        armv7 = platform.machine().startswith("armv7")
         extra = (
             ["--extra-index-url", "https://www.piwheels.org/simple"]
-            if platform.machine().startswith("armv7") and piwheels_builds_for(dest)
+            if armv7 and piwheels_builds_for(dest)
             else []
         )
-        target = {**env, "VIRTUAL_ENV": str(dest)}
         install = [uv, "pip", "install", "-q", *extra]
-        try:
-            subprocess.run([*install, *pins, f"{wheel}[signing]"], check=True, env=target)
-        except subprocess.CalledProcessError:
-            # piwheels builds for armv7 can lag behind: there, versions at least two weeks old.
-            if not (extra and pins):
-                raise
-            subprocess.run(
-                [*install, "--exclude-newer", two_weeks_ago(), f"{wheel}[signing]"],
-                check=True,
-                env=target,
-            )
+        with tempfile.TemporaryDirectory() as tools:
+            target = {**env, "VIRTUAL_ENV": str(dest)}
+            if armv7 and not extra:
+                target["CC"] = arm_compiler(Path(tools))
+            try:
+                subprocess.run([*install, *pins, f"{wheel}[signing]"], check=True, env=target)
+            except subprocess.CalledProcessError:
+                # piwheels builds for armv7 can lag behind: there, versions at least two
+                # weeks old.
+                if not (extra and pins):
+                    raise
+                subprocess.run(
+                    [*install, "--exclude-newer", two_weeks_ago(), f"{wheel}[signing]"],
+                    check=True,
+                    env=target,
+                )
 
     def apply(self, rel: Release, health_url: str) -> str:
         """Install, switch, restart and confirm. Returns the active version afterwards."""
