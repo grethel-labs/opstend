@@ -108,6 +108,8 @@ log = logging.getLogger("opstend")
 UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 # What this version does that the rest of the cluster relies on.
 FEATURES = ["fence", releases.FEATURE, views.FEATURE, datakey.FEATURE, PSK_FEATURE]
+if tlsgroups.hybrid_available():
+    FEATURES.append(tlsgroups.FEATURE)
 RELEASE_CHECK = timedelta(hours=6)
 SOON_SECONDS = 2.0  # when a background task could not run yet
 VIEW_TIMEOUT = 5.0  # for a view to arrive, plus time for its size
@@ -625,6 +627,9 @@ class Runtime:
             self._tasks.append(
                 asyncio.create_task(self._loop(self._certificates, 10.0, leader_only=False))
             )
+            self._tasks.append(
+                asyncio.create_task(self._loop(self._tls_policy, 10.0, leader_only=False))
+            )
         self._tasks.append(asyncio.create_task(self.raft.run()))
         self._tasks.append(asyncio.create_task(self._loop(self.dispatch, 1.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._reconcile, 20.0)))
@@ -703,6 +708,7 @@ class Runtime:
                 self.identity.bootstrap(cfg.cluster.name, cfg.node.id, [cfg.node.address])
                 log.info("created a new cluster %s", cfg.cluster.name)
         peers = {**json.loads(self.store.meta("peers") or "{}"), **cfg.cluster.peers}
+        self.identity.post_quantum = self._post_quantum_between_nodes()
         self._client_tls = self.identity.client_context()
         self.raft.transport = HttpTransport(peers, self._client_tls, refused=self._refused)
         host, _, port = cfg.listen.cluster.rpartition(":")
@@ -1156,6 +1162,30 @@ class Runtime:
         fixed = await self.vpn().enforce()
         if fixed:
             self.audit.record("opstend", "vpn.enforce", "vpn/site", detail={"nodes": fixed})
+
+    def _post_quantum_between_nodes(self) -> bool:
+        """Refuse classical key exchange between nodes only while every node can do the
+        hybrid one (see tlsgroups); otherwise a node would lose contact.
+        """
+        features = [
+            list(n.get("features") or [])
+            for n in self.store.list("node")
+            if n.get("state") != NodeState.LEFT
+        ]
+        return tlsgroups.strict_between(features, self.config.cluster.post_quantum == "required")
+
+    async def _tls_policy(self) -> None:
+        """Follow the nodes' abilities: strict once all can, relaxed when one cannot."""
+        if self.identity is None or getattr(self, "_cluster_config", None) is None:
+            return
+        strict = self._post_quantum_between_nodes()
+        if strict == self.identity.post_quantum:
+            return
+        self.identity.post_quantum = strict
+        for ctx in (getattr(self, "_client_tls", None), self._cluster_config.ssl):
+            if ctx is not None:
+                tlsgroups.cluster(ctx, strict)
+        log.info("%s", tlsgroups.describe(strict))
 
     async def _vpn_keys(self) -> None:
         """Preshared keys of the site VPN: new ones, daily ones, after a node left."""
