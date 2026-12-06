@@ -77,3 +77,15 @@ def test_a_running_firewalld_lets_the_cluster_and_the_web_app_in():
     block = text.split("firewall-cmd -q --state")[1].split("\nfi\n")[0]
     assert "--add-port=8443/tcp" in block and "--add-port=47471/tcp" in block
     assert "--permanent" in block and "--reload" in block
+
+
+def test_the_installer_gives_up_on_a_new_release_that_does_not_answer_in_time():
+    """Regression (lab): with the web port silent, each health check waited for TCP to
+    give up, about two minutes, ten times over, before going back to the old release.
+    """
+    import re
+
+    text = INSTALLER.read_text()
+    loop = text.split("ok=no\n", 1)[1].split("\ndone\n", 1)[0]
+    check = re.search(r"curl [^;]*https://127\.0\.0\.1:8443/api/session", loop).group(0)
+    assert "--max-time" in check or re.search(r"(^| )-m ", check), check
