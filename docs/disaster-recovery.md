@@ -71,22 +71,57 @@ fleet](backups.md#outside-the-fleet) bring the data back.
 
 ## No controller is left
 
-You need a copy and the recovery code. Take the newest `.opr` file from the folder
-`recovery` of any node that survived, use the one you downloaded, or fetch it from the
-storage outside the fleet with [restic](https://restic.net) (`apt install restic`, or
-your distribution's package) - the repository's password is the one OpsTend showed when
-you set it up:
+You need a copy and the recovery code. Install OpsTend on a fresh machine as usual and
+**do not set it up** as a new OpsTend. Then take one of these ways.
+
+### From the storage outside the fleet, in the app
+
+With [storage outside the fleet](backups.md#outside-the-fleet) set up, the newest copy is
+there. You need what you entered in **Settings → Off-site** (S3: server address, bucket,
+folder, access and secret key; SFTP: server, port, user, folder, host key and private
+key), the repository password OpsTend showed then, and the recovery code.
+
+1. Open the link the installer printed. On the first screen choose **Restore my
+   OpsTend**.
+2. Enter the storage and the repository password, then **Look for copies**. OpsTend
+   lists the copies there with time and size; the newest is chosen.
+3. Enter the recovery code. To take the place of a certain lost controller, open **Take
+   the place of another lost controller** and enter its name; empty means the first
+   controller in the copy. Choose **Restore**.
+4. The machine restarts with the restored state. Sign in with your account as before.
+
+The setup code guards this screen like every other first step. The storage's details,
+its password and the recovery code are used for this one restore: OpsTend does not keep,
+log or show them. The copy is checked like a file given to `opstend recovery restore`:
+its size is bounded, and it has to open with the recovery code. Nothing on the machine
+changes until it does.
+
+### From the storage outside the fleet, on the command line
+
+Without a browser, `opstend recovery fetch` lists the copies there and saves one (the
+newest, or the one named with `--copy`). It uses the restic OpsTend installs. The
+repository password comes from `--password-file` or `RESTIC_PASSWORD`, S3 keys from
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`; what is missing, it asks for.
 
 ```sh
-# S3: also AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY; SFTP: -r sftp:user@host:/path
-export RESTIC_REPOSITORY=s3:https://s3.example.com/bucket/prefix RESTIC_PASSWORD=…
-restic restore latest --tag opstend-state --target /root/opstend-copy
-find /root/opstend-copy -name 'opstend-state-*.opr'
+# S3
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder --list
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder
+# SFTP
+sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
+  --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
 ```
 
-1. Install OpsTend on a fresh machine as usual. **Do not set it up** in the browser.
-2. See what the copy is, without a code: `opstend recovery show opstend-state-….opr`
-3. Restore it. Name one of the lost controllers; the new machine takes its place, so
+It saves `opstend-state-….opr` into the current folder (`--to` names another one) and
+never overwrites a file. Then restore it as below.
+
+### From a file
+
+Take the newest `.opr` file from the folder `recovery` of any node that survived, the one
+you downloaded, or the one `opstend recovery fetch` saved.
+
+1. See what the copy is, without a code: `opstend recovery show opstend-state-….opr`
+2. Restore it. Name one of the lost controllers; the new machine takes its place, so
    that surviving machines recognise it:
 
    ```sh
@@ -96,7 +131,7 @@ find /root/opstend-copy -name 'opstend-state-*.opr'
    ```
 
    It asks for the recovery code. `--code-file` reads it from a file instead.
-4. Sign in with your account as before.
+3. Sign in with your account as before.
 
 What to expect:
 

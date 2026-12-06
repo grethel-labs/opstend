@@ -127,6 +127,11 @@ export function gb(mb: number | null | undefined) {
   return mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GiB` : `${mb} MiB`;
 }
 
+/** A file's size: KiB below one MiB, else MiB with one decimal. */
+export function size(bytes: number) {
+  return bytes < 1048576 ? `${Math.max(1, Math.round(bytes / 1024))} KiB` : `${(bytes / 1048576).toFixed(1)} MiB`;
+}
+
 export function pct(v: number | null | undefined) {
   return v == null ? "–" : `${Math.round(v)} %`;
 }

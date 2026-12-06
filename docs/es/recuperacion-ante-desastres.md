@@ -76,23 +76,63 @@ traen los datos de vuelta.
 
 ## No queda ningún controlador
 
-Necesitas una copia y el código de recuperación. Toma el archivo `.opr` más reciente de
-la carpeta `recovery` de cualquier nodo que haya sobrevivido, usa el que descargaste, o
-tráelo del almacenamiento fuera de la flota con [restic](https://restic.net)
-(`apt install restic`, o el paquete de tu distribución) – la contraseña del repositorio
-es la que OpsTend mostró al configurarlo:
+Necesitas una copia y el código de recuperación. Instala OpsTend en una máquina nueva
+como siempre y **no lo configures** como un OpsTend nuevo. Luego toma uno de estos
+caminos.
+
+### Desde el almacenamiento fuera de la flota, en la app
+
+Con un [almacenamiento fuera de la flota](copias-de-seguridad.md#fuera-de-la-flota)
+configurado, la copia más reciente está allí. Necesitas lo que introdujiste en
+**Ajustes → Fuera de las instalaciones** (S3: dirección del servidor, bucket, carpeta,
+clave de acceso y clave secreta; SFTP: servidor, puerto, usuario, carpeta, clave del host
+y clave privada), la contraseña del repositorio que OpsTend mostró entonces y el código
+de recuperación.
+
+1. Abre el enlace que imprimió el instalador. En la primera pantalla elige **Restaurar mi
+   OpsTend**.
+2. Introduce el almacenamiento y la contraseña del repositorio, y luego **Buscar copias**.
+   OpsTend lista las copias que hay allí con fecha y tamaño; la más reciente está
+   elegida.
+3. Introduce el código de recuperación. Para ocupar el lugar de un controlador perdido
+   concreto, abre **Ocupar el lugar de otro controlador perdido** e introduce su nombre;
+   vacío significa el primer controlador de la copia. Elige **Restaurar**.
+4. La máquina se reinicia con el estado restaurado. Inicia sesión con tu cuenta como
+   antes.
+
+El código de configuración protege esta pantalla como cualquier otro primer paso. Los
+datos del almacenamiento, su contraseña y el código de recuperación solo se usan para
+esta restauración: OpsTend no los guarda, no los registra y no los muestra. La copia se
+comprueba como un archivo dado a `opstend recovery restore`: su tamaño está limitado y
+tiene que abrirse con el código de recuperación. Hasta entonces nada cambia en la
+máquina.
+
+### Desde el almacenamiento fuera de la flota, en la línea de comandos
+
+Sin navegador, `opstend recovery fetch` lista las copias que hay allí y guarda una (la
+más reciente, o la indicada con `--copy`). Usa el restic que instala OpsTend. La
+contraseña del repositorio viene de `--password-file` o `RESTIC_PASSWORD`, las claves S3
+de `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY`; lo que falta, lo pregunta.
 
 ```sh
-# S3: also AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY; SFTP: -r sftp:user@host:/path
-export RESTIC_REPOSITORY=s3:https://s3.example.com/bucket/prefix RESTIC_PASSWORD=…
-restic restore latest --tag opstend-state --target /root/opstend-copy
-find /root/opstend-copy -name 'opstend-state-*.opr'
+# S3
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder --list
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder
+# SFTP
+sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
+  --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
 ```
 
-1. Instala OpsTend en una máquina nueva como siempre. **No lo configures** en el
-   navegador.
-2. Mira qué es la copia, sin código: `opstend recovery show opstend-state-….opr`
-3. Restáurala. Nombra uno de los controladores perdidos; la máquina nueva ocupa su
+Guarda `opstend-state-….opr` en la carpeta actual (`--to` indica otra) y nunca
+sobrescribe un archivo. Luego restáurala como se indica abajo.
+
+### Desde un archivo
+
+Toma el archivo `.opr` más reciente de la carpeta `recovery` de cualquier nodo que haya
+sobrevivido, el que descargaste o el que guardó `opstend recovery fetch`.
+
+1. Ver qué es la copia, sin código: `opstend recovery show opstend-state-….opr`
+2. Restáurala. Nombra uno de los controladores perdidos; la nueva máquina ocupa su
    lugar, para que las máquinas supervivientes la reconozcan:
 
    ```sh
@@ -101,8 +141,8 @@ find /root/opstend-copy -name 'opstend-state-*.opr'
    sudo systemctl start opstend
    ```
 
-   Pide el código de recuperación. `--code-file` lo lee en cambio de un archivo.
-4. Inicia sesión con tu cuenta como antes.
+   Pide el código de recuperación. `--code-file` lo lee de un archivo en su lugar.
+3. Inicia sesión con tu cuenta como antes.
 
 Qué esperar:
 

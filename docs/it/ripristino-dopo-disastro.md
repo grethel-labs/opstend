@@ -74,23 +74,59 @@ Se sono sparite anche le macchine che conservavano i backup delle applicazioni, 
 
 ## Non resta nessun controller
 
-Ti servono una copia e il codice di ripristino. Prendi il file `.opr` più recente dalla
-cartella `recovery` di un qualsiasi nodo sopravvissuto, usa quello che hai scaricato,
-oppure recuperalo dallo storage fuori dalla flotta con [restic](https://restic.net)
-(`apt install restic`, o il pacchetto della tua distribuzione) – la password del
-repository è quella che OpsTend ha mostrato durante la configurazione:
+Servono una copia e il codice di ripristino. Installa OpsTend su una macchina nuova come
+al solito e **non configurarlo** come un nuovo OpsTend. Poi scegli una di queste strade.
+
+### Dall'archivio fuori dalla flotta, nell'app
+
+Con un [archivio fuori dalla flotta](backup.md#fuori-dalla-flotta) configurato, la copia
+più recente è lì. Serve ciò che hai inserito in **Impostazioni → Fuori sede** (S3:
+indirizzo del server, bucket, cartella, chiave di accesso e chiave segreta; SFTP: server,
+porta, utente, cartella, chiave dell'host e chiave privata), la password del repository
+che OpsTend ha mostrato allora e il codice di ripristino.
+
+1. Apri il link stampato dall'installatore. Nella prima schermata scegli **Ripristina il
+   mio OpsTend**.
+2. Inserisci l'archivio e la password del repository, poi **Cerca copie**. OpsTend elenca
+   le copie presenti con data e dimensione; è scelta la più recente.
+3. Inserisci il codice di ripristino. Per prendere il posto di un certo controller perso,
+   apri **Prendere il posto di un altro controller perso** e inserisci il suo nome; vuoto
+   significa il primo controller della copia. Scegli **Ripristina**.
+4. La macchina si riavvia con lo stato ripristinato. Accedi con il tuo account come prima.
+
+Il codice di configurazione protegge questa schermata come ogni altro primo passo. I dati
+dell'archivio, la sua password e il codice di ripristino servono solo per questo
+ripristino: OpsTend non li conserva, non li registra e non li mostra. La copia viene
+controllata come un file dato a `opstend recovery restore`: la sua dimensione è limitata
+e deve aprirsi con il codice di ripristino. Fino ad allora sulla macchina non cambia
+nulla.
+
+### Dall'archivio fuori dalla flotta, dalla riga di comando
+
+Senza browser, `opstend recovery fetch` elenca le copie presenti e ne salva una (la più
+recente, o quella indicata con `--copy`). Usa il restic che OpsTend installa. La password
+del repository viene da `--password-file` o `RESTIC_PASSWORD`, le chiavi S3 da
+`AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`; ciò che manca, lo chiede.
 
 ```sh
-# S3: also AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY; SFTP: -r sftp:user@host:/path
-export RESTIC_REPOSITORY=s3:https://s3.example.com/bucket/prefix RESTIC_PASSWORD=…
-restic restore latest --tag opstend-state --target /root/opstend-copy
-find /root/opstend-copy -name 'opstend-state-*.opr'
+# S3
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder --list
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder
+# SFTP
+sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
+  --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
 ```
 
-1. Installa OpsTend su una macchina nuova come al solito. **Non configurarlo** nel
-   browser.
-2. Guarda che cos'è la copia, senza codice: `opstend recovery show opstend-state-….opr`
-3. Ripristinala. Indica uno dei controller persi; la nuova macchina prende il suo posto,
+Salva `opstend-state-….opr` nella cartella corrente (`--to` ne indica un'altra) e non
+sovrascrive mai un file. Poi ripristinalo come sotto.
+
+### Da un file
+
+Prendi il file `.opr` più recente dalla cartella `recovery` di un nodo sopravvissuto,
+quello che hai scaricato, o quello che `opstend recovery fetch` ha salvato.
+
+1. Vedere cos'è la copia, senza codice: `opstend recovery show opstend-state-….opr`
+2. Ripristinala. Indica uno dei controller persi; la nuova macchina prende il suo posto,
    così le macchine sopravvissute la riconoscono:
 
    ```sh
@@ -100,7 +136,7 @@ find /root/opstend-copy -name 'opstend-state-*.opr'
    ```
 
    Chiede il codice di ripristino. `--code-file` lo legge invece da un file.
-4. Accedi con il tuo account come prima.
+3. Accedi con il tuo account come prima.
 
 Cosa aspettarsi:
 

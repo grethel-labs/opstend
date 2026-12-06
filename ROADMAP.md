@@ -162,9 +162,8 @@ MikroTik (they read; see *Built*), incremental
 local backups, release notes and advisories of applications, QDevice and ZFS
 replication, reading documentation on the web, acceptance on real hardware.
 
-Found on the way to 1.0 and still open: OpsTend's own copy is fetched from the storage
-outside the fleet with restic by hand, not in the app; nothing stops two machines from
-being restored as the same controller.
+Found on the way to 1.0 and still open: nothing stops two machines from being restored
+as the same controller.
 
 ### Decided for after 1.0
 

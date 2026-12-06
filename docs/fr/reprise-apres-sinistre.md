@@ -77,23 +77,63 @@ copies [hors du parc](sauvegardes.md#hors-du-parc) ramènent les données.
 
 ## Il ne reste aucun contrôleur
 
-Il vous faut une copie et le code de récupération. Prenez le fichier `.opr` le plus
-récent du dossier `recovery` de n'importe quel nœud qui a survécu, utilisez celui que
-vous avez téléchargé, ou récupérez-le dans le stockage hors du parc avec
-[restic](https://restic.net) (`apt install restic`, ou le paquet de votre distribution) –
-le mot de passe du dépôt est celui qu'OpsTend a affiché lors de la configuration :
+Il vous faut une copie et le code de récupération. Installez OpsTend sur une machine
+neuve comme d'habitude et **ne le configurez pas** comme un nouvel OpsTend. Puis prenez
+l'une de ces voies.
+
+### Depuis le stockage hors du parc, dans l'application
+
+Avec un [stockage hors du parc](sauvegardes.md#hors-du-parc) configuré, la copie la plus
+récente s'y trouve. Il vous faut ce que vous avez saisi dans **Paramètres → Hors site**
+(S3 : adresse du serveur, bucket, dossier, clé d'accès et clé secrète ; SFTP : serveur,
+port, utilisateur, dossier, clé d'hôte et clé privée), le mot de passe du dépôt
+qu'OpsTend a affiché alors, et le code de récupération.
+
+1. Ouvrez le lien affiché par l'installateur. Sur le premier écran, choisissez
+   **Restaurer mon OpsTend**.
+2. Saisissez le stockage et le mot de passe du dépôt, puis **Chercher des copies**.
+   OpsTend liste les copies qui s'y trouvent avec leur date et leur taille ; la plus
+   récente est choisie.
+3. Saisissez le code de récupération. Pour prendre la place d'un contrôleur perdu
+   précis, ouvrez **Prendre la place d'un autre contrôleur perdu** et saisissez son nom ;
+   vide signifie le premier contrôleur de la copie. Choisissez **Restaurer**.
+4. La machine redémarre avec l'état restauré. Connectez-vous avec votre compte comme
+   avant.
+
+Le code de configuration protège cet écran comme toute autre première étape. Les données
+du stockage, son mot de passe et le code de récupération ne servent qu'à cette
+restauration : OpsTend ne les garde pas, ne les journalise pas et ne les affiche pas. La
+copie est vérifiée comme un fichier donné à `opstend recovery restore` : sa taille est
+limitée, et elle doit s'ouvrir avec le code de récupération. Rien ne change sur la
+machine avant cela.
+
+### Depuis le stockage hors du parc, en ligne de commande
+
+Sans navigateur, `opstend recovery fetch` liste les copies qui s'y trouvent et en
+enregistre une (la plus récente, ou celle nommée avec `--copy`). Il utilise le restic
+qu'OpsTend installe. Le mot de passe du dépôt vient de `--password-file` ou de
+`RESTIC_PASSWORD`, les clés S3 de `AWS_ACCESS_KEY_ID` et `AWS_SECRET_ACCESS_KEY` ; ce
+qui manque, il le demande.
 
 ```sh
-# S3: also AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY; SFTP: -r sftp:user@host:/path
-export RESTIC_REPOSITORY=s3:https://s3.example.com/bucket/prefix RESTIC_PASSWORD=…
-restic restore latest --tag opstend-state --target /root/opstend-copy
-find /root/opstend-copy -name 'opstend-state-*.opr'
+# S3
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder --list
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder
+# SFTP
+sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
+  --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
 ```
 
-1. Installez OpsTend sur une machine neuve comme d'habitude. **Ne le configurez pas**
-   dans le navigateur.
-2. Voyez ce qu'est la copie, sans code : `opstend recovery show opstend-state-….opr`
-3. Restaurez-la. Nommez l'un des contrôleurs perdus ; la nouvelle machine prend sa place,
+Il enregistre `opstend-state-….opr` dans le dossier courant (`--to` en indique un autre)
+et n'écrase jamais un fichier. Restaurez-le ensuite comme ci-dessous.
+
+### Depuis un fichier
+
+Prenez le fichier `.opr` le plus récent du dossier `recovery` d'un nœud qui a survécu,
+celui que vous avez téléchargé, ou celui que `opstend recovery fetch` a enregistré.
+
+1. Voir ce qu'est la copie, sans code : `opstend recovery show opstend-state-….opr`
+2. Restaurez-la. Nommez l'un des contrôleurs perdus ; la nouvelle machine prend sa place,
    pour que les machines survivantes la reconnaissent :
 
    ```sh
@@ -103,7 +143,7 @@ find /root/opstend-copy -name 'opstend-state-*.opr'
    ```
 
    Il demande le code de récupération. `--code-file` le lit plutôt dans un fichier.
-4. Connectez-vous avec votre compte comme avant.
+3. Connectez-vous avec votre compte comme avant.
 
 À quoi vous attendre :
 
