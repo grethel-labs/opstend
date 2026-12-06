@@ -3357,5 +3357,12 @@
  "Zorec answers at most {questions} in {minutes} for one AI access. Wait a moment.": "Zorec répond au plus à {questions} en {minutes} par accès IA. Patientez un instant.",
  "{devices}, {clients}, {networks}": "{devices}, {clients}, {networks}",
  "{hosts}, {guests}": "{hosts}, {guests}",
- "{updates} available, including {security}. {firmware} Security updates install in the next maintenance window; everything else goes into one coordinated rollout.": "Disponibles : {updates}, dont {security}. {firmware} Les mises à jour de sécurité s'installent dans la prochaine fenêtre de maintenance ; tout le reste passe dans un déploiement coordonné."
+ "{updates} available, including {security}. {firmware} Security updates install in the next maintenance window; everything else goes into one coordinated rollout.": "Disponibles : {updates}, dont {security}. {firmware} Les mises à jour de sécurité s'installent dans la prochaine fenêtre de maintenance ; tout le reste passe dans un déploiement coordonné.",
+ "{count} check(s) failed": "{count} vérification(s) en échec",
+ "Caddy on {nodes}; {count} application(s) published.": "Caddy sur {nodes} ; {count} application(s) publiée(s).",
+ "Your own reverse proxy; OpsTend lists {count} route(s) for it.": "Votre propre proxy inverse ; OpsTend indique {count} route(s) pour lui.",
+ "{len_waiting} decision(s) wait for you: ": "{len_waiting} décision(s) vous attendent :",
+ "{hosts} hosts, {guests} VMs and containers": "{hosts} hôtes, {guests} VM et conteneurs",
+ "Zorec answers at most {count} questions in {minutes} minutes for one AI access. Wait a moment.": "Zorec répond au plus à {count} questions en {minutes} minutes pour un même accès IA. Patientez un instant.",
+ "{len_ups} updates available, {len_sec} of them security updates. {len_fw} network devices have new firmware. Security updates install in the next maintenance window; everything else goes into one coordinated rollout.": "{len_ups} mises à jour disponibles, dont {len_sec} de sécurité. {len_fw} appareils réseau ont un nouveau firmware. Les mises à jour de sécurité s'installent dans la prochaine fenêtre de maintenance ; tout le reste part dans un déploiement coordonné."
 }

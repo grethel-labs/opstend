@@ -3357,5 +3357,12 @@
  "Zorec answers at most {questions} in {minutes} for one AI access. Wait a moment.": "Zorec beantwortet höchstens {questions} in {minutes} je KI-Zugang. Warte einen Moment.",
  "{devices}, {clients}, {networks}": "{devices}, {clients}, {networks}",
  "{hosts}, {guests}": "{hosts}, {guests}",
- "{updates} available, including {security}. {firmware} Security updates install in the next maintenance window; everything else goes into one coordinated rollout.": "{updates} verfügbar, darunter {security}. {firmware} Sicherheitsupdates werden im nächsten Wartungsfenster installiert; alles andere kommt in einen abgestimmten Rollout."
+ "{updates} available, including {security}. {firmware} Security updates install in the next maintenance window; everything else goes into one coordinated rollout.": "{updates} verfügbar, darunter {security}. {firmware} Sicherheitsupdates werden im nächsten Wartungsfenster installiert; alles andere kommt in einen abgestimmten Rollout.",
+ "{count} check(s) failed": "{count} Prüfung(en) fehlgeschlagen",
+ "Caddy on {nodes}; {count} application(s) published.": "Caddy auf {nodes}; {count} Anwendung(en) veröffentlicht.",
+ "Your own reverse proxy; OpsTend lists {count} route(s) for it.": "Dein eigener Reverse-Proxy; OpsTend listet {count} Route(n) dafür.",
+ "{len_waiting} decision(s) wait for you: ": "{len_waiting} Entscheidung(en) warten auf dich: ",
+ "{hosts} hosts, {guests} VMs and containers": "{hosts} Hosts, {guests} VMs und Container",
+ "Zorec answers at most {count} questions in {minutes} minutes for one AI access. Wait a moment.": "Zorec beantwortet für einen KI-Zugang höchstens {count} Fragen in {minutes} Minuten. Warte einen Moment.",
+ "{len_ups} updates available, {len_sec} of them security updates. {len_fw} network devices have new firmware. Security updates install in the next maintenance window; everything else goes into one coordinated rollout.": "{len_ups} Updates verfügbar, davon {len_sec} sicherheitsrelevant. {len_fw} Netzwerkgeräte haben neue Firmware. Sicherheitsupdates spiele ich im nächsten Wartungsfenster ein; alles andere bündle ich in einen abgestimmten Rollout."
 }

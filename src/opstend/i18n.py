@@ -44,6 +44,17 @@ def catalog(lang: str) -> dict[str, str]:
     return data
 
 
+@cache
+def plurals() -> dict[str, list[str]]:
+    """The texts with a number (`trn`) by their form for any other number: the form for
+    one thing and, unless it is `count`, the name of the number. With it a text stored
+    before texts kept both forms still says "1 update"."""
+    data: dict[str, list[str]] = json.loads(
+        (Path(__file__).parent / "plurals.json").read_text(encoding="utf-8")
+    )
+    return data
+
+
 def languages() -> list[str]:
     return [DEFAULT, *sorted(_files())]
 
@@ -137,8 +148,12 @@ def render(meta: dict[str, Any], lang: str | None = None) -> str:
     lang = lang or current.get()
     params = {k: _param(v, lang) for k, v in meta.get("p", {}).items()}
     template = str(meta.get("t", ""))
-    if meta.get("one") and is_one(lang, params.get(str(meta.get("by") or "count"))):
-        template = str(meta["one"])  # this language says it of one thing
+    one, by = meta.get("one"), meta.get("by")
+    if not one and template in plurals():
+        # Stored before texts kept their form for one thing: known by its other form.
+        one, by = (plurals()[template] + ["count"])[:2]
+    if one and is_one(lang, params.get(str(by or "count"))):
+        template = str(one)  # this language says it of one thing
     for candidate in (translate(template, lang), template):
         for values in (params, {k: _revive(v) for k, v in params.items()}):
             try:

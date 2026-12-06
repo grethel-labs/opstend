@@ -148,9 +148,10 @@ def test_a_stored_text_with_a_number_follows_the_reader():
             chosen, lang
         ).format(count=n)
     # Texts stored by an older version, without the form for one thing, still render.
-    assert i18n.render({"t": "{count} security updates", "p": {"count": 2}}, "de") == (
-        i18n.translate("{count} security updates", "de").format(count=2)
-    )
+    for n in (1, 2):
+        assert i18n.render({"t": "{count} checks failed", "p": {"count": n}}, "de") == (
+            i18n.translate(f"{{count}} check{'s' if n != 1 else ''} failed", "de").format(count=n)
+        )
 
 
 # --- mixed versions: nodes of 1.5 read what this version stores -----------------------
@@ -203,3 +204,25 @@ def test_a_node_of_1_5_shows_the_plural_form_of_a_stored_text(lang):
     # drops the template; readers then see it in the language it was written in.
     one = i18n.with_text({}, "message", i18n.trn("{count} x", "{count} xs", count=1))
     assert not old.renders(json.loads(json.dumps(one))["i18n"]["message"], "1 x")
+
+
+def test_the_list_of_texts_with_a_number_is_complete():
+    """`opstend/plurals.json` names the form for one thing of every server text, so that
+    texts stored before both forms were kept render right as well."""
+    wanted = {other: [one] if by == "count" else [one, by] for one, other, by in server_plurals()}
+    assert len(wanted) == len(set(server_plurals())), "one other form, two forms for one"
+    assert i18n.plurals() == dict(sorted(wanted.items())), "write src/opstend/plurals.json anew"
+
+
+@pytest.mark.parametrize("lang", sorted(ONE))
+def test_a_text_stored_before_keeps_its_number_right(lang):
+    """Job titles of earlier versions said "1 Sicherheitsupdates auf … installieren"."""
+    for n in (0, 1, 2):
+        old = {
+            "t": "Install {len_ups} security updates on {obs_name_target}",
+            "p": {"len_ups": n, "obs_name_target": "h"},
+        }
+        chosen = (
+            "Install {len_ups} security update on {obs_name_target}" if n in ONE[lang] else old["t"]
+        )
+        assert i18n.render(old, lang) == i18n.translate(chosen, lang).format(**old["p"])

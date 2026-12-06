@@ -3357,5 +3357,12 @@
  "Zorec answers at most {questions} in {minutes} for one AI access. Wait a moment.": "Zorec risponde al massimo a {questions} in {minutes} per ogni accesso IA. Attendi un momento.",
  "{devices}, {clients}, {networks}": "{devices}, {clients}, {networks}",
  "{hosts}, {guests}": "{hosts}, {guests}",
- "{updates} available, including {security}. {firmware} Security updates install in the next maintenance window; everything else goes into one coordinated rollout.": "Disponibili: {updates}, tra cui {security}. {firmware} Gli aggiornamenti di sicurezza si installano nella prossima finestra di manutenzione; tutto il resto va in un unico rollout coordinato."
+ "{updates} available, including {security}. {firmware} Security updates install in the next maintenance window; everything else goes into one coordinated rollout.": "Disponibili: {updates}, tra cui {security}. {firmware} Gli aggiornamenti di sicurezza si installano nella prossima finestra di manutenzione; tutto il resto va in un unico rollout coordinato.",
+ "{count} check(s) failed": "{count} verifica/he non riuscita/e",
+ "Caddy on {nodes}; {count} application(s) published.": "Caddy su {nodes}; {count} applicazione/i pubblicata/e.",
+ "Your own reverse proxy; OpsTend lists {count} route(s) for it.": "Il tuo reverse proxy; OpsTend elenca {count} instradamento/i per esso.",
+ "{len_waiting} decision(s) wait for you: ": "{len_waiting} decisione/i ti aspettano:",
+ "{hosts} hosts, {guests} VMs and containers": "{hosts} host, {guests} VM e container",
+ "Zorec answers at most {count} questions in {minutes} minutes for one AI access. Wait a moment.": "Zorec risponde al massimo a {count} domande in {minutes} minuti per un accesso IA. Attendi un momento.",
+ "{len_ups} updates available, {len_sec} of them security updates. {len_fw} network devices have new firmware. Security updates install in the next maintenance window; everything else goes into one coordinated rollout.": "{len_ups} aggiornamenti disponibili, di cui {len_sec} di sicurezza. {len_fw} dispositivi di rete hanno un nuovo firmware. Gli aggiornamenti di sicurezza si installano nella prossima finestra di manutenzione; tutto il resto va in un'unica distribuzione coordinata."
 }
