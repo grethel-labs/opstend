@@ -380,6 +380,10 @@ def _options(stream: IO[bytes]) -> dict[str, Any]:
 
 def cli_export(volume: str) -> int:
     options = _options(sys.stdin.buffer)
+    from opstend.builder import hostside
+
+    if hostside.image_id(volume):  # an image built from source, not a volume
+        return hostside.export(volume, sys.stdout.buffer)
     export(
         volume_path(volume),
         sys.stdout.buffer,
@@ -392,6 +396,11 @@ def cli_export(volume: str) -> int:
 
 def cli_import(volume: str) -> int:
     options = _options(sys.stdin.buffer)
+    from opstend.builder import hostside
+
+    if hostside.image_id(volume):
+        print(json.dumps(hostside.receive(volume, options, sys.stdin.buffer)))
+        return 0
     result = receive(
         volume_path(volume, create=True),
         sys.stdin.buffer,

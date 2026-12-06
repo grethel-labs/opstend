@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from opstend.builder import trial as trials
+from opstend.builder.image import BUILT
 from opstend.i18n import tr
 from opstend.workloads import backups, manager, redefine, updates
 from opstend.workloads.backup_ops import BackupOps, explain
@@ -86,10 +87,55 @@ class UpdateOps(BackupOps):
         found.failed = {k: v for k, v in found.failed.items() if k not in done}
         await self._remember(found)
 
+    async def _from_source(
+        self, current: Workload, images: dict[str, str]
+    ) -> tuple[Workload, dict[str, str]]:
+        """Build the release a person approved, on the application's own host: the
+        application with the new images, and the images still to be pulled."""
+        built = {n: i for n, i in images.items() if i.startswith(BUILT)}
+        if not built:
+            return current, images
+        known = self.known(current.id)
+        offered = {
+            (i.commit, i.version)
+            for i in (known.items if known else [])
+            if i.commit and built.get(i.service) == i.candidate
+        }
+        adapter = redefine.definition(current, self.adapters().get(current.adapter or ""))
+        if len(offered) != 1 or adapter is None or adapter.build is None or self.built is None:
+            raise RuntimeError(
+                tr(
+                    "The preview is out of date: this release is no longer offered. Nothing "
+                    "was changed; check for updates again and approve the new offer."
+                )
+            )
+        commit, version = next(iter(offered))
+        assert commit is not None  # noqa: S101 - only offers with a commit are taken
+        made = await self.built.build_adapter(
+            adapter, current.host_id or "", commit=commit, version=version
+        )
+        target = current.model_copy(deep=True)
+        for service in target.services:
+            if service.name in made:
+                service.image = made[service.name].image
+                service.image_id = made[service.name].image_id
+        if target.definition is not None:
+            target.definition["build"] = {
+                **(target.definition.get("build") or {}),
+                "commit": commit,
+                "version": version,
+            }
+            for service in target.definition.get("services") or []:
+                if service.get("name") in made:
+                    service["image"] = made[service["name"]].image
+                    service["image_id"] = made[service["name"]].image_id
+        return target, {n: i for n, i in images.items() if n not in built}
+
     async def update(self, workload_id: str, images: dict[str, str]) -> dict[str, Any]:
         current = self.running(workload_id)
+        built, pulled = await self._from_source(current, images)
         try:
-            target = updates.updated(current, images)
+            target = updates.updated(built, pulled)
         except ValueError as exc:
             raise RuntimeError(str(exc)) from exc
         # The preview named exact images; a tag that moved since means another version.

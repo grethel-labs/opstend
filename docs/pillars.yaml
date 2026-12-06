@@ -200,8 +200,9 @@ pillars:
         - A curated catalog; each adapter describes settings, resources, devices, network access and health checks. The checks drive monitoring and repair.
         - Without AI, a first draft from a repository's container files, made with fixed rules.
         - Adapters carry what is needed to run the software later - which data to back up, how far updates may go and which maintenance commands it offers. Settings can be changed afterwards, tried on a copy of the data first.
+        - When a project publishes no image, OpsTend builds it from the repository's Containerfile at an exact commit, sealed in, reaching only hosts a person approved through an outbound proxy. The image is scanned, runs by its ID and travels between hosts over OpsTend's own connection; newer release tags are offered as updates, built and tried on a copy first. Tested on a real host in CI.
       missing:
-        - Software that has to be built from source; adapters use published container images.
+        - Images built from source come only from public GitHub repositories, for the processor architecture of the host that builds them. Building has run on a real host in CI, not yet on the lab machines.
         - Reading documentation on other web sites; paste what matters into the build.
     de:
       title: Jede Software über Adapter, mit KI gebaut
@@ -211,8 +212,9 @@ pillars:
         - Ein gepflegter Katalog; jeder Adapter beschreibt Einstellungen, Ressourcen, Geräte, Netzzugriff und Prüfungen. Die Prüfungen steuern Überwachung und Reparatur.
         - Ohne KI ein erster Entwurf aus den Container-Dateien eines Repositorys, nach festen Regeln erstellt.
         - Adapter bringen mit, was die Software später braucht - welche Daten gesichert werden, wie weit Updates gehen dürfen und welche Wartungsbefehle sie anbietet. Einstellungen lassen sich nachträglich ändern und werden vorher an einer Datenkopie erprobt.
+        - Veröffentlicht ein Projekt kein Image, baut OpsTend es aus dem Containerfile des Repositorys bei einem genauen Commit, abgeschottet und nur mit Zugang zu Hosts, die ein Mensch über einen Ausgangs-Proxy erlaubt hat. Das Image wird geprüft, läuft über seine ID und reist über OpsTends eigene Verbindung zwischen Hosts; neuere Release-Tags werden als Updates angeboten, gebaut und vorher an einer Kopie erprobt. Auf einem echten Host in der CI getestet.
       missing:
-        - Software, die erst aus Quellcode gebaut werden muss; Adapter nutzen veröffentlichte Container-Images.
+        - Aus Quellcode gebaute Images kommen nur aus öffentlichen GitHub-Repositorys und passen nur zur Prozessorarchitektur des Hosts, der sie baut. Gebaut wurde auf einem echten Host in der CI, noch nicht auf den Labormaschinen.
         - Dokumentation auf anderen Webseiten lesen; das Wichtige fügst du in den Bau ein.
     fr:
       title: "N'importe quel logiciel, grâce à des adaptateurs écrits par l'IA"
@@ -222,8 +224,9 @@ pillars:
         - "Un catalogue sélectionné ; chaque adaptateur décrit paramètres, ressources, appareils, accès réseau et vérifications de santé. Les vérifications pilotent la surveillance et la réparation."
         - "Sans IA, un premier brouillon à partir des fichiers de conteneur d'un dépôt, fait selon des règles fixes."
         - "Les adaptateurs portent ce qu'il faut pour faire tourner le logiciel ensuite - quelles données sauvegarder, jusqu'où les mises à jour peuvent aller et quelles commandes de maintenance il propose. Les paramètres peuvent être modifiés après coup, d'abord essayés sur une copie des données."
+        - "Quand un projet ne publie pas d'image, OpsTend la construit à partir du Containerfile du dépôt à un commit exact, isolée, ne joignant que les hôtes qu'une personne a autorisés via un proxy sortant. L'image est analysée, tourne par son ID et voyage entre hôtes par la connexion propre d'OpsTend ; les tags de version plus récents sont proposés comme mises à jour, construits et d'abord essayés sur une copie. Testé sur un vrai hôte dans la CI."
       missing:
-        - "Les logiciels qui doivent être compilés depuis les sources ; les adaptateurs utilisent des images de conteneur publiées."
+        - "Les images construites depuis les sources ne viennent que de dépôts GitHub publics et ne conviennent qu'à l'architecture de processeur de l'hôte qui les construit. La construction a tourné sur un vrai hôte dans la CI, pas encore sur les machines du laboratoire."
         - "La lecture de documentation sur d'autres sites web ; collez l'essentiel dans la construction."
     it:
       title: "Qualsiasi software, tramite adattatori scritti dall'IA"
@@ -233,8 +236,9 @@ pillars:
         - "Un catalogo selezionato; ogni adattatore descrive impostazioni, risorse, dispositivi, accesso alla rete e verifiche di salute. Le verifiche guidano monitoraggio e riparazione."
         - "Senza IA, una prima bozza dai file dei container di un repository, fatta con regole fisse."
         - "Gli adattatori contengono ciò che serve per far girare il software in seguito - quali dati salvare, fin dove possono arrivare gli aggiornamenti e quali comandi di manutenzione offre. Le impostazioni si possono cambiare dopo, provandole prima su una copia dei dati."
+        - "Quando un progetto non pubblica un'immagine, OpsTend la compila dal Containerfile del repository a un commit esatto, isolata, raggiungendo solo gli host che una persona ha consentito tramite un proxy in uscita. L'immagine viene analizzata, gira tramite il suo ID e viaggia tra gli host sulla connessione propria di OpsTend; i tag di release più recenti vengono offerti come aggiornamenti, compilati e provati prima su una copia. Provato su un host reale nella CI."
       missing:
-        - "Software che deve essere compilato dai sorgenti; gli adattatori usano immagini di container pubblicate."
+        - "Le immagini compilate dai sorgenti provengono solo da repository GitHub pubblici e valgono solo per l'architettura del processore dell'host che le compila. La compilazione è stata eseguita su un host reale nella CI, non ancora sulle macchine del laboratorio."
         - "La lettura della documentazione su altri siti web; incolla ciò che conta nella build."
     es:
       title: "Cualquier software, mediante adaptadores escritos por IA"
@@ -244,8 +248,9 @@ pillars:
         - "Un catálogo seleccionado; cada adaptador describe ajustes, recursos, dispositivos, acceso a la red y comprobaciones de salud. Las comprobaciones guían la vigilancia y la reparación."
         - "Sin IA, un primer borrador a partir de los archivos de contenedor de un repositorio, hecho con reglas fijas."
         - "Los adaptadores llevan lo necesario para ejecutar el software después: qué datos copiar, hasta dónde pueden llegar las actualizaciones y qué comandos de mantenimiento ofrece. Los ajustes se pueden cambiar después, probándolos primero en una copia de los datos."
+        - "Cuando un proyecto no publica una imagen, OpsTend la compila a partir del Containerfile del repositorio en un commit exacto, aislada, alcanzando solo los hosts que una persona permitió a través de un proxy de salida. La imagen se analiza, se ejecuta por su ID y viaja entre hosts por la conexión propia de OpsTend; las etiquetas de versión más recientes se ofrecen como actualizaciones, se compilan y se prueban antes en una copia. Probado en un host real en la CI."
       missing:
-        - "Software que hay que compilar desde el código fuente; los adaptadores usan imágenes de contenedor publicadas."
+        - "Las imágenes compiladas desde el código fuente solo vienen de repositorios públicos de GitHub y sirven solo para la arquitectura de procesador del host que las compila. La compilación se ha ejecutado en un host real en la CI, todavía no en las máquinas del laboratorio."
         - "La lectura de documentación en otros sitios web; pega lo importante en la construcción."
 
   - id: isolation

@@ -405,10 +405,17 @@ ADAPTER_DOCS = {
     "Adapter.first_start": "Leave out unless the first start takes long, e.g. because the software downloads much before its checks can pass. Then OpsTend waits for it on installation and when it tries an update or a restore on a copy: what it downloads at 1 MB/s plus half an hour, two hours without `download_gb`.",
     "FirstStart.download_gb": "About how much the first start downloads, in GB",
     "Adapter.origin": "Set by OpsTend: where a draft came from",
+    "Adapter.build": "Where services with `build_context` are built from. Set by OpsTend for drafts; a person may write it in their own adapter.",
+    "SourceBuild.repository": "The public GitHub repository, `https://github.com/<owner>/<repo>`",
+    "SourceBuild.commit": "The exact commit that is built (40 hex digits)",
+    "SourceBuild.version": "The release tag of that commit, if it is one. Newer release tags are offered as updates.",
+    "SourceBuild.egress_hosts": "Host names the build may download from through its outbound proxy (package mirrors, registries). A person approves them before the build runs.",
     "ServiceSpec.name": "Name of the service; other services reach it under this name. Lowercase letters, digits and dashes.",
     "ServiceSpec.image": "A published image from a public registry, **with a version tag** (not `latest`). OpsTend pins its digest on deploy.",
-    "ServiceSpec.build_context": "Not allowed in adapters: OpsTend does not build from source",
-    "ServiceSpec.dockerfile": "Not allowed in adapters: OpsTend does not build from source",
+    "ServiceSpec.build_context": "Build this service from source instead of `image`: the folder in the repository that is the build context, e.g. `.`. Needs the adapter's `build`. See [building from source](../adapters.md#building-from-source).",
+    "ServiceSpec.dockerfile": "The Dockerfile or Containerfile in `build_context`; `Dockerfile` if left out",
+    "ServiceSpec.build_target": "The stage of a multi-stage Containerfile to build; the last stage if left out",
+    "ServiceSpec.image_id": "Set by OpsTend: the ID (config digest) of the image it built from source. Containers run exactly this image and never pull it.",
     "ServiceSpec.command": "Replaces the image's start command (one list entry per argument)",
     "ServiceSpec.ports": "Ports the service listens on",
     "ServiceSpec.volumes": "Data that must survive restarts and updates",
@@ -494,7 +501,9 @@ ADAPTER_RULES = """## What is refused
 
 The same rules apply whether a model or a person wrote the file:
 
-- an image without a version tag, with `latest`, from a private registry, or built from source,
+- an image without a version tag, with `latest`, or from a private registry,
+- a build from source without a public GitHub repository and exact commit, or with a
+  path that leaves the repository,
 - `exposure: public`, full internet access (`egress: internet`) or `lan: true`,
 - a secret with a value or a default,
 - a test that accepts an error page, or no test at all,

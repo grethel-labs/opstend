@@ -44,6 +44,7 @@ OPSTEND_COMMANDS = (
     "entry-requests",
     "backup-delete",
     "offsite",
+    "build-source",
 )
 
 
@@ -202,11 +203,12 @@ class Agent:
         writer: asyncio.StreamWriter,
     ) -> None:
         """Stream a workload volume out of or into this host (`opstend volume-*`)."""
+        from opstend.builder.hostside import IMAGE
         from opstend.workloads.transfer import BACKUP, VOLUME
 
         direction, volume = req.get("direction"), str(req.get("volume", ""))
         size = int(req.get("options", 0))
-        known = VOLUME.fullmatch(volume) or BACKUP.fullmatch(volume)
+        known = VOLUME.fullmatch(volume) or BACKUP.fullmatch(volume) or IMAGE.fullmatch(volume)
         if direction not in ("export", "import") or not known:
             raise PermissionError("invalid volume copy request")
         if not 0 < size <= MAX_ANSWER:

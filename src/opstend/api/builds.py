@@ -33,6 +33,8 @@ class NewBuild(BaseModel):
 
 class ContinueBuild(BaseModel):
     allow_images: list[str] = Field(default_factory=list, max_length=12)
+    # Hosts the build of an image from source may reach (administrators).
+    allow_hosts: list[str] = Field(default_factory=list, max_length=40)
     hint: str = Field(default="", max_length=2000)
     attempts: int = Field(default=3, ge=1, le=10)
 
@@ -200,10 +202,17 @@ def routes(
                 raise HTTPException(422, tr("Allow only images the build asked for."))
             build.allowed_images = sorted({*build.allowed_images, *body.allow_images})
             build.unknown_images = [i for i in build.unknown_images if i not in body.allow_images]
+        if body.allow_hosts:
+            if s.role != "admin":
+                raise HTTPException(403, tr("Only administrators can allow hosts for a build."))
+            if any(h not in build.unknown_hosts for h in body.allow_hosts):
+                raise HTTPException(422, tr("Allow only hosts the build asked for."))
+            build.build_hosts = sorted({*build.build_hosts, *body.allow_hosts})
+            build.unknown_hosts = [h for h in build.unknown_hosts if h not in body.allow_hosts]
         pending = bool(build.attempts) and build.attempts[-1].verdict == "needs-input"
         if body.hint.strip():
             build.hints = [*build.hints, body.hint.strip()][-6:]
-        if pending and (build.unknown_images or body.hint.strip()):
+        if pending and (build.unknown_images or build.unknown_hosts or body.hint.strip()):
             # Not allowed, or the person wants something else: the model writes a new draft.
             refused = build.attempts[-1]
             if build.unknown_images:
@@ -218,8 +227,18 @@ def routes(
                         )
                     )
                 ]
+            if build.unknown_hosts:
+                refused.problems.append(
+                    Note(
+                        text=tr(
+                            "The build of the image may not reach: {hosts}. Use a published image, or build without them.",
+                            hosts=", ".join(build.unknown_hosts),
+                        )
+                    )
+                )
             refused.verdict = "invalid"
             build.unknown_images = []
+            build.unknown_hosts = []
         if build.remaining() <= 0:
             build.max_attempts = min(30, build.max_attempts + body.attempts)
             if build.remaining() <= 0:
