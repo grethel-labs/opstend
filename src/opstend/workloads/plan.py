@@ -479,11 +479,13 @@ def podman_plan(
     devices: list[HostDevice],
     peers: dict[str, Workload] | None = None,
     start: bool = True,
+    restart: str = "always",
 ) -> list[Command]:
     """Commands that create the workload. Each command lists how to undo it.
 
     With ``start=False`` containers are only created (to prepare a move), and the
-    workload's fixed address is left where it is.
+    workload's fixed address is left where it is. ``restart="no"``: the containers do
+    not start with their machine (an application a person stopped).
     """
     peers = peers or {}
     plan: list[Command] = [
@@ -748,10 +750,13 @@ def podman_plan(
                 )
             )
     plan = _isolate_first(plan)
-    if not start:
-        for command in plan:
-            if command.argv[:3] == ["podman", "run", "--detach"]:
-                command.argv = ["podman", "create", *command.argv[3:]]
+    for command in plan:
+        if command.argv[:3] != ["podman", "run", "--detach"]:
+            continue
+        if not start:
+            command.argv = ["podman", "create", *command.argv[3:]]
+        command.argv = [f"--restart={restart}" if a == "--restart=always" else a
+                        for a in command.argv]  # fmt: skip
     return plan
 
 

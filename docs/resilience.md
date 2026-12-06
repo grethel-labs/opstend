@@ -73,7 +73,11 @@ did not allow before. A node at another site that has not received the automatio
 rules changes nothing.
 
 Containers keep running throughout, and Podman restarts one that exits, also after a
-reboot.
+reboot. An application a person stopped stays stopped through a reboot: stopping it
+takes its containers' restart policy away, and starting it gives it back. If its
+containers run anyway (started outside OpsTend), the application is shown as running
+with a note; for a system service OpsTend offers a job, for a person to approve, that
+stops it again.
 
 **Journal.** Everything the node did or refused while cut off is kept in a journal on
 the node (`island.json` in its data directory, at most 200 entries, kept across

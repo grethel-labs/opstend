@@ -443,6 +443,35 @@ class Reconciler:
                         key=f"sandbox:{wl['id']}",
                     )
                 )
+        for wl in obs.workloads:
+            # A system service a person stopped that runs anyway (see
+            # Runtime._stopped_but_running): only ever with a person's approval.
+            if not (
+                wl.get("keep_stopped")
+                and wl.get("state") == "running"
+                and (wl.get("definition") or {}).get("provides")
+            ):
+                continue
+            out.append(
+                Proposal(
+                    Category.POWER,
+                    f"workload/{wl['id']}",
+                    tr("Stop {name} again", name=wl["name"]),
+                    tr(
+                        "A person stopped this system service, and it runs again: started "
+                        "outside OpsTend or by a restart of its machine. Start it in OpsTend "
+                        "to keep it running"
+                    ),
+                    [
+                        Step(
+                            action="workload.power",
+                            params={"workload": wl["id"], "action": "stop"},
+                        )
+                    ],
+                    key=f"keep-stopped:{wl['id']}",
+                    ask=True,
+                )
+            )
         for node in obs.nodes:
             end = node.cert_expires
             if end is not None and end - now < CERT_WARNING:
