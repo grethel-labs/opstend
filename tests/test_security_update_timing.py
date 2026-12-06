@@ -7,6 +7,7 @@ from datetime import UTC, datetime, time, timedelta
 import pytest
 
 from opstend import notify
+from opstend.cluster import wire
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, Job, JobState, Step
 from opstend.core.models import Finding, FindingKind, Host, Node, NodeState, Severity, Update
@@ -27,6 +28,7 @@ from opstend.selfmanage.security_timing import Rule
 from opstend.state import Fleet
 from opstend.updates import host_mode, host_security
 from opstend.updates import host_way_back as wb
+from wired import followed
 
 # The steps of a host update with a way back (updates.host_way_back).
 WAY_BACK_STEPS = ("host.update_snapshot", "host.update_check", "host.update_keep",
@@ -60,7 +62,13 @@ def setup(setting=None, patch=Autonomy.AUTO, **policy):
             return {}
 
         reg.register(FunctionAction(name, "x", describe=lambda p, n=name: n, execute=ok))
-    engine = Engine(Store(), AuditLog(), reg)
+    store = Store()
+
+    async def write(change):
+        # As in a cluster: what the followers receive must be what the leader keeps.
+        store.apply(followed(change))
+
+    engine = Engine(store, AuditLog(), reg, writer=write)
     rules = Policy(
         autonomy={**Policy().autonomy, Category.PATCH: patch},
         window=Window(days=["mon"], start=time(2, 0), duration_minutes=60, timezone="UTC"),
@@ -361,7 +369,7 @@ async def test_the_runtime_keeps_the_setting_apart_from_the_policy_earlier_nodes
     rt.raft.role = Role.LEADER
 
     async def put(command, patience=10.0):
-        rt.store.apply(command)
+        rt.store.apply(followed(wire.plain(command)))
 
     rt.write = put  # type: ignore[method-assign]
     # A policy stored by 1.0: today's rule.
@@ -564,6 +572,11 @@ async def checked_update(setting, *, opened=False, urgent=True, by_person=False)
     window_policy(store, opened, setting)
     machine = Rebooting().m
     engine = engine_for(store, machine)
+
+    async def write(change):
+        store.apply(followed(change))
+
+    engine._writer = write  # the job, with its steps' results, as the followers get it
     job = await engine.preview(
         Job(title="t", category="patch", target="linux:a", urgent=urgent,
             steps=wb.steps("linux:a", True, wb.find(store, "linux:a"))),
