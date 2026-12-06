@@ -280,7 +280,7 @@ def test_a_node_of_an_earlier_version_keeps_contact(identity):
         assert connect(server.port, identity.client_context()) == HYBRID
 
 
-async def test_the_runtime_follows_what_the_nodes_can(tmp_path):
+async def test_the_runtime_follows_what_the_nodes_can(tmp_path, caplog):
     from opstend.config import Config
     from opstend.runtime import FEATURES, Runtime
 
@@ -296,13 +296,26 @@ async def test_the_runtime_follows_what_the_nodes_can(tmp_path):
     rt._cluster_config = Loaded()
     able = {"state": "healthy", "features": list(FEATURES)}
     rt.store.put("node", "a", {"id": "a", **able})
-    rt.store.put("node", "b", {"id": "b", "state": "healthy", "features": ["fence"]})
+    rt.store.put("node", "b", {"id": "b", "name": "bee", "state": "healthy", "features": ["fence"]})
     rt.identity.post_quantum = True
-    await rt._tls_policy()
+    with caplog.at_level("INFO", logger="opstend"):
+        await rt._tls_policy()
     assert rt.identity.post_quantum is False  # b cannot: nobody refuses it
+    # Seen in the lab: the log named a setting nobody had made ("post_quantum: preferred").
+    said = caplog.messages[-1]
+    assert "not yet: bee" in said and "post_quantum: preferred" not in said, said
     rt.store.put("node", "b", {"id": "b", **able})
     await rt._tls_policy()
     assert rt.identity.post_quantum is True
     rt.store.put("node", "b", {"id": "b", "state": "left", "features": []})
     await rt._tls_policy()
     assert rt.identity.post_quantum is True  # a node that left does not count
+
+
+def test_the_log_says_why_the_cluster_does_not_refuse_classical_groups():
+    if not tlsgroups.hybrid_available():
+        pytest.skip("this OpenSSL has no hybrid group")
+    assert "post_quantum: preferred" in tlsgroups.describe(False)
+    waiting = tlsgroups.describe(False, ["n2", "n3"])
+    assert "until every node can" in waiting and "not yet: n2, n3" in waiting
+    assert "preferred" not in waiting

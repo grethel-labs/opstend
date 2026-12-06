@@ -815,7 +815,7 @@ class Runtime:
         )
         # OpsTend's own context: TLS 1.3 and the key exchange groups (see tlsgroups).
         tlsgroups.load_cluster(config, self.identity.server_context())
-        log.info("%s", tlsgroups.describe(self.identity.post_quantum))
+        log.info("%s", tlsgroups.describe(self.identity.post_quantum, self._without_hybrid()))
         self._cluster_server = server
         self._cluster_config = config
         self._tasks.append(asyncio.create_task(server.serve()))
@@ -1263,6 +1263,20 @@ class Runtime:
         ]
         return tlsgroups.strict_between(features, self.config.cluster.post_quantum == "required")
 
+    def _without_hybrid(self) -> list[str]:
+        """Names of the nodes that keep the cluster port from requiring the hybrid group,
+        where it is configured to.
+        """
+        if self.config.cluster.post_quantum != "required":
+            return []
+        return [
+            # One printable line in the log, whatever a node was called.
+            "".join(c for c in str(n.get("name") or n.get("id")) if c.isprintable())[:40]
+            for n in self.store.list("node")
+            if n.get("state") != NodeState.LEFT
+            and tlsgroups.FEATURE not in (n.get("features") or [])
+        ]
+
     async def _tls_policy(self) -> None:
         """Follow the nodes' abilities: strict once all can, relaxed when one cannot."""
         if self.identity is None or getattr(self, "_cluster_config", None) is None:
@@ -1274,7 +1288,7 @@ class Runtime:
         for ctx in (getattr(self, "_client_tls", None), self._cluster_config.ssl):
             if ctx is not None:
                 tlsgroups.cluster(ctx, strict)
-        log.info("%s", tlsgroups.describe(strict))
+        log.info("%s", tlsgroups.describe(strict, self._without_hybrid()))
 
     async def _vpn_keys(self) -> None:
         """Preshared keys of the site VPN: new ones, daily ones, after a node left."""

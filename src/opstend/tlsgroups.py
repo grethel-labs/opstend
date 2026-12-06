@@ -27,6 +27,7 @@ from __future__ import annotations
 import functools
 import logging
 import ssl
+from collections.abc import Iterable
 from typing import Any
 
 log = logging.getLogger("opstend.tls")
@@ -85,12 +86,19 @@ def enforced(require: bool = True) -> bool:
     return require and can_choose() and hybrid_available()
 
 
-def describe(require: bool = True) -> str:
-    """One line for the log at start."""
+def describe(require: bool = True, waiting: Iterable[str] = ()) -> str:
+    """One line for the log. `waiting` names the nodes that cannot do the hybrid group
+    yet, which is why the cluster port does not require it although configured to.
+    """
     if not hybrid_available():
         return "this OpenSSL has no post-quantum key exchange; TLS uses classical groups"
     if enforced(require):
         return f"cluster TLS requires {HYBRID}; the web port prefers it"
+    if not require and (names := sorted(waiting)):
+        return (
+            f"cluster TLS prefers {HYBRID} until every node can do it (not yet: "
+            f"{', '.join(names)}); so does the web port"
+        )
     if not require:
         return f"cluster TLS prefers {HYBRID} (post_quantum: preferred); so does the web port"
     return (
