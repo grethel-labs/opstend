@@ -157,6 +157,19 @@ async def _undo(done: list[Command], runner: Runner) -> None:
             await runner.run(prev.undo, check=False, input_data=data)
 
 
+async def _make_room(secret: str, runner: Runner) -> None:
+    """Remove a secret of this name that a former deployment left, so it can be created again.
+
+    A secret a running container uses can be removed: Podman gives a container its copy when
+    it starts. Not `secret create --replace`: Podman 4.9.3 (Ubuntu 24.04) fails with "no
+    secret data with ID" when there is nothing to replace. Only a secret that is there is
+    removed, so a first deployment is a plain create.
+    """
+    found = await runner.run(["podman", "secret", "exists", secret], check=False)
+    if found.code == 0:
+        await runner.run(["podman", "secret", "rm", secret], check=False)
+
+
 async def execute(
     plan: list[Command],
     runner: Runner,
@@ -167,6 +180,8 @@ async def execute(
     done: list[Command] = []
     for cmd in plan:
         stdin: bytes | None = None
+        if cmd.secret:
+            await _make_room(cmd.secret, runner)
         store = getattr(vault, "store", None)  # a sandbox's throw-away vault has none
         held = store.get("secret", cmd.stdin_secret) if store and cmd.stdin_secret else None
         if held and node_reads(held, runner, vault):

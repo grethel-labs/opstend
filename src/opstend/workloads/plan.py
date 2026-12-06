@@ -257,6 +257,10 @@ class Command:
     undo: list[str] | None = None
     undo_stdin: str | None = None
     check: bool = True
+    # Name of a Podman secret this command creates. `execute` makes room for it first: a
+    # secret that is there is replaced. (`secret create --replace` fails on Podman 4.9.3,
+    # the one of Ubuntu 24.04, when nothing is there yet.)
+    secret: str | None = None
 
 
 def _squid_config(hosts: list[str]) -> str:
@@ -522,11 +526,12 @@ def podman_plan(
         cfg = f"opstend-{w.id}-egress-config"
         plan.append(
             Command(
-                ["podman", "secret", "create", "--replace", cfg, "-"],
+                ["podman", "secret", "create", cfg, "-"],
                 tr("Store the outbound allowlist"),
                 stdin_text=_squid_config(w.network.egress_hosts),
                 undo=["podman", "secret", "rm", cfg],
                 check=True,
+                secret=cfg,
             )
         )
         plan.append(
@@ -607,10 +612,11 @@ def podman_plan(
         name = f"opstend-{w.id}-{env.lower()}"
         plan.append(
             Command(
-                ["podman", "secret", "create", "--replace", name, "-"],
+                ["podman", "secret", "create", name, "-"],
                 tr("Store secret {name}", name=env),
                 stdin_secret=secret_id,
                 undo=["podman", "secret", "rm", name],
+                secret=name,
             )
         )
     for s in w.services:
@@ -618,10 +624,11 @@ def podman_plan(
             name = f"opstend-{w.id}-file-{s.name}-{i}"
             plan.append(
                 Command(
-                    ["podman", "secret", "create", "--replace", name, "-"],
+                    ["podman", "secret", "create", name, "-"],
                     tr("Write {path}", path=f["path"]),
                     stdin_text=f["content"],
                     undo=["podman", "secret", "rm", name],
+                    secret=name,
                 )
             )
     for s in startup_order(w.services):

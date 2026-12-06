@@ -396,3 +396,112 @@ def test_a_chosen_host_that_fits_is_kept_and_an_unknown_one_is_refused():
     w.host_id = "linux:gone"
     result = manager.preview(w, adapter, hosts, [])
     assert result["host"] is None and "Choose another host" in result["problems"][0]
+
+
+# --- secrets on old and new Podman -----------------------------------------------------------
+class SecretHost:
+    """A host's Podman and its secrets, as Podman 4.9.3 (Ubuntu 24.04) or 5 answers.
+
+    4.9.3 deletes first when `secret create --replace` is given, and fails with
+    "no secret data with ID" when there is nothing to delete; 5 creates it.
+    """
+
+    def __init__(self, podman: str, existing=()):
+        self.podman, self.calls = podman, []
+        self.secrets = {name: "old" for name in existing}
+        self.mounts: list[tuple[str, str]] = []  # what a running container was given
+
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        from opstend.adapters.runner import Result
+
+        self.calls.append(list(argv))
+        if argv[:3] == ["podman", "secret", "exists"]:
+            return Result(argv, 0 if argv[3] in self.secrets else 1, "", "")
+        if argv[:3] == ["podman", "secret", "rm"]:
+            if argv[3] not in self.secrets:
+                return Result(argv, 1, "", f"Error: no secret with name or id {argv[3]}")
+            del self.secrets[argv[3]]
+            return Result(argv, 0, argv[3], "")
+        if argv[:3] == ["podman", "secret", "create"]:
+            replace = "--replace" in argv
+            name = argv[-2]
+            if replace and self.podman == "4.9.3" and name not in self.secrets:
+                return Result(argv, 125, "", "Error: deleting secret : : no secret data with ID")
+            if name in self.secrets and not replace:
+                return Result(argv, 125, "", f"Error: secret name in use: {name}")
+            self.secrets[name] = (input_data or b"").decode()
+            return Result(argv, 0, "id", "")
+        return Result(argv, 0, "", "")
+
+
+class NoVault:
+    def reveal(self, secret_id):
+        return f"value-of-{secret_id}"
+
+
+def _with_allowlist_secret():
+    adapter = CATALOG["jellyfin"]
+    from opstend.workloads import manager
+
+    w = adapter.instantiate("jf", "Media", {}, manager.secret_placeholders(adapter))
+    w.network.egress = Egress.ALLOWLIST
+    w.network.egress_hosts = ["api.example.org"]
+    return w
+
+
+@pytest.mark.parametrize("podman", ["4.9.3", "5.4.2"])
+async def test_secrets_of_an_application_with_an_allowlist_are_created_on_old_and_new_podman(
+    podman,
+):
+    from opstend.workloads import manager
+
+    w = _with_allowlist_secret()
+    host = SecretHost(podman)
+    await manager.execute(podman_plan(w, "10.0.0.5", []), host, NoVault())
+    assert "opstend-jf-egress-config" in host.secrets, "the proxy's configuration is stored"
+    assert "http_port 3128" in host.secrets["opstend-jf-egress-config"]
+    assert not [c for c in host.calls if c[:3] == ["podman", "secret", "rm"]], "nothing to remove"
+    assert not [c for c in host.calls if "--replace" in c and c[1] == "secret"], (
+        "--replace fails on Podman 4.9.3 for a secret that is not there yet"
+    )
+
+
+@pytest.mark.parametrize("podman", ["4.9.3", "5.4.2"])
+async def test_a_second_deployment_replaces_the_secrets_it_finds(podman):
+    from opstend.workloads import manager
+
+    w = _with_allowlist_secret()
+    w.files = [{"service": w.services[0].name, "path": "/etc/app.conf", "content": "new"}]
+    first = SecretHost(podman)
+    await manager.execute(podman_plan(w, "10.0.0.5", []), first, NoVault())
+    host = SecretHost(podman, existing=first.secrets)
+    host.secrets["opstend-jf-egress-config"] = "old"
+    await manager.execute(podman_plan(w, "10.0.0.5", []), host, NoVault())
+    assert host.secrets["opstend-jf-egress-config"] != "old"
+    assert host.secrets[f"opstend-jf-file-{w.services[0].name}-0"] == "new"
+    calls = host.calls
+    exists = calls.index(["podman", "secret", "exists", "opstend-jf-egress-config"])
+    gone = calls.index(["podman", "secret", "rm", "opstend-jf-egress-config"])
+    made = next(i for i, c in enumerate(calls) if c[:3] == ["podman", "secret", "create"])
+    assert exists < gone < made, "removed only after it was found, created right after"
+    assert calls[gone + 1][:3] == ["podman", "secret", "create"], "nothing in between"
+
+
+async def test_a_failing_secret_still_undoes_the_plan():
+    from opstend.adapters.runner import Result
+    from opstend.workloads import manager
+
+    class Broken(SecretHost):
+        async def run(self, argv, **kw):
+            if argv[:3] == ["podman", "secret", "create"] and argv[-2].endswith("-key"):
+                self.calls.append(list(argv))
+                return Result(argv, 125, "", "Error: disk full")
+            return await super().run(argv, **kw)
+
+    adapter = CATALOG["vaultwarden"]
+    w = adapter.instantiate("vault", "Safe", {}, {"admin_token": "s1"})
+    w.secrets = {"KEY": "s1"}
+    host = Broken("4.9.3")
+    with pytest.raises(RuntimeError, match="disk full"):
+        await manager.execute(podman_plan(w, "10.0.0.5", []), host, NoVault())
+    assert ["podman", "network", "rm", "-f", "opstend-wl-vault"] in host.calls
