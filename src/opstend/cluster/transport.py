@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 
+from opstend import tlsgroups
 from opstend.cluster.consensus import (
     AppendRequest,
     AppendResponse,
@@ -30,8 +31,7 @@ def client_context(ca: Path, cert: Path, key: Path) -> ssl.SSLContext:
     ctx = ssl.create_default_context(cafile=str(ca))
     ctx.load_cert_chain(str(cert), str(key))
     ctx.check_hostname = False  # peers are identified by the certificate's node id
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-    return ctx
+    return tlsgroups.cluster(ctx)
 
 
 def _fields(obj: Any) -> Any:

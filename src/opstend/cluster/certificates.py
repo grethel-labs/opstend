@@ -24,7 +24,7 @@ from cryptography.x509.oid import NameOID
 
 from opstend.cluster.enrollment import ClusterCA, EnrollmentError, make_csr
 from opstend.cluster.peers import Peer
-from opstend.secrets import open_sealed, seal_for
+from opstend.secrets import offer, open_sealed, seal_for
 
 if TYPE_CHECKING:
     from opstend.cluster.node import Identity
@@ -139,9 +139,9 @@ async def renew_if_due(rt: Runtime, within_days: int | None = None) -> bool:
     return True
 
 
-def share_ca_key(identity: Identity, peer: Peer) -> dict[str, str] | None:
+def share_ca_key(identity: Identity, peer: Peer, offered: Any = None) -> dict[str, Any] | None:
     path = identity.path("ca.key")
-    return seal_for(peer.public_key_pem, path.read_bytes()) if path.exists() else None
+    return seal_for(peer.public_key_pem, path.read_bytes(), offered) if path.exists() else None
 
 
 async def fetch_ca_key(rt: Runtime) -> bool:
@@ -151,10 +151,11 @@ async def fetch_ca_key(rt: Runtime) -> bool:
         return False
     if rt.config.node.id not in rt.raft.voters:
         return False
-    answer = await _ask(rt, "/cluster/certificate/ca-key", {})
+    sealing, kem_key = offer()
+    answer = await _ask(rt, "/cluster/certificate/ca-key", {"sealing": sealing})
     if answer is None:
         return False
-    key = open_sealed(private_key(identity), answer["sealed"])
+    key = open_sealed(private_key(identity), answer["sealed"], kem_key)
     # It must be the key of the CA this node already trusts.
     ClusterCA(identity.path("ca.crt").read_bytes(), key).check_pair()
     _write(identity.path("ca.key"), key)
