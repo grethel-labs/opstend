@@ -69,7 +69,7 @@ async def test_an_image_is_built_sealed_in_scanned_and_carried(commit):
     assert outcome.ok, image.report(outcome)
     record = outcome.image
     assert record is not None and record.commit == commit and len(record.source_sha256) == 64
-    assert ALLOWED in record.reached and "www.wikipedia.org" in outcome.refused
+    assert set(record.reached) == {ALLOWED} and outcome.refused == ["www.wikipedia.org"]
     assert record.base_images and all(d.startswith("sha256:") for d in record.base_images.values())
     assert record.components or record.scan_error, "the image was listed and scanned"
     assert not leftovers("ci1"), "everything of the build is removed"

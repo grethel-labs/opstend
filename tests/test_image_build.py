@@ -314,7 +314,10 @@ async def test_a_failed_build_says_what_the_proxy_refused_and_cleans_up():
     host = FakeHost(fail_build=True, refused="github.com")
     outcome = await image.build(host, request(), CONTAINERFILE, "linux:a")  # type: ignore[arg-type]
     assert not outcome.ok and outcome.refused == ["github.com"]
-    assert "github.com" in outcome.error and "STEP 1/4" in outcome.log
+    assert outcome.error == (
+        "The build failed. It was refused: github.com. If it needs them, allow them and build again."
+    )
+    assert "STEP 1/4" in outcome.log
     assert json.loads(host.inputs[-1])["action"] == "remove"
     assert "image built: no" in image.report(outcome)
 
@@ -796,7 +799,8 @@ def test_a_person_allows_build_hosts_and_an_install_builds_first(client):
     body = {"adapter": "notes", "id": "notes", "name": "Notes", "environment": "production"}
     job = client.post("/api/workloads", json=body).json()
     assert [s["action"] for s in job["steps"]][:2] == ["adapter.image", "workload.deploy"]
-    assert "pypi.org, github.com" in job["steps"][0]["effect"]
+    reach = job["steps"][0]["effect"].rsplit("may reach: ", 1)[1]
+    assert reach.split(", ") == ["pypi.org", "github.com"]
     approve(client, job)
     done = wait(
         client,

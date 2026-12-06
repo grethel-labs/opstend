@@ -148,22 +148,25 @@ def receive(name: str, options: dict[str, Any], stream: IO[bytes]) -> dict[str, 
     tag = str(options.get("image", ""))
     if ident is None or (tag and not BUILT_IMAGE.fullmatch(tag)):
         raise ValueError("invalid image")
-    with subprocess.Popen(
-        [PODMAN, "load", "--quiet"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as load:
-        assert load.stdin is not None  # noqa: S101 - asked for above
-        try:
-            while chunk := stream.read(CHUNK):
-                load.stdin.write(chunk)
-            load.stdin.close()
-        except BrokenPipeError:
-            pass
-        out, err = load.communicate()
+    # What podman says goes to files: it cannot block while the archive streams in, and
+    # standard input is closed only once (Python 3.12 flushes it again in communicate).
+    with tempfile.TemporaryFile() as said, tempfile.TemporaryFile() as complained:
+        with subprocess.Popen(
+            [PODMAN, "load", "--quiet"], stdin=subprocess.PIPE, stdout=said, stderr=complained
+        ) as load:
+            assert load.stdin is not None  # noqa: S101 - asked for above
+            try:
+                with load.stdin:
+                    while chunk := stream.read(CHUNK):
+                        load.stdin.write(chunk)
+            except BrokenPipeError:
+                pass  # podman stopped reading; its exit code says why
+            code = load.wait()
+        said.seek(0)
+        complained.seek(0)
+        out, err = said.read(), complained.read()
     loaded = re.findall(r"[0-9a-f]{64}", out.decode(errors="replace"))
-    if load.returncode != 0:
+    if code != 0:
         raise RuntimeError(err.decode(errors="replace").strip()[-300:] or "podman load failed")
     for other in loaded:
         if other != ident:  # not what was asked for: it does not stay
