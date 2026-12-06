@@ -6,11 +6,20 @@ a *system service* when its adapter says which slot it provides; every other
 application is *independent*. The web app and the network map colour the two
 differently (see docs/target-architecture.md).
 
-The overview says what fills each slot today. A slot OpsTend cannot fill yet says so.
+The overview says what fills each slot today, read from the same settings the slot's
+own page uses: where the secrets of applications really are, which provider people
+sign in with, where backups are copied to, which model Zorec asks. Each slot lists the
+applications that offer it, and whether OpsTend uses each one now. A slot OpsTend
+cannot fill yet says so.
+
+The built-in providers stay on purpose, also when an application fills the slot:
+OpsTend must be able to manage and repair the fleet while a service is down, and
+restoring a service must never depend on that service.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -20,6 +29,7 @@ from opstend.workloads.models import Workload, WorkloadState
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
+    from opstend.zorec.providers import ProviderConfig
 
 
 class Slot(StrEnum):
@@ -45,6 +55,11 @@ class Provider(StrEnum):
     PLANNED = "planned"  # OpsTend cannot fill this slot yet
 
 
+# An application in one of these states does not serve its slot now.
+DOWN = {WorkloadState.STOPPED, WorkloadState.FAILED, WorkloadState.EXPIRED}
+DEFAULT_PORTS = {"https": 443, "http": 80, "smtp": 25}
+
+
 def titles() -> dict[Slot, str]:
     return {
         Slot.REMOTE_ACCESS: tr("Remote access (VPN)"),
@@ -62,154 +77,439 @@ def titles() -> dict[Slot, str]:
     }
 
 
+def provides(adapters: dict[str, Any], workload: Workload) -> list[str]:
+    """The slots an application offers: by its adapter, or, when that adapter is no
+    longer known, by the adapter it was installed from.
+    """
+    adapter = adapters.get(workload.adapter or "")
+    if adapter is not None:
+        return [str(s) for s in adapter.provides]
+    return [str(s) for s in (workload.definition or {}).get("provides") or []]
+
+
 def role_of(adapters: dict[str, Any], workload: Workload) -> str:
     """`system` when the application fills a slot, else `app`."""
-    adapter = adapters.get(workload.adapter or "")
-    return "system" if adapter is not None and adapter.provides else "app"
+    return "system" if provides(adapters, workload) else "app"
 
 
-def _running(rt: Runtime) -> list[Workload]:
-    return [
-        Workload.model_validate(d)
-        for d in rt.store.list("workload")
-        if d.get("state") != WorkloadState.REMOVED and d.get("environment") == "production"
-    ]
+@dataclass
+class Filled:
+    """What fills one slot now. `using`: the applications OpsTend runs that serve it."""
+
+    provider: Provider
+    sentences: list[str]
+    link: str = ""
+    using: list[Workload] = field(default_factory=list)
+    # Nothing but "not set up": an application that offers the slot says more.
+    idle: bool = False
+
+    @property
+    def detail(self) -> str:
+        return " ".join(self.sentences)
 
 
-def _provided_by(rt: Runtime, workloads: list[Workload]) -> dict[str, list[Workload]]:
-    adapters = rt.adapters()
-    out: dict[str, list[Workload]] = {}
-    for w in workloads:
-        adapter = adapters.get(w.adapter or "")
-        for slot in adapter.provides if adapter else []:
-            out.setdefault(slot, []).append(w)
-    return out
+class _Fleet:
+    """What the slots are read from, read once per overview."""
+
+    def __init__(self, rt: Runtime) -> None:
+        self.rt = rt
+        self.adapters = dict(rt.adapters())
+        self.workloads = [
+            Workload.model_validate(d)
+            for d in rt.store.list("workload")
+            if d.get("state") != WorkloadState.REMOVED
+            and d.get("environment", "production") == "production"
+        ]
+        self.hosts = {d["id"]: d for d in rt.store.list("host")}
+        self.nodes = [n for n in rt.store.list("node") if n.get("state") != "left"]
+        from opstend.entry import service as entry
+
+        self.published = {
+            p.hostname.lower(): p.workload_id
+            for p in entry.publications(rt.store)
+            if p.state == "live" and p.workload_id
+        }
+
+    def host_name(self, w: Workload) -> str:
+        return str(self.hosts.get(w.host_id or "", {}).get("name") or w.host_id or "")
+
+    def workload(self, workload_id: str) -> Workload | None:
+        return next((w for w in self.workloads if w.id == workload_id), None)
+
+    def offering(self, slot: Slot) -> list[Workload]:
+        return [w for w in self.workloads if str(slot) in provides(self.adapters, w)]
+
+    def serving(self, url: str) -> list[Workload]:
+        """The applications OpsTend runs that answer at this address: by a name the
+        public entry serves for them, or by their host's address (or name) and a port
+        they publish.
+        """
+        parts = urlsplit(url)
+        try:
+            port = parts.port or DEFAULT_PORTS.get(parts.scheme)
+        except ValueError:
+            return []
+        return self.serving_at(parts.hostname or "", port)
+
+    def serving_at(self, where: str, port: int | None) -> list[Workload]:
+        where = where.strip("[]").lower()
+        if not where:
+            return []
+        if (wid := self.published.get(where)) and (found := self.workload(wid)):
+            return [found]
+        from opstend.workloads.plan import published
+
+        out = []
+        for w in self.workloads:
+            host = self.hosts.get(w.host_id or "", {})
+            names = {str(w.address or "").split("/")[0], host.get("address"), host.get("name")}
+            if where not in {str(n).lower() for n in names if n}:
+                continue
+            if port is None or (port, "tcp") in published(w):
+                out.append(w)
+        return out
+
+    def down(self, using: list[Workload]) -> list[str]:
+        return [
+            tr("{name} is not running now.", name=w.name)
+            for w in using
+            if WorkloadState(w.state) in DOWN
+        ]
 
 
-def _served_by(rt: Runtime, url: str, candidates: list[Workload]) -> bool:
-    """Whether `url` points at one of these applications (its address or its host's)."""
-    where = urlsplit(url).hostname
-    if not where:
-        return False
-    hosts = {d["id"]: d.get("address") for d in rt.store.list("host")}
-    return any(
-        where in {str(w.address or "").split("/")[0], hosts.get(w.host_id or "")}
-        for w in candidates
+def _server(url: str) -> str:
+    return urlsplit(url).hostname or url
+
+
+# -- each slot -------------------------------------------------------------------------
+
+
+def _remote_access(f: _Fleet) -> Filled:
+    vpn = f.rt.load_vpn()
+    elsewhere = [n for n in f.nodes if (n.get("labels") or {}).get("external") == "yes"]
+    peers = vpn.peers if vpn is not None else []
+    through_ours = {p.node_id for p in peers if p.node_id} | {p.address for p in peers}
+    ours = [n for n in elsewhere if n["id"] in through_ours or n.get("address") in through_ours]
+    own = len(elsewhere) - len(ours)
+    if vpn is not None:
+        hub = next((n for n in f.nodes if n["id"] == vpn.hub_node), {})
+        sentences = [
+            tr("OpsTend's WireGuard on {node}.", node=hub.get("name", vpn.hub_node)),
+            tr("Hosts connected through it: {n}.", n=len(ours)),
+        ]
+        if own:
+            sentences.append(tr("Hosts elsewhere through a VPN of your own: {n}.", n=own))
+        return Filled(Provider.BUILTIN, sentences, "/cluster")
+    if own:
+        return Filled(
+            Provider.EXTERNAL,
+            [
+                tr("A VPN you run yourself connects the other sites."),
+                tr("Hosts connected through it: {n}.", n=own),
+            ],
+            "/cluster",
+        )
+    return Filled(
+        Provider.NONE, [tr("Set up when you add a host elsewhere.")], "/infra/add", idle=True
     )
+
+
+def _secrets(f: _Fleet) -> Filled:
+    from opstend import secretstore
+    from opstend.secrets import HELD_OUTSIDE
+
+    settings = secretstore.load(f.rt)
+    link = "/settings?tab=secrets"
+    runs = f.workload(settings.workload) if settings.provider == "managed" else None
+    using = [runs] if runs is not None else []
+    if settings.provider == "builtin":
+        return Filled(Provider.BUILTIN, [tr("Stored encrypted in the cluster.")], link)
+    if not settings.active:
+        # Set up, but the secrets of applications were not moved there (or moved back).
+        return Filled(
+            Provider.BUILTIN,
+            [
+                tr("Stored encrypted in the cluster."),
+                tr(
+                    "OpenBao on {host} is set up, but the secrets of applications are not "
+                    "moved into it.",
+                    host=f.host_name(runs) if runs else _server(settings.address),
+                )
+                if settings.provider == "managed"
+                else tr(
+                    "Your OpenBao or Vault at {server} is connected, but the secrets of "
+                    "applications are not moved into it.",
+                    server=_server(settings.address),
+                ),
+            ],
+            link,
+        )
+    sentences = [
+        tr(
+            "OpenBao, run by OpsTend on {host}, holds the secrets of applications.",
+            host=f.host_name(runs) if runs else _server(settings.address),
+        )
+        if settings.provider == "managed"
+        else tr(
+            "Your own OpenBao or Vault at {server} holds the secrets of applications.",
+            server=_server(settings.address),
+        ),
+        tr(
+            "OpsTend's own access to it stays in the built-in store, so restoring it "
+            "never depends on it."
+        ),
+    ]
+    keep = secretstore.providers(f.rt)
+    docs = [
+        d
+        for d in f.rt.store.list("secret")
+        if str(d.get("owner", "")).startswith("workload/") and str(d.get("owner")) not in keep
+    ]
+    left = sum(1 for d in docs if d.get("held") != HELD_OUTSIDE)
+    if docs and left:
+        sentences.append(
+            tr("Still in the built-in store: {n} of {total}.", n=left, total=len(docs))
+        )
+    sentences += f.down(using)
+    kind = Provider.MANAGED if settings.provider == "managed" else Provider.EXTERNAL
+    return Filled(kind, sentences, link, using)
+
+
+def _identity(f: _Fleet) -> Filled:
+    from opstend.identity import oidc
+
+    accounts = len(f.rt.store.list("user")) or int(f.rt.demo)  # the demo account is not stored
+    link = "/settings?tab=users"
+    settings = oidc.load(f.rt.store)
+    if not (settings.enabled and settings.issuer):
+        return Filled(Provider.BUILTIN, [tr("OpsTend's own accounts: {n}", n=accounts)], link)
+    server = _server(settings.issuer)
+    using = f.serving(settings.issuer)
+    sentences = [
+        tr("Sign-in through {name} at {server}.", name=settings.label, server=server)
+        if settings.label and settings.label != server
+        else tr("Sign-in through {server}.", server=server),
+        tr(
+            "OpsTend's own accounts stay as the way in when the provider cannot be reached: {n}.",
+            n=accounts,
+        ),
+        *f.down(using),
+    ]
+    return Filled(Provider.MANAGED if using else Provider.EXTERNAL, sentences, link, using)
+
+
+def _backups(f: _Fleet) -> Filled:
+    from opstend.workloads import outside
+
+    linux = {
+        n.get("host_id")
+        for n in f.nodes
+        if f.hosts.get(n.get("host_id") or "", {}).get("platform") == "linux"
+    }
+    sentences = [
+        tr("Every night, or as set for each application, to another host of the fleet.")
+        if len(linux) > 1
+        else tr(
+            "Every night, or as set for each application, on the same host: there is no "
+            "second host to copy to."
+        )
+    ]
+    stored = outside.settings(f.rt.store)
+    target = (stored or {}).get("target") or {}
+    if target.get("kind") == "s3":
+        sentences.append(
+            tr(
+                "A copy goes outside the fleet, encrypted, to S3 storage at {server}.",
+                server=_server(str(target.get("endpoint") or "")),
+            )
+        )
+    elif target.get("kind") == "sftp":
+        sentences.append(
+            tr(
+                "A copy goes outside the fleet, encrypted, to the SFTP server {server}.",
+                server=str(target.get("host") or ""),
+            )
+        )
+    else:
+        sentences.append(tr("No copy outside the fleet yet."))
+    return Filled(Provider.BUILTIN, sentences, "/settings?tab=offsite")
+
+
+def _vulnerability_data(f: _Fleet) -> Filled:
+    from opstend import vulndata
+
+    settings = vulndata.load(f.rt)
+    if settings.provider == "builtin":
+        _, sentence = vulndata.describe(f.rt)
+        return Filled(Provider.BUILTIN, [sentence], "/security")
+    runs = f.workload(settings.workload) if settings.provider == "managed" else None
+    using = [runs] if runs is not None else []
+    sentences = [
+        tr(
+            "The service OpsTend runs on {host}, at {address}.",
+            host=f.host_name(runs),
+            address=settings.address,
+        )
+        if runs is not None
+        else vulndata.describe(f.rt)[1],
+        tr(
+            "If it does not answer, OpsTend asks osv.dev, the CISA KEV catalog and EPSS "
+            "directly meanwhile."
+        )
+        if settings.fallback
+        else tr("If it does not answer, no new flaws are found until it is back."),
+        *f.down(using),
+    ]
+    kind = Provider.MANAGED if settings.provider == "managed" else Provider.EXTERNAL
+    return Filled(kind, sentences, "/security", using)
+
+
+def _notifications(f: _Fleet) -> Filled:
+    from opstend import webpush
+
+    channel = f.rt.notification_channel
+    link = "/settings?tab=notifications"
+    kind: Provider | None = None
+    sentences: list[str] = []
+    using: list[Workload] = []
+    if channel.enabled and (problem := channel.problem()):
+        sentences.append(tr("Nothing is sent: {problem}", problem=problem))
+    elif channel.enabled:
+        if channel.kind == "email":
+            using = f.serving_at(channel.smtp_host, channel.smtp_port)
+            sentences.append(
+                tr("E-mail through the mail server {server}.", server=channel.smtp_host)
+            )
+        elif channel.kind == "ntfy":
+            using = f.serving(channel.url)
+            sentences.append(
+                tr("Push messages through ntfy at {server}.", server=_server(channel.url))
+            )
+        else:
+            using = f.serving(channel.url)
+            sentences.append(tr("A webhook to {server}.", server=_server(channel.url)))
+        kind = Provider.MANAGED if using else Provider.EXTERNAL
+        sentences += f.down(using)
+    browsers = len(f.rt.store.list(webpush.KIND))
+    if browsers:
+        sentences.append(tr("Browsers that receive notifications: {n}.", n=browsers))
+        kind = kind or Provider.BUILTIN
+    if kind is None:
+        if sentences:
+            return Filled(Provider.NONE, sentences, link)
+        return Filled(Provider.NONE, [tr("Your phone hears nothing yet.")], link, idle=True)
+    return Filled(kind, sentences, link, using)
+
+
+def _ai_model(f: _Fleet) -> Filled:
+    from opstend import model_service
+
+    ai = f.rt.ai
+    runs = model_service.load(f.rt)
+    link = "/settings?tab=ai"
+
+    def source(cfg: ProviderConfig) -> list[Workload]:
+        if runs is not None and runs.provider == cfg.id and (w := f.workload(runs.workload)):
+            return [w]
+        return f.serving(cfg.url or "")
+
+    active = ai.usable(ai.active)
+    if active is None:
+        return Filled(Provider.NONE, [tr("Zorec works without a model.")], link, idle=True)
+    model = active.model or active.label
+    using = source(active)
+    if using:
+        first = tr(
+            "Zorec uses {model} through {name}, which OpsTend runs on {host}.",
+            model=model,
+            name=using[0].name,
+            host=f.host_name(using[0]),
+        )
+    elif active.url:
+        first = tr("Zorec uses {model} at {server}.", model=model, server=_server(active.url))
+    else:
+        first = tr("Zorec uses {name}.", name=model)
+    sentences = [first]
+    fallback = ai.usable(ai.fallback) if ai.fallback != ai.active else None
+    spare: list[Workload] = []
+    if fallback is not None:
+        spare = source(fallback)
+        sentences.append(
+            tr(
+                "If it does not answer, Zorec turns to {model}.",
+                model=fallback.model or fallback.label,
+            )
+        )
+    sentences += f.down(using)
+    kind = Provider.MANAGED if using else Provider.EXTERNAL
+    shown = {w.id for w in using}
+    return Filled(kind, sentences, link, using + [w for w in spare if w.id not in shown])
+
+
+def _public_entry(f: _Fleet) -> Filled:
+    from opstend.entry import service as entry
+
+    kind, detail, link = entry.slot_state(f.rt.store, f.adapters)
+    using = entry.entries(f.rt.store, f.adapters)
+    return Filled(Provider(kind), [detail], link, using)
 
 
 def overview(rt: Runtime) -> list[dict[str, Any]]:
-    """What fills each slot today."""
-    workloads = _running(rt)
-    provided = _provided_by(rt, workloads)
-    found: dict[Slot, tuple[Provider, str, str]] = {}
-
-    vpn = rt.load_vpn()
-    if vpn is not None:
-        node = rt.store.get("node", vpn.hub_node) or {}
-        found[Slot.REMOTE_ACCESS] = (
+    """What fills each slot today, and the applications that offer it."""
+    f = _Fleet(rt)
+    found: dict[Slot, Filled] = {
+        Slot.REMOTE_ACCESS: _remote_access(f),
+        Slot.SECRETS: _secrets(f),
+        Slot.IDENTITY: _identity(f),
+        Slot.CERTIFICATES: Filled(
             Provider.BUILTIN,
-            tr("OpsTend's WireGuard on {node}", node=node.get("name", vpn.hub_node)),
+            [tr("OpsTend's own authority, for its nodes only. No DNS.")],
             "/cluster",
-        )
-    elif any(n.get("labels", {}).get("external") == "yes" for n in rt.store.list("node")):
-        found[Slot.REMOTE_ACCESS] = (
-            Provider.EXTERNAL,
-            tr("A VPN you run yourself connects the other sites."),
-            "/cluster",
-        )
-    else:
-        found[Slot.REMOTE_ACCESS] = (
-            Provider.NONE,
-            tr("Set up when you add a host elsewhere."),
-            "/infra/add",
-        )
-
-    found[Slot.SECRETS] = (Provider.BUILTIN, tr("Stored encrypted in the cluster."), "")
-    accounts = len(rt.store.list("user")) or int(rt.demo)  # the demo account is not stored
-    found[Slot.IDENTITY] = (
-        Provider.BUILTIN,
-        tr("OpsTend's own accounts: {n}", n=accounts),
-        "/settings?tab=users",
-    )
-    found[Slot.CERTIFICATES] = (
-        Provider.BUILTIN,
-        tr("OpsTend's own authority, for its nodes only. No DNS."),
-        "/cluster",
-    )
-    found[Slot.TIME] = (Provider.BUILTIN, tr("Each host's own time service."), "")
-    found[Slot.BACKUPS] = (
-        Provider.BUILTIN,
-        tr("Every night to another host of the fleet."),
-        "/apps",
-    )
-    from opstend import vulndata
-
-    kind, sentence = vulndata.describe(rt)
-    found[Slot.VULNERABILITY_DATA] = (Provider(kind), sentence, "/security")
-
-    channel = rt.notification_channel
-    if channel.enabled:
-        managed = _served_by(rt, channel.url, provided.get(Slot.NOTIFICATIONS, []))
-        server = urlsplit(channel.url).hostname or ""
-        found[Slot.NOTIFICATIONS] = (
-            Provider.MANAGED if managed else Provider.EXTERNAL,
-            tr("{kind} at {server}", kind=channel.kind, server=server),
-            "/settings?tab=notifications",
-        )
-    else:
-        found[Slot.NOTIFICATIONS] = (
-            Provider.NONE,
-            tr("Your phone hears nothing yet."),
-            "/settings?tab=notifications",
-        )
-
-    active = rt.ai.usable(rt.ai.active)
-    if active is not None:
-        from opstend import model_service
-
-        runs = model_service.load(rt)
-        managed = (runs is not None and runs.provider == active.id) or _served_by(
-            rt, active.url or "", provided.get(Slot.AI_MODEL, [])
-        )
-        found[Slot.AI_MODEL] = (
-            Provider.MANAGED if managed else Provider.EXTERNAL,
-            tr("Zorec uses {name}.", name=active.model or active.label),
-            "/settings?tab=ai",
-        )
-    else:
-        found[Slot.AI_MODEL] = (
-            Provider.NONE,
-            tr("Zorec works without a model."),
-            "/settings?tab=ai",
-        )
-
+        ),
+        Slot.TIME: Filled(Provider.BUILTIN, [tr("Each host's own time service.")]),
+        Slot.NOTIFICATIONS: _notifications(f),
+        Slot.AI_MODEL: _ai_model(f),
+        Slot.BACKUPS: _backups(f),
+        Slot.VULNERABILITY_DATA: _vulnerability_data(f),
+        Slot.PUBLIC_ENTRY: _public_entry(f),
+    }
     for slot in (Slot.CREDENTIAL_BROKER, Slot.STORAGE):
-        found[slot] = (Provider.PLANNED, tr("OpsTend cannot provide this yet."), "")
+        found[slot] = Filled(Provider.PLANNED, [tr("OpsTend cannot provide this yet.")], idle=True)
 
-    from opstend.entry import service as entry
-
-    found[Slot.PUBLIC_ENTRY] = entry.slot_state(rt.store, dict(rt.adapters()))
-
-    names = {d["id"]: d.get("name", d["id"]) for d in rt.store.list("host")}
     names_of_slots = titles()
     out = []
     for slot in Slot:
-        kind, detail, link = found[slot]
+        filled = found[slot]
+        used = {w.id for w in filled.using}
+        # What offers the slot, and what serves it without saying so (an identity
+        # provider OpsTend runs from an adapter of your own, say).
+        offering = f.offering(slot)
+        known = {w.id for w in offering}
+        listed = offering + [w for w in filled.using if w.id not in known]
         apps = [
-            {"id": w.id, "name": w.name, "host_name": names.get(w.host_id or ""), "state": w.state}
-            for w in provided.get(slot, [])
+            {
+                "id": w.id,
+                "name": w.name,
+                "host_name": f.host_name(w) or None,
+                "state": w.state,
+                "in_use": w.id in used,
+            }
+            for w in listed
         ]
+        kind, detail = filled.provider, filled.detail
         # An application that fills a slot counts, even if nothing is pointed at it yet.
         if apps and kind in (Provider.NONE, Provider.PLANNED):
-            kind, detail = Provider.MANAGED, tr("Installed; nothing uses it yet.")
+            kind = Provider.MANAGED
+            detail = " ".join(
+                [tr("Installed; nothing uses it yet."), *([] if filled.idle else filled.sentences)]
+            )
         out.append(
             {
                 "slot": slot,
                 "title": names_of_slots[slot],
                 "provider": kind,
                 "detail": detail,
-                "link": link,
+                "link": filled.link,
                 "applications": apps,
             }
         )

@@ -476,6 +476,7 @@ textarea.field { width: 100%; font-family: ui-monospace, monospace; font-size: 0
 .pill.role-system, .pill.system, .chip.role-system { background: var(--system-soft); color: var(--system); }
 .pill.role-app, .chip.role-app { background: var(--app-soft); color: var(--app); }
 .chip { display: inline-block; padding: 2px 10px; border-radius: 99px; font-weight: 600; }
+.chip.unused { background: var(--idle-soft); color: var(--idle); font-weight: 500; }
 tr.role-system > td:first-child { box-shadow: inset 4px 0 0 var(--system); }
 tr.role-app > td:first-child { box-shadow: inset 4px 0 0 var(--app); }
 .legend { gap: 16px; flex-wrap: wrap; padding: 0 0 8px; color: var(--muted); }
