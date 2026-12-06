@@ -17,7 +17,7 @@ from typing import Any
 
 from opstend.adapters.runner import Runner
 from opstend.deploy.spec import Exposure
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.workloads import manager
 from opstend.workloads.catalog import Adapter, SettingType, secret_values
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
@@ -171,8 +171,10 @@ async def observe(
             containers=", ".join(n.removeprefix(f"{w.id}-") for n in failing),
         )
     elif not passed:
-        outcome.error = tr(
-            "{count} check(s) failed", count=sum(not c["ok"] for c in outcome.checks)
+        outcome.error = trn(
+            "{count} check failed",
+            "{count} checks failed",
+            count=sum(not c["ok"] for c in outcome.checks),
         )
     outcome.logs = await _logs(w, runner, hidden)
     return outcome

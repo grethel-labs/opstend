@@ -13,7 +13,7 @@ import { SystemServices } from "./SystemServices";
 import { AppPublicEntries } from "./PublicEntry";
 import { VulnerabilityData } from "./VulnerabilityData";
 import { Card, Dialog, Empty, HealthPill, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
-import { go, href, useCan, useData, useRoute, useT, when, useLang } from "../lib";
+import { go, href, useCan, useData, useRoute, useT, when, useLang, useTn } from "../lib";
 
 // --- types --------------------------------------------------------------------------------
 
@@ -165,6 +165,7 @@ export function Apps() {
 
 function WorkloadTable({ rows, empty, lang }: { rows: Workload[]; empty: string; lang: string }) {
   const t = useT();
+  const tn = useTn();
   if (rows.length === 0) return <Card><Empty>{empty}</Empty></Card>;
   return (
     <Card flush>
@@ -174,7 +175,7 @@ function WorkloadTable({ rows, empty, lang }: { rows: Workload[]; empty: string;
           <tr key={w.id} className={`link role-${w.role ?? "app"}`} data-zorec={`app-${w.id}`} onClick={() => go(`/apps/${w.id}`)}>
             <td><b>{w.name}</b> {w.role === "system" && <RolePill role="system" />}<span className="sub">{w.adapter ?? w.id}{w.expires_at ? ` · ${t("until {time}", { time: new Date(w.expires_at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) })}` : ""}</span></td>
             <td>{w.host_name ?? "–"}</td>
-            <td className="hide-sm small">{w.network.egress === "none" ? t("No internet") : w.network.egress === "internet" ? t("Internet") : t("{count} allowed hosts", { count: w.network.egress_hosts.length })}{w.connections.length ? ` · ${t("{count} paths", { count: w.connections.length })}` : ""}</td>
+            <td className="hide-sm small">{w.network.egress === "none" ? t("No internet") : w.network.egress === "internet" ? t("Internet") : tn("{count} allowed host", "{count} allowed hosts", w.network.egress_hosts.length)}{w.connections.length ? ` · ${tn("{count} path", "{count} paths", w.connections.length)}` : ""}</td>
             <td className="hide-sm">{w.tests.length ? `${w.tests.filter((x) => x.ok).length}/${w.tests.length}` : "–"}</td>
             <td>{w.host_down ? <Pill state="failed">{t("Host is down")}</Pill> : <Pill state={STATE[w.state] ?? w.state}>{t(w.state)}</Pill>}</td>
           </tr>

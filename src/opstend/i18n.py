@@ -49,24 +49,60 @@ def languages() -> list[str]:
 
 
 class I18nStr(str):
-    """A rendered text that remembers how to render itself in another language."""
+    """A rendered text that remembers how to render itself in another language. A text
+    with a number (see `trn`) also keeps its form for one thing (`one`) and the name of
+    its number (`by`)."""
 
     template: str
     params: dict[str, Any]
+    one: str | None
+    by: str
 
-    def __new__(cls, rendered: str, template: str, params: dict[str, Any]) -> I18nStr:
+    def __new__(
+        cls,
+        rendered: str,
+        template: str,
+        params: dict[str, Any],
+        one: str | None = None,
+        by: str | None = None,
+    ) -> I18nStr:
         obj = super().__new__(cls, rendered)
         obj.template = template
         obj.params = params
+        obj.one = one
+        obj.by = by or "count"
         return obj
 
     def __reduce__(self) -> tuple[Any, ...]:
         # How copy and deepcopy build it again. Without it a copy failed, and no data
         # holding a translated text could be copied at all.
-        return I18nStr, (str(self), self.template, self.params)
+        return I18nStr, (str(self), self.template, self.params, self.one, self.by)
 
     def meta(self) -> dict[str, Any]:
-        return {"t": self.template, "p": {k: _plain(v) for k, v in self.params.items()}}
+        meta: dict[str, Any] = {
+            "t": self.template,
+            "p": {k: _plain(v) for k, v in self.params.items()},
+        }
+        if self.one is not None:
+            meta["one"] = self.one
+            if self.by != "count":
+                meta["by"] = self.by
+        return meta
+
+
+# Which numbers take the form for one thing (CLDR plural rules, category "one"): in
+# French 0 and 1 (and 1.5), in the other languages only the whole number 1.
+SINGULAR: dict[str, Any] = {"fr": lambda n: 0 <= n < 2}
+
+
+def is_one(lang: str, count: Any) -> bool:
+    """Whether `count` takes the form for one thing in `lang`."""
+    if isinstance(count, bool) or not isinstance(count, (int, float)):
+        return False
+    rule = SINGULAR.get(lang)
+    if rule:
+        return bool(rule(count))
+    return isinstance(count, int) and count == 1
 
 
 def _plain(value: Any) -> Any:
@@ -101,6 +137,8 @@ def render(meta: dict[str, Any], lang: str | None = None) -> str:
     lang = lang or current.get()
     params = {k: _param(v, lang) for k, v in meta.get("p", {}).items()}
     template = str(meta.get("t", ""))
+    if meta.get("one") and is_one(lang, params.get(str(meta.get("by") or "count"))):
+        template = str(meta["one"])  # this language says it of one thing
     for candidate in (translate(template, lang), template):
         for values in (params, {k: _revive(v) for k, v in params.items()}):
             try:
@@ -126,6 +164,16 @@ def _revive(value: Any) -> Any:
 def tr(template: str, **params: Any) -> str:
     """Translate `template` into the current language and fill in the parameters."""
     return I18nStr(render({"t": template, "p": params}), template, params)
+
+
+def trn(one: str, other: str, *, by: str = "count", **params: Any) -> str:
+    """A text with a number: `one` says it of one thing, `other` of any other number,
+    both in English. The number is the parameter `by` (`count` unless named). Each form
+    is translated on its own, and each language picks the one its own rule asks for:
+    "1 security update", "2 security updates"; in French 0 takes the form for one
+    thing as well."""
+    meta = {"t": other, "p": params, "one": one, **({"by": by} if by != "count" else {})}
+    return I18nStr(render(meta), other, params, one, by)
 
 
 def pick(accept_language: str | None, preferred: str | None = None) -> str:

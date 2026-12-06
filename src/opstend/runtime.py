@@ -86,7 +86,7 @@ from opstend.core.policy import stored as stored_policy
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
 from opstend.entry import service as entry_service
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
 from opstend.secrets import DataKey, Vault
@@ -148,7 +148,13 @@ def _data_key(data: Path) -> DataKey:
 
 def _template(meta: dict[str, Any] | None, text: str) -> dict[str, Any]:
     """The template and parameters of a stored text, for `I18nStr`."""
-    return {"template": (meta or {}).get("t", text), "params": (meta or {}).get("p", {})}
+    meta = meta or {}
+    return {
+        "template": meta.get("t", text),
+        "params": meta.get("p", {}),
+        "one": meta.get("one"),
+        "by": meta.get("by"),
+    }
 
 
 def local_resources() -> tuple[Resources, Usage]:
@@ -416,10 +422,13 @@ class Runtime:
         if provider is None:
             return None, tr("No language model is available. Set one up under AI settings.")
         if provider.config.context_tokens < MIN_CONTEXT:
-            return None, tr(
+            return None, trn(
+                "The model's window of {tokens} token is too small to write adapters; {minimum} "
+                "are needed.",
                 "The model's window of {tokens} tokens is too small to write adapters; {minimum} are needed.",
                 tokens=provider.config.context_tokens,
                 minimum=MIN_CONTEXT,
+                by="tokens",
             )
         return provider, ""
 
@@ -1851,7 +1860,10 @@ class Runtime:
                     "openbao-sealed",
                     "secrets/openbao",
                     tr("OpenBao is sealed"),
-                    tr(
+                    trn(
+                        "Until a person unseals it under Settings, Secrets, {count} application "
+                        "cannot be installed, changed or moved; if it runs, it keeps running: "
+                        "{names}.",
                         "Until a person unseals it under Settings, Secrets, {count} applications "
                         "cannot be installed, changed or moved; running ones keep running: "
                         "{names}.",

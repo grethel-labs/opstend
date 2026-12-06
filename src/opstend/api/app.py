@@ -71,7 +71,7 @@ from opstend.core.policy import Policy
 from opstend.core.store import StaleKey
 from opstend.deploy import analyzer
 from opstend.deploy.spec import validate
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.network import graph as netgraph
 from opstend.network import modules as network_modules
 from opstend.network import plantuml
@@ -1349,7 +1349,12 @@ def build_app(rt: Runtime) -> FastAPI:
                 steps += after
         job = await rt.engine.preview(
             Job(
-                title=tr("Coordinated update of {len_steps} systems", len_steps=len(steps)),
+                title=trn(
+                    "Coordinated update of {len_steps} system",
+                    "Coordinated update of {len_steps} systems",
+                    len_steps=len(steps),
+                    by="len_steps",
+                ),
                 category="upgrade",
                 target="fleet",
                 requested_by=s.user,

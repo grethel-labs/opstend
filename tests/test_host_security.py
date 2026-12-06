@@ -131,7 +131,8 @@ def test_tumbleweed_an_update_reaching_the_fixed_version_is_for_security():
 def test_tumbleweed_is_asked_about_with_its_own_records():
     assert scanner.osv_ecosystem("SUSE", {"ID": "opensuse-tumbleweed"}) == "openSUSE:Tumbleweed"
     assert (
-        scanner.osv_ecosystem("SUSE", {"ID": "opensuse-leap", "VERSION_ID": "15.6"}) == "openSUSE"
+        scanner.osv_ecosystem("SUSE", {"ID": "opensuse-leap", "VERSION_ID": "15.6"})
+        == "openSUSE:Leap 15.6"
     )
 
 

@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from opstend.adapters.runner import Runner
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.workloads.catalog import Adapter
 from opstend.workloads.models import Workload
 
@@ -64,8 +64,8 @@ def patience(size: int) -> float:
 def waiting_time(seconds: float) -> str:
     minutes = math.ceil(seconds / 60)
     if minutes < 120:
-        return tr("{minutes} minutes", minutes=minutes)
-    return tr("{hours} hours", hours=math.ceil(minutes / 60))
+        return trn("{minutes} minute", "{minutes} minutes", minutes=minutes, by="minutes")
+    return trn("{hours} hour", "{hours} hours", hours=math.ceil(minutes / 60), by="hours")
 
 
 @dataclass
@@ -156,11 +156,13 @@ async def port_open(w: Workload, runner: Runner, service: str, port: int) -> boo
 
 
 def waiting_text(workload: str, port: int, minutes: int) -> Any:
-    return tr(
+    return trn(
+        "Waiting for {workload} to answer on port {port} ({minutes} minute so far)",
         "Waiting for {workload} to answer on port {port} ({minutes} minutes so far)",
         workload=workload,
         port=port,
         minutes=minutes,
+        by="minutes",
     )
 
 
@@ -211,12 +213,16 @@ async def follow(
                 moved_at, last_done = time.monotonic(), seen.done_gb
             if seen.phase == "downloading" and time.monotonic() - moved_at > stall:
                 raise RuntimeError(
-                    tr(
+                    trn(
+                        "The download of {model} has not moved for {minutes} minute. Check that "
+                        "the host reaches huggingface.co; the application stays installed, and "
+                        "its next start goes on from what is there.",
                         "The download of {model} has not moved for {minutes} minutes. Check "
                         "that the host reaches huggingface.co; the application stays "
                         "installed, and its next start goes on from what is there.",
                         model=name,
                         minutes=int(stall // 60),
+                        by="minutes",
                     )
                 )
             text, share = ms.progress_text(seen, name, int(waited // 60)), seen.share

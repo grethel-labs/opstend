@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 
 from opstend.adapters.runner import Runner
 from opstend.builder.trial import Outcome
-from opstend.i18n import tr
+from opstend.i18n import trn
 from opstend.workloads.models import Workload
 from opstend.zorec.providers import Kind, ProviderConfig, Reply
 
@@ -79,7 +79,7 @@ def demo_trial(delay: float) -> Callable[[Workload, dict[str, str], Runner], Awa
         ok = all(t.get("path") != "/healthz" for t in w.tests)
         outcome = Outcome(
             ok=ok,
-            error="" if ok else tr("{count} check(s) failed", count=1),
+            error="" if ok else trn("{count} check failed", "{count} checks failed", count=1),
             checks=[{**t, "ok": ok, "detail": "200" if ok else "404"} for t in w.tests],
             containers=[
                 {

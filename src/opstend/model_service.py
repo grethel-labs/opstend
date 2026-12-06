@@ -46,7 +46,7 @@ import httpx
 from pydantic import BaseModel
 
 from opstend import i18n
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.workloads import first_start
 from opstend.workloads.catalog import (
     CATALOG_DIR,
@@ -219,7 +219,9 @@ def contract(found: Adapter) -> Fit:
         missing.append(tr("No service publishes a TCP port to your network for the API."))
     elif len(lan) > 1:
         missing.append(
-            tr(
+            trn(
+                "It publishes {count} port to your network; OpsTend cannot tell whether it is "
+                "the API.",
                 "It publishes {count} ports to your network; OpsTend cannot tell which one is "
                 "the API.",
                 count=len(lan),
@@ -724,12 +726,23 @@ def progress_text(seen: Start, model: str, minutes: int) -> Any:
             progress=seen.share,
         )
     if seen.phase == "downloading":
-        return tr("Downloading {model} ({minutes} minutes so far)", model=model, minutes=minutes)
+        return trn(
+            "Downloading {model} ({minutes} minute so far)",
+            "Downloading {model} ({minutes} minutes so far)",
+            model=model,
+            minutes=minutes,
+            by="minutes",
+        )
     if seen.phase == "loading":
         return tr(
             "{model} is downloaded; the service loads it and answers a first question", model=model
         )
-    return tr("Waiting for the model service to start ({minutes} minutes so far)", minutes=minutes)
+    return trn(
+        "Waiting for the model service to start ({minutes} minute so far)",
+        "Waiting for the model service to start ({minutes} minutes so far)",
+        minutes=minutes,
+        by="minutes",
+    )
 
 
 def parse_connection(output: str) -> dict[str, Any]:

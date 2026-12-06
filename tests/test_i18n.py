@@ -18,18 +18,51 @@ def placeholders(text: str) -> set[str]:
     return {f for _, f, _, _ in string.Formatter().parse(text) if f}
 
 
-def server_templates() -> set[str]:
-    found = set()
+def server_calls(name: str) -> list[list[str]]:
+    """The leading text arguments of every call of `name` (tr, trn) in the server code."""
+    found = []
     for path in (ROOT / "src/opstend").rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
             if (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Name)
-                and node.func.id == "tr"
-                and node.args
-                and isinstance(node.args[0], ast.Constant)
+                and node.func.id == name
             ):
-                found.add(node.args[0].value)
+                texts = []
+                for arg in node.args:
+                    if not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)):
+                        break
+                    texts.append(arg.value)
+                if texts:
+                    found.append(texts)
+    return found
+
+
+def server_plurals() -> list[tuple[str, str]]:
+    """(one, other) of every trn() call."""
+    return [(c[0], c[1]) for c in server_calls("trn")]
+
+
+WEB_TEXT = r'"(?:[^"\\]|\\.)*"'
+
+
+def web_sources() -> list[str]:
+    return [p.read_text() for ext in ("*.tsx", "*.ts") for p in (ROOT / "web/src").rglob(ext)]
+
+
+def web_plurals() -> list[tuple[str, str]]:
+    """(one, other) of every tn() call in the web app."""
+    pattern = re.compile(rf"\btn\(\s*({WEB_TEXT}),\s*({WEB_TEXT})")
+    return [
+        (json.loads(m.group(1)), json.loads(m.group(2)))
+        for text in web_sources()
+        for m in pattern.finditer(text)
+    ]
+
+
+def server_templates() -> set[str]:
+    found = {c[0] for c in server_calls("tr")}
+    found.update(t for pair in server_plurals() for t in pair)
     # Texts of the curated application catalog are translated through the same catalogs.
     import yaml
 
@@ -41,14 +74,9 @@ def server_templates() -> set[str]:
 
 
 def web_templates() -> set[str]:
-    found = set()
-    pattern = re.compile(r"""\bt\(\s*("(?:[^"\\]|\\.)*")""")
-    for path in (ROOT / "web/src").rglob("*.tsx"):
-        for m in pattern.finditer(path.read_text()):
-            found.add(json.loads(m.group(1)))
-    for path in (ROOT / "web/src").rglob("*.ts"):
-        for m in pattern.finditer(path.read_text()):
-            found.add(json.loads(m.group(1)))
+    pattern = re.compile(rf"\bt\(\s*({WEB_TEXT})")
+    found = {json.loads(m.group(1)) for text in web_sources() for m in pattern.finditer(text)}
+    found.update(t for pair in web_plurals() for t in pair)
     return found
 
 

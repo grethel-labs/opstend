@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Card, Loading } from "../components/ui";
-import { useCan, useData, useLang, useT } from "../lib";
+import { useCan, useData, useLang, useT, useTn } from "../lib";
 
 type Channel = {
   enabled: boolean; kind: "ntfy" | "webhook" | "email"; url: string; topic: string; language: string; app_url: string; has_token: boolean;
@@ -126,6 +126,7 @@ type PushState = { key: string; endpoints: string[] };
 /** Notifications in this browser (Web Push), for every signed-in person. */
 function BrowserPush() {
   const t = useT();
+  const tn = useTn();
   const [state, setState] = useState<PushState | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const supported = "serviceWorker" in navigator && "PushManager" in window && window.isSecureContext;
@@ -190,7 +191,7 @@ function BrowserPush() {
             {on && <button className="btn" name="push-test" onClick={test}>{t("Send a test")}</button>}
           </div>
         )}
-        {state && state.endpoints.length > 0 && <p className="small muted">{t("{count} of your browsers receive notifications.", { count: state.endpoints.length })}</p>}
+        {state && state.endpoints.length > 0 && <p className="small muted">{tn("{count} of your browsers receives notifications.", "{count} of your browsers receive notifications.", state.endpoints.length)}</p>}
         {note && <div className={note.ok ? "banner ok small" : "banner warn small"}>{note.text}</div>}
       </div>
     </Card>

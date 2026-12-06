@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import openbao, secretstore
 from opstend.core.jobs import Job, Step
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.workloads import manager
 from opstend.workloads.models import Environment
 
@@ -238,7 +238,7 @@ def routes(
             return await asyncio.to_thread(secretstore.overview, rt)
         if body.unseal == "auto":
             if len(body.shares) < settings.threshold:
-                raise HTTPException(422, tr("Give {count} unseal key shares.",
+                raise HTTPException(422, trn('Give {count} unseal key share.', "Give {count} unseal key shares.",
                                             count=settings.threshold))  # fmt: skip
             doc = rt.vault.inside(secretstore.SHARES, json.dumps(body.shares),
                                   label="OpenBao: unseal key shares", owner="secrets")  # fmt: skip

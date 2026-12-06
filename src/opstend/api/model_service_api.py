@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import model_service as ms
 from opstend.core.jobs import Job, Step
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.workloads import manager
 from opstend.workloads.models import Environment
 
@@ -163,10 +163,12 @@ def routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any]) -> None:
         if body.context and limit and body.context > limit:
             raise HTTPException(
                 422,
-                tr(
+                trn(
+                    "{model} takes at most {limit} token.",
                     "{model} takes at most {limit} tokens.",
                     model=(model or {})["name"],
                     limit=limit,
+                    by="limit",
                 ),
             )
         wid = ms.free_id(rt, found.id)

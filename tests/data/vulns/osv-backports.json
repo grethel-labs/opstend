@@ -1,0 +1,8587 @@
+{
+ "queries": [
+  {
+   "ecosystem": "openSUSE",
+   "name": "bash",
+   "version": "4.4-150400.27.6.1",
+   "vulns": [
+    {
+     "id": "openSUSE-SU-2024:10106-1",
+     "modified": "2026-02-04T03:27:10.834528Z"
+    }
+   ]
+  },
+  {
+   "ecosystem": "openSUSE",
+   "name": "sudo",
+   "version": "1.9.15p5-150600.3.12.1",
+   "vulns": [
+    {
+     "id": "openSUSE-SU-2025:15298-1",
+     "modified": "2026-03-23T04:53:36.807650Z"
+    },
+    {
+     "id": "openSUSE-SU-2026:10510-1",
+     "modified": "2026-04-09T08:01:16.562703Z"
+    },
+    {
+     "id": "openSUSE-SU-2026:20604-1",
+     "modified": "2026-04-24T08:16:20.129725Z"
+    }
+   ]
+  },
+  {
+   "ecosystem": "openSUSE:Leap 15.6",
+   "name": "bash",
+   "version": "4.4-150400.27.6.1",
+   "vulns": []
+  },
+  {
+   "ecosystem": "openSUSE:Leap 15.6",
+   "name": "sudo",
+   "version": "1.9.15p5-150600.3.12.1",
+   "vulns": []
+  },
+  {
+   "ecosystem": "openSUSE:Leap 15.6",
+   "name": "sudo",
+   "version": "1.9.15p5-150600.3.3.1",
+   "vulns": [
+    {
+     "id": "SUSE-SU-2025:02177-1",
+     "modified": "2026-02-04T03:34:21.201287Z"
+    }
+   ]
+  },
+  {
+   "ecosystem": "openSUSE:Leap 15.6",
+   "name": "openssl-3",
+   "version": "3.1.4-150600.5.42.1",
+   "vulns": [
+    {
+     "id": "SUSE-SU-2026:1215-1",
+     "modified": "2026-04-09T08:00:31.169480Z"
+    }
+   ]
+  },
+  {
+   "ecosystem": "SUSE",
+   "name": "sudo",
+   "version": "1.9.15p5-150600.3.3.1",
+   "vulns": [
+    {
+     "id": "SUSE-SU-2025:02177-1",
+     "modified": "2026-02-04T03:34:21.201287Z"
+    },
+    {
+     "id": "SUSE-SU-2026:1359-1",
+     "modified": "2026-04-16T08:31:09.719866Z"
+    },
+    {
+     "id": "SUSE-SU-2026:21273-1",
+     "modified": "2026-04-25T18:24:58.024632Z"
+    }
+   ]
+  },
+  {
+   "ecosystem": "SUSE",
+   "name": "sudo",
+   "version": "1.9.15p5-150600.3.12.1",
+   "vulns": [
+    {
+     "id": "SUSE-SU-2026:1359-1",
+     "modified": "2026-04-16T08:31:09.719866Z"
+    },
+    {
+     "id": "SUSE-SU-2026:21273-1",
+     "modified": "2026-04-25T18:24:58.024632Z"
+    }
+   ]
+  },
+  {
+   "ecosystem": "Red Hat",
+   "name": "openssl",
+   "version": "1:3.0.7-24.el9",
+   "vulns": [
+    {
+     "id": "RHBA-2025:20119",
+     "modified": "2026-12-02T22:18:25Z"
+    },
+    {
+     "id": "RHBA-2025:20537",
+     "modified": "2026-12-02T22:18:25Z"
+    },
+    {
+     "id": "RHBA-2025:6314",
+     "modified": "2026-12-02T22:18:28Z"
+    },
+    {
+     "id": "RHSA-2024:0310",
+     "modified": "2026-12-02T22:08:31Z"
+    },
+    {
+     "id": "RHSA-2024:2447",
+     "modified": "2026-12-02T22:12:35Z"
+    },
+    {
+     "id": "RHSA-2024:6783",
+     "modified": "2026-12-02T22:16:20Z"
+    },
+    {
+     "id": "RHSA-2024:9333",
+     "modified": "2026-12-02T22:17:55Z"
+    },
+    {
+     "id": "RHSA-2025:1330",
+     "modified": "2026-12-02T22:21:01Z"
+    },
+    {
+     "id": "RHSA-2025:21174",
+     "modified": "2026-12-04T10:02:30Z"
+    },
+    {
+     "id": "RHSA-2025:21248",
+     "modified": "2026-12-04T10:02:30Z"
+    },
+    {
+     "id": "RHSA-2025:21255",
+     "modified": "2026-12-04T10:02:31Z"
+    },
+    {
+     "id": "RHSA-2025:21562",
+     "modified": "2026-12-04T10:02:31Z"
+    },
+    {
+     "id": "RHSA-2025:22794",
+     "modified": "2026-12-04T10:02:31Z"
+    },
+    {
+     "id": "RHSA-2025:3666",
+     "modified": "2026-12-02T22:26:40Z"
+    },
+    {
+     "id": "RHSA-2026:102256",
+     "modified": "2026-12-05T00:18:21Z"
+    },
+    {
+     "id": "RHSA-2026:103381",
+     "modified": "2026-12-03T10:02:58Z"
+    },
+    {
+     "id": "RHSA-2026:103395",
+     "modified": "2026-12-03T10:02:58Z"
+    },
+    {
+     "id": "RHSA-2026:104383",
+     "modified": "2026-12-04T10:03:37Z"
+    },
+    {
+     "id": "RHSA-2026:106414",
+     "modified": "2026-12-05T00:18:46Z"
+    },
+    {
+     "id": "RHSA-2026:1472",
+     "modified": "2026-12-02T22:35:05Z"
+    },
+    {
+     "id": "RHSA-2026:1473",
+     "modified": "2026-12-02T22:35:05Z"
+    },
+    {
+     "id": "RHSA-2026:1496",
+     "modified": "2026-12-02T22:35:10Z"
+    },
+    {
+     "id": "RHSA-2026:1503",
+     "modified": "2026-12-02T22:35:11Z"
+    },
+    {
+     "id": "RHSA-2026:1519",
+     "modified": "2026-12-02T22:35:12Z"
+    },
+    {
+     "id": "RHSA-2026:19066",
+     "modified": "2026-12-04T10:04:43Z"
+    },
+    {
+     "id": "RHSA-2026:19218",
+     "modified": "2026-12-04T10:04:47Z"
+    },
+    {
+     "id": "RHSA-2026:22312",
+     "modified": "2026-12-04T10:04:59Z"
+    },
+    {
+     "id": "RHSA-2026:22314",
+     "modified": "2026-12-04T10:04:59Z"
+    },
+    {
+     "id": "RHSA-2026:25237",
+     "modified": "2026-12-04T10:05:11Z"
+    },
+    {
+     "id": "RHSA-2026:25239",
+     "modified": "2026-12-04T10:05:11Z"
+    },
+    {
+     "id": "RHSA-2026:56097",
+     "modified": "2026-12-04T10:06:32Z"
+    },
+    {
+     "id": "RHSA-2026:59641",
+     "modified": "2026-12-04T10:06:41Z"
+    },
+    {
+     "id": "RHSA-2026:67154",
+     "modified": "2026-12-04T10:07:08Z"
+    },
+    {
+     "id": "RHSA-2026:67165",
+     "modified": "2026-12-04T10:07:09Z"
+    },
+    {
+     "id": "RHSA-2026:71542",
+     "modified": "2026-12-04T10:07:30Z"
+    },
+    {
+     "id": "RHSA-2026:74162",
+     "modified": "2026-12-04T10:07:40Z"
+    },
+    {
+     "id": "RHSA-2026:76918",
+     "modified": "2026-12-04T10:07:51Z"
+    },
+    {
+     "id": "RHSA-2026:77396",
+     "modified": "2026-12-04T10:07:53Z"
+    },
+    {
+     "id": "RHSA-2026:83617",
+     "modified": "2026-12-04T10:08:13Z"
+    },
+    {
+     "id": "RHSA-2026:84573",
+     "modified": "2026-12-04T10:08:15Z"
+    },
+    {
+     "id": "RHSA-2026:96216",
+     "modified": "2026-12-04T10:09:34Z"
+    },
+    {
+     "id": "RHSA-2026:98484",
+     "modified": "2026-12-04T10:09:51Z"
+    },
+    {
+     "id": "RHSA-2026:98588",
+     "modified": "2026-12-04T10:09:55Z"
+    },
+    {
+     "id": "RHSA-2026:99061",
+     "modified": "2026-12-05T00:23:28Z"
+    }
+   ]
+  }
+ ],
+ "recorded": "2026-12-06",
+ "source": "https://api.osv.dev/v1",
+ "vulns": {
+  "RHBA-2025:20119": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-fips-provider"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "0:3.0.7-8.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-fips-provider-so"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "0:3.0.7-8.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-fips-provider-so-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "0:3.0.7-8.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-fips-provider-so-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "0:3.0.7-8.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHBA-2025:20119",
+   "modified": "2026-12-02T22:18:25Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:H/I:N/A:N",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Bug Fix Advisory: openssl and openssl-fips-provider bug fix and enhancement update",
+   "upstream": [
+    "CVE-2024-13176"
+   ]
+  },
+  "RHBA-2025:20537": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-fips-provider"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "0:3.0.7-8.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-fips-provider-so"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "0:3.0.7-8.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-fips-provider-so-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "0:3.0.7-8.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-fips-provider-so-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "0:3.0.7-8.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-3.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHBA-2025:20537",
+   "modified": "2026-12-02T22:18:25Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:H/I:N/A:N",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Bug Fix Advisory: openssl and openssl-fips-provider bug fix and enhancement update",
+   "upstream": [
+    "CVE-2024-13176"
+   ]
+  },
+  "RHBA-2025:6314": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.0",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.0",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.0",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.0",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.0",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.0",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.0",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHBA-2025:6314",
+   "modified": "2026-12-02T22:18:28Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Bug Fix Advisory: openssl bug fix and enhancement update",
+   "upstream": [
+    "CVE-2024-12797"
+   ]
+  },
+  "RHSA-2024:0310": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-25.el9_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-25.el9_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-25.el9_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-25.el9_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-25.el9_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-25.el9_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-25.el9_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-25.el9_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-25.el9_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-25.el9_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2024:0310",
+   "modified": "2026-12-02T22:08:31Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2023-5363"
+   ]
+  },
+  "RHSA-2024:2447": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-27.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-27.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-27.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-27.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-27.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-27.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-27.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-27.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-27.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-27.el9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2024:2447",
+   "modified": "2026-12-02T22:12:35Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:L/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl and openssl-fips-provider security update",
+   "upstream": [
+    "CVE-2023-2975",
+    "CVE-2023-3446",
+    "CVE-2023-3817",
+    "CVE-2023-5678",
+    "CVE-2023-6129",
+    "CVE-2023-6237",
+    "CVE-2024-0727"
+   ]
+  },
+  "RHSA-2024:6783": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-28.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-28.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-28.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-28.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-28.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-28.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-28.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-28.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-28.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-28.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2024:6783",
+   "modified": "2026-12-02T22:16:20Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2024-6119"
+   ]
+  },
+  "RHSA-2024:9333": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2024:9333",
+   "modified": "2026-12-02T22:17:55Z",
+   "severity": [
+    {
+     "score": "CVSS:3.0/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl and openssl-fips-provider security update",
+   "upstream": [
+    "CVE-2024-2511",
+    "CVE-2024-4603",
+    "CVE-2024-4741",
+    "CVE-2024-5535"
+   ]
+  },
+  "RHSA-2025:1330": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-6.el9_5.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2025:1330",
+   "modified": "2026-12-02T22:21:01Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2024-12797"
+   ]
+  },
+  "RHSA-2025:21174": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2025:21174",
+   "modified": "2026-12-04T10:02:30Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:L",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2025-9230"
+   ]
+  },
+  "RHSA-2025:21248": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el10_1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el10_1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el10_1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el10_1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el10_1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el10_1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el10_1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2025:21248",
+   "modified": "2026-12-04T10:02:30Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:L",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2025-9230"
+   ]
+  },
+  "RHSA-2025:21255": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-4.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2025:21255",
+   "modified": "2026-12-04T10:02:31Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:L",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2025-9230"
+   ]
+  },
+  "RHSA-2025:21562": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2025:21562",
+   "modified": "2026-12-04T10:02:31Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:L",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2025-9230"
+   ]
+  },
+  "RHSA-2025:22794": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.5"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2025:22794",
+   "modified": "2026-12-04T10:02:31Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:L",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2025-9230"
+   ]
+  },
+  "RHSA-2025:3666": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2025:3666",
+   "modified": "2026-12-02T22:26:40Z",
+   "severity": [
+    {
+     "score": "CVSS:3.0/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2024-5535"
+   ]
+  },
+  "RHSA-2026:102256": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.5.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-config-fips"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.5.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.5.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-devel-engine"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.5.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-fips-provider-upstream"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.5.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.5.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.5.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:102256",
+   "modified": "2026-12-05T00:18:21Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: Red Hat Hardened Images RPMs Security Update",
+   "upstream": [
+    "CVE-2026-107493",
+    "CVE-2026-107496",
+    "CVE-2026-124709",
+    "CVE-2026-35190",
+    "CVE-2026-95691"
+   ]
+  },
+  "RHSA-2026:103381": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.2",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el10_2.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.2",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el10_2.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.2",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el10_2.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.2",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el10_2.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.2",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el10_2.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.2",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el10_2.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:103381",
+   "modified": "2026-12-03T10:02:58Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2026-54873",
+    "CVE-2026-84784"
+   ]
+  },
+  "RHSA-2026:103395": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.8::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_8.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.8::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_8.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.8::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_8.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.8::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_8.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.8::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_8.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.8::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_8.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.8::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_8.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.8::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_8.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:103395",
+   "modified": "2026-12-03T10:02:58Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2026-54873",
+    "CVE-2026-84784"
+   ]
+  },
+  "RHSA-2026:104383": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.6.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-config-fips"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.6.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.6.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-devel-engine"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.6.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-fips-provider-upstream"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.6.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.6.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.6.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:104383",
+   "modified": "2026-12-04T10:03:37Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: Red Hat Hardened Images RPMs Security Update",
+   "upstream": [
+    "CVE-2026-107494",
+    "CVE-2026-120665",
+    "CVE-2026-120667",
+    "CVE-2026-121482",
+    "CVE-2026-123780",
+    "CVE-2026-84785",
+    "CVE-2026-84786"
+   ]
+  },
+  "RHSA-2026:106414": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.10-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-config-fips"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.10-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.10-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-devel-engine"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.10-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-fips-provider-upstream"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.10-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.10-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.10-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:106414",
+   "modified": "2026-12-05T00:18:46Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: Red Hat Hardened Images RPMs bug fix and enhancement update",
+   "upstream": [
+    "CVE-2026-120666",
+    "CVE-2026-95690"
+   ]
+  },
+  "RHSA-2026:1472": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el10_1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el10_1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el10_1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el10_1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el10_1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el10_1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.1",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el10_1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:1472",
+   "modified": "2026-12-02T22:35:05Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2025-11187",
+    "CVE-2025-15467",
+    "CVE-2025-15468",
+    "CVE-2025-15469",
+    "CVE-2025-66199",
+    "CVE-2025-68160",
+    "CVE-2025-69418",
+    "CVE-2025-69419",
+    "CVE-2025-69420",
+    "CVE-2025-69421",
+    "CVE-2026-22795",
+    "CVE-2026-22796"
+   ]
+  },
+  "RHSA-2026:1473": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.1-7.el9_7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:1473",
+   "modified": "2026-12-02T22:35:05Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2025-11187",
+    "CVE-2025-15467",
+    "CVE-2025-15468",
+    "CVE-2025-15469",
+    "CVE-2025-66199",
+    "CVE-2025-68160",
+    "CVE-2025-69418",
+    "CVE-2025-69419",
+    "CVE-2025-69420",
+    "CVE-2025-69421",
+    "CVE-2026-22795",
+    "CVE-2026-22796"
+   ]
+  },
+  "RHSA-2026:1496": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.6"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.6"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.6"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.6"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:1496",
+   "modified": "2026-12-02T22:35:10Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2025-11187",
+    "CVE-2025-15467",
+    "CVE-2025-69419"
+   ]
+  },
+  "RHSA-2026:1503": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:1503",
+   "modified": "2026-12-02T22:35:11Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2025-15467",
+    "CVE-2025-69419"
+   ]
+  },
+  "RHSA-2026:1519": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.4::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:1519",
+   "modified": "2026-12-02T22:35:12Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2025-15467",
+    "CVE-2025-69419"
+   ]
+  },
+  "RHSA-2026:19066": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:19066",
+   "modified": "2026-12-04T10:04:43Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:L",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2026-2673",
+    "CVE-2026-31790"
+   ]
+  },
+  "RHSA-2026:19218": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:19218",
+   "modified": "2026-12-04T10:04:47Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2026-31790"
+   ]
+  },
+  "RHSA-2026:22312": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:22312",
+   "modified": "2026-12-04T10:04:59Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2026-2673",
+    "CVE-2026-28390"
+   ]
+  },
+  "RHSA-2026:22314": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-3.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:22314",
+   "modified": "2026-12-04T10:04:59Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2026-28390"
+   ]
+  },
+  "RHSA-2026:25237": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:25237",
+   "modified": "2026-12-04T10:05:11Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2026-34180",
+    "CVE-2026-34181",
+    "CVE-2026-34182",
+    "CVE-2026-34183",
+    "CVE-2026-42764",
+    "CVE-2026-42766",
+    "CVE-2026-42767",
+    "CVE-2026-42768",
+    "CVE-2026-42769",
+    "CVE-2026-42770",
+    "CVE-2026-45445",
+    "CVE-2026-45446",
+    "CVE-2026-45447",
+    "CVE-2026-7383",
+    "CVE-2026-9076"
+   ]
+  },
+  "RHSA-2026:25239": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.5-4.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:25239",
+   "modified": "2026-12-04T10:05:11Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2026-34180",
+    "CVE-2026-34181",
+    "CVE-2026-34182",
+    "CVE-2026-34183",
+    "CVE-2026-42764",
+    "CVE-2026-42766",
+    "CVE-2026-42767",
+    "CVE-2026-42768",
+    "CVE-2026-42769",
+    "CVE-2026-42770",
+    "CVE-2026-45445",
+    "CVE-2026-45446",
+    "CVE-2026-45447",
+    "CVE-2026-7383",
+    "CVE-2026-9076"
+   ]
+  },
+  "RHSA-2026:56097": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.6-0.5.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-config-fips"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.6-0.5.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.6-0.5.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-devel-engine"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.6-0.5.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-fips-provider-upstream"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.6-0.5.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.6-0.5.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.6-0.5.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:56097",
+   "modified": "2026-12-04T10:06:32Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: Red Hat Hardened Images RPMs Security Update",
+   "upstream": [
+    "CVE-2026-14456",
+    "CVE-2026-54876"
+   ]
+  },
+  "RHSA-2026:59641": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-config-fips"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-devel-engine"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-fips-provider-upstream"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:59641",
+   "modified": "2026-12-04T10:06:41Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: Red Hat Hardened Images RPMs bug fix and enhancement update",
+   "upstream": [
+    "CVE-2026-14457",
+    "CVE-2026-18798",
+    "CVE-2026-34180",
+    "CVE-2026-34181",
+    "CVE-2026-34182",
+    "CVE-2026-34183",
+    "CVE-2026-35188",
+    "CVE-2026-42764",
+    "CVE-2026-42765",
+    "CVE-2026-42766",
+    "CVE-2026-42767",
+    "CVE-2026-42768",
+    "CVE-2026-42769",
+    "CVE-2026-42770",
+    "CVE-2026-42771",
+    "CVE-2026-45445",
+    "CVE-2026-45446",
+    "CVE-2026-45447",
+    "CVE-2026-54874",
+    "CVE-2026-63072",
+    "CVE-2026-63073",
+    "CVE-2026-63074",
+    "CVE-2026-63075",
+    "CVE-2026-63076",
+    "CVE-2026-7383",
+    "CVE-2026-75803",
+    "CVE-2026-84783",
+    "CVE-2026-9076"
+   ]
+  },
+  "RHSA-2026:67154": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:67154",
+   "modified": "2026-12-04T10:07:08Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security, bug fix, and enhancement update",
+   "upstream": [
+    "CVE-2026-14456",
+    "CVE-2026-14457",
+    "CVE-2026-18798",
+    "CVE-2026-54874",
+    "CVE-2026-63072",
+    "CVE-2026-63073",
+    "CVE-2026-63074",
+    "CVE-2026-63075",
+    "CVE-2026-63076"
+   ]
+  },
+  "RHSA-2026:67165": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-1.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:67165",
+   "modified": "2026-12-04T10:07:09Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security, bug fix, and enhancement update",
+   "upstream": [
+    "CVE-2026-14456",
+    "CVE-2026-14457",
+    "CVE-2026-18798",
+    "CVE-2026-54874",
+    "CVE-2026-63072",
+    "CVE-2026-63073",
+    "CVE-2026-63074",
+    "CVE-2026-63075",
+    "CVE-2026-63076",
+    "CVE-2026-75803"
+   ]
+  },
+  "RHSA-2026:71542": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux_eus:10.0",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-16.el10_0.7"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:71542",
+   "modified": "2026-12-04T10:07:30Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2025-69418",
+    "CVE-2026-28390",
+    "CVE-2026-31790",
+    "CVE-2026-34182",
+    "CVE-2026-34183",
+    "CVE-2026-45445",
+    "CVE-2026-45447"
+   ]
+  },
+  "RHSA-2026:74162": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-config-fips"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-devel-engine"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-fips-provider-upstream"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.1.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:74162",
+   "modified": "2026-12-04T10:07:40Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: Red Hat Hardened Images RPMs bug fix and enhancement update",
+   "upstream": [
+    "CVE-2026-35189",
+    "CVE-2026-35191",
+    "CVE-2026-42772",
+    "CVE-2026-54872",
+    "CVE-2026-54873",
+    "CVE-2026-54875",
+    "CVE-2026-72897",
+    "CVE-2026-75804",
+    "CVE-2026-75805",
+    "CVE-2026-75806",
+    "CVE-2026-77696",
+    "CVE-2026-84782",
+    "CVE-2026-84784"
+   ]
+  },
+  "RHSA-2026:76918": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.2",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el10_2"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:76918",
+   "modified": "2026-12-04T10:07:51Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2026-84782"
+   ]
+  },
+  "RHSA-2026:77396": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.8-2.el9_8"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:77396",
+   "modified": "2026-12-04T10:07:53Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2026-84782"
+   ]
+  },
+  "RHSA-2026:83617": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_eus:9.6::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.2.2-7.el9_6.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:83617",
+   "modified": "2026-12-04T10:08:13Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2025-69418",
+    "CVE-2026-28390",
+    "CVE-2026-31790",
+    "CVE-2026-34182",
+    "CVE-2026-34183",
+    "CVE-2026-45445",
+    "CVE-2026-45447"
+   ]
+  },
+  "RHSA-2026:84573": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:84573",
+   "modified": "2026-12-04T10:08:15Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2025-69418",
+    "CVE-2026-28390",
+    "CVE-2026-31790",
+    "CVE-2026-34182",
+    "CVE-2026-45445",
+    "CVE-2026-45447"
+   ]
+  },
+  "RHSA-2026:96216": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:rhel_e4s:9.4::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.0.7-29.el9_4.4"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:96216",
+   "modified": "2026-12-04T10:09:34Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security update",
+   "upstream": [
+    "CVE-2026-63072",
+    "CVE-2026-63076",
+    "CVE-2026-84782"
+   ]
+  },
+  "RHSA-2026:98484": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::appstream",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:9::baseos",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el9_9"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:98484",
+   "modified": "2026-12-04T10:09:51Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security, bug fix, and enhancement update",
+   "upstream": [
+    "CVE-2026-35189",
+    "CVE-2026-35191",
+    "CVE-2026-42772",
+    "CVE-2026-54872",
+    "CVE-2026-54873",
+    "CVE-2026-54875",
+    "CVE-2026-72897",
+    "CVE-2026-75804",
+    "CVE-2026-75805",
+    "CVE-2026-75806",
+    "CVE-2026-77696",
+    "CVE-2026-84784"
+   ]
+  },
+  "RHSA-2026:98588": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.3",
+      "name": "openssl-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el10_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.3",
+      "name": "openssl-debugsource"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el10_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.3",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el10_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.3",
+      "name": "openssl-libs-debuginfo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el10_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.3",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el10_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.3",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el10_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:enterprise_linux:10.3",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-1.el10_3"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:98588",
+   "modified": "2026-12-04T10:09:55Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: openssl security, bug fix, and enhancement update",
+   "upstream": [
+    "CVE-2026-35189",
+    "CVE-2026-35191",
+    "CVE-2026-42772",
+    "CVE-2026-54872",
+    "CVE-2026-54873",
+    "CVE-2026-54875",
+    "CVE-2026-72897",
+    "CVE-2026-75804",
+    "CVE-2026-75805",
+    "CVE-2026-75806",
+    "CVE-2026-77696",
+    "CVE-2026-84784"
+   ]
+  },
+  "RHSA-2026:99061": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.4.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-config-fips"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.4.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-devel"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.4.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-devel-engine"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.4.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-fips-provider-upstream"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.4.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-libs"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.4.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "Red Hat:hummingbird:1",
+      "name": "openssl-perl"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1:3.5.9-0.4.hum1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "RHSA-2026:99061",
+   "modified": "2026-12-05T00:23:28Z",
+   "severity": [
+    {
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:L/A:L",
+     "type": "CVSS_V3"
+    }
+   ],
+   "summary": "Red Hat Security Advisory: Red Hat Hardened Images RPMs Security Update",
+   "upstream": [
+    "CVE-2026-121481",
+    "CVE-2026-88822",
+    "CVE-2026-88823",
+    "CVE-2026-95692"
+   ]
+  },
+  "SUSE-SU-2025:02177-1": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "SUSE:Linux Enterprise Module for Basesystem 15 SP6",
+      "name": "sudo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1.9.15p5-150600.3.9.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "SUSE:Linux Enterprise Module for Basesystem 15 SP7",
+      "name": "sudo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1.9.15p5-150600.3.9.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "openSUSE:Leap 15.6",
+      "name": "sudo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1.9.15p5-150600.3.9.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "SUSE-SU-2025:02177-1",
+   "modified": "2026-02-04T03:34:21.201287Z",
+   "severity": [],
+   "summary": "Security update for sudo",
+   "upstream": [
+    "CVE-2025-32462",
+    "CVE-2025-32463"
+   ]
+  },
+  "SUSE-SU-2026:1215-1": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "SUSE:Linux Enterprise Server 15 SP6-LTSS",
+      "name": "openssl-3"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "3.1.4-150600.5.45.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "SUSE:Linux Enterprise Server for SAP Applications 15 SP6",
+      "name": "openssl-3"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "3.1.4-150600.5.45.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "openSUSE:Leap 15.6",
+      "name": "openssl-3"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "3.1.4-150600.5.45.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "SUSE-SU-2026:1215-1",
+   "modified": "2026-04-09T08:00:31.169480Z",
+   "severity": [],
+   "summary": "Security update for openssl-3",
+   "upstream": [
+    "CVE-2026-28387",
+    "CVE-2026-28388",
+    "CVE-2026-28389",
+    "CVE-2026-31789",
+    "CVE-2026-31790"
+   ]
+  },
+  "SUSE-SU-2026:1359-1": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "SUSE:Linux Enterprise Module for Basesystem 15 SP7",
+      "name": "sudo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1.9.15p5-150600.3.15.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "SUSE:Linux Enterprise Server 15 SP6-LTSS",
+      "name": "sudo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1.9.15p5-150600.3.15.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    },
+    {
+     "package": {
+      "ecosystem": "SUSE:Linux Enterprise Server for SAP Applications 15 SP6",
+      "name": "sudo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1.9.15p5-150600.3.15.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "SUSE-SU-2026:1359-1",
+   "modified": "2026-04-16T08:31:09.719866Z",
+   "severity": [],
+   "summary": "Security update for sudo",
+   "upstream": [
+    "CVE-2026-35535"
+   ]
+  },
+  "SUSE-SU-2026:21273-1": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "SUSE:Linux Micro 6.2",
+      "name": "sudo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1.9.17p1-160000.3.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "SUSE-SU-2026:21273-1",
+   "modified": "2026-04-25T18:24:58.024632Z",
+   "severity": [],
+   "summary": "Security update for sudo",
+   "upstream": [
+    "CVE-2026-35535"
+   ]
+  },
+  "openSUSE-SU-2024:10106-1": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "openSUSE:Tumbleweed",
+      "name": "bash"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "7.0-92.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "openSUSE-SU-2024:10106-1",
+   "modified": "2026-02-04T03:27:10.834528Z",
+   "severity": [],
+   "summary": "bash-4.4-92.1 on GA media",
+   "upstream": [
+    "CVE-2014-2524",
+    "CVE-2014-6271",
+    "CVE-2014-6277",
+    "CVE-2014-6278",
+    "CVE-2014-7169",
+    "CVE-2014-7186",
+    "CVE-2014-7187",
+    "CVE-2016-9401"
+   ]
+  },
+  "openSUSE-SU-2025:15298-1": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "openSUSE:Tumbleweed",
+      "name": "sudo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1.9.17p1-1.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "openSUSE-SU-2025:15298-1",
+   "modified": "2026-03-23T04:53:36.807650Z",
+   "severity": [],
+   "summary": "sudo-1.9.17p1-1.1 on GA media",
+   "upstream": [
+    "CVE-2025-32462",
+    "CVE-2025-32463"
+   ]
+  },
+  "openSUSE-SU-2026:10510-1": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "openSUSE:Tumbleweed",
+      "name": "sudo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1.9.17p2-2.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "openSUSE-SU-2026:10510-1",
+   "modified": "2026-04-09T08:01:16.562703Z",
+   "severity": [],
+   "summary": "sudo-1.9.17p2-2.1 on GA media",
+   "upstream": [
+    "CVE-2026-35535"
+   ]
+  },
+  "openSUSE-SU-2026:20604-1": {
+   "affected": [
+    {
+     "package": {
+      "ecosystem": "openSUSE:Leap 16.0",
+      "name": "sudo"
+     },
+     "ranges": [
+      {
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1.9.17p1-160000.3.1"
+        }
+       ],
+       "type": "ECOSYSTEM"
+      }
+     ]
+    }
+   ],
+   "aliases": [],
+   "database_specific": {
+    "severity": ""
+   },
+   "id": "openSUSE-SU-2026:20604-1",
+   "modified": "2026-04-24T08:16:20.129725Z",
+   "severity": [],
+   "summary": "Security update for sudo",
+   "upstream": [
+    "CVE-2026-35535"
+   ]
+  }
+ }
+}

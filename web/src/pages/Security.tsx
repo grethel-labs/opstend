@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { api, type Finding, type Insight } from "../api";
 import { Card, Empty, Kpi, Loading, Pill } from "../components/ui";
-import { href, useCan, useData, useLang, useT, when } from "../lib";
+import { href, useCan, useData, useLang, useT, when, useTn } from "../lib";
 import { type ScanSource, useSourceLine } from "./VulnerabilityData";
 
 export function Security() {
   const t = useT();
+  const tn = useTn();
   const lang = useLang();
   const canScan = useCan("operator");
   const line = useSourceLine();
@@ -44,7 +45,7 @@ export function Security() {
       </div>
       <div className="stack" data-testid="scan-source">
         <p className="small"><b>{t("Vulnerability data")}:</b> {line(source)} <a href={href("/apps?tab=system")}>{t("Change the source")}</a></p>
-        {source.incomplete > 0 && <p className="small muted">{t("{count} hosts or applications could not be checked completely; they are listed below as incomplete.", { count: source.incomplete })}</p>}
+        {source.incomplete > 0 && <p className="small muted">{tn("{count} host or application could not be checked completely; it is listed below as incomplete.", "{count} hosts or applications could not be checked completely; they are listed below as incomplete.", source.incomplete)}</p>}
         {source.problem && <div className="banner warn small">{source.problem}</div>}
         {note && <div className="banner warn small">{note}</div>}
       </div>
