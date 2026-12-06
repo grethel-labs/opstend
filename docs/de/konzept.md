@@ -57,6 +57,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 **Das geht heute**
 
 - Jeder Knoten prüft seine Anwendungen alle 30 Sekunden; nach drei Fehlschlägen startet OpsTend sie neu oder rollt sie neu aus, wenn Teile fehlen.
+- Ein Knoten, der 90 Sekunden lang keinen Controller hört, kümmert sich nur noch um seine eigene Maschine, im Rahmen der Automatik-Regeln, führt ein Journal über das, was er tut, und übergibt es dem Protokoll des Clusters, sobald er zurück ist. Mit drei OpsTend-Prozessen erprobt, nicht auf Lab-Maschinen.
 - Ausgefallene Knoten geben ihre Rollen an gesunde ab; der VPN-Dienst zieht selbst um.
 - Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster. Updates werden unter Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine und Arch gefunden und installiert, mit echten Updates auf Lab-Maschinen erprobt.
 - OpsTend aktualisiert sich selbst aus der App, einen Controller nach dem anderen und den führenden zuletzt, mit Signaturprüfung und Zurückgehen, wenn die neue Version nicht antwortet. Auf Lab-Maschinen mit zwei veröffentlichten Releases erprobt.

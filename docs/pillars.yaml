@@ -99,6 +99,7 @@ pillars:
       short: OpsTend notices problems and fixes them on its own, within rules, budgets and a kill switch you control.
       works:
         - Every node checks its applications every 30 seconds; after three failures OpsTend restarts them, or deploys them again when parts are gone.
+        - A node that hears no controller for 90 seconds looks after its own machine only, within the automation rules, keeps a journal of what it did and hands it to the cluster's log when it is back. Tested with three OpsTend processes, not on lab machines.
         - Failed nodes lose their roles to healthy ones; the VPN service moves by itself.
         - Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window. Updates are looked up and installed on Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine and Arch, tested with real updates on lab machines.
         - OpsTend updates itself from the app, one controller at a time with the leading one last, with signature check and going back when the new version does not answer. Tested on lab machines with two published releases.
@@ -121,6 +122,7 @@ pillars:
       short: OpsTend bemerkt Probleme und behebt sie selbst, innerhalb von Regeln, Budgets und einem Notaus, die du festlegst.
       works:
         - Jeder Knoten prüft seine Anwendungen alle 30 Sekunden; nach drei Fehlschlägen startet OpsTend sie neu oder rollt sie neu aus, wenn Teile fehlen.
+        - Ein Knoten, der 90 Sekunden lang keinen Controller hört, kümmert sich nur noch um seine eigene Maschine, im Rahmen der Automatik-Regeln, führt ein Journal über das, was er tut, und übergibt es dem Protokoll des Clusters, sobald er zurück ist. Mit drei OpsTend-Prozessen erprobt, nicht auf Lab-Maschinen.
         - Ausgefallene Knoten geben ihre Rollen an gesunde ab; der VPN-Dienst zieht selbst um.
         - Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster. Updates werden unter Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine und Arch gefunden und installiert, mit echten Updates auf Lab-Maschinen erprobt.
         - OpsTend aktualisiert sich selbst aus der App, einen Controller nach dem anderen und den führenden zuletzt, mit Signaturprüfung und Zurückgehen, wenn die neue Version nicht antwortet. Auf Lab-Maschinen mit zwei veröffentlichten Releases erprobt.
@@ -143,6 +145,7 @@ pillars:
       short: "OpsTend remarque les problèmes et les corrige de lui-même, dans le cadre de règles, de budgets et d'un arrêt d'urgence que vous maîtrisez."
       works:
         - "Chaque nœud vérifie ses applications toutes les 30 secondes ; après trois échecs, OpsTend les redémarre, ou les redéploie quand des éléments ont disparu."
+        - "Un nœud qui n'entend aucun contrôleur pendant 90 secondes ne s'occupe plus que de sa propre machine, dans le cadre des règles d'automatisation, tient un journal de ce qu'il fait et le remet au journal du cluster à son retour. Testé avec trois processus OpsTend, pas sur des machines du labo."
         - "Les nœuds en panne cèdent leurs rôles aux nœuds en bonne santé ; le service VPN se déplace de lui-même."
         - "Analyses de sécurité des hôtes Linux, classées selon ce qui est activement exploité ; les mises à jour de sécurité s'exécutent comme tâches dans la fenêtre de maintenance. Les mises à jour sont recherchées et installées sur Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine et Arch, testées avec de vraies mises à jour sur des machines de laboratoire."
         - "OpsTend se met à jour depuis l'application, un contrôleur à la fois et le dirigeant en dernier, avec vérification de signature et retour en arrière si la nouvelle version ne répond pas. Testé sur des machines de laboratoire avec deux versions publiées."
@@ -165,6 +168,7 @@ pillars:
       short: "OpsTend nota i problemi e li risolve da solo, entro regole, budget e un interruttore di emergenza che controlli tu."
       works:
         - "Ogni nodo verifica le sue applicazioni ogni 30 secondi; dopo tre errori OpsTend le riavvia, oppure le distribuisce di nuovo quando mancano delle parti."
+        - "Un nodo che non sente nessun controller per 90 secondi si occupa solo della propria macchina, entro le regole di automazione, tiene un diario di ciò che fa e lo consegna al registro del cluster quando torna. Provato con tre processi OpsTend, non su macchine del laboratorio."
         - "I nodi guasti cedono i loro ruoli a quelli sani; il servizio VPN si sposta da solo."
         - "Scansioni di sicurezza degli host Linux, ordinate per ciò che viene sfruttato attivamente; gli aggiornamenti di sicurezza girano come operazioni nella finestra di manutenzione. Gli aggiornamenti vengono cercati e installati su Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine e Arch, provati con aggiornamenti reali su macchine di laboratorio."
         - "OpsTend si aggiorna dall'app, un controller alla volta e il leader per ultimo, con verifica della firma e ritorno indietro quando la nuova versione non risponde. Provato su macchine di laboratorio con due versioni pubblicate."
@@ -187,6 +191,7 @@ pillars:
       short: "OpsTend detecta los problemas y los arregla por sí solo, dentro de reglas, presupuestos y un interruptor de emergencia que controlas tú."
       works:
         - "Cada nodo comprueba sus aplicaciones cada 30 segundos; tras tres fallos, OpsTend las reinicia, o las vuelve a desplegar cuando faltan partes."
+        - "Un nodo que no oye a ningún controlador durante 90 segundos solo se ocupa de su propia máquina, dentro de las reglas de automatización, lleva un diario de lo que hace y lo entrega al registro del clúster cuando vuelve. Probado con tres procesos de OpsTend, no en máquinas del laboratorio."
         - "Los nodos caídos ceden sus roles a los sanos; el servicio VPN se mueve por sí solo."
         - "Análisis de seguridad de los hosts Linux, ordenados por lo que se explota activamente; las actualizaciones de seguridad se ejecutan como tareas en la ventana de mantenimiento. Las actualizaciones se buscan e instalan en Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine y Arch, probadas con actualizaciones reales en máquinas de laboratorio."
         - "OpsTend se actualiza desde la aplicación, un controlador cada vez y el líder al final, con comprobación de firma y vuelta atrás si la nueva versión no responde. Probado en máquinas de laboratorio con dos versiones publicadas."

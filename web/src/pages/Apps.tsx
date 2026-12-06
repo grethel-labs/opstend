@@ -461,8 +461,14 @@ export function WorkloadDetail({ id }: { id: string }) {
           {allOk && canAct && <> <button className="btn small primary" onClick={() => act("promote")}>{t("Take into operation")}</button></>}
         </div>
       )}
+      {canAct && flow.blocked && (
+        <div className="banner" role="note" data-testid="island-actions">
+          <span>{flow.blocked}</span>
+          <a className="btn small" href={href("/island")}>{t("Restart on this machine")}</a>
+        </div>
+      )}
       {canAct && (
-        <div className="row">
+        <fieldset className="row bare" disabled={flow.blocked !== null} title={flow.blocked ?? undefined}>
           {w.state === "stopped" ? <button className="btn" onClick={() => act("start")}><Icon name="play" />{t("Start")}</button>
             : <button className="btn" onClick={() => act("stop")}><Icon name="stop" />{t("Stop")}</button>}
           <button className="btn" onClick={() => act("restart")}><Icon name="refresh" />{t("Restart")}</button>
@@ -474,7 +480,7 @@ export function WorkloadDetail({ id }: { id: string }) {
             <button className="btn" onClick={() => act("close")} title={t("It restarts once, with no port reachable, and keeps its data. The job can be rolled back.")}><Icon name="shield" />{t("Close off")}</button>
           )}
           <button className="btn danger" onClick={() => act("remove", { purge: sandbox })}>{t("Remove")}</button>
-        </div>
+        </fieldset>
       )}
       {!sandbox && isAdmin && data.adapter && <GeneratedSecrets workload={w.id} specs={data.adapter.settings} />}
       {!sandbox && canAct && w.state === "running" && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}

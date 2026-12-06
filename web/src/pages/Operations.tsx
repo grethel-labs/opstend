@@ -82,7 +82,7 @@ export function Operations() {
               <div className="row">
                 <a className="btn small" href={href(`/jobs/${j.id}`)}>{t("Review details")}</a>
                 {canAct && (
-                  <button className="btn small primary" onClick={() => flow.start(async () => j)}>
+                  <button className="btn small primary" disabled={flow.blocked !== null} title={flow.blocked ?? undefined} onClick={() => flow.start(async () => j)}>
                     <Icon name="check" size={14} />{t("Approve …")}
                   </button>
                 )}
