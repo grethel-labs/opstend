@@ -28,7 +28,8 @@ from opstend.config import Config
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import Job, JobState, Step
 from opstend.core.models import DOWN_AFTER
-from opstend.core.policy import Autonomy, Budget, Category, Policy
+from opstend.core.policy import APART, ISLAND_BACKUPS, Autonomy, Budget, Category, Policy
+from opstend.core.policy import stored as stored_policy
 from opstend.core.store import Store
 from opstend.runtime import Runtime
 from opstend.selfmanage import island
@@ -497,7 +498,33 @@ def test_a_node_without_a_vote_learns_the_policy_even_when_nobody_changed_it():
 
     store = Store(":memory:")
     store.put("node", "node-far", {"id": "node-far", "labels": {"external": "yes"}})
-    assert views.view_for(store, "node-far")["meta"]["policy"] == Policy().model_dump_json()
+    meta = views.view_for(store, "node-far")["meta"]
+    assert json.loads(meta["policy"]) == json.loads(Policy().model_dump_json(exclude=set(APART)))
+    assert "island_backups" not in meta
+    store.set_meta(ISLAND_BACKUPS, "true")
+    meta = views.view_for(store, "node-far")["meta"]
+    assert stored_policy(meta["policy"], None, meta[ISLAND_BACKUPS]).island_backups is True
+
+
+async def test_backups_while_cut_off_are_stored_apart_from_the_policy(monkeypatch):
+    """A node of an earlier version reads the policy strictly; during a rollout it must
+    still read the policy it knows, so the new setting is kept beside it.
+    """
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+
+    async def write(command):
+        rt.store.apply(followed(command))
+
+    monkeypatch.setattr(rt, "write", write)
+    await rt.save_policy(Policy(island_backups=True))
+    kept = json.loads(rt.store.meta("policy"))
+    assert "island_backups" not in kept and "security_updates" not in kept
+    assert rt.store.meta(ISLAND_BACKUPS) == "true"
+    rt._policy_raw = None  # as another node reads it
+    assert rt.policy.island_backups is True
+    await rt.save_policy(Policy())
+    rt._policy_raw = None
+    assert rt.policy.island_backups is False
 
 
 async def test_backups_while_cut_off_follow_the_schedule_and_keep_a_few(monkeypatch):

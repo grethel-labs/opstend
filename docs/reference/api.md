@@ -124,6 +124,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/identity/oidc` | admin | How signing in with an identity provider is set up, without the client secret, and the callback addresses to register there |
 | `PUT /api/identity/oidc` | admin (web app only) | Change how people sign in with an identity provider |
 | `POST /api/identity/oidc/test` | admin | Read the provider's discovery document and keys with these settings |
+| `GET /api/island` | viewer | Whether this node is cut off from the cluster (`active`, since when, how old its data is), what its automation rules let it do for its own machine meanwhile, its applications, and its journal (newest first) |
+| `POST /api/island/apps/{workload_id}/restart` | operator | While cut off: restart an application of this machine, or deploy it again from its stored definition if parts are missing, then check it |
+| `POST /api/island/apps/{workload_id}/backup` | operator | While cut off, if the automation rules allow backups while cut off: back up an application of this machine to this same machine now |
 | `GET /api/web-certificate` | viewer | This node's web certificate (it is public), and whether a program using the address of this request will accept its names |
 | `GET /api/tokens` | admin | The API tokens, without their secrets |
 | `POST /api/tokens` | admin (web app only) | Create an API token |
@@ -1329,6 +1332,37 @@ Role: **admin**.
 
 ## Cluster
 
+### `GET /api/island`
+
+Whether this node is cut off from the cluster (`active`, since when, how old its
+data is), what its automation rules let it do for its own machine meanwhile, its
+applications, and its journal (newest first). `history` is what nodes did while
+they were cut off, as recorded by the cluster.
+
+Role: **viewer**.
+
+### `POST /api/island/apps/{workload_id}/restart`
+
+While cut off: restart an application of this machine, or deploy it again from
+its stored definition if parts are missing, then check it. Recorded in the journal.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `POST /api/island/apps/{workload_id}/backup`
+
+While cut off, if the automation rules allow backups while cut off: back up an
+application of this machine to this same machine now. Recorded in the journal.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
 ### `GET /api/cluster`
 
 Cluster state: Raft, nodes, which node runs which role and why, and discovered systems.
@@ -2321,6 +2355,7 @@ Body (`Policy`):
 | `window` | Window |  |  |
 | `kill_switch` | boolean | `false` |  |
 | `require_backup_before_disruptive` | boolean | `true` |  |
+| `island_backups` | boolean | `false` |  |
 | `security_updates` | SecurityUpdates |  | When security updates install: at once, known exploited at once and the rest in the maintenance window (default), or all in the window. |
 
 ### `POST /api/policy/preset`

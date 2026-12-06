@@ -17,7 +17,7 @@ import json
 from typing import Any
 
 from opstend.core.models import Trust, trust_of
-from opstend.core.policy import Policy
+from opstend.core.policy import APART, ISLAND_BACKUPS, Policy
 from opstend.core.store import Store
 
 FEATURE = "view"  # a node whose version can live from a view
@@ -70,7 +70,9 @@ def view_for(store: Store, node_id: str) -> dict[str, Any]:
     meta = {key: value for key in SHARED_META if (value := store.meta(key)) is not None}
     # What OpsTend may do without asking: a node cut off from the cluster acts within it
     # for its own machine (see selfmanage.island). Nothing in it is secret.
-    meta["policy"] = store.meta("policy") or Policy().model_dump_json()
+    meta["policy"] = store.meta("policy") or Policy().model_dump_json(exclude=set(APART))
+    if (backups := store.meta(ISLAND_BACKUPS)) is not None:
+        meta[ISLAND_BACKUPS] = backups
     return {"docs": {k: v for k, v in docs.items() if v}, "meta": meta}
 
 
