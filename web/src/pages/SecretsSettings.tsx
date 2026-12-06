@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, type Host, type Job } from "../api";
 import { Card, Loading, useJobFlow } from "../components/ui";
-import { useCan, useData, useT } from "../lib";
+import { useCan, useData, useT, useTn } from "../lib";
 
 type Status = { initialized: boolean; sealed: boolean; progress: number; threshold: number; shares: number; version: string };
 type State = {
@@ -22,6 +22,7 @@ type State = {
 /** Where the secrets of applications live: OpsTend's own store, or OpenBao. */
 export function SecretsSettings() {
   const t = useT();
+  const tn = useTn();
   const isAdmin = useCan("admin");
   const { data, error, reload } = useData<State>(isAdmin ? "/api/secrets" : null, []);
   const flow = useJobFlow();
@@ -35,7 +36,7 @@ export function SecretsSettings() {
       <Card title={t("Where the secrets of applications are kept")} sub={t("Passwords and keys your applications need. OpsTend's own secrets - among them the way into OpenBao - always stay in its own store, so nothing needed to reach OpenBao is only inside it.")}>
         <div className="stack">
           <div className="row between"><b>{where}</b>{data.address && <span className="mono small">{data.address}</span>}</div>
-          <p className="small muted">{t("{n} secrets of applications: {inside} in OpenBao, {builtin} in OpsTend's store.", { n: data.secrets.applications, inside: data.secrets.in_openbao, builtin: data.secrets.built_in })}</p>
+          <p className="small muted">{tn("{n} secret of applications: {inside} in OpenBao, {builtin} in OpsTend's store.", "{n} secrets of applications: {inside} in OpenBao, {builtin} in OpsTend's store.", data.secrets.applications, { n: data.secrets.applications, inside: data.secrets.in_openbao, builtin: data.secrets.built_in })}</p>
           {data.problem && <div className="banner warn small">{data.problem}</div>}
           {data.status && <p className="small">{data.status.sealed ? t("OpenBao is sealed.") : t("OpenBao is open.")} {data.status.version && <span className="muted">{data.status.version}</span>}</p>}
           {data.provider !== "builtin" && (
@@ -128,6 +129,7 @@ function ExternalOpenBao({ onDone }: { onDone: () => void }) {
 
 function Unseal({ state, onDone }: { state: State; onDone: () => void }) {
   const t = useT();
+  const tn = useTn();
   const [share, setShare] = useState("");
   const [status, setStatus] = useState<Status | null>(state.status);
   const [problem, setProblem] = useState("");
@@ -146,7 +148,7 @@ function Unseal({ state, onDone }: { state: State; onDone: () => void }) {
     <Card title={t("Unseal OpenBao")} sub={t("OpsTend passes each key on to OpenBao and keeps nothing of it.")}>
       <form className="stack" data-testid="unseal" onSubmit={(e) => { e.preventDefault(); give({ share }); }}>
         {state.waiting.length > 0 && <p className="small">{t("Waiting: {names}", { names: state.waiting.join(", ") })}</p>}
-        <p className="small"><b>{t("{progress} of {threshold} keys given", { progress: status?.progress ?? 0, threshold: status?.threshold ?? state.threshold })}</b></p>
+        <p className="small"><b>{tn("{progress} of {threshold} key given", "{progress} of {threshold} keys given", status?.threshold ?? state.threshold, { progress: status?.progress ?? 0, threshold: status?.threshold ?? state.threshold })}</b></p>
         <label className="lbl">{t("Unseal key")}<input className="field mono" name="unseal-share" type="password" autoComplete="off" value={share} onChange={(e) => setShare(e.target.value)} /></label>
         {problem && <div className="banner warn small">{problem}</div>}
         <div className="row"><button className="btn primary" disabled={!share.trim()}>{t("Give this key")}</button><button type="button" className="btn" onClick={() => give({ reset: true })}>{t("Start over")}</button></div>
@@ -174,6 +176,7 @@ function ShowShares({ onDone }: { onDone: () => void }) {
 
 function UnsealMode({ state, onDone }: { state: State; onDone: () => void }) {
   const t = useT();
+  const tn = useTn();
   const [keys, setKeys] = useState("");
   const [problem, setProblem] = useState("");
   async function change(unseal: "auto" | "manual") {
@@ -194,7 +197,7 @@ function UnsealMode({ state, onDone }: { state: State; onDone: () => void }) {
           <div><button className="btn" onClick={() => change("manual")}>{t("Let a person unseal it")}</button></div>
         ) : (
           <>
-            <label className="lbl">{t("To let OpsTend do it again, give {count} unseal keys", { count: state.threshold })}<textarea className="field mono" rows={2} name="mode-shares" value={keys} onChange={(e) => setKeys(e.target.value)} /></label>
+            <label className="lbl">{tn("To let OpsTend do it again, give {count} unseal key", "To let OpsTend do it again, give {count} unseal keys", state.threshold)}<textarea className="field mono" rows={2} name="mode-shares" value={keys} onChange={(e) => setKeys(e.target.value)} /></label>
             <div><button className="btn" onClick={() => change("auto")} disabled={!keys.trim()}>{t("Let OpsTend unseal it")}</button></div>
           </>
         )}

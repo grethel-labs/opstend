@@ -21,7 +21,7 @@ from opstend.adapters.base import GuestAction
 from opstend.cluster import lent_votes
 from opstend.core.jobs import Kept
 from opstend.core.models import GuestState
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.selfmanage import security_timing
 from opstend.updates import host_security
 from opstend.updates import host_way_back as wb
@@ -87,11 +87,14 @@ class HostUpdates:
             await self.b.write({"op": "put", "kind": lent_votes.KIND, "id": node, "data": doc})
         if not await self._wait(lambda: not self._votes(node), self.b.vote_patience):
             raise RuntimeError(
-                tr(
+                trn(
+                    "{node} did not hand over its vote within {minutes} minute. Nothing was "
+                    "changed on the machine.",
                     "{node} did not hand over its vote within {minutes} minutes. Nothing "
                     "was changed on the machine.",
                     node=self._node_name(node),
                     minutes=math.ceil(self.b.vote_patience / 60),
+                    by="minutes",
                 )
             )
         return {"node": node, "job": job}
@@ -371,18 +374,24 @@ class HostUpdates:
                 rebooted = True
                 if not await self.b._back({"host": host_id}, started):
                     raise RuntimeError(
-                        tr(
+                        trn(
+                            "The machine did not come back within {minutes} minute after the "
+                            "reboot.",
                             "The machine did not come back within {minutes} minutes after "
                             "the reboot.",
                             minutes=minutes,
+                            by="minutes",
                         )
                     )
         if not rebooted and not await self._answers(host_id, time.time() - 600):
             raise RuntimeError(
-                tr(
+                trn(
+                    "The machine's agent or OpsTend node did not answer within {minutes} minute "
+                    "after the update.",
                     "The machine's agent or OpsTend node did not answer within {minutes} "
                     "minutes after the update.",
                     minutes=minutes,
+                    by="minutes",
                 )
             )
         await machine.detect()

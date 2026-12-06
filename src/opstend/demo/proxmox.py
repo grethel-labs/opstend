@@ -7,8 +7,8 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from opstend.core.models import Guest
-from opstend.i18n import tr
-from opstend.onboarding.tasks import Progress
+from opstend.i18n import tr, trn
+from opstend.onboarding.tasks import Progress, inventory_summary
 
 
 def overview(rt: Any) -> list[dict[str, Any]]:
@@ -100,7 +100,7 @@ async def form_cluster(rt: Any, name: str, ids: list[str], progress: Progress) -
         await asyncio.sleep(rt.demo_delay * 2)
         return text
 
-    await progress.step(0, lambda: wait(tr("{n} checks passed", n=7)))
+    await progress.step(0, lambda: wait(trn("{n} check passed", "{n} checks passed", n=7, by="n")))
     await progress.step(1, lambda: wait(tr("{node} is quorate", node=docs[0]["name"])))
     for i, d in enumerate(docs[1:]):
         online = tr("{node} is online in the cluster", node=d["name"])
@@ -108,10 +108,12 @@ async def form_cluster(rt: Any, name: str, ids: list[str], progress: Progress) -
     await progress.step(
         len(docs) + 1,
         lambda: wait(
-            tr(
+            trn(
+                "{n} node behind one connection: {summary}",
                 "{n} nodes behind one connection: {summary}",
                 n=len(docs),
-                summary=tr("{hosts} hosts, {guests} VMs and containers", hosts=len(docs), guests=0),
+                summary=inventory_summary(len(docs), 0),
+                by="n",
             )
         ),
     )
@@ -159,7 +161,12 @@ def guest_ha(rt: Any, guest: Guest) -> dict[str, Any]:
         },
         {
             "ok": True,
-            "text": tr("The cluster has {n} votes (3 are needed).", n=3),
+            "text": trn(
+                "The cluster has {n} vote (3 are needed).",
+                "The cluster has {n} votes (3 are needed).",
+                n=3,
+                by="n",
+            ),
             "blocking": True,
         },
     ]

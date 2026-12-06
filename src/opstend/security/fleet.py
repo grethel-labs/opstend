@@ -32,7 +32,7 @@ from opstend import i18n, vulndata
 from opstend.core.models import Finding, FindingKind, Severity
 from opstend.core.store import Store
 from opstend.entry import service as entry_service
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.security import advisories, images, scanner
 from opstend.security.cache import Cache
 from opstend.security.run import scan_host
@@ -373,7 +373,12 @@ def stale_notice(settings: vulndata.Settings, updated: datetime, now: datetime) 
         target=vulndata.TARGET,
         kind=FindingKind.CONFIGURATION,
         severity=Severity.MEDIUM,
-        title=tr("Vulnerability data is {days} days old", days=(now - updated).days),
+        title=trn(
+            "Vulnerability data is {days} day old",
+            "Vulnerability data is {days} days old",
+            days=(now - updated).days,
+            by="days",
+        ),
         detail=tr(
             "The service at {address} last refreshed its data on {when:%Y-%m-%d}. Flaws "
             "published since then are not found.",

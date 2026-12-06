@@ -35,7 +35,7 @@ from pydantic import Field
 from opstend.adapters.runner import Runner
 from opstend.builder import trial
 from opstend.core.models import Localized, Stored, utcnow
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.secrets import Vault
 from opstend.workloads import first_start, manager, transfer
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
@@ -416,7 +416,9 @@ async def restore(
     await _start(side.runner, w)
     outcome = await trial.observe(w, side.runner, [], settle)
     if not outcome.ok:
-        raise RuntimeError(outcome.error or tr("{count} check(s) failed", count=1))
+        raise RuntimeError(
+            outcome.error or trn("{count} check failed", "{count} checks failed", count=1)
+        )
 
 
 def rehearsal(

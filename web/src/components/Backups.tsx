@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card, Empty, Pill } from "./ui";
 import { Icon } from "./Icon";
-import { useData, useLang, useT, when } from "../lib";
+import { useData, useLang, useT, when, useTn } from "../lib";
 
 type Policy = { enabled: boolean; every_hours: number; keep: number; test_every_days: number };
 type Backup = {
@@ -25,6 +25,7 @@ function size(bytes: number) {
 /** Backups of one application: when, where, whether they restore, and going back. */
 export function Backups({ workload, canAct, onAction }: { workload: string; canAct: boolean; onAction: (action: string, extra?: Record<string, unknown>) => void }) {
   const t = useT();
+  const tn = useTn();
   const lang = useLang();
   const { data, reload } = useData<Data>(`/api/workloads/${workload}/backups`);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +54,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
           <label className="row">{t("How often")}
             <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.every_hours} onChange={(e) => change({ ...p, every_hours: Number(e.target.value) })}>
               <option value={6}>{t("every 6 hours")}</option><option value={24}>{t("every night")}</option><option value={168}>{t("every week")}</option>
-              {![6, 24, 168].includes(p.every_hours) && <option value={p.every_hours}>{t("every {hours} hours", { hours: p.every_hours })}</option>}
+              {![6, 24, 168].includes(p.every_hours) && <option value={p.every_hours}>{tn("every {hours} hour", "every {hours} hours", p.every_hours, { hours: p.every_hours })}</option>}
             </select></label>
           <label className="row">{t("Keep")}
             <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.keep} onChange={(e) => change({ ...p, keep: Number(e.target.value) })}>
@@ -62,7 +63,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
           <label className="row">{t("Restore test")}
             <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.test_every_days} onChange={(e) => change({ ...p, test_every_days: Number(e.target.value) })}>
               <option value={1}>{t("every day")}</option><option value={7}>{t("every week")}</option><option value={30}>{t("every month")}</option><option value={0}>{t("never")}</option>
-              {![0, 1, 7, 30].includes(p.test_every_days) && <option value={p.test_every_days}>{t("every {days} days", { days: p.test_every_days })}</option>}
+              {![0, 1, 7, 30].includes(p.test_every_days) && <option value={p.test_every_days}>{tn("every {days} day", "every {days} days", p.test_every_days, { days: p.test_every_days })}</option>}
             </select></label>
         </div>
       )}

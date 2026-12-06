@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from opstend.core.models import Device, Finding, FindingKind, Network, Severity
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.network.graph import NetworkGraph, firewall_decision
 
 
@@ -212,11 +212,13 @@ def port_errors(devices: list[Device], threshold: int = 100) -> list[Insight]:
                     Insight(
                         code="port-errors",
                         severity=Severity.MEDIUM,
-                        title=tr(
+                        title=trn(
+                            "{d_name} port {index} has {errors} transmission error",
                             "{d_name} port {index} has {errors} transmission errors",
                             d_name=d.name,
                             index=p.index,
                             errors=errors,
+                            by="errors",
                         ),
                         detail=tr(
                             "Frequent errors point to a bad cable, interference or a duplex mismatch."
@@ -323,7 +325,13 @@ def duplicate_ips(g: NetworkGraph) -> list[Insight]:
         Insight(
             code="duplicate-ip",
             severity=Severity.HIGH,
-            title=tr("{ip} is used by {len_ids} systems", ip=ip, len_ids=len(ids)),
+            title=trn(
+                "{ip} is used by {len_ids} system",
+                "{ip} is used by {len_ids} systems",
+                ip=ip,
+                len_ids=len(ids),
+                by="len_ids",
+            ),
             detail=tr("Duplicate addresses cause intermittent outages. Use DHCP reservations."),
             objects=ids,
         )

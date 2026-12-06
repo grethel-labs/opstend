@@ -25,6 +25,30 @@ export function useT() {
   );
 }
 
+/** The form of a text for one thing or for any other number, by the language's plural
+ * rule, called as tn(one, other, count). Both forms are English source texts,
+ * each translated on its own; the parameters are `{ count }` unless given. */
+export function useTn() {
+  const { lang, catalog } = useContext(LangContext);
+  return useCallback(
+    (one: string, other: string, count: number, params?: Record<string, unknown>) => {
+      const form = isOne(lang, count) ? one : other;
+      return format(catalog[form] ?? form, params ?? { count });
+    },
+    [lang, catalog],
+  );
+}
+
+/** Whether `count` takes the form for one thing in `lang` (in French 0 and 1, in English
+ * and German only 1); the same rule as the server's (`opstend.i18n.is_one`). */
+export function isOne(lang: Lang, count: number) {
+  try {
+    return new Intl.PluralRules(lang).select(count) === "one";
+  } catch {
+    return count === 1;
+  }
+}
+
 export function useLang() {
   return useContext(LangContext).lang;
 }

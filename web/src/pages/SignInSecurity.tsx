@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card, Loading } from "../components/ui";
 import { Icon } from "../components/Icon";
-import { useData, useT } from "../lib";
+import { useData, useT, useTn } from "../lib";
 
 type State = { second_factor: boolean; recovery_codes_left: number };
 type NewKey = { key: string; uri: string; qr: string };
@@ -10,6 +10,7 @@ type NewKey = { key: string; uri: string; qr: string };
 /** The second factor at sign-in: set up with an authenticator app, or turn off. */
 export function SignInSecurity() {
   const t = useT();
+  const tn = useTn();
   const { data, reload, error: loadError } = useData<State>("/api/account/security", []);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -66,7 +67,7 @@ export function SignInSecurity() {
         )}
         {!codes && data.second_factor && (
           <div className="stack">
-            <div className="banner ok small">{t("On. {count} recovery codes left.", { count: data.recovery_codes_left })}</div>
+            <div className="banner ok small">{tn("On. {count} recovery code left.", "On. {count} recovery codes left.", data.recovery_codes_left)}</div>
             {passwordField}
             {codeField}
             <div className="row">

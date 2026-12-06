@@ -17,6 +17,7 @@ from typing import Any
 
 from opstend import i18n
 from opstend.core.models import Localized
+from opstend.i18n import tr, trn
 
 log = logging.getLogger("opstend.onboarding")
 KEEP = 50
@@ -139,3 +140,14 @@ class Tasks:
         handle = self._running.get(task_id)
         if handle:
             await asyncio.gather(handle, return_exceptions=True)
+
+
+def inventory_summary(hosts: int, guests: int) -> str:
+    """What a connection found: "2 hosts, 5 VMs and containers"."""
+    return tr(
+        "{hosts}, {guests}",
+        hosts=trn("{hosts} host", "{hosts} hosts", hosts=hosts, by="hosts"),
+        guests=trn(
+            "{guests} VM or container", "{guests} VMs and containers", guests=guests, by="guests"
+        ),
+    )

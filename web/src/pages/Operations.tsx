@@ -3,7 +3,7 @@ import { api, type AuditEntry, type Insight, type Job, type Service } from "../a
 import { Icon } from "../components/Icon";
 import { Card, Empty, Kpi, Loading, Meter, Pill, useJobFlow } from "../components/ui";
 import type { OwnBackupState } from "./OwnBackup";
-import { clock, gb, go, href, useCan, useData, useLang, useSession, useT } from "../lib";
+import { clock, gb, go, href, useCan, useData, useLang, useSession, useT, useTn } from "../lib";
 
 type Incident = { id: string; target: string; title: string; detail: string; severity: string; state: string; job_id: string | null };
 type Overview = {
@@ -17,6 +17,7 @@ type Overview = {
 
 export function Operations() {
   const t = useT();
+  const tn = useTn();
   const lang = useLang();
   const { session } = useSession();
   const canAct = useCan("operator");
@@ -147,13 +148,13 @@ export function Operations() {
         </div>
 
         <div className="grid">
-          <Card title={t("Capacity")} sub={t("{capacity_measured} hosts with current measurements", { capacity_measured: data.capacity.measured })}>
+          <Card title={t("Capacity")} sub={tn("{capacity_measured} host with current measurements", "{capacity_measured} hosts with current measurements", data.capacity.measured, { capacity_measured: data.capacity.measured })}>
             <div className="stack">
               <div className="row between"><span>{t("Memory")}</span><b className="num">{gb(data.capacity.memory_used_mb)} / {gb(data.capacity.memory_mb)}</b></div>
               <Meter value={data.capacity.memory_used_mb} max={data.capacity.memory_mb} label={t("Memory")} />
               <div className="row between" style={{ marginTop: 10 }}><span>{t("Local storage")}</span><b className="num">{data.capacity.disk_used_gb} / {data.capacity.disk_gb} GB</b></div>
               <Meter value={data.capacity.disk_used_gb} max={data.capacity.disk_gb} label={t("Storage")} />
-              <div className="muted small" style={{ marginTop: 6 }}>{data.capacity.cpu_cores} {t("CPU cores in total")}</div>
+              <div className="muted small" style={{ marginTop: 6 }}>{tn("{count} CPU core in total", "{count} CPU cores in total", data.capacity.cpu_cores)}</div>
             </div>
           </Card>
           <Card title={t("Control plane")}>

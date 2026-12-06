@@ -1,0 +1,149 @@
+"""Texts with a number take the form each language asks for it ("1 security update",
+"2 security updates"; in French also "0" with the form for one thing).
+
+Every such text is written with both English forms, `trn(one, other, ...)` on the
+server and `tn(one, other, count)` in the web app, and each form is translated on its
+own (see `opstend.i18n.trn`).
+"""
+
+import ast
+import re
+import string
+from datetime import UTC, datetime
+
+import pytest
+
+from opstend import i18n
+from test_i18n import ROOT, server_calls, web_plurals, web_sources
+
+# Which of 0, 1 and 2 take the form for one thing (CLDR, category "one"). A new
+# language needs its line here.
+ONE = {"en": {1}, "de": {1}, "es": {1}, "fr": {0, 1}, "it": {1}}
+
+# Nouns (named in English) that read the same for one thing and for several in a
+# language; every other pair of translations must differ, or the form for one thing
+# was not translated.
+SAME = {
+    "de": {"node", "signing key", "transmission error"},
+    "es": {"CPU"},
+    "fr": {"CPU"},
+    "it": {"CPU", "client", "core", "host", "token"},
+}
+
+
+def placeholders(text: str) -> dict[str, str]:
+    return {f: spec or "" for _, f, spec, _ in string.Formatter().parse(text) if f}
+
+
+def server_plurals() -> list[tuple[str, str, str]]:
+    """(one, other, by) of every trn() call of the server."""
+    found = []
+    for path in (ROOT / "src/opstend").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "trn"
+            ):
+                one, other = (a.value for a in node.args[:2])  # type: ignore[attr-defined]
+                by = next(
+                    (k.value.value for k in node.keywords if k.arg == "by"),  # type: ignore[attr-defined]
+                    "count",
+                )
+                found.append((one, other, by))
+    return found
+
+
+def every_plural() -> list[tuple[str, str, str]]:
+    """(one, other, by): in the web app the number is given apart (`tn(one, other,
+    count)`); any of its placeholders stands for it here, as all of them get it."""
+    web = {(o, t, min(placeholders(o) | placeholders(t))) for o, t in web_plurals()}
+    return sorted(set(server_plurals()) | web)
+
+
+def test_the_rules_of_every_language():
+    assert set(ONE) == set(i18n.languages())
+    for lang, ones in ONE.items():
+        assert {n for n in (0, 1, 2, 3, 11, 21) if i18n.is_one(lang, n)} == ones, lang
+    assert not i18n.is_one("en", 1.0) and i18n.is_one("fr", 1.5)
+
+
+def test_texts_with_a_number_are_found():
+    assert len(server_plurals()) > 50 and len(web_plurals()) > 30
+    assert all(len(call) >= 2 for call in server_calls("trn"))
+
+
+@pytest.mark.parametrize("lang", sorted(ONE))
+@pytest.mark.parametrize("n", [0, 1, 2])
+def test_every_text_with_a_number_takes_the_form_of_its_language(lang, n):
+    for one, other, by in every_plural():
+        names = placeholders(one) | placeholders(other)
+        assert by in names or one == "An adapter has 1 service.", (one, by)
+        params = {
+            name: datetime(2026, 12, 6, tzinfo=UTC) if "%" in spec else n
+            for name, spec in names.items()
+        }
+        chosen = one if n in ONE[lang] else other
+        if lang != "en":
+            assert chosen in i18n.catalog(lang), (lang, chosen)
+        said = i18n.render({"t": other, "p": params, "one": one, "by": by}, lang)
+        assert said == i18n.translate(chosen, lang).format(**params), (lang, n, one)
+        # The stored text keeps both forms, so every reader gets the right one.
+        meta = i18n.trn(one, other, by=by, **params).meta()  # type: ignore[attr-defined]
+        assert i18n.render(meta, lang) == said
+
+
+@pytest.mark.parametrize("lang", sorted(ONE))
+def test_both_forms_are_translated_apart(lang):
+    for one, other, _ in every_plural():
+        a, b = i18n.translate(one, lang), i18n.translate(other, lang)
+        if a == b:
+            assert any(word in one for word in SAME.get(lang, ())), (lang, one, a)
+
+
+# A placeholder that holds a number, followed by a word it counts: "{count} updates".
+# Units (MB, GB, ms, CPU) read the same for any number.
+NUMBER = (
+    r"count|n|\w+_count|len_\w+|minutes|hours|days|seconds|total|needed|limit|max|"
+    r"failures|cpus?|tokens|shares|errors|threshold|daily|weekly|monthly|capacity_\w+"
+)
+COUNTED = re.compile(
+    rf"\{{(?:{NUMBER})(?::[^}}]*)?\}}\)? (?!(?:of|and|or|are|is|on|in|for|to|instead|"
+    r"needed|GB|MB|KB|ms|s|W|%|CPU)\b)[A-Za-z]"
+)
+# A number written next to a translated noun in the web app: {x.length} {t("steps")}.
+GLUED = re.compile(r"""\}\s\$?\{t\("([A-Za-z][^"]*s)"\)""")
+
+
+def test_no_text_with_a_number_has_only_one_form():
+    """Fails for every text that shows "1 updates" or "1 Sicherheitsupdates"."""
+    from test_i18n import server_calls as calls
+
+    found = [c[0] for c in calls("tr") if COUNTED.search(c[0])]
+    pattern = re.compile(r"""\bt\(\s*("(?:[^"\\]|\\.)*")""")
+    found += [
+        m.group(1)
+        for text in web_sources()
+        for m in pattern.finditer(text)
+        if COUNTED.search(m.group(1))
+    ]
+    found += [m.group(1) for text in web_sources() for m in GLUED.finditer(text)]
+    assert not found, f"use trn()/tn() for: {found[:8]}"
+
+
+def test_a_stored_text_with_a_number_follows_the_reader():
+    from copy import deepcopy
+
+    text = i18n.trn("{count} security update", "{count} security updates", count=1)
+    assert text == "1 security update"
+    data = i18n.with_text({}, "title", deepcopy(text))
+    for lang, n in [("de", 1), ("fr", 0), ("fr", 1), ("it", 2)]:
+        meta = {**data["i18n"]["title"], "p": {"count": n}}
+        chosen = "{count} security update" if n in ONE[lang] else "{count} security updates"
+        assert i18n.localize({**data, "i18n": {"title": meta}}, lang)["title"] == i18n.translate(
+            chosen, lang
+        ).format(count=n)
+    # Texts stored by an older version, without the form for one thing, still render.
+    assert i18n.render({"t": "{count} security updates", "p": {"count": 2}}, "de") == (
+        i18n.translate("{count} security updates", "de").format(count=2)
+    )
