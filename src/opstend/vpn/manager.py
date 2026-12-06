@@ -9,11 +9,23 @@ the hub only moves the VIP and the interface; nothing else changes.
 The hub key lives in the cluster vault, so any local node can take over. A move
 hands the live peer endpoints to the new hub, which starts the handshake right
 away. If a move cannot be verified it is rolled back.
+
+**Preshared keys.** Every peer pair (hub and one external node) also shares a random
+32-byte key that WireGuard mixes into each handshake, so a recording of the tunnel stays
+closed even to somebody who can later break Curve25519. The leader makes it, keeps it
+in the vault and hands it to both ends inside their configuration (to the hub through
+its agent, to the external node over the cluster's mutual TLS, at onboarding over SSH).
+It is never logged and never part of an API answer. It is replaced every day and after
+a node was removed (`keep_keys`): first the hub, which stays reachable over the local
+network whatever happens to the tunnel, then the external node through the tunnel,
+whose current session keeps working for a while; if the node cannot be reached, the hub
+goes back to the current key and the same new key is tried again later.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import ipaddress
 import json
 import logging
@@ -37,6 +49,18 @@ DOC = "site"
 KEY_SECRET = "vpn-hub-key"  # noqa: S105 - the id of the secret, not the secret
 BIN = "/opt/opstend/current/bin/opstend"
 SUBNETS = ("10.213.0.0/24", "10.214.0.0/24", "10.215.0.0/24", "172.30.213.0/24")
+# From this version on a node keeps the preshared keys when it applies a hub; keys are
+# handed out once every node has it (an older leader would leave them out).
+PSK_FEATURE = "wgpsk"
+PSK_EVERY = 24 * 3600.0  # a new preshared key every day
+PSK_RETRY = 300.0  # after a failed attempt
+PSK_LOCK = 120.0  # how long a replacement may hold off moves and the drift check
+
+
+def psk_id(public_key: str, pending: bool = False) -> str:
+    """The vault id of the preshared key of the peer with `public_key`."""
+    digest = hashlib.sha256(public_key.encode()).hexdigest()[:16]
+    return f"vpn-psk-{digest}{'-next' if pending else ''}"
 
 
 class Direction(StrEnum):
@@ -57,6 +81,9 @@ class Peer(Stored):
     endpoint: str | None = None  # for hub_dials: the external host's host:port
     node_id: str | None = None
     access: Access = Access.CLUSTER
+    # When the current preshared key was set (None: none yet), and the last failed try.
+    psk_at: str | None = None
+    psk_tried_at: str | None = None
 
 
 class Passage(Stored):
@@ -85,6 +112,8 @@ class Vpn(Stored):
     # Set while a move is running (replicated, so every leader sees it); the drift
     # check must not "repair" nodes in the middle of a move. Expires on its own.
     moving_until: float = 0
+    # Preshared keys set before this time are replaced (a node was removed).
+    psk_renew_before: str | None = None
 
     @property
     def hub_address(self) -> str:
@@ -101,6 +130,10 @@ class Vpn(Stored):
             if str(host) not in used:
                 return str(host)
         raise RuntimeError("the VPN network is full")
+
+
+def _ts(value: str) -> float:
+    return datetime.fromisoformat(value).timestamp()
 
 
 def free_subnet(in_use: list[str]) -> str:
@@ -134,16 +167,20 @@ def hub_config(
     vip: bool = True,
     standby: bool = False,
     targets: list[str] | None = None,
+    psks: dict[str, str] | None = None,
 ) -> system.SystemConfig:
     """The hub's configuration.
 
     `standby` prepares a node before a move: keys and peers are loaded, but it has no
     endpoints and no keepalive, so it does not contact anyone before taking over.
+    `psks` are the preshared keys by public key of the peer.
     """
     endpoints = endpoints or {}
+    psks = psks or {}
     peers = [
         system.WgPeer(
             public_key=p.public_key,
+            preshared_key=psks.get(p.public_key),
             allowed_ips=[f"{p.address}/32"],
             endpoint=None
             if standby
@@ -170,7 +207,8 @@ def hub_config(
     )
 
 
-def peer_config(vpn: Vpn, peer: Peer) -> system.SystemConfig:
+def peer_config(vpn: Vpn, peer: Peer, psk: str | None = None) -> system.SystemConfig:
+    """The configuration of an external node; `psk` is the key it shares with the hub."""
     return system.SystemConfig(
         role=system.Role.PEER,
         address=f"{peer.address}/32",
@@ -178,6 +216,7 @@ def peer_config(vpn: Vpn, peer: Peer) -> system.SystemConfig:
         peers=[
             system.WgPeer(
                 public_key=vpn.public_key,
+                preshared_key=psk,
                 allowed_ips=[vpn.subnet, *vpn.networks],
                 endpoint=vpn.endpoint if peer.direction == Direction.PEER_DIALS else None,
             )
@@ -308,13 +347,62 @@ class SiteVpn:
         runner_for: Callable[[str], Runner],
         nodes: Callable[[], list[Node]],
         verify_seconds: float = 45,
+        psk_verify_seconds: float = 150,
+        psk_pause: float = 5,
     ) -> None:
         self.load, self.save, self.vault, self.write = load, save, vault, write
         self.runner_for, self.nodes = runner_for, nodes
         self.verify_seconds = verify_seconds
+        # A new handshake comes at the latest two minutes after the last one.
+        self.psk_verify_seconds = psk_verify_seconds
+        self.psk_pause = psk_pause
 
     def private_key(self) -> str:
         return self.vault.reveal(KEY_SECRET)
+
+    # -- preshared keys -------------------------------------------------------------
+
+    def psk_ready(self) -> bool:
+        """Whether every node keeps preshared keys when it configures a hub."""
+        return all(
+            PSK_FEATURE in n.features for n in self.nodes() if NodeState(n.state) != NodeState.LEFT
+        )
+
+    def psk(self, peer: Peer, pending: bool = False) -> str | None:
+        """The current (or the pending) preshared key of a peer; None if it has none."""
+        if not pending and peer.psk_at is None:
+            return None
+        try:
+            return self.vault.reveal(psk_id(peer.public_key, pending))
+        except KeyError:
+            if pending:
+                return None
+            raise
+
+    def psks(self, vpn: Vpn, override: dict[str, str] | None = None) -> dict[str, str]:
+        """The preshared keys of all peers that have one. A key that cannot be read
+        stops the caller: a hub without it would cut that peer off.
+        """
+        out = {}
+        for p in vpn.peers:
+            found = self.psk(p)
+            if found is not None:
+                out[p.public_key] = found
+        return {**out, **(override or {})}
+
+    async def _store_psk(self, public_key: str, value: str, pending: bool = False) -> None:
+        secret_id = psk_id(public_key, pending)
+        # OpsTend's own secret: always sealed in the cluster, never in OpenBao.
+        doc = self.vault.inside(secret_id, value, label="VPN preshared key", owner="vpn/site")
+        await self.write({"op": "put", "kind": "secret", "id": secret_id, "data": doc})
+
+    async def _drop_psks(self, public_key: str) -> None:
+        for pending in (False, True):
+            await self.write({"op": "delete", "kind": "secret", "id": psk_id(public_key, pending)})
+
+    def peer_config(self, vpn: Vpn, peer: Peer) -> system.SystemConfig:
+        """The configuration of an external node, with its current preshared key."""
+        return peer_config(vpn, peer, self.psk(peer))
 
     def targets(self) -> list[str]:
         """Where OpsTend listens: every node's address (IPv4)."""
@@ -327,6 +415,7 @@ class SiteVpn:
         return out
 
     def hub(self, vpn: Vpn, key: str, **kw: Any) -> system.SystemConfig:
+        kw.setdefault("psks", self.psks(vpn))
         return hub_config(vpn, key, targets=self.targets(), **kw)
 
     async def create(
@@ -382,6 +471,12 @@ class SiteVpn:
             endpoint=endpoint,
             access=access,
         )
+        if self.psk_ready():
+            # A new peer gets its preshared key right away; its configuration
+            # (`peer_config`) carries it.
+            await self._drop_psks(public_key)
+            await self._store_psk(public_key, system.new_preshared_key())
+            peer.psk_at = datetime.now(UTC).isoformat()
         vpn.peers.append(peer)
         await apply_on(self.runner_for(vpn.hub_node), self.hub(vpn, self.private_key()))
         await self.save(vpn)
@@ -412,10 +507,127 @@ class SiteVpn:
 
     async def remove_peer(self, name: str) -> Vpn:
         vpn = self._require()
+        gone = [p for p in vpn.peers if p.name == name]
         vpn.peers = [p for p in vpn.peers if p.name != name]
         await apply_on(self.runner_for(vpn.hub_node), self.hub(vpn, self.private_key()))
         await self.save(vpn)
+        for p in gone:
+            await self._drop_psks(p.public_key)
         return vpn
+
+    def psk_due(self, vpn: Vpn, peer: Peer, now: float) -> bool:
+        """Whether a peer needs a (new) preshared key now."""
+        if peer.psk_tried_at and now - _ts(peer.psk_tried_at) < PSK_RETRY:
+            return False
+        if peer.psk_at is None or self.psk(peer, pending=True) is not None:
+            return True
+        renew_before = _ts(vpn.psk_renew_before) if vpn.psk_renew_before else 0.0
+        return now - _ts(peer.psk_at) >= PSK_EVERY or _ts(peer.psk_at) < renew_before
+
+    async def keep_keys(self, now: float | None = None) -> dict[str, Any] | None:
+        """On the leader: give one external node that needs it a (new) preshared key,
+        or finish a replacement that was interrupted.
+        """
+        vpn = self.load()
+        if vpn is None or vpn.moving_until > time.time() or not self.psk_ready():
+            return None
+        now = time.time() if now is None else now
+        healthy = {n.id for n in self.nodes() if NodeState(n.state) == NodeState.HEALTHY}
+        for peer in vpn.peers:
+            # Only OpsTend's own nodes elsewhere: both ends must be reachable.
+            if peer.node_id in healthy and self.psk_due(vpn, peer, now):
+                return await self.replace_psk(peer.name)
+        return None
+
+    async def replace_psk(self, name: str) -> dict[str, Any]:
+        """Give one peer pair a new preshared key; both ends switch together."""
+        vpn = self._require()
+        peer = next((p for p in vpn.peers if p.name == name), None)
+        if peer is None or not peer.node_id:
+            raise RuntimeError(f"there is no VPN node {name}")
+        if vpn.moving_until > time.time():
+            raise RuntimeError("the VPN is being changed; try again later")
+        hub_runner = self.runner_for(vpn.hub_node)
+        peer_runner = self.runner_for(peer.node_id)
+        key = self.private_key()
+        # A key from an interrupted attempt is used again: one of the two ends may
+        # already have it.
+        new = self.psk(peer, pending=True)
+        if new is None:
+            new = system.new_preshared_key()
+            await self._store_psk(peer.public_key, new, pending=True)
+        state = await status_on(hub_runner)
+        live = {p["public_key"]: p["endpoint"] for p in state.get("peers", []) if p.get("endpoint")}
+        await self.save(vpn.model_copy(update={"moving_until": time.time() + PSK_LOCK}))
+        started = int(time.time())
+        try:
+            # 1. The hub, reachable over the local network whatever the tunnel does.
+            await apply_on(
+                hub_runner,
+                self.hub(vpn, key, endpoints=live, psks=self.psks(vpn, {peer.public_key: new})),
+            )
+            # 2. The node elsewhere, through the tunnel: its session keeps running on the
+            # keys of the last handshake until the next one (about two minutes).
+            await self._apply_retrying(peer_runner, peer_config(vpn, peer, new))
+        except Exception as exc:
+            # Back to the current key on the hub, which the node still has.
+            log.warning("new VPN key for %s not set: %s; trying again later", name, exc)
+            try:
+                await apply_on(hub_runner, self.hub(vpn, key, endpoints=live))
+            finally:
+                peer.psk_tried_at = datetime.now(UTC).isoformat()
+                await self.save(vpn.model_copy(update={"moving_until": 0}))
+            raise
+        # 3. Both ends have it: it becomes the current key.
+        await self._store_psk(peer.public_key, new)
+        await self.write(
+            {"op": "delete", "kind": "secret", "id": psk_id(peer.public_key, pending=True)}
+        )
+        fresh = self.load() or vpn
+        for p in fresh.peers:
+            if p.public_key == peer.public_key:
+                p.psk_at, p.psk_tried_at = datetime.now(UTC).isoformat(), None
+        fresh.moving_until = 0
+        await self.save(fresh)
+        # 4. The tunnel comes back with it: a handshake after the switch.
+        handshake = await self._handshake_since(peer.public_key, started)
+        if not handshake:
+            log.warning("no VPN handshake with %s since its new key was set", name)
+        return {"peer": name, "handshake": handshake}
+
+    async def _apply_retrying(self, runner: Runner, cfg: system.SystemConfig) -> None:
+        for attempt in range(3):
+            try:
+                await apply_on(runner, cfg)
+                return
+            except Exception:
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(self.psk_pause)
+
+    async def _handshake_since(self, public_key: str, since: int) -> bool:
+        deadline = time.time() + self.psk_verify_seconds
+        while True:
+            vpn = self.load()
+            try:
+                if vpn is not None:
+                    status = await status_on(self.runner_for(vpn.hub_node))
+                    for p in status.get("peers", []):
+                        if p.get("public_key") == public_key:
+                            if (p.get("latest_handshake") or 0) > since:
+                                return True
+            except Exception as exc:
+                log.debug("VPN status: %s", exc)
+            if time.time() >= deadline:
+                return False
+            await asyncio.sleep(min(2.0, self.psk_verify_seconds))
+
+    async def renew_psks(self) -> None:
+        """Replace every preshared key soon (after a node was removed: it could know them)."""
+        vpn = self.load()
+        if vpn is not None:
+            vpn.psk_renew_before = datetime.now(UTC).isoformat()
+            await self.save(vpn)
 
     async def move(
         self,

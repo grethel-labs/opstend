@@ -8,7 +8,7 @@ requires-python = ">=3.12"
 authors = [{ name = "Grethel Labs" }]
 dependencies = [
     "asyncssh>=2.18",
-    "cryptography>=44",
+    "cryptography>=48",  # ML-KEM (join handover), see opstend.secrets
     "fastapi>=0.115",
     "httpx>=0.28",
     "mcp>=2.3,<3",
