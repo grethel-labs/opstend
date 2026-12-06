@@ -229,7 +229,8 @@ Da dove viene la conoscenza delle falle è un servizio di sistema, descritto in
 
 Ciò che non si può controllare non viene mai mostrato come pulito: un'immagine che non si
 può analizzare, un host che non risponde, una distribuzione per cui la fonte non ha dati
-(Fedora e Arch Linux non ne hanno da nessuna parte) compaiono ciascuno come *Scansione di
+(Fedora e Arch Linux ARM non ne hanno da nessuna parte; Arch Linux solo
+tramite il suo security tracker, con la ricerca integrata) compaiono ciascuno come *Scansione di
 sicurezza incompleta* con il motivo e cosa fare. Quando il servizio non risponde, un
 rilievo e un problema dicono da quando e perché; ciò che era noto resta, e nel frattempo
 la scansione usa la ricerca integrata, a meno che tu non l'abbia disattivata.

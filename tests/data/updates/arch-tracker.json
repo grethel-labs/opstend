@@ -1,0 +1,89 @@
+{
+ "_note": "RECORDED from https://security.archlinux.org/issues/all.json on 2026-12-05: five of its groups, unchanged.",
+ "groups": [
+  {
+   "name": "AVG-2901",
+   "packages": [
+    "pam"
+   ],
+   "status": "Vulnerable",
+   "severity": "High",
+   "type": "arbitrary filesystem access",
+   "affected": "1.7.0-2",
+   "fixed": null,
+   "ticket": null,
+   "issues": [
+    "CVE-2025-6020"
+   ],
+   "advisories": []
+  },
+  {
+   "name": "AVG-2882",
+   "packages": [
+    "openssl"
+   ],
+   "status": "Vulnerable",
+   "severity": "Low",
+   "type": "certificate verification bypass",
+   "affected": "3.5.0-1",
+   "fixed": null,
+   "ticket": null,
+   "issues": [
+    "CVE-2025-4575"
+   ],
+   "advisories": []
+  },
+  {
+   "name": "AVG-2833",
+   "packages": [
+    "glibc",
+    "lib32-glibc"
+   ],
+   "status": "Fixed",
+   "severity": "Unknown",
+   "type": "unknown",
+   "affected": "2.37-1",
+   "fixed": "2.37-2",
+   "ticket": null,
+   "issues": [
+    "CVE-2023-25139"
+   ],
+   "advisories": []
+  },
+  {
+   "name": "AVG-2845",
+   "packages": [
+    "libcurl-compat",
+    "libcurl-gnutls",
+    "curl"
+   ],
+   "status": "Fixed",
+   "severity": "High",
+   "type": "multiple issues",
+   "affected": "8.3.0-1",
+   "fixed": "8.4.0-1",
+   "ticket": null,
+   "issues": [
+    "CVE-2023-38546",
+    "CVE-2023-38545"
+   ],
+   "advisories": []
+  },
+  {
+   "name": "AVG-1432",
+   "packages": [
+    "sudo"
+   ],
+   "status": "Not affected",
+   "severity": "High",
+   "type": "arbitrary filesystem access",
+   "affected": "1.9.4.p2-2",
+   "fixed": "1.9.5.p1-1",
+   "ticket": null,
+   "issues": [
+    "CVE-2021-23240"
+   ],
+   "advisories": []
+  }
+ ]
+}

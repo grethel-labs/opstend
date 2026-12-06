@@ -239,7 +239,8 @@ Woher das Wissen über Schwachstellen kommt, ist ein Systemdienst, beschrieben u
 
 Was sich nicht prüfen lässt, wird nie als sauber gezeigt: Ein Image, das sich nicht
 scannen lässt, ein Host, der nicht antwortet, eine Distribution, für die die Quelle keine
-Daten hat (für Fedora und Arch Linux gibt es nirgends welche), erscheinen jeweils als
+Daten hat (für Fedora und Arch Linux ARM gibt es nirgends welche; für Arch Linux nur über
+seinen eigenen Security Tracker, mit der eingebauten Abfrage), erscheinen jeweils als
 *Sicherheitsscan unvollständig* mit dem Grund und dem, was zu tun ist. Antwortet der
 Dienst nicht, sagen ein Befund und eine Störung, seit wann und warum; was bekannt war,
 bleibt, und der Scan nutzt so lange die eingebaute Abfrage, außer du hast das

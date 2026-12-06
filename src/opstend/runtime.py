@@ -37,7 +37,15 @@ from opstend import (
 )
 from opstend.adapters.runner import Runner
 from opstend.builder.service import MIN_CONTEXT, Builder
-from opstend.cluster import certificates, datakey, discovery, placement, retire, views
+from opstend.cluster import (
+    certificates,
+    datakey,
+    discovery,
+    lent_votes,
+    placement,
+    retire,
+    views,
+)
 from opstend.cluster.consensus import (
     NotLeader,
     RaftConfig,
@@ -77,7 +85,7 @@ from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
 from opstend.state import Fleet
-from opstend.updates import host_mode, releases, selfupdate
+from opstend.updates import host_mode, host_way_back, releases, selfupdate
 from opstend.vpn.manager import DOC as VPN_DOC
 from opstend.vpn.manager import (
     SiteVpn,
@@ -255,6 +263,7 @@ class Runtime:
         if isinstance(self.backend, actions.LiveBackend):
             self.backend.node_update = self._node_update
             self.backend.voters = lambda: list(self.raft.voters)
+            self.backend.consensus = self.raft
             self.backend.pull = self.pull_volume
             self.backend.write = self.write
             self.backend.vault = self.vault
@@ -1202,6 +1211,8 @@ class Runtime:
         for step in job.steps:
             if workload := step.params.get("workload"):
                 found.add(f"workload/{workload}")
+            for other in step.params.get("workloads") or []:  # a host update stops them
+                found.add(f"workload/{other}")
             if service := step.params.get("service"):
                 doc = self.store.get("service", str(service)) or {}
                 if doc.get("workload_id"):  # repairing a service of an application
@@ -1809,6 +1820,11 @@ class Runtime:
                 for h in fleet.hosts()
                 if h.platform == Platform.LINUX
             },
+            way_backs={
+                h.id: host_way_back.find(self.store, h.id)
+                for h in fleet.hosts()
+                if h.platform == Platform.LINUX
+            },
             roles=json.loads(self.store.meta("placement") or "{}").get("assignments"),
             names={
                 **{h.id: h.name for h in fleet.hosts()},
@@ -1960,15 +1976,25 @@ class Runtime:
         stored = json.loads(self.store.meta("placement") or "{}")
         current = stored.get("assignments", {})
         members = self.fleet().nodes()
-        basis = placement.inputs(members, self.raft.leader_id or "")
+        # Controllers whose machine is updated with a way back lend their vote meanwhile
+        # (see cluster.lent_votes).
+        lent, away = lent_votes.state(self.store)
+        basis = placement.inputs(members, self.raft.leader_id or "", lent, away)
         # Compared with what the last plan was made from, not with what this round saw
         # change: a heartbeat may have changed a node before this round looked.
         if not current or stored.get("basis") != basis:
-            plan = placement.Planner().plan(members, current, self.raft.leader_id or "")
+            plan = placement.Planner().plan(
+                members, current, self.raft.leader_id or "", lent=lent, away=away
+            )
             value = json.dumps({**plan.as_dict(), "basis": basis})
             await self.write({"op": "meta", "key": "placement", "value": value})
-            current = plan.assignments
-        await self._adjust_voters(current.get("controller", []))
+        else:
+            plan = placement.Placement(
+                assignments=current, stand_ins=list(stored.get("stand_ins") or [])
+            )
+        await self._adjust_voters(lent_votes.voters(plan, away))
+        for node_id in lent_votes.ended(self.store, list(self.raft.voters)):
+            await self.write({"op": "delete", "kind": lent_votes.KIND, "id": node_id})
 
     async def _adjust_voters(self, desired: list[str]) -> None:
         """Move the Raft voter set toward the planned controllers, one member per step."""

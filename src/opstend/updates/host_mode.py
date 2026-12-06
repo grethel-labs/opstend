@@ -1,10 +1,17 @@
 """Which updates of a Linux machine OpsTend installs by itself, in the maintenance window.
 
-Some package managers say which updates fix security problems (apt, dnf); there
-OpsTend installs those by itself. Others do not (apk, zypper on Tumbleweed, pacman).
-Installing nothing there would leave known holes open, so on Alpine and openSUSE OpsTend
-installs everything. Arch changes too much at once for that and waits for a person.
-Each machine can be set otherwise.
+Where OpsTend can tell security updates apart (see `updates.host_security`), it installs
+those by itself: apt and dnf mark them, zypper on openSUSE Leap and SUSE Linux
+Enterprise through patches, and on Alpine, openSUSE Tumbleweed and Arch Linux OpsTend
+compares each update with its vulnerability data.
+
+On Alpine and openSUSE "automatic" installs all updates while that data is missing:
+installing nothing would leave known holes open. The mode "security" chosen on purpose
+installs nothing then, and the machine's update view says why.
+
+Arch Linux supports only complete upgrades. In the mode "security" a pending security
+update brings all updates; without one it waits. Because that still changes much at once,
+Arch waits for a person unless the mode is chosen. Each machine can be set otherwise.
 """
 
 from __future__ import annotations
@@ -13,6 +20,7 @@ from enum import StrEnum
 from typing import Any
 
 from opstend.i18n import tr
+from opstend.updates import host_security, host_way_back
 
 KIND = "host_settings"  # one document per machine: {"id", "updates"}
 
@@ -27,18 +35,24 @@ class Mode(StrEnum):
 DEFAULT = {
     "apt": Mode.SECURITY,
     "dnf": Mode.SECURITY,
-    "zypper": Mode.ALL,
-    "apk": Mode.ALL,
+    "zypper": Mode.SECURITY,
+    "apk": Mode.SECURITY,
     "pacman": Mode.MANUAL,
 }
-# Where security updates can be told apart and installed alone.
-# zypper could (patches), but OpsTend does not read them yet, and Tumbleweed has none.
-KNOWS_SECURITY = {"apt", "dnf"}
+# Where security updates can be told apart: by the package manager (apt, dnf, zypper
+# on Leap and SLES) or by OpsTend's vulnerability data (apk on Alpine, zypper on
+# Tumbleweed, pacman on Arch Linux). Which one a machine has: `host_security.source_of`.
+KNOWS_SECURITY = {"apt", "dnf", "zypper", "apk", "pacman"}
+# Where "automatic" installs everything while the vulnerability data is missing.
+ALL_WITHOUT_DATA = {"apk", "zypper"}
 
 
 def manager_of(host: Any) -> str:
-    tags = host.get("tags", []) if isinstance(host, dict) else host.tags
-    return next((t.split("=", 1)[1] for t in tags if t.startswith("pkg=")), "")
+    return host_security.manager_of(host)
+
+
+def knows_security(host: Any) -> bool:
+    return manager_of(host) in KNOWS_SECURITY and bool(host_security.source_of(host))
 
 
 def chosen(store: Any, host_id: str) -> Mode:
@@ -55,7 +69,10 @@ def effective(store: Any, host: Any) -> Mode:
     manager = manager_of(host)
     if mode == Mode.AUTO:
         mode = DEFAULT.get(manager, Mode.MANUAL)
-    if mode == Mode.SECURITY and manager not in KNOWS_SECURITY:
+        if mode == Mode.SECURITY and manager in ALL_WITHOUT_DATA:
+            if not knows_security(host) or host_security.problem(store, host):
+                return Mode.ALL  # as long as it cannot tell, everything closes the holes
+    if mode == Mode.SECURITY and not knows_security(host):
         return Mode.MANUAL  # it cannot tell; doing nothing is the honest answer
     return mode
 
@@ -68,15 +85,57 @@ def describe(store: Any, host: Any) -> dict[str, Any]:
         "chosen": chosen(store, host_id),
         "effective": effective(store, host),
         "default": DEFAULT.get(manager, Mode.MANUAL),
-        "knows_security": manager in KNOWS_SECURITY,
+        "knows_security": knows_security(host),
         "manager": manager,
-        "why": why(manager),
+        "why": why(host),
+        # Why the security updates cannot be told apart right now; empty when they can.
+        "problem": host_security.problem(store, host),
+        "way_back": way_back(store, host_id),
     }
 
 
-def why(manager: str) -> str:
-    if manager in ("apt", "dnf"):
+def way_back(store: Any, host_id: str) -> str:
+    """What OpsTend does before it installs updates here, to be able to go back."""
+    found = host_way_back.find(store, host_id)
+    if found.way == host_way_back.PROXMOX:
+        guest = store.get("guest", found.guest) or {}
+        text = tr(
+            "Before installing updates, OpsTend takes a Proxmox snapshot of {guest} and goes "
+            "back to it if the update or the check after it fails.",
+            guest=guest.get("name", found.guest),
+        )
+        if found.lend:
+            text += " " + tr("Its OpsTend node gives up its vote until the update proved good.")
+        if found.apps:
+            text += " " + tr(
+                "Its applications stop before the snapshot and start again after the check."
+            )
+        return text
+    if found.way == host_way_back.SNAPPER:
+        return tr(
+            "Before installing updates, OpsTend takes a snapper snapshot and goes back to it "
+            "if the update or the check after it fails."
+        )
+    return tr("No way back on this host: {reason}.", reason=found.reason)
+
+
+def why(host: Any) -> str:
+    manager, source = manager_of(host), host_security.source_of(host)
+    if source == host_security.MARKED:
         return tr("This distribution marks security updates, so they can be installed alone.")
+    if source == host_security.DATA and manager == "pacman":
+        return tr(
+            "OpsTend compares each update with the Arch Linux security tracker. Arch "
+            "supports only complete upgrades: in the mode for security updates, a pending "
+            "security update brings all updates, and without one the machine waits. "
+            "Automatically, updates wait until you start them."
+        )
+    if source == host_security.DATA:
+        return tr(
+            "This distribution does not mark security updates; OpsTend compares each "
+            "update with its vulnerability data and installs those that fix a known flaw. "
+            "Automatically, all updates are installed while that data is missing."
+        )
     if manager in ("apk", "zypper"):
         return tr(
             "This distribution does not mark security updates reliably, so all updates are "

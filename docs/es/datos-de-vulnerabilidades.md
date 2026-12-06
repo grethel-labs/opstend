@@ -160,11 +160,22 @@ datos) se nombra una vez por imagen como hallazgo bajo.
 
 ## Lo que ninguna fuente cubre
 
-Nadie publica datos comprobables paquete por paquete para **Fedora** y **Arch Linux**:
+Nadie publica datos comprobables paquete por paquete para **Fedora** y **Arch Linux ARM**:
 OSV no tiene esos datos, y Trivy no comprueba estos sistemas. OpsTend instala sus
 actualizaciones, pero no puede decir qué fallos conocidos tienen sus paquetes. Un host
 así muestra *Análisis de seguridad incompleto* con ese motivo, sea lo que sea lo que
 llene esta ranura.
+
+**Arch Linux** tampoco está en OSV. Con la consulta integrada, OpsTend compara sus
+paquetes con el [rastreador de seguridad de Arch Linux](https://security.archlinux.org/)
+(`https://security.archlinux.org/issues/all.json`, descargado como mucho una vez por
+hora por el nodo que dirige). Un servicio de datos de vulnerabilidades no cubre Arch
+Linux; con uno en esta ranura, un host Arch Linux muestra *Análisis de seguridad
+incompleto*.
+
+Los mismos hallazgos dicen qué actualizaciones pendientes de Alpine, openSUSE Tumbleweed
+y Arch Linux corrigen un problema de seguridad (sus gestores de paquetes no lo dicen):
+ver [Actualizaciones de máquinas Linux](operacion.md#actualizaciones-de-maquinas-linux).
 
 ## Lo que muestra la página Seguridad
 

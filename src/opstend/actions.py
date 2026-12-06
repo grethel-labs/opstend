@@ -130,6 +130,14 @@ def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
 WITH_JOB = frozenset(
     {
         "host.reboot",
+        "host.update_vote",
+        "host.update_vote_back",
+        "host.update_apps_stop",
+        "host.update_apps_start",
+        "host.update_snapshot",
+        "host.patch",
+        "host.update_check",
+        "host.update_keep",
         "model_service.start",
         "vulnerability_data.load",
         "workload.first_start",
@@ -362,6 +370,77 @@ def _minutes(p: dict[str, Any]) -> str:
     return tr("{hours} hours", hours=-(-minutes // 60))
 
 
+def _patch_effect(store: Store, p: dict[str, Any], host: str) -> str:
+    """What installing the updates does, and what happens when it fails."""
+    from opstend.updates import host_security, host_way_back
+
+    doc = store.get("host", p["host"]) or {}
+    if not p.get("security_only"):
+        text = tr("Install updates on {host}", host=host)
+    elif host_security.manager_of(doc) == "pacman":
+        text = tr(
+            "Install all updates on {host} if one of them fixes a security issue: Arch Linux "
+            "supports only complete upgrades",
+            host=host,
+        )
+    else:
+        text = tr("Install security updates on {host}", host=host)
+    if p.get("way_back"):
+        return tr(
+            "{text}. If the package manager or the check after it fails, OpsTend goes back "
+            "to the snapshot",
+            text=text,
+        )
+    reason = host_way_back.find(store, p["host"]).reason if "way_back" in p else ""
+    return tr(
+        "{text}. No way back on this host: {reason}. If the update fails, the machine stays "
+        "as the update left it",
+        text=text,
+        reason=reason or tr("this job takes no snapshot first"),
+    )
+
+
+def _apps(store: Store, p: dict[str, Any]) -> str:
+    return ", ".join(_name(store, "workload", w) for w in p.get("workloads") or [])
+
+
+# How long the applications of a machine are stopped for its update, until OpsTend has
+# measured it on that machine.
+APPS_STOP_GUESS = 10
+
+
+def _apps_stop_effect(store: Store, p: dict[str, Any], host: str) -> str:
+    """Which applications stop, why, and for about how long."""
+    from opstend.updates import host_way_back
+
+    last = host_way_back.record(store, p["host"]).get("apps_minutes")
+    text = tr(
+        "Stop the applications on {host} ({apps}) and remove their containers; their data "
+        "stays. Going back to the snapshot then loses nothing they wrote",
+        host=host,
+        apps=_apps(store, p),
+    )
+    if last == 1:
+        return tr(
+            "{text}. They start again after the check; at the last update of this machine "
+            "they were stopped for a minute at most",
+            text=text,
+        )
+    if last:
+        return tr(
+            "{text}. They start again after the check; at the last update of this machine "
+            "they were stopped for {minutes} minutes",
+            text=text,
+            minutes=last,
+        )
+    return tr(
+        "{text}. They start again after the check, expected after about {minutes} minutes; "
+        "longer if the machine has to reboot",
+        text=text,
+        minutes=APPS_STOP_GUESS,
+    )
+
+
 def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]], str]]]:
     n = lambda kind, key: lambda p: _name(store, kind, p.get(key))  # noqa: E731
     w = n("workload", "workload")
@@ -417,12 +496,66 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             Category.RESTART,
             lambda p: tr("Restart {s_p} and check its health", s_p=s(p)),
         ),
-        "host.patch": (
+        "host.patch": (Category.PATCH, lambda p: _patch_effect(store, p, h(p))),
+        "host.update_snapshot": (
             Category.PATCH,
             lambda p: (
-                tr("Install security updates on {host}", host=h(p))
-                if p.get("security_only")
-                else tr("Install updates on {host}", host=h(p))
+                tr(
+                    "Take a Proxmox snapshot of {guest} as the way back for the update of {host}",
+                    guest=g(p),
+                    host=h(p),
+                )
+                if p.get("way") == "proxmox"
+                else tr(
+                    "Take a snapper snapshot of the root file system of {host} as the way "
+                    "back for its update",
+                    host=h(p),
+                )
+            ),
+        ),
+        "host.update_check": (
+            Category.PATCH,
+            lambda p: tr(
+                "Check {host} after the update: reboot it if the update asks for it, wait up "
+                "to {minutes} minutes for its agent and its OpsTend node, and compare its "
+                "failed services with before. If the check fails, go back to the snapshot",
+                host=h(p),
+                minutes=round(hostpower.PATIENCE / 60),
+            ),
+        ),
+        "host.update_keep": (
+            Category.PATCH,
+            lambda p: tr(
+                "Keep the update of {host}: remove the snapshots of earlier updates; this "
+                "one stays as the way back until the next update proved good",
+                host=h(p),
+            ),
+        ),
+        "host.update_vote": (
+            Category.PATCH,
+            lambda p: tr(
+                "Take the vote of {node} away until the update of {host} proved good, so that "
+                "going back to the snapshot cannot make the cluster forget what it decided. "
+                "Another node votes in its place where one may; if {node} leads the cluster, "
+                "another controller takes over the lead and carries this job on",
+                node=_name(store, "node", p.get("node")),
+                host=h(p),
+            ),
+        ),
+        "host.update_vote_back": (
+            Category.PATCH,
+            lambda p: tr(
+                "Give {node} its vote back once it is healthy",
+                node=_name(store, "node", p.get("node")),
+            ),
+        ),
+        "host.update_apps_stop": (Category.PATCH, lambda p: _apps_stop_effect(store, p, h(p))),
+        "host.update_apps_start": (
+            Category.PATCH,
+            lambda p: tr(
+                "Start the applications on {host} again ({apps}) and check them",
+                host=h(p),
+                apps=_apps(store, p),
             ),
         ),
         "host.reboot": (Category.POWER, lambda p: hostpower.describe(store, p["host"], h(p))),
@@ -1040,7 +1173,17 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "host.patch": lambda p, s: sorted(
         u["id"] for u in s.list("update") if u["target"] == p["host"]
     ),
+    # Another way back since the preview (a guest moved, snapper went away, another node
+    # or other applications on the machine): ask again.
+    "host.update_snapshot": lambda p, s: _way_facts(p, s),
 }
+
+
+def _way_facts(p: dict[str, Any], s: Store) -> Any:
+    from opstend.updates import host_way_back
+
+    found = host_way_back.find(s, p["host"])
+    return [found.way, found.guest, found.node, found.lend, found.apps]
 
 
 def not_live_because(action: str) -> str:
@@ -1280,6 +1423,11 @@ class DemoBackend:
             await self._wait(1.5)
             svc["health"] = Health.OK
             s.put("service", p["service"], svc)
+            return {}
+        if action in ("host.update_snapshot", "host.update_check", "host.update_keep",
+                      "host.update_vote", "host.update_vote_back", "host.update_apps_stop",
+                      "host.update_apps_start"):  # fmt: skip
+            await self._wait()
             return {}
         if action == "host.patch":
             await self._wait(3)
@@ -1524,6 +1672,7 @@ class LiveBackend:
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
         self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
+        self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
 
     # How long a job waits for OpenBao before it gives up (OpsTend restarts OpenBao, or
     # starts it on another host from its backup, meanwhile).
@@ -1565,7 +1714,6 @@ class LiveBackend:
                         ),
                     )
                 await asyncio.sleep(self.secrets_poll)
-        self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
 
     async def _router_rules(self, host_id: str) -> None:
         """Show a router's rules as they are now, not only after the next inventory."""
@@ -1706,14 +1854,30 @@ class LiveBackend:
         if action == "host.reboot":
             return await self._reboot(p)
         if action == "host.patch":
-            host = self.linux[p["host"]]
-            await host.detect()
-            await host.upgrade(security_only=bool(p.get("security_only")))
-            return {"reboot": await host.reboot_required()}
+            return await self.host_updates().patch(p)
+        if action == "host.update_snapshot":
+            return await self.host_updates().take(p)
+        if action == "host.update_check":
+            return await self.host_updates().check(p)
+        if action == "host.update_keep":
+            return await self.host_updates().keep(p)
+        if action == "host.update_vote":
+            return await self.host_updates().lend(p)
+        if action == "host.update_vote_back":
+            return await self.host_updates().give_back(p)
+        if action == "host.update_apps_stop":
+            return await self.host_updates().stop_apps(p)
+        if action == "host.update_apps_start":
+            return await self.host_updates().start_apps(p)
         if action.startswith("network.") and action not in NOT_YET_LIVE:
             source, target = self.source_for(action, p)
             return await source.act(Action(action.removeprefix("network.")), target, p)
         raise RuntimeError(tr("{action} is not available on live systems yet", action=action))
+
+    def host_updates(self) -> Any:
+        from opstend.updates.host_update_ops import HostUpdates
+
+        return HostUpdates(self)
 
     def source_for(self, action: str, p: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
         """The network source that makes this change, and the stored device or client it
@@ -1959,17 +2123,30 @@ class LiveBackend:
 
     async def _repair_workload(self, svc: dict[str, Any]) -> dict[str, Any]:
         """Restart an application; deploy it again if containers are gone. Then check it."""
-        from opstend.core.models import Host
         from opstend.workloads import manager
-        from opstend.workloads.backups import data_is_gone, missing_data
         from opstend.workloads.models import Workload
-        from opstend.workloads.plan import container_names, match_devices, podman_plan
 
         doc = self.store.get("workload", svc["workload_id"])
         if doc is None:
             raise RuntimeError(tr("The application no longer exists."))
         wl = Workload.model_validate(doc)
         manager.restore_checks(wl, self._adapters())
+        redeployed = await self._start_app(wl)
+        # Judge the repaired application by new checks, not by the old failures.
+        await self.write(
+            {"op": "put", "kind": "service", "id": svc["id"], "data": {**svc, "checks": []}}
+        )
+        return {"redeployed": redeployed}
+
+    async def _start_app(self, wl: Any) -> bool:
+        """Start an application again, or deploy it again where its containers are gone
+        (its volumes stay). Then check it. Says whether it was deployed again."""
+        from opstend.core.models import Host
+        from opstend.workloads import manager
+        from opstend.workloads.backups import data_is_gone, missing_data
+        from opstend.workloads.models import Workload
+        from opstend.workloads.plan import container_names, match_devices, podman_plan
+
         if not wl.host_id or wl.host_id not in self.linux:
             raise RuntimeError(tr("No managed Linux host for this workload"))
         runner = self.linux[wl.host_id].runner
@@ -1989,11 +2166,7 @@ class LiveBackend:
         failed = [t for t in await manager.smoke_tests(wl, runner) if not t["ok"]]
         if failed:
             raise RuntimeError(manager.checks_failed(failed))
-        # Judge the repaired application by new checks, not by the old failures.
-        await self.write(
-            {"op": "put", "kind": "service", "id": svc["id"], "data": {**svc, "checks": []}}
-        )
-        return {"redeployed": redeployed}
+        return redeployed
 
     def _side(self, host_id: str) -> tuple[Any, Any]:
         """A host that runs OpsTend itself: where data can be copied from and to."""
@@ -2186,6 +2359,9 @@ class LiveBackend:
         )
 
     reboot_patience = hostpower.PATIENCE
+    vote_patience = 180.0  # how long a controller may take to hand over its vote
+    poll = 1.0
+    consensus: Any = None  # set by the runtime: the node's Raft (who stored what)
 
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
         if action == "host.reboot":
@@ -2234,10 +2410,21 @@ class LiveBackend:
          "secrets.initialize",
          "router.block", "router.unblock", "model_service.connect", "model_service.forget",
          "vulnerability_data.connect", "vulnerability_data.https", "vulnerability_data.use",
+         "host.update_snapshot", "host.patch", "host.update_vote", "host.update_apps_stop",
          *ENTRY_REVERSIBLE}
     )  # fmt: skip
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
+        if action in ("host.update_snapshot", "host.patch"):
+            # Both go back to the snapshot of their job, once; without one the update stays.
+            await self.host_updates().go_back(p["host"], result.get("job"))
+            return
+        if action == "host.update_apps_stop":  # after going back, or if nothing changed
+            await self.host_updates().start_apps({**p, "job": result.get("job")})
+            return
+        if action == "host.update_vote":
+            await self.host_updates().give_back({**p, "job": result.get("job")}, wait=False)
+            return
         if action in ("model_service.connect", "model_service.forget") and "before" in result:
             await self.model_service("undo:" + action, result)
             return

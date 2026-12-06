@@ -93,8 +93,8 @@ retry() {
 }
 REFRESHED=no
 refresh_packages() {
-  if need apt-get; then apt-get -o Acquire::Retries=3 update -q >/dev/null
-  elif need pacman; then pacman -Sy --noconfirm >/dev/null; fi
+  # pacman refreshes as it installs below: refreshing alone would leave a partial upgrade.
+  if need apt-get; then apt-get -o Acquire::Retries=3 update -q >/dev/null; fi
 }
 install_packages() {
   # A failed apt refresh can leave the index empty, so refresh again before each attempt.
@@ -103,7 +103,8 @@ install_packages() {
   elif need dnf; then dnf install -y -q "$@" >/dev/null
   elif need zypper; then zypper -n -q install "$@" >/dev/null
   elif need apk; then apk add -q --no-cache "$@" >/dev/null
-  elif need pacman; then pacman -S --noconfirm --needed "$@" >/dev/null
+  # Arch supports only complete upgrades, so installing a package upgrades the system too.
+  elif need pacman; then pacman -Syu --noconfirm --needed "$@" >/dev/null
   else die "no supported package manager to install $*"; fi
 }
 pkg_install() {
@@ -269,8 +270,12 @@ if [ "$SERVICE" = "no" ]; then
 fi
 
 if ! id opstend >/dev/null 2>&1; then
-  if need useradd; then useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin opstend
+  if need useradd; then useradd --system --user-group --home-dir "$DATA" --shell /usr/sbin/nologin opstend
   else adduser -S -D -H -h "$DATA" -s /sbin/nologin opstend; addgroup -S opstend 2>/dev/null || true; fi
+fi
+# A user left by an earlier attempt may lack its group (openSUSE made none per user).
+if need groupadd && ! getent group opstend >/dev/null 2>&1; then
+  groupadd --system opstend && usermod -g opstend opstend
 fi
 install -d -m 0750 -o opstend -g opstend "$DATA"
 install -d -m 0750 -o root -g opstend "$CONF" "$CONF/secrets"
@@ -309,6 +314,13 @@ fi
 if [ -n "$JOIN" ]; then
   printf '%s\n' "$JOIN" > "$CONF/secrets/join-token"; chmod 0600 "$CONF/secrets/join-token"
   chown opstend "$CONF/secrets/join-token"
+fi
+
+# firewalld (on by default on openSUSE, Fedora and RHEL relatives) would refuse the web app
+# and the cluster port (mutual TLS): the node would join and never be heard of.
+if need firewall-cmd && firewall-cmd -q --state 2>/dev/null; then
+  firewall-cmd -q --permanent --add-port=8443/tcp --add-port=47471/tcp && firewall-cmd -q --reload
+  say "firewalld: opened ports 8443 (web app) and 47471 (cluster)"
 fi
 
 # Service definitions ship inside the package, so offline installs need no download.

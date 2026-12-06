@@ -1,0 +1,10 @@
+
+The following 3 packages are going to be upgraded:
+  libopenssl3 libopenssl-3-fips-provider openssl-3
+
+The following patch is going to be installed:
+  openSUSE-SLE-15.6-2024-3383
+
+3 packages to upgrade.
+Overall download size: 2.8 MiB. Already cached: 0 B. After the operation, additional 12.0 B will be used.
+Continue? [y/n/v/...? shows all options] (y): y
