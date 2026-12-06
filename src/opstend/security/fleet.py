@@ -66,10 +66,12 @@ def running(found: dict[str, Any], now: float | None = None) -> bool:
 
 
 def wait_before_asking(store: Store, now: float | None = None) -> float:
-    """Seconds until a person may ask for the next scan (0: now)."""
+    """Seconds until a person may ask for the next scan (0: now). A scan OpsTend asked
+    for itself (after switching the vulnerability data) does not count."""
     now = now or time.time()
-    asked = advisories.moment(json.loads(store.meta(REQUEST) or "{}").get("at"))
-    if asked is None:
+    request = json.loads(store.meta(REQUEST) or "{}")
+    asked = advisories.moment(request.get("at"))
+    if asked is None or request.get("by") == "system":
         return 0.0
     return max(0.0, MANUAL_EVERY - (now - asked.timestamp()))
 

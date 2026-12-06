@@ -1312,6 +1312,13 @@ async def use(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
         if wanted.provider == "managed":
             await put_key(rt, "demo-" + wanted.workload)
     await save(rt, wanted)
+    if (wanted.provider, wanted.address) != (before.provider, before.address):
+        # What the pages say about the data comes from the last scan: scan now rather
+        # than in up to six hours.
+        from opstend.security import fleet
+
+        asked = {"at": datetime.now(UTC).isoformat(), "by": "system"}
+        await rt.write({"op": "meta", "key": fleet.REQUEST, "value": json.dumps(asked)})
     return {"before": before.model_dump(mode="json"), "checked": checked}
 
 
