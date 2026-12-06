@@ -989,7 +989,10 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "workload.remove": (
             Category.DEPLOY,
             lambda p: (
-                tr("Remove {workload} and delete its data", workload=w(p))
+                tr(
+                    "Remove {workload} and delete its data and its backups on your machines",
+                    workload=w(p),
+                )
                 if p.get("purge")
                 else tr("Remove {workload}; keep its data", workload=w(p))
             ),
@@ -1601,6 +1604,10 @@ class DemoBackend:
             for g in s.list("guest"):
                 if f"opstend.workload={doc['id']}" in g.get("tags", []):
                     s.delete("guest", g["id"])
+            if p.get("purge"):  # its backups go with its data
+                for b in s.list("backup"):
+                    if b.get("workload_id") == doc["id"]:
+                        s.delete("backup", b["id"])
             doc["state"] = "removed"
             s.put("workload", doc["id"], doc)
         return {}
@@ -2154,6 +2161,9 @@ class LiveBackend:
             doc["state"] = "removed"
             if p.get("purge"):
                 doc["has_data"] = False
+                # Its data includes its backups on your machines, wherever they are.
+                await self._save_workload(doc)
+                return dict(await self.backup_ops().purge(wl))
         await self._save_workload(doc)
         return {}
 
