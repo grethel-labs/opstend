@@ -58,6 +58,13 @@ Wird ein Backup gelöscht, von Hand oder weil es älter ist als das, was behalte
 verschwinden sein Snapshot und die Daten, die kein anderes Backup braucht. Der
 Wiederherstellungstest liest die Daten des Backups selbst.
 
+**Nichts bleibt unbemerkt.** Mit jedem Backup sagt der aufbewahrende Host, welche Backups
+der Anwendung er hält, die dort kein Eintrag nennt. Eines, dessen Eintrag auf einem
+anderen Rechner liegt, ist ein Überbleibsel und wird entfernt. Alles andere - etwa nachdem
+der Stand von OpsTend aus einer älteren Kopie wiederhergestellt wurde - erscheint als
+*Ohne Eintrag gefunden* und bleibt, bis du es löschst; wiederherstellen lässt es sich
+nicht, da seine Version nicht bekannt ist.
+
 ## Der Wiederherstellungstest
 
 Ein Backup zählt erst, wenn es wiederhergestellt wurde. Der Test startet die Anwendung aus
@@ -130,7 +137,9 @@ angezeigt.
 **Daten zurückholen:** **Einstellungen → Außer Haus → Was dort liegt → Nachsehen** listet
 jede Kopie auf, auch die, die OpsTend nicht mehr aufführt. **Zurückholen** legt eine auf
 einen deiner Rechner; dann **Wiederherstellen** auf der Seite der Anwendung. Ist eine
-Anwendung weg, installiere sie zuerst wieder.
+Anwendung weg, installiere sie zuerst wieder. Eine zurückgeholte Kopie ist ein eigenes
+Backup (*Von außer Haus zurückgeholt*), neben dem Backup, aus dem sie entstand, falls es
+noch aufbewahrt wird; dieses bleibt, wie es ist.
 
 **Sicherster Aufbau:** Gib OpsTend einen Schlüssel, der schreiben, aber nicht löschen
 darf, und schalte Object Lock für den Bucket ein. Dann kann selbst jemand, der einen

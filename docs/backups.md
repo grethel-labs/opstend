@@ -54,6 +54,12 @@ fails the backup, which then shows under **Operations → needs you**. Deleting 
 by hand or because it is older than what is kept, removes its snapshot and the data no
 other backup uses. The restore test reads the backup's data itself.
 
+**Nothing is left unseen.** With every backup the keeping host says which backups of the
+application it holds that no record there names. One whose record lives on another
+machine is a leftover and is removed. Anything else - for example after OpsTend's own
+state was restored from an older copy - is listed as *Found without a record* and kept
+until you delete it; it cannot be restored, as its version is not known.
+
 ## The restore test
 
 A backup only counts once it has been restored. The test starts the application from
@@ -119,7 +125,8 @@ one is retried after six hours and shown under **Operations**.
 **Bring data back:** **Settings → Off-site → What is there → Look** lists every copy,
 also those OpsTend no longer lists. **Bring back** puts one on one of your machines;
 then **Restore** it on the application's page. If an application is gone, install it
-again first.
+again first. A copy brought back is a backup of its own (*Brought back from outside*),
+beside the backup it was made of if that is still kept, which stays as it is.
 
 **Safest setup:** give OpsTend a key that may write but not delete, and turn on object
 lock for the bucket. Then even somebody who takes over one of your machines cannot

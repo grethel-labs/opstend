@@ -307,13 +307,17 @@ def push(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
 
 
 def fetch(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
-    """Bring a copy back into this machine's backup folder; returns its record."""
+    """Bring a copy back into this machine's backup folder; returns its record. With
+    `as`, the copy becomes the backup of that id, beside the one it was made of.
+    """
     snapshot = _need(_SNAPSHOT, request.get("snapshot"), "the copy")
     found = [s for s in restic.snapshots() if s["snapshot"].startswith(snapshot)]
     if len(found) != 1:
         raise OffsiteError("there is no such copy")
     item = found[0]
-    directory = Path(transfer.backup_directory(item["workload"], item["backup"]))
+    stored_as = str(request.get("as") or item["backup"])
+    directory = Path(transfer.backup_directory(item["workload"], stored_as))
+    original = transfer.backup_directory(item["workload"], item["backup"])
     if directory.exists():
         raise OffsiteError("this backup is on this machine already")
     os.makedirs(transfer.BACKUP_ROOT, mode=0o700, exist_ok=True)
@@ -322,14 +326,14 @@ def fetch(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     try:
         taken = str(item.get("path") or "")
         if not taken.startswith(transfer.BACKUP_ROOT + "/") or ".." in taken:
-            taken = str(directory)  # copies of version 1.0 name the backup's own folder
+            taken = original  # copies of version 1.0 name the backup's own folder
         source = f"{item['snapshot']}:{taken}"
         restic("restore", source, "--target", str(directory))
         record = json.loads((directory / RECORD).read_text())
     except BaseException:
         shutil.rmtree(directory, ignore_errors=True)
         raise
-    return {**item, "record": record}
+    return {**item, "record": record, "stored_as": stored_as}
 
 
 def forget(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:

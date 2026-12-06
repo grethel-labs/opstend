@@ -6,7 +6,7 @@ import { useData, useLang, useT, when } from "../lib";
 
 type Policy = { enabled: boolean; every_hours: number; keep: number; test_every_days: number };
 type Backup = {
-  id: string; kind: "manual" | "scheduled" | "before-update" | "before-restore"; state: "running" | "complete" | "failed";
+  id: string; kind: "manual" | "scheduled" | "before-update" | "before-restore" | "fetched" | "found"; state: "running" | "complete" | "failed" | "found";
   created_at: string; bytes: number; stored_name: string; same_host: boolean; downtime_s: number; error: string;
   /** What the backup added to the application's repository on the keeping host; null for a full copy. */
   added_bytes?: number | null;
@@ -40,7 +40,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
       setError(String((e as Error).message));
     }
   }
-  const kinds = { manual: t("By hand"), scheduled: t("Scheduled"), "before-update": t("Before an update"), "before-restore": t("Before a restore") };
+  const kinds = { manual: t("By hand"), scheduled: t("Scheduled"), "before-update": t("Before an update"), "before-restore": t("Before a restore"), fetched: t("Brought back from outside"), found: t("Found without a record") };
 
   return (
     <Card title={t("Backups")} sub={t("Of {volumes}. The application stops for a moment, so the copy is consistent.", { volumes: data.volumes.join(", ") })}
@@ -72,7 +72,8 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
             <div key={b.id} className="item small">
               <div className="row between">
                 <span><b>{new Date(b.created_at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}</b> <span className="muted">· {kinds[b.kind]} · {when(b.created_at, lang)}</span></span>
-                {b.state !== "complete" ? <Pill state={b.state === "running" ? "verifying" : "failed"}>{b.state === "running" ? t("Copying") : t("failed")}</Pill>
+                {b.state === "found" ? <span className="pill plain">{t("Kept until you delete it")}</span>
+                  : b.state !== "complete" ? <Pill state={b.state === "running" ? "verifying" : "failed"}>{b.state === "running" ? t("Copying") : t("failed")}</Pill>
                   : b.restore_test ? <Pill state={b.restore_test.ok ? "ok" : "failed"}>{b.restore_test.ok ? t("Restore tested") : t("Restore failed")}</Pill>
                   : <span className="pill plain">{t("Not tested yet")}</span>}
               </div>

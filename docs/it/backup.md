@@ -56,6 +56,13 @@ Serve il tuo intervento**. Eliminare un backup, a mano o perché è più vecchio
 si conserva, rimuove il suo snapshot e i dati che nessun altro backup usa. Il test di
 ripristino legge i dati del backup stesso.
 
+**Niente passa inosservato.** A ogni backup l'host che li conserva dice quali backup
+dell'applicazione tiene senza che una registrazione lì li nomini. Uno la cui registrazione
+si trova su un'altra macchina è un residuo e viene rimosso. Tutto il resto - per esempio
+dopo che lo stato di OpsTend è stato ripristinato da una copia più vecchia - compare come
+*Trovato senza registrazione* ed è conservato finché non lo elimini; non si può
+ripristinare, perché la sua versione non è nota.
+
 ## Il test di ripristino
 
 Un backup conta solo dopo essere stato ripristinato. Il test avvia l'applicazione dal
@@ -129,7 +136,9 @@ copia fallita viene ritentata dopo sei ore e mostrata in **Operatività**.
 **Riportare indietro i dati:** **Impostazioni → Fuori sede → Cosa c'è → Consulta** elenca
 ogni copia, anche quelle che OpsTend non elenca più. **Recupera** ne mette una su una
 delle tue macchine; poi **Ripristina** nella pagina dell'applicazione. Se
-un'applicazione non c'è più, installala di nuovo prima.
+un'applicazione non c'è più, installala di nuovo prima. Una copia riportata è un backup a
+sé (*Riportato dall'esterno*), accanto al backup da cui è stata fatta se questo è ancora
+conservato, che resta com'è.
 
 **Configurazione più sicura:** dai a OpsTend una chiave che può scrivere ma non
 eliminare, e attiva l'object lock per il bucket. Allora nemmeno chi si impadronisce di

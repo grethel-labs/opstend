@@ -50,7 +50,7 @@ REPOSITORY = ".repository"
 # On the application's host: the manifest of the copy last sent to the working copy,
 # by volume and backup id.
 SENT = ".sent"
-_BACKUP_ID = re.compile(r"[a-z0-9]{8,32}")
+BACKUP_ID = re.compile(r"[a-z0-9]{8,32}")
 _WORKLOAD = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
 # Files changed this close to the previous pass are always sent again: file system
 # timestamps are coarse, so a write in the same instant could look unchanged.
@@ -91,7 +91,7 @@ def to_host(ident: int, mapping: IdMap) -> int:
 
 
 def backup_directory(workload: str, backup: str) -> str:
-    if not _WORKLOAD.fullmatch(workload) or not _BACKUP_ID.fullmatch(backup):
+    if not _WORKLOAD.fullmatch(workload) or not BACKUP_ID.fullmatch(backup):
         raise ValueError("not a backup")
     return os.path.join(BACKUP_ROOT, workload, backup)
 
@@ -303,7 +303,7 @@ def data_size(manifest: dict[str, Any]) -> int:
 
 
 def _sent_path(volume: str, backup: str) -> str:
-    if not VOLUME.fullmatch(volume) or not _BACKUP_ID.fullmatch(backup):
+    if not VOLUME.fullmatch(volume) or not BACKUP_ID.fullmatch(backup):
         raise ValueError("not a backup of a volume")
     return os.path.join(BACKUP_ROOT, SENT, volume, f"{backup}.json")
 

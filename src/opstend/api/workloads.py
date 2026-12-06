@@ -636,7 +636,10 @@ def routes(
                     "bytes": b.bytes,
                     "stored_name": names.get(b.stored_on, b.stored_on),
                     "same_host": b.stored_on == b.host_id,
-                    "versions": {s.name: s.image for s in b.snapshot().services},
+                    # A backup found without a record does not know its application.
+                    "versions": {s.name: s.image for s in b.snapshot().services}
+                    if b.workload
+                    else {},
                 }
                 for b in found
             ],

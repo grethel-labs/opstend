@@ -149,8 +149,17 @@ def begin(restic: Local, workload: str, backup: str) -> dict[str, Any]:
     return {"base": base, "created": created}
 
 
-def commit(restic: Local, workload: str, backup: str, volumes: list[str]) -> dict[str, Any]:
-    """Store the working copy, now complete for `backup`, as a snapshot in the repository."""
+def commit(
+    restic: Local,
+    workload: str,
+    backup: str,
+    volumes: list[str],
+    known: set[str] | None = None,
+) -> dict[str, Any]:
+    """Store the working copy, now complete for `backup`, as a snapshot in the repository.
+    With `known`, the backups OpsTend records on this machine, it also says which
+    others it holds (`orphans`); deciding about them is the leading node's part.
+    """
     wanted = set(volumes)
     if not wanted or not all(
         transfer.VOLUME.fullmatch(v) and v.startswith(f"opstend-{workload}-") for v in wanted
@@ -188,13 +197,50 @@ def commit(restic: Local, workload: str, backup: str, volumes: list[str]) -> dic
             raise StoreError("restic did not confirm the backup")
         _set_state(folder, backup, "complete")
         checked = _check(restic, folder)
+        orphans = [] if known is None else unknown(restic, workload, folder, known | {backup})
     added = summary.get("data_added_packed", summary.get("data_added", 0))
     return {
         "snapshot": summary["snapshot_id"],
         "added_bytes": int(added or 0),
         "total_bytes": int(summary.get("total_bytes_processed", 0)),
         "checked": checked,
+        "orphans": orphans,
     }
+
+
+def unknown(restic: Local, workload: str, folder: Path, known: set[str]) -> list[dict[str, Any]]:
+    """Backups of the application on this machine that are not in `known`: snapshots in
+    its repository and folders of full copies. One that was cut off is not among them;
+    it is removed with its record.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    listed = json.loads(
+        restic(
+            "snapshots", "--json", "--host", offsite.HOST_TAG, "--tag", f"app={workload}"
+        ).stdout or "[]"
+    )  # fmt: skip
+    for item in listed or []:
+        marks = dict(t.split("=", 1) for t in item.get("tags") or [] if "=" in t)
+        name = marks.get("backup", "")
+        if transfer.BACKUP_ID.fullmatch(name) and name not in known:
+            entry = found.setdefault(name, {"backup": name, "snapshot": False, "folder": False})
+            entry["snapshot"] = True
+            entry.setdefault("time", str(item.get("time", "")))
+    for entry_path in folder.iterdir():
+        name = entry_path.name
+        if (
+            transfer.BACKUP_ID.fullmatch(name)
+            and name not in known
+            and entry_path.is_dir()
+            and not entry_path.is_symlink()
+            and not (entry_path / RESTORED).exists()
+        ):
+            entry = found.setdefault(name, {"backup": name, "snapshot": False, "folder": True})
+            entry["folder"] = True
+            if not entry.get("time"):
+                when = entry_path.stat().st_mtime
+                entry["time"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(when))
+    return [found[name] for name in sorted(found)]
 
 
 def _check(restic: Local, folder: Path, now: Callable[[], float] = time.time) -> bool:
@@ -283,7 +329,19 @@ def handle(request: dict[str, Any], run: Callable[..., Any] = subprocess.run) ->
         volumes = request.get("volumes")
         if not isinstance(volumes, list):
             raise StoreError("not volumes of this application")
-        return commit(restic, workload, backup, [str(v) for v in volumes])
+        known = request.get("known")
+        if known is not None and not (
+            isinstance(known, list)
+            and all(isinstance(k, str) and transfer.BACKUP_ID.fullmatch(k) for k in known)
+        ):
+            raise StoreError("not backups of this application")
+        return commit(
+            restic,
+            workload,
+            backup,
+            [str(v) for v in volumes],
+            None if known is None else set(known),
+        )
     if operation == "open":
         return open_backup(restic, workload, backup)
     return delete(restic, workload, backup)

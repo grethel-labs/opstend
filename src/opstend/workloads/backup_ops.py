@@ -6,7 +6,9 @@ import asyncio
 import json
 import logging
 import re
+import uuid
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Any
 
 from opstend.builder import trial as trials
@@ -241,9 +243,14 @@ class BackupOps:
         before = WorkloadState(w.state)
         # While it is stopped for the copy, the health watch must not "repair" it.
         await self._state(w.id, WorkloadState.BACKING_UP, w.message)
+        # The backups recorded on that machine; it says what it holds besides them.
+        known = [b.id for b in self.records(w.id) if b.node_id == storage.node_id]
+        found: list[dict[str, Any]] = []
         try:
             key = await self.key(w.id, create=True)
-            await backups.create(w, record, source, storage, self.pull, leave_stopped, key)
+            await backups.create(
+                w, record, source, storage, self.pull, leave_stopped, key, known, found
+            )
         except BaseException as exc:
             record.state = "failed"
             record.error = _reason(exc)
@@ -252,8 +259,53 @@ class BackupOps:
         finally:
             await self._state(w.id, before, w.message)
         await self.save(record)
+        await self.tidy(w, storage, key, found)
         await self.prune(w)
         return record
+
+    async def tidy(self, w: Workload, storage: Side, key: str, found: list[dict[str, Any]]) -> None:
+        """Deal with backups a keeping host holds without a record there. One whose record
+        lives on another machine is a leftover (a copy brought back from outside once took
+        over the record) and is removed. One without any record is shown as found and kept
+        until a person deletes it: it may be data nobody else has, for example after
+        OpsTend's own state was restored from an older copy.
+        """
+        for item in found:
+            backup_id = str(item.get("backup", ""))
+            elsewhere = self.store.get(KIND, backup_id)
+            if elsewhere is not None:
+                if elsewhere.get("node_id") == storage.node_id:
+                    continue  # recorded here after all: nothing to do
+                try:
+                    await backups.store_call(
+                        storage.runner, "delete", key, workload=w.id, backup=backup_id
+                    )
+                except Exception as exc:  # tried again with the next backup
+                    log.warning("leftover backup %s stays for now: %s", backup_id, exc)
+                continue
+            # restic gives nanoseconds; Python reads at most microseconds.
+            stamp = re.sub(r"(\.\d{6})\d+", r"\1", str(item.get("time", "")))
+            try:
+                when = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+            except ValueError:
+                when = utcnow()
+            stray = Backup(
+                id=backup_id,
+                workload_id=w.id,
+                name=w.name,
+                kind=BackupKind.FOUND,
+                state="found",
+                created_at=when,
+                host_id="",
+                stored_on=storage.host_id,
+                node_id=storage.node_id,
+                format=Format.RESTIC if item.get("snapshot") else Format.TREE,
+                error=tr(
+                    "Found on this machine without a record, for example after OpsTend was "
+                    "restored from an older copy. It is kept until you delete it."
+                ),
+            )
+            await self.save(stray)
 
     async def prune(self, w: Workload) -> None:
         for old in backups.expired(self.records(w.id), w.backup.keep):
@@ -460,20 +512,44 @@ class BackupOps:
         if node is None or not node.host_id or not outside.may_copy(node):
             raise RuntimeError(tr("Choose one of your own machines to bring the copy to."))
         side = self.side(node.host_id)[0]
+        # The copy becomes a backup of its own: the one it was made of, if still kept,
+        # stays as it is, with its files where they are.
+        new_id = uuid.uuid4().hex[:12]
         found = await outside.call(
-            side.runner, outside.request("fetch", stored["target"], values, snapshot=snapshot)
+            side.runner,
+            outside.request("fetch", stored["target"], values, snapshot=snapshot, **{"as": new_id}),
         )
         if found.get("workload") != workload_id:
             raise RuntimeError(tr("This copy belongs to another application."))
-        known = self.store.get(KIND, str(found.get("backup")))
+        original = str(found.get("backup"))
+        known = self.store.get(KIND, original)
         # What the cluster remembers wins over what travelled with the files.
         record = Backup.model_validate(known or found.get("record") or {})
-        if record.id != found.get("backup") or record.workload_id != workload_id:
+        if record.id != original or record.workload_id != workload_id:
             raise RuntimeError(tr("The record that came with this copy does not match it."))
-        record.state, record.node_id, record.stored_on = "complete", node.id, node.host_id
-        record.sandbox = record.restore_test = None
-        # It is plain files on that machine now, whatever it was before.
-        record.format, record.repo_snapshot = Format.TREE, ""
+        stored_as = str(found.get("stored_as") or original)
+        if stored_as != new_id and known is not None:
+            # A machine of an older version put it under the original's id; its next
+            # backup there removes that folder (see `tidy`).
+            raise RuntimeError(tr("This backup is still kept in the fleet. Restore it from there."))
+        record = record.model_copy(
+            update={
+                "id": stored_as,
+                "kind": BackupKind.FETCHED,
+                "fetched_from": original,
+                "state": "complete",
+                "node_id": node.id,
+                "stored_on": node.host_id,
+                "sandbox": None,
+                "restore_test": None,
+                # It is plain files on that machine.
+                "format": Format.TREE,
+                "repo_snapshot": "",
+                "added_bytes": None,
+                "error": "",
+            }
+        )
+        record.i18n.pop("error", None)
         record.outside = {
             "state": "copied",
             "at": utcnow().isoformat(),

@@ -73,6 +73,12 @@ class BackupKind(StrEnum):
     SCHEDULED = "scheduled"
     BEFORE_UPDATE = "before-update"
     BEFORE_RESTORE = "before-restore"
+    # A copy brought back from outside the fleet: a backup of its own, beside the one it
+    # was copied from if that is still kept (`Backup.fetched_from`).
+    FETCHED = "fetched"
+    # Data a keeping host holds without a record (see `BackupOps.tidy`): shown, kept until
+    # a person deletes it, never restored, since what it belongs to is not known.
+    FOUND = "found"
 
 
 class RestoreTest(Localized):
@@ -95,7 +101,7 @@ class Backup(Localized):
     workload_id: str
     name: str  # the application's name
     kind: BackupKind = BackupKind.MANUAL
-    state: str = "running"  # running | complete | failed
+    state: str = "running"  # running | complete | failed | found (see BackupKind.FOUND)
     created_at: datetime = Field(default_factory=utcnow)
     host_id: str  # where the application ran
     stored_on: str  # host id that keeps the copy
@@ -112,6 +118,7 @@ class Backup(Localized):
     format: Format = Format.TREE
     repo_snapshot: str = ""  # its snapshot in the repository on the keeping host
     added_bytes: int | None = None  # what it added there; None for a full copy
+    fetched_from: str = ""  # the backup a copy from outside was made of
 
     @property
     def bytes(self) -> int:
@@ -262,11 +269,14 @@ async def create(
     pull: Pull,
     leave_stopped: bool = False,
     key: str = "",
+    known: list[str] | None = None,
+    found: list[dict[str, Any]] | None = None,
 ) -> Backup:
     """Copy the application's data to `storage`. The application keeps its state, unless
     `leave_stopped`: then nothing can change after a successful copy (for updates).
     With `key`, the password of the application's repository, the backup goes into the
-    repository and adds only what changed.
+    repository and adds only what changed. `known` names the backups of the application
+    recorded on `storage`; what the keeping host holds besides them is added to `found`.
     """
     volumes = data_volumes(w)
     if not volumes:
@@ -322,12 +332,16 @@ async def create(
         if mirror:
             # The application runs again (or waits for its update): storing the snapshot
             # takes no time from it.
+            # Without `known` the keeping host is not asked what else it holds.
+            listed = {} if known is None else {"known": sorted({*known, record.id})}
             done = await store_call(
                 storage.runner, "commit", key, workload=w.id, backup=record.id,
-                volumes=sorted(volumes),
+                volumes=sorted(volumes), **listed,
             )  # fmt: skip
             record.repo_snapshot = str(done["snapshot"])
             record.added_bytes = int(done.get("added_bytes", 0))
+            if found is not None:
+                found += [dict(o) for o in done.get("orphans") or [] if isinstance(o, dict)]
     except BaseException:
         try:
             await delete(record, storage.runner, key if mirror else "")

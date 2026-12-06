@@ -422,7 +422,11 @@ def test_two_backups_of_the_same_data_take_little_more_than_one(root, monkeypatc
     manifest = transfer.export(str(source), last, [], manifest)
     last.seek(0)
     sent_second += transfer.receive(mirror, last, [], chown=False)["bytes"]
-    second = store("commit", NEWER, volumes=[VOLUME])
+    # Recorded here: only the newer one (the older one's record moved, say).
+    second = store("commit", NEWER, volumes=[VOLUME], known=[NEWER])
+    assert [(o["backup"], o["snapshot"], o["folder"]) for o in second["orphans"]] == [
+        (OLDER, True, False)
+    ], "restic's own answer names the backup no record knows"
     size = transfer.data_size(manifest)
     with capsys.disabled():
         print(
@@ -451,3 +455,138 @@ def test_two_backups_of_the_same_data_take_little_more_than_one(root, monkeypatc
     again = Path(transfer.volume_path(ref(NEWER)))
     assert (again / "log").read_bytes() == b"line 1\nline 2\n" and (again / "pipe").is_fifo()
     assert (again / "table").read_bytes() == data["table"]
+
+
+# --- copies brought back, and backups no record names --------------------------------------
+
+
+def test_the_keeping_host_says_which_backups_no_record_names(root, tmp_path):
+    restic = FakeRestic(tmp_path)
+    for backup in (OLDER, NEWER):
+        backup_store.handle(request("begin", backup), restic)
+        write_backup(backup, {"a": backup.encode()})
+        backup_store.handle(request("commit", backup, volumes=[VOLUME]), restic)
+    full_copy = root / "notes" / "cccccccccccc" / VOLUME  # a full copy of version 1.0
+    full_copy.mkdir(parents=True)
+    backup_store.handle(request("open", OLDER), restic)  # unpacked for reading: not one
+    third = "dddddddddddd"
+    backup_store.handle(request("begin", third), restic)
+    write_backup(third, {"a": b"3"})
+    done = backup_store.handle(request("commit", third, volumes=[VOLUME], known=[NEWER]), restic)
+    found = {o["backup"]: (o["snapshot"], o["folder"]) for o in done["orphans"]}
+    assert found == {OLDER: (True, False), "cccccccccccc": (False, True)}
+    assert all(o["time"] for o in done["orphans"])
+    assert len(restic.snapshots) == 3, "nothing is removed here: the leading node decides"
+    without = backup_store.handle(request("begin", "eeeeeeeeeeee"), restic)
+    assert without["base"] == third
+    write_backup("eeeeeeeeeeee", {"a": b"4"})
+    answer = backup_store.handle(request("commit", "eeeeeeeeeeee", volumes=[VOLUME]), restic)
+    assert answer["orphans"] == [], "an older leading node does not ask"
+    with pytest.raises(backup_store.StoreError, match="not backups"):
+        backup_store.handle({**request("commit", "eeeeeeeeeeee", volumes=[VOLUME]),
+                             "known": ["../x"]}, restic)  # fmt: skip
+
+
+class Keeping(Keeper):
+    """A keeping host that also reaches the storage outside and holds unrecorded data."""
+
+    def __init__(self, log, orphans=(), stored_as=True):
+        super().__init__(log)
+        self.orphans, self.stored_as, self.fetched = list(orphans), stored_as, []
+
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        if argv[1:] == ["offsite"]:
+            asked = json.loads(input_data)
+            self.fetched.append(asked)
+            record = json.loads(self.travelling)
+            answer = {"snapshot": "ab12" * 16, "workload": "notes", "backup": BID,
+                      "record": record}  # fmt: skip
+            if self.stored_as:
+                answer["stored_as"] = asked["as"]
+            return Result(argv, 0, json.dumps(answer) + "\n", "")
+        if argv[1:] == ["backup-store"] and json.loads(input_data)["op"] == "commit":
+            result = await super().run(argv, input_data=input_data)
+            answer = json.loads(result.stdout) | {"orphans": self.orphans}
+            return Result(argv, 0, json.dumps(answer) + "\n", "")
+        return await super().run(argv, check=check, input_data=input_data, timeout=timeout)
+
+
+async def keeping_lab(log, **keeping):
+    from opstend.workloads import outside
+
+    store, record = lab()
+    record.format, record.repo_snapshot = Format.RESTIC, "e" * 64
+    store.put("backup", record.id, record)
+    source = Side("linux:a", "node-a", "10.0.0.1", Machine(log, "a"))
+    keeper = Keeping(log, **keeping)
+    keeper.travelling = record.model_dump_json(exclude={"sandbox", "outside"})
+    storage = Side("linux:b", "node-b", "10.0.0.2", keeper)
+    ops = operations(log, store, source, storage, puller(log))
+    keeper.key = await ops.key("notes", create=True)
+    target = {"kind": "sftp", "host": "backup.example", "user": "u", "path": "/b"}
+    store.set_meta(outside.META, json.dumps({"target": target, "secrets": {}, "keep": {}}))
+    return store, record, ops, keeper
+
+
+async def test_a_copy_brought_back_is_a_backup_of_its_own_beside_the_original():
+    log = []
+    store, record, ops, keeper = await keeping_lab(log)
+    before = store.get("backup", record.id)
+    done = await ops.fetch_outside("notes", "ab12ab12", "node-b")
+    assert done["backup"] != record.id
+    assert store.get("backup", record.id) == before, "the original keeps its record"
+    fetched = store.get("backup", done["backup"])
+    assert fetched["kind"] == "fetched" and fetched["fetched_from"] == record.id
+    assert fetched["format"] == "tree" and fetched["repo_snapshot"] == ""
+    assert fetched["node_id"] == "node-b" and fetched["state"] == "complete"
+    assert fetched["created_at"] == before["created_at"], "the time of its data"
+    assert keeper.fetched[-1]["as"] == done["backup"], "unpacked into a folder of its own"
+
+
+async def test_a_copy_of_a_backup_that_is_gone_is_brought_back_from_what_travelled():
+    log = []
+    store, record, ops, _keeper = await keeping_lab(log)
+    store.delete("backup", record.id)  # thinned out since
+    done = await ops.fetch_outside("notes", "ab12ab12", "node-b")
+    fetched = store.get("backup", done["backup"])
+    assert fetched["kind"] == "fetched" and fetched["fetched_from"] == record.id
+    assert fetched["workload"]["services"][1]["image"] == "ghcr.io/acme/notes:2.0"
+    assert store.get("backup", record.id) is None
+
+
+async def test_an_older_machine_never_takes_over_a_record_when_bringing_a_copy_back():
+    log = []
+    store, record, ops, _keeper = await keeping_lab(log, stored_as=False)
+    before = store.get("backup", record.id)
+    with pytest.raises(RuntimeError, match="still kept in the fleet"):
+        await ops.fetch_outside("notes", "ab12ab12", "node-b")
+    assert store.get("backup", record.id) == before
+    assert len(store.list("backup")) == 1
+
+
+async def test_leftovers_go_and_data_without_any_record_is_shown(monkeypatch):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    moved, lost = "ffffffffffff", "aaaaaaaaaaaa"
+    orphans = [
+        {"backup": moved, "snapshot": True, "folder": False, "time": "2026-12-01T03:00:00Z"},
+        {"backup": lost, "snapshot": False, "folder": True,
+         "time": "2026-11-20T03:00:00.123456789+01:00"},
+    ]  # fmt: skip
+    store, record, ops, keeper = await keeping_lab(log, orphans=orphans)
+    # A copy brought back from outside by version 1.0 took over the record of `moved`.
+    elsewhere = record.model_copy(update={"id": moved, "node_id": "node-a", "stored_on": "linux:a"})
+    store.put("backup", moved, elsewhere)
+    made = await ops.backup("notes", "manual")
+    commit = next(a for a in keeper.asked if a["op"] == "commit")
+    assert commit["known"] == sorted({record.id, made.id}), "what is recorded on that machine"
+    assert f"store delete {moved}" in log, "the leftover is removed where it lies"
+    assert store.get("backup", moved)["node_id"] == "node-a", "its record stays as it is"
+    found = Backup.model_validate(store.get("backup", lost))
+    assert found.kind == "found" and found.state == "found" and found.format == "tree"
+    assert found.node_id == "node-b" and found.created_at.day == 20
+    assert f"store delete {lost}" not in log, "kept until a person deletes it"
+    assert lost not in [b.id for b in backups.expired(ops.records("notes"), 0)]
+    await ops.delete(lost)
+    assert log[-1] == f"store delete {lost}" and store.get("backup", lost) is None

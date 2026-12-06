@@ -59,6 +59,12 @@ necesita**. Borrar una copia, a mano o porque es más antigua de lo que se conse
 elimina su instantánea y los datos que ninguna otra copia usa. La prueba de restauración
 lee los datos de la propia copia.
 
+**Nada pasa desapercibido.** Con cada copia, el host que las guarda dice qué copias de la
+aplicación tiene sin que ningún registro allí las nombre. Una cuyo registro está en otra
+máquina es un resto y se elimina. Todo lo demás - por ejemplo después de restaurar el
+estado de OpsTend desde una copia más antigua - aparece como *Encontrada sin registro* y
+se conserva hasta que lo borres; no se puede restaurar, porque no se conoce su versión.
+
 ## La prueba de restauración
 
 Una copia solo cuenta cuando se ha restaurado. La prueba arranca la aplicación desde la
@@ -133,7 +139,9 @@ Cada copia es una tarea como cualquier otra, se ejecuta por sí sola según la r
 **Recuperar datos:** **Ajustes → Fuera de las instalaciones → Qué hay → Consultar** lista
 cada copia, también las que OpsTend ya no lista. **Recuperar** pone una en una de tus
 máquinas; después, **Restaurar** en la página de la aplicación. Si una aplicación ya no
-está, instálala primero de nuevo.
+está, instálala primero de nuevo. Una copia traída de vuelta es una copia de seguridad
+propia (*Traída de vuelta desde fuera*), junto a la copia de la que se hizo si esta todavía
+se conserva, que queda como está.
 
 **La configuración más segura:** da a OpsTend una clave que pueda escribir pero no
 borrar, y activa el bloqueo de objetos (object lock) del bucket. Así ni siquiera alguien

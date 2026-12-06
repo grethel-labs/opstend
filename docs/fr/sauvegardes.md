@@ -61,6 +61,14 @@ Nécessite votre intervention**. Supprimer une sauvegarde, à la main ou parce q
 plus ancienne que ce qui est gardé, retire son instantané et les données qu'aucune autre
 sauvegarde n'utilise. Le test de restauration lit les données de la sauvegarde elle-même.
 
+**Rien ne passe inaperçu.** À chaque sauvegarde, l'hôte qui les garde indique quelles
+sauvegardes de l'application il détient sans qu'aucun enregistrement ne les nomme chez
+lui. Celle dont l'enregistrement se trouve sur une autre machine est un reste et est
+retirée. Tout le reste - par exemple après la restauration de l'état d'OpsTend à partir
+d'une copie plus ancienne - apparaît comme *Trouvée sans enregistrement* et est gardé
+jusqu'à ce que vous le supprimiez ; il ne peut pas être restauré, car sa version n'est pas
+connue.
+
 ## Le test de restauration
 
 Une sauvegarde ne compte qu'une fois restaurée. Le test démarre l'application à partir de
@@ -137,7 +145,9 @@ Chaque copie est une tâche comme une autre, s'exécute d'elle-même sous la rè
 **Récupérer des données :** **Paramètres → Hors site → Ce qui existe → Consulter** liste
 chaque copie, aussi celles qu'OpsTend ne liste plus. **Récupérer** en place une sur l'une
 de vos machines ; ensuite **Restaurer** sur la page de l'application. Si une application
-a disparu, installez-la d'abord à nouveau.
+a disparu, installez-la d'abord à nouveau. Une copie ramenée est une sauvegarde à part
+entière (*Ramenée de l'extérieur*), à côté de la sauvegarde dont elle a été faite si
+celle-ci est encore gardée ; cette dernière reste telle quelle.
 
 **Configuration la plus sûre :** donnez à OpsTend une clé qui peut écrire mais pas
 supprimer, et activez le verrouillage d'objets (object lock) pour le bucket. Alors même
