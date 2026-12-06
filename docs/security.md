@@ -213,7 +213,8 @@ Where the knowledge about flaws comes from is a system service, described in
 
 What cannot be checked is never shown as clean: an image that cannot be scanned, a host
 that does not answer, a distribution the source has no data for (Fedora and Arch Linux
-have none anywhere) each show up as *Security scan incomplete* with the reason and what
+ARM have none anywhere; Arch Linux only through its own security tracker, with the
+built-in lookup) each show up as *Security scan incomplete* with the reason and what
 to do. When the service does not answer, one finding and one incident say since when and
 why; what was known stays, and the scan uses the built-in lookup meanwhile unless you
 turned that off.

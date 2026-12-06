@@ -73,6 +73,8 @@ VIEWER_MAY = {
     ("POST", "/api/cluster/join"),
     ("POST", "/api/setup"),
     ("POST", "/api/setup/join"),
+    ("POST", "/api/setup/outside/copies"),
+    ("POST", "/api/setup/outside"),
 }
 
 

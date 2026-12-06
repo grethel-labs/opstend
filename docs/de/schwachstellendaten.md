@@ -162,11 +162,21 @@ werden einmal je Image als niedriger Befund genannt.
 
 ## Was keine Quelle abdeckt
 
-Für **Fedora** und **Arch Linux** veröffentlicht niemand Daten, die sich Paket für Paket
+Für **Fedora** und **Arch Linux ARM** veröffentlicht niemand Daten, die sich Paket für Paket
 prüfen lassen: OSV hat keine solchen Daten, und Trivy prüft diese Systeme nicht. OpsTend
 installiert ihre Updates, kann aber nicht sagen, welche bekannten Schwachstellen ihre
 Pakete haben. Ein solcher Host zeigt *Sicherheitsscan unvollständig* mit diesem Grund,
 egal was diesen Platz füllt.
+
+**Arch Linux** ist auch nicht in OSV. Mit der eingebauten Abfrage vergleicht OpsTend
+seine Pakete mit dem [Arch Linux Security Tracker](https://security.archlinux.org/)
+(`https://security.archlinux.org/issues/all.json`, höchstens einmal pro Stunde vom
+führenden Knoten geladen). Ein Schwachstellendienst deckt Arch Linux nicht ab; mit einem
+auf diesem Platz zeigt ein Arch-Linux-Host *Sicherheitsscan unvollständig*.
+
+Dieselben Befunde sagen, welche wartenden Updates von Alpine, openSUSE Tumbleweed und
+Arch Linux eine Sicherheitslücke beheben (ihre Paketmanager sagen das nicht): siehe
+[Updates von Linux-Rechnern](betrieb.md#updates-von-linux-rechnern).
 
 ## Was die Seite Sicherheit zeigt
 

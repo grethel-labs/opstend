@@ -239,7 +239,8 @@ D'où vient le savoir sur les failles est un service système, décrit dans
 
 Ce qui ne peut pas être vérifié n'est jamais montré comme sain : une image qui ne peut
 pas être analysée, un hôte qui ne répond pas, une distribution pour laquelle la source
-n'a pas de données (Fedora et Arch Linux n'en ont nulle part) apparaissent chacun comme
+n'a pas de données (Fedora et Arch Linux ARM n'en ont nulle part ; Arch Linux seulement
+par son propre suivi de sécurité, avec la recherche intégrée) apparaissent chacun comme
 *Analyse de sécurité incomplète* avec la raison et quoi faire. Quand le service ne répond
 pas, un constat et un incident disent depuis quand et pourquoi ; ce qui était connu
 reste, et l'analyse utilise entre-temps la recherche intégrée, sauf si vous l'avez

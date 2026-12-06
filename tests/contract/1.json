@@ -1151,6 +1151,37 @@
     "name"
    ]
   },
+  "POST /api/setup/outside": {
+   "required": [
+    "body:recovery_code",
+    "body:snapshot",
+    "body:target"
+   ],
+   "body": [
+    "access_key",
+    "code",
+    "password",
+    "recovery_code",
+    "secret_key",
+    "snapshot",
+    "ssh_key",
+    "take_over",
+    "target"
+   ]
+  },
+  "POST /api/setup/outside/copies": {
+   "required": [
+    "body:target"
+   ],
+   "body": [
+    "access_key",
+    "code",
+    "password",
+    "secret_key",
+    "ssh_key",
+    "target"
+   ]
+  },
   "POST /api/tokens": {
    "required": [
     "body:name"

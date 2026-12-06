@@ -2,9 +2,11 @@ import { asset } from "../mode";
 import { useEffect, useRef, useState } from "react";
 import { api, type Session } from "../api";
 import { Icon } from "../components/Icon";
-import { useT } from "../lib";
+import { size, useLang, useT } from "../lib";
+import { EMPTY, StorageFields, type StorageSecrets, type Target } from "./Offsite";
 
-type Path = "new" | "join";
+type Path = "new" | "join" | "restore";
+type Found = { snapshot: string; time: string; name: string; bytes: number };
 
 /** The setup code from the installer's link; it is removed from the address bar at once. */
 function codeFromLink(): string {
@@ -32,8 +34,10 @@ export function Setup({ session, onDone }: { session: Session; onDone: () => voi
   const [code, setCode] = useState(codeFromLink);
   const hadCode = useRef(code !== "").current;
   const [joining, setJoining] = useState(session.joining === true);
+  const [restoring, setRestoring] = useState(false);
 
   if (joining) return <Joining onDone={onDone} />;
+  if (restoring) return <Joining onDone={onDone} restoring />;
 
   const codeField = session.needs_code && !hadCode && (
     <label className="lbl">{t("Setup code")}
@@ -55,9 +59,14 @@ export function Setup({ session, onDone }: { session: Session; onDone: () => voi
             <span className="row"><Icon name="link" /><b>{t("Connect to my existing OpsTend")}</b></span>
             <span className="small">{t("This machine becomes another node of it. You keep your account, hosts and settings.")}</span>
           </button>
+          <button className="preset" onClick={() => setPath("restore")} data-zorec="setup-restore">
+            <span className="row"><Icon name="download" /><b>{t("Restore my OpsTend")}</b></span>
+            <span className="small">{t("All controllers are lost. This machine takes over from OpsTend's copy in your storage outside the fleet. You need the repository password and the recovery code.")}</span>
+          </button>
         </>
       )}
       {path === "new" && <NewOpsTend code={code} codeField={codeField} onBack={() => setPath(null)} onDone={onDone} />}
+      {path === "restore" && <RestoreFromOutside code={code} codeField={codeField} needsCode={session.needs_code === true} onBack={() => setPath(null)} onStarted={() => setRestoring(true)} />}
       {path === "join" && <JoinExisting code={code} codeField={codeField} needsCode={session.needs_code === true} onBack={() => setPath(null)} onStarted={() => setJoining(true)} />}
     </Frame>
   );
@@ -130,8 +139,85 @@ function JoinExisting({ code, codeField, needsCode, onBack, onStarted }: { code:
   );
 }
 
-/** The node restarts as a member and receives the cluster's state. */
-function Joining({ onDone }: { onDone: () => void }) {
+/** From OpsTend's copy outside the fleet: look for copies, then restore one with the recovery code. */
+function RestoreFromOutside({ code, codeField, needsCode, onBack, onStarted }: { code: string; codeField: React.ReactNode; needsCode: boolean; onBack: () => void; onStarted: () => void }) {
+  const t = useT();
+  const lang = useLang();
+  const [target, setTarget] = useState<Target>(EMPTY);
+  const [secret, setSecret] = useState<StorageSecrets>({ password: "", access_key: "", secret_key: "", ssh_key: "" });
+  const [found, setFound] = useState<Found[] | null>(null);
+  const [chosen, setChosen] = useState("");
+  const [recovery, setRecovery] = useState("");
+  const [takeOver, setTakeOver] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const storage = { code, target, ...secret };
+  async function look() {
+    setBusy(true);
+    setError(null);
+    try {
+      const copies = await api.post<Found[]>("/api/setup/outside/copies", storage);
+      setFound(copies);
+      setChosen(copies[0]?.snapshot ?? "");
+    } catch (e) {
+      setError(String((e as Error).message));
+    }
+    setBusy(false);
+  }
+  async function restore() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/api/setup/outside", { ...storage, snapshot: chosen, recovery_code: recovery.trim(), take_over: takeOver.trim() });
+      onStarted();
+    } catch (e) {
+      setError(String((e as Error).message));
+      setBusy(false);
+    }
+  }
+  if (found) {
+    return (
+      <form className="stack" data-testid="restore-copies" onSubmit={(e) => { e.preventDefault(); restore(); }}>
+        <p className="muted">{t("Copies of OpsTend in {where}. The newest is chosen.", { where: target.kind === "s3" ? `${target.endpoint}/${target.bucket}` : `${target.user}@${target.host}:${target.path}` })}</p>
+        <div className="stack" role="radiogroup" aria-label={t("Copies")}>
+          {found.map((c, i) => (
+            <label key={c.snapshot} className="row small">
+              <input type="radio" name="copy" value={c.snapshot} checked={chosen === c.snapshot} onChange={() => setChosen(c.snapshot)} />
+              <span><b>{new Date(c.time).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}</b> <span className="muted">· {size(c.bytes)}{i === 0 ? ` · ${t("newest")}` : ""}</span></span>
+            </label>
+          ))}
+        </div>
+        <label className="lbl">{t("Recovery code")}
+          <input className="field mono" name="recovery-code" placeholder="XXXX-XXXX-…" autoComplete="off" spellCheck={false} value={recovery} onChange={(e) => setRecovery(e.target.value)} autoFocus />
+          <span className="help">{t("Shown once when it was created. Everything saved after the copy is not in it.")}</span>
+        </label>
+        <details>
+          <summary className="small">{t("Take the place of another lost controller")}</summary>
+          <label className="lbl" style={{ marginTop: 8 }}>{t("Name")}<input className="field" name="take-over" value={takeOver} onChange={(e) => setTakeOver(e.target.value)} pattern="[A-Za-z0-9][A-Za-z0-9-]*" /></label>
+          <span className="help small">{t("Empty: the first controller in the copy. Machines that survived recognise this machine by that name.")}</span>
+        </details>
+        {error && <div className="banner warn">{error}</div>}
+        <div className="row"><button type="button" className="btn ghost" onClick={() => { setFound(null); setError(null); }}>{t("Back")}</button>
+          <button className="btn primary" disabled={busy || !chosen || !recovery.trim()}>{busy ? <span className="spinner" /> : <Icon name="download" size={14} />}{t("Restore")}</button></div>
+      </form>
+    );
+  }
+  return (
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); look(); }}>
+      <p className="muted">{t("Enter the storage as it was in Settings → Off-site. It is used for this restore only; the settings come back with your OpsTend.")}</p>
+      {codeField}
+      <StorageFields target={target} onTarget={setTarget} secret={secret} onSecret={setSecret} />
+      <label className="lbl">{t("Repository password")}<input className="field" type="password" autoComplete="off" name="offsite-password" value={secret.password} onChange={(e) => setSecret({ ...secret, password: e.target.value })} />
+        <span className="help">{t("OpsTend showed it once when the storage was set up.")}</span></label>
+      {error && <div className="banner warn">{error}</div>}
+      <div className="row"><button type="button" className="btn ghost" onClick={onBack}>{t("Back")}</button>
+        <button className="btn primary" disabled={busy || !secret.password || (needsCode && !code)}>{busy ? <span className="spinner" /> : <Icon name="search" size={14} />}{busy ? t("Looking …") : t("Look for copies")}</button></div>
+    </form>
+  );
+}
+
+/** The node restarts as a member and receives the cluster's state, or with a restored state. */
+function Joining({ onDone, restoring = false }: { onDone: () => void; restoring?: boolean }) {
   const t = useT();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -147,9 +233,10 @@ function Joining({ onDone }: { onDone: () => void }) {
   return (
     <Frame>
       <div className="stack" data-testid="joining">
-        <p><span className="spinner" /> <b>{t("Connecting …")}</b></p>
-        <p className="muted small">{t("This machine restarts and receives the data of your OpsTend. Then you sign in with your existing account.")}</p>
-        {slow && <div className="banner warn">{t("This takes longer than usual. Check that this machine can reach port 47471 of your other nodes, and that they can reach this one.")}</div>}
+        <p><span className="spinner" /> <b>{restoring ? t("Restoring …") : t("Connecting …")}</b></p>
+        <p className="muted small">{restoring ? t("This machine restarts with your OpsTend's data. Then you sign in with your existing account.") : t("This machine restarts and receives the data of your OpsTend. Then you sign in with your existing account.")}</p>
+        {slow && restoring && <div className="banner warn">{t("This takes longer than usual. On this machine, `sudo journalctl -u opstend` shows why.")}</div>}
+        {slow && !restoring && <div className="banner warn">{t("This takes longer than usual. Check that this machine can reach port 47471 of your other nodes, and that they can reach this one.")}</div>}
       </div>
     </Frame>
   );

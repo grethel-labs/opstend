@@ -232,7 +232,8 @@ De dónde viene el conocimiento sobre los fallos es un servicio del sistema, des
 
 Lo que no se puede comprobar nunca se muestra como limpio: una imagen que no se puede
 analizar, un host que no responde, una distribución para la que la fuente no tiene datos
-(Fedora y Arch Linux no tienen en ninguna parte) aparecen cada uno como *Análisis de
+(Fedora y Arch Linux ARM no tienen en ninguna parte; Arch Linux solo
+mediante su propio rastreador de seguridad, con la consulta integrada) aparecen cada uno como *Análisis de
 seguridad incompleto* con el motivo y qué hacer. Cuando el servicio no responde, un
 hallazgo y una incidencia dicen desde cuándo y por qué; lo que se sabía se queda, y
 mientras tanto el análisis usa la consulta integrada, salvo que la hayas desactivado.

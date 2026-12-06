@@ -108,7 +108,7 @@ export function HostDetail({ id }: { id: string }) {
 }
 
 type Mode = "auto" | "security" | "all" | "manual";
-type UpdateMode = { chosen: Mode; effective: Mode; default: Mode; knows_security: boolean; manager: string; why: string };
+type UpdateMode = { chosen: Mode; effective: Mode; default: Mode; knows_security: boolean; manager: string; why: string; problem?: string; way_back?: string };
 
 
 /** Whether OpsTend treats this Linux machine as a router between networks. */
@@ -162,6 +162,8 @@ function UpdateModeChoice({ hostId, mode, canChange, onChange }: { hostId: strin
         </select>
       </label>
       <span className="muted">{mode.why}</span>
+      {mode.problem && <div className="banner warn small" data-testid="update-security-problem">{mode.problem}</div>}
+      {mode.way_back && <span className="muted" data-testid="update-way-back">{mode.way_back}</span>}
       {error && <div className="banner warn">{error}</div>}
     </div>
   );

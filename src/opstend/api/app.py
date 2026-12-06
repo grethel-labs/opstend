@@ -37,6 +37,7 @@ from opstend.api import (
     onboarding_api,
     proxmox_api,
     secrets_api,
+    setup_restore,
     vulnerability_api,
     zorec_api,
 )
@@ -76,7 +77,7 @@ from opstend.network import modules as network_modules
 from opstend.network import plantuml
 from opstend.runtime import Runtime
 from opstend.security import fleet as security_scan
-from opstend.updates import host_mode, releases
+from opstend.updates import host_mode, host_way_back, releases
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
 from opstend.zorec.toolbox import Toolbox
@@ -350,7 +351,13 @@ def build_app(rt: Runtime) -> FastAPI:
                 and request.url.path.startswith("/api/")
                 and request.method not in ("GET", "HEAD")
                 and request.url.path
-                not in ("/api/session", "/api/setup", "/api/setup/join", "/api/cluster/join")
+                not in (
+                    "/api/session",
+                    "/api/setup",
+                    "/api/setup/join",
+                    *setup_restore.PATHS,
+                    "/api/cluster/join",
+                )
                 # Proven by the signed link itself; the body is JSON, which a form on
                 # another site cannot send.
                 and not request.url.path.startswith("/api/approval-links/")
@@ -619,6 +626,8 @@ def build_app(rt: Runtime) -> FastAPI:
             ) from exc
         asyncio.get_running_loop().call_later(1.0, rt.request_restart)
         return {"restarting": True}
+
+    setup_restore.routes(app, rt, claim)
 
     @app.post("/api/setup")
     async def setup(body: FirstAdmin, request: Request, response: Response) -> dict[str, Any]:
@@ -1317,8 +1326,12 @@ def build_app(rt: Runtime) -> FastAPI:
         for w in waves:
             for tid in w.targets:
                 action = actions_for[tid]
+                after: list[Step] = []
                 if action == "host.patch":
-                    step = Step(action=action, params={"host": tid, "security_only": False})
+                    found = host_way_back.steps(tid, False, host_way_back.find(rt.store, tid))
+                    at = next(i for i, x in enumerate(found) if x.action == "host.patch")
+                    steps += found[:at]
+                    step, after = found[at], found[at + 1 :]
                 elif action == "network.device_upgrade":
                     step = Step(action=action, params={"device": tid})
                 elif action == "self.update":
@@ -1333,6 +1346,7 @@ def build_app(rt: Runtime) -> FastAPI:
                     "Wave {w_index_1}: {names_tid}", w_index_1=w.index + 1, names_tid=names[tid]
                 )
                 steps.append(step)
+                steps += after
         job = await rt.engine.preview(
             Job(
                 title=tr("Coordinated update of {len_steps} systems", len_steps=len(steps)),

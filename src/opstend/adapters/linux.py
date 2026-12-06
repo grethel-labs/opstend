@@ -36,6 +36,7 @@ from opstend.core.models import (
     Update,
     Usage,
 )
+from opstend.updates.host_way_back import SNAPPER_OS, parse_snapper_configs
 
 log = logging.getLogger("opstend.linux")
 
@@ -157,14 +158,47 @@ def parse_zypper_lu(text: str) -> list[dict[str, Any]]:
 
 
 def parse_apk_upgradable(text: str) -> list[dict[str, Any]]:
+    """`apk -u list`: `name-new arch {origin} (license) [upgradable from: name-old]`. The
+    origin is the source package, which Alpine's advisories name."""
     out = []
     for m in re.finditer(
-        r"^(\S+?)-(\d\S*-r\d+) .*\[upgradable from: \S+?-(\d\S*-r\d+)\]", text, re.M
+        r"^(\S+?)-(\d\S*-r\d+) (?:\S+ \{([^}\s]+)\} )?.*\[upgradable from: \S+?-(\d\S*-r\d+)\]",
+        text,
+        re.M,
     ):
         out.append(
-            {"name": m.group(1), "current": m.group(3), "available": m.group(2), "security": False}
+            {
+                "name": m.group(1),
+                "current": m.group(4),
+                "available": m.group(2),
+                "security": False,
+                "source": m.group(3) or "",
+            }
         )
     return out
+
+
+ZYPPER_UPGRADED = re.compile(r"^The following (?:\d+ )?packages? (?:is|are) going to be upgraded:$")
+
+
+def parse_zypper_summary(text: str) -> set[str] | None:
+    """The packages `zypper patch --dry-run` would upgrade. None when the answer is
+    neither a summary nor "Nothing to do": then nobody knows."""
+    names: set[str] = set()
+    inside, understood = False, False
+    for line in text.splitlines():
+        if ZYPPER_UPGRADED.match(line.strip()):
+            inside = understood = True
+            continue
+        if inside and line.startswith(" ") and line.strip():
+            # A name carries its architecture when that changes (name.arch).
+            names.update(re.sub(r"\.(noarch|x86_64|aarch64|i[3-6]86|ppc64le|s390x)$", "", n)
+                         for n in line.split())  # fmt: skip
+            continue
+        inside = False
+        if line.strip() == "Nothing to do." or re.match(r"^\d+ packages? to ", line.strip()):
+            understood = True
+    return names if understood else None
 
 
 def parse_checkupdates(text: str) -> list[dict[str, Any]]:
@@ -232,7 +266,10 @@ def parse_installed(manager: str, text: str) -> list[tuple[str, str]]:
 
 # Fetch the package lists; without this, "no updates" may only mean that nobody looked.
 # Not every distribution does it by itself. checkupdates syncs a copy of its own, since
-# syncing pacman's without upgrading would invite partial upgrades.
+# syncing pacman's without upgrading would invite partial upgrades. Its copy lives in
+# /tmp by default, which a reboot empties; this place survives one.
+CHECKUPDATES_DB = "/var/cache/opstend/checkupdates"  # the agent allows only this one
+CHECKUPDATES_ENV = {"CHECKUPDATES_DB": CHECKUPDATES_DB}
 REFRESH = {
     "apt": ["apt-get", "-q", "-o", "APT::Update::Error-Mode=any", "update"],
     "dnf": ["dnf", "-q", "--refresh", "makecache"],
@@ -242,6 +279,7 @@ REFRESH = {
 }
 REFRESH_EVERY = 6 * 3600.0
 RETRY_AFTER = 3600.0
+RETRY_BUSY = 60.0  # another program held the package manager's lock
 STALE_AFTER = 24 * 3600.0  # a failure is only worth telling when the lists are this old
 ZYPPER_LOCKED = 7  # somebody else is using the package manager right now
 
@@ -256,10 +294,14 @@ UPGRADE = {
     "pacman": [["pacman", "-Syu", "--noconfirm"]],
 }
 APT_PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]+(:[a-z0-9]+)?")
+PACKAGE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+@-]{0,200}")
 SECURITY_ONLY = {
     "dnf": [["dnf", "-y", "-q", "upgrade", "--security"]],
     "zypper": [["zypper", "-n", "-q", "patch", "--category", "security"]],
 }
+# What `zypper patch --category security` would upgrade, without changing anything.
+ZYPPER_SECURITY_DRY_RUN = ["zypper", "-n", "patch", "--dry-run", "--category", "security"]
+ZYPPER_DONE = {0, 100, 101, 102, 103}  # zypper's "fine, and something to tell"
 
 
 @dataclass
@@ -274,6 +316,34 @@ class HostFacts:
     memory_mb: int = 0
     podman: bool = False
     libvirt: bool = False
+
+    snapper: bool = False  # a snapper configuration covers the btrfs root (openSUSE)
+    # Arch Linux: what keeps pacman from working here, as in `Host.update_problem`
+    # ("tools": fakeroot or checkupdates missing; "sandbox": its download sandbox
+    # cannot work in this container).
+    pacman_problem: str = ""
+
+    @property
+    def security(self) -> str:
+        """Where its knowledge of security updates comes from (updates.host_security)."""
+        from opstend.updates.host_security import source_for
+
+        return source_for(self.manager, self.os.get("ID", ""))
+
+
+def pacman_sandbox_off(conf: str) -> bool:
+    """Whether /etc/pacman.conf turns pacman's download sandbox off."""
+    return any(line.strip() == "DisableSandbox" for line in conf.splitlines())
+
+
+def refresh_failure(stderr: str) -> str:
+    """Why fetching the package lists failed, as in `Host.update_problem`."""
+    text = stderr.lower()
+    if "fakeroot" in text:
+        return "tools"
+    if "sandbox" in text or "landlock" in text:
+        return "sandbox"
+    return "refresh"
 
 
 def parse_meminfo(text: str) -> tuple[int, int]:
@@ -373,8 +443,14 @@ class Linux:
         self._refresh_due = 0.0
         self._refreshed_at: float | None = None
         self._refresh_failed = False
+        self._refresh_why = ""  # why the last fetch failed, as in `Host.update_problem`
         self._refreshing: asyncio.Task[None] | None = None
+        self._needs_reboot = False
+        self._known_updates: list[dict[str, Any]] = []
         self._listed: list[dict[str, Any]] = []
+        self._macs: list[str] = []
+        # zypper on Leap: the waiting updates, and which of them security patches bring
+        self._patched: tuple[tuple[tuple[str, str], ...], set[str]] | None = None
 
     async def _out(self, argv: list[str], check: bool = True) -> str:
         return (await self.runner.run(argv, check=check)).stdout
@@ -395,8 +471,26 @@ class Linux:
         )
         f.podman = (await self.runner.run(["podman", "--version"], check=False)).code == 0
         f.libvirt = (await self.runner.run(["virsh", "--version"], check=False)).code == 0
+        if f.os.get("ID") in SNAPPER_OS:
+            configs = await self.runner.run(["snapper", "-q", "list-configs"], check=False)
+            f.snapper = configs.code == 0 and parse_snapper_configs(configs.stdout)
+        if f.manager == "pacman":
+            f.pacman_problem = await self._pacman_problem()
         self.facts = f
         return f
+
+    async def _pacman_problem(self) -> str:
+        """checkupdates needs fakeroot, which pacman-contrib does not bring. pacman's
+        download sandbox fails in an unprivileged LXC container unless it is turned off."""
+        tools = await self.runner.run(["pacman", "-Q", "pacman-contrib", "fakeroot"], check=False)
+        if tools.code != 0:
+            return "tools"
+        container = await self.runner.run(["cat", "/run/systemd/container"], check=False)
+        if container.stdout.strip().startswith("lxc"):
+            conf = await self.runner.run(["cat", "/etc/pacman.conf"], check=False)
+            if not pacman_sandbox_off(conf.stdout):
+                return "sandbox"
+        return ""
 
     async def inventory(self) -> Inventory:
         inv = Inventory()
@@ -443,7 +537,13 @@ class Linux:
                     disk_gb=disk[1] if disk else None,
                 ),
                 observed=Observed(source="linux-agent"),
-                tags=[f"arch={f.arch}", f"pkg={f.manager}", f"init={f.init}"],
+                tags=[
+                    f"arch={f.arch}",
+                    f"pkg={f.manager}",
+                    f"init={f.init}",
+                    *([f"security={f.security}"] if f.security else []),
+                    *(["rollback=snapper"] if f.snapper else []),
+                ],
             )
         )
         udev = await self.runner.run(["udevadm", "info", "--export-db"], check=False)
@@ -454,6 +554,7 @@ class Linux:
         if f.podman:
             inv.hosts[-1].tags.append("podman")
         inv.bridges += await self._bridges()
+        inv.hosts[-1].macs = self._macs
         if f.podman:
             inv.guests += parse_podman_ps(
                 await self._out(["podman", "ps", "-a", "--format", "json"]), self.host_id
@@ -461,9 +562,11 @@ class Linux:
         if f.libvirt:
             for name, _state in parse_virsh_list(await self._out(["virsh", "list", "--all"])):
                 inv.guests.append(await self._vm(name))
-        found: list[dict[str, Any]] = []
+        # When listing fails, what was listed last still waits: shown with the reason,
+        # never as "no updates", so that a planned update is not withdrawn meanwhile.
+        found: list[dict[str, Any]] = self._known_updates
         try:
-            found = await self.updates()
+            found = self._known_updates = await self.updates()
         except UpdatesUnknown as exc:
             inv.hosts[-1].update_problem = exc.why
         except (CommandError, OSError) as exc:  # the rest of the report still counts
@@ -482,6 +585,7 @@ class Linux:
                     current=upd["current"],
                     available=upd["available"],
                     security=upd["security"],
+                    source=upd.get("source", ""),
                 )
             )
         return inv
@@ -492,6 +596,15 @@ class Linux:
             addrs = json.loads(await self._out(["ip", "-j", "addr", "show"]))
         except (CommandError, ValueError):
             return []
+        self._macs = sorted(
+            {
+                str(link["address"]).lower()
+                for link in links
+                if link.get("link_type") == "ether"
+                and re.fullmatch(r"[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}", str(link.get("address")))
+                and str(link.get("address")) != "00:00:00:00:00:00"
+            }
+        )
         cidr = {
             a["ifname"]: next(
                 (
@@ -562,28 +675,31 @@ class Linux:
         return self._refreshing is not None and not self._refreshing.done()
 
     def _keep_lists_fresh(self) -> None:
-        """Start fetching the package lists when that is due, without waiting for it.
-        Only on this machine itself, where the agent may do it.
-        """
+        """Start fetching the package lists when that is due, without waiting for it:
+        through the agent on this machine, or over SSH."""
         command = REFRESH.get(self.facts.manager)
-        if (
-            command is None
-            or self.runner.ssh
-            or self._fetching()
-            or self.clock() < self._refresh_due
-        ):
+        if command is None or self._fetching() or self.clock() < self._refresh_due:
             return
         self._refreshing = asyncio.create_task(self._refresh(command))
 
     async def _refresh(self, command: list[str]) -> None:
+        pacman = command == ["checkupdates"]
         try:
-            result = await self.runner.run(command, check=False, timeout=900)
+            result = await self.runner.run(
+                command, check=False, timeout=900, env=CHECKUPDATES_ENV if pacman else None
+            )
             # checkupdates says 2 when there is nothing to upgrade.
-            ok = result.code == 0 or (command == ["checkupdates"] and result.code == 2)
+            ok = result.code == 0 or (pacman and result.code == 2)
             why = result.stderr.strip()[-300:]
+            kind = "tools" if result.code == 127 else refresh_failure(why)
+            if command[0] == "zypper" and result.code == ZYPPER_LOCKED:
+                # Somebody else uses zypper right now: no news, ask again soon.
+                self._refresh_due = self.clock() + RETRY_BUSY
+                return
         except (CommandError, OSError) as exc:
-            ok, why = False, str(exc)
+            ok, why, kind = False, str(exc), "refresh"
         self._refresh_failed = not ok
+        self._refresh_why = "" if ok else kind
         if ok:
             self._refreshed_at = self.clock()
         else:
@@ -591,7 +707,12 @@ class Linux:
         self._refresh_due = self.clock() + (REFRESH_EVERY if ok else RETRY_AFTER)
 
     def _lists_problem(self) -> str:
-        """A single failure, such as a busy package manager, is no news."""
+        """A single failure, such as a busy package manager, is no news; a missing
+        program or a sandbox that cannot work is. So are lists never fetched."""
+        if self.facts.manager == "pacman" and self.facts.pacman_problem:
+            return self.facts.pacman_problem
+        if self._refresh_failed and self._refresh_why in ("tools", "sandbox"):
+            return self._refresh_why
         recent = self._refreshed_at is not None and self.clock() - self._refreshed_at < STALE_AFTER
         return "refresh" if self._refresh_failed and not recent else ""
 
@@ -622,19 +743,48 @@ class Linux:
             res = await self.runner.run(["dnf", "-q", "check-update"], check=False)
             return parse_dnf_check_update(res.stdout, sec)
         if m == "zypper":
-            return parse_zypper_lu(await self._out(["zypper", "-q", "list-updates"]))
+            found = parse_zypper_lu(await self._out(["zypper", "-q", "list-updates"]))
+            if self.facts.security == "marked" and found:
+                key = tuple(sorted((u["name"], u["available"]) for u in found))
+                if self._patched is None or self._patched[0] != key:  # ask once per list
+                    self._patched = (key, await self._zypper_security())
+                security = self._patched[1]
+                for u in found:
+                    u["security"] = u["name"] in security
+            return found
         if m == "apk":
             return parse_apk_upgradable(await self._out(["apk", "-u", "list"]))
         if m == "pacman":
-            res = await self.runner.run(["checkupdates", "--nosync"], check=False)
+            res = await self.runner.run(
+                ["checkupdates", "--nosync"], check=False, env=CHECKUPDATES_ENV
+            )
             if res.code == 127:
                 raise UpdatesUnknown("tools")
             if res.code not in (0, 2):
-                if self._refreshed_at is None and not self._refresh_failed:
-                    return []  # the first copy of the lists is still on its way
+                # Say why, never "no updates": what is missing first, then the lists.
+                if self.facts.pacman_problem:
+                    raise UpdatesUnknown(self.facts.pacman_problem)
+                said = refresh_failure(res.stderr)
+                if said in ("tools", "sandbox"):
+                    raise UpdatesUnknown(said)
+                if self._refreshed_at is None:
+                    if self._refresh_failed:
+                        raise UpdatesUnknown(self._refresh_why or "refresh")
+                    raise UpdatesUnknown("fetching")
                 raise UpdatesUnknown("list")
             return parse_checkupdates(res.stdout)
         return []
+
+    async def _zypper_security(self) -> set[str]:
+        """openSUSE Leap and SUSE Linux Enterprise: the packages the security patches
+        upgrade, as `zypper patch --category security` would install them."""
+        res = await self.runner.run(ZYPPER_SECURITY_DRY_RUN, check=False, timeout=900)
+        if res.code not in ZYPPER_DONE:
+            raise CommandError(ZYPPER_SECURITY_DRY_RUN, res.code, res.stderr[-300:])
+        names = parse_zypper_summary(res.stdout)
+        if names is None:
+            raise CommandError(ZYPPER_SECURITY_DRY_RUN, res.code, "unexpected answer")
+        return names
 
     async def installed(self) -> tuple[str, list[tuple[str, str]]]:
         argv = INSTALLED.get(self.facts.manager)
@@ -645,21 +795,65 @@ class Linux:
             parse_installed(self.facts.manager, await self._out(argv)),
         )
 
-    async def upgrade(self, security_only: bool = False) -> None:
+    async def upgrade(
+        self,
+        security_only: bool = False,
+        pick: Callable[[list[dict[str, Any]]], list[str]] | None = None,
+    ) -> list[str]:
+        """Install the updates, or only those that fix security issues. Where the package
+        manager does not mark them (Alpine, openSUSE Tumbleweed, Arch Linux), `pick`
+        names them from a fresh list (see `updates.host_security.picker`). Returns what
+        was installed for security, when only that was asked for.
+        """
         m = self.facts.manager
-        if security_only and m not in SECURITY_ONLY and m != "apt":
+        data = security_only and self.facts.security == "data"
+        if data and pick is None:
+            raise Unsupported(f"Linux ({m})", "telling security updates apart without data")
+        if security_only and not data and m not in SECURITY_ONLY and m != "apt":
             # Installing everything instead would be more than was asked for.
             raise Unsupported(f"Linux ({m})", "installing only security updates")
         steps = SECURITY_ONLY.get(m) if security_only else UPGRADE.get(m)
-        if not steps and not (security_only and m == "apt"):
+        if not steps and not (security_only and (m == "apt" or data)):
             raise Unsupported(f"Linux ({m})", "package upgrades")
         env = {"DEBIAN_FRONTEND": "noninteractive"} if m == "apt" else {}
         if self._refreshing is not None and not self._refreshing.done():
             await asyncio.shield(self._refreshing)  # one package manager call at a time
+        chosen: list[str] = []
         if security_only and m == "apt":
             steps = await self._apt_security_steps()
+        elif data and pick is not None:
+            chosen, steps = await self._picked_steps(pick)
         for argv in steps or []:
             await self.runner.run(argv, timeout=3600, env=env)
+        return chosen
+
+    async def _picked_steps(
+        self, pick: Callable[[list[dict[str, Any]]], list[str]]
+    ) -> tuple[list[str], list[list[str]]]:
+        """Fetch the lists, then install exactly the updates `pick` names. Arch Linux
+        supports only complete upgrades: when one fixes a security issue, all come."""
+        m = self.facts.manager
+        if m == "apk":
+            await self.runner.run(["apk", "update", "-q"], timeout=900)
+        elif m == "zypper":
+            await self.runner.run(["zypper", "-n", "-q", "refresh"], timeout=900)
+        else:
+            res = await self.runner.run(
+                ["checkupdates"], check=False, timeout=900, env=CHECKUPDATES_ENV
+            )
+            if res.code not in (0, 2):  # 2: nothing to upgrade
+                raise CommandError(["checkupdates"], res.code, res.stderr[-300:])
+            self._refreshed_at = self.clock()
+        names = pick(await self._list_updates())
+        if not names:
+            return [], []
+        if not all(PACKAGE.fullmatch(n) for n in names):
+            raise CommandError([m], 1, "unexpected package name")
+        if m == "apk":
+            return names, [["apk", "upgrade", "-q", *names]]
+        if m == "zypper":
+            return names, [["zypper", "-n", "-q", "update", *names]]
+        return names, [["pacman", "-Syu", "--noconfirm"]]
 
     async def _apt_security_steps(self) -> list[list[str]]:
         """apt has no "security only" switch: upgrade exactly the packages whose new
@@ -694,7 +888,13 @@ class Linux:
         if m in ("dnf",):
             return (await self.runner.run(["needs-restarting", "-r"], check=False)).code == 1
         if m == "zypper":
-            return (await self.runner.run(["zypper", "needs-rebooting"], check=False)).code == 102
+            # zypper refuses a second call while the lists are fetched; that would make
+            # the fetch fail, so the last answer stands meanwhile.
+            if not self._fetching():
+                res = await self.runner.run(["zypper", "needs-rebooting"], check=False)
+                if res.code != ZYPPER_LOCKED:
+                    self._needs_reboot = res.code == 102
+            return self._needs_reboot
         return False
 
     # -- guests ----------------------------------------------------------

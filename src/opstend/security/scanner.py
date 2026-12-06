@@ -1,7 +1,8 @@
 """Independent security scans.
 
 * Packages: Trivy when installed (most accurate for OS packages), otherwise the
-  OSV database. Every finding notes which source produced it.
+  OSV database; Arch Linux, which OSV and Trivy do not cover, through the Arch Linux
+  security tracker. Every finding notes which source produced it.
 * Threat context: CISA KEV (known exploited) and FIRST EPSS (exploit
   probability) raise the priority of findings.
 * Hardening: SSH, firewall, automatic updates and listening services.
@@ -43,7 +44,18 @@ KEV_USABLE = 7 * 86400.0  # how old a kept copy may be when cisa.gov cannot be r
 EPSS_FRESH = 86400.0  # FIRST publishes new scores once a day
 # Distributions for which neither OSV nor Trivy has data (checked on 3 December 2026:
 # the list of OSV ecosystems, and the operating systems Trivy 0.76 covers).
-NO_SOURCE = {"fedora": "Fedora", "arch": "Arch Linux", "archarm": "Arch Linux ARM"}
+NO_SOURCE = {"fedora": "Fedora", "archarm": "Arch Linux ARM"}
+# The Arch Linux security tracker: every advisory group (AVG) with its packages, the
+# version found affected and the version that fixes it. Only for Arch Linux on x86_64;
+# Arch Linux ARM builds its packages itself.
+ARCH_TRACKER = "https://security.archlinux.org/issues/all.json"
+ARCH_FRESH = 3600.0  # seconds a downloaded copy of the tracker is used
+TRACKER_SEVERITY = {
+    "Critical": Severity.CRITICAL,
+    "High": Severity.HIGH,
+    "Medium": Severity.MEDIUM,
+    "Low": Severity.LOW,
+}
 
 
 def osv_ecosystem(manager_ecosystem: str, os_release: dict[str, str]) -> str | None:
@@ -63,6 +75,9 @@ def osv_ecosystem(manager_ecosystem: str, os_release: dict[str, str]) -> str | N
         return f"Rocky Linux:{vid.split('.')[0]}"
     if os_id == "almalinux" and vid:
         return f"AlmaLinux:{vid.split('.')[0]}"
+    if os_id == "opensuse-tumbleweed":
+        # Its own records: the fixed versions of Leap and SLES do not apply to it.
+        return "openSUSE:Tumbleweed"
     if manager_ecosystem == "SUSE" or os_id.startswith("opensuse"):
         return "openSUSE" if os_id.startswith("opensuse") else "SUSE"
     if os_id in ("rhel",):
@@ -394,6 +409,63 @@ async def osv_scan(
         for name, version, vid, _ in hits
         if vid in entries
     ]
+
+
+def parse_arch_tracker(groups: Any, packages: list[tuple[str, str]], target: str) -> list[Finding]:
+    """Findings of an Arch Linux machine from the tracker's groups: one per CVE of a
+    group that names an installed package, when the installed version is older than
+    the fixed one, or when the group has no fix yet and is marked vulnerable."""
+    from opstend.updates import versions
+
+    if not isinstance(groups, list):
+        raise ValueError("unexpected answer of the Arch Linux security tracker")
+    installed = dict(packages)
+    out: dict[str, Finding] = {}
+    for g in groups:
+        if not isinstance(g, dict) or g.get("status") == "Not affected":
+            continue
+        fixed = g.get("fixed") if isinstance(g.get("fixed"), str) else None
+        for package in g.get("packages") or []:
+            version = installed.get(str(package))
+            if version is None:
+                continue
+            if fixed is not None and versions.alpm(version, fixed) >= 0:
+                continue
+            if fixed is None and g.get("status") != "Vulnerable":
+                continue
+            avg = str(g.get("name", "AVG"))[:40]
+            for issue in [str(i)[:40] for i in g.get("issues") or []] or [avg]:
+                found = Finding(
+                    id=_fid(target, issue, str(package)),
+                    target=target,
+                    kind=FindingKind.VULNERABILITY,
+                    severity=TRACKER_SEVERITY.get(str(g.get("severity")), Severity.MEDIUM),
+                    title=f"{issue} in {package}",
+                    detail=f"{avg} ({g.get('type', 'unknown')})"[:500],
+                    cve=issue,
+                    package=str(package),
+                    installed=version,
+                    fixed=fixed,
+                    recommendation=update_advice(str(package), fixed),
+                )
+                out.setdefault(found.id, found)
+    return list(out.values())
+
+
+_tracker: dict[str, Any] = {}  # the last copy of the Arch Linux tracker: {"at", "groups"}
+
+
+async def arch_scan(
+    client: httpx.AsyncClient, packages: list[tuple[str, str]], target: str
+) -> list[Finding]:
+    """Compare an Arch Linux machine's packages with the Arch Linux security tracker.
+    One download serves every machine for an hour."""
+    now = time.time()
+    if not _tracker or now - float(_tracker["at"]) > ARCH_FRESH:
+        resp = await client.get(ARCH_TRACKER, headers={"user-agent": AGENT})
+        resp.raise_for_status()
+        _tracker.update({"at": now, "groups": resp.json()})
+    return parse_arch_tracker(_tracker["groups"], packages, target)
 
 
 @dataclass

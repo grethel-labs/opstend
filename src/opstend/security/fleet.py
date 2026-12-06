@@ -36,6 +36,7 @@ from opstend.i18n import tr
 from opstend.security import advisories, images, scanner
 from opstend.security.cache import Cache
 from opstend.security.run import scan_host
+from opstend.updates import host_security
 from opstend.workloads import upstream
 
 if TYPE_CHECKING:
@@ -516,7 +517,9 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
             previous, [*ranked, *network, *notices], now, scanned=done.scanned, unknown=done.unknown
         )
     await rt.write({"op": "replace", "kind": "finding", "docs": docs})
+    checked = _checked(rt, done, now)
     if only is not None:
+        await _save(rt, {**state(rt.store), host_security.CHECKED: checked})
         return before
     problem = (
         tr(
@@ -540,9 +543,22 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
         "images": done.images if done else before.get("images", 0),
         "incomplete": len({t for t, _ in done.unknown}) if done else before.get("incomplete", 0),
         "cache": {"hits": cache.hits, "misses": cache.misses},
+        host_security.CHECKED: checked,
     }
     await _save(rt, doc)
     return doc
+
+
+def _checked(rt: Runtime, done: Pass | None, now: datetime) -> dict[str, Any]:
+    """When the packages of each machine were last compared with the vulnerability
+    data, and whether that completed: what tells security updates apart where the
+    package manager does not (updates.host_security)."""
+    checked = dict(state(rt.store).get(host_security.CHECKED) or {})
+    for host_id in done.scanned if done else ():
+        if host_id in rt.machines:
+            complete = (host_id, VULNERABILITY) not in done.unknown if done else False
+            checked[host_id] = {"at": now.isoformat(), "complete": complete}
+    return {h: v for h, v in checked.items() if h in rt.machines}
 
 
 async def _demo(

@@ -5,7 +5,7 @@ import { Copy } from "../components/Copy";
 import { Icon } from "../components/Icon";
 import { Card, Dialog, Loading, Pill } from "../components/ui";
 import { ONLINE_DEMO } from "../mode";
-import { useCan, useData, useLang, useT, when } from "../lib";
+import { size, useCan, useData, useLang, useT, when } from "../lib";
 
 export type OwnBackupState = {
   stale: boolean;
@@ -16,10 +16,6 @@ export type OwnBackupState = {
   places_with_current_copy: number;
   outside: { state: "copied" | "failed"; name: string; at: string; to: string; error?: string } | null;
 };
-
-function size(bytes: number) {
-  return bytes < 1048576 ? `${Math.max(1, Math.round(bytes / 1024))} KiB` : `${(bytes / 1048576).toFixed(1)} MiB`;
-}
 
 /** OpsTend's own state: the recovery code and the encrypted copies on the nodes. */
 export function OwnBackup() {
@@ -129,6 +125,7 @@ export function OwnBackup() {
           <Copy value="sudo opstend recovery quorum" label={t("Command to continue with one controller")} />
           <p>{t("No controller is left: install OpsTend on a fresh machine and restore a copy with the recovery code.")}</p>
           <Copy value="sudo opstend recovery restore opstend-state-….opr" label={t("Command to restore a copy")} />
+          <p>{t("With storage outside the fleet set up, the fresh machine's first screen brings the copy back from there: choose Restore my OpsTend. Without a browser, `sudo opstend recovery fetch` does it.")}</p>
           <p className="muted">{t("Copies are in the folder recovery inside the data directory of every node. Restoring brings back OpsTend itself; the data of your apps comes back from their own backups.")}</p>
         </div>
       </Card>
