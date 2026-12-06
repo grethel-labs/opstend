@@ -350,7 +350,8 @@ fi
 
 ok=no
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-  if curl -fsk -o /dev/null https://127.0.0.1:8443/api/session; then ok=yes; break; fi
+  # Bounded: a port that drops packets or a service that hangs must not hold this up.
+  if curl -fsk --connect-timeout 3 --max-time 5 -o /dev/null https://127.0.0.1:8443/api/session; then ok=yes; break; fi
   sleep 2
 done
 if [ "$ok" != "yes" ]; then

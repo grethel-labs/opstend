@@ -46,3 +46,15 @@ def test_releases_do_not_wait_for_the_slow_architecture_tests():
     release = yaml.safe_load((workflows / "release.yml").read_text())["jobs"]
     assert not any("qemu" in str(job).lower() for job in release.values())
     assert "gh workflow run architectures.yml" in str(release["architectures"])
+
+
+def test_the_installer_gives_up_on_a_new_release_that_does_not_answer_in_time():
+    """Regression (lab): with the web port silent, each health check waited for TCP to
+    give up, about two minutes, ten times over, before going back to the old release.
+    """
+    import re
+
+    text = INSTALLER.read_text()
+    loop = text.split("ok=no\n", 1)[1].split("\ndone\n", 1)[0]
+    check = re.search(r"curl [^;]*https://127\.0\.0\.1:8443/api/session", loop).group(0)
+    assert "--max-time" in check or re.search(r"(^| )-m ", check), check
