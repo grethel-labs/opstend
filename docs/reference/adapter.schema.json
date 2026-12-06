@@ -635,6 +635,42 @@
       "title": "Target",
       "type": "object"
     },
+    "Use": {
+      "additionalProperties": false,
+      "description": "A service of the fleet that the application uses: OpsTend gives it the address and\nits own key, and keeps them right (see `opstend.workloads.uses`).",
+      "properties": {
+        "slot": {
+          "enum": [
+            "ai-model",
+            "vulnerability-data"
+          ],
+          "title": "Slot",
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "service": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service"
+        }
+      },
+      "required": [
+        "slot"
+      ],
+      "title": "Use",
+      "type": "object"
+    },
     "VolumeSpec": {
       "additionalProperties": false,
       "properties": {
@@ -704,6 +740,13 @@
         "$ref": "#/$defs/Slot"
       },
       "title": "Provides",
+      "type": "array"
+    },
+    "uses": {
+      "items": {
+        "$ref": "#/$defs/Use"
+      },
+      "title": "Uses",
       "type": "array"
     },
     "services": {

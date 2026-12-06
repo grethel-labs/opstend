@@ -139,6 +139,21 @@ angeboten.
 Ein Dienst, den du ohne OpsTend betreibst, muss nur die API desselben Vertrags
 beantworten: Verbinde ihn als eigenen.
 
+### Anwendungen, die den Dienst nutzen
+
+Eine Anwendung, die in ihrem Adapter `uses: [{slot: vulnerability-data}]` sagt, bekommt
+den Dienst, ohne dass jemand eine Adresse oder einen Schlüssel abtippt: die Variablen
+`OPSTEND_VULNERABILITY_DATA_URL`, `OPSTEND_VULNERABILITY_DATA_TOKEN` und, bei einem Dienst
+mit eigener Zertifizierungsstelle, `OPSTEND_VULNERABILITY_DATA_CA_FILE`. Der Schlüssel
+wird nur für diese Anwendung gemacht, wie jedes Geheimnis versiegelt aufbewahrt, nie
+angezeigt und nie protokolliert, und abgeschaltet, wenn die Anwendung entfernt wird. Das
+Netz der Anwendung bleibt geschlossen bis auf die eine Adresse und den einen Port des
+Dienstes. OpsTend hält das richtig, wenn der Dienst umzieht oder sein Schlüssel wechselt.
+Das funktioniert für einen Dienst, den OpsTend betreibt und dessen Adapter die Aktionen
+`client-key-add` und `client-key-revoke` hat; bei einem anderen sagt OpsTend das und gibt
+den eigenen Schlüssel nicht weiter. Einzelheiten:
+[Services an application uses](../reference/interfaces.md#services-an-application-uses).
+
 ## Wenn der Dienst nicht antwortet
 
 Der Scan sagt es einmal, als Befund und als Störung: *Schwachstellendienst seit …

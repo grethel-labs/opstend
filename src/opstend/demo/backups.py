@@ -118,6 +118,8 @@ def carry_out(store: Store, action: str, p: dict[str, Any]) -> dict[str, Any]:
         return {"output": "Demo: the command is not run.\ndone"}
     if action == "workload.configure":
         return _configure(store, w, p)
+    if action == "workload.rewire":
+        return {}
     if action == "workload.recover":
         old = w.host_id or ""
         w.host_id, w.state = p["host"], WorkloadState.RUNNING

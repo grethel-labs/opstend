@@ -13,17 +13,79 @@ A workload is the unit people install, test, run and remove. Every workload:
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, field_validator
 
-from opstend.core.models import Localized, Stored, utcnow
+from opstend.core.models import Localized, Model, Stored, utcnow
 from opstend.deploy.spec import Exposure, ServiceSpec
 
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
+
+
+# The slots an application can use (`uses` in an adapter). The names of the others are
+# system slots too, but nothing an application could be given from them exists yet.
+USABLE_SLOTS = ("ai-model", "vulnerability-data")
+UsableSlot = Literal["ai-model", "vulnerability-data"]
+
+
+class Use(Model):
+    """A service of the fleet that the application uses: OpsTend gives it the address and
+    its own key, and keeps them right (see `opstend.workloads.uses`).
+    """
+
+    slot: UsableSlot
+    # True: the application is not started while the fleet has no such service. False:
+    # it starts without and is connected as soon as the service is there.
+    required: bool = False
+    # Which service of the application receives the address and key; all when empty.
+    service: str | None = None
+
+    @field_validator("slot", mode="before")
+    @classmethod
+    def _known(cls, value: Any) -> Any:
+        if value not in USABLE_SLOTS:
+            raise ValueError(
+                f"{value!r} is not a service an application can use; "
+                f"choose one of: {', '.join(USABLE_SLOTS)}"
+            )
+        return value
+
+
+class Wired(Stored):
+    """What OpsTend gave an application for one service it uses. Never the key itself:
+    that is a stored secret (`secret_id`), sealed like every secret of the application.
+    """
+
+    slot: str
+    service: str | None = None
+    url: str  # the base address the application is told
+    ca_pem: str = ""  # the authority it must trust; empty for plain HTTP
+    provider: str  # the application that runs the service
+    address: str  # where the way out leads: host (or address) and port
+    port: int
+    key_name: str  # the key's name at the service, for revoking it
+    secret_id: str  # the stored secret that holds the key
+
+    @field_validator("address")
+    @classmethod
+    def _address(cls, value: str) -> str:
+        # It ends up in the outbound proxy's configuration and in the host firewall.
+        try:
+            return str(ipaddress.IPv4Address(value))
+        except ValueError:
+            raise ValueError("an IPv4 address is expected") from None
+
+    @field_validator("port")
+    @classmethod
+    def _port(cls, value: int) -> int:
+        if not 1 <= value <= 65535:
+            raise ValueError("a port number is expected")
+        return value
 
 
 class Environment(StrEnum):
@@ -163,6 +225,9 @@ class Workload(Localized):
     devices: list[DeviceRequest] = Field(default_factory=list)
     network: NetworkPolicy = Field(default_factory=NetworkPolicy)
     connections: list[Connection] = Field(default_factory=list)
+    # The services it uses, as its adapter says, and what it was given for them.
+    uses: list[Use] = Field(default_factory=list)
+    wiring: list[Wired] = Field(default_factory=list)
     # Published ports listen on every address of the host, not only on the one the
     # cluster knows: the public entry, whose host may have a public address as well.
     listen_all: bool = False
@@ -190,6 +255,17 @@ class Workload(Localized):
         from opstend.workloads.address import lan_address
 
         return lan_address(value)
+
+    def ways(self) -> list[tuple[str, int]]:
+        """The (address, port) of the services it uses: the only places beyond its own
+        network that its way out leads to, besides what its network policy names."""
+        return sorted({(x.address, x.port) for x in self.wiring})
+
+    def through_proxy(self) -> bool:
+        """Whether its way out is the outbound proxy: an allowlist, or services it uses
+        while it has no internet."""
+        egress = Egress(self.network.egress)
+        return egress == Egress.ALLOWLIST or (egress == Egress.NONE and bool(self.wiring))
 
     def bind(self, host_address: str) -> str:
         """Where published ports listen: the workload's own address, or the host's."""
@@ -227,6 +303,7 @@ def sandbox_from(source: Workload, hours: int = 4) -> Workload:
         address=None,
         network=NetworkPolicy(egress=Egress.NONE).model_dump(),
         connections=[],
+        wiring=[],
         tests=[{k: v for k, v in t.items() if k not in ("ok", "detail")} for t in source.tests],
         name=f"{source.name} (Sandbox)",
         i18n={},

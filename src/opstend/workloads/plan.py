@@ -259,8 +259,19 @@ class Command:
     check: bool = True
 
 
-def _squid_config(hosts: list[str]) -> str:
+def _squid_config(hosts: list[str], ways: list[tuple[str, int]] | None = None) -> str:
     acl = " ".join(("." + h[2:]) if h.startswith("*.") else h for h in hosts) or "none.invalid"
+    # The services an application uses: one address and one port each, nothing else
+    # (`Wired` has checked both; they are an IPv4 address and a number).
+    using = [
+        line
+        for n, (address, port) in enumerate(ways or [])
+        for line in (
+            f"acl way{n} dst {address}",
+            f"acl way{n}_port port {port}",
+            f"http_access allow way{n} way{n}_port",
+        )
+    ]
     return "\n".join(
         [
             "http_port 3128",
@@ -269,6 +280,7 @@ def _squid_config(hosts: list[str]) -> str:
             f"acl allowed dstdomain {acl}",
             "acl SSL_ports port 443",
             "acl CONNECT method CONNECT",
+            *using,
             "http_access deny CONNECT !SSL_ports",
             "http_access allow allowed",
             "http_access deny all",
@@ -385,7 +397,7 @@ def one_off_args(w: Workload, s: ServiceSpec, command: list[str], name: str) -> 
     the application's network, with the same hardening. It publishes nothing.
     """
     running = w.container(s.name)
-    full = service_args(w, s, "", [], Egress(w.network.egress) == Egress.ALLOWLIST, publish=False)
+    full = service_args(w, s, "", [], w.through_proxy(), publish=False)
     # Keep what describes the software's surroundings; drop what makes it a service.
     keep: list[str] = []
     options = iter(full[2:])
@@ -441,7 +453,7 @@ def address_request(action: str, address: str) -> str:
 
 def container_names(w: Workload) -> list[str]:
     """Every container of a workload, in the order they have to be started."""
-    names = [f"{w.id}-egress"] if Egress(w.network.egress) == Egress.ALLOWLIST else []
+    names = [f"{w.id}-egress"] if w.through_proxy() else []
     names += [w.container(s.name) for s in startup_order(w.services)]
     if Egress(w.network.egress) != Egress.INTERNET:
         names += [
@@ -517,14 +529,14 @@ def podman_plan(
             check=False,
         )
     )
-    proxy = Egress(w.network.egress) == Egress.ALLOWLIST
+    proxy = w.through_proxy()
     if proxy:
         cfg = f"opstend-{w.id}-egress-config"
         plan.append(
             Command(
                 ["podman", "secret", "create", "--replace", cfg, "-"],
                 tr("Store the outbound allowlist"),
-                stdin_text=_squid_config(w.network.egress_hosts),
+                stdin_text=_squid_config(w.network.egress_hosts, w.ways()),
                 undo=["podman", "secret", "rm", cfg],
                 check=True,
             )
@@ -822,7 +834,7 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
         for s in w.services
         for i, _f in enumerate(x for x in w.files if x["service"] == s.name)
     ]
-    if Egress(w.network.egress) == Egress.ALLOWLIST:
+    if w.through_proxy():
         files.append(f"opstend-{w.id}-egress-config")
     for name in files:
         plan.append(
@@ -922,6 +934,17 @@ def isolation_summary(
             ),
         },
         {"ok": reach_ok, "text": reach_text},
+        *(
+            {
+                "ok": True,
+                "text": tr(
+                    "May also reach the service it uses at {address} on port {port}, and nothing else there.",
+                    address=address,
+                    port=port,
+                ),
+            }
+            for address, port in w.ways()
+        ),
         {
             "ok": True,
             "text": tr(

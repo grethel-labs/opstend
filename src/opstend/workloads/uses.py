@@ -1,0 +1,865 @@
+"""Applications that use services of the fleet.
+
+An adapter says `uses: [{slot: vulnerability-data}]`. OpsTend then gives the application
+what it needs, so that nobody types an address or a key:
+
+* **where**: environment variables `OPSTEND_<SLOT>_URL` (the base address) and, for a
+  service that speaks TLS with its own authority, `OPSTEND_<SLOT>_CA_FILE` (a file with
+  the certificate authority to trust). `<SLOT>` is the slot's name in capitals with
+  underscores: `VULNERABILITY_DATA`, `AI_MODEL`.
+* **who**: `OPSTEND_<SLOT>_TOKEN`, a key made for this application alone. The service makes
+  it when OpsTend asks (the provider's action `client-key-add`), OpsTend keeps it sealed
+  like every secret of the application and never shows it again, and the service can
+  switch it off (`client-key-revoke`) without touching any other. One application's key
+  opens one service, and not another application's place in it.
+* **how it gets there**: the application's network stays closed. Its way out is the
+  outbound proxy that every application with an allowlist has, which may open exactly the
+  address and port of the service, and the host firewall gets the same single way.
+
+What is wired is kept in the application's record (`wiring`), so that every rebuild, move
+and restore starts it the same way. The reconciler compares that with where the services
+are now and proposes the job `workload.rewire` when they differ (the service moved, was
+installed after the application, its authority or key changed, or its key was refused).
+Nodes that do not know this yet (`FEATURE`) hold it back: see `ready`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import ipaddress
+import json
+import logging
+import re
+import secrets as pysecrets
+import ssl
+import time
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
+
+import httpx
+
+from opstend.core.models import NodeState
+from opstend.deploy.spec import EnvVar
+from opstend.entry.hostside import HostRules, Reach
+from opstend.i18n import tr
+from opstend.system_services import Slot, titles
+from opstend.workloads.models import (
+    USABLE_SLOTS,
+    Egress,
+    Environment,
+    Wired,
+    Workload,
+    WorkloadState,
+)
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+
+log = logging.getLogger("opstend.uses")
+
+FEATURE = "service-uses"  # in a node's feature list: it keeps applications wired
+ADD = "client-key-add"  # the provider's action: makes a key for the client named by its argument
+REVOKE = "client-key-revoke"  # the provider's action: switches that key off
+PENDING = "uses.revoke"  # store meta: keys that could not be switched off yet
+APPLIED = "uses.applied"  # store meta: host id -> digest of the ways it was given
+OPSTEND = "/opt/opstend/current/bin/opstend"
+KEY_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]{24,512}")
+CHECK_EVERY = 600.0  # seconds between asking a service whether it still accepts a key
+# Set by tests: every client then talks to this instead of the network.
+transport: httpx.AsyncBaseTransport | None = None
+
+
+# -- what the application is told ------------------------------------------------------------
+
+
+def slug(slot: str) -> str:
+    return slot.upper().replace("-", "_")
+
+
+@dataclass(frozen=True)
+class Names:
+    url: str
+    token: str
+    ca_file: str
+    ca_path: str  # where the authority is mounted in the container
+
+
+def names(slot: str) -> Names:
+    """The environment variables of a slot, and the file that holds its authority."""
+    base = f"OPSTEND_{slug(slot)}"
+    return Names(
+        f"{base}_URL", f"{base}_TOKEN", f"{base}_CA_FILE", f"/run/secrets/opstend-{slot}-ca.pem"
+    )
+
+
+def strip(w: Workload) -> Workload:
+    """`w` without anything that was given for the services it uses: the variables, the
+    keys, the authority files and the record. A copy for trials gets this: no key, no way.
+    """
+    out = w.model_copy(deep=True)
+    every = [names(slot) for slot in USABLE_SLOTS]
+    gone = {n for x in every for n in (x.url, x.token, x.ca_file)}
+    for service in out.services:
+        service.env = [e for e in service.env if e.name not in gone]
+    out.secrets = {k: v for k, v in out.secrets.items() if k not in gone}
+    paths = {x.ca_path for x in every}
+    out.files = [f for f in out.files if f.get("path") not in paths]
+    out.wiring = []
+    return out
+
+
+def apply(w: Workload, wired: list[Wired]) -> Workload:
+    """`w` with the variables, key and authority files for what it was given."""
+    out = strip(w)
+    for x in wired:
+        n = names(x.slot)
+        receivers = [s for s in out.services if x.service in (None, s.name)]
+        for service in receivers:
+            service.env.append(EnvVar(name=n.url, value=x.url))
+            service.env.append(EnvVar(name=n.token, secret=True, required=True))
+            if x.ca_pem:
+                service.env.append(EnvVar(name=n.ca_file, value=n.ca_path))
+                out.files.append({"service": service.name, "path": n.ca_path, "content": x.ca_pem})
+        out.secrets[n.token] = x.secret_id
+    out.wiring = list(wired)
+    return out
+
+
+# -- where the services are -------------------------------------------------------------------
+
+
+class Unavailable(Exception):
+    """A service cannot be given to an application now, and why, in the reader's language.
+    `kind`: `missing` (the fleet has none), `unable` (it is not run by OpsTend, or cannot
+    make keys per client), `stopped`, `waiting` (nodes that do not know this yet).
+    """
+
+    def __init__(self, text: Any, kind: str = "missing") -> None:
+        super().__init__(str(text))
+        self.text = text
+        self.kind = kind
+
+
+@dataclass(frozen=True)
+class Provided:
+    """A service as it is now."""
+
+    slot: str
+    workload: str  # the application that runs it
+    url: str
+    ca_pem: str
+    address: str
+    port: int
+
+
+def _title(slot: str) -> Any:
+    return titles()[Slot(slot)]
+
+
+def _endpoint(slot: str, workload: str, url: str, ca_pem: str) -> Provided:
+    parts = urlsplit(url)
+    try:
+        address = str(ipaddress.IPv4Address(parts.hostname or ""))
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        raise Unavailable(
+            tr(
+                "The {service} service is at {url}. An application can only be connected to a "
+                "service at an IPv4 address.",
+                service=_title(slot),
+                url=url[:200],
+            ),
+            "unable",
+        ) from None
+    return Provided(slot, workload, url.rstrip("/"), ca_pem, address, port)
+
+
+def _running(rt: Runtime, slot: str, workload: str) -> None:
+    doc = rt.store.get("workload", workload) or {}
+    if doc.get("state") != WorkloadState.RUNNING:
+        raise Unavailable(
+            tr("The {service} service is not running at the moment.", service=_title(slot)),
+            "stopped",
+        )
+
+
+def _none(slot: str) -> Unavailable:
+    return Unavailable(
+        tr(
+            "There is no {service} service in this fleet yet. Set one up under System services.",
+            service=_title(slot),
+        )
+    )
+
+
+def _not_ours(slot: str) -> Unavailable:
+    return Unavailable(
+        tr(
+            "The {service} service is not run by OpsTend, so OpsTend cannot give an application a "
+            "key of its own for it.",
+            service=_title(slot),
+        ),
+        "unable",
+    )
+
+
+def _vulnerability_data(rt: Runtime) -> Provided:
+    from opstend import vulndata
+
+    slot = Slot.VULNERABILITY_DATA.value
+    settings = vulndata.load(rt)
+    provider = str(settings.provider)
+    if provider == "external":
+        raise _not_ours(slot)
+    if provider != "managed" or not settings.workload:
+        raise _none(slot)
+    _running(rt, slot, settings.workload)
+    try:
+        url, ca_pem = vulndata.managed_connection(rt, settings.workload)
+    except RuntimeError as exc:
+        raise Unavailable(str(exc), "stopped") from exc
+    if not url:
+        raise Unavailable(
+            tr("The {service} service is not running at the moment.", service=_title(slot)),
+            "stopped",
+        )
+    return _endpoint(slot, settings.workload, url, ca_pem)
+
+
+def _ai_model(rt: Runtime) -> Provided:
+    from opstend import model_service
+
+    slot = Slot.AI_MODEL.value
+    managed = model_service.load(rt)
+    if managed is None:
+        if rt.ai.usable(rt.ai.active) is not None:
+            raise _not_ours(slot)
+        raise _none(slot)
+    _running(rt, slot, managed.workload)
+    config = rt.ai.provider(managed.provider)
+    if config is None or not config.url:
+        raise Unavailable(
+            tr("The {service} service is not running at the moment.", service=_title(slot)),
+            "stopped",
+        )
+    return _endpoint(slot, managed.workload, config.url, config.ca_pem or "")
+
+
+RESOLVERS = {Slot.VULNERABILITY_DATA.value: _vulnerability_data, Slot.AI_MODEL.value: _ai_model}
+
+
+def old_nodes(rt: Runtime) -> list[str]:
+    """Nodes that do not know this feature: an application wired now would lose its wiring
+    where one of them rebuilds it. Empty in the demo."""
+    if rt.demo:
+        return []
+    return sorted(
+        n.name
+        for n in rt.fleet().nodes()
+        if NodeState(n.state) != NodeState.LEFT and FEATURE not in n.features
+    )
+
+
+def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
+    """Nodes of an earlier version read a stored adapter strictly and would refuse one that
+    says which services it uses, which breaks everything that node does with adapters. So
+    such an adapter is not stored while one of them is in the fleet."""
+    data = command.get("data")
+    if command.get("kind") != "adapter" or command.get("op") != "put" or not isinstance(data, dict):
+        return
+    if data.get("uses") and (old := old_nodes(rt)):
+        raise RuntimeError(
+            tr(
+                "Update OpsTend on these nodes first: {names}. An older version would not keep "
+                "an application connected to the services it uses.",
+                names=", ".join(old),
+            )
+        )
+
+
+def provided(rt: Runtime, slot: str) -> Provided:
+    """The service now, or `Unavailable` with the reason."""
+    if old := old_nodes(rt):
+        raise Unavailable(
+            tr(
+                "Update OpsTend on these nodes first: {names}. An older version would not keep "
+                "an application connected to the services it uses.",
+                names=", ".join(old),
+            ),
+            "waiting",
+        )
+    return RESOLVERS[slot](rt)
+
+
+def _actions(rt: Runtime, found: Provided) -> tuple[Any, Any]:
+    """The actions of the provider that make and revoke a client's key."""
+    from opstend.actions import running_adapter
+
+    adapter = running_adapter(rt.store, found.workload)
+    listed = {a.id: a for a in (adapter.actions if adapter else [])}
+    for needed in (ADD, REVOKE):
+        if needed not in listed:
+            raise Unavailable(
+                tr(
+                    "The {service} service cannot give each application a key of its own yet: its "
+                    "adapter has no action {action}. Update the adapter of the service.",
+                    service=_title(found.slot),
+                    action=needed,
+                ),
+                "unable",
+            )
+    return listed[ADD], listed[REVOKE]
+
+
+# -- keys ---------------------------------------------------------------------------------------
+
+
+async def _run(rt: Runtime, workload: str, action: Any, key_name: str) -> str:
+    """The provider's action with the key's name as its last argument, in a one-off
+    container beside the service. `key_name` is checked: it is never an option."""
+    if not KEY_NAME.fullmatch(key_name):
+        raise ValueError("a key name is lowercase letters, digits and dashes")
+    if rt.demo:
+        return "demo-" + pysecrets.token_urlsafe(32) if action.id == ADD else ""
+    live: Any = rt.backend  # only the live backend runs commands in containers
+    return str(
+        await live.backup_ops().run_command(workload, [*action.command, key_name], action.service)
+    )
+
+
+def _said(text: str) -> str:
+    return " ".join(text.split())[:200]
+
+
+async def issue(rt: Runtime, found: Provided, key_name: str) -> str:
+    """A new key at the service for the client `key_name`. It is returned to the caller
+    and nowhere else: never logged, never part of an error."""
+    add, _revoke = _actions(rt, found)
+    try:
+        output = await _run(rt, found.workload, add, key_name)
+    except RuntimeError as exc:
+        raise Unavailable(
+            tr(
+                "The {service} service did not make a key: {reason}",
+                service=_title(found.slot),
+                reason=_said(str(exc)),
+            ),
+            "unable",
+        ) from None
+    first = next((line.strip() for line in output.splitlines() if line.strip()), "")
+    if not TOKEN.fullmatch(first):
+        raise Unavailable(
+            tr(
+                "The {service} service did not print a key where its action {action} should.",
+                service=_title(found.slot),
+                action=ADD,
+            ),
+            "unable",
+        )
+    return first
+
+
+async def revoke(rt: Runtime, provider: str, key_name: str) -> bool:
+    """Switch the key off at the service. False when that could not be done now: the key
+    is then kept in a list and tried again (`settle`). A service that is gone took its
+    keys with it."""
+    doc = rt.store.get("workload", provider)
+    if doc is None or doc.get("state") in (WorkloadState.REMOVED, WorkloadState.EXPIRED):
+        return True
+    from opstend.actions import running_adapter
+
+    adapter = running_adapter(rt.store, provider)
+    action = next((a for a in (adapter.actions if adapter else []) if a.id == REVOKE), None)
+    if action is None:
+        return True  # it cannot make keys either: there is nothing to switch off
+    try:
+        await _run(rt, provider, action, key_name)
+    except Exception as exc:
+        log.warning("a key of %s could not be switched off yet: %s", provider, _said(str(exc)))
+        return False
+    return True
+
+
+def _pending(rt: Runtime) -> list[dict[str, str]]:
+    return [x for x in json.loads(rt.store.meta(PENDING) or "[]") if isinstance(x, dict)]
+
+
+async def _keep_pending(rt: Runtime, items: list[dict[str, str]]) -> None:
+    value = json.dumps(sorted(items, key=lambda x: (x["provider"], x["key_name"])))
+    if value != (rt.store.meta(PENDING) or "[]"):
+        await rt.write({"op": "meta", "key": PENDING, "value": value})
+
+
+async def settle(rt: Runtime) -> None:
+    """Switch off the keys that could not be switched off when their application was
+    removed or given another key."""
+    left = []
+    for item in _pending(rt):
+        if not await revoke(rt, item["provider"], item["key_name"]):
+            left.append(item)
+    await _keep_pending(rt, left)
+
+
+async def _drop(rt: Runtime, old: list[Wired]) -> None:
+    """Switch the keys off and delete their secrets."""
+    later = _pending(rt)
+    for x in old:
+        if not await revoke(rt, x.provider, x.key_name):
+            later.append({"provider": x.provider, "key_name": x.key_name})
+        if rt.store.get("secret", x.secret_id) is not None:
+            await rt.write({"op": "delete", "kind": "secret", "id": x.secret_id})
+    await _keep_pending(rt, later)
+
+
+async def _seal(rt: Runtime, w: Workload, slot: str, key: str) -> str:
+    from opstend.workloads.manager import new_secret_id
+
+    secret_id = new_secret_id(w.id, f"uses-{slot}")
+    doc = await asyncio.to_thread(
+        rt.vault.seal,
+        secret_id,
+        key,
+        label=f"{w.name}: {slot}",
+        owner=f"workload/{w.id}",
+    )
+    await rt.write({"op": "put", "kind": "secret", "id": secret_id, "data": doc})
+    return secret_id
+
+
+# -- wiring ----------------------------------------------------------------------------------
+
+
+@dataclass
+class Line:
+    """What happened for one service, for the person: `state` is `wired` or a kind of
+    `Unavailable`."""
+
+    slot: str
+    state: str
+    text: Any
+    required: bool = False
+
+
+@dataclass
+class Outcome:
+    wired: list[Wired] = field(default_factory=list)
+    lines: list[Line] = field(default_factory=list)
+    made: list[Wired] = field(default_factory=list)  # keys made now (undone if the change fails)
+    old: list[Wired] = field(default_factory=list)  # keys that are no longer needed
+    blocked: Any = ""  # why a required service stops the start
+
+    def fields(self, w: Workload) -> dict[str, Any]:
+        """The parts of the application's record that wiring changes."""
+        now = apply(w, self.wired).model_dump(mode="json")
+        return {k: now[k] for k in ("services", "secrets", "files", "wiring")}
+
+
+def _key_name(workload: str) -> str:
+    return f"{workload}-{pysecrets.token_hex(3)}"
+
+
+def _same(old: Wired, found: Provided) -> bool:
+    """The key still belongs to this service: the same application, the same authority."""
+    return old.provider == found.workload and old.ca_pem == found.ca_pem
+
+
+async def wire(rt: Runtime, w: Workload, rotate: bool = False) -> Outcome:
+    """Work out what `w` is given for the services it uses, making keys where it has none
+    for the service as it is now. Nothing is stored about the application, only the new
+    keys' secrets: the caller saves `Outcome.fields` with the change it makes, and calls
+    `done` when that worked or `undo` when it did not. Only production applications are
+    wired; a sandbox or a copy for a trial is never given a key.
+    """
+    out = Outcome()
+    if w.environment != Environment.PRODUCTION:
+        return out
+    held = {x.slot: x for x in w.wiring}
+    for use in w.uses:
+        try:
+            found = provided(rt, use.slot)
+            before = held.get(use.slot)
+            reuse = before is not None and not rotate and _same(before, found)
+            if before is not None and reuse:
+                key_name, secret_id = before.key_name, before.secret_id
+            else:
+                key_name = _key_name(w.id)
+                key = await issue(rt, found, key_name)
+                secret_id = await _seal(rt, w, use.slot, key)
+            x = Wired(
+                slot=use.slot,
+                service=use.service,
+                url=found.url,
+                ca_pem=found.ca_pem,
+                provider=found.workload,
+                address=found.address,
+                port=found.port,
+                key_name=key_name,
+                secret_id=secret_id,
+            )
+            out.wired.append(x)
+            if not reuse:
+                out.made.append(x)
+                if before is not None:
+                    out.old.append(before)
+            out.lines.append(
+                Line(
+                    use.slot,
+                    "wired",
+                    tr(
+                        "Connected to the {service} service at {url}, with a key of its own.",
+                        service=_title(use.slot),
+                        url=found.url,
+                    ),
+                    use.required,
+                )
+            )
+        except Unavailable as exc:
+            before = held.get(use.slot)
+            if before is not None:  # it keeps what it has: the service is only away now
+                out.wired.append(before)
+            out.lines.append(Line(use.slot, exc.kind, exc.text, use.required))
+            if use.required and before is None:
+                out.blocked = tr(
+                    "{name} needs the {service} service and was not started: {reason}",
+                    name=w.name,
+                    service=_title(use.slot),
+                    reason=exc.text,
+                )
+    declared = {u.slot for u in w.uses}
+    out.old += [x for x in w.wiring if x.slot not in declared]
+    return out
+
+
+async def done(rt: Runtime, out: Outcome) -> None:
+    """The change that used `out` worked: the keys it replaced are switched off."""
+    await _drop(rt, out.old)
+
+
+async def undo(rt: Runtime, out: Outcome) -> None:
+    """The change did not work: the keys made for it are switched off, and the application
+    keeps the ones it had."""
+    await _drop(rt, out.made)
+
+
+async def unwire(rt: Runtime, w: Workload) -> None:
+    """The application is removed: its keys are switched off and their secrets deleted,
+    whether it was removed with its data or not. A key is made again if it comes back."""
+    await _drop(rt, w.wiring)
+
+
+# -- the host firewall --------------------------------------------------------------------------
+
+
+def reaches(rt: Runtime, extra: list[Workload] | None = None) -> dict[str, set[Reach]]:
+    """Per host: the single ways out that the applications on it need for their services.
+    `extra` are applications as they are about to be."""
+    apps = {d["id"]: Workload.model_validate(d) for d in rt.store.list("workload")}
+    apps.update({w.id: w for w in extra or []})
+    out: dict[str, set[Reach]] = {}
+    for w in apps.values():
+        if (
+            not w.host_id
+            or not w.wiring
+            or w.environment != Environment.PRODUCTION
+            or w.state in (WorkloadState.REMOVED, WorkloadState.EXPIRED, WorkloadState.DRAFT)
+        ):
+            continue
+        egress = Egress(w.network.egress)
+        if egress == Egress.INTERNET and w.network.lan:
+            continue  # it reaches the local network anyway
+        network = w.network_name if egress == Egress.INTERNET else f"{w.network_name}-out"
+        out.setdefault(w.host_id, set()).update(
+            Reach(network=network, address=a, port=p) for a, p in w.ways()
+        )
+    return out
+
+
+def _digest(rules: HostRules) -> str:
+    return hashlib.sha256(rules.model_dump_json().encode()).hexdigest()[:16]
+
+
+async def sync_hosts(rt: Runtime, adding: list[Workload] | None = None) -> None:
+    """Give every host the ways its applications need, and take away those no application
+    needs any more. With `adding` (applications as they are about to be) ways are only
+    added: what an application has now keeps working until it is replaced."""
+    if rt.demo:
+        return
+    want = reaches(rt)
+    for host_id, more in reaches(rt, adding).items() if adding else []:
+        want[host_id] = want.get(host_id, set()) | more
+    try:
+        applied = {str(k): str(v) for k, v in json.loads(rt.store.meta(APPLIED) or "{}").items()}
+    except ValueError:
+        applied = {}
+    now = dict(applied)
+    for host_id in sorted(set(want) | set(applied)):
+        rules = HostRules(reach=sorted(want.get(host_id, set()), key=_order))
+        digest = _digest(rules)
+        if applied.get(host_id, _digest(HostRules())) == digest or host_id not in rt.machines:
+            continue
+        res = await rt.machines[host_id].runner.run(
+            [OPSTEND, "uses-apply"],
+            input_data=rules.model_dump_json().encode(),
+            check=False,
+            timeout=120,
+        )
+        if res.code != 0:
+            raise RuntimeError(
+                tr(
+                    "The way to the services of applications could not be set on {host}: {reason}",
+                    host=host_id,
+                    reason=_said(res.stderr or res.stdout) or "–",
+                )
+            )
+        now[host_id] = digest
+    now = {k: v for k, v in now.items() if v != _digest(HostRules())}
+    if now != applied:
+        await rt.write({"op": "meta", "key": APPLIED, "value": json.dumps(now, sort_keys=True)})
+
+
+def _order(r: Reach) -> tuple[str, str, int]:
+    return (r.network, r.address, r.port)
+
+
+def stale_hosts(rt: Runtime) -> bool:
+    """Whether the hosts were given other ways than the applications need now."""
+    if rt.demo:
+        return False
+    try:
+        applied = {str(k): str(v) for k, v in json.loads(rt.store.meta(APPLIED) or "{}").items()}
+    except ValueError:
+        return True
+    want = {h: _digest(HostRules(reach=sorted(r, key=_order))) for h, r in reaches(rt).items()}
+    return want != applied
+
+
+# -- looking after it -----------------------------------------------------------------------------
+
+
+def _live(rt: Runtime) -> list[Workload]:
+    return [
+        w
+        for w in (Workload.model_validate(d) for d in rt.store.list("workload"))
+        if w.environment == Environment.PRODUCTION and (w.uses or w.wiring)
+    ]
+
+
+def due(rt: Runtime, refused: set[str] | None = None) -> list[dict[str, Any]]:
+    """The running applications that are not wired as the services are now: `{workload,
+    reason}`. A service that is away changes nothing: the application keeps what it has."""
+    out = []
+    for w in _live(rt):
+        if w.state != WorkloadState.RUNNING:
+            continue
+        reasons: list[Any] = []
+        held = {x.slot: x for x in w.wiring}
+        for use in w.uses:
+            try:
+                found = provided(rt, use.slot)
+            except Unavailable:
+                continue
+            x = held.get(use.slot)
+            title = _title(use.slot)
+            if x is None:
+                reasons.append(tr("A {service} service is available now", service=title))
+            elif not _same(x, found):
+                reasons.append(tr("The {service} service is another one now", service=title))
+            elif (x.url, x.address, x.port) != (found.url, found.address, found.port):
+                reasons.append(tr("The {service} service is at another address now", service=title))
+            elif refused and w.id in refused:
+                reasons.append(
+                    tr("The {service} service no longer accepts the key of {name}",
+                       service=title, name=w.name)
+                )  # fmt: skip
+        if {x.slot for x in w.wiring} - {u.slot for u in w.uses}:
+            reasons.append(tr("Its adapter no longer says that it uses all of these services"))
+        if reasons:
+            reason = reasons[0]
+            for more in reasons[1:]:
+                reason = tr("{what}. {then}", what=reason, then=more)
+            out.append({"workload": w.id, "reason": reason})
+    return out
+
+
+async def check_keys(rt: Runtime, asked: dict[str, float]) -> set[str]:
+    """Ask each service whether it still accepts the key of every application wired to it,
+    at most every `CHECK_EVERY` seconds. Returns the applications whose key was refused.
+    A service that does not answer proves nothing."""
+    refused: set[str] = set()
+    now = time.monotonic()
+    for w in _live(rt):
+        if w.state != WorkloadState.RUNNING:
+            continue
+        for x in w.wiring:
+            key = f"{w.id}/{x.slot}"
+            if now - asked.get(key, -CHECK_EVERY) < CHECK_EVERY and key + "!" not in asked:
+                continue
+            asked[key] = now
+            asked.pop(key + "!", None)
+            if await accepted(rt, x) is False:
+                refused.add(w.id)
+                asked[key + "!"] = now  # asked again at the next round, until it is mended
+    return refused
+
+
+async def accepted(rt: Runtime, x: Wired) -> bool | None:
+    """Whether the service accepts the key: True, False (401 or 403), or None when it did
+    not answer."""
+    path = {Slot.VULNERABILITY_DATA.value: "/v1/status", Slot.AI_MODEL.value: "/models"}[x.slot]
+    try:
+        key = await asyncio.to_thread(rt.vault.reveal, x.secret_id)
+    except Exception:
+        return None
+    context: ssl.SSLContext | bool = True
+    if x.ca_pem:
+        context = ssl.create_default_context(cadata=x.ca_pem)
+    try:
+        async with httpx.AsyncClient(
+            verify=context, transport=transport, timeout=10.0, follow_redirects=False
+        ) as client:
+            answer = await client.get(x.url + path, headers={"Authorization": f"Bearer {key}"})
+    except (httpx.HTTPError, ssl.SSLError, OSError):
+        return None
+    if answer.status_code in (401, 403):
+        return False
+    return True if answer.status_code < 400 else None
+
+
+# -- what the person sees -----------------------------------------------------------------------
+
+
+def status(rt: Runtime, w: Workload) -> list[dict[str, Any]]:
+    """Per service the application uses: whether it is connected, and if not, why."""
+    out = []
+    held = {x.slot: x for x in w.wiring}
+    for use in w.uses:
+        x = held.get(use.slot)
+        entry: dict[str, Any] = {
+            "service": use.slot,
+            "title": _title(use.slot),
+            "required": use.required,
+            "connected": x is not None,
+            "url": x.url if x else None,
+        }
+        if x is None:
+            try:
+                provided(rt, use.slot)
+                entry["text"] = tr(
+                    "A {service} service is available now. {name} is connected to it next.",
+                    service=_title(use.slot),
+                    name=w.name,
+                )
+            except Unavailable as exc:
+                entry["text"] = exc.text
+        out.append(entry)
+    return out
+
+
+def preview(rt: Runtime, w: Workload) -> tuple[Any, list[Any]]:
+    """Before an application is installed: why a required service stops it, and one
+    sentence for every service it can use."""
+    blocked: Any = ""
+    notes: list[Any] = []
+    if w.environment != Environment.PRODUCTION:
+        return blocked, notes
+    for use in w.uses:
+        try:
+            found = provided(rt, use.slot)
+            notes.append(
+                tr(
+                    "Is connected to the {service} service at {url}, with a key of its own.",
+                    service=_title(use.slot),
+                    url=found.url,
+                )
+            )
+        except Unavailable as exc:
+            if use.required:
+                blocked = blocked or tr(
+                    "{name} needs the {service} service and cannot be installed yet: {reason}",
+                    name=w.name,
+                    service=_title(use.slot),
+                    reason=exc.text,
+                )
+            else:
+                notes.append(
+                    tr(
+                        "Starts without the {service} service ({reason}) and is connected to it "
+                        "as soon as it is there.",
+                        service=_title(use.slot),
+                        reason=exc.text,
+                    )
+                )
+    return blocked, notes
+
+
+def waiting(rt: Runtime) -> list[Any]:
+    """For the incidents: running applications whose services are not there, so that
+    nobody is left wondering why an application does without them."""
+    out = []
+    for w in _live(rt):
+        if w.state != WorkloadState.RUNNING:
+            continue
+        held = {x.slot for x in w.wiring}
+        for use in w.uses:
+            if use.slot in held:
+                continue
+            try:
+                provided(rt, use.slot)
+            except Unavailable as exc:
+                out.append((w, use, exc))
+    return out
+
+
+# -- what the jobs call -----------------------------------------------------------------------
+
+
+def _workload(rt: Runtime, workload_id: str) -> Workload:
+    doc = rt.store.get("workload", workload_id)
+    if doc is None:
+        raise RuntimeError(tr("The application no longer exists."))
+    return Workload.model_validate(doc)
+
+
+async def action(rt: Runtime, what: str, p: dict[str, Any]) -> dict[str, Any]:
+    """`wire`: the fields of an application's record for the services it uses (a required
+    service that is not there raises, after the keys made for the others are switched off);
+    `done` / `undo`: the change that used them worked / did not; `unwire`: the application
+    is removed; `sync`: the hosts hold the ways applications need."""
+    if what == "wire":
+        w = _workload(rt, p["workload"])
+        out = await wire(rt, w, bool(p.get("rotate")))
+        if out.blocked:
+            await undo(rt, out)
+            raise RuntimeError(str(out.blocked))
+        try:
+            coming = apply(w, out.wired).model_copy(
+                update={
+                    "host_id": p.get("host") or w.host_id,
+                    "state": WorkloadState.DEPLOYING,
+                }
+            )
+            await sync_hosts(rt, [coming])
+        except Exception:
+            await undo(rt, out)
+            raise
+        return {"fields": out.fields(w), "outcome": out}
+    if what == "done":
+        await done(rt, p["outcome"])
+        await sync_hosts(rt)
+        return {}
+    if what == "undo":
+        await undo(rt, p["outcome"])
+        return {}
+    if what == "unwire":
+        w = _workload(rt, p["workload"])
+        await unwire(rt, w)
+        gone = strip(w).model_dump(mode="json")
+        return {k: gone[k] for k in ("services", "secrets", "files", "wiring")}
+    if what == "sync":
+        await settle(rt)
+        await sync_hosts(rt)
+        return {}
+    raise RuntimeError(f"unknown request {what}")

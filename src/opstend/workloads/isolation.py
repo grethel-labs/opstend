@@ -159,6 +159,11 @@ def apply() -> str:
 def _apply() -> str:
     networks = current_networks()
     entry = hostside.stored()
+    # What applications may reach of the services they use: more ways out of the same
+    # kind, kept in a file of their own.
+    entry = hostside.HostRules(
+        reach=[*entry.reach, *hostside.stored_uses().reach], guards=entry.guards
+    )
     if shutil.which("nft") is None:
         if not networks and entry.empty():
             return "nothing to isolate"

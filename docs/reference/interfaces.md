@@ -293,6 +293,67 @@ serves; it counts every application in the list as reached from the internet. Wi
 an entry and without *I run a reverse proxy myself* the list is empty (`provider` is
 `none`): public entries that are still stored are served by nothing.
 
+## Services an application uses
+
+An application says which services of the fleet it uses with `uses` in its
+[adapter](adapter.md), and nobody types an address or a key:
+
+```yaml
+uses:
+  - slot: vulnerability-data   # or: ai-model
+    required: false            # true: not installed or started without it
+    service: app               # the service of the application that gets the variables
+```
+
+Only `ai-model` and `vulnerability-data` can be used; any other id is refused when the
+adapter is checked, and the error lists the ones that can. Each slot is named once.
+
+**What the application gets.** On installation, and again whenever something changes,
+OpsTend gives the named container (all of them when `service` is empty):
+
+| Variable | Value |
+| --- | --- |
+| `OPSTEND_<SLOT>_URL` | The base address of the service (`<SLOT>` is the slot in capitals with underscores: `VULNERABILITY_DATA`, `AI_MODEL`) |
+| `OPSTEND_<SLOT>_TOKEN` | A key made for this application alone. It is a secret of the application: sealed, never shown, never logged |
+| `OPSTEND_<SLOT>_CA_FILE` | Path of a file with the certificate authority to trust (`/run/secrets/opstend-<slot>-ca.pem`); only for a service that speaks TLS with an authority of its own |
+
+The key is sent as `Authorization: Bearer <key>`. The application's network stays
+closed: its outbound proxy (or, with internet access, its network) may reach the one
+address and port of the service and nothing else there, in the proxy and in the host's
+workload firewall. The service must be reachable at an IPv4 address.
+
+**When something changes.** OpsTend keeps what it wired with the application and
+compares it with the services as they are. When a service moves or its address changes,
+the application is connected again (job `workload.rewire`, a backup first, tried on a
+copy of the data, back on failure) and keeps its key. When the service is another one
+(its authority changed) or refuses the key, the application gets a new key and the old
+one is switched off after the change worked. **Give new keys** (`POST
+/api/workloads/{id}/rewire` with `rotate`) does that on purpose. When the application is
+removed, its keys are switched off and deleted; a service that cannot be asked at that
+moment is asked again until it answers.
+
+**When there is no such service.** The application page and the preview say so, in the
+reader's language. With `required: false` (the default) it starts without the service
+and is connected when one is there; with `required: true` it is not installed or started.
+
+**Older nodes.** An application that uses a service runs only on hosts whose OpsTend
+keeps it wired (node feature `service-uses`). While an older node is in the fleet,
+nothing is wired and an adapter that names a service is not stored: an older node would
+refuse it.
+
+**What a service must offer** so that OpsTend can give each application a key of its
+own. OpsTend never hands on its own key. The service is an adapter OpsTend runs, with two
+actions of the adapter (see `actions`), run in a one-off container beside the service:
+
+| Action id | Command | Must |
+| --- | --- | --- |
+| `client-key-add` | the action's command, then the name of the client (lowercase letters, digits, dashes, at most 63) | make a key that opens this service only, with the least right it needs (read), and print it on the **first line** of its output; nothing else about the key is stored by OpsTend but the sealed key |
+| `client-key-revoke` | the action's command, then the same name | switch that key off, and no other, without a restart; asking again for a key already switched off is not an error |
+
+The service finds the key by comparing in constant time, and keeps the keys apart per
+client. A service that does not have the actions is reported to the person, and the
+application is not given a shared key instead.
+
 ## Not built
 
 **WebAuthn** passkeys; **ACME** certificates for OpsTend's own web app (published

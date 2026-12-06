@@ -29,7 +29,11 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 STATE = Path("/etc/opstend/entry.json")
-NETWORK = re.compile(r"opstend-wl-[a-z0-9][a-z0-9-]{0,40}")
+# The ways of applications to the services they use (see `opstend.workloads.uses`): the
+# same kind of rule, kept apart so that neither side rewrites the other's.
+USES = Path("/etc/opstend/uses.json")
+# An application's network, or the one of its outbound proxy (`-out`).
+NETWORK = re.compile(r"opstend-wl-[a-z0-9][a-z0-9-]{0,44}")
 
 
 def _ipv4(value: str) -> str:
@@ -111,10 +115,7 @@ def guard_lines(rules: HostRules) -> list[str]:
     return out
 
 
-def stored(path: Path = STATE) -> HostRules:
-    """What was applied last. A file that cannot be read is an error, not "no rules":
-    without its guards, ports would be open to the local network.
-    """
+def _read(path: Path) -> HostRules:
     try:
         text = path.read_text()
     except FileNotFoundError:
@@ -122,10 +123,25 @@ def stored(path: Path = STATE) -> HostRules:
     return HostRules.model_validate_json(text)
 
 
+def stored(path: Path = STATE) -> HostRules:
+    """What was applied last. A file that cannot be read is an error, not "no rules":
+    without its guards, ports would be open to the local network.
+    """
+    return _read(path)
+
+
+def stored_uses() -> HostRules:
+    """The ways of applications to the services they use, as applied last."""
+    return _read(USES)
+
+
 def apply(rules: HostRules, path: Path = STATE) -> str:
-    """As root: keep the state, then rebuild the workload firewall with it."""
+    """As root: keep the state, then rebuild the workload firewall with it. The ways of
+    applications to their services (`USES`) hold single ways out and nothing else."""
     if os.geteuid() != 0:
         raise PermissionError("must run as root")
+    if path == USES and rules.guards:
+        raise ValueError("the ways to services have no guards")
     from opstend.workloads import isolation
 
     previous = path.read_text() if path.exists() else None

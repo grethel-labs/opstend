@@ -35,7 +35,7 @@ from opstend.core.models import (
 )
 from opstend.core.policy import Category, Decision, Governor, SecurityTiming, Verdict
 from opstend.i18n import tr, trn
-from opstend.selfmanage import app_updates, backups, recovery, security_timing
+from opstend.selfmanage import app_updates, backups, recovery, security_timing, service_uses
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
 from opstend.updates.host_way_back import Way
@@ -73,6 +73,8 @@ class Observations:
     # Newer adapter versions: {"workload", "offer" (AdapterUpdate), "steps", "curated"}.
     adapter_updates: list[dict[str, Any]] = field(default_factory=list)
     hosts: list[Host] = field(default_factory=list)
+    # Applications to connect to the services they use again: {"workload", "reason"}.
+    rewires: list[dict[str, Any]] = field(default_factory=list)
     # role -> nodes it is assigned to; None when no placement is known
     roles: dict[str, list[str]] | None = None
     publications: dict[str, str] = field(default_factory=dict)  # service id -> publication id
@@ -466,6 +468,7 @@ class Reconciler:
             obs.app_notes, obs.findings,
         )  # fmt: skip
         # The setting for security updates decides which of them run at once.
+        out += service_uses.propose(obs.rewires, obs.name)
         security_timing.apply(out, self.governor.policy.security_updates)
         out += backups.propose(
             obs.workloads,

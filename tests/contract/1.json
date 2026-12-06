@@ -1337,6 +1337,12 @@
    ],
    "body": []
   },
+  "POST /api/workloads/{workload_id}/rewire": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
   "POST /api/workloads/{workload_id}/secrets/{name}/reveal": {
    "required": [
     "path:name",
@@ -1701,6 +1707,9 @@
   "adapter:SmokeTest.service",
   "adapter:Target.env",
   "adapter:Target.service",
+  "adapter:Use.required",
+  "adapter:Use.service",
+  "adapter:Use.slot",
   "adapter:VolumeSpec.backup",
   "adapter:VolumeSpec.name",
   "adapter:VolumeSpec.path",
@@ -1725,6 +1734,7 @@
   "adapter:status",
   "adapter:tests",
   "adapter:update",
+  "adapter:uses",
   "adapter:version",
   "apply:Admin.name",
   "apply:Admin.password",
