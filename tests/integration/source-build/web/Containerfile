@@ -1,0 +1,9 @@
+# A tiny web application without a published image, for trying a build from source on
+# real hosts (see docs/adapters.md#building-from-source). Its build needs pypi.org and
+# files.pythonhosted.org; OpsTend proposes both from the `pip install` below.
+FROM docker.io/library/python:3.13-alpine
+RUN pip install --no-cache-dir flask==3.1.0
+COPY app.py /app/app.py
+USER 1000
+EXPOSE 8080
+CMD ["python", "/app/app.py"]

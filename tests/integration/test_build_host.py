@@ -3,7 +3,7 @@
 image carried as an OCI archive the way it travels to another host.
 
 The source is this repository at the commit under test; the Containerfile is
-`tests/integration/build/Containerfile`. Its build tries the allowed host, another host
+`tests/integration/source-build/Containerfile`. Its build tries the allowed host, another host
 through the proxy and the allowed host without the proxy, and writes down what it
 reached. Every command goes through the rules of the root agent.
 
@@ -27,7 +27,7 @@ from opstend.builder.built import containerfile_path
 pytestmark = pytest.mark.entry
 
 REPOSITORY = os.environ.get("BUILD_REPOSITORY", "https://github.com/grethel-labs/opstend")
-CONTEXT = "tests/integration/build"
+CONTEXT = "tests/integration/source-build"
 ALLOWED = "github.com"
 
 
@@ -52,7 +52,7 @@ def leftovers(build_id: str) -> list[str]:
 
 
 async def test_an_image_is_built_sealed_in_scanned_and_carried(commit):
-    containerfile = open(os.path.join(os.path.dirname(__file__), "build", "Containerfile")).read()
+    containerfile = open(os.path.join(os.path.dirname(__file__), "source-build", "Containerfile")).read()
     req = image.Request(
         build_id="ci1",
         repository=REPOSITORY,
