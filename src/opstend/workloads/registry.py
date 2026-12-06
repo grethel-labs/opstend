@@ -8,7 +8,9 @@ redirects are not followed, so an image name cannot point OpsTend into your netw
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import ipaddress
+import json
 import re
 import socket
 from collections.abc import Awaitable, Callable
@@ -26,6 +28,10 @@ MANIFESTS = ", ".join(
     ]
 )
 MAX_PAGES = 40
+MAX_DOCUMENT = 1024 * 1024  # a manifest or an image's configuration is far smaller
+MAX_REDIRECTS = 3
+# What OpsTend reads of an image's labels and annotations (OCI image spec).
+LABELS = ("org.opencontainers.image.source", "org.opencontainers.image.version")
 # 1, 1.2, v1.2.3 and the same with a suffix such as -alpine.
 VERSION = re.compile(r"v?(\d{1,6}(?:\.\d{1,6}){0,3})(-[A-Za-z][A-Za-z0-9.]*)?")
 
@@ -126,13 +132,21 @@ class Registry:
         method: str,
         url: str,
         headers: dict[str, str],
+        stream: bool = False,
     ) -> httpx.Response:
+        """One request, with a token when the registry asks for one. With `stream` the
+        body is not read yet: the caller reads it and closes the response."""
         await self._check(url)
-        response = await client.request(method, url, headers=headers)
+        response = await client.send(
+            client.build_request(method, url, headers=headers), stream=stream
+        )
         if response.status_code == 401:
+            await response.aclose()
             token = await self._token(client, response.headers.get("www-authenticate", ""))
             headers["Authorization"] = f"Bearer {token}"
-            response = await client.request(method, url, headers=headers)
+            response = await client.send(
+                client.build_request(method, url, headers=headers), stream=stream
+            )
         return response
 
     def _base(self, image: str) -> tuple[str, str]:
@@ -181,6 +195,90 @@ class Registry:
         if response.status_code != 200 or not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
             raise RegistryError(f"no such version ({response.status_code})")
         return value
+
+    async def _document(
+        self, client: httpx.AsyncClient, url: str, headers: dict[str, str]
+    ) -> bytes:
+        """A manifest or a blob, at most `MAX_DOCUMENT` bytes. A registry may send a
+        blob from elsewhere (Docker Hub from its content network): a redirect is followed
+        only to another public address, and without the registry's token.
+        """
+        response = await self._request(client, "GET", url, dict(headers), stream=True)
+        try:
+            for _hop in range(MAX_REDIRECTS):
+                if response.status_code not in (301, 302, 303, 307, 308):
+                    break
+                await response.aclose()
+                url = urljoin(url, response.headers.get("location", ""))
+                await self._check(url)
+                response = await client.send(client.build_request("GET", url), stream=True)
+            if response.status_code != 200:
+                raise RegistryError(f"reading the image returned {response.status_code}")
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                body += chunk
+                if len(body) > MAX_DOCUMENT:
+                    raise RegistryError("the registry sent too much")
+            return bytes(body)
+        finally:
+            await response.aclose()
+
+    async def labels(self, image: str) -> dict[str, str]:
+        """The labels and annotations in `LABELS` of an image, by tag or digest: those of
+        its multi-architecture index first, then those of the image for linux/amd64 (or
+        the first one) and its configuration. A configuration is taken only if its bytes
+        match the digest the manifest names.
+        """
+        base, suffix = self._base(image)
+        tag, digest = tag_and_digest(suffix)
+        reference = digest or tag
+        if not reference:
+            raise RegistryError("a tag is needed")
+        found: dict[str, str] = {}
+
+        def keep(values: object) -> None:
+            if isinstance(values, dict):
+                for key in LABELS:
+                    value = values.get(key)
+                    if isinstance(value, str) and value and key not in found:
+                        found[key] = value[:500]
+
+        try:
+            async with httpx.AsyncClient(timeout=20, transport=self.transport) as client:
+                accept = {"Accept": MANIFESTS}
+                doc = json.loads(
+                    await self._document(client, f"{base}/manifests/{reference}", accept)
+                )
+                keep(doc.get("annotations"))
+                if doc.get("manifests"):
+                    images = [
+                        m for m in doc["manifests"]
+                        if (m.get("platform") or {}).get("os") not in (None, "unknown")
+                    ]  # fmt: skip
+                    chosen = next(
+                        (m for m in images if m["platform"].get("architecture") == "amd64"),
+                        images[0] if images else None,
+                    )
+                    if chosen is None or not re.fullmatch(
+                        r"sha256:[0-9a-f]{64}", str(chosen.get("digest"))
+                    ):
+                        return found
+                    doc = json.loads(
+                        await self._document(client, f"{base}/manifests/{chosen['digest']}", accept)
+                    )
+                    keep(doc.get("annotations"))
+                config = str((doc.get("config") or {}).get("digest", ""))
+                if not re.fullmatch(r"sha256:[0-9a-f]{64}", config):
+                    return found
+                blob = await self._document(client, f"{base}/blobs/{config}", {})
+                if "sha256:" + hashlib.sha256(blob).hexdigest() != config:
+                    raise RegistryError("the image's configuration does not match its digest")
+                keep((json.loads(blob).get("config") or {}).get("Labels"))
+        except httpx.HTTPError as exc:
+            raise RegistryError(f"the registry did not answer ({type(exc).__name__})") from exc
+        except (ValueError, AttributeError, TypeError) as exc:
+            raise RegistryError("the registry sent something unreadable") from exc
+        return found
 
 
 def parse_version(tag: str) -> tuple[tuple[int, ...], str] | None:

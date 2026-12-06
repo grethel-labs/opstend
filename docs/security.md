@@ -218,6 +218,14 @@ to do. When the service does not answer, one finding and one incident say since 
 why; what was known stays, and the scan uses the built-in lookup meanwhile unless you
 turned that off.
 
+Besides the flaws in an image's packages, the scan reports the **security advisories of
+the application's own software** that its running version is in: GitHub's advisories of
+its source repository and OSV's entries for it, read when OpsTend looks for new versions
+(see [Application updates](app-updates.md#release-notes-and-security-advisories)). They
+are findings of the same kind and ranked the same way; they leave GitHub and OSV the
+repository's name and the running version, nothing else. A version that fixes one is
+offered more urgently, never installed by itself where it would otherwise ask.
+
 A finding keeps the day it was first seen. One that a later scan no longer finds is
 shown as fixed for 30 days.
 

@@ -42,7 +42,8 @@ const list = (value: unknown): Row[] => (Array.isArray(value) ? (value as Row[])
 const body = (get: Record<string, Answer>, path: string) => (get[path]?.status === 200 ? get[path].body : null);
 const join = (...parts: unknown[]) => parts.filter((p) => p !== null && p !== undefined && p !== "").map((p) => clean(p)).join(" · ");
 
-/** The recorded state as short sections, most urgent first, cut to `budget` characters. */
+/** The recorded state as short sections, most urgent first, cut to `budget` characters:
+ * every section keeps at least its first line while there is room. */
 export function buildContext(get: Record<string, Answer>, budget = WINDOW.data): string {
   const overview = (body(get, "/api/overview") ?? {}) as Row;
   const security = (body(get, "/api/security") ?? {}) as Row;
@@ -70,20 +71,24 @@ export function buildContext(get: Record<string, Answer>, budget = WINDOW.data):
     ["Available updates", list(updates.updates).map((u) => `- ${join(u.target, u.notes, `${String(u.current)} → ${String(u.available)}`, u.security ? "security" : "")}`)],
   ];
 
-  const out: string[] = [];
+  // First the heading and first line of every section, in order, so that a long list of
+  // incidents cannot leave out the hosts; then the rest of each section, in order.
+  const kept = sections.map(() => 0);
   let used = 0;
-  for (const [title, lines] of sections) {
-    if (!lines.length) continue;
-    const head = `${title}:`;
-    if (used + head.length + 1 > budget) break;
-    out.push(head);
-    used += head.length + 1;
-    for (const line of lines) {
-      if (used + line.length + 1 > budget) break;
-      out.push(line);
-      used += line.length + 1;
+  sections.forEach(([title, lines], i) => {
+    const cost = lines.length ? title.length + 2 + lines[0].length + 1 : 0;
+    if (cost && used + cost <= budget) {
+      kept[i] = 1;
+      used += cost;
     }
-  }
+  });
+  sections.forEach(([, lines], i) => {
+    while (kept[i] && kept[i] < lines.length && used + lines[kept[i]].length + 1 <= budget) {
+      used += lines[kept[i]].length + 1;
+      kept[i] += 1;
+    }
+  });
+  const out = sections.flatMap(([title, lines], i) => (kept[i] ? [`${title}:`, ...lines.slice(0, kept[i])] : []));
   return out.join("\n");
 }
 

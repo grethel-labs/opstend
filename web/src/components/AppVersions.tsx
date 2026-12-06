@@ -3,17 +3,34 @@ import { api } from "../api";
 import { Card, Empty, Pill } from "./ui";
 import { Icon } from "./Icon";
 import { href, useData, useT, useLang, when } from "../lib";
+import { blocks, type Alert, type Inline, type Line, type Mark } from "./releaseText";
 
+export type { Mark } from "./releaseText";
+/** One release between the running and the offered version. Its text is written by others:
+ * a small, safe part of its Markdown is shown as structure (releaseText.ts), never as HTML. */
+export type ReleaseNote = { tag: string; name: string; published: string; url: string; cut: boolean; lines: Line[] };
+export type Notes = { source: string; via: string; problem: string; releases: ReleaseNote[]; more: number; marks: Mark[]; fixes: string[] };
+/** A security advisory the running version is in. */
+export type Advisory = {
+  id: string; cve: string | null; summary: string; severity: string; url: string; fixed: string | null;
+  service: string; version: string; fixed_by: string | null; kev: boolean;
+};
 export type VersionItem = {
   service: string; current: string; candidate: string; kind: "rebuild" | "patch" | "minor" | "major";
-  failed: { reason: string; at: string } | null;
+  failed: { reason: string; at: string } | null; notes?: Notes | null;
 };
 /** A newer version of the application's adapter: what it changes, in plain words. */
 export type AdapterOffer = {
   current: string | null; version: string; images: Record<string, string>; changes: string[];
   asks: boolean; fixes_only: boolean; blocked: string; failed: { reason: string; at: string } | null;
 };
-export type Versions = { workload: string; name: string; policy: "automatic" | "ask" | "off"; checked_at: string | null; error: string; items: VersionItem[]; adapter: AdapterOffer | null };
+export type Versions = {
+  workload: string; name: string; policy: "automatic" | "ask" | "off"; checked_at: string | null; error: string; items: VersionItem[]; adapter: AdapterOffer | null;
+  advisories?: Advisory[]; advisory_problems?: { service: string; text: string }[];
+};
+
+/** Only addresses on the web: whatever an answer says, a link never runs anything. */
+const external = (url: string) => (url.startsWith("https://") ? url : undefined);
 
 /** The version of an image: its tag, also when it is pinned by digest (name:1.2@sha256:…). */
 const tag = (image: string) => {
@@ -41,7 +58,7 @@ export function VersionLine({ item }: { item: VersionItem }) {
   const t = useT();
   const kinds = useKinds();
   return (
-    <span><b>{item.service}</b> <span className="mono">{item.kind === "rebuild" ? t("{version}, new image", { version: tag(item.current) }) : `${tag(item.current)} → ${tag(item.candidate)}`}</span> <span className="muted">· {beyondLevel(item) ? kinds.minor : kinds[item.kind]}</span></span>
+    <span><b>{item.service}</b> <span className="mono">{item.kind === "rebuild" ? t("{version}, new image", { version: tag(item.current) }) : `${tag(item.current)} → ${tag(item.candidate)}`}</span> <span className="muted">· {beyondLevel(item) ? kinds.minor : kinds[item.kind]}</span>{(item.notes?.fixes.length ?? 0) > 0 && <> <Pill state="high">{t("Fixes a security advisory")}</Pill></>}</span>
   );
 }
 
@@ -84,11 +101,12 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
       )}
       {error && <div className="banner warn small">{error}</div>}
       {data.error && <div className="banner warn small">{t("Not every version could be looked up: {error}", { error: data.error })}</div>}
+      <Advisories data={data} />
       {data.adapter && <AdapterUpdate offer={data.adapter} canAct={canAct} onUpdate={() => onAction("update", { adapter: data.adapter?.version })} />}
       {data.items.length === 0 && !data.adapter && <Empty>{data.checked_at ? t("Up to date, checked {when}.", { when: when(data.checked_at, lang) }) : t("Not checked yet.")}</Empty>}
       {together.length > 0 && (
         <div className="item small">
-          {together.map((i) => <VersionLine key={i.service + i.candidate} item={i} />)}
+          {together.map((i) => <div key={i.service + i.candidate}><VersionLine item={i} /><ReleaseNotes notes={i.notes} /></div>)}
           {canAct && <div><button className="btn small primary" onClick={() => update(together)}>{t("Update")}</button></div>}
         </div>
       )}
@@ -97,10 +115,134 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
           <div className="row between"><VersionLine item={i} />{i.failed && <Pill state="failed">{t("Did not work")}</Pill>}</div>
           {i.failed && <span>{i.failed.reason}</span>}
           {i.kind === "major" && !i.failed && <span className="muted">{beyondLevel(i) ? t("This application installs only fix releases by itself. Read the release notes first.") : t("Major versions often change how data is stored. Read the release notes first.")}</span>}
+          <ReleaseNotes notes={i.notes} />
           {canAct && <div><button className="btn small" onClick={() => update([i])}>{i.failed ? t("Try again") : t("Update")}</button></div>}
         </div>
       ))}
     </Card>
+  );
+}
+
+function useMarks(): Record<Mark, string> {
+  const t = useT();
+  return { breaking: t("Breaking change"), migration: t("Migration"), security: t("Security") };
+}
+
+/** Text, code spans and links of one line. A link goes to https only and shows where it
+ * leads: its address on hover, and its host after the text when the text is not the address. */
+function Inlines({ parts }: { parts: Inline[] }) {
+  return (
+    <>
+      {parts.map((p, k) => {
+        if (p.kind === "code") return <code key={k}>{p.text}</code>;
+        if (p.kind === "text") return <span key={k}>{p.text}</span>;
+        return (
+          <span key={k}>
+            <a href={p.href} title={p.href} target="_blank" rel="noopener noreferrer">{p.text}</a>
+            {p.text !== p.href && <span className="muted link-host"> ({p.host})</span>}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+function Marks({ marks, labels }: { marks: Mark[]; labels: Record<Mark, string> }) {
+  return <>{marks.map((m) => <span key={m} className={`mark ${m}`}>{labels[m]}</span>)}</>;
+}
+
+const marked = (marks: Mark[], base?: string) => [base, marks.length ? "marked" : undefined].filter(Boolean).join(" ") || undefined;
+
+/** The text of one release: headings, list items, quotes and GitHub's alerts, code spans and
+ * links as React elements; everything else as plain text. Lines keep their marks. */
+function ReleaseText({ lines, labels }: { lines: Line[]; labels: Record<Mark, string> }) {
+  const t = useT();
+  const alerts: Record<Alert, string> = { note: t("Note"), tip: t("Tip"), important: t("Important"), warning: t("Warning"), caution: t("Caution") };
+  return (
+    <div className="release-text" data-testid="release-text">
+      {blocks(lines).map((b, k) => {
+        if (b.kind === "blank") return <div key={k} className="gap" />;
+        if (b.kind === "heading") return <div key={k} className={marked(b.marks, "heading")}><Marks marks={b.marks} labels={labels} /><b><Inlines parts={b.inline} /></b></div>;
+        if (b.kind === "text") return <div key={k} className={marked(b.marks)}><Marks marks={b.marks} labels={labels} /><Inlines parts={b.inline} /></div>;
+        if (b.kind === "list") return (
+          <ul key={k}>
+            {b.items.map((i, j) => (
+              <li key={j} className={marked(i.marks)} style={i.depth ? { marginLeft: `${i.depth * 1.2}em` } : undefined}>
+                <Marks marks={i.marks} labels={labels} /><Inlines parts={i.inline} />
+              </li>
+            ))}
+          </ul>
+        );
+        return (
+          <blockquote key={k} className={b.alert ? `alert ${b.alert}` : undefined}>
+            {b.alert && <b className="alert-label">{alerts[b.alert]}</b>}
+            {b.lines.map((l, j) => <div key={j} className={marked(l.marks)}><Marks marks={l.marks} labels={labels} /><Inlines parts={l.inline} /></div>)}
+          </blockquote>
+        );
+      })}
+    </div>
+  );
+}
+
+/** What changed between the running and the offered version, collapsed: the releases of the
+ * application's source repository, with the lines that mention breaking changes, migrations
+ * or security marked. Never rendered as HTML. */
+export function ReleaseNotes({ notes }: { notes?: Notes | null }) {
+  const t = useT();
+  const lang = useLang();
+  const labels = useMarks();
+  if (!notes) return null;
+  if (notes.releases.length === 0) return notes.problem ? <span className="muted" data-testid="release-notes-missing">{notes.problem}</span> : null;
+  return (
+    <details className="release-notes" data-testid="release-notes">
+      <summary>
+        {t("Release notes")} <span className="muted">({notes.releases.length})</span>
+        {notes.marks.map((m) => <span key={m}> <Pill state={m === "security" ? "high" : "warning"}>{labels[m]}</Pill></span>)}
+      </summary>
+      {notes.via === "atom" && <span className="muted">{t("Only the newest releases are listed: GitHub's limit for questions from this address was used up.")}</span>}
+      {notes.releases.map((r) => (
+        <div key={r.tag} className="release">
+          <div className="row between">
+            <b>{r.name || r.tag}</b>
+            {external(r.url) && <a href={external(r.url)} target="_blank" rel="noopener noreferrer">{t("On GitHub")}</a>}
+          </div>
+          {r.published && <span className="muted">{when(r.published, lang)}</span>}
+          <ReleaseText lines={r.lines} labels={labels} />
+          {r.cut && <span className="muted">{t("Shortened. Read all of it at the source.")}</span>}
+        </div>
+      ))}
+      <div className="release-foot">
+        {notes.more > 0 && <span className="muted">{t("Releases in between that are not shown: {count}.", { count: notes.more })}</span>}
+        {notes.problem && <span className="muted">{notes.problem}</span>}
+        {external(notes.source) && <a href={external(notes.source)} target="_blank" rel="noopener noreferrer">{t("Source repository")}</a>}
+      </div>
+    </details>
+  );
+}
+
+/** Security advisories the running version is in, and which offered version fixes each. */
+function Advisories({ data }: { data: Versions }) {
+  const t = useT();
+  const found = data.advisories ?? [];
+  const problems = data.advisory_problems ?? [];
+  if (found.length === 0 && problems.length === 0) return null;
+  return (
+    <div className="item small" data-testid="advisories">
+      {found.length > 0 && <b>{t("Security advisories")}</b>}
+      {found.map((a) => (
+        <div key={a.service + a.id} className={`advisory sev-stripe ${a.severity}`}>
+          <div className="row between">
+            <span>{t("{service} {version} is affected by {advisory}.", { service: a.service, version: a.version, advisory: a.cve ?? a.id })}</span>
+            <Pill state={a.severity} />
+          </div>
+          {a.summary && <span>{a.summary}</span>}
+          <span className="muted">{a.fixed_by ? t("The offered version {version} fixes it.", { version: tag(a.fixed_by) }) : a.fixed ? t("Fixed in {version}.", { version: a.fixed }) : t("No version with a fix is known yet.")}</span>
+          {a.kev && <span><Pill state="critical">{t("Known to be exploited")}</Pill></span>}
+          {external(a.url) && <a href={external(a.url)} target="_blank" rel="noopener noreferrer">{t("Read the advisory")}</a>}
+        </div>
+      ))}
+      {problems.map((p) => <span key={p.service} className="muted">{p.text}</span>)}
+    </div>
   );
 }
 

@@ -36,6 +36,7 @@ from opstend.i18n import tr
 from opstend.security import advisories, images, scanner
 from opstend.security.cache import Cache
 from opstend.security.run import scan_host
+from opstend.workloads import upstream
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -225,6 +226,7 @@ async def collect(
     if only is not None:
         return done
     workloads = rt.store.list("workload")
+    done.findings += advisory_findings(rt.store, workloads)
     targets = {f"workload/{w}" for owners in images.images(workloads).values() for w in owners}
     done.images = len(images.images(workloads))
     # An image is scanned where it runs: that machine has Podman and the image already.
@@ -260,6 +262,31 @@ async def collect(
     done.findings += found
     done.unknown |= {(f.target, VULNERABILITY) for f in found if f.id.startswith("gap-")}
     return done
+
+
+def advisory_findings(store: Store, workloads: list[dict[str, Any]]) -> list[Finding]:
+    """Findings from the security advisories of the applications' own software, as read
+    when OpsTend last looked for new versions (see workloads.upstream). Where they could
+    not be read that time, the findings known before stay."""
+    names = {w["id"]: str(w.get("name") or w["id"]) for w in workloads
+             if w.get("state") not in ("removed", "draft")}  # fmt: skip
+    previous = [d for d in store.list("finding") if str(d.get("id", "")).startswith("adv-")]
+    out: list[Finding] = []
+    for doc in store.list(upstream.KIND):
+        notes = upstream.AppNotes.model_validate(doc)
+        if notes.id not in names:
+            continue
+        out += upstream.findings(notes, names[notes.id])
+        if upstream.unknown(notes):
+            known = {f.id for f in out}
+            out += [
+                Finding.model_validate(d)
+                for d in previous
+                if d.get("target") == f"workload/{notes.id}"
+                and not d.get("resolved_at")
+                and d["id"] not in known
+            ]
+    return out
 
 
 def _refused(target: str, exc: advisories.Unavailable) -> Finding:

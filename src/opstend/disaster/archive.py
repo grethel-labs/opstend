@@ -50,6 +50,7 @@ OBSERVED = frozenset(
         "service",
         "finding",
         "app_update",
+        "app_notes",
         "candidate",
         "tunnel",
     }

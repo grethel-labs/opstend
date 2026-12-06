@@ -237,6 +237,15 @@ seguridad incompleto* con el motivo y qué hacer. Cuando el servicio no responde
 hallazgo y una incidencia dicen desde cuándo y por qué; lo que se sabía se queda, y
 mientras tanto el análisis usa la consulta integrada, salvo que la hayas desactivado.
 
+Además de los fallos en los paquetes de una imagen, el análisis informa de los **avisos de
+seguridad del propio software de la aplicación** que afectan a su versión en marcha: los
+avisos de GitHub de su repositorio de origen y las entradas de OSV sobre él, leídos cuando
+OpsTend busca versiones nuevas (ver
+[Actualizaciones de aplicaciones](actualizaciones-aplicaciones.md#notas-de-la-version-y-avisos-de-seguridad)).
+Son hallazgos del mismo tipo y se ordenan igual; GitHub y OSV solo reciben el nombre del
+repositorio y la versión en marcha. Una versión que corrige uno se ofrece con más urgencia,
+nunca se instala sola donde de otro modo preguntaría.
+
 Un hallazgo conserva el día en que se vio por primera vez. Uno que un análisis posterior
 ya no encuentra se muestra como corregido durante 30 días.
 

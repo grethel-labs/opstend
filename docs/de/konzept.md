@@ -64,13 +64,14 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - OpsTend sichert seinen eigenen Stand auf jeden Knoten und, wenn ein Speicher außer Haus eingerichtet ist, außerhalb der Flotte, verschlüsselt für einen Wiederherstellungscode, den nur du hast. Mit einem verbliebenen Controller arbeitet es weiter; ohne einen wird es auf einer neuen Maschine wiederhergestellt. Anwendungen, deren Daten weg sind, startet es nie leer. Beide Wege auf Lab-Maschinen erprobt, auch nach dem Verlust eines ganzen Standorts.
 - Anwendungen werden jede Nacht auf einen anderen Host gesichert, bei kleinen Datenmengen mit höchstens wenigen Sekunden Unterbrechung. Das neueste Backup stellt OpsTend zum Beweis in einer abgeschotteten Sandbox wieder her; jede Anwendung lässt sich auf jedes Backup zurücksetzen.
 - Anwendungen aktualisieren sich selbst - neu gebaute Images und Fehlerkorrekturen im Wartungsfenster, neuere Versionen nach Rückfrage. Jede Version muss zuerst an einer Datenkopie laufen; scheitert sie im Betrieb, kommen Daten und exakt die alte Version zurück. Auf echten Systemen erprobt, einschließlich einer Datenbankmigration.
+- Jede angebotene Version einer Anwendung zeigt ihre Versionshinweise seit der laufenden Version, aus dem GitHub-Repository, das ihr Image oder ihr Adapter nennt; Zeilen zu inkompatiblen Änderungen, Migrationen und Sicherheit sind markiert. Sicherheitsmeldungen der Anwendung selbst (GitHub und OSV), von denen die laufende Version betroffen ist, werden Befunde, sortiert wie die des Scans, und machen ein Update dringender, das sie behebt - eine neuere Version wartet trotzdem auf dich.
 - Ist ein Host 10 Minuten weg, starten seine Anwendungen aus ihren Backups auf einem anderen Host, nach Rückfrage oder von selbst. Kommt der Host zurück, stoppt er seine alte Kopie und behält ihre Daten. Durch Ausschalten eines Rechners erprobt.
 
 **Noch nicht**
 
 - Unter Alpine, Arch und openSUSE lassen sich Sicherheitsupdates nicht unterscheiden; Alpine und openSUSE installieren deshalb alle Updates von selbst, Arch wartet auf dich. Jeder Rechner lässt sich anders einstellen.
 - Ein fehlgeschlagenes Host-Update wird nicht zurückgerollt.
-- Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
+- Versionshinweise werden nur von GitHub gelesen, nicht von anderen Plattformen oder aus Changelog-Dateien; Sicherheitsmeldungen werden nur einer genau bekannten laufenden Version zugeordnet.
 - Auf deinen eigenen Rechnern ist jedes Backup eine volle Kopie; nur die Kopien außer Haus speichern bloß Änderungen.
 - Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS. Öffentliche Zugänge selbst zurücknehmen ist gebaut und geprüft, aber auf Lab-Maschinen nicht gelaufen.
 
