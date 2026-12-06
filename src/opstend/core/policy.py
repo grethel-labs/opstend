@@ -48,6 +48,11 @@ class Budget(Model):
 
 # Where the replicated store keeps the setting below, apart from the policy.
 SECURITY_UPDATES = "security_updates"
+# Apart for the same reason: whether a node cut off from the cluster backs up.
+ISLAND_BACKUPS = "island_backups"
+# Settings kept apart from the stored policy: a node of an earlier version reads the
+# policy strictly and, during a rollout, must still read the one it knows.
+APART = frozenset({SECURITY_UPDATES, ISLAND_BACKUPS})
 
 
 class SecurityTiming(StrEnum):
@@ -106,6 +111,10 @@ class Policy(Model):
     window: Window = Field(default_factory=Window)
     kill_switch: bool = False
     require_backup_before_disruptive: bool = True
+    # While a node is cut off from the cluster, back up its applications to the same
+    # machine at their usual schedule (see selfmanage.island). Off by default: such a
+    # copy does not survive the loss of the machine, and it takes room on it.
+    island_backups: bool = False
     # Absent in policies saved before it existed: today's rule (known exploited at once).
     security_updates: SecurityUpdates = Field(
         default_factory=SecurityUpdates,
@@ -114,12 +123,17 @@ class Policy(Model):
     )
 
 
-def stored(policy: str | None, security_updates: str | None) -> Policy:
+def stored(
+    policy: str | None, security_updates: str | None, island_backups: str | None = None
+) -> Policy:
     """The policy as the replicated store keeps it: the policy, and apart from it the
-    setting for security updates (`SECURITY_UPDATES`). Missing parts are the defaults."""
+    settings for security updates (`SECURITY_UPDATES`) and for backups while cut off
+    (`ISLAND_BACKUPS`). Missing parts are the defaults."""
     found = Policy.model_validate_json(policy) if policy else Policy()
     if security_updates:
         found.security_updates = SecurityUpdates.model_validate_json(security_updates)
+    if island_backups:
+        found.island_backups = island_backups == "true"
     return found
 
 

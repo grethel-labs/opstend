@@ -56,6 +56,20 @@ export function useCan(role: "viewer" | "operator" | "admin") {
   return rank[session.role ?? "viewer"] >= rank[role];
 }
 
+// --- cut off from the cluster ------------------------------------------------------
+// A node that hears no leader acts only for its own machine (island mode). Pages read
+// this to disable what needs the cluster and to say why.
+
+export type Island = { since: string | null; state_from: string | null };
+export const IslandContext = createContext<Island | null>(null);
+
+/** The reason why something that needs the cluster cannot be done now, or null. */
+export function useIsland() {
+  const island = useContext(IslandContext);
+  const t = useT();
+  return island ? t("This machine is cut off from the cluster, and this needs the cluster. OpsTend acts only for this machine, within your automation rules.") : null;
+}
+
 // --- routing --------------------------------------------------------------------
 
 function readHash() {

@@ -8,7 +8,7 @@ every platform.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -105,6 +105,13 @@ class NodeState(StrEnum):
     DOWN = "down"
     DRAINING = "draining"
     LEFT = "left"
+
+
+# How long a node may be silent before the cluster calls it suspect, and then down. A
+# node that has heard from no leader for DOWN_AFTER acts for its own machine only
+# (see selfmanage.island).
+SUSPECT_AFTER = timedelta(seconds=30)
+DOWN_AFTER = timedelta(seconds=90)
 
 
 class Trust(StrEnum):

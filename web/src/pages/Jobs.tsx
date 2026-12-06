@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { api, type AuditEntry, type Job } from "../api";
+import { api, type AuditEntry, type IslandStatus, type Job } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading, Pill, Tabs } from "../components/ui";
-import { go, href, useCan, useData, useLang, useRoute, useT, when } from "../lib";
+import { go, href, useCan, useData, useIsland, useLang, useRoute, useT, when } from "../lib";
+import { IslandEntries } from "./Island";
 
 export function Jobs() {
   const t = useT();
@@ -11,6 +12,7 @@ export function Jobs() {
   const tab = params.get("tab") ?? "jobs";
   const { data: jobs } = useData<Job[]>("/api/jobs");
   const { data: log } = useData<AuditEntry[]>(tab === "log" ? "/api/events?limit=200" : null);
+  const { data: island } = useData<IslandStatus>(tab === "log" ? "/api/island" : null);
   return (
     <>
       <div className="page-head">
@@ -18,6 +20,11 @@ export function Jobs() {
           <p className="muted">{t("Every change is a job: preview, approval, execution and a check of the result. The log is tamper-evident.")}</p></div>
       </div>
       <Tabs current={tab === "log" ? "/jobs?tab=log" : "/jobs"} items={[{ path: "/jobs", label: t("Jobs"), count: jobs?.length }, { path: "/jobs?tab=log", label: t("Log") }]} />
+      {tab === "log" && island && island.history.length > 0 && (
+        <Card title={t("What nodes did while cut off")} flush>
+          <IslandEntries entries={island.history.slice(0, 20)} nodes />
+        </Card>
+      )}
       {tab === "log" ? (
         <Card flush>
           {!log ? <Loading /> : (
@@ -56,6 +63,7 @@ export function JobDetail({ id }: { id: string }) {
   const t = useT();
   const lang = useLang();
   const canAct = useCan("operator");
+  const blocked = useIsland();
   const { data, reload } = useData<{ job: Job; events: AuditEntry[] }>(`/api/jobs/${encodeURIComponent(id)}`);
   const [error, setError] = useState<string | null>(null);
   if (!data) return <Loading />;
@@ -85,11 +93,11 @@ export function JobDetail({ id }: { id: string }) {
       {j.state === "awaiting_approval" && canAct && (
         <Card>
           <div className="row between">
-            <span>{t("Review the steps. After approval OpsTend runs them and reads the result back.")}</span>
-            <div className="row">
+            <span>{blocked ?? t("Review the steps. After approval OpsTend runs them and reads the result back.")}</span>
+            <fieldset className="row bare" disabled={blocked !== null} title={blocked ?? undefined}>
               <button className="btn" onClick={() => act("reject")}>{t("Reject")}</button>
               <button className="btn primary" onClick={() => act("approve")}><Icon name="check" />{t("Approve")}</button>
-            </div>
+            </fieldset>
           </div>
         </Card>
       )}

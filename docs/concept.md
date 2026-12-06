@@ -55,6 +55,7 @@ project's single source of truth, and it only counts what runs on real systems.
 **Works today**
 
 - Every node checks its applications every 30 seconds; after three failures OpsTend restarts them, or deploys them again when parts are gone.
+- A node that hears no controller for 90 seconds looks after its own machine only, within the automation rules, keeps a journal of what it did and hands it to the cluster's log when it is back. Tested with three OpsTend processes and on lab machines, also when a node restarts while cut off.
 - Failed nodes lose their roles to healthy ones; the VPN service moves by itself.
 - Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window. Updates are looked up and installed on Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine and Arch, tested with real updates on lab machines.
 - OpsTend updates itself from the app, one controller at a time with the leading one last, with signature check and going back when the new version does not answer. Tested on lab machines with two published releases.

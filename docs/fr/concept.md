@@ -57,6 +57,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 **Ce qui fonctionne aujourd'hui**
 
 - Chaque nœud vérifie ses applications toutes les 30 secondes ; après trois échecs, OpsTend les redémarre, ou les redéploie quand des éléments ont disparu.
+- Un nœud qui n'entend aucun contrôleur pendant 90 secondes ne s'occupe plus que de sa propre machine, dans le cadre des règles d'automatisation, tient un journal de ce qu'il fait et le remet au journal du cluster à son retour. Testé avec trois processus OpsTend et sur des machines du labo, y compris quand un nœud redémarre pendant qu'il est coupé.
 - Les nœuds en panne cèdent leurs rôles aux nœuds en bonne santé ; le service VPN se déplace de lui-même.
 - Analyses de sécurité des hôtes Linux, classées selon ce qui est activement exploité ; les mises à jour de sécurité s'exécutent comme tâches dans la fenêtre de maintenance. Les mises à jour sont recherchées et installées sur Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine et Arch, testées avec de vraies mises à jour sur des machines de laboratoire.
 - OpsTend se met à jour depuis l'application, un contrôleur à la fois et le dirigeant en dernier, avec vérification de signature et retour en arrière si la nouvelle version ne répond pas. Testé sur des machines de laboratoire avec deux versions publiées.

@@ -378,7 +378,8 @@ def test_a_view_holds_only_what_the_node_needs():
         "usage" in view["docs"]["node"]["node-far"]
         and "usage" not in view["docs"]["node"]["node-a"]
     )
-    assert set(view["meta"]) == {"peers"}
+    # The automation policy goes along: a node cut off from the cluster acts within it.
+    assert set(view["meta"]) == {"peers", "policy"} and view["meta"]["policy"] == "{}"
     voters = ["node-a"]
     assert views.lives_from_views(view["docs"]["node"]["node-far"], voters)
     assert not views.lives_from_views(view["docs"]["node"]["node-a"], voters)

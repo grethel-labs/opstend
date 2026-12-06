@@ -43,6 +43,7 @@ from opstend.api import (
 )
 from opstend.api import disaster as disaster_api
 from opstend.api import identity as identity_api
+from opstend.api import island as island_api
 from opstend.api import notifications as notifications_api
 from opstend.api import offsite as offsite_api
 from opstend.api import users as users_api
@@ -306,6 +307,8 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.exception_handler(NotLeader)
     async def leadership_changing(_request: Request, _exc: NotLeader) -> JSONResponse:
+        if rt.island.cut_off:
+            return JSONResponse({"detail": island_api.needs_cluster()}, status_code=503)
         if not rt.raft.has_quorum:
             return JSONResponse(
                 {
@@ -485,6 +488,7 @@ def build_app(rt: Runtime) -> FastAPI:
             # This node was taken out of its cluster; what it shows no longer changes.
             "removed": rt.removed,
             "source": s.source,
+            "island": island_api.banner(rt),
         }
 
     def set_cookie(resp: Response, s: Session, request: Request) -> None:
@@ -514,6 +518,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 "demo": False,
                 "version": __version__,
                 "removed": rt.removed,
+                "island": island_api.banner(rt),
             }
         s = live_session(request.cookies.get(COOKIE))
         if s is None and rt.demo:
@@ -536,6 +541,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 "version": __version__,
                 "removed": rt.removed,
                 "oidc": app.state.oidc_public(),
+                "island": island_api.banner(rt),
             }
         return session_json(s)
 
@@ -711,6 +717,7 @@ def build_app(rt: Runtime) -> FastAPI:
     model_service_api.routes(app, rt, admin)
     vulnerability_api.routes(app, rt, viewer, operator, admin)
     identity_api.routes(app, rt, sessions, admin, interactive, set_cookie)
+    island_api.routes(app, rt, viewer, operator)
 
     @app.get("/api/web-certificate", tags=["API tokens"])
     async def web_certificate(request: Request, _: Session = Depends(viewer)) -> dict[str, Any]:
@@ -858,7 +865,11 @@ def build_app(rt: Runtime) -> FastAPI:
             "sites": list(sites.values()),
             "insights": [insight(i) for i in f.insights[:4]],
             "activity": rt.audit.entries(limit=8),
-            "cluster": {**rt.raft.status(), "nodes": len(f.nodes())},
+            "cluster": {
+                **rt.raft.status(),
+                "nodes": len(f.nodes()),
+                "island": island_api.banner(rt),
+            },
         }
 
     # -- compute ---------------------------------------------------------
@@ -1438,7 +1449,7 @@ def build_app(rt: Runtime) -> FastAPI:
         target: str | None = None, limit: int = 100, _: Session = Depends(viewer)
     ) -> Any:
         """The audit log, newest first (at most 500), optionally for one `target`."""
-        return rt.audit.entries(limit=min(limit, 500), target=target)
+        return i18n.localize(rt.audit.entries(limit=min(limit, 500), target=target))
 
     @app.get("/api/stream")
     async def stream(request: Request, _: Session = Depends(viewer)) -> StreamingResponse:

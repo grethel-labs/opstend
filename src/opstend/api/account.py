@@ -47,7 +47,18 @@ async def check_code(rt: Runtime, user: dict[str, Any], code: str) -> bool:
     if not factor:
         return False
     key = rt.vault.reveal(factor["secret_id"])
-    step = second_factor.matching_step(key, code, time.time(), int(factor.get("last_step", 0)))
+    used = int(factor.get("last_step", 0))
+    if rt.island.cut_off:
+        # Cut off: the code counts as used on this machine, and the leader learns it
+        # once the link is back (see island). A recovery code is used up everywhere at
+        # once, which needs the cluster.
+        used = max(used, rt.island.code_step(user["id"]))
+        step = second_factor.matching_step(key, code, time.time(), used)
+        if step is None:
+            return False
+        rt.island.use_code_step(user["id"], step)
+        return True
+    step = second_factor.matching_step(key, code, time.time(), used)
     if step is not None:
         changed = {**factor, "last_step": step}
     else:

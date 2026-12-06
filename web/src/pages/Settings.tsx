@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api, type Session } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Loading } from "../components/ui";
-import { go, useCan, useData, useLang, useRoute, useSession, useT, type Theme } from "../lib";
+import { go, useCan, useData, useIsland, useLang, useRoute, useSession, useT, type Theme } from "../lib";
 import { AiSettings } from "./AiSettings";
 import { ApiAccess } from "./ApiAccess";
 import { Integrations } from "./Integrations";
@@ -22,6 +22,7 @@ type Policy = {
   kill_switch: boolean;
   require_backup_before_disruptive: boolean;
   security_updates: SecurityUpdates;
+  island_backups: boolean;
 };
 
 type SecurityUpdates = {
@@ -39,7 +40,9 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
   const t = useT();
   const lang = useLang();
   const { refresh } = useSession();
-  const isAdmin = useCan("admin");
+  const blocked = useIsland();
+  // Cut off from the cluster, the rules stay as they were replicated last.
+  const isAdmin = useCan("admin") && blocked === null;
   const route = useRoute();
   const tab = route.params.get("tab") ?? "automation";
   const { data, reload } = useData<Policy>("/api/policy", []);
@@ -115,6 +118,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
       {tab === "secrets" && <SecretsSettings />}
       {tab === "entry" && <PublicEntrySettings />}
       {tab === "automation" && <>
+      {blocked && <div className="banner" role="note">{blocked}</div>}
       <div className="preset-grid three" data-zorec="automation-presets">
         {presets.map((p) => (
           <button key={p.id} className={`preset${presetOf(policy) === p.id ? " selected" : ""}${p.id === "full" ? " bold" : ""}`} disabled={!isAdmin}
@@ -127,6 +131,11 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
       <Card title={t("Automation kill switch")} sub={t("Pauses all automatic changes. Observation and insights continue.")}>
         <label className="chk"><input type="checkbox" disabled={!isAdmin} checked={policy.kill_switch} onChange={(e) => save({ ...policy, kill_switch: e.target.checked })} />
           {policy.kill_switch ? t("Automation is paused") : t("Automation is active")}</label>
+      </Card>
+      <Card title={t("When a node is cut off from the cluster")} sub={t("It restarts and repairs the applications of its own machine within these rules, and records what it does.")}>
+        <label className="chk"><input type="checkbox" disabled={!isAdmin} checked={policy.island_backups} onChange={(e) => save({ ...policy, island_backups: e.target.checked })} />
+          {t("Back up its applications to the same machine meanwhile")}</label>
+        <p className="small muted">{t("Off by default: a copy on the same machine does not protect against losing the machine, it takes room there, and the application stops for a moment as with every backup. It helps when a node can be cut off for days.")}</p>
       </Card>
       <Card title={t("What OpsTend may do on its own")} flush>
         <div className="table-wrap" tabIndex={0}><table>
