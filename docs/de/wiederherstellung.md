@@ -145,6 +145,56 @@ die heruntergeladene oder die, die `opstend recovery fetch` gespeichert hat.
    aus einer Datei.
 3. Melde dich mit deinem Konto an wie bisher.
 
+### Zwei Maschinen sind nie derselbe Controller
+
+Zwei Maschinen mit dem Namen eines Controllers würden beide dessen Stimme beanspruchen.
+Bevor etwas geschrieben wird, sieht die Wiederherstellung nach, ob schon eine andere
+Maschine der genannte Controller ist. Sie nutzt dafür die Zertifikate des Clusters aus
+der Kopie, es zählen also nur Maschinen dieses Clusters.
+
+**Solange der Cluster funktioniert, wird nichts wiederhergestellt.** Zuerst fragt die
+Wiederherstellung die anderen Controller der Kopie. Folgt einer von ihnen einem Leader,
+dem eine Mehrheit folgt, bricht sie ab: *„Der Cluster funktioniert noch: a führt ihn mit
+2 von 3 Controllern. Stelle nicht aus einer Kopie wieder her: Das machte rückgängig, was
+der Cluster seit der Kopie entschieden hat. Um b zu ersetzen, öffne Cluster und Rollen,
+wähle daneben Entfernen und gib es frei, dann füge die neue Maschine mit Knoten verbinden
+hinzu."* Eine Kopie begänne eine neue Geschichte und verwürfe, was seitdem entschieden
+wurde. Ersetze den Controller stattdessen im laufenden Cluster: Öffne **Cluster und
+Rollen**, wähle **Entfernen** neben dem verlorenen Controller, dann **Vorschau erstellen**
+und **Freigeben und ausführen**. Füge die neue Maschine mit **Knoten verbinden** hinzu;
+OpsTend gibt ihr die Stimme von selbst. Das hat Vorrang, auch wenn der alte Controller
+noch läuft.
+
+Funktioniert der Cluster nicht, sucht die Wiederherstellung den Controller selbst:
+
+1. **Seine letzte Adresse.** Antwortet der Controller dort noch mit seinem eigenen
+   Zertifikat, bricht sie ab: *„b antwortet noch unter 192.0.2.12 als dieser Controller.
+   Stelle ihn erst wieder her, wenn diese Maschine endgültig aus ist: Beende OpsTend dort
+   oder schalte sie aus, dann versuche es erneut."* Jede Adresse bekommt drei Sekunden;
+   eine, die nicht antwortet oder unter der etwas anderes antwortet, darf ersetzt werden.
+2. **Die anderen Controller der Kopie.** Jeder, der innerhalb von fünf Sekunden
+   antwortet, sagt, was er weiß:
+   - Er hat in den letzten 90 Sekunden von diesem Controller gehört: Eine andere Maschine
+     läuft noch als er. Schalte sie aus, warte zwei Minuten und versuche es erneut.
+   - Eine Maschine wurde **nach der Kopie** als er wiederhergestellt oder ist als er
+     beigetreten: Diese Maschine ist jetzt der Controller. Ist sie endgültig weg, stelle
+     aus einer neueren Kopie wieder her; der Controller, der geantwortet hat, hat sie in
+     `/var/lib/opstend/recovery/`. Dafür hält der Cluster jede Wiederherstellung und jeden
+     Beitritt in seinem Zustand fest.
+
+Wurde alles geprüft, sagt sie, bei wem: *„Geprüft bei a, c: Keine andere Maschine ist
+b."* Konnte niemand gefragt werden - die alte Adresse und die anderen Controller
+schweigen, wie nach einem echten Ausfall -, geht die Wiederherstellung weiter und sagt,
+dass sie nicht prüfen konnte. Dann liegt es an dir, dass die alte Maschine aus bleibt.
+
+Eine Option, über eine Ablehnung hinweg wiederherzustellen, gibt es nicht. Jede beruht auf
+etwas, das eine Maschine des Clusters gesagt hat, und für jede gibt es einen Ausweg ohne
+sie: den Controller im funktionierenden Cluster ersetzen, die andere Maschine
+ausschalten oder eine neuere Kopie nehmen. Darüber hinweg entstünden
+nur zwei Maschinen mit einer Identität. Dieselbe Prüfung läuft auf der ersten Seite
+einer frischen Installation (**Mein OpsTend wiederherstellen**); dort erscheint eine
+Ablehnung in deiner Sprache.
+
 Was dich erwartet:
 
 - Überlebende Rechner verbinden sich von selbst wieder. OpsTends eigenes VPN kommt auf

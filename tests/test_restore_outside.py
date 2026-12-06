@@ -467,6 +467,43 @@ def test_refusals_of_the_restore_come_in_the_readers_language(fresh, monkeypatch
     )
 
 
+def test_the_restore_guard_refuses_in_the_app_too_in_the_readers_language(fresh, monkeypatch):
+    """The guard runs inside rebuild.restore: while the cluster of the copy still works,
+    the first screen refuses as `recovery restore` does, and stages nothing.
+    """
+    from opstend.disaster import guard
+
+    blob, code = sealed()
+    fresh.use(StateRestic(two_copies(blob)))
+    leads = {"leader": "node-a", "leader_name": "a", "healthy": 2, "controllers": 3}
+
+    class Working:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def identity_at(self, host, port):
+            return None
+
+        def ask(self, url, node_id):
+            return {"known": True, "lost": False, "seen_seconds_ago": 999.0, "cluster": leads}
+
+    monkeypatch.setattr(guard, "ClusterNetwork", Working)
+    answer = fresh.post(
+        "/api/setup/outside",
+        json=asked(fresh, snapshot=NEW, recovery_code=code, take_over="c"),
+        headers={"accept-language": "de"},
+    )
+    template = "The cluster still works: {leader} leads it with {healthy} of {controllers} controllers. Do not restore from a copy: it would undo what the cluster decided since the copy was made. To replace {name}, open Cluster and roles, choose Remove next to it and approve, then add the new machine with Connect a node."
+    reason = i18n.translate(template, "de").format(leader="a", healthy=2, controllers=3, name="c")
+    expected = i18n.translate("This copy cannot be restored here: {reason}", "de").format(
+        reason=reason
+    )
+    assert answer.status_code == 409 and answer.json()["detail"] == expected
+    assert reason != template.format(leader="a", healthy=2, controllers=3, name="c")
+    assert not from_outside.staged(fresh.rt.data_dir)
+    assert not (fresh.rt.data_dir / setup.STAGING).exists(), "nothing is left behind"
+
+
 def test_what_was_given_is_never_sent_back_even_when_unusable(fresh):
     fresh.use(StateRestic({}))
     long_secret = "S" * 300

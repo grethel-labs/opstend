@@ -139,6 +139,55 @@ quello che hai scaricato, o quello che `opstend recovery fetch` ha salvato.
    Chiede il codice di ripristino. `--code-file` lo legge invece da un file.
 3. Accedi con il tuo account come prima.
 
+### Due macchine non sono mai lo stesso controller
+
+Due macchine con il nome di uno stesso controller rivendicherebbero entrambe il suo voto.
+Prima di scrivere qualsiasi cosa, il ripristino controlla se un'altra macchina è già il
+controller che hai indicato. Per farlo usa i certificati del cluster contenuti nella
+copia: contano solo le macchine di questo cluster.
+
+**Finché il cluster funziona, non si ripristina nulla.** Per prima cosa il ripristino
+interpella gli altri controller della copia. Se uno di essi segue un leader seguito da
+una maggioranza, si ferma: *«Il cluster funziona ancora: a lo guida con 2 controller su 3.
+Non ripristinare da una copia: annullerebbe ciò che il cluster ha deciso da quando la
+copia è stata creata. Per sostituire b, apri Cluster e ruoli, scegli Rimuovi accanto ad
+esso e approva, poi aggiungi la nuova macchina con Collega un nodo.»* Una copia
+avvierebbe una nuova storia e butterebbe via ciò che è stato deciso nel frattempo.
+Sostituisci invece il controller nel cluster in funzione: apri **Cluster e ruoli**,
+scegli **Rimuovi** accanto al controller perso, poi **Crea anteprima** e **Approva ed
+esegui**. Aggiungi la nuova macchina con **Collega un nodo**; OpsTend le dà il voto da
+solo. Questo viene prima di tutto, anche quando il vecchio controller funziona ancora.
+
+Quando il cluster non funziona, il ripristino cerca il controller da sé:
+
+1. **Il suo ultimo indirizzo.** Se il controller risponde ancora lì con il proprio
+   certificato, il ripristino si ferma: *«b risponde ancora a 192.0.2.12 come questo
+   controller. Ripristinalo solo quando quella macchina è spenta per sempre: ferma
+   OpsTend lì o spegnila, poi riprova.»* Ogni indirizzo ha tre secondi; un indirizzo che
+   non risponde, o a cui risponde qualcos'altro, può essere sostituito.
+2. **Gli altri controller della copia.** Ognuno di quelli che rispondono entro cinque
+   secondi dice ciò che sa:
+   - ha avuto notizie di quel controller negli ultimi 90 secondi: un'altra macchina
+     funziona ancora come lui. Spegni quella macchina, attendi due minuti e riprova.
+   - una macchina è stata ripristinata come lui, o è entrata nel cluster come lui, **dopo
+     che la copia è stata creata**: ora il controller è quella macchina. Se non c'è più,
+     ripristina da una copia più recente; il controller che ha risposto le conserva in
+     `/var/lib/opstend/recovery/`. Per questo il cluster registra nel suo stato ogni
+     ripristino e ogni ingresso.
+
+Quando ha potuto controllare tutto, dice con chi: *«Verificato con a, c: nessun'altra
+macchina è b.»* Quando non ha potuto chiedere a nessuno - il vecchio indirizzo e gli altri
+controller tacciono, come dopo un vero disastro -, il ripristino prosegue e dice che non
+ha potuto controllare. Allora sta a te fare in modo che la vecchia macchina resti spenta.
+
+Non esiste un'opzione per ripristinare nonostante un rifiuto. Ogni rifiuto si basa su ciò
+che una macchina del cluster ha detto, e ognuno ha una via d'uscita che non ne ha
+bisogno: sostituire il controller nel cluster che funziona, spegnere l'altra macchina,
+oppure usare una copia più recente. Andare oltre
+creerebbe soltanto due macchine con un'unica identità. Lo stesso controllo avviene
+nella prima schermata di una nuova installazione (**Ripristina il mio OpsTend**); lì un
+rifiuto compare nella tua lingua.
+
 Cosa aspettarsi:
 
 - Le macchine sopravvissute si ricollegano da sole. La VPN di OpsTend torna sulla nuova
