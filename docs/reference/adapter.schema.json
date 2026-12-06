@@ -663,6 +663,23 @@
           ],
           "default": null,
           "title": "Service"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "enum": [
+                "local",
+                "subscription",
+                "cloud"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope"
         }
       },
       "required": [

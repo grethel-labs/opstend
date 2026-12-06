@@ -61,11 +61,13 @@ class Keys:
     def __init__(self, prefix: str = "adv_") -> None:
         self.prefix = prefix
         self.keys: dict[str, tuple[str, bool]] = {}  # name -> (token, revoked)
+        self.scopes: dict[str, str] = {}
         self.asked: list[str] = []
 
-    def add(self, name: str) -> str:
+    def add(self, name: str, scope: str = "read") -> str:
         if name in self.keys:
-            raise RuntimeError(f"a key named {name!r} exists already")
+            raise RuntimeError(f"a key named {name!r} exists already (client_exists)")
+        self.scopes[name] = scope
         token = self.prefix + pysecrets.token_urlsafe(32)
         self.keys[name] = (token, False)
         return token
@@ -91,6 +93,10 @@ class Keys:
         return httpx.Response(200 if self.who(bearer) else 401, json={})
 
 
+def is_add(command: list[str]) -> bool:
+    return "client-key-add" in command[:2] or command[2:3] == ["add"]
+
+
 class Containers:
     """The live backend as far as this uses it: one-off commands beside a service."""
 
@@ -108,8 +114,9 @@ class Containers:
             raise RuntimeError("The command failed with code 125: no such container")
         keys = self.services[workload_id]
         name = command[-1]
-        if command[2] == "add":
-            token = keys.add(name)
+        if is_add(command):
+            scope = command[command.index("--scope") + 1] if "--scope" in command else "read"
+            token = keys.add(name, scope)
             return (
                 f"{token}\nkey {name!r} (read) created; it is not stored and cannot be shown again"
             )
@@ -132,6 +139,13 @@ class Machine:
 
 
 def provider_adapter(adapter_id: str, command: str, actions_: bool = True) -> Adapter:
+    if command == "gateway":  # as the gateway's adapter has them: OpsTend adds `--scope S NAME`
+        found = load_builtin()["advisories"].model_copy(update={"id": adapter_id})
+        extra = [
+            ControlAction(id=uses.ADD, label="Make a key", service="server", command=["gateway", "client-key-add"]),
+            ControlAction(id=uses.REVOKE, label="Revoke a key", service="server", command=["gateway", "client-key-revoke"]),
+        ] if actions_ else []  # fmt: skip
+        return found.model_copy(update={"actions": [*found.actions, *extra]})
     found = load_builtin()["advisories"].model_copy(update={"id": adapter_id})
     extra = (
         [
@@ -183,11 +197,13 @@ class World:
         every = {"advisories": {"url": "https://x", "ca_pem": ca_pem, "at": 1}}
         await self.rt.write({"op": "meta", "key": vulndata.CONNECTION, "value": json.dumps(every)})
 
-    async def gateway_at(self, host: str = "linux:svc") -> None:
+    async def gateway_at(self, host: str = "linux:svc", actions_: bool = True) -> None:
         """The AI gateway, run by OpsTend, and Zorec pointed at it."""
         rt = self.rt
         self.containers.services["gateway"] = self.gateway
-        adapter = provider_adapter("inference-gateway", "gateway")
+        adapter = provider_adapter(
+            "inference-gateway" if actions_ else "inference", "gateway", actions_
+        )
         rt.store.put(
             "workload",
             "gateway",
@@ -212,12 +228,16 @@ class World:
         required: bool = False,
         egress: Egress = Egress.NONE,
         receiver: str | None = "app",
+        scope: str | None = None,
     ) -> Workload:
         adapter = Adapter(
             id="guard", name="Guard", version="1.0.0", description="Checks repositories",
             services=[ServiceSpec(name="app", image="registry.example/guard:1.0" + DIGEST),
                       ServiceSpec(name="db", image="registry.example/db:1" + DIGEST)],
-            uses=[Use(slot=s, required=required, service=receiver) for s in slots],
+            uses=[
+                Use(slot=s, required=required, service=receiver, **({"scope": scope} if scope and s == AI else {}))
+                for s in slots
+            ],
             network=NetworkPolicy(egress=egress),
         )  # fmt: skip
         w = adapter.instantiate(workload_id, "Guard", {}, {})
@@ -316,7 +336,7 @@ def test_the_check_for_adapters_people_and_models_write_refuses_it_too_with_a_cl
 def test_the_published_schema_has_the_field_and_it_is_optional():
     schema = json.loads(open("docs/reference/adapter.schema.json").read())
     assert "uses" in schema["properties"] and "uses" not in schema.get("required", [])
-    assert set(schema["$defs"]["Use"]["properties"]) == {"slot", "required", "service"}
+    assert set(schema["$defs"]["Use"]["properties"]) == {"slot", "required", "service", "scope"}
     assert schema["$defs"]["Use"]["required"] == ["slot"]
 
 
@@ -369,7 +389,7 @@ def test_an_adapter_that_uses_nothing_is_written_as_before_so_an_older_node_read
     assert "uses" not in plain
     assert old_model(Adapter, Model).model_validate(plain).id == "guard"
     said = Adapter.model_validate(adapter_with({"slot": AI})).model_dump(mode="json")
-    assert said["uses"] == [{"slot": AI, "required": False, "service": None}]
+    assert said["uses"] == [{"slot": AI, "required": False, "service": None, "scope": "local"}]
     with pytest.raises(ValidationError):  # which is why it is held back (next test)
         old_model(Adapter, Model).model_validate(said)
 
@@ -1031,7 +1051,7 @@ async def test_a_key_that_failed_to_be_made_is_not_left_behind_and_its_name_is_n
 
     async def reply_lost(workload_id, command, service):
         out = await real(workload_id, command, service)
-        if command[2] == "add" and lost["n"] == 0:
+        if is_add(command) and lost["n"] == 0:
             lost["n"] = 1  # the service made the key and the answer never came
             raise RuntimeError("The command failed with code 255: connection lost")
         return out
@@ -1039,11 +1059,11 @@ async def test_a_key_that_failed_to_be_made_is_not_left_behind_and_its_name_is_n
     world.containers.run_command = reply_lost  # type: ignore[method-assign]
     out = await uses.wire(world.rt, world.stored())
     assert kinds(out.lines) == {VULN: "unable"} and out.wired == []
-    first = next(c[1][-1] for c in world.containers.ran if c[1][2] == "add")
+    first = next(c[1][-1] for c in world.containers.ran if is_add(c[1]))
     assert world.advisories.active() == set()  # the name was switched off again
     assert world.rt.store.list("secret") == []
     await world.wire()  # a new try
-    adds = [c[1][-1] for c in world.containers.ran if c[1][2] == "add"]
+    adds = [c[1][-1] for c in world.containers.ran if is_add(c[1])]
     assert len(adds) == 2 and len(set(adds)) == 2 and first != world.stored().wiring[0].key_name
     assert world.advisories.active() == {world.stored().wiring[0].key_name}
     assert json.loads(world.rt.store.meta(uses.PENDING) or "[]") == []
@@ -1171,3 +1191,181 @@ def test_the_ways_have_no_guards_and_do_not_need_a_root_to_be_refused(monkeypatc
     monkeypatch.setattr(hostside.os, "geteuid", lambda: 1000)
     with pytest.raises(PermissionError):
         hostside.apply(hostside.HostRules(), hostside.USES)
+
+
+# -- how far an application's key for the AI service reaches ------------------------------------
+
+
+def test_the_least_is_the_default_and_only_the_ai_service_has_a_scope():
+    assert Use(slot=AI).scope == "local" and Use(slot=VULN).scope is None
+    for scope in ("local", "subscription", "cloud"):
+        assert Use.model_validate({"slot": AI, "scope": scope}).scope == scope
+    for bad in ("admin", "everything", "Cloud", ""):
+        with pytest.raises(ValidationError):
+            Use.model_validate({"slot": AI, "scope": bad})
+    with pytest.raises(ValidationError, match="scope is for ai-model only"):
+        Adapter.model_validate(adapter_with({"slot": VULN, "scope": "local"}))
+    found = Adapter.model_validate(adapter_with({"slot": AI, "scope": "cloud"}, {"slot": VULN}))
+    assert [u.scope for u in found.uses] == ["cloud", None]
+
+
+async def test_the_scope_reaches_the_service_as_a_fixed_argument_before_the_name(world):
+    await world.gateway_at()
+    world.consumer("quiet", (AI,))
+    world.consumer("loud", (AI,), scope="cloud")
+    await world.wire("quiet")
+    await world.wire("loud")
+    quiet, loud = world.stored("quiet").wiring[0], world.stored("loud").wiring[0]
+    assert (quiet.scope, loud.scope) == ("local", "cloud")
+    adds = [c[1] for c in world.containers.ran if is_add(c[1])]
+    assert adds == [
+        ["gateway", "client-key-add", "--scope", "local", "--", quiet.key_name],
+        ["gateway", "client-key-add", "--scope", "cloud", "--", loud.key_name],
+    ]
+    assert world.gateway.scopes == {quiet.key_name: "local", loud.key_name: "cloud"}
+    # The service of read keys is given no scope: its key can only read.
+    await world.advisories_at()
+    world.consumer("reader", (VULN,))
+    await world.wire("reader")
+    (x,) = world.stored("reader").wiring
+    assert x.scope is None and world.containers.ran[-1][1] == ["advisories", "key", "add", "--scope", "read", "--", x.key_name]  # fmt: skip
+
+
+async def test_no_free_text_reaches_the_command(world):
+    await world.gateway_at()
+    action = ControlAction(
+        id="a", label="l", service="server", command=["gateway", "client-key-add"]
+    )
+    for bad in ("admin", "cloud --scope local", "--force", "local;", ""):
+        with pytest.raises(ValueError, match="a scope is one of"):
+            await uses._run(world.rt, "gateway", action, "guard-1", bad)
+    assert world.containers.ran == []
+
+
+async def test_a_scope_above_the_least_is_said_before_installing_and_on_the_page(world):
+    await world.gateway_at()
+    for scope, word in (("subscription", "subscriptions"), ("cloud", "cloud models")):
+        w = world.consumer("loud", (AI,), scope=scope)
+        (said,) = uses.warnings(w)
+        assert word in said and "credit behind them" in said
+        for lang in ("de", "es", "fr", "it"):
+            assert i18n.localize(said, lang) != str(said)
+        await world.wire("loud")
+        lines = plan.isolation_summary(world.stored("loud"))
+        assert {"ok": False, "text": said} in [{"ok": x["ok"], "text": x["text"]} for x in lines]
+        shown = uses.status(world.rt, world.stored("loud"))
+        assert shown[0]["scope"] == scope and str(shown[0]["may"]) == str(said)
+    quiet = world.consumer("quiet", (AI,))
+    assert uses.warnings(quiet) == [] and uses.status(world.rt, quiet)[0]["may"] == ""
+    await world.wire("quiet")
+    assert not any("subscriptions" in str(x["text"]) for x in plan.isolation_summary(world.stored("quiet")))  # fmt: skip
+    assert uses.warnings(world.consumer("reader", (VULN,))) == []
+
+
+async def test_a_new_scope_gets_a_new_key_after_a_person_approved_it(world):
+    from opstend.selfmanage.service_uses import propose
+
+    await world.gateway_at()
+    world.consumer("zeta", (AI,))
+    await world.wire("zeta")
+    first = world.stored("zeta").wiring[0]
+    assert uses.due(world.rt) == []
+    # The adapter now asks for more: nothing changes until a person says yes.
+    asked = world.consumer("zeta", (AI,), scope="cloud")
+    asked.wiring = [first]
+    world.rt.store.put("workload", "zeta", asked.model_dump(mode="json"))
+    (item,) = uses.due(world.rt)
+    assert item["ask"] is True and "has changed" in str(item["reason"])
+    assert "cloud models" in str(item["reason"])
+    for lang in ("de", "es", "fr", "it"):
+        assert i18n.localize(item["reason"], lang) != str(item["reason"])
+    (proposal,) = propose([item], lambda i: "Zeta")
+    assert proposal.ask is True and proposal.steps[0].action == "workload.rewire"
+    assert world.gateway.active() == {first.key_name}
+    made = await world.wire("zeta")  # what the approved job does
+    second = world.stored("zeta").wiring[0]
+    assert (second.scope, second.key_name != first.key_name) == ("cloud", True)
+    assert world.gateway.scopes[second.key_name] == "cloud" and made["outcome"].old == [first]
+    assert world.gateway.who(world.rt.vault.reveal(first.secret_id)) == first.key_name  # until done
+    await uses.action(world.rt, "done", made)
+    assert world.gateway.active() == {second.key_name}
+    assert uses.due(world.rt) == []
+
+
+async def test_less_reach_needs_no_approval_but_still_a_new_key(world):
+    from opstend.selfmanage.service_uses import propose
+
+    await world.gateway_at()
+    world.consumer("zeta", (AI,), scope="cloud")
+    await world.wire("zeta")
+    first = world.stored("zeta").wiring[0]
+    narrow = world.consumer("zeta", (AI,))
+    narrow.wiring = [first]
+    world.rt.store.put("workload", "zeta", narrow.model_dump(mode="json"))
+    (item,) = uses.due(world.rt)
+    assert item["ask"] is False and propose([item], lambda i: "Zeta")[0].ask is False
+    made = await world.wire("zeta")
+    assert world.stored("zeta").wiring[0].scope == "local" and made["outcome"].old == [first]
+
+
+async def test_an_application_that_asks_for_more_waits_for_a_person_also_when_the_service_comes_later(
+    world,
+):
+    from opstend.selfmanage.service_uses import propose
+
+    world.consumer("zeta", (AI,), scope="subscription")
+    await world.gateway_at()
+    (item,) = uses.due(world.rt)
+    assert "available now" in str(item["reason"]) and item["ask"] is True
+    assert propose([item], lambda i: "Zeta")[0].ask is True
+    world.consumer("quiet", (AI,))
+    assert {i["workload"]: i["ask"] for i in uses.due(world.rt)} == {"zeta": True, "quiet": False}
+
+
+async def test_a_refused_key_is_replaced_without_asking_again_at_the_scope_a_person_approved(world):
+    await world.gateway_at()
+    world.consumer("zeta", (AI,), scope="cloud")
+    await world.wire("zeta")
+    world.gateway.keys.clear()
+    uses.transport = httpx.MockTransport(world.gateway)
+    refused = await uses.check_keys(world.rt, {})
+    (item,) = uses.due(world.rt, refused)
+    assert item["ask"] is False and "no longer accepts" in str(item["reason"])
+    await world.wire("zeta")
+    assert world.gateway.scopes[world.stored("zeta").wiring[0].key_name] == "cloud"
+
+
+async def test_the_liveness_of_a_key_asks_the_models_list_and_a_revoked_key_gets_401(world):
+    await world.gateway_at()
+    world.consumer("zeta", (AI,))
+    await world.wire("zeta")
+    uses.transport = httpx.MockTransport(world.gateway)
+    assert await uses.check_keys(world.rt, {}) == set()
+    assert world.gateway.asked == ["/v1/models"]
+    (x,) = world.stored("zeta").wiring
+    world.gateway.revoke(x.key_name)
+    assert await uses.check_keys(world.rt, {}) == {"zeta"}
+
+
+async def test_a_gateway_that_is_only_an_engine_cannot_give_a_key_and_says_so(world):
+    await world.gateway_at(actions_=False)  # adapter `inference`: llama.cpp, no per-client keys
+    world.consumer("zeta", (AI,), scope="cloud")
+    out = await uses.wire(world.rt, world.stored("zeta"))
+    assert kinds(out.lines) == {AI: "unable"} and out.wired == []
+    assert str(out.lines[0].text).startswith("The AI model service needs an update")
+    assert world.containers.ran == [] and uses.warnings(world.stored("zeta"))
+
+
+async def test_a_name_that_exists_is_never_asked_for_again(world):
+    await world.gateway_at()
+    world.consumer("zeta", (AI,))
+    await world.wire("zeta")
+    first = world.stored("zeta").wiring[0]
+    await world.wire("zeta", rotate=True)
+    second = world.stored("zeta").wiring[0]
+    assert first.key_name != second.key_name
+    # Were a name asked for twice, the service would refuse (exit 1, `client_exists`), and the
+    # person is told, without the service's own words about the key.
+    found = uses.provided(world.rt, AI)
+    with pytest.raises(uses.Unavailable, match="did not make a key"):
+        await uses.issue(world.rt, found, second.key_name, "local")

@@ -1708,6 +1708,7 @@
   "adapter:Target.env",
   "adapter:Target.service",
   "adapter:Use.required",
+  "adapter:Use.scope",
   "adapter:Use.service",
   "adapter:Use.slot",
   "adapter:VolumeSpec.backup",

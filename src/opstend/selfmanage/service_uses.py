@@ -22,6 +22,7 @@ def propose(due: list[dict[str, Any]], name: Callable[[str], str]) -> list[Propo
             item["reason"],
             [Step(action="workload.rewire", params={"workload": item["workload"]})],
             key=f"rewire:{item['workload']}",
+            ask=bool(item.get("ask")),
         )
         for item in due
     ]

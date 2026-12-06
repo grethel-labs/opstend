@@ -394,6 +394,7 @@ ADAPTER_DOCS = {
     "Use.slot": "`ai-model` or `vulnerability-data`. Any other slot is refused.",
     "Use.required": "`true`: the application is not installed or started while the fleet has no such service. `false` (default): it starts without and is connected as soon as the service is there.",
     "Use.service": "Which service of this application receives the variables; all services when empty. Name the one that needs them: the key is then in no other container.",
+    "Use.scope": "`ai-model` only: how far the application's key reaches. `local` (default): the models of this machine. `subscription`: also the AI subscriptions signed in to the gateway. `cloud`: also cloud models. Anything above `local` is shown in plain words when the application is installed, needs a person's approval each time it is first given, and is shown on the application's page. Refused for `vulnerability-data`, whose key can only read.",
     "Adapter.services": "The containers, 1 to 6. Their names must be unique; `egress` is reserved.",
     "Adapter.settings": "What a person chooses when installing, and the secrets the software needs",
     "Adapter.files": "Small configuration files written into a container before it starts",

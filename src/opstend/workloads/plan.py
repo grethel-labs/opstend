@@ -25,10 +25,12 @@ from opstend.deploy.spec import Exposure, ServiceSpec
 from opstend.i18n import tr, trn
 from opstend.workloads.models import (
     ENTRY_LINK,
+    SCOPES,
     DeviceKind,
     DeviceRequest,
     Egress,
     Workload,
+    scope_text,
 )
 
 PROXY_FILES = 4096
@@ -944,6 +946,11 @@ def isolation_summary(
                 ),
             }
             for address, port in w.ways()
+        ),
+        *(
+            {"ok": False, "text": scope_text(x.scope)}
+            for x in w.wiring
+            if x.scope not in (None, SCOPES[0])
         ),
         {
             "ok": True,

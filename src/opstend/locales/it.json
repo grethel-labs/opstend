@@ -3395,5 +3395,8 @@
  "{name} lacks a service it needs": "A {name} manca un servizio di cui ha bisogno",
  "{name} needs the {service} service and cannot be installed yet: {reason}": "{name} ha bisogno del servizio {service} e non può ancora essere installata: {reason}",
  "{name} needs the {service} service and was not started: {reason}": "{name} ha bisogno del servizio {service} e non è stata avviata: {reason}",
- "{name} runs without a service it uses": "{name} funziona senza un servizio che usa"
+ "{name} runs without a service it uses": "{name} funziona senza un servizio che usa",
+ "This application may use your AI subscriptions, and the credit behind them, as well as the models of this machine.": "Questa applicazione può usare i tuoi abbonamenti di IA e il credito che c'è dietro, oltre ai modelli di questa macchina.",
+ "This application may use your AI subscriptions and cloud models, and the credit behind them, as well as the models of this machine.": "Questa applicazione può usare i tuoi abbonamenti di IA e i modelli nel cloud, e il credito che c'è dietro, oltre ai modelli di questa macchina.",
+ "What the application may use of the {service} service has changed": "Ciò che l'applicazione può usare del servizio {service} è cambiato"
 }

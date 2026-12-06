@@ -19,10 +19,11 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from opstend.core.models import Localized, Model, Stored, utcnow
 from opstend.deploy.spec import Exposure, ServiceSpec
+from opstend.i18n import tr
 
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
 
@@ -31,6 +32,25 @@ ID = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
 # system slots too, but nothing an application could be given from them exists yet.
 USABLE_SLOTS = ("ai-model", "vulnerability-data")
 UsableSlot = Literal["ai-model", "vulnerability-data"]
+
+# How far the key of an application for the AI model service reaches, least first: the
+# models of this machine, also the signed-in subscriptions, also cloud models and their credit.
+SCOPES = ("local", "subscription", "cloud")
+Scope = Literal["local", "subscription", "cloud"]
+
+
+def scope_text(scope: str | None) -> Any:
+    """What a key of this scope lets the application use, in plain words; nothing for the
+    least (the models of this machine)."""
+    if scope == "subscription":
+        return tr(
+            "This application may use your AI subscriptions, and the credit behind them, as well as the models of this machine."
+        )
+    if scope == "cloud":
+        return tr(
+            "This application may use your AI subscriptions and cloud models, and the credit behind them, as well as the models of this machine."
+        )
+    return ""
 
 
 class Use(Model):
@@ -44,6 +64,22 @@ class Use(Model):
     required: bool = False
     # Which service of the application receives the address and key; all when empty.
     service: str | None = None
+    # `ai-model` only: how far its key reaches (`SCOPES`). Without it the least: the models
+    # of this machine. Any more is shown to the person and needs their approval.
+    scope: Scope | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _scope(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        if data.get("slot") == "ai-model" and data.get("scope") is None:
+            return {**data, "scope": "local"}
+        if data.get("slot") != "ai-model" and data.get("scope") is not None:
+            raise ValueError(
+                "scope is for ai-model only: the key for a vulnerability-data service can only read"
+            )
+        return data
 
     @field_validator("slot", mode="before")
     @classmethod
@@ -68,6 +104,7 @@ class Wired(Stored):
     provider: str  # the application that runs the service
     address: str  # where the way out leads: host (or address) and port
     port: int
+    scope: str | None = None  # how far the key reaches (`ai-model`); see `Use.scope`
     key_name: str  # the key's name at the service, for revoking it
     secret_id: str  # the stored secret that holds the key
 

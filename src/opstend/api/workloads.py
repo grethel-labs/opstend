@@ -403,7 +403,11 @@ def routes(
         blocked, said = uses.preview(rt, w)
         if blocked:
             result["problems"] = [*result["problems"], str(blocked)]
-        result["isolation"] = [*result["isolation"], *({"ok": True, "text": n} for n in said)]
+        result["isolation"] = [
+            *result["isolation"],
+            *({"ok": True, "text": n} for n in said),
+            *({"ok": False, "text": n} for n in uses.warnings(w)),
+        ]
         return result
 
     @app.post("/api/workloads")
@@ -515,6 +519,7 @@ def routes(
                     sentences(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
                     *notes,
                     *used,
+                    *uses.warnings(w),
                 ]
             ),
         )

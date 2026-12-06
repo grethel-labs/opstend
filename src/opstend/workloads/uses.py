@@ -46,12 +46,14 @@ from opstend.entry.hostside import HostRules, Reach
 from opstend.i18n import tr
 from opstend.system_services import Slot, titles
 from opstend.workloads.models import (
+    SCOPES,
     USABLE_SLOTS,
     Egress,
     Environment,
     Wired,
     Workload,
     WorkloadState,
+    scope_text,
 )
 
 if TYPE_CHECKING:
@@ -317,29 +319,47 @@ def _actions(rt: Runtime, found: Provided) -> tuple[Any, Any]:
 # -- keys ---------------------------------------------------------------------------------------
 
 
-async def _run(rt: Runtime, workload: str, action: Any, key_name: str) -> str:
-    """The provider's action with the key's name as its last argument, in a one-off
-    container beside the service. `key_name` is checked: it is never an option."""
+def asks(scope: str | None) -> bool:
+    """Whether a key of this scope reaches farther than the least, and so needs a person's
+    approval when it is given."""
+    return scope is not None and scope != SCOPES[0]
+
+
+async def _run(
+    rt: Runtime, workload: str, action: Any, key_name: str, scope: str | None = None
+) -> str:
+    """The provider's action, then `--scope <scope> --` (one of `SCOPES`, only when given)
+    and the key's name as its last argument, in a one-off container beside the service.
+    Both are checked: no free text reaches the command, and a name is never an option."""
     if not KEY_NAME.fullmatch(key_name):
         raise ValueError("a key name is lowercase letters, digits and dashes")
+    if scope is not None and scope not in SCOPES:
+        raise ValueError("a scope is one of: " + ", ".join(SCOPES))
+    argv = [*action.command, key_name]
+    if scope:  # `--scope S --` NAME: the name is never taken for an option
+        argv = [
+            *action.command,
+            "--scope",
+            scope,
+            *([] if action.command[-1:] == ["--"] else ["--"]),
+            key_name,
+        ]
     if rt.demo:
         return "demo-" + pysecrets.token_urlsafe(32) if action.id == ADD else ""
     live: Any = rt.backend  # only the live backend runs commands in containers
-    return str(
-        await live.backup_ops().run_command(workload, [*action.command, key_name], action.service)
-    )
+    return str(await live.backup_ops().run_command(workload, argv, action.service))
 
 
 def _said(text: str) -> str:
     return " ".join(text.split())[:200]
 
 
-async def issue(rt: Runtime, found: Provided, key_name: str) -> str:
+async def issue(rt: Runtime, found: Provided, key_name: str, scope: str | None = None) -> str:
     """A new key at the service for the client `key_name`. It is returned to the caller
     and nowhere else: never logged, never part of an error."""
     add, _revoke = _actions(rt, found)
     try:
-        output = await _run(rt, found.workload, add, key_name)
+        output = await _run(rt, found.workload, add, key_name, scope)
     except RuntimeError as exc:
         await _forget(rt, found.workload, key_name)
         raise Unavailable(
@@ -493,13 +513,15 @@ async def wire(rt: Runtime, w: Workload, rotate: bool = False) -> Outcome:
             found = provided(rt, use.slot)
             before = held.get(use.slot)
             reuse = before is not None and not rotate and _same(before, found)
+            if before is not None and before.scope != use.scope:
+                reuse = False  # another reach is another key, and the old one goes after it
             if before is not None and reuse and await accepted(rt, before) is False:
                 reuse = False  # the service lost its keys (its data was made anew): a new one
             if before is not None and reuse:
                 key_name, secret_id = before.key_name, before.secret_id
             else:
                 key_name = _key_name(w.id)
-                key = await issue(rt, found, key_name)
+                key = await issue(rt, found, key_name, use.scope)
                 secret_id = await _seal(rt, w, use.slot, key)
             x = Wired(
                 slot=use.slot,
@@ -509,6 +531,7 @@ async def wire(rt: Runtime, w: Workload, rotate: bool = False) -> Outcome:
                 provider=found.workload,
                 address=found.address,
                 port=found.port,
+                scope=use.scope,
                 key_name=key_name,
                 secret_id=secret_id,
             )
@@ -662,12 +685,15 @@ def _live(rt: Runtime) -> list[Workload]:
 
 def due(rt: Runtime, refused: set[str] | None = None) -> list[dict[str, Any]]:
     """The running applications that are not wired as the services are now: `{workload,
-    reason}`. A service that is away changes nothing: the application keeps what it has."""
+    reason, ask}`, `ask` when a person has to approve it: it would give a key that reaches
+    farther than the least. A service that is away changes nothing: the application keeps
+    what it has."""
     out = []
     for w in _live(rt):
         if w.state != WorkloadState.RUNNING:
             continue
         reasons: list[Any] = []
+        ask = False
         held = {x.slot: x for x in w.wiring}
         for use in w.uses:
             try:
@@ -676,6 +702,13 @@ def due(rt: Runtime, refused: set[str] | None = None) -> list[dict[str, Any]]:
                 continue
             x = held.get(use.slot)
             title = _title(use.slot)
+            if asks(use.scope) and (x is None or x.scope != use.scope):
+                ask = True
+            if x is not None and x.scope != use.scope:
+                reasons.append(
+                    tr("What the application may use of the {service} service has changed",
+                       service=title)
+                )  # fmt: skip
             if x is None:
                 reasons.append(tr("A {service} service is available now", service=title))
             elif not _same(x, found):
@@ -690,10 +723,12 @@ def due(rt: Runtime, refused: set[str] | None = None) -> list[dict[str, Any]]:
         if {x.slot for x in w.wiring} - {u.slot for u in w.uses}:
             reasons.append(tr("Its adapter no longer says that it uses all of these services"))
         if reasons:
+            if ask:
+                reasons += [scope_text(u.scope) for u in w.uses if asks(u.scope)]
             reason = reasons[0]
             for more in reasons[1:]:
                 reason = tr("{what}. {then}", what=reason, then=more)
-            out.append({"workload": w.id, "reason": reason})
+            out.append({"workload": w.id, "reason": reason, "ask": ask})
     return out
 
 
@@ -756,6 +791,8 @@ def status(rt: Runtime, w: Workload) -> list[dict[str, Any]]:
             "required": use.required,
             "connected": x is not None,
             "url": x.url if x else None,
+            "scope": use.scope,
+            "may": scope_text(use.scope),
         }
         if x is None:
             try:
@@ -807,6 +844,14 @@ def preview(rt: Runtime, w: Workload) -> tuple[Any, list[Any]]:
                     )
                 )
     return blocked, notes
+
+
+def warnings(w: Workload) -> list[Any]:
+    """Before an application is installed: what its keys would let it use beyond the
+    models of this machine, in plain words. Empty when it asks for no more."""
+    if w.environment != Environment.PRODUCTION:
+        return []
+    return [scope_text(u.scope) for u in w.uses if asks(u.scope)]
 
 
 def waiting(rt: Runtime) -> list[Any]:
