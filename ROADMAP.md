@@ -156,7 +156,10 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
 
 Reviewed one function at a time, in a loop: what is missing, what is hard to use, what
 is not tested well enough. Already known: the storage pool (grethel-labs/storage),
-FreeIPA and authentik run by OpsTend, passkeys (need a domain name), rights per site,
+FreeIPA and authentik run by OpsTend, NetBird run by OpsTend, the credential broker for
+AI, sign-in through an LDAP directory, adapters that declare what they require (an OIDC
+client created for an application), certificates, DNS and time from a provider other
+than OpsTend's own (see [target architecture](docs/target-architecture.md)), passkeys (need a domain name), rights per site,
 applications that belong together, changes through SNMP, OPNsense, OpenWrt and
 MikroTik (they read; see *Built*), incremental
 local backups, release notes and advisories of applications, QDevice and ZFS

@@ -15,18 +15,34 @@ gilt erst als fertig, wenn es dort so steht.
 ## Steckplätze statt fester Abhängigkeiten
 
 Jede Fähigkeit, die das System braucht, ist ein **Steckplatz** mit austauschbarem Anbieter:
+eingebaut, von OpsTend als Anwendung betrieben oder ein eigener, externer.
+**Anwendungen → Systemdienste** zeigt je Steckplatz, was ihn gerade füllt, welche
+Anwendungen ihn anbieten und ob OpsTend sie jeweils nutzt. *(gibt es)* markiert, was heute
+funktioniert, *(nicht gebaut)*, was nicht; den Stand führt die
+[Roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
 
 | Steckplatz | Eingebaut (Rückfallebene) | Von OpsTend betrieben | Eigener, externer |
 | --- | --- | --- | --- |
-| Fernzugriff (VPN) | WireGuard-Hub *(gibt es)* | z. B. NetBird | „schon verbunden“ *(gibt es)* |
-| Geheimnisse | verschlüsselter Speicher im Cluster *(gibt es)* | OpenBao | vorhandenes OpenBao/Vault |
-| Identität (Nutzer, Gruppen, OIDC/LDAP) | eigene Konten *(gibt es)* | FreeIPA als Verzeichnis, authentik als Anmeldedienst | beliebiger OIDC- oder LDAP-Anbieter |
-| Zertifikate und DNS | Cluster-CA nur für OpsTend *(gibt es)* | FreeIPA | vorhandene CA, vorhandenes DNS |
-| Zeit | Zeitdienst des Betriebssystems | eigener NTP-Dienst | vorhandener NTP-Server |
-| Öffentlicher Zugang | keiner | Reverse-Proxy mit Anmeldung | vorhandener Proxy |
-| KI-Modell | keines: Zorec arbeitet auch ohne *(gibt es)* | Modell-Dienst auf eigener Hardware | externe KI-API *(gibt es)* |
+| Fernzugriff (VPN) | WireGuard-Hub in den OpsTend-Knoten *(gibt es)* | NetBird *(nicht gebaut)* | eigener WireGuard-Server oder Hosts, die schon über irgendein VPN verbunden sind *(gibt es)* |
+| Geheimnisse | verschlüsselter Speicher im Cluster *(gibt es)* | OpenBao *(gibt es)* | eigenes OpenBao oder HashiCorp Vault *(gibt es)* |
+| Identität (Nutzer, Gruppen, Anmeldung) | OpsTends eigene Konten *(gibt es)* | FreeIPA als Verzeichnis, authentik als Anmeldedienst *(nicht gebaut)*; ein OpenID-Connect-Anbieter, den du als Anwendung betreibst, wird wie ein externer genutzt *(gibt es)* | beliebiger OpenID-Connect-Anbieter, Gruppen auf Rollen abgebildet *(gibt es)*; ein LDAP-Verzeichnis *(nicht gebaut)* |
+| Zertifikate und DNS | Cluster-CA nur für OpsTend *(gibt es)* | FreeIPA *(nicht gebaut)* | vorhandene CA und vorhandenes DNS *(nicht gebaut)*; veröffentlichte Anwendungen bekommen Zertifikate von jeder ACME-Stelle, siehe *Öffentlicher Zugang* |
+| Zeit | Zeitdienst jedes Hosts *(gibt es)* | eigener NTP-Dienst *(nicht gebaut)* | vorhandener NTP-Server *(nicht gebaut)* |
+| Benachrichtigungen | Web Push an die Browser, die du zulässt *(gibt es)* | ein ntfy-Server aus einem Adapter *(gibt es)* | ntfy, E-Mail (SMTP) oder ein Webhook *(gibt es)* |
+| KI-Modell | keines: Zorec arbeitet auch ohne *(gibt es)* | der Modell-Dienst auf eigener Hardware oder das KI-Gateway *(gibt es)* | externe KI-API *(gibt es)* |
+| Zugänge für KI | keiner | der Zugangs-Vermittler *(nicht gebaut)* | keiner |
+| Backups | jede Nacht auf einen anderen Host der Flotte *(gibt es)* | keiner | eine Kopie außerhalb der Flotte auf S3 oder SFTP *(gibt es)* |
+| Schwachstellendaten | OpsTend fragt osv.dev, KEV und EPSS selbst *(gibt es)* | der advisories-Dienst *(gibt es)* | advisories anderswo betrieben oder ein eigener Dienst mit demselben Vertrag *(gibt es)* |
+| Gemeinsamer Speicher | keiner | ein Speicher-Pool *(nicht gebaut)* | keiner |
+| Öffentlicher Zugang | keiner: nichts ist veröffentlicht *(gibt es)* | Caddy auf einem Eingangsknoten, Zertifikate per ACME, offen oder auf Adressbereiche beschränkt, ohne vorgeschaltete Anmeldung *(gibt es)* | eigener Reverse-Proxy; OpsTend listet die Routen dafür *(gibt es)* |
 
-Drei Regeln halten das stabil:
+**Warum die eingebauten Anbieter bleiben.** Jeder Steckplatz behält seinen eingebauten
+Anbieter, auch wenn eine Anwendung ihn füllt: OpsTend muss die Flotte verwalten und
+reparieren können, während eine Dienst-Anwendung ausgefallen ist, und die
+Wiederherstellung eines Dienstes darf nie von diesem Dienst abhängen. Deshalb läuft der
+WireGuard-Hub in den OpsTend-Knoten, der verschlüsselte Speicher im Cluster behält
+OpsTends eigene Geheimnisse und seinen Zugang zu OpenBao, OpsTends eigene Konten
+funktionieren neben jedem Anmeldedienst weiter, und die Cluster-CA gilt nur für OpsTend.
 
 1. **Keine Henne-Ei-Fallen.** Was nötig ist, um einen Dienst wiederherzustellen, liegt nie
    nur in diesem Dienst. Die Zugangsdaten zu OpenBao bleiben im eingebauten Speicher, ein
@@ -36,15 +52,15 @@ Drei Regeln halten das stabil:
 3. **Wechsel sind Aufträge.** Von eingebaut zu betrieben oder extern wird mit Vorschau,
    Prüfung und Weg zurück umgestellt.
 
-Technisch beschreibt jeder Adapter, was er **anbietet** und was er **braucht**, und ob er
-als Container oder VM läuft. Beispiel: Eine Anwendung braucht „Anmeldung per OIDC“; OpsTend
-legt beim jeweiligen Anbieter den Client an, trägt ihn ein und räumt ihn beim Entfernen
-wieder ab. Gruppen des Identitätsdienstes werden auf Rollen abgebildet, auch auf die von
-OpsTend selbst.
-
-Ein Dienst aus einem eigenen Repository bringt dafür ein Adapter-Manifest und wenige
-einheitliche Schritte mit (prüfen, planen, anwenden, Gesundheit, sichern,
-wiederherstellen, aktualisieren, entfernen). Sie werden zu gewöhnlichen Aufträgen.
+Ein Adapter beschreibt, was er **anbietet** (`provides: [<slot>]`), und jeder Steckplatz
+hat einen Vertrag, den alles einhalten muss, was ihn füllt
+([Interfaces → Slot contracts](../reference/interfaces.md#slot-contracts)). Dienste in
+eigenen Repositories (advisories, inference) bringen ihre Adapter mit und kommen als
+gewöhnliche Adapter-Updates zu OpsTend. **Nicht gebaut:** Adapter, die angeben, was sie
+**brauchen**; dass OpsTend für eine Anwendung, die „Anmeldung per OIDC“ braucht, beim
+Anbieter einen Client anlegt, einträgt und beim Entfernen wieder abräumt; Gruppen des
+Identitätsdienstes auf Rollen von Anwendungen abbilden (auf OpsTends eigene Rollen geht
+es); VMs als Laufzeit für Dienste.
 
 ## KI-Zugänge nutzen, ohne sie zu sehen
 
@@ -116,7 +132,7 @@ Die Grenzen bleiben dabei dicht: Jede Verbindung ist ausdrücklich, eng und sich
 anderen: Updates, Patches, Backups, Anwendungen, Konsole. Gewählt wird die Stufe einmal
 beim Hinzufügen, mit der sicheren Voreinstellung. Bedient wird immer auf einem Controller;
 die Web-App eines verwalteten Knotens zeigt nur den Weg dorthin. Von unterwegs erreicht man
-den Controller über das VPN (später auch über den öffentlichen Zugang mit Anmeldung).
+den Controller über das VPN.
 
 Stand dieser Stufe:
 
@@ -135,21 +151,27 @@ Stand dieser Stufe:
 2. ~~Schnittstelle für Netzwerkquellen: UniFi und Linux-Router darauf; SNMP, OPNsense,
    OpenWrt und MikroTik~~ (gebaut; nur lesend, außer UniFi und Linux-Routern).
 3. Verbünde und Konnektoren, auch über Hosts.
-4. Steckplätze im Adapter-Format; als Erstes Identität (OpsTend-Anmeldung per OIDC mit
-   Gruppen, Notfall-Konto bleibt), dann OpenBao, Zugangs-Vermittler, Modell-Dienst.
-5. FreeIPA und authentik als von OpsTend betriebene Dienste.
+4. Steckplätze im Adapter-Format (`provides` und ein Vertrag je Steckplatz: umgesetzt);
+   Identität (OpsTend-Anmeldung per OIDC mit Gruppen, Notfall-Konto bleibt: umgesetzt),
+   OpenBao (umgesetzt), Modell-Dienst (umgesetzt), Zugangs-Vermittler (nicht gebaut),
+   „braucht“ (nicht gebaut).
+5. FreeIPA und authentik als von OpsTend betriebene Dienste (nicht gebaut). FreeIPA
+   braucht in der Praxis eine eigene VM; dafür muss OpsTend VMs als Laufzeit für Dienste
+   beherrschen.
 
-## OpenBao: entschieden, noch nicht gebaut
+## OpenBao
+
+Gebaut: OpenBao, von OpsTend betrieben, oder ein eigenes OpenBao oder Vault, mit beiden
+Wegen zum Entsiegeln und Berechtigungen je Node ([Geheimnisse und OpenBao](geheimnisse.md)).
 
 **Entsiegeln.** OpenBao startet nach jedem Neustart versiegelt. Es gibt beide Wege:
 
 - **Automatisch** (Voreinstellung): OpsTend entsiegelt selbst. Bequem, aber wer einen
   Controller übernimmt, kann dann auch OpenBao öffnen.
 - **Manuell:** Eine Person entsiegelt. Sicherer, und trotzdem leicht zu bedienen:
-  Nachricht aufs Handy, eine Seite „Entsiegeln“ zum Einfügen oder Scannen des Schlüssels
-  (OpsTend reicht ihn nur weiter und speichert ihn nicht), wahlweise ein Schlüssel oder
-  zum Beispiel 2 von 3 Teilen mit sichtbarem Zwischenstand, dazu die Anwendungen, die
-  warten.
+  Nachricht aufs Handy, eine Seite zum Einfügen des Schlüssels (OpsTend reicht ihn nur
+  weiter und speichert ihn nicht), wahlweise ein Schlüssel oder zum Beispiel 2 von 3
+  Teilen mit sichtbarem Zwischenstand, dazu die Anwendungen, die warten.
 
 **Berechtigungen je Node, in der Weboberfläche.** Von selbst bekommt ein Node nur, was
 die Anwendungen darauf brauchen; das zieht beim Verschieben mit. Alles Weitere gibt eine
@@ -157,8 +179,3 @@ Person frei, je Node und Bereich zum Lesen oder zum Lesen und Ändern, bei exter
 mit Warnung. Je Node ist zu sehen, was er darf und warum; Freigaben und Zugriffe werden
 protokolliert. Entziehen sperrt künftige Zugriffe. Was schon gelesen wurde, kann der
 Node behalten, deshalb fordert OpsTend dann dazu auf, das Geheimnis zu ändern.
-
-## Noch zu entscheiden
-
-- **FreeIPA** braucht in der Praxis eine eigene VM. Dafür muss OpsTend VMs als
-  Laufzeit für Dienste beherrschen; das gehört zu Schritt 5.
