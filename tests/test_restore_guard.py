@@ -325,3 +325,25 @@ def test_the_real_check_asks_with_a_certificate_of_the_cluster(tmp_path):
         assert seen == [(guard.PATH, ((("commonName", "node-b"),),))]
     finally:
         server.shutdown()
+
+
+def test_the_recovery_command_does_not_print_every_question_it_asks(monkeypatch, caplog):
+    """httpx logs each request at INFO, and the command logs at INFO: the person who
+    restores read "INFO httpx: HTTP Request: POST …" for every controller asked."""
+    import argparse
+    import logging
+
+    from opstend.disaster import cli as recovery_cli
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(logging.getLogger("httpx"), "level", logging.NOTSET)
+
+    def asks(args):
+        logging.getLogger("httpx").info(
+            'HTTP Request: POST https://192.0.2.1:47471/cluster/recovery/controller "200 OK"'
+        )
+        return 0
+
+    monkeypatch.setattr(recovery_cli, "_run", asks)
+    assert recovery_cli.run(argparse.Namespace()) == 0
+    assert not [r for r in caplog.records if r.name == "httpx"]
