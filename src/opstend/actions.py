@@ -406,6 +406,12 @@ def _apps_stop_effect(store: Store, p: dict[str, Any], host: str) -> str:
         host=host,
         apps=_apps(store, p),
     )
+    if last == 1:
+        return tr(
+            "{text}. They start again after the check; at the last update of this machine "
+            "they were stopped for a minute at most",
+            text=text,
+        )
     if last:
         return tr(
             "{text}. They start again after the check; at the last update of this machine "

@@ -3122,5 +3122,6 @@
  "{node} did not hand over its vote within {minutes} minutes. Nothing was changed on the machine.": "{node} no cedió su voto en {minutes} minutos. No se cambió nada en la máquina.",
  "{node} still votes, so no snapshot was taken. Nothing was changed; prepare the update again.": "{node} todavía vota, así que no se tomó ninguna instantánea. No se cambió nada; prepara la actualización de nuevo.",
  "{text}. They start again after the check, expected after about {minutes} minutes; longer if the machine has to reboot": "{text}. Vuelven a arrancar después de la comprobación, previsiblemente tras unos {minutes} minutos; más si la máquina tiene que reiniciarse",
- "{text}. They start again after the check; at the last update of this machine they were stopped for {minutes} minutes": "{text}. Vuelven a arrancar después de la comprobación; en la última actualización de esta máquina estuvieron detenidas {minutes} minutos"
+ "{text}. They start again after the check; at the last update of this machine they were stopped for {minutes} minutes": "{text}. Vuelven a arrancar después de la comprobación; en la última actualización de esta máquina estuvieron detenidas {minutes} minutos",
+ "{text}. They start again after the check; at the last update of this machine they were stopped for a minute at most": "{text}. Vuelven a arrancar después de la comprobación; en la última actualización de esta máquina estuvieron detenidas como mucho un minuto"
 }

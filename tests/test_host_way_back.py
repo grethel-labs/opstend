@@ -432,6 +432,12 @@ async def test_a_controller_lends_its_vote_and_the_applications_stop_before_the_
     assert store.get("workload", "wiki")["state"] == "running"
     record = store.get(wb.KIND, "linux:a")
     assert record["apps_minutes"] == 1 and record["current"]["state"] == wb.PROVED
+    starting = next(s for s in done.steps if s.action == "host.update_apps_start")
+    assert starting.output["started"] == ["wiki"]
+    # Seen in the lab: a new leader ran the step again after the old one had started
+    # the application, and the job said it started none.
+    again = await BACKENDS[-1].host_updates().start_apps({**starting.params, "job": job.id})
+    assert again["started"] == ["wiki"] and events.count(("start", "wiki")) == 1
     from opstend.cluster import lent_votes
 
     assert store.get(lent_votes.KIND, "n1")["state"] == lent_votes.RETURNING
@@ -517,6 +523,13 @@ async def test_the_preview_says_which_applications_stop_and_for_how_long():
     assert "at the last update of this machine they were stopped for 4 minutes" in (
         job.steps[1].effect
     )
+    # Seen in the lab: "for 1 minutes" (German: "1 Minuten").
+    store.put(wb.KIND, "linux:a", {"id": "linux:a", "apps_minutes": 1})
+    job = await engine.preview(
+        Job(title="t", category="patch", target="linux:a",
+            steps=wb.steps("linux:a", False, wb.find(store, "linux:a"))),
+    )  # fmt: skip
+    assert "they were stopped for a minute at most" in job.steps[1].effect
 
 
 async def test_a_new_leader_carries_the_update_on_after_the_old_one_lent_its_vote():

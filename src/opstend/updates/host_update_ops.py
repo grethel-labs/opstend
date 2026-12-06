@@ -181,7 +181,7 @@ class HostUpdates:
         apps = doc.get("apps") or {}
         if apps.get("job") != job:
             return {"started": []}
-        started, failed = [], []
+        failed = []
         for wid, before in (apps.get("before") or {}).items():
             wdoc = self.store.get("workload", wid)
             if wdoc is None or wdoc.get("state") != "stopped":
@@ -194,7 +194,6 @@ class HostUpdates:
                 failed.append(f"{wl.name}: {str(exc)[:300]}")
                 wdoc = {**wdoc, "state": "failed", "message": str(exc)[:500]}
             else:
-                started.append(wid)
                 wdoc = {**wdoc, "state": before if before in wb.APPS else "running", "message": ""}
             await self.b.write({"op": "put", "kind": "workload", "id": wid, "data": wdoc})
         at = datetime.fromisoformat(str(apps.get("at")))
@@ -207,7 +206,12 @@ class HostUpdates:
             raise RuntimeError(
                 tr("These applications did not start again: {apps}.", apps="; ".join(failed))
             )
-        return {"started": started, "minutes": minutes}
+        # Also those an earlier leader started before it handed this job on.
+        running = [
+            w for w in apps.get("before") or {}
+            if (self.store.get("workload", w) or {}).get("state") in wb.APPS
+        ]  # fmt: skip
+        return {"started": running, "minutes": minutes}
 
     # -- 1. the way back -------------------------------------------------------------
 

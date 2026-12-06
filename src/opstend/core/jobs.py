@@ -27,6 +27,7 @@ from typing import Any, Protocol
 
 from pydantic import Field
 
+from opstend import i18n
 from opstend.core.audit import AuditLog
 from opstend.core.models import Localized, utcnow
 from opstend.core.store import Store
@@ -448,6 +449,9 @@ class Engine:
                     return job
                 step.state = StepState.FAILED
                 step.error = str(exc)
+                # The reason in the reader's language, where the step gave a text of ours.
+                said = exc.args[0] if len(exc.args) == 1 else None
+                step.i18n.update(i18n.capture({"error": said}))
                 step.finished_at = datetime.now(UTC)
                 self.audit.record(
                     "opstend", step.action, job.target, "failed", job.id, {"error": str(exc)}
