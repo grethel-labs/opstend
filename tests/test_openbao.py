@@ -515,3 +515,226 @@ async def test_node_access_is_written_to_openbao_only_when_it_changed(rt, bao, m
     monkeypatch.setattr(secretstore.time, "monotonic", lambda: clock)
     await secretstore.keep_nodes(rt)
     assert len(writes()) == 8
+
+
+# -- a node that starts an application before it lives there ----------------------------
+
+SECRET = "reader-admin_password-6435cbad"
+AT = "apps/reader/" + SECRET
+
+
+class NodeMachine:
+    """A node's own machine: runs what the leader sends and reads a secret from OpenBao
+    with its own certificate, as `/cluster/exec` does; a refusal stops the command.
+    """
+
+    reads_secrets = True
+
+    def __init__(self, log, host, node, fail=""):
+        self.log, self.host, self.node, self.fail = log, host, node, fail
+
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        from opstend.adapters.runner import Result
+
+        line = " ".join(argv)
+        self.log.append(f"{self.host}: {line}")
+        if self.fail and self.fail in line:
+            raise RuntimeError("boom")
+        out = ""
+        if "IDMappings" in line:
+            out = json.dumps({"UidMap": ["0:100000:65536"]})
+        elif "State.Running" in line:
+            out = "".join(f"{n} true\n" for n in argv[4:])
+        elif "ExitCode" in line:
+            out = "running|0|0|false"
+        return Result(argv, 0, out, "")
+
+    async def run_with_secret(self, argv, path, timeout=900):
+        from opstend.adapters.runner import Result
+
+        try:
+            openbao.as_node("https://10.0.0.5:8200", "", self.node, "c", "k").read(path)
+        except openbao.Unavailable as exc:
+            self.log.append(f"{self.host}: refused {path}")
+            raise RuntimeError(f"OpenBao: {exc}") from exc
+        self.log.append(f"{self.host}: read {path}")
+        return Result(argv, 0, "", "")
+
+
+def reads(node):
+    """Whether `node` may read the application's secret in OpenBao right now."""
+    try:
+        openbao.as_node("https://10.0.0.5:8200", "", node, "c", "k").read(AT)
+    except openbao.Unavailable as exc:
+        assert "403" in str(exc)
+        return False
+    return True
+
+
+async def two_nodes(rt, monkeypatch, *, volumes=True, fail=""):
+    """Two nodes with their machines, an application with a secret in OpenBao on the first,
+    and the leader's actions that start it elsewhere carried out live.
+    """
+    import asyncio
+    from types import SimpleNamespace
+
+    from opstend.actions import LiveBackend
+    from opstend.cluster.consensus import Role
+    from opstend.core.jobs import FunctionAction
+    from opstend.core.models import Host, Platform
+    from opstend.workloads.models import Workload
+
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    monkeypatch.setattr(secretstore, "cluster_ca", lambda rt: "-----CA-----")
+    monkeypatch.setattr(secretstore, "_starting_jobs", set(), raising=False)
+    rt.raft.role = Role.LEADER
+    rt.engine._writer = rt.write
+    await managed(rt)
+    await secretstore.move(rt, "openbao")
+    log = []
+    machines = {}
+    for name, address in (("a", "10.0.0.1"), ("b", "10.0.0.2")):
+        host = f"linux:{name}"
+        rt.store.put("host", host, Host(id=host, name=name, platform=Platform.LINUX,
+                                        address=address))  # fmt: skip
+        rt.store.put("node", f"node-{name}", {"id": f"node-{name}", "name": name,
+                                              "host_id": host, "state": "healthy"})  # fmt: skip
+        runner = NodeMachine(log, name, f"node-{name}", fail if name == "b" else "")
+        machines[host] = SimpleNamespace(runner=runner)
+    doc = rt.vault.seal(SECRET, "admin-password-value", label="x", owner="workload/reader")
+    await rt.write({"op": "put", "kind": "secret", "id": doc["id"], "data": doc})
+    web = {"name": "web", "image": "ghcr.io/miniflux/miniflux:2"}
+    if volumes:
+        web["volumes"] = [{"name": "data", "path": "/data"}]
+    reader = Workload.model_validate({"id": "reader", "name": "Reader", "state": "running",
+                                      "host_id": "linux:a", "services": [web],
+                                      "secrets": {"ADMIN_PASSWORD": SECRET}})  # fmt: skip
+    rt.store.put("workload", "reader", reader)
+    await secretstore.keep_nodes(rt)
+    assert secretstore.nodes_ready(rt) and reads("node-a") and not reads("node-b")
+
+    async def pull(target, volume, source, out, into):
+        log.append(f"copy {volume} {source}->{target}")
+        return {"manifest": {"files": {}}, "bytes": 1}
+
+    backend = LiveBackend(rt.store, {}, {}, machines)
+    backend.vault, backend.write, backend.pull = rt.vault, rt.write, pull
+    backend.secret_access = lambda: secretstore.keep_nodes(rt)
+    for action in ("workload.move", "workload.recover"):
+        rt.registry._actions[action] = FunctionAction(
+            action, "x", describe=lambda p: "",
+            execute=lambda p, ctx, action=action: backend.call(action, p),
+        )  # fmt: skip
+    return log, backend
+
+
+async def run_job(rt, action, **params):
+    from opstend.core.jobs import Job, Step
+
+    job = Job(title=action, category="x", target="workload/reader",
+              steps=[Step(action=action, params=params)])  # fmt: skip
+    job = await rt.engine.preview(job, auto_approve=True)
+    return await rt.engine.run(job.id)
+
+
+async def test_a_moved_application_reads_its_secrets_on_the_new_host(rt, bao, monkeypatch):
+    """Seen live: moving an application whose secret is in OpenBao failed - the node it
+    went to was refused (403), because it could read only what already lived there.
+    """
+    log, _backend = await two_nodes(rt, monkeypatch)
+    job = await run_job(rt, "workload.move", workload="reader", host="linux:b")
+    assert job.state == "succeeded", job.steps[0].error
+    assert f"b: read {AT}" in log
+    assert rt.store.get("workload", "reader")["host_id"] == "linux:b"
+    # The access went with the application, at once: no loop of the leader ran since.
+    assert reads("node-b") and not reads("node-a")
+
+
+async def test_a_failed_move_takes_the_access_of_the_target_away_again(rt, bao, monkeypatch):
+    log, _backend = await two_nodes(rt, monkeypatch, fail="podman start reader-web")
+    job = await run_job(rt, "workload.move", workload="reader", host="linux:b")
+    assert job.state == "failed" and "runs on the old host again" in job.steps[0].error
+    # Granted before the target read the secret, gone once the step was over.
+    read = log.index(f"b: read {AT}")
+    assert read < log.index("b: podman start reader-web")
+    assert rt.store.get("workload", "reader")["host_id"] == "linux:a"
+    assert not reads("node-b") and reads("node-a")
+    assert "apps/reader/" not in bao.policies["opstend-node-node-b"]
+
+
+async def test_an_application_recovered_on_another_host_reads_its_secrets_there(
+    rt, bao, monkeypatch
+):
+    log, _backend = await two_nodes(rt, monkeypatch, volumes=False)
+    rt.store.put("node", "node-a", rt.store.get("node", "node-a") | {"state": "down"})
+    job = await run_job(rt, "workload.recover", workload="reader", backup="", host="linux:b")
+    assert job.state == "succeeded", job.steps[0].error
+    assert f"b: read {AT}" in log
+    assert rt.store.get("workload", "reader")["host_id"] == "linux:b"
+    assert reads("node-b") and not reads("node-a")
+
+
+async def test_a_failed_recovery_takes_the_access_away_again(rt, bao, monkeypatch):
+    log, _backend = await two_nodes(rt, monkeypatch, volumes=False, fail="podman inspect")
+    rt.store.put("node", "node-a", rt.store.get("node", "node-a") | {"state": "down"})
+    job = await run_job(rt, "workload.recover", workload="reader", backup="", host="linux:b")
+    assert job.state == "failed"
+    assert f"b: read {AT}" in log
+    assert not reads("node-b")
+
+
+async def test_a_sandbox_on_another_host_reads_the_secrets_of_its_application(rt, bao, monkeypatch):
+    from opstend.workloads import backups
+
+    log, backend = await two_nodes(rt, monkeypatch, volumes=False)
+    ops = backend.backup_ops()
+    current = ops.workload("reader")
+    side, _host = backend._side("linux:b")
+    outcome = await ops._try_without_data(current, current.model_copy(deep=True), side)
+    assert outcome.ok, outcome.error
+    assert f"b: read {AT}" in log
+    # The sandbox is gone, and so is the access of its host.
+    assert not rt.store.list(backups.SANDBOX)
+    assert not reads("node-b") and reads("node-a")
+
+
+async def test_a_new_target_is_written_to_openbao_at_once(rt, bao, monkeypatch):
+    """Since policies are written only when they changed (or once an hour), a target
+    must count as a change, or its node would wait up to an hour.
+    """
+    await two_nodes(rt, monkeypatch)
+
+    def writes():
+        return [r for r in bao.requests if r[0] in ("PUT", "POST") and "node-node-b" in r[1]]
+
+    before = len(writes())
+    job = {"id": "j1", "state": "running", "steps": [
+        {"action": "workload.move", "state": "running",
+         "params": {"workload": "reader", "host": "linux:b"}}]}  # fmt: skip
+    rt.store.put("job", "j1", job)
+    await secretstore.keep_nodes(rt)
+    assert len(writes()) == before + 2 and reads("node-b")
+    # Only while the step runs; an application that did not go there is not read there.
+    rt.store.put("job", "j1", job | {"state": "failed", "steps": [
+        {**job["steps"][0], "state": "failed"}]})  # fmt: skip
+    await secretstore.keep_nodes(rt)
+    assert len(writes()) == before + 4 and not reads("node-b")
+    # A step that waits, or of another kind, reaches nothing.
+    rt.store.put("job", "j1", job | {"steps": [{**job["steps"][0], "state": "pending"}]})
+    rt.store.put("job", "j2", job | {"id": "j2", "steps": [
+        {**job["steps"][0], "action": "workload.backup"}]})  # fmt: skip
+    assert secretstore.automatic(rt, "node-b") == []
+
+
+async def test_a_sandbox_copy_reads_the_secrets_of_the_application_it_copies(rt, bao, monkeypatch):
+    await two_nodes(rt, monkeypatch)
+    copy = rt.store.get("workload", "reader") | {
+        "id": "reader-sbx",
+        "host_id": "linux:b",
+        "sandbox_of": "reader",
+        "state": "running",
+    }
+    rt.store.put("workload", "reader-sbx", copy)
+    assert secretstore.automatic(rt, "node-b") == ["apps/reader-sbx/", "apps/reader/"]
+    assert secretstore.automatic(rt, "node-a") == ["apps/reader/"]

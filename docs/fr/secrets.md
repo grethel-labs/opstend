@@ -53,7 +53,10 @@ certificat d'OpenBao, liée à l'identifiant du nœud) et reçoit une politique 
 propre :
 
 - **de lui-même**, un nœud peut lire les secrets des applications sur sa machine ; quand
-  une application se déplace, l'accès à ses secrets la suit ;
+  une application se déplace, l'accès à ses secrets la suit. Un nœud qui va démarrer une
+  application – la cible d'un déplacement ou d'une reprise, un bac à sable – peut lire ses
+  secrets dès que l'étape de sa tâche commence, et plus une fois l'étape terminée, sauf si
+  l'application y est restée ;
 - **davantage**, une personne l'accorde sous **Paramètres → Secrets → Accès par nœud** :
   une zone (`apps/<application>/` ou une zone à vous sous `opstend/`), en lecture ou en
   lecture et modification, avec un motif. Les nœuds d'un autre site sont signalés ;

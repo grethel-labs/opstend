@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, Field
 
 from opstend import openbao, webtls
+from opstend.core.jobs import Job, JobState, StepState
 from opstend.i18n import tr
 from opstend.secrets import HELD_OUTSIDE, outside_path
 
@@ -344,19 +345,55 @@ NODES = "secrets.nodes"  # store meta: {"ready": bool, "problem": str, "at": …
 AREA = r"[a-z0-9][a-z0-9_.-]{0,40}(/[a-z0-9][a-z0-9_.-]{0,40}){0,4}/?"
 
 
-def automatic(rt: Runtime, node_id: str) -> list[str]:
-    """What a node may read by itself: the secrets of the applications on its machine.
-    It moves with them.
+# Steps that start an application's containers on the host in their `host` parameter,
+# which need not be its host yet: the target of a move, of a recovery, a deployment.
+STARTS_ON_HOST = frozenset({"workload.deploy", "workload.move", "workload.recover"})
+
+
+def starting(rt: Runtime) -> set[tuple[str, str]]:
+    """(host, application) for every host that starts an application's containers right
+    now without being its host (yet): a step of a running job that names the host, or a
+    sandbox recorded before it runs. Both are in the replicated state and end with the
+    job, also when it fails or a new leader takes over.
+    """
+    from opstend.workloads.backups import KIND, SANDBOX
+
+    out: set[tuple[str, str]] = set()
+    for job in rt.store.list("job"):
+        if job.get("state") not in (JobState.RUNNING, JobState.VERIFYING):
+            continue
+        for step in job.get("steps") or []:
+            params = step.get("params") or {}
+            if step.get("state") == StepState.RUNNING and step.get("action") in STARTS_ON_HOST:
+                if params.get("host") and params.get("workload"):
+                    out.add((str(params["host"]), str(params["workload"])))
+    for doc in rt.store.list(SANDBOX):
+        host = (doc.get("sandbox") or {}).get("host_id")
+        if host and doc.get("workload"):
+            out.add((str(host), str(doc["workload"])))
+    for doc in rt.store.list(KIND):
+        host = (doc.get("sandbox") or {}).get("host_id")
+        if host and doc.get("workload_id"):
+            out.add((str(host), str(doc["workload_id"])))
+    return out
+
+
+def automatic(rt: Runtime, node_id: str, started: set[tuple[str, str]] | None = None) -> list[str]:
+    """What a node may read by itself: the secrets of the applications on its machine,
+    and of those its machine starts right now (`starting`: a move or a recovery to it, a
+    sandbox) - before they live there, and no longer once the job is over unless they
+    stayed. A sandbox of an application reads that application's secrets.
     """
     node = rt.store.get("node", node_id) or {}
     host = node.get("host_id")
     if not host:
         return []
-    return sorted(
-        f"apps/{d['id']}/"
-        for d in rt.store.list("workload")
-        if d.get("host_id") == host and d.get("state") != "removed"
-    )
+    started = starting(rt) if started is None else started
+    live = {d["id"]: d for d in rt.store.list("workload") if d.get("state") != "removed"}
+    here = {i for i, d in live.items() if d.get("host_id") == host}
+    here |= {i for h, i in started if h == host and i in live}
+    here |= {str(live[i]["sandbox_of"]) for i in here if live[i].get("sandbox_of") in live}
+    return sorted(f"apps/{i}/" for i in here)
 
 
 def grants(rt: Runtime, node_id: str | None = None) -> list[dict[str, Any]]:
@@ -370,9 +407,10 @@ def grants(rt: Runtime, node_id: str | None = None) -> list[dict[str, Any]]:
 def access(rt: Runtime) -> list[dict[str, Any]]:
     """Every node: what it may read by itself, what was granted, and why."""
     names = {d["id"]: d.get("name", d["id"]) for d in rt.store.list("workload")}
+    started = starting(rt)
     out = []
     for node in sorted(rt.store.list("node"), key=lambda n: n.get("name", n["id"])):
-        own = automatic(rt, node["id"])
+        own = automatic(rt, node["id"], started)
         out.append(
             {
                 "node": node["id"],
@@ -385,9 +423,9 @@ def access(rt: Runtime) -> list[dict[str, Any]]:
     return out
 
 
-def node_policy(rt: Runtime, node_id: str) -> str:
+def node_policy(rt: Runtime, node_id: str, started: set[tuple[str, str]] | None = None) -> str:
     given = grants(rt, node_id)
-    read = automatic(rt, node_id) + [g["area"] for g in given if g["access"] == "read"]
+    read = automatic(rt, node_id, started) + [g["area"] for g in given if g["access"] == "read"]
     write = [g["area"] for g in given if g["access"] == "write"]
     return openbao.node_rules(read, write)
 
@@ -417,8 +455,9 @@ def sync_nodes(rt: Runtime) -> str:
         wanted = {n["id"] for n in rt.store.list("node")}
         present = set(bao.nodes())
         now = time.monotonic()
+        started = starting(rt)
         for node_id in sorted(wanted):
-            rules = node_policy(rt, node_id)
+            rules = node_policy(rt, node_id, started)
             digest = hashlib.sha256(f"{settings.address}\0{ca}\0{rules}".encode()).hexdigest()
             done = _synced.get(node_id)
             # Every write is stored and audited by OpenBao: only what changed, what is
@@ -456,6 +495,28 @@ def read_as_node(rt: Runtime, path: str) -> str:
 def nodes_ready(rt: Runtime) -> bool:
     """Whether OpenBao knows every node, so nodes can read their secrets themselves."""
     return bool(json.loads(rt.store.meta(NODES) or "{}").get("ready"))
+
+
+# On the leader: the jobs whose step starts an application on a host right now.
+_starting_jobs: set[str] = set()
+
+
+async def follow_job(rt: Runtime, job: Job) -> None:
+    """On the leader, whenever a job is saved: when a step that starts an application on
+    a host (`STARTS_ON_HOST`) begins, that host's node may read the application's secrets
+    at once; when it ends - done, failed, rolled back - the access goes again at once,
+    unless the application now lives there.
+    """
+    under_way = job.state in (JobState.RUNNING, JobState.VERIFYING) and any(
+        s.state == StepState.RUNNING and s.action in STARTS_ON_HOST for s in job.steps
+    )
+    if under_way == (job.id in _starting_jobs):
+        return
+    if under_way:
+        _starting_jobs.add(job.id)
+    else:
+        _starting_jobs.discard(job.id)
+    await keep_nodes(rt)
 
 
 async def keep_nodes(rt: Runtime) -> None:

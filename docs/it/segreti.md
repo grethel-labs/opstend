@@ -51,7 +51,11 @@ Ogni nodo accede a OpenBao con il proprio certificato del cluster (il metodo a
 certificato di OpenBao, legato all'id del nodo) e riceve una propria policy:
 
 - **da solo**, un nodo può leggere i segreti delle applicazioni sulla sua macchina;
-  quando un'applicazione si sposta, l'accesso ai suoi segreti si sposta con lei;
+  quando un'applicazione si sposta, l'accesso ai suoi segreti si sposta con lei. Un nodo
+  che sta per avviare un'applicazione – la destinazione di uno spostamento o di un
+  ripristino, una sandbox – può leggerne i segreti da quando inizia il passo della sua
+  operazione, e non più quando il passo è finito, a meno che l'applicazione non sia rimasta
+  lì;
 - **di più** lo concede una persona in **Impostazioni → Segreti → Accesso per nodo**:
   un'area (`apps/<application>/` o una tua sotto `opstend/`), in lettura o in lettura e
   modifica, con un motivo. I nodi in un'altra sede sono segnalati; chi se ne impadronisce
