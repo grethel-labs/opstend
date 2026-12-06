@@ -15,18 +15,33 @@ counts as done until it says so there. The owner's version in German is
 
 ## Slots instead of fixed dependencies
 
-Everything the system needs is a **slot** with a replaceable provider: built in (the
-fallback), run by OpsTend, or your own external one.
+Everything the system needs is a **slot** with a replaceable provider: built in, run by
+OpsTend as an application, or your own external one. **Applications → System services**
+shows for each slot what fills it now, which applications offer it and whether OpsTend
+uses each of them. *(exists)* marks what works today, *(not built)* what does not; the
+[roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md) has the status.
 
-| Slot | Built in | Run by OpsTend | External |
+| Slot | Built in (fallback) | Run by OpsTend | External |
 | --- | --- | --- | --- |
-| Remote access | WireGuard hub *(exists)* | e.g. NetBird | "already connected" *(exists)* |
-| Secrets | encrypted store in the cluster *(exists)* | OpenBao | your OpenBao or Vault |
-| Identity (users, groups, OIDC/LDAP) | own accounts *(exists)* | FreeIPA as directory, authentik for sign-in | any OIDC or LDAP provider |
-| Certificates and DNS | cluster CA for OpsTend only *(exists)* | FreeIPA | your CA and DNS |
-| Time | the operating system's | an NTP service | your NTP server |
-| Public entry | none: nothing is published | Caddy on an entry node, open or limited to address ranges, without sign-in in front | your proxy |
-| AI model | none: Zorec works without *(exists)* | model service on your hardware | external API *(exists)* |
+| Remote access | WireGuard hub inside the OpsTend nodes *(exists)* | NetBird *(not built)* | your own WireGuard server, or hosts already connected through any VPN *(exists)* |
+| Secrets | encrypted store in the cluster *(exists)* | OpenBao *(exists)* | your OpenBao or HashiCorp Vault *(exists)* |
+| Identity (users, groups, sign-in) | OpsTend's own accounts *(exists)* | FreeIPA as directory, authentik for sign-in *(not built)*; an OpenID Connect provider you run as an application is used like an external one *(exists)* | any OpenID Connect provider, groups mapped to roles *(exists)*; an LDAP directory *(not built)* |
+| Certificates and DNS | cluster CA for OpsTend only *(exists)* | FreeIPA *(not built)* | your CA and DNS *(not built)*; published applications get certificates from any ACME authority, see *Public entry* |
+| Time | each host's own time service *(exists)* | an NTP service *(not built)* | your NTP server *(not built)* |
+| Notifications | Web Push to the browsers you allow *(exists)* | an ntfy server from an adapter *(exists)* | ntfy, e-mail (SMTP) or a webhook *(exists)* |
+| AI model | none: Zorec works without *(exists)* | the model service on your hardware, or the AI gateway *(exists)* | an external API *(exists)* |
+| Credentials for AI | none | the credential broker *(not built)* | none |
+| Backups | every night to another host of the fleet *(exists)* | none | a copy outside the fleet on S3 or SFTP *(exists)* |
+| Vulnerability data | OpsTend asks osv.dev, KEV and EPSS itself *(exists)* | the advisories service *(exists)* | advisories run elsewhere, or a service of your own with the same contract *(exists)* |
+| Shared storage | none | a storage pool *(not built)* | none |
+| Public entry | none: nothing is published *(exists)* | Caddy on an entry node, certificates by ACME, open or limited to address ranges, without sign-in in front *(exists)* | your own reverse proxy; OpsTend lists the routes for it *(exists)* |
+
+**Why the built-in providers stay.** Every slot keeps its built-in provider, also when
+an application fills it: OpsTend must be able to manage and repair the fleet while a
+service application is down, and restoring a service must never depend on that
+service. So the WireGuard hub runs inside the OpsTend nodes, the encrypted store in the
+cluster keeps OpsTend's own secrets and its way into OpenBao, OpsTend's own accounts
+keep working next to any sign-in provider, and the cluster CA covers OpsTend only.
 
 1. **No chicken-and-egg.** Whatever restoring a service needs is never only inside it.
    Access to OpenBao stays in the built-in store; a local emergency account works without
@@ -35,12 +50,14 @@ fallback), run by OpsTend, or your own external one.
    unavailable.
 3. **Switching providers is a job** with a preview, a check and a way back.
 
-An adapter declares what it **provides** and **requires**, and whether it runs as
-containers or as a VM. An application that requires OIDC gets a client created at the
-provider, filled in, and removed with it. Identity groups map to roles, including
-OpsTend's own. A service kept in its own repository ships an adapter manifest and a few
-uniform operations (validate, plan, apply, health, backup, restore, upgrade, remove),
-which become ordinary jobs.
+An adapter declares what it **provides** (`provides: [<slot>]`), and each slot has a
+contract that anything filling it must keep
+([Interfaces → Slot contracts](reference/interfaces.md#slot-contracts)). Services kept in
+their own repositories (advisories, inference) ship their adapters and reach OpsTend as
+ordinary adapter updates. **Not built:** adapters that declare what they **require**; an
+application that requires OIDC getting a client created at the provider, filled in and
+removed with it; identity groups mapped to the roles of applications (they map to
+OpsTend's own roles); VMs as a runtime for services.
 
 ## Credentials that AI uses without seeing them
 
@@ -119,19 +136,24 @@ default. People work on a controller; a managed node's web app only points there
 2. ~~Network source interface: UniFi and the Linux router on it; SNMP, OPNsense,
    OpenWrt and MikroTik~~ (built; reading only, except UniFi and Linux routers).
 3. Application groups and connectors, also across hosts.
-4. Slots in the adapter format; first identity (OIDC sign-in to OpsTend with groups, the
-   emergency account stays), then OpenBao, the credential broker and the model service.
-5. FreeIPA and authentik as services run by OpsTend. FreeIPA in practice needs its own
-   VM, so VMs must become a runtime for services.
+4. Slots in the adapter format (`provides` and a contract per slot: done); identity
+   (OIDC sign-in to OpsTend with groups, the emergency account stays: done), OpenBao
+   (done), the model service (done), the credential broker (not built), `requires` (not
+   built).
+5. FreeIPA and authentik as services run by OpsTend (not built). FreeIPA in practice
+   needs its own VM, so VMs must become a runtime for services.
 
-## OpenBao: decided, not yet built
+## OpenBao
+
+Built: OpenBao run by OpsTend or your own OpenBao or Vault, with both ways of unsealing
+and permissions per node ([Secrets and OpenBao](secrets.md)).
 
 **Unsealing.** OpenBao starts sealed after every restart. Both ways exist:
 
 - **Automatic** (default): OpsTend unseals it. Convenient, but whoever takes over a
   controller can then open OpenBao too.
 - **Manual:** a person unseals it. Safer, and still easy: a message to the phone, one
-  page to paste or scan the key (OpsTend only passes it on and never keeps it), one key or
+  page to paste the key (OpsTend only passes it on and never keeps it), one key or
   for example 2 of 3 shares with the progress shown, and the list of applications that
   wait.
 
