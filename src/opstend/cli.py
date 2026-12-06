@@ -432,7 +432,21 @@ RESET_TAKEN_WAIT = 60.0  # and to carry it out once it has taken it
 
 
 def _on_terminal() -> bool:
-    return sys.stdout.isatty()
+    """Whether a secret can be shown to a person: output goes to a terminal, and the
+    terminal itself can be opened (see `_show_secret`)."""
+    try:
+        with open("/dev/tty", "w"):
+            return sys.stdout.isatty()
+    except OSError:
+        return False
+
+
+def _show_secret(text: str) -> None:
+    """Write to the terminal device itself, never to the output stream: a redirection,
+    a pipe, a log of the service manager or `script` of a wrapper never sees it."""
+    with open("/dev/tty", "w") as terminal:
+        terminal.write(text)
+        terminal.flush()
 
 
 def _emergency_reset(args: argparse.Namespace) -> int:
@@ -547,7 +561,7 @@ def _emergency_reset(args: argparse.Namespace) -> int:
         say(_reset_refusal(str(status), user, bool(args.user)))
         return 1
     say(tr("Done. The new password of {user} is:", user=user))
-    print(f"\n    {password}\n")
+    _show_secret(f"\n    {password}\n\n")
     say(
         tr(
             "It is shown only now and kept nowhere. Sign in with it and change it under Sign-in security."

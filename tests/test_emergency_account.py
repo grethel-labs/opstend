@@ -511,10 +511,12 @@ def terminal(monkeypatch, tmp_path, node):
     config.write_text(f"data_dir: {node.data_dir}\n")
     monkeypatch.setattr(os, "geteuid", lambda: 0)
     monkeypatch.setattr(cli, "_on_terminal", lambda: True)
+    shown: list[str] = []
+    monkeypatch.setattr(cli, "_show_secret", shown.append)
     monkeypatch.setattr(cli, "RESET_WAIT", 1.0)
     monkeypatch.setattr(cli, "RESET_TAKEN_WAIT", 1.0)
     monkeypatch.setattr(os, "chown", lambda *a, **k: None)
-    return argparse.Namespace(user=None, confirm="reset", config=str(config))
+    return argparse.Namespace(user=None, confirm="reset", config=str(config), shown=shown)
 
 
 async def serve_meanwhile(node, args):
@@ -533,8 +535,11 @@ async def test_the_command_prints_the_password_once_and_it_works(node, terminal,
     )
     assert await serve_meanwhile(node, terminal) == 0
     out = capsys.readouterr().out
-    lines = [line.strip() for line in out.splitlines()]
-    password = next(line for line in lines if line.count("-") == 3 and len(line) == 23)
+    # The password goes to the terminal device alone, once; the output stream has none of it.
+    assert len(terminal.shown) == 1
+    password = terminal.shown[0].strip()
+    assert len(password) == 23 and password.count("-") == 3
+    assert password not in out
     assert check_password(password, node.store.get("user", "anna")["password"])
     assert "anna" in out and "second factor" in out and "sessions" in out
     # Nowhere else: not in a file, not in the log, not in the audit log.
@@ -552,8 +557,7 @@ async def test_every_run_makes_another_password(node, terminal, capsys):
     found = []
     for _ in range(2):
         assert await serve_meanwhile(node, terminal) == 0
-        out = capsys.readouterr().out
-        found.append(next(w for w in out.split() if w.count("-") == 3 and len(w) == 23))
+        found.append(terminal.shown[-1].strip())
     assert found[0] != found[1] and all(len(p) >= 12 for p in found)
     assert set("".join(found).replace("-", "")) <= set(accounts.SAFE_LETTERS)
 
@@ -573,7 +577,7 @@ async def test_a_reset_that_is_refused_prints_no_password(node, terminal, capsys
     assert await serve_meanwhile(node, terminal) == 1
     out = capsys.readouterr().out
     assert "no vote" in out and "Nothing was changed" in out
-    assert not any(w.count("-") == 3 and len(w) == 23 for w in out.split())
+    assert terminal.shown == []
 
 
 async def test_the_command_needs_the_typed_word(node, terminal, capsys, monkeypatch):
@@ -618,3 +622,27 @@ def test_the_command_is_listed_and_documented():
     parser = cli.build_parser()
     args = parser.parse_args(["emergency-reset", "--user", "Bert"])
     assert args.command == "emergency-reset" and args.user == "Bert" and args.confirm == ""
+
+
+def test_the_password_is_written_to_the_terminal_device_not_to_the_output(monkeypatch, tmp_path):
+    """`_show_secret` opens the terminal itself: output that is redirected never has it."""
+    opened = []
+
+    class Device:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def write(self, text):
+            opened.append(text)
+
+        def flush(self):
+            pass
+
+    monkeypatch.setattr(
+        "builtins.open", lambda path, mode="r", *a, **k: (opened.append(path), Device())[1]
+    )
+    cli._show_secret("secret-text")
+    assert opened == ["/dev/tty", "secret-text"]
