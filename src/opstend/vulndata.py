@@ -856,6 +856,29 @@ def gap(rt: Runtime) -> dict[str, Any] | None:
     return {"since": settings.since or datetime.now(UTC).isoformat(), "reason": reason}
 
 
+async def recheck(rt: Runtime) -> bool:
+    """While the last scan could not use the service: ask it whether it answers again
+    (`/readyz`, nothing else), and when it does, ask for a scan. True when it asked.
+    What the pages say about the data comes from the last scan, which runs only every
+    six hours by itself."""
+    from opstend.security import fleet
+
+    last = fleet.state(rt.store)
+    if not last.get("unreachable_since") or fleet.running(last) or fleet.requested(rt.store):
+        return False
+    service = client(rt)
+    if service is None:
+        return False
+    try:
+        if not await service.ready():
+            return False
+    except advisories.Unavailable:
+        return False
+    asked = {"at": datetime.now(UTC).isoformat(), "by": "system"}
+    await rt.write({"op": "meta", "key": fleet.REQUEST, "value": json.dumps(asked)})
+    return True
+
+
 def gap_sentence(rt: Runtime) -> str:
     """`gap` as one sentence for a decision, or ""."""
     missing = gap(rt)

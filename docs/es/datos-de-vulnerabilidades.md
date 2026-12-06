@@ -204,7 +204,8 @@ nunca lo muestra como «ningún hallazgo»:
   qué hacer. Las vulnerabilidades conocidas antes siguen abiertas, y ninguna se da por
   corregida. Se sigue comprobando el endurecimiento de los hosts (SSH, cortafuegos,
   puertos abiertos, actualizaciones automáticas), que no necesita datos. Nada sale de tu
-  red.
+  red. OpsTend pregunta al servicio cada minuto si vuelve a responder, y analiza en
+  cuanto lo hace.
 - **Avisos de las aplicaciones.** La tarjeta de versiones dice *Datos de
   vulnerabilidades no disponibles desde …: no se conocen los avisos de seguridad*. Los
   avisos conocidos antes se mantienen, con sus hallazgos.

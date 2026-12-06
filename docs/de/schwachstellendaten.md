@@ -204,7 +204,8 @@ erreicht), zeigt OpsTend das nie als „keine Befunde“:
   Freigabe, keine Verbindung, Zertifikat nicht angenommen, Schlüssel abgewiesen, …) und
   was zu tun ist. Die vorher bekannten Schwachstellen bleiben offen, keine gilt als
   behoben. Die Hosts werden weiter auf Härtung geprüft (SSH, Firewall, offene Ports,
-  automatische Updates), was keine Daten braucht. Nichts verlässt dein Netz.
+  automatische Updates), was keine Daten braucht. Nichts verlässt dein Netz. OpsTend
+  fragt den Dienst jede Minute, ob er wieder antwortet, und scannt, sobald er es tut.
 - **Sicherheitsmeldungen der Anwendungen.** Die Versionskarte sagt
   *Schwachstellendaten nicht verfügbar seit …: Sicherheitsmeldungen sind nicht bekannt*.
   Vorher bekannte Meldungen bleiben, mit ihren Befunden.

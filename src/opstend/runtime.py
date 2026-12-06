@@ -769,6 +769,8 @@ class Runtime:
             with contextlib.suppress(OSError):
                 self._beacons = await discovery.listen_beacons(self._on_beacon)
         self._tasks.append(asyncio.create_task(self._loop(self._scan_when_asked, 2.0)))
+        if not self.demo:
+            self._tasks.append(asyncio.create_task(self._loop(self._recheck_service, 60.0)))
         if self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._demo_tick, 5.0)))
         for _ in range(40):
@@ -2237,6 +2239,10 @@ class Runtime:
         """A person asked for a scan (`POST /api/security/scan`): the leader runs it."""
         if security_scan.requested(self.store) and not self._scan_lock.locked():
             await self._scan()
+
+    async def _recheck_service(self) -> None:
+        """While the vulnerability data service did not answer: scan as soon as it does."""
+        await vulndata.recheck(self)
 
     async def _scan_hosts(self, hosts: set[str]) -> None:
         """Look at these hosts again, so that what an update fixed does not stay on the

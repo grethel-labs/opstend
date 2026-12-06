@@ -210,7 +210,8 @@ après un déplacement), OpsTend ne le montre jamais comme « aucun constat » :
   refusée, …) et ce qu'il faut faire. Les vulnérabilités connues avant restent ouvertes,
   aucune n'est considérée comme corrigée. Le durcissement des hôtes est toujours vérifié
   (SSH, pare-feu, ports ouverts, mises à jour automatiques), ce qui ne demande pas de
-  données. Rien ne quitte votre réseau.
+  données. Rien ne quitte votre réseau. OpsTend demande au service chaque minute s'il
+  répond de nouveau, et analyse dès qu'il le fait.
 - **Avis des applications.** La carte des versions indique *Données de vulnérabilités
   indisponibles depuis … : les avis de sécurité ne sont pas connus*. Les avis connus avant
   restent, avec leurs constats.

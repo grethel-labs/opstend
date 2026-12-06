@@ -204,7 +204,8 @@ uno spostamento), OpsTend non lo mostra mai come «nessun rilievo»:
   rifiutata, …) e che cosa fare. Le vulnerabilità note prima restano aperte, e nessuna
   viene data per risolta. L'hardening degli host continua a essere controllato (SSH,
   firewall, porte aperte, aggiornamenti automatici), il che non richiede dati. Nulla
-  lascia la tua rete.
+  lascia la tua rete. OpsTend chiede al servizio ogni minuto se risponde di nuovo, e
+  analizza appena lo fa.
 - **Avvisi delle applicazioni.** La scheda delle versioni dice *Dati sulle vulnerabilità
   non disponibili dal …: gli avvisi di sicurezza non sono noti*. Gli avvisi noti prima
   restano, con i loro rilievi.
