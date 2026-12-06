@@ -15,6 +15,7 @@ from opstend.core.models import Node, NodeState
 from opstend.core.store import Store
 from opstend.secrets import DataKey, Vault
 from opstend.vpn import manager, system
+from wired import followed
 
 
 class Tunnel:
@@ -77,11 +78,16 @@ def site(features=(manager.PSK_FEATURE,)):
     store.put("vpn", manager.DOC, vpn.model_dump(mode="json"))
     tunnel = Tunnel()
 
+    # Every change goes through the cluster's real transport, as it reaches the other nodes.
     async def write(command):
-        return store.apply(command)
+        return store.apply(followed(command))
 
     async def save(doc):
-        store.put("vpn", doc.id, doc.model_dump(mode="json"))
+        store.apply(
+            followed(
+                {"op": "put", "kind": "vpn", "id": doc.id, "data": doc.model_dump(mode="json")}
+            )
+        )
 
     nodes = [
         Node(id=i, name=i, address=a, state=NodeState.HEALTHY, features=list(features))

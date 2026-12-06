@@ -18,6 +18,7 @@ from opstend import secrets
 from opstend.cluster import node as cluster_node
 from opstend.cluster.enrollment import ClusterCA, make_csr, new_key
 from opstend.secrets import CLASSIC, HYBRID, offer, open_sealed, seal_for
+from wired import followed
 
 pytestmark = pytest.mark.skipif(
     not secrets.hybrid_available(), reason="this cryptography build has no ML-KEM"
@@ -130,7 +131,7 @@ def test_the_join_answer_is_hybrid_only_for_a_node_that_offers_it(tmp_path):
     rt.raft.voters, rt.raft.role, rt.raft.leader_id = [me], RaftRole.LEADER, me
 
     async def propose(command, timeout=5.0):
-        return rt.store.apply(command)
+        return rt.store.apply(followed(command))
 
     rt.raft.propose = propose
     ca = ClusterCA.create("test")
