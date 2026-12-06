@@ -19,8 +19,9 @@ import asyncio
 import hashlib
 import json
 import math
+import re
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -28,8 +29,9 @@ import httpx
 
 from opstend import __version__
 from opstend.core.models import Finding, FindingKind, Severity
-from opstend.i18n import I18nStr, tr
+from opstend.i18n import I18nStr, tr, trn
 from opstend.security.cache import Cache
+from opstend.updates import versions
 
 OSV_URL = "https://api.osv.dev/v1"
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
@@ -78,11 +80,127 @@ def osv_ecosystem(manager_ecosystem: str, os_release: dict[str, str]) -> str | N
     if os_id == "opensuse-tumbleweed":
         # Its own records: the fixed versions of Leap and SLES do not apply to it.
         return "openSUSE:Tumbleweed"
+    if os_id == "opensuse-leap" and vid:
+        # Its own release. The plain name would also select the records of Tumbleweed
+        # and other Leap releases, whose versions say nothing about Leap's packages:
+        # SUSE fixes flaws in its own builds without raising the upstream version.
+        return f"openSUSE:Leap {vid}"
+    if os_id == "sle-micro" and vid:
+        return f"SUSE:Linux Enterprise Micro {vid}"
     if manager_ecosystem == "SUSE" or os_id.startswith("opensuse"):
+        # The records name the products and modules of a release, which a host cannot
+        # name for each package: asked by the plain name, checked by `own_release`.
         return "openSUSE" if os_id.startswith("opensuse") else "SUSE"
     if os_id in ("rhel",):
-        return "Red Hat"
+        return "Red Hat"  # likewise: per stream and repository, see `own_release`
     return None
+
+
+# The products of Red Hat Enterprise Linux in the vulnerability data: the main stream
+# (named with the major release, or with major and minor), and streams that keep one
+# minor release (EUS and the like), which count only on that minor release.
+RHEL_MAIN = re.compile(r"^Red Hat:enterprise_linux:(\d+)(?:\.\d+)?(?:::.*)?$")
+RHEL_MINOR = re.compile(
+    r"^Red Hat:(?:enterprise_linux_eus|rhel_eus|rhel_e4s|rhel_aus|rhel_tus|rhel_els)"
+    r":(\d+\.\d+)(?:::.*)?$"
+)
+
+
+def own_release(os_release: dict[str, str]) -> Callable[[str], bool] | None:
+    """For a distribution whose release the query cannot name (see `osv_ecosystem`):
+    whether an ecosystem a record names is this release. A record that names no
+    ecosystem of this release says nothing about its packages: its versions are those
+    of another release, and a distribution backports fixes without raising the
+    upstream version. None when the query names the release itself.
+    """
+    os_id = os_release.get("ID", "")
+    vid = os_release.get("VERSION_ID", "")
+    if os_id == "opensuse-tumbleweed" or (os_id in ("opensuse-leap", "sle-micro") and vid):
+        return None
+    if os_id.startswith("opensuse"):
+        # Other openSUSE variants: only records that name the variant and its release.
+        name = (os_release.get("NAME") or "").removeprefix("openSUSE ").strip()
+        wanted = f"openSUSE:{name} {vid}".strip()
+        return lambda ecosystem: bool(name) and ecosystem == wanted
+    if os_id.startswith(("sles", "sle_", "sle-", "sl-micro")) or os_id == "sled":
+        major, _, minor = vid.partition(".")
+        if not major.isdigit():
+            return lambda ecosystem: False
+        if os_id == "sl-micro":
+            mark = re.compile(rf"^SUSE:Linux Micro {re.escape(vid)}$")
+        else:
+            # Every product and module of the same service pack (LTSS included): they
+            # share its builds.
+            sp = f" SP{minor}" if minor and minor != "0" else ""
+            mark = re.compile(rf"^SUSE:Linux Enterprise .* {major}{sp}(?:-[A-Z]+)?$")
+        return lambda ecosystem: bool(mark.match(ecosystem))
+    if os_id == "rhel":
+        major, _, minor = vid.partition(".")
+
+        def rhel(ecosystem: str) -> bool:
+            main = RHEL_MAIN.match(ecosystem)
+            if main:
+                return main.group(1) == major
+            kept = RHEL_MINOR.match(ecosystem)
+            return kept is not None and kept.group(1) == f"{major}.{minor}"
+
+        return rhel
+    return None
+
+
+def rpm_affected(version: str, events: list[dict[str, str]]) -> bool:
+    """Whether an RPM version lies in an OSV range (`introduced`, `fixed`,
+    `last_affected` events, in the order of their versions)."""
+    marks = [
+        (kind, str(ev[kind]))
+        for ev in events
+        for kind in ("introduced", "fixed", "last_affected")
+        if kind in ev
+    ]
+    if not any(kind == "introduced" for kind, _ in marks):
+        marks.insert(0, ("introduced", "0"))  # kept by an earlier version without it
+    affected = False
+    for kind, at in sorted(marks, key=lambda m: _Rpm(m[1])):
+        if kind == "introduced" and (at == "0" or versions.rpm(version, at) >= 0):
+            affected = True
+        elif (kind == "fixed" and versions.rpm(version, at) >= 0) or (
+            kind == "last_affected" and versions.rpm(version, at) > 0
+        ):
+            affected = False
+    return affected
+
+
+class _Rpm:
+    """Sort key for RPM versions; "0" (from the beginning) comes first."""
+
+    def __init__(self, value: str) -> None:
+        self.value = value
+
+    def __lt__(self, other: _Rpm) -> bool:
+        if self.value == "0" or other.value == "0":
+            return self.value == "0" and other.value != "0"
+        return versions.rpm(self.value, other.value) < 0
+
+
+def applies(
+    v: dict[str, Any], package: str, version: str, own: Callable[[str], bool]
+) -> bool | None:
+    """Whether a record says that this version of a package of this release is
+    affected: True or False by its entries for this release, None when it names none
+    (it says nothing about this release)."""
+    entries = [
+        a
+        for a in v.get("affected", []) or []
+        if (a.get("package") or {}).get("name") == package
+        and own(str((a.get("package") or {}).get("ecosystem", "")))
+    ]
+    if not entries:
+        return None
+    return any(
+        rpm_affected(version, rng.get("events", []) or [])
+        for a in entries
+        for rng in a.get("ranges", []) or []
+    )
 
 
 def severity_from_cvss(score: float | None) -> Severity:
@@ -195,18 +313,21 @@ def osv_severity(v: dict[str, Any]) -> Severity:
     return severity_from_cvss(score)
 
 
-def fixed_in(v: dict[str, Any], package: str, ecosystem: str | None = None) -> str | None:
+def fixed_in(
+    v: dict[str, Any],
+    package: str,
+    ecosystem: str | None = None,
+    own_release: Callable[[str], bool] | None = None,
+) -> str | None:
     """The version that fixes this package: for its own distribution when the entry
-    names one, else whatever the entry says.
+    names one (its release, by `own_release`, when the query could not name it), else
+    whatever the entry says.
     """
     found: dict[bool, str | None] = {}
+    mine = own_release or (lambda e: ecosystem is None or e == ecosystem)
     for aff in v.get("affected", []) or []:
         named = aff.get("package") or {}
-        own = (
-            bool(named)
-            and named.get("name") == package
-            and (ecosystem is None or named.get("ecosystem") == ecosystem)
-        )
+        own = bool(named) and named.get("name") == package and mine(str(named.get("ecosystem")))
         found.setdefault(own, None)
         for rng in aff.get("ranges", []) or []:
             for ev in rng.get("events", []) or []:
@@ -236,10 +357,15 @@ def update_advice(package: str | None, fixed: str | None) -> str:
 
 
 def parse_osv_vuln(
-    v: dict[str, Any], target: str, package: str, installed: str, ecosystem: str | None = None
+    v: dict[str, Any],
+    target: str,
+    package: str,
+    installed: str,
+    ecosystem: str | None = None,
+    own_release: Callable[[str], bool] | None = None,
 ) -> Finding:
     cve = cve_of(v)
-    fixed = fixed_in(v, package, ecosystem)
+    fixed = fixed_in(v, package, ecosystem, own_release)
     return Finding(
         # By CVE: a distribution's advisory and its entry for the same CVE are one finding.
         id=_fid(target, str(cve), package),
@@ -256,6 +382,9 @@ def parse_osv_vuln(
     )
 
 
+RANGE_EVENTS = {"introduced", "fixed", "last_affected"}
+
+
 def trimmed(v: dict[str, Any]) -> dict[str, Any]:
     """What OpsTend reads of an OSV entry; the long lists of versions are not kept."""
     return {
@@ -270,7 +399,7 @@ def trimmed(v: dict[str, Any]) -> dict[str, Any]:
             {
                 "package": {k: (a.get("package") or {}).get(k) for k in ("name", "ecosystem")},
                 "ranges": [
-                    {"events": [e for e in r.get("events", []) or [] if "fixed" in e]}
+                    {"events": [e for e in r.get("events", []) or [] if RANGE_EVENTS & set(e)]}
                     for r in a.get("ranges", []) or []
                 ],
             }
@@ -361,10 +490,14 @@ async def osv_scan(
     packages: list[tuple[str, str]],
     target: str,
     cache: Cache | None = None,
+    own: Callable[[str], bool] | None = None,
+    system: str = "",
 ) -> list[Finding]:
     """Ask osv.dev about every package. An entry is downloaded once per run and kept
     on disk until osv.dev says it changed, so a second machine with the same packages
-    costs one request, not thousands.
+    costs one request, not thousands. With `own` (see `own_release`), an entry counts
+    only by what it says about this release; one that names no entry for it is counted
+    in a note, never as a flaw.
     """
     cache = cache or Cache()
     hits: list[tuple[str, str, str, str]] = []  # name, version, id, modified
@@ -404,10 +537,49 @@ async def osv_scan(
             detail.raise_for_status()
 
     await asyncio.gather(*(fetch(vid, modified) for vid, modified in wanted.items()))
+    out, unknown = [], set()
+    for name, version, vid, _ in hits:
+        if vid not in entries:
+            continue
+        if own is not None:
+            said = applies(entries[vid], name, version, own)
+            if said is None:
+                unknown.add((vid, name))
+            if not said:
+                continue
+        out.append(parse_osv_vuln(entries[vid], target, name, version, ecosystem, own))
+    return out + other_releases(target, len(unknown), system or ecosystem)
+
+
+def other_releases(target: str, count: int, system: str) -> list[Finding]:
+    """Entries that matched packages by name but name no fix for this release: unknown,
+    said once, low. They never count as flaws, so they never make an update urgent."""
+    if not count:
+        return []
     return [
-        parse_osv_vuln(entries[vid], target, name, version, ecosystem)
-        for name, version, vid, _ in hits
-        if vid in entries
+        Finding(
+            id="note-" + gap_id(target, "packages:other-releases").removeprefix("gap-"),
+            target=target,
+            kind=FindingKind.CONFIGURATION,
+            severity=Severity.LOW,
+            title=tr("Advisories of other releases not applied"),
+            detail=trn(
+                "{count} advisory matched packages of {system} by name but is about "
+                "another release. The distribution fixes flaws in its own builds without "
+                "raising the upstream version, so its versions say nothing about this "
+                "system: it is not counted as a flaw.",
+                "{count} advisories matched packages of {system} by name but are about "
+                "other releases. The distribution fixes flaws in its own builds without "
+                "raising the upstream version, so their versions say nothing about this "
+                "system: they are not counted as flaws.",
+                count=count,
+                system=system,
+            ),
+            recommendation=tr(
+                "Nothing to do. Keep the security updates of this system installed; "
+                "advisories for its own release are checked as usual."
+            ),
+        )
     ]
 
 
@@ -482,7 +654,9 @@ def _stored(f: Finding, field: str) -> str:
     """
     value = getattr(f, field) or ""
     meta = f.i18n.get(field)
-    return I18nStr(value, meta["t"], meta.get("p", {})) if value and meta else value
+    if not (value and meta):
+        return value
+    return I18nStr(value, meta["t"], meta.get("p", {}), meta.get("one"), meta.get("by"))
 
 
 def prioritize(

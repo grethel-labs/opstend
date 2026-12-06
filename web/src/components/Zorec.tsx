@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, onLive, type Job } from "../api";
 import type { ModelAnswer } from "../demo/model/BrowserModel";
-import { go, href, useCan, useData, useRoute, useT } from "../lib";
+import { go, href, useCan, useData, useRoute, useT, useTn } from "../lib";
 import { ONLINE_DEMO } from "../mode";
 import { Diagram } from "./Diagram";
 import { GESTURES, type Gesture } from "./mascot/art";
@@ -203,13 +203,14 @@ function useLauncherMood(fleet: FleetState | null): Mood {
 
 function useMoodLabel() {
   const t = useT();
+  const tn = useTn();
   return ({ mood, count }: Mood) => {
-    if (mood === "critical") return t("{count} problems open", { count });
+    if (mood === "critical") return tn("{count} problem open", "{count} problems open", count);
     if (mood === "warning") return t("1 problem open");
     if (mood === "offline") return t("Something is offline");
     if (mood === "maintenance") return t("Maintenance running");
-    if (mood === "working") return count === 1 ? t("Working on {count} job", { count }) : t("Working on {count} jobs", { count });
-    if (mood === "approval") return count === 1 ? t("{count} decision open", { count }) : t("{count} decisions open", { count });
+    if (mood === "working") return tn("Working on {count} job", "Working on {count} jobs", count);
+    if (mood === "approval") return tn("{count} decision open", "{count} decisions open", count);
     if (mood === "recovered") return t("Healthy again");
     return t("All quiet");
   };

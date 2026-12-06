@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading } from "../components/ui";
-import { href, useCan, useData, useT } from "../lib";
+import { href, useCan, useData, useT, useTn } from "../lib";
 import { TaskSteps, useTask, type Task } from "./AddHost";
 
 type Cluster = {
@@ -13,6 +13,7 @@ type Check = { ok: boolean; text: string; blocking: boolean };
 
 export function ProxmoxClusters() {
   const t = useT();
+  const tn = useTn();
   const isAdmin = useCan("admin");
   const { data, reload } = useData<Cluster[]>("/api/proxmox", ["tick", "onboarding", "job"]);
   const [joining, setJoining] = useState(false);
@@ -35,7 +36,7 @@ export function ProxmoxClusters() {
       {data.length === 0 && <Card><Empty>{t("Add Proxmox nodes with the + button first.")}</Empty></Card>}
       <div className="grid cols-2">
         {data.map((c) => (
-          <Card key={c.id} title={c.corosync ? t("Cluster {name}", { name: c.corosync }) : c.name} sub={c.corosync ? `${t("{n} votes", { n: c.votes })}${c.guests !== undefined ? ` · ${c.guests} ${t("VMs and containers")}` : ""}` : t("Standalone node")}
+          <Card key={c.id} title={c.corosync ? t("Cluster {name}", { name: c.corosync }) : c.name} sub={c.corosync ? `${tn("{n} vote", "{n} votes", c.votes, { n: c.votes })}${c.guests !== undefined ? ` · ${tn("{guests} VM or container", "{guests} VMs and containers", c.guests, { guests: c.guests })}` : ""}` : t("Standalone node")}
             action={c.corosync && (c.votes >= 3 ? <span className="pill ok">{t("HA ready")}</span> : <span className="pill warn">{t("HA needs 3 votes")}</span>)}>
             {c.error && <div className="banner warn small">{c.error}</div>}
             <div className="chips">

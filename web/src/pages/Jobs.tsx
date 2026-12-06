@@ -2,11 +2,12 @@ import { useState } from "react";
 import { api, type AuditEntry, type IslandStatus, type Job } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading, Pill, Tabs } from "../components/ui";
-import { go, href, useCan, useData, useIsland, useLang, useRoute, useT, when } from "../lib";
+import { go, href, useCan, useData, useIsland, useLang, useRoute, useT, useTn, when } from "../lib";
 import { IslandEntries } from "./Island";
 
 export function Jobs() {
   const t = useT();
+  const tn = useTn();
   const lang = useLang();
   const { params } = useRoute();
   const tab = params.get("tab") ?? "jobs";
@@ -47,7 +48,7 @@ export function Jobs() {
               <thead><tr><th>{t("Job")}</th><th className="hide-sm">{t("By")}</th><th className="hide-sm">{t("Updated")}</th><th>{t("State")}</th></tr></thead>
               <tbody>{jobs.map((j) => (
                 <tr key={j.id} className="link" onClick={() => go(`/jobs/${j.id}`)}>
-                  <td><b>{j.title}</b><span className="sub">{j.steps.length} {t("steps")} · {j.target}</span></td>
+                  <td><b>{j.title}</b><span className="sub">{tn("{count} step", "{count} steps", j.steps.length)} · {j.target}</span></td>
                   <td className="hide-sm">{j.requested_by}</td><td className="hide-sm small">{when(j.updated_at, lang)}</td><td><Pill state={j.state} /></td>
                 </tr>
               ))}</tbody>

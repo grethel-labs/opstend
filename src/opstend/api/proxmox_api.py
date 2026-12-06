@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, SecretStr
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Guest
 from opstend.demo import proxmox as demo
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.onboarding.proxmox import Admin, Facts, ProxmoxAdminError
 from opstend.onboarding.tasks import Progress
 from opstend.proxmox import cluster
@@ -166,7 +166,13 @@ def routes(
         return dump(
             rt.tasks.start(
                 "proxmox-cluster",
-                tr("Join {n} nodes into the cluster {name}", n=len(docs), name=req.name),
+                trn(
+                    "Join {n} node into the cluster {name}",
+                    "Join {n} nodes into the cluster {name}",
+                    n=len(docs),
+                    name=req.name,
+                    by="n",
+                ),
                 work,
             )
         )
@@ -205,7 +211,12 @@ def routes(
         )
         check.add(
             overview["votes"] >= 3,
-            tr("The cluster has {n} votes (3 are needed).", n=overview["votes"]),
+            trn(
+                "The cluster has {n} vote (3 are needed).",
+                "The cluster has {n} votes (3 are needed).",
+                n=overview["votes"],
+                by="n",
+            ),
         )
         return dump(
             {
@@ -260,7 +271,7 @@ async def _form(
                 raise RuntimeError(
                     "; ".join(c.text for c in result.checks if not c.ok and c.blocking)
                 )
-            return tr("{n} checks passed", n=len(result.checks))
+            return trn("{n} check passed", "{n} checks passed", n=len(result.checks), by="n")
 
         await progress.step(0, check)
 
@@ -305,8 +316,12 @@ async def _form(
             result, summary = await save_proxmox(
                 rt, facts, url, pem, token, docs[0].get("site", "default")
             )
-            return tr(
-                "{n} nodes behind one connection: {summary}", n=len(facts.members), summary=summary
+            return trn(
+                "{n} node behind one connection: {summary}",
+                "{n} nodes behind one connection: {summary}",
+                n=len(facts.members),
+                summary=summary,
+                by="n",
             )
 
         await progress.step(2 + len(joiners), connect)

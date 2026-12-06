@@ -19,7 +19,7 @@ from opstend.cluster import views
 from opstend.cluster.peers import REVOKED, now, revocations
 from opstend.core.models import NodeState
 from opstend.core.store import Store
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.vpn.manager import DOC as VPN_DOC
 
 Write = Callable[[dict[str, Any]], Awaitable[Any]]
@@ -85,7 +85,13 @@ def plan(store: Store, node_id: str, voters: list[str], leader: str | None) -> d
         )
     kept = [b for b in store.list("backup") if b.get("node_id") == node_id]
     if kept:
-        effects.append(tr("{count} backups kept on it are lost to the fleet.", count=len(kept)))
+        effects.append(
+            trn(
+                "{count} backup kept on it is lost to the fleet.",
+                "{count} backups kept on it are lost to the fleet.",
+                count=len(kept),
+            )
+        )
     if vpn and any(p.get("node_id") == node_id for p in vpn.get("peers", [])):
         effects.append(tr("Its VPN access is removed."))
     if not down:

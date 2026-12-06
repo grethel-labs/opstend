@@ -4,7 +4,7 @@ import { api, type Job } from "../api";
 import { Copy } from "../components/Copy";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading, Pill, useJobFlow } from "../components/ui";
-import { useCan, useData, useLang, useT, when } from "../lib";
+import { useCan, useData, useLang, useT, when, useTn } from "../lib";
 
 export type Target = { kind: "s3" | "sftp"; endpoint: string; bucket: string; prefix: string; region: string; host: string; port: number; user: string; path: string; host_key: string };
 type Keep = { daily: number; weekly: number; monthly: number };
@@ -20,6 +20,7 @@ export const EMPTY: Target = { kind: "s3", endpoint: "", bucket: "", prefix: "op
 /** Backups outside your own machines: where to, and what is there. */
 export function Offsite() {
   const t = useT();
+  const tn = useTn();
   const lang = useLang();
   const isAdmin = useCan("admin");
   const { data, reload } = useData<State>(isAdmin ? "/api/offsite" : null, ["job", "tick"]);
@@ -42,7 +43,7 @@ export function Offsite() {
           {set && !editing && (
             <>
               <div>{t("Copies go to {where}.", { where: set.where })}</div>
-              <div className="muted small">{t("Kept for each application: {daily} daily, {weekly} weekly and {monthly} monthly copies.", set.keep)}</div>
+              <div className="muted small">{tn("Kept for each application: {daily} daily, {weekly} weekly and {monthly} monthly copy.", "Kept for each application: {daily} daily, {weekly} weekly and {monthly} monthly copies.", set.keep.monthly, set.keep)}</div>
               <div className="row">
                 <button className="btn" onClick={() => setEditing(true)}>{t("Change")}</button>
                 <button className="btn ghost" onClick={async () => { await api.del("/api/offsite"); reload(); }}>{t("Stop copying")}</button>

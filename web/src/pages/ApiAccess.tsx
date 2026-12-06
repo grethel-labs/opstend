@@ -3,7 +3,7 @@ import { api } from "../api";
 import { Copy } from "../components/Copy";
 import { Icon } from "../components/Icon";
 import { Card, Dialog, Empty, Loading } from "../components/ui";
-import { useCan, useData, useLang, useSession, useT, when } from "../lib";
+import { useCan, useData, useLang, useSession, useT, when, useTn } from "../lib";
 
 type Token = { id: string; name: string; role: string; kind?: "api" | "ai"; created_by: string; created_at: number; expires: number | null; expired: boolean };
 type Certificate = { pem: string; fingerprint: string; names: string[]; address: string; covers: boolean };
@@ -40,6 +40,7 @@ export function hermesPlugin(version: string): string {
 /** Access for programs: API tokens for scripts, and AI access over MCP. */
 export function ApiAccess() {
   const t = useT();
+  const tn = useTn();
   const lang = useLang();
   const isAdmin = useCan("admin");
   const { data, reload } = useData<Token[]>(isAdmin ? "/api/tokens" : null, []);
@@ -94,7 +95,7 @@ export function ApiAccess() {
           </select></label>
           <label className="lbl">{t("Rights")}<select className="field" name="token-role" value={role} onChange={(e) => setRole(e.target.value)}>{Object.entries(offered).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
           <label className="lbl">{t("Valid for")}<select className="field" name="token-days" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-            <option value={7}>{t("{n} days", { n: 7 })}</option><option value={90}>{t("{n} days", { n: 90 })}</option><option value={365}>{t("{n} days", { n: 365 })}</option><option value={0}>{t("does not expire")}</option>
+            <option value={7}>{tn("{n} day", "{n} days", 7, { n: 7 })}</option><option value={90}>{tn("{n} day", "{n} days", 90, { n: 90 })}</option><option value={365}>{tn("{n} day", "{n} days", 365, { n: 365 })}</option><option value={0}>{t("does not expire")}</option>
           </select></label>
           <button className="btn primary" disabled={!name.trim()}><Icon name="plus" size={14} />{t("Create token")}</button>
         </form>
