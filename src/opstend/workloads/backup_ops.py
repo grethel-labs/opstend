@@ -466,6 +466,7 @@ class BackupOps:
         of anybody else is never touched.
         """
         left = []
+        failure = ""
         for secret_id in secret_ids:
             doc = self.store.get("secret", secret_id)
             if doc is None or doc.get("owner") != f"workload/{workload_id}":
@@ -473,10 +474,13 @@ class BackupOps:
             try:
                 await asyncio.to_thread(self.vault.discard, secret_id)
             except Exception as exc:  # OpenBao away: the next round tries again
-                log.info("the secret %s of %s stays for now: %s", secret_id, workload_id, exc)
+                failure = type(exc).__name__
                 left.append(secret_id)
                 continue
             await self.write({"op": "delete", "kind": "secret", "id": secret_id})
+        if left:
+            # Neither names nor messages of secrets go into the log; how many and why.
+            log.info("%d secrets of %s stay for now (%s)", len(left), workload_id, failure)
         return left
 
     async def _forget(self, workload_id: str) -> None:
