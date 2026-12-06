@@ -265,16 +265,17 @@ class ClusterNetwork:
             cert.write_bytes(cert_pem)
             key.touch(mode=0o600)
             key.write_bytes(key_pem)
-            self.probe = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            probe = ssl.create_default_context()
+            probe.minimum_version = ssl.TLSVersion.TLSv1_3  # as the cluster port
             # Only read here; the certificate is checked against the authority after.
-            self.probe.check_hostname = False
-            self.probe.verify_mode = ssl.CERT_NONE
-            self.probe.minimum_version = ssl.TLSVersion.TLSv1_3  # as the cluster port
-            self.probe.load_cert_chain(str(cert), str(key))
-            self.asking = ssl.create_default_context(cadata=ca_pem.decode())
-            self.asking.check_hostname = False  # node certificates name nodes, as in the cluster
-            self.asking.minimum_version = ssl.TLSVersion.TLSv1_3
-            self.asking.load_cert_chain(str(cert), str(key))
+            probe.check_hostname = False
+            probe.verify_mode = ssl.CERT_NONE
+            probe.load_cert_chain(str(cert), str(key))
+            asking = ssl.create_default_context(cadata=ca_pem.decode())
+            asking.minimum_version = ssl.TLSVersion.TLSv1_3
+            asking.check_hostname = False  # node certificates name nodes, as in the cluster
+            asking.load_cert_chain(str(cert), str(key))
+        self.probe, self.asking = probe, asking
 
     def identity_at(self, host: str, port: int) -> str | None:
         try:
