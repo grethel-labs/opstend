@@ -366,7 +366,7 @@ class HostUpdates:
             try:
                 started = await self.b._reboot({"host": host_id, "job": f"{job}:check"})
             except hostpower.RebootRefused as exc:
-                waits = str(exc)  # it reboots later, when that is possible
+                waits = exc.args[0] if exc.args else str(exc)  # it reboots later, when it can
             else:
                 rebooted = True
                 if not await self.b._back({"host": host_id}, started):
@@ -396,7 +396,8 @@ class HostUpdates:
                     units=", ".join(sorted(now - set(before))[:10]),
                 )
             )
-        return {"rebooted": rebooted, "reboot_waits": waits}
+        # Shown under the step, in the reader's language.
+        return i18n.with_text({"rebooted": rebooted}, "reboot_waits", waits)
 
     # -- 4. keep ---------------------------------------------------------------------
 

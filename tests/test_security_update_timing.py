@@ -6,7 +6,7 @@ from datetime import UTC, datetime, time, timedelta
 
 import pytest
 
-from opstend import notify
+from opstend import i18n, notify
 from opstend.cluster import wire
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, Job, JobState, Step
@@ -633,6 +633,15 @@ async def test_the_reboot_within_a_way_back_check_follows_the_setting():
     done, out, rebooted = await checked_update(SecurityUpdates())
     assert done.state == JobState.SUCCEEDED and not rebooted and not out["rebooted"]
     assert "the reboot it needs waits for the window" in out["reboot_waits"]
+    # The job page shows it under the step, in the reader's language (seen in the lab: it
+    # was stored as English text, and the page did not show it at all).
+    shown = i18n.localize(done.model_dump(mode="json"), "de")
+    [said] = [
+        s["output"]["reboot_waits"] for s in shown["steps"] if s["action"] == "host.update_check"
+    ]
+    meta = out["i18n"]["reboot_waits"]
+    assert i18n.translate(meta["t"], "de") != meta["t"]  # it has a German text
+    assert said == i18n.render(meta, "de") != out["reboot_waits"]
     done, out, rebooted = await checked_update(SecurityUpdates(timing=SecurityTiming.IN_WINDOW))
     assert not rebooted and out["reboot_waits"]
     # Install at once: it reboots within the check (the reboot itself checks controllers).
