@@ -10,6 +10,12 @@ const LONG_URL = `http://192.0.2.10:8080/healthz?probe=${"0123456789abcdef".repe
 // The app's service worker would answer API requests itself, past the routes below.
 test.use({ serviceWorkers: "block" });
 
+// The app keeps asking the API; an answer still on its way when a test ends would be
+// read after Playwright disposed of it. The routes go first, and with them that answer.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 /** Adds the long address to every text the API sends that a page shows as text. */
 const TEXT_KEYS = new Set(["detail", "reason", "description", "summary", "error", "message", "title", "name", "note", "hint", "problem", "text", "label"]);
 function stretch(value: unknown, key = ""): unknown {
