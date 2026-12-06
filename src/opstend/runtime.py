@@ -344,6 +344,9 @@ class Runtime:
         # When each machine was last asked what it keeps of each application
         # (`BackupOps.survey`); empty after a start, so that all are asked at once.
         self._surveyed: dict[tuple[str, str], float] = {}
+        # Whether applications removed with their data by an earlier version have been
+        # given the same treatment as now (`BackupOps.adopt_purges`), once after a start.
+        self._purges_adopted = False
         self._vpn_down_since: float | None = None
         self._vpn_enforced = 0.0
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
@@ -1932,7 +1935,11 @@ class Runtime:
         """Find backups machines keep without a record there, also where no backup is
         made any more; each machine once a day, and all of them after a start."""
         if isinstance(self.backend, actions.LiveBackend):
-            await self.backend.backup_ops().survey(self._busy(), self._surveyed, time.monotonic())
+            ops = self.backend.backup_ops()
+            if not self._purges_adopted:
+                await ops.adopt_purges(self._busy())
+                self._purges_adopted = True
+            await ops.survey(self._busy(), self._surveyed, time.monotonic())
 
     async def _reconcile(self) -> None:
         _ = self.policy  # pick up policy changes committed by other nodes

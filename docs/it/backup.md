@@ -67,13 +67,16 @@ elimini; non si può ripristinare, perché la sua versione non è nota. Quando u
 non tiene più nulla dell'applicazione, anche l'ultimo backup che teneva come file normali
 (`.current/`) viene rimosso.
 
-**Rimuovere un'applicazione.** Se ne tieni i dati, restano anche i suoi backup. Se la
-rimuovi con i suoi dati, se ne vanno anche i suoi backup sulle tue macchine: su ogni
-macchina che ne tiene uno, anche dove l'applicazione è solo stata in esecuzione, insieme
-alle loro registrazioni e alla loro password. Una macchina assente in quel momento viene
-svuotata appena torna; fino ad allora nessun nuovo backup di un'applicazione con lo stesso
-nome viene conservato lì. Le copie fuori dalla flotta restano; eliminale lì se non ti
-servono più.
+**Rimuovere un'applicazione.** Se ne tieni i dati, restano anche i suoi backup, i suoi
+segreti e la sua registrazione, così che possa tornare. Se la rimuovi con i suoi dati, se
+ne vanno anche i suoi backup sulle tue macchine: su ogni macchina che ne tiene uno, anche
+dove l'applicazione è solo stata in esecuzione, insieme alle loro registrazioni e alla
+loro password. Poco dopo se ne vanno anche i suoi segreti, ovunque siano conservati (anche
+in OpenBao), e OpsTend dimentica l'applicazione. Una macchina assente in quel momento
+viene svuotata appena torna; fino ad allora nessun nuovo backup di un'applicazione con lo
+stesso nome viene conservato lì. Le copie fuori dalla flotta restano; eliminale lì se non
+ti servono più. Le applicazioni rimosse con i loro dati da una versione precedente vengono
+trattate allo stesso modo una volta dopo l'aggiornamento.
 
 ## Il test di ripristino
 

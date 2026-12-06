@@ -1375,7 +1375,7 @@
  "Remove {name} from the cluster": "Rimuovi {name} dal cluster",
  "Remove {name} from the cluster and refuse its certificate": "Rimuovi {name} dal cluster e rifiutane il certificato",
  "Remove {service}": "Rimuovi {service}",
- "Remove {workload} and delete its data and its backups on your machines": "Rimuovi {workload} ed elimina i suoi dati e i suoi backup sulle tue macchine",
+ "Remove {workload} and delete its data, its secrets and its backups on your machines": "Rimuovi {workload} ed elimina i suoi dati, i suoi segreti e i suoi backup sulle tue macchine",
  "Remove {workload}; keep its data": "Rimuovi {workload}; conserva i suoi dati",
  "Repeat the password": "Ripeti la password",
  "Replace": "Sostituisci",

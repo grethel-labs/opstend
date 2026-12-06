@@ -73,13 +73,16 @@ restauré, car sa version n'est pas connue. Dès qu'une machine ne détient plus
 l'application, la dernière sauvegarde qu'elle gardait en fichiers ordinaires (`.current/`)
 est retirée aussi.
 
-**Retirer une application.** Si vous gardez ses données, ses sauvegardes restent aussi. Si
-vous la retirez avec ses données, ses sauvegardes sur vos machines partent aussi : sur
-chaque machine qui en détient une, même là où l'application n'a fait que tourner, avec
-leurs enregistrements et leur mot de passe. Une machine absente à ce moment est vidée dès
-son retour ; d'ici là, aucune nouvelle sauvegarde d'une application du même nom n'y est
-gardée. Les copies hors de la flotte restent ; supprimez-les là-bas si vous n'en avez plus
-besoin.
+**Retirer une application.** Si vous gardez ses données, ses sauvegardes, ses secrets et
+son enregistrement restent aussi, pour qu'elle puisse revenir. Si vous la retirez avec ses
+données, ses sauvegardes sur vos machines partent aussi : sur chaque machine qui en
+détient une, même là où l'application n'a fait que tourner, avec leurs enregistrements et
+leur mot de passe. Peu après, ses propres secrets partent aussi, où qu'ils soient gardés
+(y compris dans OpenBao), et OpsTend oublie l'application. Une machine absente à ce moment
+est vidée dès son retour ; d'ici là, aucune nouvelle sauvegarde d'une application du même
+nom n'y est gardée. Les copies hors de la flotte restent ; supprimez-les là-bas si vous
+n'en avez plus besoin. Les applications retirées avec leurs données par une version
+antérieure sont traitées de la même façon une fois après la mise à jour.
 
 ## Le test de restauration
 

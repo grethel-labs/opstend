@@ -973,7 +973,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             Category.DEPLOY,
             lambda p: (
                 tr(
-                    "Remove {workload} and delete its data and its backups on your machines",
+                    "Remove {workload} and delete its data, its secrets and its backups on your machines",
                     workload=w(p),
                 )
                 if p.get("purge")
