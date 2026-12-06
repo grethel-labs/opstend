@@ -742,7 +742,9 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self._survey_backups, 600.0)))
         if not self.demo:
             self._tasks.append(
-                asyncio.create_task(self._loop(self._local_requests, 5.0, leader_only=False))
+                asyncio.create_task(
+                    self._loop(self._local_requests, 5.0, leader_only=False, without_leader=True)
+                )
             )
             self._tasks.append(asyncio.create_task(self._loop(self._keep_emergency, 30.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._check_app_updates, 120.0)))
@@ -1331,15 +1333,25 @@ class Runtime:
             await asyncio.wait_for(asyncio.gather(*building, return_exceptions=True), 30)
 
     async def _loop(
-        self, fn: Callable[[], Awaitable[None]], every: float, leader_only: bool = True
+        self,
+        fn: Callable[[], Awaitable[None]],
+        every: float,
+        leader_only: bool = True,
+        without_leader: bool = False,
     ) -> None:
+        """Run `fn` every `every` seconds: on the leader, or (not `leader_only`) on any node
+        that knows a leader; `without_leader` also while no leader is known (a cut-off
+        node), for work that has to answer there too.
+        """
         # Background work renders texts in English; stored templates translate on read.
         i18n.current.set(i18n.DEFAULT)
         while True:
             ran = False
             try:
-                if self.raft.role == Role.LEADER or (
-                    not leader_only and (self.raft.leader_id or self.identity is None)
+                if (
+                    self.raft.role == Role.LEADER
+                    or without_leader
+                    or (not leader_only and (self.raft.leader_id or self.identity is None))
                 ):
                     ran = True
                     await fn()
@@ -1608,6 +1620,8 @@ class Runtime:
     async def _local_requests(self) -> None:
         from opstend.api import account
 
+        # Also on a node that is cut off: a request is answered there (it says why it
+        # cannot be carried out) instead of waiting for nobody.
         await account.apply_local_requests(self)
 
     @property

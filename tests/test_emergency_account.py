@@ -632,3 +632,68 @@ def test_the_password_is_written_to_the_terminal_device_not_to_the_output(monkey
     monkeypatch.setattr(os, "close", lambda fd: calls.append(("close", fd)))
     cli._show_secret("secret-text")
     assert calls == [("open", "/dev/tty"), ("write", 99, b"secret-text"), ("close", 99)]
+
+
+async def test_a_request_is_answered_on_a_node_that_knows_no_leader(node, monkeypatch):
+    """A cut-off node has no leader. The command must be told so, not wait for nobody."""
+    with_accounts(node)
+    monkeypatch.setattr(node, "identity", object())  # not the demo
+    node.raft.leader_id = None
+    node.write = refuse_writes
+    ran = asyncio.Event()
+    real = account.apply_local_requests
+
+    async def seen(rt):
+        ran.set()
+        await real(rt)
+
+    monkeypatch.setattr(account, "apply_local_requests", seen)
+    ask(node)
+    task = asyncio.create_task(
+        node._loop(node._local_requests, 60.0, leader_only=False, without_leader=True)
+    )
+    try:
+        await asyncio.wait_for(ran.wait(), 5)
+        for _ in range(100):
+            if (node.data_dir / "requests" / account.RESET_ANSWER).exists():
+                break
+            await asyncio.sleep(0.05)
+    finally:
+        task.cancel()
+    assert answered(node)["status"] == "no_majority"
+    assert check_password(PW, node.store.get("user", "anna")["password"])
+
+
+async def refuse_writes(command, patience=10.0):
+    raise NotLeader(None)
+
+
+async def test_without_a_leader_a_second_factor_request_waits(node, monkeypatch):
+    with_accounts(node)
+    node.store.put(
+        "user", "anna", {**node.store.get("user", "anna"), "second_factor": {"secret_id": "s"}}
+    )
+    monkeypatch.setattr(node, "identity", object())
+    node.raft.leader_id = None
+    path = node.data_dir / "requests" / account.REQUEST
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("anna\n")
+    await account.apply_local_requests(node)
+    assert path.exists() and node.store.get("user", "anna")["second_factor"]
+    node.raft.leader_id = "node-a"
+    await account.apply_local_requests(node)
+    assert not path.exists() and "second_factor" not in node.store.get("user", "anna")
+
+
+async def test_other_background_work_still_waits_for_a_leader(node, monkeypatch):
+    monkeypatch.setattr(node, "identity", object())
+    node.raft.leader_id = None
+    ran = []
+
+    async def work():
+        ran.append(1)
+
+    task = asyncio.create_task(node._loop(work, 0.05, leader_only=False))
+    await asyncio.sleep(0.3)
+    task.cancel()
+    assert ran == []

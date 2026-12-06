@@ -214,6 +214,14 @@ async def apply_local_requests(rt: Runtime) -> None:
     """`sudo opstend second-factor-off` and `sudo opstend emergency-reset` leave a request
     here; only root and the service can write to the data directory.
     """
+    # Turning a second factor off needs the cluster: it waits until a leader is known. A
+    # reset is answered at any time, also on a node that is cut off.
+    if rt.raft.leader_id or rt.identity is None:
+        await _second_factor_request(rt)
+    await apply_emergency_reset(rt)
+
+
+async def _second_factor_request(rt: Runtime) -> None:
     path = rt.data_dir / "requests" / REQUEST
     with contextlib.suppress(FileNotFoundError):
         user = path.read_text().strip().lower()[:64]
@@ -223,7 +231,6 @@ async def apply_local_requests(rt: Runtime) -> None:
         elif await turn_off(rt, user):
             rt.audit.record("root on this machine", "account.second_factor.off", "user")
         path.unlink()
-    await apply_emergency_reset(rt)
 
 
 def _answer(rt: Runtime, request_id: str, status: str, user: str = "", **more: Any) -> None:
