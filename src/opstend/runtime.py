@@ -25,6 +25,7 @@ import uvicorn
 
 from opstend import (
     __version__,
+    accounts,
     actions,
     approval_links,
     i18n,
@@ -705,6 +706,7 @@ class Runtime:
             self._tasks.append(
                 asyncio.create_task(self._loop(self._local_requests, 5.0, leader_only=False))
             )
+            self._tasks.append(asyncio.create_task(self._loop(self._keep_emergency, 30.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._check_app_updates, 120.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(
@@ -1499,6 +1501,11 @@ class Runtime:
                 if host_id in self.machines:
                     runner = self.machines[host_id].runner
                     await fence.fence(self.store, self.write, host_id, runner)
+
+    async def _keep_emergency(self) -> None:
+        """Exactly one local administrator is the emergency account (see accounts)."""
+        if not self.island.cut_off:
+            await accounts.ensure(self, settle=2.0)
 
     async def _local_requests(self) -> None:
         from opstend.api import account

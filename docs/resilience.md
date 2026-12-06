@@ -93,6 +93,10 @@ application of this machine there, and back it up if backups while cut off are o
 are recorded in the journal. A node at another site has no sign-in, cut off or not: its
 page shows the notice, and `sudo opstend island` shows the journal.
 
+The **emergency account** signs in there like every local account. Setting a new password
+for it (`sudo opstend emergency-reset`) needs a machine with a vote that is connected to
+the cluster; on a cut-off node the command says so and changes nothing.
+
 **Limits.** A node that still hears a leader which has lost its own majority does not
 count as cut off until that leader stops sending (a leader without its majority for 90
 seconds stops sending to nodes at other sites). If the cluster started one of the
