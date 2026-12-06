@@ -982,5 +982,41 @@
   "fr": "Ajoutez un contrôleur, un pare-feu, un routeur ou un commutateur ; le formulaire demande ce dont ce type a besoin.",
   "it": "Aggiungi un controller, un firewall, un router o uno switch; il modulo chiede ciò che serve a quel tipo.",
   "es": "Añade un controlador, cortafuegos, router o switch; el formulario pide lo que necesita ese tipo."
+ },
+ "**Restore:** every controller is lost; the machine takes over from OpsTend's copy outside the fleet.": {
+  "de": "**Wiederherstellen:** Alle Controller sind verloren; die Maschine übernimmt aus der Kopie von OpsTend außer Haus.",
+  "fr": "**Restaurer :** tous les contrôleurs sont perdus ; la machine prend le relais à partir de la copie d'OpsTend hors du parc.",
+  "it": "**Ripristinare:** tutti i controller sono persi; la macchina subentra dalla copia di OpsTend fuori dalla flotta.",
+  "es": "**Restaurar:** se han perdido todos los controladores; la máquina toma el relevo a partir de la copia de OpsTend fuera de la flota."
+ },
+ "Restore from the storage outside the fleet": {
+  "de": "Aus dem Speicher außer Haus wiederherstellen",
+  "fr": "Restaurer depuis le stockage hors du parc",
+  "it": "Ripristinare dall'archivio fuori dalla flotta",
+  "es": "Restaurar desde el almacenamiento fuera de la flota"
+ },
+ "You need the storage's details, the repository password and the recovery code. They are used for this restore only.": {
+  "de": "Du brauchst die Angaben zum Speicher, das Passwort des Speichers und den Wiederherstellungscode. Sie dienen nur dieser Wiederherstellung.",
+  "fr": "Il vous faut les données du stockage, le mot de passe du dépôt et le code de récupération. Ils ne servent qu'à cette restauration.",
+  "it": "Servono i dati dell'archivio, la password del repository e il codice di ripristino. Servono solo per questo ripristino.",
+  "es": "Necesitas los datos del almacenamiento, la contraseña del repositorio y el código de recuperación. Solo se usan para esta restauración."
+ },
+ "S3 or SFTP, as in **Settings → Off-site**.": {
+  "de": "S3 oder SFTP, wie unter **Einstellungen → Außer Haus**.",
+  "fr": "S3 ou SFTP, comme dans **Paramètres → Hors site**.",
+  "it": "S3 o SFTP, come in **Impostazioni → Fuori sede**.",
+  "es": "S3 o SFTP, como en **Ajustes → Fuera de las instalaciones**."
+ },
+ "The repository password OpsTend showed when the storage was set up.": {
+  "de": "Das Passwort des Speichers, das OpsTend beim Einrichten des Speichers gezeigt hat.",
+  "fr": "Le mot de passe du dépôt qu'OpsTend a affiché lors de la configuration du stockage.",
+  "it": "La password del repository che OpsTend ha mostrato quando l'archivio è stato configurato.",
+  "es": "La contraseña del repositorio que OpsTend mostró al configurar el almacenamiento."
+ },
+ "Lists the copies there, newest first. Then enter the recovery code and restore.": {
+  "de": "Zeigt die Kopien dort, die neueste zuerst. Dann den Wiederherstellungscode eingeben und wiederherstellen.",
+  "fr": "Liste les copies qui s'y trouvent, la plus récente en premier. Saisissez ensuite le code de récupération et restaurez.",
+  "it": "Elenca le copie presenti, dalla più recente. Poi inserisci il codice di ripristino e ripristina.",
+  "es": "Lista las copias que hay allí, la más reciente primero. Luego introduce el código de recuperación y restaura."
  }
 }

@@ -30,6 +30,8 @@ PUBLIC = {
     ("DELETE", "/api/session"),
     ("POST", "/api/setup"),
     ("POST", "/api/setup/join"),
+    ("POST", "/api/setup/outside"),
+    ("POST", "/api/setup/outside/copies"),
     ("POST", "/api/cluster/join"),
     ("GET", "/api/cluster/ca"),
     ("GET", "/api/cluster/web-proof"),

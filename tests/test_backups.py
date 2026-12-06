@@ -453,6 +453,38 @@ async def test_an_interrupted_backup_is_cleaned_up_and_the_application_started()
     assert "a: podman start notes-web" in log
 
 
+async def test_a_sandbox_on_a_lost_host_is_one_quiet_line_and_tried_again(caplog):
+    """Seen in the lab right after a restore: the host of a sandbox is lost, and every
+    round logged a whole traceback."""
+    log = []
+    store, _record = lab()
+    sandbox = app().model_copy(update={"id": "sbx-notes", "host_id": "linux:gone"})
+    doc = {"id": sandbox.id, "workload": "notes", "sandbox": sandbox.model_dump(mode="json")}
+    store.put(backups.SANDBOX, sandbox.id, doc)
+    source, storage = sides(log)
+    ops = operations(log, store, source, storage, puller(log))
+    found = ops.side
+
+    def lost(host):
+        if host == "linux:gone":
+            raise RuntimeError("This needs hosts that run OpsTend themselves (add them as hosts).")
+        return found(host)
+
+    ops.side = lost
+    with caplog.at_level("WARNING", logger="opstend.backups"):
+        for _ in range(3):
+            await ops.recover(set())
+    said = [r for r in caplog.records if "sbx-notes" in r.getMessage()]
+    assert len(said) == 1 and said[0].exc_info is None, "one line, no traceback"
+    assert "stays until its host can be reached" in said[0].getMessage()
+    assert store.list(backups.SANDBOX), "kept, to be tried again"
+    ops.side = found
+    sandbox.host_id = "linux:a"
+    store.put(backups.SANDBOX, sandbox.id, {**doc, "sandbox": sandbox.model_dump(mode="json")})
+    await ops.recover(set())
+    assert not store.list(backups.SANDBOX), "removed once its host is back"
+
+
 # --- through the API (demo) ----------------------------------------------------------------
 
 

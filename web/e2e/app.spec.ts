@@ -792,6 +792,62 @@ test.describe("first start", () => {
     await expect(page.getByText("Sign in", { exact: false }).first()).toBeVisible({ timeout: 15_000 });
     expect(sent).toEqual([{ code: "ABCD-EFGH-JKMN", connection_code: "opstend1.abc.def.ghi", name: "" }]);
   });
+
+  test("a fresh node restores OpsTend from its copy outside the fleet", async ({ page }) => {
+    let restored = false;
+    const looked: Record<string, unknown>[] = [];
+    const sent: Record<string, unknown>[] = [];
+    await page.route("**/api/session", (route) => route.fulfill({
+      json: restored
+        ? { user: null, setup: false, joining: false, demo: false, version: "1.0.0" }
+        : { user: null, setup: true, joining: false, needs_code: true, node: { name: "new-1", address: "10.0.0.9" }, demo: false, version: "1.0.0" },
+    }));
+    await page.route("**/api/setup/outside/copies", (route) => {
+      const body = route.request().postDataJSON();
+      looked.push(body);
+      if (body.password !== "repo-pass") return route.fulfill({ status: 422, json: { detail: "The repository password is wrong. Use the one OpsTend showed when the storage was set up." } });
+      return route.fulfill({ json: [
+        { snapshot: "bb22".repeat(16), time: "2026-12-04T02:00:00+00:00", name: "opstend-state-20261204T020000Z.opr", bytes: 52_000 },
+        { snapshot: "aa11".repeat(16), time: "2026-12-01T02:00:00+00:00", name: "opstend-state-20261201T020000Z.opr", bytes: 2_400_000 },
+      ] });
+    });
+    await page.route("**/api/setup/outside", (route) => {
+      const body = route.request().postDataJSON();
+      sent.push(body);
+      if (body.recovery_code !== "RIGHT-CODE") return route.fulfill({ status: 422, json: { detail: "The recovery code does not open this copy. Check it; a copy needs the code that was current when it was made." } });
+      restored = true;
+      return route.fulfill({ json: { restarting: true, node: "a", created: "2026-12-04T02:00:00+00:00", cancelled_jobs: 0 } });
+    });
+    await page.goto("/#/setup?code=ABCD-EFGH-JKMN");
+    await page.getByRole("button", { name: /Restore my OpsTend/ }).click();
+    await page.locator('input[name="offsite-endpoint"]').fill("https://s3.example.com");
+    await page.locator('input[name="offsite-bucket"]').fill("copies");
+    await page.locator('input[name="offsite-access_key"]').fill("AKEY");
+    await page.locator('input[name="offsite-secret_key"]').fill("SKEY");
+    const look = page.getByRole("button", { name: "Look for copies" });
+    await expect(look).toBeDisabled();
+    await page.locator('input[name="offsite-password"]').fill("wrong");
+    await look.click();
+    await expect(page.getByText("The repository password is wrong")).toBeVisible();
+    await page.locator('input[name="offsite-password"]').fill("repo-pass");
+    await look.click();
+    const copies = page.getByTestId("restore-copies");
+    await expect(copies.getByRole("radio")).toHaveCount(2);
+    await expect(copies.getByRole("radio").first()).toBeChecked();
+    await expect(copies).toContainText("51 KiB");
+    await expect(copies).toContainText("2.3 MiB");
+    const restore = page.getByRole("button", { name: "Restore", exact: true });
+    await expect(restore).toBeDisabled();
+    await page.locator('input[name="recovery-code"]').fill("WRONG-CODE");
+    await restore.click();
+    await expect(page.getByText("The recovery code does not open this copy")).toBeVisible();
+    await page.locator('input[name="recovery-code"]').fill("RIGHT-CODE");
+    await restore.click();
+    await expect(page.getByText("Restoring …")).toBeVisible();
+    await expect(page.getByText("Sign in", { exact: false }).first()).toBeVisible({ timeout: 15_000 });
+    expect(looked.at(-1)).toMatchObject({ code: "ABCD-EFGH-JKMN", password: "repo-pass", access_key: "AKEY", secret_key: "SKEY", target: { kind: "s3", endpoint: "https://s3.example.com", bucket: "copies", prefix: "opstend" } });
+    expect(sent.at(-1)).toMatchObject({ code: "ABCD-EFGH-JKMN", password: "repo-pass", snapshot: "bb22".repeat(16), recovery_code: "RIGHT-CODE", take_over: "" });
+  });
 });
 
 test("the cluster page hands out a connection code and the search finds a waiting OpsTend", async ({ page }) => {
