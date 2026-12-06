@@ -93,7 +93,11 @@ def test_the_request_goes_only_to_a_certificate_the_cluster_vouches_for(tmp_path
         pytest.raises(EnrollmentError, match="seen"),
     ):
         join(tmp_path, token(ca, server.port))
-    assert len(server.joins) == 1 and server.joins[0]["node"] == {"name": "new"}
+    assert len(server.joins) == 1
+    said = server.joins[0]["node"]
+    # What the node says about itself, and which sealed formats it can open.
+    assert {k: v for k, v in said.items() if k != "sealing"} == {"name": "new"}
+    assert "p256" in said["sealing"]["opens"]
 
 
 def test_a_machine_in_between_learns_nothing(tmp_path):

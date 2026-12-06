@@ -1800,6 +1800,7 @@
   "config:cluster.join_token_file",
   "config:cluster.name",
   "config:cluster.peers",
+  "config:cluster.post_quantum",
   "config:cluster.renew_within_days",
   "config:cluster.voters",
   "config:data_dir",

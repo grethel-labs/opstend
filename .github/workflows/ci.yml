@@ -61,12 +61,17 @@ jobs:
     strategy:
       matrix:
         # Application backups run against the oldest restic a supported host installs
-        # (Debian 12) and the newest release.
+        # (Debian 12) and the newest release. 3.15 lets OpsTend choose TLS groups per
+        # connection (tests/test_tls_groups.py checks there that the cluster port refuses
+        # classical-only clients).
         include:
           - python: "3.12"
             restic: "0.14.0"
             restic_sha256: c8da7350dc334cd5eaf13b2c9d6e689d51e7377ba1784cc6d65977bd44ee1165
           - python: "3.13"
+            restic: "0.20.0"
+            restic_sha256: 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
+          - python: "3.15"
             restic: "0.20.0"
             restic_sha256: 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
     steps:
@@ -109,7 +114,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: "3.13"
+          python-version: "3.15"  # what nodes run on (packaging/install.sh)
       - run: uv sync --locked
       # The tests mostly wait for real processes, so all of them run at once.
       - run: uv run pytest -m cluster -n 6 tests/integration -v --durations=6
@@ -123,7 +128,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: "3.13"
+          python-version: "3.15"  # what nodes run on (packaging/install.sh)
       - run: uv sync --locked
       - name: Caddy and Pebble (an ACME certificate authority for tests), pinned
         env:
@@ -296,12 +301,69 @@ jobs:
             set -e
             sh /src/packaging/install.sh --wheel /src/dist/opstend-*-py3-none-any.whl --no-service
             opstend --version
+            # OpsTend'"'"'s own Python on every distribution here (installer: PYTHON).
+            /opt/opstend/current/bin/python -c "import sys; print(sys.version); sys.exit(sys.version_info[:2] != (3, 15))"
             (/opt/opstend/current/bin/opstend demo --listen 127.0.0.1:8099 >/tmp/demo.log 2>&1 &)
             for i in $(seq 1 30); do
               /opt/opstend/current/bin/python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(\"http://127.0.0.1:8099/api/session\").status==200 else 1)" 2>/dev/null && exit 0
               sleep 1
             done
             cat /tmp/demo.log; exit 1'
+
+  python-move:
+    name: A node of 1.0.0 moves onto Python 3.15 and back
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: OpsTend 1.0.0 as released (Python 3.13)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.0.0 --repo "${GITHUB_REPOSITORY}" --dir old \
+            --pattern 'opstend-1.0.0-py3-none-any.whl' --pattern install.sh --pattern SHA256SUMS
+          (cd old && sha256sum --check --ignore-missing SHA256SUMS)
+      # 1.0.0 installs the next release on the Python it runs on; that release then moves
+      # itself onto OpsTend's Python beside the old environment (updates/selfupdate.py),
+      # and going back to the old environment still works.
+      - name: Update the way 1.0.0 does, move, go back
+        run: |
+          docker run --rm -v "$PWD:/src:ro" debian:13 sh -c '
+            set -e
+            sh /src/old/install.sh --wheel /src/old/opstend-1.0.0-py3-none-any.whl --no-service
+            export UV_PYTHON_INSTALL_DIR=/opt/opstend/python UV_CACHE_DIR=/opt/opstend/cache
+            OLD="$(/opt/opstend/current/bin/python -c "import sys; print(sys._base_executable)")"
+            WHEEL="$(ls /src/dist/opstend-*-py3-none-any.whl)"
+            V="$(basename "$WHEEL" | sed -n "s/^opstend-\([^-]*\)-.*/\1/p")"
+            /opt/opstend/bin/uv venv -q --python "$OLD" "/opt/opstend/releases/$V"
+            VIRTUAL_ENV="/opt/opstend/releases/$V" /opt/opstend/bin/uv pip install -q "$WHEEL[signing]"
+            ln -sfn "/opt/opstend/releases/$V" /opt/opstend/current
+            /opt/opstend/current/bin/python -I - "$WHEEL" "$V" <<PY
+          import os, sys
+          from pathlib import Path
+          from opstend.updates import selfupdate as su
+          wheel, version = Path(sys.argv[1]), sys.argv[2]
+          assert su.runtime() == {"version": ".".join(map(str, sys.version_info[:3])), "own": True}
+          layout = su.Layout()
+          up = su.SelfUpdater(layout, version)
+          assert up._wanted(version), "the release on 3.13 wants to move"
+          dest = layout.releases / f"{version}+python{su.PYTHON}"
+          pins = su.tested_versions(wheel, Path("/tmp/locked"), "/opt/opstend/bin/uv", dict(os.environ))
+          assert up.build("/opt/opstend/bin/uv", dict(os.environ), dest, wheel, pins, moving=True) == su.PYTHON
+          print("previous:", layout.switch(dest.name))
+          PY
+            /opt/opstend/current/bin/python -c "import sys; sys.exit(sys.version_info[:2] != (3, 15))"
+            /opt/opstend/current/bin/opstend --version
+            ln -sfn "/opt/opstend/releases/$V" /opt/opstend/current
+            /opt/opstend/current/bin/python -c "import sys; sys.exit(sys.version_info[:2] != (3, 13))"
+            /opt/opstend/current/bin/opstend --version
+            /opt/opstend/releases/1.0.0/bin/opstend --version'
 
   installer-lint:
     name: Installer and units
@@ -326,7 +388,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [lint, python, cluster, entry, web, browsers, package, install, installer-lint]
+    needs: [lint, python, cluster, entry, web, browsers, package, install, python-move, installer-lint]
     runs-on: ubuntu-24.04
     steps:
       - name: All required jobs succeeded

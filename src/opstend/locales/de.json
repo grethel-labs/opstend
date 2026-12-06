@@ -811,7 +811,7 @@
  "Remove the outbound proxy": "Ausgangs-Proxy entfernen",
  "Remove the path to {target}": "Weg zu {target} entfernen",
  "Remove {service}": "{service} entfernen",
- "Remove {workload} and delete its data": "{workload} entfernen und Daten löschen",
+ "Remove {workload} and delete its data and its backups on your machines": "{workload} entfernen und Daten und Backups auf deinen Rechnern löschen",
  "Remove {workload}; keep its data": "{workload} entfernen, Daten behalten",
  "Replicated control state (Raft voter)": "Steuerzustand (Raft-Voter)",
  "Report only": "Nur melden",

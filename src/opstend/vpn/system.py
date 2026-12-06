@@ -186,6 +186,14 @@ def new_private_key() -> str:
     return base64.b64encode(raw).decode()
 
 
+def new_preshared_key() -> str:
+    """A random 32-byte key shared by two peers. WireGuard mixes it into every handshake,
+    so a recording of the tunnel stays closed even to somebody who can later break
+    Curve25519 (WireGuard's own post-quantum hardening).
+    """
+    return base64.b64encode(os.urandom(32)).decode()
+
+
 def wg_setconf(cfg: SystemConfig, private_key: str) -> str:
     lines = ["[Interface]", f"PrivateKey = {private_key}"]
     if cfg.listen_port:
@@ -591,7 +599,9 @@ class Watchdog:
 
 
 def parse_dump(dump: str) -> list[dict[str, str | int | None]]:
-    """`wg show <iface> dump` without the interface line, which contains the private key."""
+    """`wg show <iface> dump` without the interface line, which contains the private key,
+    and without the preshared key of each peer (the second field).
+    """
     peers: list[dict[str, str | int | None]] = []
     for line in dump.splitlines()[1:]:
         f = line.split("\t")
