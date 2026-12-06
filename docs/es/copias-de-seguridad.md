@@ -69,6 +69,13 @@ y se conserva hasta que lo borres; no se puede restaurar, porque no se conoce su
 Cuando una máquina ya no tiene nada de la aplicación, también se elimina la copia más
 reciente que guardaba como archivos normales (`.current/`).
 
+**Quitar una aplicación.** Si conservas sus datos, también se quedan sus copias. Si la
+quitas con sus datos, también se van sus copias en tus máquinas: en cada máquina que
+guarde alguna, también donde la aplicación solo se ejecutó, junto con sus registros y su
+contraseña. Una máquina ausente en ese momento se vacía en cuanto vuelve; hasta entonces
+no se guarda allí ninguna copia nueva de una aplicación con el mismo nombre. Las copias
+fuera de la flota se quedan; bórralas allí si ya no las necesitas.
+
 ## La prueba de restauración
 
 Una copia solo cuenta cuando se ha restaurado. La prueba arranca la aplicación desde la

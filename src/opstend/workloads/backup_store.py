@@ -35,7 +35,7 @@ from typing import Any
 
 from opstend.workloads import offsite, transfer
 
-OPERATIONS = ("begin", "commit", "open", "close", "delete", "survey")
+OPERATIONS = ("begin", "commit", "open", "close", "delete", "survey", "purge")
 LOCK = ".lock"
 CHECKED = ".checked"  # when `restic check` last found the repository sound
 RESTORED = ".opstend-restored"  # in a backup's folder: unpacked from the repository
@@ -356,6 +356,40 @@ def delete(restic: Local, workload: str, backup: str) -> dict[str, Any]:
     return {"deleted": deleted, "forgotten": forgotten}
 
 
+def purge(workload: str, volumes: list[str]) -> dict[str, Any]:
+    """Remove everything of the application this machine keeps: its whole backup folder
+    (repository, working copy, unpacked and fetched backups, full copies of 1.0, lock)
+    and, where it ran, what it remembers of the copies it sent (`volumes`). Only when
+    the application is removed with its data.
+    """
+    if not all(
+        transfer.VOLUME.fullmatch(v) and v.startswith(f"opstend-{workload}-") for v in volumes
+    ):
+        raise StoreError("not volumes of this application")
+    folder = Path(transfer.workload_directory(workload))
+    removed = False
+    if folder.is_dir() and not folder.is_symlink():
+        with locked(workload):
+            shutil.rmtree(folder)
+        removed = True
+    sent = 0
+    for volume in volumes:
+        remembered = Path(transfer.BACKUP_ROOT) / transfer.SENT / volume
+        if remembered.is_dir() and not remembered.is_symlink():
+            shutil.rmtree(remembered)
+            sent += 1
+    return {"removed": removed, "sent": sent}
+
+
+def _workload(request: dict[str, Any]) -> str:
+    workload = str(request.get("workload", ""))
+    try:
+        transfer.workload_directory(workload)
+    except ValueError as exc:
+        raise StoreError("not an application") from exc
+    return workload
+
+
 def handle(request: dict[str, Any], run: Callable[..., Any] = subprocess.run) -> dict[str, Any]:
     operation = request.get("op")
     if operation not in OPERATIONS:
@@ -366,12 +400,13 @@ def handle(request: dict[str, Any], run: Callable[..., Any] = subprocess.run) ->
         and all(isinstance(k, str) and transfer.BACKUP_ID.fullmatch(k) for k in known)
     ):
         raise StoreError("not backups of this application")
+    if operation == "purge":
+        volumes = request.get("volumes") or []
+        if not isinstance(volumes, list) or not all(isinstance(v, str) for v in volumes):
+            raise StoreError("not volumes of this application")
+        return purge(_workload(request), volumes)
     if operation == "survey":
-        workload = str(request.get("workload", ""))
-        try:
-            transfer.workload_directory(workload)
-        except ValueError as exc:
-            raise StoreError("not an application") from exc
+        workload = _workload(request)
         password = str(request.get("password") or "")
         found = Local(workload, password, run) if password else None
         return survey(found, workload, set(known or []))
