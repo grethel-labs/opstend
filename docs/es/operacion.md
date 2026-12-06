@@ -147,6 +147,26 @@ Headscale …), lo indica. La misma opción existe en `opstend apply` (`vpn.type
 El hub se puede **mover** en **Red → VPN** (los túneles siguen activos). Si su nodo
 falla, el clúster lo mueve por sí solo. Los nodos externos nunca votan en el clúster.
 
+## Dónde se ejecuta una aplicación
+
+OpsTend elige el host con más margen, salvo que indiques uno. Un host acepta una
+aplicación cuando tiene la memoria, la CPU, la arquitectura de procesador adecuada y los
+dispositivos pedidos, y cuando los puertos que publica la aplicación están libres. Antes
+de ofrecer un host, OpsTend le pregunta qué escucha ya allí: un programa como `sshd` en
+todas las direcciones del host (`0.0.0.0`) bloquea ese puerto en todas ellas, también en
+la dirección fija de una aplicación; un programa en una sola dirección bloquea solo esa.
+
+- La CPU de una aplicación es un tope, no una parte propia. Una máquina pequeña acepta una
+  aplicación que pide tantas CPU como tiene la máquina, mientras quede memoria libre.
+- Si ningún host sirve, el mensaje dice qué necesita la aplicación y qué le falta a cada
+  host, por ejemplo *solo 475 MB de memoria libres, 1024 MB necesarios*. Un host que aún
+  no se ha medido lo dice, en lugar de llamarse lleno.
+- Si un puerto está ocupado, el mensaje nombra el puerto y el programa que lo tiene, y lo
+  que puedes hacer: elegir otro host, dar a la aplicación una dirección fija (sus puertos
+  son entonces solo suyos) o hacer que el programa use otro puerto o una sola dirección,
+  por ejemplo `ListenAddress` en `sshd_config`. No se recorta nada: una aplicación nunca
+  arranca en un puerto ocupado.
+
 ## Mover aplicaciones
 
 En la página de una aplicación elige **Mover a otro host**. OpsTend prepara el host nuevo

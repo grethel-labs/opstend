@@ -1057,6 +1057,13 @@ class Runtime:
             raise ConnectionError(f"{node_id} does not manage its machine")
         return self.machines[node["host_id"]].runner
 
+    def host_runner(self, host_id: str) -> Runner | None:
+        """The runner of a managed Linux host, or None where nothing real runs (the demo)
+        or OpsTend does not manage the machine."""
+        if self.demo or host_id not in self.machines:
+            return None
+        return self.machines[host_id].runner
+
     def load_vpn(self) -> Vpn | None:
         doc = self.store.get("vpn", VPN_DOC)
         return Vpn.model_validate(doc) if doc else None

@@ -35,6 +35,7 @@ from opstend.workloads.plan import (
     removal_plan,
     reservations,
 )
+from opstend.workloads.ports import Listener
 
 
 class InstallRequest(Model):
@@ -75,28 +76,34 @@ def secret_placeholders(adapter: Adapter) -> dict[str, str]:
     return {s.name: f"preview-{s.name}" for s in adapter.settings if s.type == SettingType.SECRET}
 
 
-def nowhere(w: Workload, ranked: list[Any]) -> str:
-    """Why no host takes the application: what it needs, and what each host lacks."""
-    if not ranked:
-        return tr("No host is known yet, so there is nowhere to run {name}.", name=w.name)
-    return tr(
-        "No host can take {name}, which needs {cpus} CPU and {memory} MB memory. {hosts}",
-        name=w.name,
-        cpus=w.resources.cpus,
-        memory=w.resources.memory_mb,
-        hosts="; ".join(f"{c.name}: {', '.join(c.reasons) or '–'}" for c in ranked) + ".",
-    )
-
-
-def not_there(w: Workload, host: Host | None, reasons: list[str], others: list[Workload]) -> str:
+def not_there(
+    w: Workload,
+    host: Host | None,
+    reasons: list[str],
+    others: list[Workload],
+    listening: dict[str, list[Listener]] | None = None,
+) -> str:
     """Why the application cannot go to the host a person chose, and what to do instead.
-    A taken port is solved by another host or by a fixed address of the application's own
-    (its ports are then its own); adapters fix their ports, so there is no port to change.
+    A taken port is solved by another host, by a fixed address of the application's own
+    (its ports are then its own) or, when a program holds it on every address, by that
+    program using another port or one address only. Adapters fix their ports, so the
+    application's own port is not one to change.
     """
     if host is None:
         return tr("There is no host {host}. Choose another host.", host=w.host_id or "–")
     why = ", ".join(reasons)
-    if not w.address and port_clashes(w, host, others):
+    clashes = port_clashes(w, host, others, (listening or {}).get(host.id))
+    if everywhere := next((c for c in clashes if c.everywhere), None):
+        return tr(
+            "{host} cannot take {name}: {reasons}. {program} listens on every address of "
+            "{host}, so no address of it is free for that port. Choose another host, or let "
+            "{program} use another port or one address only, then try again.",
+            host=host.name,
+            name=w.name,
+            reasons=why,
+            program=everywhere.name,
+        )
+    if not w.address and clashes:
         return tr(
             "{host} cannot take {name}: {reasons}. Choose another host, or give {name} a "
             "fixed address in your network: then its ports are its own.",
@@ -112,25 +119,70 @@ def not_there(w: Workload, host: Host | None, reasons: list[str], others: list[W
     )
 
 
+def nowhere(
+    w: Workload,
+    ranked: list[Any],
+    hosts: list[Host],
+    others: list[Workload],
+    listening: dict[str, list[Listener]] | None = None,
+) -> str:
+    """Why no host takes the application: what it needs, what each host lacks and, when a
+    taken port is part of it, what a person can do about that."""
+    if not ranked:
+        return tr("No host is known yet, so there is nowhere to run {name}.", name=w.name)
+    said = tr(
+        "No host can take {name}, which needs {cpus} CPU and {memory} MB memory. {hosts}",
+        name=w.name,
+        cpus=w.resources.cpus,
+        memory=w.resources.memory_mb,
+        hosts="; ".join(f"{c.name}: {', '.join(c.reasons) or '–'}" for c in ranked) + ".",
+    )
+    clashes = [
+        (h, c) for h in hosts for c in port_clashes(w, h, others, (listening or {}).get(h.id))
+    ]
+    if everywhere := next(((h, c) for h, c in clashes if c.everywhere), None):
+        said += " " + tr(
+            "{program} listens on every address of {host}: let it use another port or one "
+            "address only, and {name} can use that port there.",
+            program=everywhere[1].name,
+            host=everywhere[0].name,
+            name=w.name,
+        )
+    elif clashes and not w.address:
+        said += " " + tr(
+            "Give {name} a fixed address in your network: then its ports are its own.",
+            name=w.name,
+        )
+    return said
+
+
 def preview(
-    w: Workload, adapter: Adapter, hosts: list[Host], workloads: list[Workload]
+    w: Workload,
+    adapter: Adapter,
+    hosts: list[Host],
+    workloads: list[Workload],
+    listening: dict[str, list[Listener]] | None = None,
 ) -> dict[str, Any]:
     """What installing `w` would do. A host a person chose (`w.host_id`) gets every check a
     host OpsTend picks gets: if it does not fit, there is no host and the problem says why.
     """
     others = [x for x in workloads if x.id != w.id]
-    ranked = candidates(w, hosts, [], reservations(others), adapter.architectures, others)
+    ranked = candidates(
+        w, hosts, [], reservations(others), adapter.architectures, others, listening
+    )
     problems: list[str] = []
     if w.host_id:
         chosen = next((c for c in ranked if c.host_id == w.host_id), None)
         host = chosen if chosen and chosen.fits else None
         if host is None:
             asked = next((h for h in hosts if h.id == w.host_id), None)
-            problems.append(not_there(w, asked, chosen.reasons if chosen else [], others))
+            problems.append(
+                not_there(w, asked, chosen.reasons if chosen else [], others, listening)
+            )
     else:
         host = next((c for c in ranked if c.fits), None)
         if host is None:
-            problems.append(nowhere(w, ranked))
+            problems.append(nowhere(w, ranked, hosts, others, listening))
     devices: list[HostDevice] = []
     host_doc = next((h for h in hosts if host and h.id == host.host_id), None)
     if host_doc:

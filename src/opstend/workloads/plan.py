@@ -30,6 +30,7 @@ from opstend.workloads.models import (
     Egress,
     Workload,
 )
+from opstend.workloads.ports import EVERY_ADDRESS, Listener
 
 PROXY_FILES = 4096
 EGRESS_PROXY_IMAGE = "docker.io/ubuntu/squid:6.6-24.04_edge"
@@ -147,7 +148,6 @@ class Candidate:
 
 
 # What every managed host already listens on: SSH, OpsTend's web app and cluster port.
-EVERY_ADDRESS = "0.0.0.0"  # noqa: S104 - the public entry listens on every address
 TAKEN_PORTS = {(22, "tcp"): "SSH", (8443, "tcp"): "OpsTend", (47471, "tcp"): "OpsTend"}
 
 
@@ -160,15 +160,29 @@ def published(w: Workload) -> list[tuple[int, str]]:
     ]
 
 
-def port_clashes(w: Workload, host: Host, others: list[Workload]) -> list[tuple[int, str]]:
+@dataclass(frozen=True)
+class Clash:
+    """A port the application would publish that something on the host already uses."""
+
+    port: int
+    name: str  # what uses it
+    everywhere: bool = False  # a program on every address: no address of the host is free
+
+
+def port_clashes(
+    w: Workload, host: Host, others: list[Workload], listeners: list[Listener] | None = None
+) -> list[Clash]:
     """Ports the application would publish that something on this host already uses, each
-    with what uses it. An application with its own fixed address has its own ports.
+    with what uses it: OpsTend and SSH (known), other applications (known) and what the
+    host itself reports as listening (`listeners`). A port is bound on one address, so an
+    application with a fixed address still meets a program on every address, and the
+    other way round; two different addresses do not meet.
     """
     here = w.bind(host.address)
-    out = []
+    out: list[Clash] = []
     for port, protocol in published(w):
         if here in (host.address, EVERY_ADDRESS) and (port, protocol) in TAKEN_PORTS:
-            out.append((port, TAKEN_PORTS[(port, protocol)]))
+            out.append(Clash(port, TAKEN_PORTS[(port, protocol)]))
         for other in others:
             there = other.bind(host.address)
             if (
@@ -178,15 +192,26 @@ def port_clashes(w: Workload, host: Host, others: list[Workload]) -> list[tuple[
                 and (there == here or EVERY_ADDRESS in (there, here))
                 and (port, protocol) in published(other)
             ):
-                out.append((port, other.name))
+                out.append(Clash(port, other.name))
+        if any(c.port == port for c in out):
+            continue  # already said, by the name people know it by
+        for found in listeners or []:
+            if (
+                (found.port, found.protocol) == (port, protocol)
+                and (found.address == here or EVERY_ADDRESS in (found.address, here))
+            ):  # fmt: skip
+                out.append(Clash(port, found.program or tr("another program"), found.everywhere))
+                break
     return out
 
 
-def port_conflicts(w: Workload, host: Host, others: list[Workload]) -> list[str]:
+def port_conflicts(
+    w: Workload, host: Host, others: list[Workload], listeners: list[Listener] | None = None
+) -> list[str]:
     """`port_clashes` as reasons a person reads."""
     return [
-        tr("port {port} is used by {name}", port=port, name=name)
-        for port, name in port_clashes(w, host, others)
+        tr("port {port} is used by {name}", port=c.port, name=c.name)
+        for c in port_clashes(w, host, others, listeners)
     ]
 
 
@@ -202,8 +227,10 @@ def candidates(
     reserved: dict[str, tuple[float, int]],
     architectures: list[str] | None = None,
     others: list[Workload] | None = None,
+    listening: dict[str, list[Listener]] | None = None,
 ) -> list[Candidate]:
-    """Hosts that can run the workload as Podman containers, best first."""
+    """Hosts that can run the workload as Podman containers, best first. `listening` is
+    what each host reports as listening (`workloads.ports`); a host not in it is not asked."""
     out: list[Candidate] = []
     for h in hosts:
         reasons: list[str] = []
@@ -242,7 +269,7 @@ def candidates(
             reasons.append(tr("the host is not healthy"))
         chosen, missing = match_devices(workload.devices, h.devices, workload.id)
         reasons += missing
-        reasons += port_conflicts(workload, h, others or [])
+        reasons += port_conflicts(workload, h, others or [], (listening or {}).get(h.id))
         fits = not reasons
         score = (free_mem / max(workload.resources.memory_mb, 1)) + free_cpu + len(chosen) * 10
         out.append(
