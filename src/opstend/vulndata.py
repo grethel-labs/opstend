@@ -38,6 +38,7 @@ import logging
 import re
 import ssl
 import time
+import weakref
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
@@ -71,6 +72,10 @@ SYSTEMS = frozenset({"Debian", "Ubuntu", "Alpine", "Rocky Linux", "AlmaLinux", "
 IMAGE_BASES = ("Debian", "Alpine")
 # Where Podman keeps the data of applications (rootful), as the inventory measures it.
 DATA_PATH = "/var/lib"
+# A host that did not say which distribution it runs is asked again after this long.
+ASK_AGAIN_S = 600.0
+ASK_TIMEOUT_S = 20.0
+_asked: weakref.WeakKeyDictionary[Any, float] = weakref.WeakKeyDictionary()
 CONNECTION_ACTION = "connection"  # the adapter's action that prints address and authority
 CONNECTION = "vulnerability-data.connection"  # store meta: what that action said, per app
 TARGET = "system/vulnerability-data"
@@ -492,27 +497,66 @@ def offered(found: Adapter) -> list[str]:
     return [e.strip() for e in setting.default.split(",") if e.strip()]
 
 
-def needed(rt: Runtime, found: Adapter) -> list[str]:
-    """What the service should mirror for this fleet, in the adapter's order: the
-    distributions its hosts run, Debian and Alpine for the images of applications, and
-    the languages. Everything the adapter offers while a host's distribution is not
-    known yet. Empty when the adapter has no such setting.
-
-    The default of sixteen ecosystems downloads about 1.5 GB at the first load and
-    needs up to 3 GB of disk; Ubuntu alone is two thirds of it."""
+def _systems(rt: Runtime) -> tuple[set[str], bool]:
+    """The distributions the hosts of the fleet run, as names of the service, and whether
+    every host has said which one it runs."""
     from opstend.adapters.linux import ECOSYSTEM
     from opstend.security import scanner
 
-    names = offered(found)
-    systems: set[str] = set(IMAGE_BASES)
+    systems: set[str] = set()
+    known = True
     for machine in rt.machines.values():
         facts = getattr(machine, "facts", None)
         os_release = getattr(facts, "os", None) or {}
         if not os_release:
-            return names
+            known = False
+            continue
         name = scanner.osv_ecosystem(ECOSYSTEM.get(getattr(facts, "manager", ""), ""), os_release)
         if name:
             systems.add(name.split(":")[0])
+    return systems, known
+
+
+async def learn(rt: Runtime) -> None:
+    """Ask the hosts OpsTend has not asked yet which distribution they run. A node that
+    just became leader knows only its own machine; without this, what the service
+    mirrors would rest on a guess. A host that does not answer is asked again after
+    ASK_AGAIN_S, not in every cycle of self-management."""
+    if load(rt).provider == "external":
+        return
+    now = time.monotonic()
+    waiting = [
+        m
+        for m in rt.machines.values()
+        if not (getattr(getattr(m, "facts", None), "os", None) or {})
+        and hasattr(m, "detect")
+        and now - _asked.get(m, -ASK_AGAIN_S) >= ASK_AGAIN_S
+    ]
+
+    async def ask(machine: Any) -> None:
+        _asked[machine] = now
+        try:
+            await asyncio.wait_for(machine.detect(), ASK_TIMEOUT_S)
+        except Exception as exc:  # one host must not stop the others
+            log.info("vulnerability data: %s did not say what it runs: %s",
+                     getattr(machine, "host_id", "?"), exc)  # fmt: skip
+
+    await asyncio.gather(*(ask(m) for m in waiting))
+
+
+def needed(rt: Runtime, found: Adapter) -> list[str]:
+    """What the service should mirror for this fleet, in the adapter's order: the
+    distributions its hosts run, Debian and Alpine for the images of applications, and
+    the languages. Everything the adapter offers while a host's distribution is not
+    known (it did not answer `learn`). Empty when the adapter has no such setting.
+
+    The default of sixteen ecosystems downloads about 1.5 GB at the first load and
+    needs up to 3 GB of disk; Ubuntu alone is two thirds of it."""
+    names = offered(found)
+    systems, known = _systems(rt)
+    if not known:
+        return names
+    systems |= set(IMAGE_BASES)
     return [e for e in names if e in systems or e not in SYSTEMS]
 
 
@@ -997,7 +1041,9 @@ def more_ecosystems(rt: Runtime) -> dict[str, Any] | None:
             for step in job.steps:
                 value = (step.params.get("settings") or {}).get(ECOSYSTEMS_SETTING) or ""
                 before |= {e.strip() for e in str(value).split(",")}
-    missing = [e for e in needed(rt, found) if e not in have and e in SYSTEMS and e not in before]
+    # Only what hosts said they run: a host not asked yet adds nothing.
+    systems, _ = _systems(rt)
+    missing = [e for e in offered(found) if e in systems and e not in have and e not in before]
     if not missing:
         return None
     return {

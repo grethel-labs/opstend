@@ -272,7 +272,8 @@ coloca el servicio en un host con ese sitio. En una instalación pequeña:
 - el servicio que instala OpsTend solo copia lo que la flota necesita: las
   distribuciones de sus hosts, Debian y Alpine (la base de la mayoría de las imágenes de
   contenedor) y los lenguajes de las aplicaciones; la vista previa de la tarea los
-  nombra. Sin un host Ubuntu son como mucho unos 0,6 GB de descarga en lugar de 1,5 GB:
+  nombra. Antes de proponer el servicio, OpsTend pregunta a cada host qué distribución
+  usa; mientras uno no responde, propone todo el valor por defecto. Sin un host Ubuntu son como mucho unos 0,6 GB de descarga en lugar de 1,5 GB:
   solo Ubuntu son dos tercios del valor por defecto. Si más tarde llega un host con otra
   distribución, se añade sola (*Replicar también … en el servicio de datos de
   vulnerabilidades*);

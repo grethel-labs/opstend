@@ -1975,6 +1975,7 @@ class Runtime:
         if self.island.active:
             return  # nothing it decides could be saved; the island acts for its machine
         await vulndata.settle(self)
+        await vulndata.learn(self)
         fleet = self.fleet()
         obs = Observations(
             services=fleet.services(),

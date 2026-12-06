@@ -273,7 +273,8 @@ Installation:
 - der Dienst, den OpsTend einrichtet, spiegelt nur, was die Flotte braucht: die
   Distributionen ihrer Hosts, Debian und Alpine (die Grundlage der meisten
   Container-Images) und die Sprachen der Anwendungen; die Vorschau des Auftrags nennt
-  sie. Ohne Ubuntu-Host sind das höchstens etwa 0,6 GB Download statt 1,5 GB: Ubuntu
+  sie. Bevor OpsTend den Dienst vorschlägt, fragt es jeden Host, welche Distribution er
+  verwendet; solange einer nicht antwortet, schlägt es den ganzen Standard vor. Ohne Ubuntu-Host sind das höchstens etwa 0,6 GB Download statt 1,5 GB: Ubuntu
   allein ist zwei Drittel des Standards. Kommt später ein Host mit einer anderen
   Distribution dazu, wird sie von selbst ergänzt (*… im Schwachstellendaten-Dienst
   ebenfalls spiegeln*);

@@ -279,7 +279,9 @@ place le service que sur un hôte qui a cette place. Sur une petite installation
   six heures ;
 - le service qu'OpsTend installe ne copie que ce dont la flotte a besoin : les
   distributions de ses hôtes, Debian et Alpine (la base de la plupart des images de
-  conteneur) et les langages des applications ; l'aperçu de la tâche les nomme. Sans
+  conteneur) et les langages des applications ; l'aperçu de la tâche les nomme.
+  Avant de proposer le service, OpsTend demande à chaque hôte quelle distribution il
+  utilise ; tant que l'un d'eux ne répond pas, il propose tout le défaut. Sans
   hôte Ubuntu, cela fait au plus environ 0,6 Go à télécharger au lieu de 1,5 Go : Ubuntu
   seul représente deux tiers du défaut. Un hôte avec une autre distribution qui arrive
   plus tard est ajouté tout seul (*Reproduire aussi … dans le service de données de
