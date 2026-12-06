@@ -747,7 +747,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         raft = rt.raft
         works = raft.has_quorum and not raft.outdated and raft.leader_id
         cluster = restore_guard.leadership(
-            rt.store, list(raft.voters), raft.leader_id if works else None
+            rt.store, list(raft.voters), raft.leader_id if works else None, raft.heard_voters()
         )
         return restore_guard.report(rt.store, str(body.get("node", ""))[:128], cluster=cluster)
 

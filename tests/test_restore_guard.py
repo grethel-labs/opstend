@@ -80,6 +80,11 @@ def test_while_the_cluster_works_nothing_is_restored_from_a_copy(tmp_path):
     )
     network = Fake(at={"10.0.0.2": "node-b"}, says={C: heard(2, cluster=LEADS)})
     refused(tmp_path, network, "still works")
+    # The leader's own count wins over a follower's, which trusts states that may lag.
+    follower = heard(3600, cluster={**LEADS, "healthy": 3})
+    leader = heard(3600, cluster={**LEADS, "healthy": 2, "heard_by_leader": True})
+    text = refused(tmp_path, Fake(says={A: follower, C: leader}), "still works")
+    assert "a leads it with 2 of 3 controllers" in text
     # A controller that knows of no leader followed by a majority: the cluster is down.
     down = heard(3600, cluster={**LEADS, "leader": None})
     assert restore(tmp_path, Fake(says={A: down}))["node"] == "b"
@@ -168,6 +173,21 @@ def test_a_second_restore_from_the_same_copy_sees_the_first(tmp_path, monkeypatc
     refused(tmp_path / "second", Fake(says={A: says}), "already restored", payload)
 
 
+def test_a_returning_leader_does_not_make_an_old_controller_look_present(tmp_path):
+    """After an outage a new leader leaves nodes healthy for a while (it judges them only
+    on what it could have heard). The guard goes by when the node was last heard of,
+    never by that state.
+    """
+    store = Store()
+    now = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+    old = (now - timedelta(minutes=10)).isoformat()
+    store.put("node", "node-b", {"id": "node-b", "address": "10.0.0.2", "state": "healthy",
+                                 "labels": {}, "last_seen": old})  # fmt: skip
+    says = guard.report(store, "node-b", now)
+    assert says["seen_seconds_ago"] == 600
+    assert restore(tmp_path, Fake(says={A: says}))["node"] == "b"
+
+
 def test_a_controller_reports_what_it_knows_about_another():
     store = Store()
     now = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
@@ -182,8 +202,12 @@ def test_a_controller_reports_what_it_knows_about_another():
     store.put("node", "node-c", {"id": "node-c", "name": "c", "state": "down"})
     voters = ["node-a", "node-b", "node-c"]
     assert guard.leadership(store, voters, "node-a") == {
-        "leader": "node-a", "leader_name": "a", "healthy": 1, "controllers": 3
+        "leader": "node-a", "leader_name": "a", "healthy": 1, "controllers": 3,
+        "heard_by_leader": False,
     }  # fmt: skip
+    # On the leader: the voters its consensus heard lately, not the stored states.
+    found = guard.leadership(store, voters, "node-a", ["node-a", "node-c"])
+    assert found["healthy"] == 2 and found["heard_by_leader"]
     assert guard.leadership(store, voters, None)["leader"] is None
 
 
@@ -213,6 +237,7 @@ def test_only_members_of_the_cluster_may_ask(tmp_path):
     rt.raft.voters, rt.raft.role, rt.raft.leader_id = [me], Role.LEADER, me
     found = client.post(guard.PATH, json={"node": "node-b"}).json()["cluster"]
     assert found["leader"] == me and found["controllers"] == 1
+    assert found["healthy"] == 1 and found["heard_by_leader"], "the leader counts itself"
     rt.raft.voters, rt.raft.role, rt.raft.leader_id = [me, "node-b", "node-c"], Role.FOLLOWER, None
     assert client.post(guard.PATH, json={"node": "node-b"}).json()["cluster"]["leader"] is None
     caller.peer = certificate(ca, "node-vps")

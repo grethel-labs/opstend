@@ -48,7 +48,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.x509.oid import NameOID
 
 from opstend.core.store import Store
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 
 ARRIVALS = "arrivals"  # store meta: node id -> how and when a machine last became it
 CLUSTER_PORT = 47471
@@ -117,17 +117,22 @@ def arrival(store: Store, node_id: str, how: str, address: str, at: datetime | N
     return json.dumps(found, sort_keys=True)
 
 
-def leadership(store: Store, voters: list[str], leader: str | None) -> dict[str, Any]:
-    """Who leads the cluster as this node sees it, and how many controllers are well.
-    `leader` is None when this node knows of no leader that a majority follows.
+def leadership(
+    store: Store, voters: list[str], leader: str | None, heard: list[str] | None = None
+) -> dict[str, Any]:
+    """Who leads the cluster as this node sees it, and how many controllers are there.
+    `leader` is None when this node knows of no leader that a majority follows. The
+    leader itself passes the voters it `heard` lately; a follower counts what the
+    replicated states say, which may be up to a minute and a half behind.
     """
     healthy = [v for v in voters if (store.get("node", v) or {}).get("state") == "healthy"]
     named = (store.get("node", leader) or {}).get("name") if leader else None
     return {
         "leader": leader,
         "leader_name": str(named or leader or ""),
-        "healthy": len(healthy),
+        "healthy": len(heard) if heard else len(healthy),
         "controllers": len(voters),
+        "heard_by_leader": bool(heard),
     }
 
 
@@ -208,19 +213,23 @@ def check(
         for v, answer in zip(others, answers, strict=True)
         if isinstance(answer, dict)
     }
-    # The most useful first: while the cluster works, a copy is not the way at all.
-    for answer in asked.values():
-        cluster = answer.get("cluster")
-        if isinstance(cluster, dict) and cluster.get("leader"):
-            raise Refused(
-                tr(
-                    "The cluster still works: {leader} leads it with {healthy} of {controllers} controllers. Do not restore from a copy: it would undo what the cluster decided since the copy was made. To replace {name}, open Cluster and roles, choose Remove next to it and approve, then add the new machine with Connect a node.",
-                    leader=str(cluster.get("leader_name") or cluster["leader"])[:64],
-                    healthy=int(cluster.get("healthy") or 0),
-                    controllers=int(cluster.get("controllers") or 0),
-                    name=name,
-                )
+    # The most useful first: while the cluster works, a copy is not the way at all. The
+    # leader's own count, if it answered, is the one to tell.
+    working = sorted(
+        (c for a in asked.values() if isinstance(c := a.get("cluster"), dict) and c.get("leader")),
+        key=lambda c: not c.get("heard_by_leader"),
+    )
+    if working:
+        cluster = working[0]
+        raise Refused(
+            tr(
+                "The cluster still works: {leader} leads it with {healthy} of {controllers} controllers. Do not restore from a copy: it would undo what the cluster decided since the copy was made. To replace {name}, open Cluster and roles, choose Remove next to it and approve, then add the new machine with Connect a node.",
+                leader=str(cluster.get("leader_name") or cluster["leader"])[:64],
+                healthy=int(cluster.get("healthy") or 0),
+                controllers=int(cluster.get("controllers") or 0),
+                name=name,
             )
+        )
     for (host, _), identity in zip(addresses, identities, strict=True):
         if identity == me:
             raise Refused(
@@ -235,9 +244,11 @@ def check(
         if answer.get("known") and not answer.get("lost") and isinstance(seen, (int, float)):
             if seen < RECENT:
                 raise Refused(
-                    tr(
-                        "{other} heard from {name} at {address} {seconds} seconds ago: another machine still runs as this controller. Restore it only when that machine is switched off for good: stop OpsTend there or switch it off, wait two minutes, then try again.",
-                        other=other,
+                    trn(
+                        "{peer} heard from {name} at {address} {seconds} second ago: another machine still runs as this controller. Restore it only when that machine is switched off for good: stop OpsTend there or switch it off, wait two minutes, then try again.",
+                        "{peer} heard from {name} at {address} {seconds} seconds ago: another machine still runs as this controller. Restore it only when that machine is switched off for good: stop OpsTend there or switch it off, wait two minutes, then try again.",
+                        by="seconds",
+                        peer=other,
                         name=name,
                         address=str(answer.get("address", ""))[:255],
                         seconds=int(seen),

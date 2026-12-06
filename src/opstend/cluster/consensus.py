@@ -313,6 +313,14 @@ class RaftNode:
             return mine + sum(1 for p in self.peers if self._lately(p)) >= self.quorum
         return self.clock() - self._led_at <= self.config.silent_after
 
+    def heard_voters(self) -> list[str]:
+        """The voters a leader heard from lately, itself included. A follower cannot
+        tell, so it answers with nothing.
+        """
+        if self.role != Role.LEADER:
+            return []
+        return [v for v in self.voters if v == self.id or self._lately(v)]
+
     def leader_heard_at(self) -> float:
         """When, on this node's clock, a leader with a majority was last heard: by a
         follower from the leader's messages, by a leader from enough voters answering.
