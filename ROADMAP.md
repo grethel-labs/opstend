@@ -212,6 +212,23 @@ is the default.** Each item is done only when it runs in the lab.
   OpsTend also ships alert rules for Prometheus and Grafana dashboards for its own
   metrics, checked with `promtool`.
 
+**One provider per slot**
+
+On 6 December 2026 the owner decided: system services run as OpsTend's own containers
+wherever that is possible and sensible, and OpsTend itself uses them, so the system is
+easier to understand. A slot that has a container run by OpsTend gets no built-in twin,
+so there is no double upkeep of two similar systems; external providers stay
+selectable. What stays built in is core, not a twin of a service: the CA for the nodes'
+mutual TLS, the bootstrap that opens and restores OpenBao, one local emergency sign-in,
+and the host agent with its Podman repair path. Repairing a service container must never
+need that same service ([target architecture](docs/target-architecture.md#slots-instead-of-fixed-dependencies)).
+
+- **Secrets:** OpenBao only; only the bootstrap that opens and restores it stays built in.
+- **Vulnerability data:** the advisories service only.
+- **Identity:** an identity container that OpsTend itself uses for sign-in, with one
+  local emergency account.
+- **Remote access:** the WireGuard hub as a system-service container.
+
 **Building on existing projects**
 
 - **Hardening checks with OpenSCAP** profiles from the distribution instead of OpsTend's
