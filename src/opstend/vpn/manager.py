@@ -27,7 +27,7 @@ from pydantic import Field
 
 from opstend.adapters.runner import Runner
 from opstend.core.models import Node, NodeState, Stored
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.secrets import Vault
 from opstend.vpn import system
 
@@ -225,10 +225,12 @@ def rank_hubs(
         free_cpu = n.capacity.cpu_cores * (1 - (n.usage.cpu_pct or 0) / 100)
         score += min(free_mem / 1024, 16) + min(free_cpu, 16)
         reasons.append(
-            tr(
+            trn(
+                "{mem} GB memory and {cpu} core free",
                 "{mem} GB memory and {cpu} cores free",
                 mem=round(free_mem / 1024, 1),
                 cpu=round(free_cpu, 1),
+                by="cpu",
             )
         )
         if f.get("wireless"):

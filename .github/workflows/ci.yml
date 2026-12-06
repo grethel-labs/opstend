@@ -112,7 +112,7 @@ jobs:
           python-version: "3.13"
       - run: uv sync --locked
       # The tests mostly wait for real processes, so all of them run at once.
-      - run: uv run pytest -m cluster -n 5 tests/integration -v --durations=5
+      - run: uv run pytest -m cluster -n 6 tests/integration -v --durations=6
 
   entry:
     name: Public entry and sandboxes (Caddy, ACME, host firewall)

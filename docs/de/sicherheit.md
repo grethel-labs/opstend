@@ -375,7 +375,10 @@ selbst.
 ## Grenzen der Automatisierung
 
 Störende Arbeit wartet auf das Wartungsfenster, außer ein bekannt ausgenutztes Problem
-ist von außen erreichbar. Jedes Ziel hat ein Budget für Wiederholungen und eine
+ist von außen erreichbar. Wann Sicherheitsupdates installiert werden (sofort, nachweislich
+ausgenutzte sofort oder alle im Fenster, mit einer Schwelle nach Schweregrad oder EPSS,
+wenn du willst), ist eine eigene Einstellung
+([Betrieb](betrieb.md#wann-sicherheitsupdates-installiert-werden)). Jedes Ziel hat ein Budget für Wiederholungen und eine
 Abkühlzeit; sind sie aufgebraucht, hält OpsTend an und fragt. Der Notschalter pausiert
 alle automatischen Änderungen.
 

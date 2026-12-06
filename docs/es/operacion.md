@@ -235,7 +235,8 @@ en lugar de sustituir a la otra (usa otro nombre en la pantalla del primer inici
 
 ## Actualizaciones
 
-Los parches de seguridad de los hosts se instalan en la ventana de mantenimiento. Todo lo
+Los parches de seguridad de los hosts se instalan en la ventana de mantenimiento, o
+enseguida, según diga el ajuste de las actualizaciones de seguridad (ver abajo). Todo lo
 demás (OpsTend, Proxmox, firmware) se hace en un despliegue coordinado que inicias en
 **Actualizaciones**.
 
@@ -318,8 +319,10 @@ donde exista una, y la vista previa de la tarea la muestra:
 | todo lo demás (bare metal sin snapper, raíces ZFS u otras) | ninguna | ninguna: la vista previa dice «No hay vía de vuelta en este host: …» antes de que nadie apruebe |
 
 A la actualización le sigue una comprobación: si la actualización pide un reinicio, la
-máquina se reinicia (salvo que eso dejara demasiado pocos controladores; entonces el
-reinicio se propone más tarde); su agente debe responder y su nodo OpsTend, si lo hay,
+máquina se reinicia (salvo que eso dejara demasiado pocos controladores, o que la
+actualización se ejecutara enseguida fuera de la ventana de mantenimiento y el
+[ajuste](#cuando-se-instalan-las-actualizaciones-de-seguridad) no sea *Instalar enseguida*;
+entonces el reinicio se propone más tarde); su agente debe responder y su nodo OpsTend, si lo hay,
 volver a estar sano en 15 minutos; y ningún servicio puede haber fallado que antes no
 fallara (en máquinas con systemd). Si el gestor de paquetes o la comprobación falla,
 OpsTend vuelve atrás. Cuando la actualización ha demostrado estar bien, se eliminan las
@@ -358,6 +361,42 @@ en su menú de arranque. Dentro de un despliegue, una máquina cuya actualizaci�
 demostrado estar bien la conserva cuando falla una máquina posterior; la tarea dice que
 lo instalado allí se queda.
 
+### Cuándo se instalan las actualizaciones de seguridad
+
+En **Ajustes → Automatización → Actualizaciones de seguridad** eliges cuándo se instalan
+las actualizaciones de seguridad: las de las máquinas Linux, y las actualizaciones de
+aplicaciones que corrigen un aviso de seguridad
+([actualizaciones de aplicaciones](actualizaciones-aplicaciones.md#notas-de-la-version-y-avisos-de-seguridad)).
+
+| Ajuste | Se ejecuta enseguida | Espera a la ventana de mantenimiento |
+| --- | --- | --- |
+| *Instalar enseguida* | cada actualización de seguridad | nada |
+| *Explotadas de forma conocida enseguida, el resto en la ventana* (por defecto) | las correcciones de vulnerabilidades de la lista de vulnerabilidades que se explotan de forma conocida (KEV), y las que alcanzan el umbral | el resto |
+| *Todas en la ventana* | nada | cada actualización de seguridad, incluso las correcciones de vulnerabilidades que se explotan de forma conocida |
+
+El **umbral** forma parte del ajuste por defecto y está desactivado hasta que lo fijas:
+también se ejecutan enseguida las actualizaciones que corrigen una vulnerabilidad de
+gravedad al menos *crítica* (o *alta*), o cuya probabilidad EPSS de explotarse pronto
+alcanza al menos el valor elegido (por ejemplo 10 %). En una máquina solo cuentan las
+vulnerabilidades para las que hay una corrección publicada. Una política guardada antes de
+que existiera el ajuste conserva el ajuste por defecto.
+
+*Todas en la ventana* deja abierta hasta la ventana una vulnerabilidad que los atacantes ya
+usan, con una ventana semanal hasta siete días; la app lo dice donde lo eliges, y la tarea
+lo dice en su motivo. La protección no depende de ello: una aplicación a la que llega
+internet y que tiene una vulnerabilidad que se explota de forma conocida pierde igualmente
+su acceso público enseguida, o se aísla enseguida.
+
+El ajuste solo cambia **cuándo** se ejecuta una actualización, nunca **si** se ejecuta.
+El nivel de automatización del área sigue aplicándose (con *Proponer*, una persona aprueba;
+la tarea y el mensaje dicen que es urgente y por qué), y también los presupuestos, los
+tiempos de espera y el interruptor de emergencia. Una versión principal más reciente de una
+aplicación nunca se instala sola. Cada tarea nombra la regla en su motivo, por ejemplo *Se
+ejecuta ahora: corrige CVE-… (se explota de forma conocida)*, *Se ejecuta ahora: corrige
+una vulnerabilidad crítica, CVE-… (tu ajuste)* o *Espera a la ventana del dom 03:00 (tu
+ajuste: todas en la ventana)*. Una tarea que ya espera sigue un ajuste cambiado en la
+siguiente ronda de la autogestión.
+
 ### Reiniciar una máquina
 
 Cuando una actualización instalada solo surte efecto tras un reinicio (apt, dnf, zypper
@@ -367,6 +406,17 @@ máquina informa de un nuevo arranque y su nodo OpsTend ha vuelto a informar des
 entonces. OpsTend rechaza, ya en la vista previa, un reinicio que dejaría demasiado pocos
 controladores para decidir. Un controlador puede reiniciarse a sí mismo: otro continúa la
 tarea y espera, sin reiniciarlo dos veces.
+
+Sin vía de vuelta, instalar una actualización nunca reinicia la máquina; el reinicio es
+una tarea aparte y espera a la ventana de mantenimiento. Con vía de vuelta, la comprobación
+tras la actualización reinicia la máquina cuando la actualización se ejecuta en la ventana
+o la inició una persona. Una actualización que se ejecuta enseguida fuera de la ventana
+(ver
+[cuándo se instalan las actualizaciones de seguridad](#cuando-se-instalan-las-actualizaciones-de-seguridad))
+solo reinicia enseguida con *Instalar enseguida*, y solo si quedan suficientes
+controladores para decidir: en su comprobación o, tras una actualización sin vía de vuelta,
+con un reinicio aparte. Si no, el reinicio espera a la ventana, y el motivo lo dice. La
+vista previa de una actualización de seguridad dice qué se aplica.
 
 En Ubuntu y Debian, OpsTend indica a
 `needrestart` que no lo reinicie en mitad de una actualización

@@ -25,6 +25,30 @@ export function useT() {
   );
 }
 
+/** The form of a text for one thing or for any other number, by the language's plural
+ * rule, called as tn(one, other, count). Both forms are English source texts,
+ * each translated on its own; the parameters are `{ count }` unless given. */
+export function useTn() {
+  const { lang, catalog } = useContext(LangContext);
+  return useCallback(
+    (one: string, other: string, count: number, params?: Record<string, unknown>) => {
+      const form = isOne(lang, count) ? one : other;
+      return format(catalog[form] ?? form, params ?? { count });
+    },
+    [lang, catalog],
+  );
+}
+
+/** Whether `count` takes the form for one thing in `lang` (in French 0 and 1, in English
+ * and German only 1); the same rule as the server's (`opstend.i18n.is_one`). */
+export function isOne(lang: Lang, count: number) {
+  try {
+    return new Intl.PluralRules(lang).select(count) === "one";
+  } catch {
+    return count === 1;
+  }
+}
+
 export function useLang() {
   return useContext(LangContext).lang;
 }
@@ -54,6 +78,20 @@ export function useCan(role: "viewer" | "operator" | "admin") {
   const { session } = useSession();
   const rank = { viewer: 0, operator: 1, admin: 2 };
   return rank[session.role ?? "viewer"] >= rank[role];
+}
+
+// --- cut off from the cluster ------------------------------------------------------
+// A node that hears no leader acts only for its own machine (island mode). Pages read
+// this to disable what needs the cluster and to say why.
+
+export type Island = { since: string | null; state_from: string | null };
+export const IslandContext = createContext<Island | null>(null);
+
+/** The reason why something that needs the cluster cannot be done now, or null. */
+export function useIsland() {
+  const island = useContext(IslandContext);
+  const t = useT();
+  return island ? t("This machine is cut off from the cluster, and this needs the cluster. OpsTend acts only for this machine, within your automation rules.") : null;
 }
 
 // --- routing --------------------------------------------------------------------

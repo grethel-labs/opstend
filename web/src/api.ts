@@ -15,6 +15,8 @@ export type Session = {
   source?: "local" | "oidc";
   oidc?: { label: string } | null;
   removed?: boolean;
+  /** Set while this node is cut off from the cluster (island mode). */
+  island?: { since: string | null; state_from: string | null } | null;
   /** Set on a machine that only carries out: where the web app that decides runs. */
   managed_by?: string[];
   setup?: boolean;
@@ -164,3 +166,16 @@ export type Service = {
   guest?: Guest | null; host_name?: string | null; workload_id?: string | null; detail?: string; };
 
 export type AuditEntry = { seq: number; at: string; actor: string; action: string; target: string; job_id: string | null; outcome: string; detail: Record<string, unknown> };
+
+export type IslandEntry = {
+  seq: number; at: string; kind: string; text: string; workload?: string; name?: string; by?: string;
+  ok?: boolean; count?: number; node?: string; node_name?: string;
+};
+
+export type IslandStatus = {
+  active: boolean; since: string | null; state_from: string | null; until: string | null; waiting: number;
+  rules_known: boolean; kill_switch: boolean; restarts: boolean; backups: boolean; dropped: number;
+  node: { id: string; name: string };
+  apps: { id: string; name: string; checks: string[]; backups: { id: string; at: string; bytes: number }[] }[];
+  journal: IslandEntry[]; history: IslandEntry[];
+};

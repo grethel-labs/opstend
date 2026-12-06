@@ -41,7 +41,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from opstend import i18n
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.security import advisories
 
 if TYPE_CHECKING:
@@ -633,8 +633,8 @@ async def wait_until_loaded(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
                 text = (
                     tr("Loading vulnerability data: {progress} %", progress=status.progress)
                     if status.progress is not None
-                    else tr("Loading vulnerability data ({minutes} minutes so far)",
-                            minutes=int(waited // 60))
+                    else trn('Loading vulnerability data ({minutes} minute so far)', "Loading vulnerability data ({minutes} minutes so far)",
+                            minutes=int(waited // 60), by='minutes')
                 )  # fmt: skip
                 await _progress(rt, job_id, text, status.progress)
             except advisories.Unavailable as exc:
@@ -651,11 +651,15 @@ async def wait_until_loaded(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
                 )  # fmt: skip
             if waited > LOAD_PATIENCE:
                 raise RuntimeError(
-                    tr(
+                    trn(
+                        "The service did not finish loading its data within {hours} hour. It "
+                        "stays installed; look at its logs, then connect it under System "
+                        "services.",
                         "The service did not finish loading its data within {hours} hours. It "
                         "stays installed; look at its logs, then connect it under System "
                         "services.",
                         hours=int(LOAD_PATIENCE // 3600),
+                        by="hours",
                     )
                 )
             await asyncio.sleep(POLL)

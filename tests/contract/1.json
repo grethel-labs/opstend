@@ -183,6 +183,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/island": {
+   "required": [],
+   "body": []
+  },
   "GET /api/jobs": {
    "required": [],
    "body": []
@@ -734,6 +738,18 @@
   },
   "POST /api/identity/oidc/test": {
    "required": [],
+   "body": []
+  },
+  "POST /api/island/apps/{workload_id}/backup": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/island/apps/{workload_id}/restart": {
+   "required": [
+    "path:workload_id"
+   ],
    "body": []
   },
   "POST /api/jobs": {
@@ -1487,8 +1503,10 @@
    "body": [
     "autonomy",
     "budget",
+    "island_backups",
     "kill_switch",
     "require_backup_before_disruptive",
+    "security_updates",
     "window"
    ]
   },

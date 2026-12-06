@@ -22,7 +22,7 @@ from typing import Any
 
 from opstend.core.models import Guest, Host, HostDevice, Platform
 from opstend.deploy.spec import Exposure, ServiceSpec
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.workloads.models import (
     ENTRY_LINK,
     DeviceKind,
@@ -553,7 +553,8 @@ def podman_plan(
                     f"{cfg},type=mount,target=/etc/squid/squid.conf,mode=0444",
                     EGRESS_PROXY_IMAGE,
                 ],
-                tr(
+                trn(
+                    "Start the outbound proxy for {count} allowed host",
                     "Start the outbound proxy for {count} allowed hosts",
                     count=len(w.network.egress_hosts),
                 ),

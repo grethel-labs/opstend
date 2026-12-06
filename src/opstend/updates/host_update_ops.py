@@ -16,12 +16,13 @@ import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from opstend import hostpower
+from opstend import hostpower, i18n
 from opstend.adapters.base import GuestAction
 from opstend.cluster import lent_votes
 from opstend.core.jobs import Kept
 from opstend.core.models import GuestState
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
+from opstend.selfmanage import security_timing
 from opstend.updates import host_security
 from opstend.updates import host_way_back as wb
 
@@ -86,11 +87,14 @@ class HostUpdates:
             await self.b.write({"op": "put", "kind": lent_votes.KIND, "id": node, "data": doc})
         if not await self._wait(lambda: not self._votes(node), self.b.vote_patience):
             raise RuntimeError(
-                tr(
+                trn(
+                    "{node} did not hand over its vote within {minutes} minute. Nothing was "
+                    "changed on the machine.",
                     "{node} did not hand over its vote within {minutes} minutes. Nothing "
                     "was changed on the machine.",
                     node=self._node_name(node),
                     minutes=math.ceil(self.b.vote_patience / 60),
+                    by="minutes",
                 )
             )
         return {"node": node, "job": job}
@@ -140,13 +144,8 @@ class HostUpdates:
             if wdoc is None:
                 continue  # removed in the meantime
             if wdoc.get("state") != "stopped":
-                wdoc = {
-                    **wdoc,
-                    "state": "stopped",
-                    "message": tr(
-                        "Stopped while its machine is updated; it starts again after the check."
-                    ),
-                }
+                said = tr("Stopped while its machine is updated; it starts again after the check.")
+                wdoc = i18n.with_text({**wdoc, "state": "stopped"}, "message", said)
                 await self.b.write({"op": "put", "kind": "workload", "id": wid, "data": wdoc})
             containers = container_names(Workload.model_validate(wdoc))
             if not containers:
@@ -192,9 +191,10 @@ class HostUpdates:
                 await self.b._start_app(wl)
             except Exception as exc:
                 failed.append(f"{wl.name}: {str(exc)[:300]}")
-                wdoc = {**wdoc, "state": "failed", "message": str(exc)[:500]}
+                wdoc = i18n.with_text({**wdoc, "state": "failed"}, "message", str(exc)[:500])
             else:
-                wdoc = {**wdoc, "state": before if before in wb.APPS else "running", "message": ""}
+                state = before if before in wb.APPS else "running"
+                wdoc = i18n.with_text({**wdoc, "state": state}, "message", "")
             await self.b.write({"op": "put", "kind": "workload", "id": wid, "data": wdoc})
         at = datetime.fromisoformat(str(apps.get("at")))
         minutes = max(1, math.ceil((datetime.now(UTC) - at).total_seconds() / 60))
@@ -358,29 +358,40 @@ class HostUpdates:
         machine = self.b.linux[host_id]
         minutes = round(self.b.reboot_patience / 60)
         rebooted, waits = False, ""
-        if await machine.reboot_required() or hostpower.under_way(
-            self.store, host_id, f"{job}:check"
-        ):
+        under_way = hostpower.under_way(self.store, host_id, f"{job}:check")
+        # Ran at once outside the window: the reboot follows the setting for security
+        # updates. One that began already is carried on.
+        later = None if under_way else security_timing.reboot_waits(self.store, job)
+        needs = bool(under_way) or await machine.reboot_required()
+        if needs and later:
+            waits = later  # it is proposed for the window, as a reboot of its own
+        elif needs:
             try:
                 started = await self.b._reboot({"host": host_id, "job": f"{job}:check"})
             except hostpower.RebootRefused as exc:
-                waits = str(exc)  # it reboots later, when that is possible
+                waits = exc.args[0] if exc.args else str(exc)  # it reboots later, when it can
             else:
                 rebooted = True
                 if not await self.b._back({"host": host_id}, started):
                     raise RuntimeError(
-                        tr(
+                        trn(
+                            "The machine did not come back within {minutes} minute after the "
+                            "reboot.",
                             "The machine did not come back within {minutes} minutes after "
                             "the reboot.",
                             minutes=minutes,
+                            by="minutes",
                         )
                     )
         if not rebooted and not await self._answers(host_id, time.time() - 600):
             raise RuntimeError(
-                tr(
+                trn(
+                    "The machine's agent or OpsTend node did not answer within {minutes} minute "
+                    "after the update.",
                     "The machine's agent or OpsTend node did not answer within {minutes} "
                     "minutes after the update.",
                     minutes=minutes,
+                    by="minutes",
                 )
             )
         await machine.detect()
@@ -394,7 +405,8 @@ class HostUpdates:
                     units=", ".join(sorted(now - set(before))[:10]),
                 )
             )
-        return {"rebooted": rebooted, "reboot_waits": waits}
+        # Shown under the step, in the reader's language.
+        return i18n.with_text({"rebooted": rebooted}, "reboot_waits", waits)
 
     # -- 4. keep ---------------------------------------------------------------------
 

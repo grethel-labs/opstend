@@ -143,7 +143,9 @@ def waiting(
             link = linkable(job) and bool(job.fingerprint)
             out.append(
                 Item(
-                    f"job:{job.id}", data["title"], data["reason"], f"/jobs/{job.id}", False,
+                    # Urgent: a security update that would not wait for the window.
+                    f"job:{job.id}", data["title"], data["reason"], f"/jobs/{job.id}",
+                    job.urgent,
                     job=job.id if link else "", fingerprint=job.fingerprint if link else "",
                 )
             )  # fmt: skip

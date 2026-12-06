@@ -330,6 +330,22 @@ class Engine:
         self.audit.record("opstend", "job.ask", job.target, job_id=job.id)
         return job
 
+    async def reconsider(
+        self, job_id: str, *, urgent: bool, reason: str, not_before: datetime | None
+    ) -> Job:
+        """A job that has not started, judged again by the rules that made it: whether it
+        is urgent, why, and (when the policy approved it) when it may start. What it does,
+        and so its fingerprint, stays."""
+        job = self.get(job_id)
+        if job.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED):
+            return job
+        job.urgent, job.reason = urgent, reason
+        if job.state == JobState.SCHEDULED and job.approved_by == "policy":
+            job.not_before = not_before
+        await self._save(job)
+        self.audit.record("opstend", "job.reconsider", job.target, job_id=job.id)
+        return job
+
     async def retime(self, job_id: str, not_before: datetime | None, message: str = "") -> Job:
         """When a waiting job may start, and why it waits."""
         job = self.get(job_id)

@@ -44,24 +44,76 @@ def catalog(lang: str) -> dict[str, str]:
     return data
 
 
+@cache
+def plurals() -> dict[str, list[str]]:
+    """The texts with a number (`trn`) by their form for any other number: the form for
+    one thing and, unless it is `count`, the name of the number. With it a text stored
+    before texts kept both forms still says "1 update"."""
+    data: dict[str, list[str]] = json.loads(
+        (Path(__file__).parent / "plurals.json").read_text(encoding="utf-8")
+    )
+    return data
+
+
 def languages() -> list[str]:
     return [DEFAULT, *sorted(_files())]
 
 
 class I18nStr(str):
-    """A rendered text that remembers how to render itself in another language."""
+    """A rendered text that remembers how to render itself in another language. A text
+    with a number (see `trn`) also keeps its form for one thing (`one`) and the name of
+    its number (`by`)."""
 
     template: str
     params: dict[str, Any]
+    one: str | None
+    by: str
 
-    def __new__(cls, rendered: str, template: str, params: dict[str, Any]) -> I18nStr:
+    def __new__(
+        cls,
+        rendered: str,
+        template: str,
+        params: dict[str, Any],
+        one: str | None = None,
+        by: str | None = None,
+    ) -> I18nStr:
         obj = super().__new__(cls, rendered)
         obj.template = template
         obj.params = params
+        obj.one = one
+        obj.by = by or "count"
         return obj
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        # How copy and deepcopy build it again. Without it a copy failed, and no data
+        # holding a translated text could be copied at all.
+        return I18nStr, (str(self), self.template, self.params, self.one, self.by)
+
     def meta(self) -> dict[str, Any]:
-        return {"t": self.template, "p": {k: _plain(v) for k, v in self.params.items()}}
+        meta: dict[str, Any] = {
+            "t": self.template,
+            "p": {k: _plain(v) for k, v in self.params.items()},
+        }
+        if self.one is not None:
+            meta["one"] = self.one
+            if self.by != "count":
+                meta["by"] = self.by
+        return meta
+
+
+# Which numbers take the form for one thing (CLDR plural rules, category "one"): in
+# French 0 and 1 (and 1.5), in the other languages only the whole number 1.
+SINGULAR: dict[str, Any] = {"fr": lambda n: 0 <= n < 2}
+
+
+def is_one(lang: str, count: Any) -> bool:
+    """Whether `count` takes the form for one thing in `lang`."""
+    if isinstance(count, bool) or not isinstance(count, (int, float)):
+        return False
+    rule = SINGULAR.get(lang)
+    if rule:
+        return bool(rule(count))
+    return isinstance(count, int) and count == 1
 
 
 def _plain(value: Any) -> Any:
@@ -96,6 +148,12 @@ def render(meta: dict[str, Any], lang: str | None = None) -> str:
     lang = lang or current.get()
     params = {k: _param(v, lang) for k, v in meta.get("p", {}).items()}
     template = str(meta.get("t", ""))
+    one, by = meta.get("one"), meta.get("by")
+    if not one and template in plurals():
+        # Stored before texts kept their form for one thing: known by its other form.
+        one, by = (plurals()[template] + ["count"])[:2]
+    if one and is_one(lang, params.get(str(by or "count"))):
+        template = str(one)  # this language says it of one thing
     for candidate in (translate(template, lang), template):
         for values in (params, {k: _revive(v) for k, v in params.items()}):
             try:
@@ -123,6 +181,16 @@ def tr(template: str, **params: Any) -> str:
     return I18nStr(render({"t": template, "p": params}), template, params)
 
 
+def trn(one: str, other: str, *, by: str = "count", **params: Any) -> str:
+    """A text with a number: `one` says it of one thing, `other` of any other number,
+    both in English. The number is the parameter `by` (`count` unless named). Each form
+    is translated on its own, and each language picks the one its own rule asks for:
+    "1 security update", "2 security updates"; in French 0 takes the form for one
+    thing as well."""
+    meta = {"t": other, "p": params, "one": one, **({"by": by} if by != "count" else {})}
+    return I18nStr(render(meta), other, params, one, by)
+
+
 def pick(accept_language: str | None, preferred: str | None = None) -> str:
     available = languages()
     if preferred in available:
@@ -140,6 +208,21 @@ def pick(accept_language: str | None, preferred: str | None = None) -> str:
 def capture(fields: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Templates of every I18nStr among `fields`, for storing next to the text."""
     return {k: v.meta() for k, v in fields.items() if isinstance(v, I18nStr)}
+
+
+def renders(meta: dict[str, Any], text: Any) -> bool:
+    """Whether `text` is what the stored template `meta` says, in one of the languages
+    (a text is stored as rendered in the language of whoever caused it)."""
+    return isinstance(text, str) and any(render(meta, lang) == text for lang in languages())
+
+
+def with_text(doc: dict[str, Any], field: str, text: str) -> dict[str, Any]:
+    """`doc` with `field` set to `text` as plain data, the way the cluster stores it: a
+    translated text keeps its template in the doc's `i18n` map, any other text drops the
+    template an earlier one left there."""
+    texts = {k: v for k, v in (doc.get("i18n") or {}).items() if k != field}
+    texts.update(capture({field: text}))
+    return {**doc, field: str(text), "i18n": texts}
 
 
 def localize(data: Any, lang: str | None = None) -> Any:

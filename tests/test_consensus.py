@@ -616,3 +616,122 @@ async def test_a_slow_member_does_not_delay_the_heartbeats_of_the_others():
     await asyncio.sleep(1.0)
     assert net.nodes[slow].last_index == leader.last_index, "it still gets the log"
     leader.close()
+
+
+def wired(net):
+    """Messages travel as the cluster's transport sends them: encoded, as JSON bytes."""
+    import json
+
+    from opstend.cluster import wire
+    from opstend.cluster.consensus import AppendResponse, SnapshotRequest, VoteRequest
+    from opstend.cluster.transport import decode, decode_append, encode
+
+    def through(obj):
+        return json.loads(wire.dumps(encode(obj)))
+
+    for node_id, node in net.nodes.items():
+
+        class Wired:
+            def __init__(self, me):
+                self.me = me
+
+            async def vote(self, peer, req):
+                if not net.ok(self.me, peer):
+                    return None
+                return await net.nodes[peer].handle_vote(decode(VoteRequest, through(req)))
+
+            async def append(self, peer, req):
+                if not net.ok(self.me, peer):
+                    return None
+                answer = await net.nodes[peer].handle_append(decode_append(through(req)))
+                return decode(AppendResponse, through(answer))
+
+            async def snapshot(self, peer, req):
+                if not net.ok(self.me, peer):
+                    return None
+                answer = await net.nodes[peer].handle_snapshot(
+                    decode(SnapshotRequest, through(req))
+                )
+                return decode(AppendResponse, through(answer))
+
+        node.transport = Wired(node_id)
+
+
+async def test_a_translated_text_reaches_every_follower():
+    """Seen in the lab: the leader wrote an application's state with a translated message;
+    from then on no message reached any follower, until one of them called an election."""
+    from opstend.i18n import tr
+
+    clock, net, stores = cluster(3)
+    wired(net)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    term = leader.term
+    said = tr("Stopped while its machine is updated; it starts again after the check.")
+    await leader.propose({"op": "put", "kind": "k", "id": "app", "data": {"message": said}})
+    await leader.propose(put("after", "x"))
+    await run(clock, net, 5)
+    for store in stores.values():
+        assert store.get("k", "app") == {"message": str(said)}
+        assert store.get("k", "after") == {"v": "x"}
+    assert leaders(net) == [leader] and leader.term == term
+
+
+async def test_a_command_that_cannot_be_sent_is_refused_and_never_enters_the_log():
+    from datetime import UTC, datetime
+
+    from opstend.cluster.wire import Unsendable
+
+    clock, net, stores = cluster(3)
+    wired(net)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    term, last = leader.term, leader.last_index
+    for bad, where in (
+        ({"at": datetime.now(UTC)}, "data.at"),
+        ({"n": float("nan")}, "data.n"),
+        ({"t": "\udcff"}, "data.t"),
+        ({"s": {1, 2}}, "data.s"),
+    ):
+        with pytest.raises(Unsendable) as refused:
+            await leader.propose({"op": "put", "kind": "k", "id": "bad", "data": bad})
+        assert refused.value.where == where
+    assert leader.last_index == last
+    await leader.propose(put("after", "x"))
+    await run(clock, net, 5)
+    assert all(s.get("k", "after") == {"v": "x"} for s in stores.values())
+    assert leaders(net) == [leader] and leader.term == term
+
+
+async def test_why_a_follower_gets_nothing_is_logged_once_per_cause(caplog):
+    clock, net, _ = cluster(3)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    broken = next(n for n in net.nodes if n != leader.id)
+    quick = leader.transport
+    failing = {"on": True}
+
+    class Broken:
+        async def vote(self, peer, req):
+            return await quick.vote(peer, req)
+
+        async def snapshot(self, peer, req):
+            return await quick.snapshot(peer, req)
+
+        async def append(self, peer, req):
+            if peer == broken and failing["on"]:
+                raise TypeError("cannot send this")
+            return await quick.append(peer, req)
+
+    leader.transport = Broken()
+    with caplog.at_level("INFO", logger="opstend.cluster.consensus"):
+        for _ in range(10):
+            clock.t += 0.5
+            await leader.tick()
+        failing["on"] = False
+        for _ in range(3):
+            clock.t += 0.5
+            await leader.tick()
+    said = [r.getMessage() for r in caplog.records]
+    assert said.count(f"a message to {broken} did not arrive: TypeError: cannot send this") == 1
+    assert said.count(f"{broken} answers again") == 1

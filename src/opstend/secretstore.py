@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
-from opstend import openbao, webtls
+from opstend import i18n, openbao, webtls
 from opstend.core.jobs import Job, JobState, StepState
 from opstend.i18n import tr
 from opstend.secrets import HELD_OUTSIDE, NotReady, access_purpose, outside_path
@@ -296,7 +296,8 @@ def setup_problem(rt: Runtime) -> str:
         return ""
     stored = rt.store.meta(SETUP_PROBLEM) or ""
     if stored:
-        return stored
+        # Kept with its template, so each reader sees it in their language.
+        return str(i18n.localize(json.loads(stored)).get("text", ""))
     job = last_setup(rt)
     if job is None or job.state not in (JobState.FAILED, JobState.ROLLED_BACK):
         return ""
@@ -386,7 +387,8 @@ async def setup(
     if not w.host_id:
         chosen, why = choose_host(rt, w, found)
         if chosen is None:
-            await rt.write({"op": "meta", "key": SETUP_PROBLEM, "value": why})
+            stored = json.dumps(i18n.with_text({}, "text", why))
+            await rt.write({"op": "meta", "key": SETUP_PROBLEM, "value": stored})
             raise RuntimeError(why)
         w.host_id = chosen
     host_doc = rt.store.get("host", w.host_id) or {}

@@ -31,7 +31,7 @@ import httpx
 from opstend.cluster import certificates, views
 from opstend.cluster.consensus import Role
 from opstend.core.models import Node, NodeState, Trust, trust_of, utcnow
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.secrets import META, DataKey, MissingKey, open_sealed, sealed_here
 
 if TYPE_CHECKING:
@@ -132,7 +132,8 @@ async def start(rt: Runtime, by: str) -> None:
             unreadable.append(doc["id"])
     if unreadable:
         raise RuntimeError(
-            tr(
+            trn(
+                "{count} stored secret cannot be read on this node, so the key stays.",
                 "{count} stored secrets cannot be read on this node, so the key stays.",
                 count=len(unreadable),
             )

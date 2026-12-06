@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Health, type Job } from "../api";
-import { go, href, useT } from "../lib";
+import { go, href, useIsland, useT } from "../lib";
 
 export function Card({ title, sub, action, children, flush }: { title?: ReactNode; sub?: ReactNode; action?: ReactNode; children: ReactNode; flush?: boolean }) {
   return (
@@ -75,7 +75,7 @@ export function Empty({ children }: { children: ReactNode }) {
 
 export function Loading() {
   const t = useT();
-  return <div className="empty">{t("Loading …")}</div>;
+  return <div className="empty" data-testid="loading">{t("Loading …")}</div>;
 }
 
 export function Dialog({ open, onClose, title, children, footer }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode }) {
@@ -99,11 +99,17 @@ export function Dialog({ open, onClose, title, children, footer }: { open: boole
 /** Preview, approve, then follow: `after` names the page to open once a job is approved. */
 export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.id}`) {
   const t = useT();
+  // Cut off from the cluster, no job can be made or approved: say so instead of trying.
+  const blocked = useIsland();
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function start(create: () => Promise<Job>) {
+    if (blocked) {
+      setError(blocked);
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
@@ -157,7 +163,7 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
       )}
     </Dialog>
   );
-  return { start, dialog, busy };
+  return { start, dialog, busy, blocked };
 }
 
 export function Tabs({ items, current }: { items: { path: string; label: string; count?: number }[]; current: string }) {

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api, type Session } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Loading } from "../components/ui";
-import { go, useCan, useData, useLang, useRoute, useSession, useT, type Theme } from "../lib";
+import { go, useCan, useData, useIsland, useLang, useRoute, useSession, useT, type Theme } from "../lib";
 import { AiSettings } from "./AiSettings";
 import { ApiAccess } from "./ApiAccess";
 import { Integrations } from "./Integrations";
@@ -21,7 +21,18 @@ type Policy = {
   window: { name: string; days: string[]; start: string; duration_minutes: number; timezone: string };
   kill_switch: boolean;
   require_backup_before_disruptive: boolean;
+  security_updates: SecurityUpdates;
+  island_backups: boolean;
 };
+
+type SecurityUpdates = {
+  timing: "at_once" | "exploited_at_once" | "in_window";
+  min_severity: "high" | "critical" | null;
+  min_epss: number | null;
+};
+
+// EPSS probabilities offered as a threshold; a value set through the API is offered too.
+const EPSS_STEPS = [0.01, 0.05, 0.1, 0.2, 0.5];
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -29,7 +40,9 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
   const t = useT();
   const lang = useLang();
   const { refresh } = useSession();
-  const isAdmin = useCan("admin");
+  const blocked = useIsland();
+  // Cut off from the cluster, the rules stay as they were replicated last.
+  const isAdmin = useCan("admin") && blocked === null;
   const route = useRoute();
   const tab = route.params.get("tab") ?? "automation";
   const { data, reload } = useData<Policy>("/api/policy", []);
@@ -105,6 +118,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
       {tab === "secrets" && <SecretsSettings />}
       {tab === "entry" && <PublicEntrySettings />}
       {tab === "automation" && <>
+      {blocked && <div className="banner" role="note">{blocked}</div>}
       <div className="preset-grid three" data-zorec="automation-presets">
         {presets.map((p) => (
           <button key={p.id} className={`preset${presetOf(policy) === p.id ? " selected" : ""}${p.id === "full" ? " bold" : ""}`} disabled={!isAdmin}
@@ -117,6 +131,11 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
       <Card title={t("Automation kill switch")} sub={t("Pauses all automatic changes. Observation and insights continue.")}>
         <label className="chk"><input type="checkbox" disabled={!isAdmin} checked={policy.kill_switch} onChange={(e) => save({ ...policy, kill_switch: e.target.checked })} />
           {policy.kill_switch ? t("Automation is paused") : t("Automation is active")}</label>
+      </Card>
+      <Card title={t("When a node is cut off from the cluster")} sub={t("It restarts and repairs the applications of its own machine within these rules, and records what it does.")}>
+        <label className="chk"><input type="checkbox" disabled={!isAdmin} checked={policy.island_backups} onChange={(e) => save({ ...policy, island_backups: e.target.checked })} />
+          {t("Back up its applications to the same machine meanwhile")}</label>
+        <p className="small muted">{t("Off by default: a copy on the same machine does not protect against losing the machine, it takes room there, and the application stops for a moment as with every backup. It helps when a node can be cut off for days.")}</p>
       </Card>
       <Card title={t("What OpsTend may do on its own")} flush>
         <div className="table-wrap" tabIndex={0}><table>
@@ -150,6 +169,8 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
             <span className="muted small">{policy.window.timezone}</span>
           </div>
         </Card>
+        <SecurityUpdatesCard value={policy.security_updates} disabled={!isAdmin}
+          onChange={(security_updates) => save({ ...policy, security_updates })} />
         <Card title={t("Loop limits")} sub={t("How often OpsTend may touch the same target before it asks you.")}>
           <div className="row">
             <label className="lbl">{t("At most")}<input className="field" type="number" min={1} max={10} disabled={!isAdmin} value={policy.budget.max_actions} onChange={(e) => save({ ...policy, budget: { ...policy.budget, max_actions: Number(e.target.value) } })} /></label>
@@ -175,5 +196,61 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
         </div>
       </Card>}
     </>
+  );
+}
+
+/** When security updates install: at once, known exploited at once (default), or all in
+ * the maintenance window; with an optional threshold that also counts as at once. */
+function SecurityUpdatesCard({ value, disabled, onChange }: {
+  value: SecurityUpdates; disabled: boolean; onChange: (next: SecurityUpdates) => void;
+}) {
+  const t = useT();
+  const lang = useLang();
+  const percent = new Intl.NumberFormat(lang, { style: "percent", maximumFractionDigits: 1 });
+  const modes = [
+    { id: "at_once", label: t("Install at once"), text: t("Every security update runs when it is found, without waiting for the maintenance window.") },
+    { id: "exploited_at_once", label: t("Known exploited at once, the rest in the window"), text: t("Fixes of flaws that are known to be exploited run at once; the others wait for the maintenance window.") },
+    { id: "in_window", label: t("All in the window"), text: t("Every security update waits for the maintenance window, even fixes of flaws that are known to be exploited.") },
+  ] as const;
+  const steps = [...new Set([...EPSS_STEPS, ...(value.min_epss != null ? [value.min_epss] : [])])].sort((a, b) => a - b);
+  return (
+    <Card title={t("Security updates")} sub={t("When security updates of machines and applications install. Autonomy, loop limits and the kill switch still apply.")}>
+      <div className="stack" data-testid="security-updates">
+        <div className="stack" role="radiogroup" aria-label={t("When security updates install")}>
+          {modes.map((m) => (
+            <label key={m.id} className="chk choice">
+              <input type="radio" name="security-timing" value={m.id} disabled={disabled} checked={value.timing === m.id}
+                onChange={() => onChange({ ...value, timing: m.id })} />
+              <span className="stack"><span>{m.label}</span><span className="small muted">{m.text}</span></span>
+            </label>
+          ))}
+        </div>
+        {value.timing === "in_window" && <div className="banner warn small" role="note">
+          {t("Risk: a flaw that attackers already use stays open until the next maintenance window, with a weekly window up to seven days. An application that the internet reaches and that has such a flaw still loses its public access at once: that is protection, not an update, and does not depend on this setting.")}
+        </div>}
+        {value.timing === "exploited_at_once" && <div className="row">
+          <label className="lbl">{t("Also at once from severity")}
+            <select className="field" name="security-min-severity" disabled={disabled} value={value.min_severity ?? ""}
+              onChange={(e) => onChange({ ...value, min_severity: (e.target.value || null) as SecurityUpdates["min_severity"] })}>
+              <option value="">{t("Off")}</option>
+              <option value="critical">{t("Critical")}</option>
+              <option value="high">{t("High or critical")}</option>
+            </select>
+          </label>
+          <label className="lbl">{t("Also at once from EPSS")}
+            <select className="field" name="security-min-epss" disabled={disabled} value={value.min_epss ?? ""}
+              onChange={(e) => onChange({ ...value, min_epss: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">{t("Off")}</option>
+              {steps.map((x) => <option key={x} value={x}>{t("{chance} chance of being exploited soon", { chance: percent.format(x) })}</option>)}
+            </select>
+          </label>
+        </div>}
+        <span className="muted small">
+          {value.timing === "at_once"
+            ? t("A reboot that a security update needs is proposed at once as well, unless it would leave too few controllers to decide; then it waits for the maintenance window.")
+            : t("A reboot that a security update needs is proposed for the maintenance window.")}
+        </span>
+      </div>
+    </Card>
   );
 }

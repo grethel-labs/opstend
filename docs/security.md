@@ -336,7 +336,9 @@ already have read, for example from a stolen disk. Change those passwords themse
 ## Automation limits
 
 Disruptive work waits for the maintenance window unless a known exploited issue is
-reachable from outside. Each target has a retry budget and cooldown; when they are
+reachable from outside. When security updates install (at once, known exploited at once,
+or all in the window, with an optional threshold by severity or EPSS) is a setting of its
+own ([operations](operations.md#when-security-updates-install)). Each target has a retry budget and cooldown; when they are
 used up OpsTend stops and asks. The kill switch pauses all automatic changes.
 
 Jobs that the rules approved and that still wait are judged by the rules as they are when

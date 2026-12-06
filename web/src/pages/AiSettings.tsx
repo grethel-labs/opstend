@@ -4,7 +4,7 @@ import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Loading, Pill } from "../components/ui";
 import { ModelService } from "./ModelService";
-import { useCan, useData, useLang, useT, when } from "../lib";
+import { useCan, useData, useLang, useT, when, useTn } from "../lib";
 
 type Provider = {
   id: string; label: string; kind: "openai" | "ollama" | "anthropic" | "cli"; preset?: string | null; model_classes?: Record<string, string>;
@@ -321,6 +321,7 @@ function ProviderRow(props: {
   onRole: (role: "active" | "fallback") => void; onRemove: () => void;
 }) {
   const t = useT();
+  const tn = useTn();
   const { p, draft } = props;
   const [models, setModels] = useState<string[]>([]);
   const [test, setTest] = useState<{ ok: boolean; error: string | null; reply: { text: string; seconds: number } | null } | null>(null);
@@ -348,7 +349,7 @@ function ProviderRow(props: {
       <div className="row">
         <div style={{ flex: 1, minWidth: 0 }}>
           <b>{p.label}</b> {active && <Pill state="handling">{t("active")}</Pill>} {fallback && <Pill state="unknown">{t("fallback")}</Pill>}
-          <div className="small muted">{p.model || t("no model selected")} · {staysInside(p) ? t("in your network") : t("outside your network")} · {t("{n} tokens context", { n: p.context_tokens.toLocaleString() })}</div>
+          <div className="small muted">{p.model || t("no model selected")} · {staysInside(p) ? t("in your network") : t("outside your network")} · {tn("{n} token context", "{n} tokens context", p.context_tokens, { n: p.context_tokens.toLocaleString() })}</div>
           {p.kind === "cli" && <div className="banner warn small" data-zorec="cli-gone">{t("OpsTend no longer runs a command line tool for a subscription on its nodes: run the AI gateway under Model service, sign in there and add it here as a source in your network.")}</div>}
         </div>
         {!active && <button className="btn small" onClick={() => props.onRole("active")}>{t("Use")}</button>}
@@ -389,7 +390,7 @@ function ProviderRow(props: {
           <div className="row">
             <button className="btn small" onClick={check} disabled={testing}>{testing ? <span className="spinner" /> : <Icon name="play" size={14} />}{t("Test")}</button>
             {test && (test.ok
-              ? <span className="ok-text small">{t("Answered in {s} s", { s: test.reply?.seconds })} · {models.length ? t("{n} models", { n: models.length }) : ""}</span>
+              ? <span className="ok-text small">{t("Answered in {s} s", { s: test.reply?.seconds })} · {models.length ? tn("{n} model", "{n} models", models.length, { n: models.length }) : ""}</span>
               : <span className="warn-text small">{test.error}</span>)}
             <span style={{ flex: 1 }} />
             <button className="btn small danger" onClick={props.onRemove}>{t("Remove")}</button>

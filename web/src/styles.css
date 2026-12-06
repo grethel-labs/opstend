@@ -176,6 +176,11 @@ label.lbl span.help { font-weight: 400; color: var(--muted); font-size: 0.82rem;
 .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .chk { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); cursor: pointer; font-weight: 600; }
 .chk input { accent-color: var(--accent); }
+/* A choice with an explanation below its name (radio buttons in a card). */
+.chk.choice { display: flex; align-items: flex-start; font-weight: 400; }
+.chk.choice input { margin-top: 3px; }
+.chk.choice > .stack { gap: 2px; min-width: 0; }
+.chk.choice > .stack > span:first-child { font-weight: 600; }
 
 /* --- dialog ----------------------------------------------------------------------- */
 dialog.dlg { border: 0; padding: 0; border-radius: 12px; background: var(--surface); color: var(--fg); width: min(560px, calc(100vw - 32px)); box-shadow: 0 20px 60px rgb(0 0 0 / 30%); }
@@ -507,3 +512,5 @@ div.mono, p.mono, span.mono { overflow-wrap: anywhere; }
 .release-notes .release-text .alert-label { display: block; }
 .release-notes .release-foot { display: grid; gap: 2px; margin-top: 8px; }
 .advisory { display: grid; gap: 2px; padding-left: 8px; margin-top: 6px; }
+/* A group of buttons that can be disabled at once (e.g. while cut off from the cluster). */
+fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }

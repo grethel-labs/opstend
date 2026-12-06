@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-requests,service-address,backup-delete,backup-store,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,web-certificate,plan,apply,fingerprint,check-config} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-requests,service-address,backup-delete,backup-store,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-requests,service-address,backup-delete,backup-store,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,web-certificate,plan,apply,fingerprint,check-config}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-requests,service-address,backup-delete,backup-store,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -41,6 +41,8 @@ positional arguments:
                         are lost (root)
     recovery            bring OpsTend back after a disaster (root, service stopped)
     setup-code          show the code that sets up a new installation (root)
+    island              show what this node did for its own machine while cut off from
+                        the cluster (root)
     web-certificate     show the web app's certificate, or make a new one for this
                         machine's addresses
     plan                show what `apply` would change
@@ -288,6 +290,16 @@ options:
 
 ```text
 usage: opstend setup-code [-h] [--config CONFIG]
+
+options:
+  -h, --help       show this help message and exit
+  --config CONFIG
+```
+
+## `opstend island`
+
+```text
+usage: opstend island [-h] [--config CONFIG]
 
 options:
   -h, --help       show this help message and exit

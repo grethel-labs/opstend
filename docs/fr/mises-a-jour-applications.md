@@ -108,13 +108,16 @@ n'ont pas pu être lus, les constats connus auparavant restent.
 s'installerait pas de toute façon :
 
 - Une mise à jour proposée qui en corrige un le dit dans sa raison (*Corrige les avis de
-  sécurité …*). Si la faille est connue pour être exploitée, elle n'attend pas la fenêtre
-  de maintenance ; qu'elle s'installe d'elle-même ou demande reste comme décrit plus haut.
+  sécurité …*). C'est une mise à jour de sécurité : qu'elle attende la fenêtre de
+  maintenance suit le
+  [réglage des mises à jour de sécurité](exploitation.md#quand-les-mises-a-jour-de-securite-sinstallent) ;
+  par défaut, une faille dont l'exploitation est connue n'attend pas. Qu'elle s'installe
+  d'elle-même ou demande reste comme décrit plus haut.
 - Une version plus récente ou majeure que seule une personne choisit, et qui corrige un
   avis qu'aucune autre offre ne corrige, est proposée comme une tâche **qui attend toujours
   votre accord**, avec ce qu'elle corrige et le conseil de lire d'abord ses notes de
-  version. Des failles connues pour être exploitées la rendent urgente ; elle ne s'installe
-  jamais d'elle-même. *Ne pas proposer de lui-même* désactive cela.
+  version. Le même réglage peut la rendre urgente ; elle ne s'installe jamais
+  d'elle-même. *Ne pas proposer de lui-même* désactive cela.
 
 **Sans Internet.** Rien d'autre n'en dépend : la recherche de nouvelles versions fonctionne
 comme avant, et la carte dit pourquoi il n'y a ni notes ni avis (*Les notes de version

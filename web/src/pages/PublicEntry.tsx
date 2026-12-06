@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, type Job } from "../api";
 import { Card, Empty, Loading, Pill, useJobFlow } from "../components/ui";
-import { href, useCan, useData, useLang, useT } from "../lib";
+import { href, useCan, useData, useLang, useT, useTn } from "../lib";
 
 type Entry = {
   workload: string; name: string; host: string; host_name: string; address: string; state: string;
@@ -38,6 +38,7 @@ type Start = (create: () => Promise<Job>) => void;
 /** One public entry: where it leads, who may open it, and what OpsTend last saw. */
 export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow; external?: boolean; start?: Start }) {
   const t = useT();
+  const tn = useTn();
   const lang = useLang();
   const s = row.status;
   const live = row.state === "live";
@@ -62,7 +63,7 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
           {s.dns_ok === false && <Pill state="failed">{t("DNS does not point to the entry")}</Pill>}
           {s.serving && until && <Pill state="ok">{t("Certificate valid until {date}", { date: until })}</Pill>}
           {s.serving === false && <Pill state="failed">{t("does not answer")}</Pill>}
-          {s.requests != null && <span className="muted">{t("{n} requests since it was published", { n: s.requests })}</span>}
+          {s.requests != null && <span className="muted">{tn("{n} request since it was published", "{n} requests since it was published", s.requests, { n: s.requests })}</span>}
         </span>
       )}
       {live && !external && !s.checked_at && <span className="muted">{t("Not looked at yet.")}</span>}

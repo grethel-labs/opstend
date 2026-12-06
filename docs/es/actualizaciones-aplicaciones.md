@@ -106,12 +106,15 @@ avisos no se pudieron leer, se quedan los hallazgos conocidos antes.
 todos modos:
 
 - Una actualización ofrecida que corrige uno lo dice en su motivo (*Corrige los avisos de
-  seguridad …*). Si se sabe que el fallo se explota, no espera a la ventana de
-  mantenimiento; si se instala sola o pregunta sigue como se describe arriba.
+  seguridad …*). Es una actualización de seguridad: si espera a la ventana de
+  mantenimiento sigue el
+  [ajuste de las actualizaciones de seguridad](operacion.md#cuando-se-instalan-las-actualizaciones-de-seguridad);
+  por defecto, un fallo que se sabe que se explota no espera. Si se instala sola o pregunta
+  sigue como se describe arriba.
 - Una versión más reciente o principal que solo elige una persona, y que corrige un aviso
   que ninguna otra oferta corrige, se propone como una tarea **que siempre espera tu
   aprobación**, con lo que corrige y el consejo de leer primero sus notas de la versión.
-  Los fallos que se sabe que se explotan la hacen urgente; aun así nunca se instala sola.
+  El mismo ajuste puede hacerla urgente; aun así nunca se instala sola.
   *No ofrecer por sí solo* lo desactiva.
 
 **Sin internet.** Nada más depende de ello: la búsqueda de versiones nuevas funciona como

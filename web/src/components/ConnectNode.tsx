@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { href, useT } from "../lib";
+import { href, useT, useTn } from "../lib";
 import { Copy } from "./Copy";
 import { Icon } from "./Icon";
 import { Dialog } from "./ui";
@@ -10,6 +10,7 @@ type Token = { token: string; command: string; valid_minutes: number };
 /** The ways to add another OpsTend node, with a fresh one-time code. */
 export function ConnectNode() {
   const t = useT();
+  const tn = useTn();
   const [token, setToken] = useState<Token | null>(null);
   const [error, setError] = useState<string | null>(null);
   const close = () => {
@@ -31,7 +32,7 @@ export function ConnectNode() {
         {error && <div className="banner warn">{error}</div>}
         {token && (
           <div className="stack" data-testid="connect-node">
-            <p className="small muted">{t("Each code works once, for {n} minutes.", { n: token.valid_minutes })}</p>
+            <p className="small muted">{tn("Each code works once, for {n} minute.", "Each code works once, for {n} minutes.", token.valid_minutes, { n: token.valid_minutes })}</p>
             <h3>{t("OpsTend is already installed there")}</h3>
             <p className="small">{t("Open its web page, choose “Connect to my existing OpsTend” and paste this connection code:")}</p>
             <Copy value={token.token} label={t("Connection code")} />

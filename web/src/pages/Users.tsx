@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card, Dialog, Loading, Pill } from "../components/ui";
 import { Icon } from "../components/Icon";
-import { useCan, useData, useSession, useT } from "../lib";
+import { useCan, useData, useSession, useT, useTn } from "../lib";
 
 type Role = "viewer" | "operator" | "admin";
 type User = { id: string; name: string; role: Role; second_factor: boolean; created_at: string | null; source?: "local" | "oidc" };
@@ -110,6 +110,7 @@ const list = (text: string) => text.split(/[,\n]/).map((x) => x.trim()).filter(B
 /** Signing in with an identity provider (OpenID Connect). */
 function OidcSettings() {
   const t = useT();
+  const tn = useTn();
   const { data, reload } = useData<Oidc>("/api/identity/oidc", []);
   const [form, setForm] = useState<Oidc | null>(null);
   const [secret, setSecret] = useState("");
@@ -122,7 +123,7 @@ function OidcSettings() {
   async function test() {
     setNote(null);
     const r = await api.post<{ ok: boolean; error?: string; keys?: number; pkce?: boolean }>("/api/identity/oidc/test", settings());
-    setNote(r.ok ? { ok: true, text: t("The provider answers: {keys} signing keys, PKCE {pkce}.", { keys: r.keys ?? 0, pkce: r.pkce ? t("yes") : t("no") }) } : { ok: false, text: r.error ?? "" });
+    setNote(r.ok ? { ok: true, text: tn("The provider answers: {keys} signing key, PKCE {pkce}.", "The provider answers: {keys} signing keys, PKCE {pkce}.", r.keys ?? 0, { keys: r.keys ?? 0, pkce: r.pkce ? t("yes") : t("no") }) } : { ok: false, text: r.error ?? "" });
   }
   async function save() {
     setNote(null);

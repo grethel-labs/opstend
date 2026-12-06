@@ -178,6 +178,26 @@ Dieselben Befunde sagen, welche wartenden Updates von Alpine, openSUSE Tumblewee
 Arch Linux eine Sicherheitslücke beheben (ihre Paketmanager sagen das nicht): siehe
 [Updates von Linux-Rechnern](betrieb.md#updates-von-linux-rechnern).
 
+## Releases einer Distribution
+
+Distributionen beheben Lücken in den Paketen jedes Releases, ohne die Upstream-Version
+zu erhöhen (Backports): bash 4.4 auf openSUSE Leap 15.6 ist korrigiert, obwohl eine
+Meldung zu Tumbleweed sagt, dass bash bis Version 7.0 betroffen ist. Eine Meldung zu
+einem anderen Release sagt deshalb nichts über die Pakete eines Hosts.
+
+- OpsTend fragt mit dem OSV-Namen des eigenen Releases des Hosts: `Debian:12`,
+  `Ubuntu:24.04:LTS`, `Alpine:v3.21`, `openSUSE:Leap 15.6`, `openSUSE:Tumbleweed`,
+  `SUSE:Linux Enterprise Micro 5.5`.
+- **SUSE Linux Enterprise**, **SUSE Linux Micro** und **Red Hat Enterprise Linux** haben
+  keinen solchen Namen: Ihre Meldungen nennen die Produkte und Module eines Service
+  Packs oder die Streams eines Releases. OpsTend fragt mit dem einfachen Namen (`SUSE`,
+  `Red Hat`) und zählt nur, was eine Meldung über das Release des Hosts sagt (zum
+  Beispiel jedes Produkt von SUSE Linux Enterprise 15 SP6, oder RHEL 9 und den
+  EUS-Stream von 9.4). Eine Meldung nur zu anderen Releases ist *unbekannt*, nie eine
+  offene Lücke: Der Host zeigt einen niedrigen Hinweis, *Sicherheitsmeldungen anderer
+  Releases nicht angewandt*, mit ihrer Anzahl. Mit einem Schwachstellendienst liest
+  OpsTend diese Meldungen beim Dienst (`/v1/vulns/<id>`).
+
 ## Was die Seite Sicherheit zeigt
 
 - Woher die Daten des letzten Scans kamen, wann der Scan lief und wie alt die Daten des

@@ -12,6 +12,7 @@ from opstend.cluster import datakey
 from opstend.config import Config
 from opstend.runtime import Runtime
 from opstend.secrets import HELD_OUTSIDE
+from wired import followed
 
 
 class FakeBao:
@@ -172,7 +173,7 @@ def rt():
                          "data": {"id": "ada", "username": "ada", "role": "admin"}})  # fmt: skip
 
     async def write(command):
-        runtime.store.apply(command)
+        runtime.store.apply(followed(command))  # as the other nodes receive it
 
     runtime.write = write
     return runtime
@@ -659,6 +660,23 @@ async def test_a_moved_application_reads_its_secrets_on_the_new_host(rt, bao, mo
     assert rt.store.get("workload", "reader")["host_id"] == "linux:b"
     # The access went with the application, at once: no loop of the leader ran since.
     assert reads("node-b") and not reads("node-a")
+
+
+async def test_with_openbao_only_a_moved_applications_secret_is_read_by_the_new_node_only(
+    rt, bao, monkeypatch
+):
+    """OpenBao is the only place for the secret - no built-in copy - and the access goes
+    with the application at once: the new node reads it, the old one no longer does."""
+    log, _backend = await two_nodes(rt, monkeypatch)
+    assert secretstore.load(rt).active and secretstore.where(rt) == "openbao"
+    stored = rt.store.get("secret", SECRET)
+    assert stored.get("held") == "openbao" and "sealed" not in stored  # nothing built in
+    assert not any("sealed" in d for d in secretstore.movable(rt))
+    job = await run_job(rt, "workload.move", workload="reader", host="linux:b")
+    assert job.state == "succeeded", job.steps[0].error
+    assert f"b: read {AT}" in log
+    assert reads("node-b") and not reads("node-a")
+    assert rt.vault.reveal(SECRET) == "admin-password-value"
 
 
 async def test_a_failed_move_takes_the_access_of_the_target_away_again(rt, bao, monkeypatch):

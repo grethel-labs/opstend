@@ -101,11 +101,13 @@ could not be read, the findings known before stay.
 install anyway:
 
 - An offered update that fixes one says so in its reason (*Fixes the security advisories
-  …*). If the flaw is known to be exploited, it does not wait for the maintenance window;
-  whether it installs by itself or asks stays as described above.
+  …*). It is a security update: whether it waits for the maintenance window follows the
+  [setting for security updates](operations.md#when-security-updates-install); by
+  default a known exploited flaw does not wait. Whether it installs by itself or asks stays
+  as described above.
 - A newer or major version that only a person chooses, and that fixes an advisory no other
   offer fixes, is proposed as a job **that always waits for your approval**, with what it
-  fixes and the advice to read its release notes first. Known exploited flaws make it
+  fixes and the advice to read its release notes first. The same setting can make it
   urgent; it is still never installed by itself. *Do not offer by itself* turns this off.
 
 **Without internet.** Nothing else depends on it: looking for new versions works as before,

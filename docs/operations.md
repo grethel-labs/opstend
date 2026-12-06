@@ -218,8 +218,9 @@ the other one (use another name on the first-start screen or `--name`).
 
 ## Updates
 
-Security patches for hosts install in the maintenance window. Everything else (OpsTend,
-Proxmox, firmware) runs as one coordinated rollout that you start under **Updates**.
+Security patches for hosts install in the maintenance window, or at once as the setting
+for security updates says (see below). Everything else (OpsTend, Proxmox, firmware) runs
+as one coordinated rollout that you start under **Updates**.
 
 ### Updates of Linux machines
 
@@ -292,7 +293,9 @@ and the job's preview shows it:
 | anything else (bare metal without snapper, ZFS or other roots) | none | none: the preview says "No way back on this host: …" before anyone approves |
 
 The update is followed by a check: if the update asks for a reboot, the machine reboots
-(unless that would leave too few controllers; then the reboot is proposed later); its
+(unless that would leave too few controllers, or the update ran at once outside the
+maintenance window and the [setting](#when-security-updates-install) is not *Install at
+once*; then the reboot is proposed later); its
 agent must answer and its OpsTend node, if any, be healthy again within 15 minutes; and
 no service may have failed that did not fail before (on systemd machines). If the
 package manager fails or the check fails, OpsTend goes back. Once the update proved
@@ -328,6 +331,38 @@ If a machine does not come back after going back to its snapper snapshot, choose
 snapshot in its boot menu. Within one rollout, a machine whose update proved good keeps
 it when a later machine fails; the job says that what was installed there stays.
 
+### When security updates install
+
+Under **Settings → Automation → Security updates** you choose when security updates
+install: those of Linux machines, and updates of applications that fix a security
+advisory ([application updates](app-updates.md#release-notes-and-security-advisories)).
+
+| Setting | Runs at once | Waits for the maintenance window |
+| --- | --- | --- |
+| *Install at once* | every security update | nothing |
+| *Known exploited at once, the rest in the window* (default) | fixes of flaws on the list of known exploited vulnerabilities (KEV), and those at or above the threshold | the rest |
+| *All in the window* | nothing | every security update, even fixes of known exploited flaws |
+
+The **threshold** belongs to the default and is off until you set it: also at once are
+updates that fix a flaw of at least *critical* (or *high*) severity, or whose EPSS
+probability of being exploited soon is at least the value you choose (for example 10 %).
+On a machine, only flaws for which a fix is released count. A policy saved before the
+setting existed keeps the default.
+
+*All in the window* leaves a flaw that attackers already use open until the window, with
+a weekly window up to seven days; the app says so where you choose it, and the job says
+so in its reason. It does not touch protection: an application the internet reaches
+that has a known exploited flaw still loses its public access, or is closed off, at once.
+
+The setting changes only **when** an update runs, never **whether**. The automation
+level of the area still applies (with *Propose*, a person approves; the job and the
+message say that it is urgent and why), and so do budgets, cooldowns and the kill switch.
+A newer major version of an application is never installed by itself. Each job names the
+rule in its reason, for example *Runs now: fixes CVE-… (known exploited)*, *Runs now:
+fixes a critical flaw, CVE-… (your setting)* or *Waits for the window on Sun 03:00 (your
+setting: all in the window)*. A job that waits already follows a changed setting at the
+next round of self-management.
+
 ### Rebooting a machine
 
 When an installed update takes effect only after a reboot (apt, dnf, zypper say so),
@@ -336,6 +371,16 @@ also be started on the machine's page. It is done when the machine reports a new
 and its OpsTend node has reported again since. OpsTend refuses, already in the preview,
 a reboot that would leave too few controllers to decide. A controller may reboot itself:
 another one carries the job on and waits, without rebooting it twice.
+
+Without a way back, installing an update never reboots the machine; the reboot is a job
+of its own and waits for the maintenance window. With a way back, the check after the
+update reboots the machine when the update runs in the window or a person started it.
+An update that runs at once outside the window (see
+[when security updates install](#when-security-updates-install)) reboots right away only
+with *Install at once*, and only when that leaves enough controllers to decide: within its
+check, or as a reboot of its own after an update without a way back. Otherwise the reboot
+waits for the window, and the reason says so. The preview of a security update says which
+applies.
 
 On Ubuntu and Debian, OpsTend tells `needrestart`
 not to restart it in the middle of an update

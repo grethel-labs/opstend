@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 /** The code an authenticator app would show (RFC 6238). */
@@ -620,6 +621,46 @@ test("full automation is one click and can be taken back", async ({ page }) => {
   await expect(page.getByRole("button", { name: /Full automation/ })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: /Balanced/ }).click();
   await expect(page.getByRole("button", { name: /Balanced/ })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("when security updates install is chosen next to the maintenance window, with its risk said plainly", async ({ page }) => {
+  await page.goto("/#/settings?tab=automation");
+  const card = page.getByTestId("security-updates");
+  const modes = card.getByRole("radiogroup", { name: "When security updates install" });
+  // The default: known exploited at once, the rest in the window; the threshold is off.
+  await expect(modes.getByRole("radio", { name: /Known exploited at once, the rest in the window/ })).toBeChecked();
+  const severity = card.locator('select[name="security-min-severity"]');
+  const epss = card.locator('select[name="security-min-epss"]');
+  await expect(severity).toHaveValue("");
+  await expect(epss).toHaveValue("");
+  await severity.selectOption("critical");
+  await epss.selectOption("0.1");
+  await expect(epss.locator("option:checked")).toHaveText("10% chance of being exploited soon");
+  await expect(card).toContainText("A reboot that a security update needs is proposed for the maintenance window.");
+
+  await modes.getByRole("radio", { name: /All in the window/ }).check();
+  const risk = card.getByRole("note");
+  await expect(risk).toContainText("a flaw that attackers already use stays open until the next maintenance window");
+  await expect(risk).toContainText("that is protection, not an update");
+  await expect(severity).toHaveCount(0); // the threshold belongs to the default
+  const axe = await new AxeBuilder({ page }).include('[data-testid="security-updates"]')
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(axe.violations.map((v) => v.id)).toEqual([]);
+  await expect.poll(async () => (await (await page.request.get("/api/policy")).json()).security_updates)
+    .toEqual({ timing: "in_window", min_severity: "critical", min_epss: 0.1 });
+
+  await modes.getByRole("radio", { name: /Install at once/ }).check();
+  await expect(risk).toHaveCount(0);
+  await expect(card).toContainText("unless it would leave too few controllers to decide");
+  await page.reload();
+  await expect(page.getByTestId("security-updates").getByRole("radio", { name: /Install at once/ })).toBeChecked();
+
+  // Back to the default, for the tests that follow.
+  await page.getByTestId("security-updates").getByRole("radio", { name: /Known exploited at once/ }).check();
+  await page.getByTestId("security-updates").locator('select[name="security-min-severity"]').selectOption("");
+  await page.getByTestId("security-updates").locator('select[name="security-min-epss"]').selectOption("");
+  await expect.poll(async () => (await (await page.request.get("/api/policy")).json()).security_updates)
+    .toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
 });
 
 test("a host console opens beside the host details, grows and keeps its session", async ({ page }) => {

@@ -45,6 +45,7 @@ from opstend.cluster import (
     placement,
     retire,
     views,
+    wire,
 )
 from opstend.cluster.consensus import (
     NotLeader,
@@ -63,6 +64,8 @@ from opstend.config import Config, read_secret
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, Step, StepState
 from opstend.core.models import (
+    DOWN_AFTER,
+    SUSPECT_AFTER,
     Node,
     NodeState,
     Platform,
@@ -72,15 +75,27 @@ from opstend.core.models import (
     Usage,
     trust_of,
 )
-from opstend.core.policy import DISRUPTIVE, Autonomy, Category, Governor, Policy, Verdict
+from opstend.core.policy import (
+    APART,
+    DISRUPTIVE,
+    ISLAND_BACKUPS,
+    SECURITY_UPDATES,
+    Autonomy,
+    Category,
+    Governor,
+    Policy,
+    Verdict,
+)
+from opstend.core.policy import stored as stored_policy
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
 from opstend.entry import service as entry_service
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
 from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
+from opstend.selfmanage import island as island_mode
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
@@ -138,7 +153,13 @@ def _data_key(data: Path) -> DataKey:
 
 def _template(meta: dict[str, Any] | None, text: str) -> dict[str, Any]:
     """The template and parameters of a stored text, for `I18nStr`."""
-    return {"template": (meta or {}).get("t", text), "params": (meta or {}).get("p", {})}
+    meta = meta or {}
+    return {
+        "template": meta.get("t", text),
+        "params": meta.get("p", {}),
+        "one": meta.get("one"),
+        "by": meta.get("by"),
+    }
 
 
 def local_resources() -> tuple[Resources, Usage]:
@@ -269,7 +290,7 @@ class Runtime:
             self.backend.vault = self.vault
             self.backend.vpn = self.vpn
             self.backend.progress = self.engine.progress
-        self._policy_raw: str | None = None
+        self._policy_raw: tuple[str | None, str | None, str | None] | None = None
         self.governor = Governor(Policy())
         self.reconciler = Reconciler(self.governor, self.engine)
         self.probes: dict[str, list[ProbeResult]] = {}
@@ -300,6 +321,8 @@ class Runtime:
         )
         self.engine.on_change(self._secrets_follow_job)
         self.audit.subscribe(lambda e: self.publish({"type": "event", "entry": e}))
+        # Cut off from every leader, this node looks after its own machine only.
+        self.island = island_mode.for_runtime(self)
         self._config_provider: tuple[ProviderConfig, str | None] | None = None
         if config.zorec.provider != "none":
             try:
@@ -406,10 +429,13 @@ class Runtime:
         if provider is None:
             return None, tr("No language model is available. Set one up under AI settings.")
         if provider.config.context_tokens < MIN_CONTEXT:
-            return None, tr(
+            return None, trn(
+                "The model's window of {tokens} token is too small to write adapters; {minimum} "
+                "are needed.",
                 "The model's window of {tokens} tokens is too small to write adapters; {minimum} are needed.",
                 tokens=provider.config.context_tokens,
                 minimum=MIN_CONTEXT,
+                by="tokens",
             )
         return provider, ""
 
@@ -553,19 +579,36 @@ class Runtime:
     @property
     def policy(self) -> Policy:
         """The replicated policy; followers see changes as soon as they are committed."""
-        raw = self.store.meta("policy")
+        raw = self._stored_policy()
         if raw != self._policy_raw:
             self._policy_raw = raw
-            self.governor.policy = Policy.model_validate_json(raw) if raw else Policy()
+            self.governor.policy = stored_policy(*raw)
         return self.governor.policy
 
+    def _stored_policy(self) -> tuple[str | None, str | None, str | None]:
+        return (
+            self.store.meta("policy"),
+            self.store.meta(SECURITY_UPDATES),
+            self.store.meta(ISLAND_BACKUPS),
+        )
+
     async def save_policy(self, policy: Policy) -> None:
-        await self.write({"op": "meta", "key": "policy", "value": policy.model_dump_json()})
+        # Newer settings are kept apart (`APART`): a node of an earlier version, during a
+        # rollout, still reads the policy it knows.
+        kept = policy.model_dump_json(exclude=set(APART))
+        await self.write({"op": "meta", "key": "policy", "value": kept})
+        timing = policy.security_updates.model_dump_json()
+        await self.write({"op": "meta", "key": SECURITY_UPDATES, "value": timing})
+        backups = "true" if policy.island_backups else "false"
+        await self.write({"op": "meta", "key": ISLAND_BACKUPS, "value": backups})
         self.governor.policy = policy
-        self._policy_raw = self.store.meta("policy")
+        self._policy_raw = self._stored_policy()
 
     async def write(self, command: dict[str, Any], patience: float = 10.0) -> Any:
         """Replicate a command. During a leader change, wait and retry for up to `patience` s."""
+        if self.island.cut_off:  # cut off, also when it restarted as an island (see island)
+            raise NotLeader(None)
+        command = wire.plain(command)  # refused here if it could not reach the other nodes
         loop = asyncio.get_running_loop()
         deadline = loop.time() + patience
         while True:
@@ -673,6 +716,7 @@ class Runtime:
             self._tasks.append(
                 asyncio.create_task(self._loop(self._watch_workloads, 30.0, leader_only=False))
             )
+            self._tasks.append(asyncio.create_task(self.island.run()))
             self._tasks.append(asyncio.create_task(self._firewall_at_start()))
             self._tasks.append(
                 asyncio.create_task(self._loop(self._fence, 15.0, leader_only=False))
@@ -1046,6 +1090,8 @@ class Runtime:
 
     async def _watch_workloads(self) -> None:
         """Check the applications on this node's own machine (see selfmanage.workloads)."""
+        if self.island.cut_off:
+            return  # the island checks them and keeps the results on this machine
         mine = set(self.own_hosts())
         wanted = set()
         for doc in self.store.list("workload"):
@@ -1202,7 +1248,10 @@ class Runtime:
                     ran = True
                     await fn()
             except NotLeader:  # nothing can be saved just now; the next round tries again
-                log.warning("background task %s could not save: no majority", fn.__name__)
+                # A node cut off from the cluster said so once already (selfmanage.island);
+                # saying it again every round would bury what it does meanwhile.
+                say = log.debug if self.island.cut_off else log.warning
+                say("background task %s could not save: no majority", fn.__name__)
             except Exception:
                 log.exception("background task %s failed", fn.__name__)
             # Without a leader (or the lead) nothing ran: look again soon, so that the
@@ -1232,8 +1281,8 @@ class Runtime:
         What a person approved runs at once. Automatic jobs run one after another.
         Copying data takes long and holds up nothing, so backups run beside the rest.
         """
-        if self.raft.role != Role.LEADER:
-            return
+        if self.raft.role != Role.LEADER or self.island.active:
+            return  # a leader without its majority for this long starts nothing
         await self._follow_policy()
         for job in reversed(self.engine.due()):  # the oldest first
             if self.policy.kill_switch and job.approved_by == "policy":
@@ -1443,11 +1492,15 @@ class Runtime:
 
     async def _fence(self) -> None:
         """On every node: stop old copies of applications that now run elsewhere."""
-        if self.removed or not self.raft.leader_id:
+        if self.removed or not self.raft.leader_id or self.island.active:
             return  # without the cluster's current word nothing is removed
-        for host_id in self.own_hosts():
-            if host_id in self.machines:
-                await fence.fence(self.store, self.write, host_id, self.machines[host_id].runner)
+        # After an island action that is still under way, so that it cannot start again
+        # what is stopped here.
+        async with self.island.lock:
+            for host_id in self.own_hosts():
+                if host_id in self.machines:
+                    runner = self.machines[host_id].runner
+                    await fence.fence(self.store, self.write, host_id, runner)
 
     async def _local_requests(self) -> None:
         from opstend.api import account
@@ -1586,8 +1639,8 @@ class Runtime:
 
     async def _send_views(self) -> None:
         """Tell the nodes that only carry out what they may know."""
-        if not isinstance(self.raft.transport, HttpTransport):
-            return
+        if not isinstance(self.raft.transport, HttpTransport) or self.island.active:
+            return  # without its majority this leader's word is not the cluster's
         voters = list(self.raft.voters)
         sending = []
         for node in self.store.list("node"):
@@ -1800,6 +1853,8 @@ class Runtime:
 
     async def _reconcile(self) -> None:
         _ = self.policy  # pick up policy changes committed by other nodes
+        if self.island.active:
+            return  # nothing it decides could be saved; the island acts for its machine
         fleet = self.fleet()
         obs = Observations(
             services=fleet.services(),
@@ -1850,7 +1905,10 @@ class Runtime:
                     "openbao-sealed",
                     "secrets/openbao",
                     tr("OpenBao is sealed"),
-                    tr(
+                    trn(
+                        "Until a person unseals it under Settings, Secrets, {count} application "
+                        "cannot be installed, changed or moved; if it runs, it keeps running: "
+                        "{names}.",
                         "Until a person unseals it under Settings, Secrets, {count} applications "
                         "cannot be installed, changed or moved; running ones keep running: "
                         "{names}.",
@@ -1938,9 +1996,9 @@ class Runtime:
             if state not in (NodeState.DRAINING, NodeState.LEFT):
                 new = (
                     NodeState.DOWN
-                    if age > timedelta(seconds=90)
+                    if age > DOWN_AFTER
                     else NodeState.SUSPECT
-                    if age > timedelta(seconds=30)
+                    if age > SUSPECT_AFTER
                     else NodeState.HEALTHY
                 )
             if new != state or node.id == self.config.node.id:

@@ -176,6 +176,26 @@ Gli stessi rilievi dicono quali aggiornamenti in attesa di Alpine, openSUSE Tumb
 Arch Linux correggono un problema di sicurezza (i loro gestori di pacchetti non lo
 dicono): vedi [Aggiornamenti delle macchine Linux](gestione.md#aggiornamenti-delle-macchine-linux).
 
+## Release di una distribuzione
+
+Le distribuzioni correggono le falle nei pacchetti di ogni release senza alzare la
+versione upstream (backport): bash 4.4 su openSUSE Leap 15.6 è corretto, anche se un
+avviso su Tumbleweed dice che bash è colpito fino alla versione 7.0. Un avviso su
+un'altra release quindi non dice nulla dei pacchetti di un host.
+
+- OpsTend chiede con il nome OSV della release dell'host: `Debian:12`,
+  `Ubuntu:24.04:LTS`, `Alpine:v3.21`, `openSUSE:Leap 15.6`, `openSUSE:Tumbleweed`,
+  `SUSE:Linux Enterprise Micro 5.5`.
+- **SUSE Linux Enterprise**, **SUSE Linux Micro** e **Red Hat Enterprise Linux** non
+  hanno un nome simile: i loro avvisi nominano i prodotti e i moduli di un service pack,
+  o gli stream di una release. OpsTend chiede con il nome semplice (`SUSE`, `Red Hat`)
+  e conta solo ciò che un avviso dice della release dell'host (per esempio ogni
+  prodotto di SUSE Linux Enterprise 15 SP6, o RHEL 9 e lo stream EUS di 9.4). Un
+  avviso che riguarda solo altre release è *sconosciuto*, mai una falla aperta: l'host
+  mostra una sola nota di gravità bassa, *Avvisi di altre release non applicati*, con
+  il loro numero. Con un servizio di dati sulle vulnerabilità, OpsTend legge questi
+  avvisi dal servizio (`/v1/vulns/<id>`).
+
 ## Che cosa mostra la pagina Sicurezza
 
 - Da dove venivano i dati dell'ultima scansione, quando è stata eseguita la scansione e

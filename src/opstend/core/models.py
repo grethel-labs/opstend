@@ -8,7 +8,7 @@ every platform.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -51,8 +51,15 @@ class Localized(Stored):
         return data
 
     def remember_texts(self, *fields: str) -> None:
-        """Keep templates of texts assigned after construction."""
-        self.i18n.update(i18n.capture({f: getattr(self, f) for f in fields}))
+        """Keep templates of texts assigned after construction. A field that now holds
+        other plain text (cleared, or written by a person) drops its old template, which
+        would otherwise still be shown. A text as it was loaded keeps its template."""
+        for field in fields:
+            value = getattr(self, field)
+            if isinstance(value, i18n.I18nStr):
+                self.i18n[field] = value.meta()
+            elif field in self.i18n and not i18n.renders(self.i18n[field], value):
+                del self.i18n[field]
 
 
 class Health(StrEnum):
@@ -98,6 +105,13 @@ class NodeState(StrEnum):
     DOWN = "down"
     DRAINING = "draining"
     LEFT = "left"
+
+
+# How long a node may be silent before the cluster calls it suspect, and then down. A
+# node that has heard from no leader for DOWN_AFTER acts for its own machine only
+# (see selfmanage.island).
+SUSPECT_AFTER = timedelta(seconds=30)
+DOWN_AFTER = timedelta(seconds=90)
 
 
 class Trust(StrEnum):

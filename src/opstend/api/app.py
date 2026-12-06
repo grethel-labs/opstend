@@ -43,6 +43,7 @@ from opstend.api import (
 )
 from opstend.api import disaster as disaster_api
 from opstend.api import identity as identity_api
+from opstend.api import island as island_api
 from opstend.api import notifications as notifications_api
 from opstend.api import offsite as offsite_api
 from opstend.api import users as users_api
@@ -71,7 +72,7 @@ from opstend.core.policy import Policy
 from opstend.core.store import StaleKey
 from opstend.deploy import analyzer
 from opstend.deploy.spec import validate
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.network import graph as netgraph
 from opstend.network import modules as network_modules
 from opstend.network import plantuml
@@ -333,6 +334,8 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.exception_handler(NotLeader)
     async def leadership_changing(_request: Request, _exc: NotLeader) -> JSONResponse:
+        if rt.island.cut_off:
+            return JSONResponse({"detail": island_api.needs_cluster()}, status_code=503)
         if not rt.raft.has_quorum:
             return JSONResponse(
                 {
@@ -512,6 +515,7 @@ def build_app(rt: Runtime) -> FastAPI:
             # This node was taken out of its cluster; what it shows no longer changes.
             "removed": rt.removed,
             "source": s.source,
+            "island": island_api.banner(rt),
         }
 
     def set_cookie(resp: Response, s: Session, request: Request) -> None:
@@ -541,6 +545,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 "demo": False,
                 "version": __version__,
                 "removed": rt.removed,
+                "island": island_api.banner(rt),
             }
         s = live_session(request.cookies.get(COOKIE))
         if s is None and rt.demo:
@@ -563,6 +568,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 "version": __version__,
                 "removed": rt.removed,
                 "oidc": app.state.oidc_public(),
+                "island": island_api.banner(rt),
             }
         return session_json(s)
 
@@ -748,6 +754,7 @@ def build_app(rt: Runtime) -> FastAPI:
     model_service_api.routes(app, rt, admin)
     vulnerability_api.routes(app, rt, viewer, operator, admin)
     identity_api.routes(app, rt, sessions, admin, interactive, set_cookie)
+    island_api.routes(app, rt, viewer, operator)
 
     @app.get("/api/web-certificate", tags=["API tokens"])
     async def web_certificate(request: Request, _: Session = Depends(viewer)) -> dict[str, Any]:
@@ -895,7 +902,11 @@ def build_app(rt: Runtime) -> FastAPI:
             "sites": list(sites.values()),
             "insights": [insight(i) for i in f.insights[:4]],
             "activity": rt.audit.entries(limit=8),
-            "cluster": {**rt.raft.status(), "nodes": len(f.nodes())},
+            "cluster": {
+                **rt.raft.status(),
+                "nodes": len(f.nodes()),
+                "island": island_api.banner(rt),
+            },
         }
 
     # -- compute ---------------------------------------------------------
@@ -1386,7 +1397,12 @@ def build_app(rt: Runtime) -> FastAPI:
                 steps += after
         job = await rt.engine.preview(
             Job(
-                title=tr("Coordinated update of {len_steps} systems", len_steps=len(steps)),
+                title=trn(
+                    "Coordinated update of {len_steps} system",
+                    "Coordinated update of {len_steps} systems",
+                    len_steps=len(steps),
+                    by="len_steps",
+                ),
                 category="upgrade",
                 target="fleet",
                 requested_by=s.user,
@@ -1475,7 +1491,7 @@ def build_app(rt: Runtime) -> FastAPI:
         target: str | None = None, limit: int = 100, _: Session = Depends(viewer)
     ) -> Any:
         """The audit log, newest first (at most 500), optionally for one `target`."""
-        return rt.audit.entries(limit=min(limit, 500), target=target)
+        return i18n.localize(rt.audit.entries(limit=min(limit, 500), target=target))
 
     @app.get("/api/stream")
     async def stream(request: Request, _: Session = Depends(viewer)) -> StreamingResponse:
@@ -1610,8 +1626,11 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/policy")
     async def get_policy(_: Session = Depends(viewer)) -> Any:
-        """The automation policy: autonomy per category, budgets, maintenance window and kill
-        switch.
+        """The automation policy: autonomy per category, budgets, maintenance window, kill
+        switch, and when security updates install (`security_updates`: `timing` is
+        `at_once`, `exploited_at_once` (default) or `in_window`; with `exploited_at_once`,
+        `min_severity` (`high`, `critical`) and `min_epss` (0 to 1) also count as at once,
+        both empty by default). A policy without `security_updates` keeps the default.
         """
         return dump(rt.policy)
 

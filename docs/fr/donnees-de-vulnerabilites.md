@@ -182,6 +182,26 @@ Les mêmes constats disent quelles mises à jour en attente d'Alpine, d'openSUSE
 et d'Arch Linux corrigent un problème de sécurité (leurs gestionnaires de paquets ne le
 disent pas) : voir [Mises à jour des machines Linux](exploitation.md#mises-a-jour-des-machines-linux).
 
+## Versions d'une distribution
+
+Les distributions corrigent les failles dans les paquets de chaque version sans relever
+la version upstream (rétroportages) : bash 4.4 sur openSUSE Leap 15.6 est corrigé, bien
+qu'un avis sur Tumbleweed dise que bash est touché jusqu'à la version 7.0. Un avis sur
+une autre version ne dit donc rien des paquets d'un hôte.
+
+- OpsTend interroge avec le nom OSV de la version de l'hôte : `Debian:12`,
+  `Ubuntu:24.04:LTS`, `Alpine:v3.21`, `openSUSE:Leap 15.6`, `openSUSE:Tumbleweed`,
+  `SUSE:Linux Enterprise Micro 5.5`.
+- **SUSE Linux Enterprise**, **SUSE Linux Micro** et **Red Hat Enterprise Linux** n'ont
+  pas de tel nom : leurs avis nomment les produits et modules d'un service pack, ou les
+  flux d'une version. OpsTend interroge avec le nom simple (`SUSE`, `Red Hat`) et ne
+  compte que ce qu'un avis dit de la version de l'hôte (par exemple chaque produit de
+  SUSE Linux Enterprise 15 SP6, ou RHEL 9 et le flux EUS de 9.4). Un avis qui ne
+  concerne que d'autres versions est *inconnu*, jamais une faille ouverte : l'hôte
+  affiche une seule note de faible gravité, *Avis d'autres versions non appliqués*,
+  avec leur nombre. Avec un service de données de vulnérabilités, OpsTend lit ces avis
+  auprès du service (`/v1/vulns/<id>`).
+
 ## Ce que montre la page Sécurité
 
 - D'où venaient les données de la dernière analyse, quand l'analyse a tourné et quel âge

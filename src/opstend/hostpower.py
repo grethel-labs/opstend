@@ -14,7 +14,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 
 KIND = "host_reboot"  # store: host id -> {"job", "before", "at"}
 PATIENCE = 900.0  # seconds a machine may take to come back
@@ -54,11 +54,14 @@ def check_quorum(store: Any, host_id: str, voters: list[str]) -> None:
     left, needed = controllers_left(store, host_id, voters)
     if left < needed:
         raise RebootRefused(
-            tr(
+            trn(
+                "Rebooting it now would leave {left} of {needed} needed controller. Wait until "
+                "the others are healthy.",
                 "Rebooting it now would leave {left} of {needed} needed controllers. Wait "
                 "until the others are healthy.",
                 left=left,
                 needed=needed,
+                by="needed",
             )
         )
 

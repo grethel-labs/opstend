@@ -42,12 +42,75 @@ OpsTend too old to stop it. It asks instead and says why.
 - Nothing starts elsewhere without a backup if it keeps data. A single-host
   installation has nowhere to recover to.
 
+## When a node is cut off
+
+A node that has heard from no leader with a majority for about **90 seconds** (as long
+as the cluster takes to call a node *down*) acts for **its own machine only**. This
+applies to every node: one at another site, and a controller on the smaller side of a
+split. The moment it hears a leader again, it stops; anything new from the leader is
+acted on only after that.
+
+A node that restarts while cut off (the service or the whole machine) stays cut off,
+with the same start time, until a leader's own message reaches it. Starting is no
+word from a leader: its own actions wait the same 90 seconds after the start, while the
+web app, sign-in and operators' restarts work from the first moment.
+
+While cut off, OpsTend on that node does only what your automation rules, as the node
+last received them, let it do without asking:
+
+| | |
+| --- | --- |
+| Restart | an application of this machine after three failed checks in a row; if parts of it are missing, it is deployed again from its stored definition. Within the retry budget and cooldown, counted on the node on top of the automatic jobs the cluster had run. |
+| Firewall | rebuilt around the applications of this machine when the node is cut off and after an application was deployed again (`opstend isolate`). |
+| Public entry | an entry on this machine is checked and restarted like any application; Caddy renews its certificates itself while it runs. |
+| Backups | only if **Settings → Automation → When a node is cut off** says so: to the same machine, at the application's usual times, two copies per application. They go into the application's backup repository on that machine and add only what changed, like the cluster's backups; where the node does not hold the repository's password (a node at another site, or an application the cluster never backed up), as a full copy. Once the node is back, the cluster lists them with the application's backups, and they are kept and restored like the others. Off by default: such a copy does not survive the loss of the machine, it takes room there, and the application stops for a moment as with every backup. |
+| Kill switch | on: nothing is changed at all. |
+
+It never writes the cluster's data, touches another machine, changes members, roles,
+secrets, accounts, networks or adapters, approves or runs jobs, or starts an
+application that belongs to another host. The agent on the machine allows nothing it
+did not allow before. A node at another site that has not received the automation
+rules changes nothing.
+
+Containers keep running throughout, and Podman restarts one that exits, also after a
+reboot.
+
+**Journal.** Everything the node did or refused while cut off is kept in a journal on
+the node (`island.json` in its data directory, at most 200 entries, kept across
+restarts and reboots). `sudo opstend island` shows it. Once a leader answers, the node
+hands the journal over, the leader records each entry once in the cluster's log and
+in its own service log, in English ("While cut off … far: Restarted Shop."), and the
+node clears it. Health reports are written again
+as before. **Jobs and log → Log** lists what nodes did while cut off.
+
+**The web app on a cut-off node** shows on every page since when it is cut off and how
+old its data is. Reading works from its own copy of the cluster's data; people sign in
+with the accounts and sessions it knows, and roles count as before. A second-factor code
+works once, also there; recovery codes need the cluster. A sign-in through an identity
+provider works only for an account the node already knows with the same role. Changes
+that need the cluster are refused with that reason. Operators can restart an
+application of this machine there, and back it up if backups while cut off are on; both
+are recorded in the journal. A node at another site has no sign-in, cut off or not: its
+page shows the notice, and `sudo opstend island` shows the journal.
+
+**Limits.** A node that still hears a leader which has lost its own majority does not
+count as cut off until that leader stops sending (a leader without its majority for 90
+seconds stops sending to nodes at other sites). If the cluster started one of the
+node's applications elsewhere meanwhile, the node stops its own copy when it is back
+(see above); an island action still under way finishes first. An application that a
+job of the cluster was working on when the link was lost (for example a host update
+that stopped it before its snapshot) is left as that job left it: no restart, no
+backup, also not by a person.
+
 ## Slow or broken links between places
 
 A slow link makes things take longer; it should not make them fail.
 
 - Messages between nodes get time according to their size, down to about 256 kbit/s.
   While data from the leader is still arriving, a node calls no election.
+- Every change is checked before it is stored: one that could not be sent to the other
+  nodes is refused, and its job says what in it could not be sent. The leader's journal
+  says once why a node gets no messages, and again when it answers.
 - A node that stops answering is shown as *suspect* after about half a minute and as
   *down* after about 90 seconds. It can look *suspect* for a moment while a large
   transfer fills its link. Applications start elsewhere only after the ten minutes above.

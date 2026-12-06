@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 import httpx
 
@@ -80,7 +83,15 @@ async def _built_in(
     if not osv_eco or not packages:
         return HostScan(host.host_id, [scanner.no_source(host.host_id, os_release)], False)
     try:
-        found = await scanner.osv_scan(client, osv_eco, packages, host.host_id, cache)
+        found = await scanner.osv_scan(
+            client,
+            osv_eco,
+            packages,
+            host.host_id,
+            cache,
+            own=scanner.own_release(os_release),
+            system=os_release.get("PRETTY_NAME") or osv_eco,
+        )
     except (httpx.HTTPError, ValueError) as exc:
         gap = scanner.coverage_gap(
             host.host_id,
@@ -125,17 +136,55 @@ async def _with_service(
         [{"ecosystem": osv_eco, "name": name, "version": version} for name, version in packages]
     )
     name = os_release.get("PRETTY_NAME") or osv_eco
+    notes: list[Finding] = []
+    own = scanner.own_release(os_release)
+    if own is not None:
+        report.findings, unknown = await own_release_only(service, report.findings, own)
+        notes = scanner.other_releases(host.host_id, unknown, name)
     gaps = advisories.gaps(report, host.host_id, name)
     return HostScan(
         host.host_id,
         [
             *advisories.findings(report, host.host_id),
+            *notes,
             *gaps,
             *advisories.unsupported(report, host.host_id, name),
         ],
         not gaps,
         report.coverage,
     )
+
+
+async def own_release_only(
+    service: advisories.Client, items: list[dict[str, Any]], own: Callable[[str], bool]
+) -> tuple[list[dict[str, Any]], int]:
+    """The findings of a report that the records say for this release (see
+    `scanner.own_release`), with the fixed version of this release, and the number of
+    records that name no entry for it: those are unknown, never flaws.
+    """
+    records: dict[str, dict[str, Any] | None] = {}
+    limit = asyncio.Semaphore(8)
+
+    async def fetch(vuln_id: str) -> None:
+        async with limit:
+            records[vuln_id] = await service.vuln(vuln_id)
+
+    ids = {str(item.get("id") or "") for item in items} - {""}
+    await asyncio.gather(*(fetch(vuln_id) for vuln_id in ids))
+    kept, unknown = [], set()
+    for item in items:
+        part = item.get("package")
+        package: dict[str, Any] = part if isinstance(part, dict) else {}
+        name, version = str(package.get("name") or ""), str(package.get("version") or "")
+        record = records.get(str(item.get("id") or ""))
+        said = scanner.applies(record, name, version, own) if record else None
+        if said is None:
+            unknown.add((str(item.get("id")), name))
+        if not said or record is None:
+            continue
+        fixed = scanner.fixed_in(record, name, own_release=own)
+        kept.append({**item, "fixed": [fixed] if fixed else []})
+    return kept, len(unknown)
 
 
 async def _auto_updates(host: Linux) -> bool:

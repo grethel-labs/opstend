@@ -106,13 +106,15 @@ Konnten die Sicherheitsmeldungen nicht gelesen werden, bleiben die bisher bekann
 nicht ohnehin installieren würde:
 
 - Ein angebotenes Update, das eine behebt, sagt das in seinem Grund (*Behebt die
-  Sicherheitsmeldungen …*). Wird die Lücke bekanntermaßen ausgenutzt, wartet es nicht auf
-  das Wartungsfenster; ob es sich von selbst installiert oder fragt, bleibt wie oben
-  beschrieben.
+  Sicherheitsmeldungen …*). Es ist ein Sicherheitsupdate: Ob es auf das Wartungsfenster
+  wartet, folgt der
+  [Einstellung für Sicherheitsupdates](betrieb.md#wann-sicherheitsupdates-installiert-werden);
+  standardmäßig wartet eine nachweislich ausgenutzte Lücke nicht. Ob es sich von selbst
+  installiert oder fragt, bleibt wie oben beschrieben.
 - Eine neuere oder Hauptversion, die nur ein Mensch wählt und die eine Sicherheitsmeldung
   behebt, die kein anderes Angebot behebt, wird als Auftrag vorgeschlagen, **der immer auf
   deine Freigabe wartet**, mit dem, was er behebt, und dem Rat, zuerst ihre
-  Versionshinweise zu lesen. Bekanntermaßen ausgenutzte Lücken machen ihn dringend; er
+  Versionshinweise zu lesen. Dieselbe Einstellung kann ihn dringend machen; er
   installiert sich trotzdem nie von selbst. *Nicht von selbst anbieten* schaltet das ab.
 
 **Ohne Internet.** Sonst hängt nichts davon ab: Die Suche nach neuen Versionen arbeitet wie
