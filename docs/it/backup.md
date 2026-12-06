@@ -57,11 +57,15 @@ si conserva, rimuove il suo snapshot e i dati che nessun altro backup usa. Il te
 ripristino legge i dati del backup stesso.
 
 **Niente passa inosservato.** A ogni backup l'host che li conserva dice quali backup
-dell'applicazione tiene senza che una registrazione lì li nomini. Uno la cui registrazione
-si trova su un'altra macchina è un residuo e viene rimosso. Tutto il resto - per esempio
-dopo che lo stato di OpsTend è stato ripristinato da una copia più vecchia - compare come
-*Trovato senza registrazione* ed è conservato finché non lo elimini; non si può
-ripristinare, perché la sua versione non è nota.
+dell'applicazione tiene senza che una registrazione lì li nomini. Inoltre ogni macchina
+viene interpellata una volta al giorno e subito dopo l'avvio di OpsTend: anche una che non
+conserva più nuovi backup, per esempio dopo che l'applicazione è stata spostata. Uno la
+cui registrazione si trova su un'altra macchina è un residuo e viene rimosso. Tutto il
+resto - per esempio dopo che lo stato di OpsTend è stato ripristinato da una copia più
+vecchia - compare come *Trovato senza registrazione* ed è conservato finché non lo
+elimini; non si può ripristinare, perché la sua versione non è nota. Quando una macchina
+non tiene più nulla dell'applicazione, anche l'ultimo backup che teneva come file normali
+(`.current/`) viene rimosso.
 
 ## Il test di ripristino
 

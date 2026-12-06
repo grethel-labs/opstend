@@ -55,10 +55,13 @@ by hand or because it is older than what is kept, removes its snapshot and the d
 other backup uses. The restore test reads the backup's data itself.
 
 **Nothing is left unseen.** With every backup the keeping host says which backups of the
-application it holds that no record there names. One whose record lives on another
-machine is a leftover and is removed. Anything else - for example after OpsTend's own
-state was restored from an older copy - is listed as *Found without a record* and kept
-until you delete it; it cannot be restored, as its version is not known.
+application it holds that no record there names. Every machine is also asked once a day,
+and right after OpsTend starts: also one that keeps no new backups any more, for example
+after the application moved. One whose record lives on another machine is a leftover and
+is removed. Anything else - for example after OpsTend's own state was restored from an
+older copy - is listed as *Found without a record* and kept until you delete it; it cannot
+be restored, as its version is not known. Once a machine holds nothing of the application
+any more, the newest backup it kept as plain files (`.current/`) is removed too.
 
 ## The restore test
 

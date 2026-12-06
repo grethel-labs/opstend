@@ -63,11 +63,15 @@ sauvegarde n'utilise. Le test de restauration lit les données de la sauvegarde 
 
 **Rien ne passe inaperçu.** À chaque sauvegarde, l'hôte qui les garde indique quelles
 sauvegardes de l'application il détient sans qu'aucun enregistrement ne les nomme chez
-lui. Celle dont l'enregistrement se trouve sur une autre machine est un reste et est
-retirée. Tout le reste - par exemple après la restauration de l'état d'OpsTend à partir
-d'une copie plus ancienne - apparaît comme *Trouvée sans enregistrement* et est gardé
-jusqu'à ce que vous le supprimiez ; il ne peut pas être restauré, car sa version n'est pas
-connue.
+lui. Chaque machine est aussi interrogée une fois par jour, et juste après le démarrage
+d'OpsTend : même une machine qui ne garde plus de nouvelles sauvegardes, par exemple après
+le déplacement de l'application. Celle dont l'enregistrement se trouve sur une autre
+machine est un reste et est retirée. Tout le reste - par exemple après la restauration de
+l'état d'OpsTend à partir d'une copie plus ancienne - apparaît comme *Trouvée sans
+enregistrement* et est gardé jusqu'à ce que vous le supprimiez ; il ne peut pas être
+restauré, car sa version n'est pas connue. Dès qu'une machine ne détient plus rien de
+l'application, la dernière sauvegarde qu'elle gardait en fichiers ordinaires (`.current/`)
+est retirée aussi.
 
 ## Le test de restauration
 

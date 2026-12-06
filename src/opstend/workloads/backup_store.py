@@ -35,7 +35,7 @@ from typing import Any
 
 from opstend.workloads import offsite, transfer
 
-OPERATIONS = ("begin", "commit", "open", "close", "delete")
+OPERATIONS = ("begin", "commit", "open", "close", "delete", "survey")
 LOCK = ".lock"
 CHECKED = ".checked"  # when `restic check` last found the repository sound
 RESTORED = ".opstend-restored"  # in a backup's folder: unpacked from the repository
@@ -208,17 +208,22 @@ def commit(
     }
 
 
-def unknown(restic: Local, workload: str, folder: Path, known: set[str]) -> list[dict[str, Any]]:
+def unknown(
+    restic: Local | None, workload: str, folder: Path, known: set[str]
+) -> list[dict[str, Any]]:
     """Backups of the application on this machine that are not in `known`: snapshots in
     its repository and folders of full copies. One that was cut off is not among them;
-    it is removed with its record.
+    it is removed with its record. Without `restic` (no password, or no repository
+    here) only folders are looked at.
     """
     found: dict[str, dict[str, Any]] = {}
-    listed = json.loads(
-        restic(
-            "snapshots", "--json", "--host", offsite.HOST_TAG, "--tag", f"app={workload}"
-        ).stdout or "[]"
-    )  # fmt: skip
+    listed = []
+    if restic is not None and restic.exists():
+        listed = json.loads(
+            restic(
+                "snapshots", "--json", "--host", offsite.HOST_TAG, "--tag", f"app={workload}"
+            ).stdout or "[]"
+        )  # fmt: skip
     for item in listed or []:
         marks = dict(t.split("=", 1) for t in item.get("tags") or [] if "=" in t)
         name = marks.get("backup", "")
@@ -241,6 +246,42 @@ def unknown(restic: Local, workload: str, folder: Path, known: set[str]) -> list
                 when = entry_path.stat().st_mtime
                 entry["time"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(when))
     return [found[name] for name in sorted(found)]
+
+
+def survey(restic: Local | None, workload: str, known: set[str]) -> dict[str, Any]:
+    """What this machine holds of the application besides the backups OpsTend records
+    here (`known`), also when no backup is made here any more (the application moved,
+    or its backups are kept elsewhere now). The leading node asks every machine
+    regularly and decides about each one, as after a backup.
+
+    When nothing of the application is recorded or left here, the working copy (plain
+    files, as large as its data) and an empty repository are of no use and are removed.
+    A backup being written now is never touched.
+    """
+    folder = Path(transfer.workload_directory(workload))
+    if not folder.is_dir():
+        return {"orphans": [], "cleared": False}
+    with locked(workload) as folder:
+        if restic is not None and restic.exists():
+            restic("unlock", check=False)
+        orphans = unknown(restic, workload, folder, known)
+        cleared = False
+        writing = transfer.mirror_state(workload).get("phase") == "writing"
+        if not known and not orphans and not writing:
+            empty = restic is not None and (
+                not restic.exists()
+                or json.loads(restic("snapshots", "--json").stdout or "[]") == []
+            )
+            if restic is not None and empty:
+                for name in (transfer.MIRROR, transfer.MIRROR_STATE, CHECKED, transfer.REPOSITORY):
+                    path = folder / name
+                    if path.is_dir() and not path.is_symlink():
+                        shutil.rmtree(path)
+                        cleared = True
+                    elif path.exists() or path.is_symlink():
+                        path.unlink()
+                        cleared = True
+    return {"orphans": orphans, "cleared": cleared}
 
 
 def _check(restic: Local, folder: Path, now: Callable[[], float] = time.time) -> bool:
@@ -319,6 +360,21 @@ def handle(request: dict[str, Any], run: Callable[..., Any] = subprocess.run) ->
     operation = request.get("op")
     if operation not in OPERATIONS:
         raise StoreError("unknown operation")
+    known = request.get("known")
+    if known is not None and not (
+        isinstance(known, list)
+        and all(isinstance(k, str) and transfer.BACKUP_ID.fullmatch(k) for k in known)
+    ):
+        raise StoreError("not backups of this application")
+    if operation == "survey":
+        workload = str(request.get("workload", ""))
+        try:
+            transfer.workload_directory(workload)
+        except ValueError as exc:
+            raise StoreError("not an application") from exc
+        password = str(request.get("password") or "")
+        found = Local(workload, password, run) if password else None
+        return survey(found, workload, set(known or []))
     workload, backup = _names(request)
     if operation == "close":
         return close_backup(workload, backup)
@@ -329,12 +385,6 @@ def handle(request: dict[str, Any], run: Callable[..., Any] = subprocess.run) ->
         volumes = request.get("volumes")
         if not isinstance(volumes, list):
             raise StoreError("not volumes of this application")
-        known = request.get("known")
-        if known is not None and not (
-            isinstance(known, list)
-            and all(isinstance(k, str) and transfer.BACKUP_ID.fullmatch(k) for k in known)
-        ):
-            raise StoreError("not backups of this application")
         return commit(
             restic,
             workload,

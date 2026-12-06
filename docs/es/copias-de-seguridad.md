@@ -60,10 +60,14 @@ elimina su instantánea y los datos que ninguna otra copia usa. La prueba de res
 lee los datos de la propia copia.
 
 **Nada pasa desapercibido.** Con cada copia, el host que las guarda dice qué copias de la
-aplicación tiene sin que ningún registro allí las nombre. Una cuyo registro está en otra
-máquina es un resto y se elimina. Todo lo demás - por ejemplo después de restaurar el
-estado de OpsTend desde una copia más antigua - aparece como *Encontrada sin registro* y
-se conserva hasta que lo borres; no se puede restaurar, porque no se conoce su versión.
+aplicación tiene sin que ningún registro allí las nombre. Además, cada máquina recibe la
+pregunta una vez al día y justo después de que OpsTend arranque: también una que ya no
+guarda copias nuevas, por ejemplo después de mover la aplicación. Una cuyo registro está
+en otra máquina es un resto y se elimina. Todo lo demás - por ejemplo después de restaurar
+el estado de OpsTend desde una copia más antigua - aparece como *Encontrada sin registro*
+y se conserva hasta que lo borres; no se puede restaurar, porque no se conoce su versión.
+Cuando una máquina ya no tiene nada de la aplicación, también se elimina la copia más
+reciente que guardaba como archivos normales (`.current/`).
 
 ## La prueba de restauración
 

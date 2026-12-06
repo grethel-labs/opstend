@@ -26,6 +26,9 @@ from opstend.workloads.move import Pull, Side
 from opstend.workloads.plan import container_names, match_devices, podman_plan
 
 log = logging.getLogger("opstend.backups")
+# How often every machine is asked what it holds of each application besides its
+# recorded backups (`BackupOps.survey`); also once after OpsTend starts.
+SURVEY_EVERY = 86400.0
 
 Write = Callable[[dict[str, Any]], Awaitable[Any]]
 
@@ -276,11 +279,20 @@ class BackupOps:
             if elsewhere is not None:
                 if elsewhere.get("node_id") == storage.node_id:
                     continue  # recorded here after all: nothing to do
+                leftover = Backup(
+                    id=backup_id,
+                    workload_id=w.id,
+                    name=w.name,
+                    host_id="",
+                    stored_on=storage.host_id,
+                    node_id=storage.node_id,
+                    format=Format.RESTIC if item.get("snapshot") else Format.TREE,
+                )
                 try:
-                    await backups.store_call(
-                        storage.runner, "delete", key, workload=w.id, backup=backup_id
-                    )
-                except Exception as exc:  # tried again with the next backup
+                    # Without a password yet (only backups of 1.0) it is a folder only.
+                    await backups.delete(leftover, storage.runner, key)
+                    log.info("removed leftover backup %s on %s", backup_id, storage.node_id)
+                except Exception as exc:  # tried again in the next round
                     log.warning("leftover backup %s stays for now: %s", backup_id, exc)
                 continue
             # restic gives nanoseconds; Python reads at most microseconds.
@@ -306,6 +318,56 @@ class BackupOps:
                 ),
             )
             await self.save(stray)
+
+    async def survey(self, busy: set[str], last: dict[tuple[str, str], float], now: float) -> None:
+        """Ask every machine what it holds of each application besides the backups
+        recorded there, and decide as after a backup (`tidy`). A backup is only checked
+        this way where it is made; an application that moved, or whose backups are kept
+        elsewhere now, would leave a leftover on its old machine unseen.
+
+        `last` says when each (application, node) was last asked; each is asked once per
+        `SURVEY_EVERY`, and at once after OpsTend started (`last` is empty then). A machine
+        that cannot answer (away, or an older version) is asked again in the next round.
+        Applications a job works on wait (`busy`).
+        """
+        nodes = [
+            n
+            for n in self.store.list("node")
+            if n.get("state") == NodeState.HEALTHY and n.get("host_id")
+        ]
+        for doc in self.store.list("workload"):
+            workload_id = str(doc.get("id", ""))
+            if f"workload/{workload_id}" in busy:
+                continue
+            key = await self.key(workload_id)
+            if not key and not self.records(workload_id):
+                continue  # never backed up
+            w = Workload.model_validate(doc)
+            for node in nodes:
+                asked = last.get((workload_id, node["id"]))
+                if asked is not None and now - asked < SURVEY_EVERY:
+                    continue
+                try:
+                    storage = self.side(node["host_id"])[0]
+                except RuntimeError as exc:  # not a host that runs OpsTend itself
+                    log.debug("%s keeps no backups: %s", node["id"], exc)
+                    continue
+                known = sorted(
+                    b.id for b in self.records(workload_id) if b.node_id == storage.node_id
+                )
+                try:
+                    answer = await backups.store_call(
+                        storage.runner, "survey", key, workload=workload_id, known=known
+                    )
+                except Exception as exc:
+                    log.info("%s could not say what it keeps of %s: %s",
+                             node["id"], workload_id, exc)  # fmt: skip
+                    continue
+                if answer.get("cleared"):
+                    log.info("removed the unused working copy of %s on %s",
+                             workload_id, node["id"])  # fmt: skip
+                await self.tidy(w, storage, key, list(answer.get("orphans") or []))
+                last[(workload_id, node["id"])] = now
 
     async def prune(self, w: Workload) -> None:
         for old in backups.expired(self.records(w.id), w.backup.keep):

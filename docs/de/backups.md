@@ -59,11 +59,14 @@ verschwinden sein Snapshot und die Daten, die kein anderes Backup braucht. Der
 Wiederherstellungstest liest die Daten des Backups selbst.
 
 **Nichts bleibt unbemerkt.** Mit jedem Backup sagt der aufbewahrende Host, welche Backups
-der Anwendung er hält, die dort kein Eintrag nennt. Eines, dessen Eintrag auf einem
+der Anwendung er hält, die dort kein Eintrag nennt. Außerdem wird jeder Rechner einmal am
+Tag gefragt und gleich nach dem Start von OpsTend: auch einer, der keine neuen Backups
+mehr aufbewahrt, etwa nachdem die Anwendung umgezogen ist. Eines, dessen Eintrag auf einem
 anderen Rechner liegt, ist ein Überbleibsel und wird entfernt. Alles andere - etwa nachdem
 der Stand von OpsTend aus einer älteren Kopie wiederhergestellt wurde - erscheint als
 *Ohne Eintrag gefunden* und bleibt, bis du es löschst; wiederherstellen lässt es sich
-nicht, da seine Version nicht bekannt ist.
+nicht, da seine Version nicht bekannt ist. Hält ein Rechner nichts mehr von der Anwendung,
+wird auch das neueste Backup als einfache Dateien (`.current/`) dort entfernt.
 
 ## Der Wiederherstellungstest
 

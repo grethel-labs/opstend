@@ -53,7 +53,7 @@ class FakeRestic:
             repo.mkdir(parents=True)
             (repo / "config").write_text("x")
         elif args[0] == "snapshots":
-            wanted = set(args[args.index("--tag") + 1].split(","))
+            wanted = set(args[args.index("--tag") + 1].split(",")) if "--tag" in args else set()
             found = [s for s in self.snapshots if wanted <= set(s["tags"])]
             out = json.dumps(found)
         elif args[0] == "backup":
@@ -455,6 +455,20 @@ def test_two_backups_of_the_same_data_take_little_more_than_one(root, monkeypatc
     again = Path(transfer.volume_path(ref(NEWER)))
     assert (again / "log").read_bytes() == b"line 1\nline 2\n" and (again / "pipe").is_fifo()
     assert (again / "table").read_bytes() == data["table"]
+    store("close", NEWER)
+
+    # Asked later, with no record on this machine (the application moved away): restic
+    # names what is left, and once it is gone, the unused working copy goes too.
+    def survey():
+        return backup_store.handle({**request("survey", ""), "known": []})
+
+    assert [o["backup"] for o in survey()["orphans"]] == [NEWER]
+    assert store("delete", NEWER)["forgotten"] == 1
+    assert survey() == {"orphans": [], "cleared": False}, "a backup is being written"
+    backup_store._set_state(root / "notes", "cccccccccccc", "complete")  # it ended, say
+    assert survey() == {"orphans": [], "cleared": True}
+    assert not (root / "notes" / transfer.REPOSITORY).exists()
+    assert not (root / "notes" / transfer.MIRROR).exists()
 
 
 # --- copies brought back, and backups no record names --------------------------------------
@@ -485,6 +499,53 @@ def test_the_keeping_host_says_which_backups_no_record_names(root, tmp_path):
     with pytest.raises(backup_store.StoreError, match="not backups"):
         backup_store.handle({**request("commit", "eeeeeeeeeeee", volumes=[VOLUME]),
                              "known": ["../x"]}, restic)  # fmt: skip
+
+
+def test_a_machine_says_what_it_keeps_also_when_no_backup_is_made_there(root, tmp_path):
+    restic = FakeRestic(tmp_path)
+    for backup in (OLDER, NEWER):
+        backup_store.handle(request("begin", backup), restic)
+        write_backup(backup, {"a": backup.encode()})
+        backup_store.handle(request("commit", backup, volumes=[VOLUME]), restic)
+    (root / "notes" / "cccccccccccc" / VOLUME).mkdir(parents=True)  # a full copy of 1.0
+
+    def survey(known, keyed=True):
+        asked = {"op": "survey", "workload": "notes", "known": known}
+        asked["password"] = request("survey", "")["password"] if keyed else ""
+        return backup_store.handle(asked, restic)
+
+    answer = survey([NEWER])
+    found = {o["backup"]: (o["snapshot"], o["folder"]) for o in answer["orphans"]}
+    assert found == {OLDER: (True, False), "cccccccccccc": (False, True)}
+    assert answer["cleared"] is False and len(restic.snapshots) == 2, "nothing removed here"
+    # Without the password (an application with backups of 1.0 only): folders only.
+    assert [o["backup"] for o in survey([], keyed=False)["orphans"]] == ["cccccccccccc"]
+    # Nothing of the application on this machine: nothing is made either.
+    other = {"op": "survey", "workload": "other", "password": "secret", "known": []}
+    assert backup_store.handle(other, restic) == {"orphans": [], "cleared": False}
+    assert not (root / "other").exists()
+    with pytest.raises(backup_store.StoreError, match="not an application"):
+        backup_store.handle({**other, "workload": "../x"}, restic)
+    with pytest.raises(backup_store.StoreError, match="not backups"):
+        survey(["../x"])
+    # Once the leftovers are gone, the unused working copy and the empty repository go too.
+    backup_store.handle(request("delete", OLDER), restic)
+    backup_store.handle(request("delete", NEWER), restic)
+    shutil.rmtree(root / "notes" / "cccccccccccc")
+    assert (root / "notes" / transfer.MIRROR / VOLUME).is_dir()
+    assert survey([]) == {"orphans": [], "cleared": True}
+    left = sorted(p.name for p in (root / "notes").iterdir())
+    assert left == [backup_store.LOCK], left
+
+
+def test_a_backup_being_written_is_never_cleared(root, tmp_path):
+    restic = FakeRestic(tmp_path)
+    backup_store.handle(request("begin", OLDER), restic)
+    write_backup(OLDER, {"a": b"1"})
+    asked = {"op": "survey", "workload": "notes", "password": "secret", "known": []}
+    assert backup_store.handle(asked, restic)["cleared"] is False
+    assert (root / "notes" / transfer.MIRROR / VOLUME / "a").read_bytes() == b"1"
+    backup_store.handle(request("commit", OLDER, volumes=[VOLUME]), restic)
 
 
 class Keeping(Keeper):
@@ -590,3 +651,82 @@ async def test_leftovers_go_and_data_without_any_record_is_shown(monkeypatch):
     assert lost not in [b.id for b in backups.expired(ops.records("notes"), 0)]
     await ops.delete(lost)
     assert log[-1] == f"store delete {lost}" and store.get("backup", lost) is None
+
+
+class Holding(Machine):
+    """A machine that holds backups of the application besides those recorded there."""
+
+    def __init__(self, log, name, orphans=()):
+        super().__init__(log, name)
+        self.orphans, self.key, self.asked, self.refuse = list(orphans), "", [], False
+
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        if argv[1:] == ["backup-store"]:
+            asked = json.loads(input_data)
+            assert asked.pop("password") == self.key
+            self.asked.append(asked)
+            self.log.append(f"{self.name}: store {asked['op']} {asked.get('backup', '')}".strip())
+            if self.refuse:  # away, or an older version that does not know the question
+                return Result(argv, 1, "", "unknown operation")
+            if asked["op"] == "delete":
+                self.orphans = [o for o in self.orphans if o["backup"] != asked["backup"]]
+                return Result(argv, 0, json.dumps({"deleted": True}) + "\n", "")
+            left = [o for o in self.orphans if o["backup"] not in asked["known"]]
+            answer = {"orphans": left, "cleared": False}
+            return Result(argv, 0, json.dumps(answer) + "\n", "")
+        return await super().run(argv, check=check, input_data=input_data, timeout=timeout)
+
+
+async def test_a_leftover_on_a_machine_the_application_left_is_found_without_a_new_backup():
+    log = []
+    moved, lost = "ffffffffffff", "aaaaaaaaaaaa"
+    store, record = lab()  # its backups are kept on b now
+    record.format, record.repo_snapshot = Format.RESTIC, "e" * 64
+    store.put("backup", record.id, record)
+    # a kept its backups before. A copy brought back by an earlier version took over the
+    # record of `moved`, so its snapshot on a has no record there; `lost` has none at all.
+    elsewhere = record.model_copy(update={"id": moved, "format": Format.TREE})
+    store.put("backup", moved, elsewhere)
+    old = Holding(log, "a", orphans=[
+        {"backup": moved, "snapshot": True, "folder": False, "time": "2026-12-01T03:00:00Z"},
+        {"backup": lost, "snapshot": True, "folder": False, "time": "2026-11-20T03:00:00Z"},
+    ])  # fmt: skip
+    keeping = Holding(log, "b")
+    ops = operations(log, store, Side("linux:a", "node-a", "10.0.0.1", old),
+                     Side("linux:b", "node-b", "10.0.0.2", keeping), puller(log))  # fmt: skip
+    old.key = keeping.key = await ops.key("notes", create=True)
+    surveyed: dict = {}
+    await ops.survey(set(), surveyed, 1000.0)
+    assert "a: store delete ffffffffffff" in log, "the leftover is removed where it lies"
+    assert store.get("backup", moved)["node_id"] == "node-b", "its record stays as it is"
+    found = Backup.model_validate(store.get("backup", lost))
+    assert found.state == "found" and found.node_id == "node-a" and found.format == "restic"
+    assert next(a for a in keeping.asked if a["op"] == "survey")["known"] == [BID, moved]
+    assert "a: store delete aaaaaaaaaaaa" not in log, "kept until a person deletes it"
+    # Once a day per machine; the next round within a day asks nobody.
+    asked = len(old.asked) + len(keeping.asked)
+    await ops.survey(set(), surveyed, 1000.0 + 3600)
+    assert len(old.asked) + len(keeping.asked) == asked
+    # A machine that could not answer is asked again in the next round.
+    old.refuse, retry = True, {}
+    await ops.survey(set(), retry, 0.0)
+    assert ("notes", "node-a") not in retry and ("notes", "node-b") in retry
+    old.refuse, before = False, len(old.asked)
+    await ops.survey(set(), retry, 60.0)
+    assert len(old.asked) == before + 1 and retry[("notes", "node-a")] == 60.0
+
+
+async def test_an_application_a_job_works_on_waits_for_the_next_round():
+    log = []
+    store, _record = lab()
+    old = Holding(log, "a", orphans=[{"backup": "ffffffffffff", "snapshot": True,
+                                      "folder": False, "time": ""}])  # fmt: skip
+    ops = operations(log, store, Side("linux:a", "node-a", "10.0.0.1", old),
+                     Side("linux:b", "node-b", "10.0.0.2", Holding(log, "b")), puller(log))  # fmt: skip
+    surveyed: dict = {}
+    await ops.survey({"workload/notes"}, surveyed, 0.0)
+    assert old.asked == [] and surveyed == {}
+    await ops.survey(set(), surveyed, 0.0)
+    assert old.asked and surveyed[("notes", "node-a")] == 0.0
+    found = store.get("backup", "ffffffffffff")
+    assert found["state"] == "found", "a time restic did not give is now"
