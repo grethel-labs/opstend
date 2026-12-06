@@ -12,9 +12,9 @@ sign in with, where backups are copied to, which model Zorec asks. Each slot lis
 applications that offer it, and whether OpsTend uses each one now. A slot OpsTend
 cannot fill yet says so.
 
-The built-in providers stay on purpose, also when an application fills the slot:
-OpsTend must be able to manage and repair the fleet while a service is down, and
-restoring a service must never depend on that service.
+Several slots also have a built-in provider today; docs/target-architecture.md says
+which of them are decided to go (one provider per slot, run as a container) and what
+stays built in as core. The overview reports the code as it is.
 """
 
 from __future__ import annotations
