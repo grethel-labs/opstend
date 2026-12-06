@@ -156,7 +156,10 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
 
 Reviewed one function at a time, in a loop: what is missing, what is hard to use, what
 is not tested well enough. Already known: the storage pool (grethel-labs/storage),
-FreeIPA and authentik run by OpsTend, passkeys (need a domain name), rights per site,
+FreeIPA and authentik run by OpsTend, NetBird run by OpsTend, the credential broker for
+AI, sign-in through an LDAP directory, adapters that declare what they require (an OIDC
+client created for an application), certificates, DNS and time from a provider other
+than OpsTend's own (see [target architecture](docs/target-architecture.md)), passkeys (need a domain name), rights per site,
 applications that belong together, changes through SNMP, OPNsense, OpenWrt and
 MikroTik (they read; see *Built*), incremental
 local backups, release notes and advisories of applications, QDevice and ZFS
@@ -208,6 +211,23 @@ is the default.** Each item is done only when it runs in the lab.
   to a host or application as an incident, closed when the source resolves it.
   OpsTend also ships alert rules for Prometheus and Grafana dashboards for its own
   metrics, checked with `promtool`.
+
+**One provider per slot**
+
+On 6 December 2026 the owner decided: system services run as OpsTend's own containers
+wherever that is possible and sensible, and OpsTend itself uses them, so the system is
+easier to understand. A slot that has a container run by OpsTend gets no built-in twin,
+so there is no double upkeep of two similar systems; external providers stay
+selectable. What stays built in is core, not a twin of a service: the CA for the nodes'
+mutual TLS, the bootstrap that opens and restores OpenBao, one local emergency sign-in,
+and the host agent with its Podman repair path. Repairing a service container must never
+need that same service ([target architecture](docs/target-architecture.md#slots-instead-of-fixed-dependencies)).
+
+- **Secrets:** OpenBao only; only the bootstrap that opens and restores it stays built in.
+- **Vulnerability data:** the advisories service only.
+- **Identity:** an identity container that OpsTend itself uses for sign-in, with one
+  local emergency account.
+- **Remote access:** the WireGuard hub as a system-service container.
 
 **Building on existing projects**
 
