@@ -8,6 +8,12 @@ apk-tools 2 and 3), `zypper-patch-dry-run.txt` after zypper's Summary.cc ("The f
 %d packages are going to be upgraded:", "%d packages to upgrade"), `checkupdates.txt`
 after pacman-contrib ("name old -> new"). The openSUSE Tumbleweed fixed version is that of
 the real OSV record openSUSE-SU-2024:12940-1.
+
+The files named after a release (`apk-upgradable-alpine-3.22.txt`,
+`zypper-patch-dry-run-leap-15.6.txt`, `zypper-list-updates-leap-15.6.txt`,
+`checkupdates-arch.txt`) were recorded on such machines on 6 December 2026. They confirm
+the written formats; the real ones add only what the parsers already pass over (zypper's
+"Continue?" line and file conflict notes, a warning about expired repository metadata).
 """
 
 import asyncio
@@ -315,3 +321,20 @@ def test_without_data_security_only_installs_nothing():
     assert not any(argv[:2] == ["apk", "upgrade"] for argv in machine.ran)
     with pytest.raises(Exception, match="without data"):
         asyncio.run(linux.upgrade(security_only=True))  # nobody to tell: refused
+
+
+# Recorded on lab machines (2026-12-06): what the programs really print.
+
+
+def test_the_recorded_outputs_read_as_the_tools_meant_them():
+    leap = parse_zypper_lu((DATA / "zypper-list-updates-leap-15.6.txt").read_text())
+    patches = parse_zypper_summary((DATA / "zypper-patch-dry-run-leap-15.6.txt").read_text())
+    assert len(leap) == 103 and patches is not None and len(patches) == 63
+    assert patches <= {u["name"] for u in leap}, "every patched package is an update"
+    alpine = parse_apk_upgradable((DATA / "apk-upgradable-alpine-3.22.txt").read_text())
+    assert len(alpine) == 52
+    origin = {u["name"]: u["source"] for u in alpine}
+    assert origin["libssl3"] == "openssl" and origin["linux-virt"] == "linux-lts"
+    arch = parse_checkupdates((DATA / "checkupdates-arch.txt").read_text())
+    assert len(arch) == 109
+    assert {"name": "acl", "current": "2.3.2-2", "available": "2.4.0-1"}.items() <= arch[0].items()

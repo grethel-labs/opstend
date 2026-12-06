@@ -279,6 +279,7 @@ REFRESH = {
 }
 REFRESH_EVERY = 6 * 3600.0
 RETRY_AFTER = 3600.0
+RETRY_BUSY = 60.0  # another program held the package manager's lock
 STALE_AFTER = 24 * 3600.0  # a failure is only worth telling when the lists are this old
 ZYPPER_LOCKED = 7  # somebody else is using the package manager right now
 
@@ -444,6 +445,8 @@ class Linux:
         self._refresh_failed = False
         self._refresh_why = ""  # why the last fetch failed, as in `Host.update_problem`
         self._refreshing: asyncio.Task[None] | None = None
+        self._needs_reboot = False
+        self._known_updates: list[dict[str, Any]] = []
         self._listed: list[dict[str, Any]] = []
         self._macs: list[str] = []
         # zypper on Leap: the waiting updates, and which of them security patches bring
@@ -559,9 +562,11 @@ class Linux:
         if f.libvirt:
             for name, _state in parse_virsh_list(await self._out(["virsh", "list", "--all"])):
                 inv.guests.append(await self._vm(name))
-        found: list[dict[str, Any]] = []
+        # When listing fails, what was listed last still waits: shown with the reason,
+        # never as "no updates", so that a planned update is not withdrawn meanwhile.
+        found: list[dict[str, Any]] = self._known_updates
         try:
-            found = await self.updates()
+            found = self._known_updates = await self.updates()
         except UpdatesUnknown as exc:
             inv.hosts[-1].update_problem = exc.why
         except (CommandError, OSError) as exc:  # the rest of the report still counts
@@ -687,6 +692,10 @@ class Linux:
             ok = result.code == 0 or (pacman and result.code == 2)
             why = result.stderr.strip()[-300:]
             kind = "tools" if result.code == 127 else refresh_failure(why)
+            if command[0] == "zypper" and result.code == ZYPPER_LOCKED:
+                # Somebody else uses zypper right now: no news, ask again soon.
+                self._refresh_due = self.clock() + RETRY_BUSY
+                return
         except (CommandError, OSError) as exc:
             ok, why, kind = False, str(exc), "refresh"
         self._refresh_failed = not ok
@@ -752,10 +761,13 @@ class Linux:
             if res.code == 127:
                 raise UpdatesUnknown("tools")
             if res.code not in (0, 2):
+                # Say why, never "no updates": what is missing first, then the lists.
+                if self.facts.pacman_problem:
+                    raise UpdatesUnknown(self.facts.pacman_problem)
+                said = refresh_failure(res.stderr)
+                if said in ("tools", "sandbox"):
+                    raise UpdatesUnknown(said)
                 if self._refreshed_at is None:
-                    # No copy of the lists yet: say why, never "no updates".
-                    if self.facts.pacman_problem:
-                        raise UpdatesUnknown(self.facts.pacman_problem)
                     if self._refresh_failed:
                         raise UpdatesUnknown(self._refresh_why or "refresh")
                     raise UpdatesUnknown("fetching")
@@ -876,7 +888,13 @@ class Linux:
         if m in ("dnf",):
             return (await self.runner.run(["needs-restarting", "-r"], check=False)).code == 1
         if m == "zypper":
-            return (await self.runner.run(["zypper", "needs-rebooting"], check=False)).code == 102
+            # zypper refuses a second call while the lists are fetched; that would make
+            # the fetch fail, so the last answer stands meanwhile.
+            if not self._fetching():
+                res = await self.runner.run(["zypper", "needs-rebooting"], check=False)
+                if res.code != ZYPPER_LOCKED:
+                    self._needs_reboot = res.code == 102
+            return self._needs_reboot
         return False
 
     # -- guests ----------------------------------------------------------
