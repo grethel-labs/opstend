@@ -285,6 +285,9 @@ class Runtime:
         self._restarts: dict[str, dict[str, int]] = {}  # workload -> container restart counts
         # job id -> (lane, what it touches, task)
         self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
+        # When each machine was last asked what it keeps of each application
+        # (`BackupOps.survey`); empty after a start, so that all are asked at once.
+        self._surveyed: dict[tuple[str, str], float] = {}
         self._vpn_down_since: float | None = None
         self._vpn_enforced = 0.0
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
@@ -656,6 +659,7 @@ class Runtime:
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._notify, 30.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._recover_backups, 60.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self._survey_backups, 600.0)))
         if not self.demo:
             self._tasks.append(
                 asyncio.create_task(self._loop(self._local_requests, 5.0, leader_only=False))
@@ -1787,6 +1791,12 @@ class Runtime:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
         if isinstance(self.backend, actions.LiveBackend):
             await self.backend.backup_ops().recover(self._busy())
+
+    async def _survey_backups(self) -> None:
+        """Find backups machines keep without a record there, also where no backup is
+        made any more; each machine once a day, and all of them after a start."""
+        if isinstance(self.backend, actions.LiveBackend):
+            await self.backend.backup_ops().survey(self._busy(), self._surveyed, time.monotonic())
 
     async def _reconcile(self) -> None:
         _ = self.policy  # pick up policy changes committed by other nodes

@@ -250,7 +250,7 @@ async def test_the_agent_streams_a_volume_between_two_sockets(tmp_path, monkeypa
         "import sys\n"
         "from opstend.workloads import transfer\n"
         "direction, root = sys.argv[1], sys.argv[2]\n"
-        "transfer.volume_path = lambda name, create=False: root\n"
+        "transfer.volume_path = lambda name, create=False, **_: root\n"
         "if direction == 'import':\n"
         "    original = transfer.receive\n"
         "    transfer.receive = lambda r, s, m, **kw: original(r, s, m, chown=False, **kw)\n"

@@ -43,6 +43,7 @@ OPSTEND_COMMANDS = (
     "entry-apply",
     "entry-requests",
     "backup-delete",
+    "backup-store",
     "offsite",
 )
 
