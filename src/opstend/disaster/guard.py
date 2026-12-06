@@ -6,6 +6,12 @@ or joined as it, two machines would claim one vote: split votes, logs that diver
 So before anything is written, the restoring machine looks, with the copy's own
 certificate authority and a certificate for the controller it is about to become:
 
+First of all, a restore from a copy is never the way while the cluster still works: it
+would start a new history and undo whatever the cluster decided since the copy was
+made. When another controller of the copy reports a leader that a majority follows,
+the restore is refused and the person is shown how to replace the controller instead.
+When the cluster does not work, the restoring machine looks for the controller itself:
+
 1. **Its last address.** Whatever answers on the controller's cluster port shows its
    certificate. One issued by the cluster's authority to that controller means it still
    runs. Anything else (nothing, another node, another program) is fine to replace.
@@ -17,8 +23,8 @@ certificate authority and a certificate for the controller it is about to become
 
 A refusal says what was found and what to do; there is no way to skip it. Every
 refusal rests on something a machine of the cluster said, and each has a way out that
-needs no override: switch the other machine off, wait until it is no longer heard of, or
-restore from a newer copy. Restoring past such a finding would only make two machines
+needs no override: replace the controller in the working cluster, switch the other
+machine off, wait until it is no longer heard of, or restore from a newer copy. Restoring past such a finding would only make two machines
 with one identity. When nothing could be asked, the restore goes on and says so.
 """
 
@@ -111,12 +117,30 @@ def arrival(store: Store, node_id: str, how: str, address: str, at: datetime | N
     return json.dumps(found, sort_keys=True)
 
 
-def report(store: Store, node_id: str, now: datetime | None = None) -> dict[str, Any]:
-    """What this node knows about `node_id`, for a machine about to be restored as it."""
+def leadership(store: Store, voters: list[str], leader: str | None) -> dict[str, Any]:
+    """Who leads the cluster as this node sees it, and how many controllers are well.
+    `leader` is None when this node knows of no leader that a majority follows.
+    """
+    healthy = [v for v in voters if (store.get("node", v) or {}).get("state") == "healthy"]
+    named = (store.get("node", leader) or {}).get("name") if leader else None
+    return {
+        "leader": leader,
+        "leader_name": str(named or leader or ""),
+        "healthy": len(healthy),
+        "controllers": len(voters),
+    }
+
+
+def report(
+    store: Store, node_id: str, now: datetime | None = None, cluster: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """What this node knows about `node_id`, for a machine about to be restored as it,
+    and whether the cluster works (`leadership`).
+    """
     node = store.get("node", node_id)
     arrived = dict(json.loads(store.meta(ARRIVALS) or "{}")).get(node_id)
     if node is None:
-        return {"known": False, "arrival": arrived}
+        return {"known": False, "arrival": arrived, "cluster": cluster}
     seen: float | None = None
     try:
         last = datetime.fromisoformat(str(node.get("last_seen")))
@@ -129,6 +153,7 @@ def report(store: Store, node_id: str, now: datetime | None = None) -> dict[str,
         "lost": node.get("labels", {}).get("lost") == "yes",
         "seen_seconds_ago": seen,
         "arrival": arrived,
+        "cluster": cluster,
     }
 
 
@@ -178,6 +203,24 @@ def check(
     with ThreadPoolExecutor(max_workers=8) as pool:
         identities = list(pool.map(lambda a: network.identity_at(*a), addresses))
         answers = list(pool.map(lambda v: network.ask(str(peers[v]), me), others))
+    asked = {
+        str(nodes.get(v, {}).get("name") or v): answer
+        for v, answer in zip(others, answers, strict=True)
+        if isinstance(answer, dict)
+    }
+    # The most useful first: while the cluster works, a copy is not the way at all.
+    for answer in asked.values():
+        cluster = answer.get("cluster")
+        if isinstance(cluster, dict) and cluster.get("leader"):
+            raise Refused(
+                tr(
+                    "The cluster still works: {leader} leads it with {healthy} of {controllers} controllers. Do not restore from a copy: it would undo what the cluster decided since the copy was made. To replace {name}, open Cluster and roles, choose Remove next to it and approve, then add the new machine with Connect a node.",
+                    leader=str(cluster.get("leader_name") or cluster["leader"])[:64],
+                    healthy=int(cluster.get("healthy") or 0),
+                    controllers=int(cluster.get("controllers") or 0),
+                    name=name,
+                )
+            )
     for (host, _), identity in zip(addresses, identities, strict=True):
         if identity == me:
             raise Refused(
@@ -187,11 +230,6 @@ def check(
                     address=host,
                 )
             )
-    asked = {
-        str(nodes.get(v, {}).get("name") or v): answer
-        for v, answer in zip(others, answers, strict=True)
-        if isinstance(answer, dict)
-    }
     for other, answer in asked.items():
         seen = answer.get("seen_seconds_ago")
         if answer.get("known") and not answer.get("lost") and isinstance(seen, (int, float)):

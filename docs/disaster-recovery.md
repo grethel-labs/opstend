@@ -139,7 +139,20 @@ you downloaded, or the one `opstend recovery fetch` saved.
 Two machines with the name of one controller would both claim its vote. Before anything
 is written, the restore looks whether another machine already is the controller you
 named. It uses the cluster's certificates from the copy, so only machines of this cluster
-count:
+count.
+
+**While the cluster still works, nothing is restored.** First the restore asks the
+other controllers of the copy. If one of them follows a leader that a majority follows,
+it stops: *"The cluster still works: a leads it with 2 of 3 controllers. Do not restore
+from a copy: it would undo what the cluster decided since the copy was made. To replace
+b, open Cluster and roles, choose Remove next to it and approve, then add the new
+machine with Connect a node."* A copy would start a new history and throw away what was
+decided since. Replace the controller in the running cluster instead: open **Cluster and
+roles**, choose **Remove** next to the lost controller, then **Create preview** and
+**Approve and run**. Add the new machine with **Connect a node**; OpsTend gives it the
+vote by itself. This comes first, also when the old controller still runs.
+
+When the cluster does not work, the restore looks for the controller itself:
 
 1. **Its last address.** If the controller still answers there with its own certificate,
    the restore stops: *"b still answers at 192.0.2.12 as this controller. Restore it only
@@ -161,8 +174,8 @@ as after a real disaster - the restore goes on and says that it could not check.
 is up to you that the old machine stays switched off.
 
 There is no option to restore past a refusal. Each one rests on something a machine of
-the cluster said, and each has a way out that needs none: switch the other machine off,
-or take a newer copy. Going past it would only make two machines with one identity.
+the cluster said, and each has a way out that needs none: replace the controller in the
+working cluster, switch the other machine off, or take a newer copy. Going past it would only make two machines with one identity.
 The same check runs wherever a restore starts, not only in this command.
 
 What to expect:

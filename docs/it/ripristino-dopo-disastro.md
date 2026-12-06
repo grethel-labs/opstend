@@ -146,6 +146,20 @@ Prima di scrivere qualsiasi cosa, il ripristino controlla se un'altra macchina �
 controller che hai indicato. Per farlo usa i certificati del cluster contenuti nella
 copia: contano solo le macchine di questo cluster.
 
+**Finché il cluster funziona, non si ripristina nulla.** Per prima cosa il ripristino
+interpella gli altri controller della copia. Se uno di essi segue un leader seguito da
+una maggioranza, si ferma: *«Il cluster funziona ancora: a lo guida con 2 controller su 3.
+Non ripristinare da una copia: annullerebbe ciò che il cluster ha deciso da quando la
+copia è stata creata. Per sostituire b, apri Cluster e ruoli, scegli Rimuovi accanto ad
+esso e approva, poi aggiungi la nuova macchina con Collega un nodo.»* Una copia
+avvierebbe una nuova storia e butterebbe via ciò che è stato deciso nel frattempo.
+Sostituisci invece il controller nel cluster in funzione: apri **Cluster e ruoli**,
+scegli **Rimuovi** accanto al controller perso, poi **Crea anteprima** e **Approva ed
+esegui**. Aggiungi la nuova macchina con **Collega un nodo**; OpsTend le dà il voto da
+solo. Questo viene prima di tutto, anche quando il vecchio controller funziona ancora.
+
+Quando il cluster non funziona, il ripristino cerca il controller da sé:
+
 1. **Il suo ultimo indirizzo.** Se il controller risponde ancora lì con il proprio
    certificato, il ripristino si ferma: *«b risponde ancora a 192.0.2.12 come questo
    controller. Ripristinalo solo quando quella macchina è spenta per sempre: ferma
@@ -168,7 +182,8 @@ ha potuto controllare. Allora sta a te fare in modo che la vecchia macchina rest
 
 Non esiste un'opzione per ripristinare nonostante un rifiuto. Ogni rifiuto si basa su ciò
 che una macchina del cluster ha detto, e ognuno ha una via d'uscita che non ne ha
-bisogno: spegnere l'altra macchina, oppure usare una copia più recente. Andare oltre
+bisogno: sostituire il controller nel cluster che funziona, spegnere l'altra macchina,
+oppure usare una copia più recente. Andare oltre
 creerebbe soltanto due macchine con un'unica identità. Lo stesso controllo avviene
 ovunque inizi un ripristino, non solo in questo comando.
 

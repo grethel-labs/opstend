@@ -152,6 +152,20 @@ escribir nada, la restauración comprueba si otra máquina ya es el controlador 
 indicado. Para ello usa los certificados del clúster que contiene la copia: solo cuentan
 las máquinas de este clúster.
 
+**Mientras el clúster funciona, no se restaura nada.** Primero la restauración pregunta
+a los demás controladores de la copia. Si uno de ellos sigue a un líder al que sigue una
+mayoría, se detiene: *«El clúster todavía funciona: a lo dirige con 2 de 3
+controladores. No restaures desde una copia: desharía lo que el clúster ha decidido desde
+que se hizo la copia. Para sustituir b, abre Clúster y roles, elige Eliminar junto a él y
+apruébalo; después añade la máquina nueva con Conectar un nodo.»* Una copia empezaría una
+historia nueva y tiraría lo decidido desde entonces. Sustituye en cambio el controlador en
+el clúster en marcha: abre **Clúster y roles**, elige **Eliminar** junto al controlador
+perdido y luego **Crear vista previa** y **Aprobar y ejecutar**. Añade la máquina nueva
+con **Conectar un nodo**; OpsTend le da el voto por sí solo. Esto va primero, también
+cuando el controlador antiguo todavía funciona.
+
+Cuando el clúster no funciona, la restauración busca el controlador por sí misma:
+
 1. **Su última dirección.** Si el controlador todavía responde allí con su propio
    certificado, la restauración se detiene: *«b todavía responde en 192.0.2.12 como este
    controlador. Restáuralo solo cuando esa máquina esté apagada para siempre: detén
@@ -173,8 +187,9 @@ callan, como tras un desastre real -, la restauración continúa y dice que no p
 comprobarlo. Entonces te toca a ti asegurarte de que la máquina antigua siga apagada.
 
 No hay ninguna opción para restaurar a pesar de un rechazo. Cada rechazo se basa en lo
-que dijo una máquina del clúster, y cada uno tiene una salida que no la necesita: apagar
-la otra máquina o usar una copia más reciente. Saltárselo solo crearía dos máquinas con
+que dijo una máquina del clúster, y cada uno tiene una salida que no la necesita: sustituir
+el controlador en el clúster que funciona, apagar la otra máquina o usar una copia más
+reciente. Saltárselo solo crearía dos máquinas con
 una misma identidad. La misma comprobación se hace dondequiera que empiece una
 restauración, no solo en este comando.
 

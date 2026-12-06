@@ -153,6 +153,21 @@ Avant d'écrire quoi que ce soit, la restauration vérifie si une autre machine 
 le contrôleur que vous avez nommé. Elle utilise pour cela les certificats du cluster
 contenus dans la copie : seules comptent les machines de ce cluster.
 
+**Tant que le cluster fonctionne, rien n'est restauré.** La restauration interroge
+d'abord les autres contrôleurs de la copie. Si l'un d'eux suit un leader que suit une
+majorité, elle s'arrête : *« Le cluster fonctionne encore : a le dirige avec 2 contrôleurs
+sur 3. Ne restaurez pas à partir d'une copie : cela annulerait ce que le cluster a décidé
+depuis la création de la copie. Pour remplacer b, ouvrez Cluster et rôles, choisissez
+Supprimer à côté de celui-ci et approuvez, puis ajoutez la nouvelle machine avec
+Connecter un nœud. »* Une copie commencerait un nouvel historique et jetterait ce qui a été
+décidé depuis. Remplacez plutôt le contrôleur dans le cluster en marche : ouvrez
+**Cluster et rôles**, choisissez **Supprimer** à côté du contrôleur perdu, puis **Créer un
+aperçu** et **Approuver et exécuter**. Ajoutez la nouvelle machine avec **Connecter un
+nœud** ; OpsTend lui donne la voix de lui-même. Cela passe en premier, même quand l'ancien
+contrôleur fonctionne encore.
+
+Quand le cluster ne fonctionne pas, la restauration cherche le contrôleur elle-même :
+
 1. **Sa dernière adresse.** Si le contrôleur y répond encore avec son propre
    certificat, la restauration s'arrête : *« b répond encore à 192.0.2.12 en tant que ce
    contrôleur. Ne le restaurez que lorsque cette machine est éteinte pour de bon :
@@ -178,8 +193,9 @@ et dit qu'elle n'a pas pu vérifier. Il vous revient alors de veiller à ce que 
 machine reste éteinte.
 
 Aucune option ne permet de restaurer malgré un refus. Chaque refus repose sur ce qu'une
-machine du cluster a dit, et chacun a une issue qui n'en a pas besoin : éteindre l'autre
-machine, ou prendre une copie plus récente. Passer outre ne ferait que créer deux machines
+machine du cluster a dit, et chacun a une issue qui n'en a pas besoin : remplacer le
+contrôleur dans le cluster qui fonctionne, éteindre l'autre machine, ou prendre une copie
+plus récente. Passer outre ne ferait que créer deux machines
 avec une seule identité. La même vérification a lieu partout où une restauration
 commence, pas seulement dans cette commande.
 

@@ -150,7 +150,22 @@ die heruntergeladene oder die, die `opstend recovery fetch` gespeichert hat.
 Zwei Maschinen mit dem Namen eines Controllers würden beide dessen Stimme beanspruchen.
 Bevor etwas geschrieben wird, sieht die Wiederherstellung nach, ob schon eine andere
 Maschine der genannte Controller ist. Sie nutzt dafür die Zertifikate des Clusters aus
-der Kopie, es zählen also nur Maschinen dieses Clusters:
+der Kopie, es zählen also nur Maschinen dieses Clusters.
+
+**Solange der Cluster funktioniert, wird nichts wiederhergestellt.** Zuerst fragt die
+Wiederherstellung die anderen Controller der Kopie. Folgt einer von ihnen einem Leader,
+dem eine Mehrheit folgt, bricht sie ab: *„Der Cluster funktioniert noch: a führt ihn mit
+2 von 3 Controllern. Stelle nicht aus einer Kopie wieder her: Das machte rückgängig, was
+der Cluster seit der Kopie entschieden hat. Um b zu ersetzen, öffne Cluster und Rollen,
+wähle daneben Entfernen und gib es frei, dann füge die neue Maschine mit Knoten verbinden
+hinzu."* Eine Kopie begänne eine neue Geschichte und verwürfe, was seitdem entschieden
+wurde. Ersetze den Controller stattdessen im laufenden Cluster: Öffne **Cluster und
+Rollen**, wähle **Entfernen** neben dem verlorenen Controller, dann **Vorschau erstellen**
+und **Freigeben und ausführen**. Füge die neue Maschine mit **Knoten verbinden** hinzu;
+OpsTend gibt ihr die Stimme von selbst. Das hat Vorrang, auch wenn der alte Controller
+noch läuft.
+
+Funktioniert der Cluster nicht, sucht die Wiederherstellung den Controller selbst:
 
 1. **Seine letzte Adresse.** Antwortet der Controller dort noch mit seinem eigenen
    Zertifikat, bricht sie ab: *„b antwortet noch unter 192.0.2.12 als dieser Controller.
@@ -174,7 +189,8 @@ dass sie nicht prüfen konnte. Dann liegt es an dir, dass die alte Maschine aus 
 
 Eine Option, über eine Ablehnung hinweg wiederherzustellen, gibt es nicht. Jede beruht auf
 etwas, das eine Maschine des Clusters gesagt hat, und für jede gibt es einen Ausweg ohne
-sie: die andere Maschine ausschalten oder eine neuere Kopie nehmen. Darüber hinweg entstünden
+sie: den Controller im funktionierenden Cluster ersetzen, die andere Maschine
+ausschalten oder eine neuere Kopie nehmen. Darüber hinweg entstünden
 nur zwei Maschinen mit einer Identität. Dieselbe Prüfung läuft überall, wo eine
 Wiederherstellung beginnt, nicht nur in diesem Befehl.
 

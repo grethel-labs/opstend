@@ -847,8 +847,9 @@ def stat_mode(path: Path) -> int:
 
 def test_no_second_machine_is_restored_as_a_controller_that_still_runs(tmp_path):
     """The guard on the real path: `opstend recovery restore` on a fresh machine, with a
-    real copy, against real controllers. While b runs it answers as itself; right after
-    it stopped, the others still heard from it.
+    real copy, against real controllers. While the cluster works nothing is restored;
+    without a leader, a controller that answers, or that another one heard from just
+    now, is not restored a second time; with nobody left it goes on and says so.
     """
     a = Node(tmp_path, "a")
     nodes = [a]
@@ -859,7 +860,7 @@ def test_no_second_machine_is_restored_as_a_controller_that_still_runs(tmp_path)
         for name in ("b", "c"):
             token = a.client.post("/api/cluster/tokens").json()["token"]
             nodes.append(Node(tmp_path, name, token))
-        b = nodes[1]
+        b, c = nodes[1:]
         until(lambda: len(a.cluster()["raft"]["voters"]) == 3)
         kit = a.client.post("/api/disaster/kit", json={"your_password": "correct horse battery"})
         assert kit.status_code == 200, kit.text
@@ -889,15 +890,66 @@ def test_no_second_machine_is_restored_as_a_controller_that_still_runs(tmp_path)
                 capture_output=True, text=True, timeout=60,
             )  # fmt: skip
 
-        running = restore_as_b()
-        assert running.returncode == 1, running.stdout + running.stderr
-        assert "b still answers at 127.0.0.1 as this controller" in running.stderr
+        def refused(words):
+            done = restore_as_b()
+            assert done.returncode == 1 and words in done.stderr, done.stdout + done.stderr
+            assert not (fresh / "data" / "cluster").exists(), "nothing was written"
+
+        refused("The cluster still works: a leads it with 3 of 3 controllers.")
+        # Two of three gone: a is left without a majority, and heard from b just now.
+        c.stop()
         b.stop()
         nodes.remove(b)
-        stopped = restore_as_b()
-        assert stopped.returncode == 1, stopped.stdout + stopped.stderr
-        assert " heard from b at 127.0.0.1 " in stopped.stderr, stopped.stderr
-        assert not (fresh / "data" / "cluster").exists(), "nothing was written"
+        nodes.remove(c)
+        until(lambda: a.cluster()["raft"]["quorum"] is False, 60)
+        refused(" heard from b at 127.0.0.1 ")
+        # b is back, alone, and a is gone: b answers as itself.
+        b.start()
+        nodes.append(b)
+        a.stop()
+        nodes.remove(a)
+        b.wait()
+        refused("b still answers at 127.0.0.1 as this controller")
+        # Nobody is left: it goes on, and says that it could not check.
+        b.stop()
+        nodes.remove(b)
+        done = restore_as_b()
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "Could not check whether another machine already is b" in done.stdout
+        assert "This machine is now the controller 'b'" in done.stdout
+    finally:
+        for n in nodes:
+            n.stop()
+
+
+def test_a_lost_controller_is_replaced_in_the_working_cluster(tmp_path):
+    """What the refusal above tells a person to do: remove the lost controller under
+    Cluster and roles, connect a new machine, and it gets the vote by itself.
+    """
+    a = Node(tmp_path, "a")
+    nodes = [a]
+    try:
+        a.wait()
+        a.login()
+        until(lambda: a.cluster()["raft"]["role"] == "leader", 20)
+        for name in ("b", "c"):
+            token = a.client.post("/api/cluster/tokens").json()["token"]
+            nodes.append(Node(tmp_path, name, token))
+        b = nodes[1]
+        until(lambda: len(a.cluster()["raft"]["voters"]) == 3)
+        b.stop()
+        nodes.remove(b)
+        found = a.client.get("/api/cluster/nodes/node-b/removal").json()
+        assert not found["blockers"], found
+        job = a.client.post("/api/cluster/nodes/node-b/remove").json()
+        approved = a.client.post(
+            f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]}
+        )
+        assert approved.status_code == 200, approved.text
+        until(lambda: "node-b" not in [n["id"] for n in a.cluster()["nodes"]], 60)
+        token = a.client.post("/api/cluster/tokens").json()["token"]
+        nodes.append(Node(tmp_path, "d", token))
+        until(lambda: sorted(a.cluster()["raft"]["voters"]) == ["node-a", "node-c", "node-d"], 150)
     finally:
         for n in nodes:
             n.stop()
