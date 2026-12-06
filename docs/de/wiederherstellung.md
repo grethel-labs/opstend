@@ -191,8 +191,9 @@ Eine Option, über eine Ablehnung hinweg wiederherzustellen, gibt es nicht. Jede
 etwas, das eine Maschine des Clusters gesagt hat, und für jede gibt es einen Ausweg ohne
 sie: den Controller im funktionierenden Cluster ersetzen, die andere Maschine
 ausschalten oder eine neuere Kopie nehmen. Darüber hinweg entstünden
-nur zwei Maschinen mit einer Identität. Dieselbe Prüfung läuft überall, wo eine
-Wiederherstellung beginnt, nicht nur in diesem Befehl.
+nur zwei Maschinen mit einer Identität. Dieselbe Prüfung läuft auf der ersten Seite
+einer frischen Installation (**Mein OpsTend wiederherstellen**); dort erscheint eine
+Ablehnung in deiner Sprache.
 
 Was dich erwartet:
 

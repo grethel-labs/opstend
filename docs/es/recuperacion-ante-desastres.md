@@ -190,8 +190,8 @@ No hay ninguna opción para restaurar a pesar de un rechazo. Cada rechazo se bas
 que dijo una máquina del clúster, y cada uno tiene una salida que no la necesita: sustituir
 el controlador en el clúster que funciona, apagar la otra máquina o usar una copia más
 reciente. Saltárselo solo crearía dos máquinas con
-una misma identidad. La misma comprobación se hace dondequiera que empiece una
-restauración, no solo en este comando.
+una misma identidad. La misma comprobación se hace en la primera pantalla de una
+instalación nueva (**Restaurar mi OpsTend**); allí un rechazo aparece en tu idioma.
 
 Qué esperar:
 

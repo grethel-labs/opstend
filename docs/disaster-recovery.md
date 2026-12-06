@@ -176,7 +176,8 @@ is up to you that the old machine stays switched off.
 There is no option to restore past a refusal. Each one rests on something a machine of
 the cluster said, and each has a way out that needs none: replace the controller in the
 working cluster, switch the other machine off, or take a newer copy. Going past it would only make two machines with one identity.
-The same check runs wherever a restore starts, not only in this command.
+The same check runs on the first screen of a fresh installation (**Restore my OpsTend**);
+there a refusal is shown in your language.
 
 What to expect:
 
