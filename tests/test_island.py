@@ -25,6 +25,7 @@ from opstend.cluster.consensus import (
 )
 from opstend.config import Config
 from opstend.core.audit import AuditLog
+from opstend.core.jobs import Job, JobState, Step
 from opstend.core.models import DOWN_AFTER
 from opstend.core.policy import Autonomy, Budget, Category, Policy
 from opstend.core.store import Store
@@ -301,6 +302,70 @@ async def test_only_applications_of_its_own_machine():
         await fake.island.restart_by("anna", "elsewhere")
     done = await fake.island.restart_by("anna", "shop")
     assert done["done"] and fake.island.journal.entries[-1]["by"] == "anna"
+
+
+async def test_an_application_a_cluster_job_works_on_is_left_as_that_job_left_it(monkeypatch):
+    """A host update stops the machine's applications before its snapshot; if the node
+    is cut off meanwhile, the island must not start them again behind the job's back.
+    """
+    fake = Fake(policy=Policy(island_backups=True))
+    fake.host.held = lambda wid: wid == "shop"
+    monkeypatch.setattr(island.Island, "_due", lambda self, w, p: True)
+    await fake.cut_off()
+    await fake.rounds([ProbeResult.UNHEALTHY] * 4)
+    assert fake.repairs == [] and fake.backups == []
+    refused = [e for e in fake.island.journal.entries if e["kind"] == "refused"]
+    assert sorted((e["action"], e["reason"]) for e in refused) == [
+        ("backup", "job"),
+        ("restart", "job"),
+    ]
+    assert fake.island.journal.data["spent"] == {}, "nothing of the budget is spent on it"
+    assert "job of the cluster" in island.describe(refused[0])
+    with pytest.raises(island.IslandError, match="job of the cluster"):
+        await fake.island.restart_by("anna", "shop")
+    with pytest.raises(island.IslandError, match="job of the cluster"):
+        await fake.island.backup_by("anna", "shop")
+    fake.host.held = lambda _wid: False  # the job is over
+    await fake.rounds([ProbeResult.UNHEALTHY] * 3)
+    assert fake.repairs == ["shop"] and len(fake.backups) >= 1
+
+
+def test_the_runtime_holds_what_a_running_job_works_on():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    found = island.for_runtime(rt)  # type: ignore[arg-type]
+    update = Job(
+        title="Update far",
+        category="patch",
+        target="host/linux:far",
+        state=JobState.RUNNING,
+        steps=[Step(action="host.update_apps_stop", params={"host": "linux:far",
+                                                             "workloads": ["shop"]})],
+    )  # fmt: skip
+    rt.engine.list = lambda **_k: [update]  # type: ignore[method-assign]
+    assert found.host.held("shop") and not found.host.held("wiki")
+    update.state = JobState.SUCCEEDED
+    assert not found.host.held("shop"), "a finished job holds nothing"
+
+
+async def test_a_node_whose_vote_was_lent_is_an_island_when_the_leader_goes_quiet():
+    """A controller that lent its vote for an update of its machine is a member without
+    a vote: it still hears the leader's messages, and is cut off like any node.
+    """
+    clock = [1000.0]
+    node = raft(clock, SimpleNamespace(apply=lambda _c: None), voters=("a", "b"), me="c")
+    fake = Fake()
+    fake.host.silent_for = lambda: node.clock() - node.leader_heard_at()
+    fake.host.leader_heard = lambda: node.led_since_start
+    request = AppendRequest(
+        term=2, leader="a", prev_index=0, prev_term=0, entries=[], commit=0, history=node.history
+    )
+    clock[0] += 5
+    assert (await node.handle_append(request)).success
+    assert node.led_since_start and not fake.island.cut_off
+    clock[0] += DOWN_AFTER.total_seconds() + 1
+    assert fake.island.active, "without a vote it is cut off like any node"
+    assert (await node.handle_append(request)).success
+    assert not fake.island.cut_off
 
 
 def test_the_runtime_offers_only_this_machines_applications():

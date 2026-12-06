@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend import i18n
 from opstend.adapters.runner import Runner
+from opstend.core.jobs import JobState
 from opstend.core.models import DOWN_AFTER
 from opstend.core.policy import Autonomy, Category, Governor, Policy, Verdict
 from opstend.i18n import tr
@@ -78,7 +79,16 @@ class Kind(StrEnum):
 
 
 # Why an island did not do something. Stored as a code, rendered on reading.
-REASONS = ("kill_switch", "budget", "cooldown", "approval", "observe", "unknown_policy", "off")
+REASONS = (
+    "kill_switch",
+    "budget",
+    "cooldown",
+    "approval",
+    "observe",
+    "unknown_policy",
+    "off",
+    "job",
+)
 ACTIONS = ("restart", "backup", "firewall")
 
 
@@ -95,6 +105,9 @@ def reason_text(code: str) -> str:
         "observe": tr("Your automation rules only report this."),
         "unknown_policy": tr("The automation rules are not known on this machine."),
         "off": tr("Backups while cut off are turned off in your automation rules."),
+        "job": tr(
+            "A job of the cluster was working on it when the link was lost; it stays as that job left it."
+        ),
     }.get(code, tr("Policy: needs approval."))
 
 
@@ -295,6 +308,9 @@ class Host:
     # Automatic jobs the cluster ran: (category, target) -> when, for the budget.
     recent_jobs: Callable[[str, str], list[datetime]] = lambda _c, _t: []
     check: Check = app_health.check
+    # A job of the cluster that was under way works on this application (a host update
+    # stops them before its snapshot): the island leaves it as that job left it.
+    held: Callable[[str], bool] = lambda _w: False
 
 
 @dataclass
@@ -501,8 +517,19 @@ class Island:
             count=1,
         )
 
+    def _held(self, action: str, w: Workload, by: str) -> bool:
+        """Whether a job of the cluster holds the application; a person is told why."""
+        if not self.host.held(w.id):
+            return False
+        if by:
+            raise IslandError(reason_text("job"))
+        self._refuse(action, w, "job")
+        return True
+
     async def _repair(self, w: Workload, policy: Policy | None, by: str) -> dict[str, Any]:
         target = f"service/{app_health.service_id(w.id)}"
+        if self._held("restart", w, by):
+            return {"done": False, "reason": "job"}
         if not by:
             why = self._may(policy, Category.RESTART, target)
             if why is not None:
@@ -578,6 +605,8 @@ class Island:
         for w in self.host.workloads():
             if not self.active or self.host.backup is None or not self._due(w, policy):
                 continue
+            if self._held("backup", w, ""):
+                continue
             target = f"workload/{w.id}"
             why = self._may(policy, Category.BACKUP, target)
             if why is not None:
@@ -587,7 +616,7 @@ class Island:
             await self._backup(w, "")
 
     async def _backup(self, w: Workload, by: str) -> dict[str, Any]:
-        if self.host.backup is None:
+        if self.host.backup is None or self._held("backup", w, by):
             return {"done": False}
         ident = f"{BACKUP_PREFIX}{secrets.token_hex(6)}"
         async with self.lock:
@@ -953,6 +982,14 @@ def for_runtime(rt: Runtime) -> Island:
         else:
             await rt._forward("/cluster/island", {"report": report})
 
+    def held(workload_id: str) -> bool:
+        under_way = (JobState.RUNNING, JobState.VERIFYING)
+        return any(
+            f"workload/{workload_id}" in rt._touches(job)
+            for job in rt.engine.list()
+            if job.state in under_way
+        )
+
     return Island(
         Host(
             silent_for=silent_for,
@@ -971,6 +1008,7 @@ def for_runtime(rt: Runtime) -> Island:
                 b for b in rt.store.list(copies.KIND) if b.get("workload_id") == wid
             ],
             recent_jobs=recent_jobs,
+            held=held,
         ),
         Journal(None if rt.demo else rt.data_dir / FILE),
     )

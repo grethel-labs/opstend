@@ -3230,5 +3230,6 @@
  "Your automation rules want a person to restart applications. Operators can do it here.": "Le tue regole di automazione richiedono che una persona riavvii le applicazioni. Gli operatori possono farlo qui.",
  "{count} older entries did not fit and were dropped.": "{count} voci più vecchie non ci stavano più e sono state scartate.",
  "{name} failed its check {count} times in a row: {detail}": "{name} non ha superato il controllo {count} volte di seguito: {detail}",
- "{name} failed its check: {detail}": "{name} non ha superato il controllo: {detail}"
+ "{name} failed its check: {detail}": "{name} non ha superato il controllo: {detail}",
+ "A job of the cluster was working on it when the link was lost; it stays as that job left it.": "Un'operazione del cluster ci stava lavorando quando il collegamento si è interrotto; resta come l'ha lasciata quell'operazione."
 }
