@@ -191,6 +191,42 @@ def test_new_releases_are_offered_to_the_nodes_that_lag_behind():
     assert failed["latest"] == "" and "ConnectError" in failed["error"]
 
 
+def test_a_node_on_the_newest_release_but_an_older_python_is_offered_the_move():
+    """A node updated while the leader still ran code that did not know about Python
+    (the leader is the last to update) is left on its old interpreter. The next rollout
+    must offer it the move, otherwise nothing ever does."""
+    import json
+
+    from opstend.core.models import Node
+    from opstend.updates import releases, selfupdate
+
+    note = json.dumps({"latest": "0.3.0"})
+
+    def node(name, python, features=(selfupdate.RUNTIME_FEATURE,)):
+        return Node(
+            id=f"node-{name}",
+            name=name,
+            address="x",
+            version="0.3.0",
+            features=list(features),
+            python=python,
+        )
+
+    old = {"version": "3.13.18", "own": True}
+    nodes = [
+        node("behind", old),
+        node("current", {"version": selfupdate.PYTHON, "own": True}),
+        node("distribution", {**old, "own": False}),  # its own Python: nothing to move
+        node("unknown", None),  # reported by a leader that does not store it
+        node("old-code", old, features=("self-update",)),  # cannot move itself
+    ]
+    offered = releases.offers(note, nodes)
+    assert [(u.target, u.current, u.available) for u in offered] == [
+        ("node-behind", "0.3.0", "0.3.0")
+    ]
+    assert selfupdate.PYTHON in offered[0].notes and "3.13.18" in offered[0].notes
+
+
 async def test_the_update_step_waits_for_the_version_or_the_reason(monkeypatch):
     from opstend import actions
     from opstend.core.store import Store
