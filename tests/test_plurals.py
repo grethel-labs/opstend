@@ -7,8 +7,12 @@ own (see `opstend.i18n.trn`).
 """
 
 import ast
+import importlib.machinery
+import importlib.util
+import json
 import re
 import string
+import types
 from datetime import UTC, datetime
 
 import pytest
@@ -147,3 +151,55 @@ def test_a_stored_text_with_a_number_follows_the_reader():
     assert i18n.render({"t": "{count} security updates", "p": {"count": 2}}, "de") == (
         i18n.translate("{count} security updates", "de").format(count=2)
     )
+
+
+# --- mixed versions: nodes of 1.5 read what this version stores -----------------------
+
+
+def node_of_1_5() -> types.ModuleType:
+    """`opstend.i18n` as released in 1.5.0 (kept as text), with today's catalogs: it knows
+    a stored text by its template `t` and parameters `p` only."""
+    path = str(ROOT / "tests/data/i18n-1.5.0.py.txt")
+    loader = importlib.machinery.SourceFileLoader("opstend_i18n_1_5_0", path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    module.LOCALES = ROOT / "src/opstend/locales"  # read on first use: today's catalogs
+    return module
+
+
+@pytest.mark.parametrize("lang", sorted(ONE))
+def test_a_node_of_1_5_shows_the_plural_form_of_a_stored_text(lang):
+    """During a rolling update a node of 1.5 reads texts stored by this version: it
+    ignores the form for one thing and shows the other form, never an error."""
+    old = node_of_1_5()
+    for n in (0, 1, 2):
+        texts = {
+            "message": i18n.trn("{count} check failed", "{count} checks failed", count=n),
+            "detail": i18n.tr(
+                "{text}: {time}",
+                text="x",
+                time=i18n.trn("{minutes} minute", "{minutes} minutes", minutes=n, by="minutes"),
+            ),
+        }
+        doc: dict = {"id": "x"}
+        for field, text in texts.items():
+            doc = i18n.with_text(doc, field, text)
+        doc = json.loads(json.dumps(doc))  # as the cluster stores it
+        plural = i18n.translate("{count} checks failed", lang).format(count=n)
+        minutes = i18n.translate("{minutes} minutes", lang).format(minutes=n)
+        meta = doc["i18n"]["message"]
+        assert old.render(meta, lang) == plural
+        shown = old.localize(doc, lang)
+        assert shown["message"] == plural
+        assert shown["detail"] == i18n.translate("{text}: {time}", lang).format(
+            text="x", time=minutes
+        )
+        # Its own I18nStr keeps the template and the parameters only.
+        again = old.I18nStr(doc["message"], meta["t"], meta["p"])
+        assert old.render(again.meta(), lang) == plural
+        assert old.renders(meta, plural)
+    # What 1.5 cannot know: the form for one thing is none of its renderings, so a node
+    # of 1.5 that saves such a field again (`remember_texts`) keeps its plain text and
+    # drops the template; readers then see it in the language it was written in.
+    one = i18n.with_text({}, "message", i18n.trn("{count} x", "{count} xs", count=1))
+    assert not old.renders(json.loads(json.dumps(one))["i18n"]["message"], "1 x")
