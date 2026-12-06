@@ -245,6 +245,15 @@ Dienst nicht, sagen ein Befund und eine Störung, seit wann und warum; was bekan
 bleibt, und der Scan nutzt so lange die eingebaute Abfrage, außer du hast das
 abgeschaltet.
 
+Neben den Lücken in den Paketen eines Images meldet der Scan die **Sicherheitsmeldungen der
+Software der Anwendung selbst**, von denen ihre laufende Version betroffen ist: die
+Sicherheitsmeldungen von GitHub zu ihrem Quell-Repository und die Einträge von OSV dazu,
+gelesen, wenn OpsTend nach neuen Versionen sucht (siehe
+[Anwendungs-Updates](anwendungs-updates.md#versionshinweise-und-sicherheitsmeldungen)). Sie
+sind Befunde derselben Art und werden gleich sortiert; GitHub und OSV erfahren dafür den
+Namen des Repositorys und die laufende Version, sonst nichts. Eine Version, die eine behebt,
+wird dringender angeboten, nie von selbst installiert, wo sie sonst fragen würde.
+
 Ein Befund behält den Tag, an dem er zuerst gesehen wurde. Einer, den ein späterer Scan
 nicht mehr findet, wird 30 Tage lang als behoben gezeigt.
 

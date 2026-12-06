@@ -234,6 +234,15 @@ sicurezza incompleta* con il motivo e cosa fare. Quando il servizio non risponde
 rilievo e un problema dicono da quando e perché; ciò che era noto resta, e nel frattempo
 la scansione usa la ricerca integrata, a meno che tu non l'abbia disattivata.
 
+Oltre alle falle nei pacchetti di un'immagine, la scansione segnala gli **avvisi di
+sicurezza del software dell'applicazione stessa** che riguardano la sua versione in
+esecuzione: gli avvisi di GitHub sul suo repository sorgente e le voci di OSV che lo
+riguardano, letti quando OpsTend cerca nuove versioni (vedi
+[Aggiornamenti delle applicazioni](aggiornamenti-applicazioni.md#note-di-rilascio-e-avvisi-di-sicurezza)).
+Sono rilievi dello stesso tipo, ordinati allo stesso modo; GitHub e OSV ricevono solo il
+nome del repository e la versione in esecuzione. Una versione che ne corregge uno viene
+offerta con più urgenza, mai installata da sola dove altrimenti chiederebbe.
+
 Un rilievo conserva il giorno in cui è stato visto per la prima volta. Uno che una
 scansione successiva non trova più viene mostrato come risolto per 30 giorni.
 

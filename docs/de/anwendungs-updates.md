@@ -35,6 +35,89 @@ Update an, bevor sich etwas ändert, und sagt das. Ein Image, das über seinen D
 benannt ist (das jedes Systemdienstes), bleibt nach dem Update so benannt; eines, das nur
 über seinen Tag benannt ist, behält seinen Tag und führt den freigegebenen Digest aus.
 
+## Versionshinweise und Sicherheitsmeldungen
+
+Unter **Versionen** auf der Seite einer Anwendung hat jede angebotene Version (außer einem
+Neubau) ihre **Versionshinweise**: die Releases des Quell-Repositorys der Anwendung nach der
+laufenden Version bis zur angebotenen, eingeklappt, die neuesten zuerst. Darüber stehen die
+**Sicherheitsmeldungen** der Software der Anwendung selbst, von denen die laufende Version
+betroffen ist.
+
+**Woher die Quelle kommt.** Aus dem Label oder der Annotation
+`org.opencontainers.image.source` des Images, das läuft, gelesen aus seiner Registry. Fehlt
+sie, aus `origin` oder `homepage` des Adapters, wenn dort ein GitHub-Repository steht, und
+nur für die eigene Software des Adapters: Der Adapter hat einen Dienst, oder das Image heißt
+wie das Repository (eine Datenbank daneben nicht). Ein Label, das ein Repository nennt, das
+die Software nur verpackt, ist nicht ihre Quelle: das der offiziellen Docker-Images
+(`docker.io/library/…`, gebaut in `docker-library/…` und ähnlichen Repositorys), `bitnami/containers`
+und `linuxserver/docker-…`. Dann wird der Adapter wie oben gefragt; sonst sagt die Karte,
+dass das Label ein Paketierungs-Repository nennt.
+
+Jede angebotene Version (außer einem Neubau) zeigt entweder ihre Versionshinweise oder
+warum es keine gibt: keine Quelle, ein Paketierungs-Repository, eine Quelle außerhalb von
+GitHub, ein Repository ohne Releases für diese Versionen, für diese Version noch nicht
+gelesen, oder warum das letzte Nachsehen fehlschlug.
+
+**Welche Releases zu einer Version gehören.** Der Tag eines Releases nennt eine Version
+(`v1.2.3`, `1.2.3`, `release-1.2.3`, `app@1.2.3`); Vorabversionen, Entwürfe und Tags, die
+keine Versionen sind, bleiben weg. Eine Version wird so weit verglichen, wie der Image-Tag
+sie nennt: nach dem Tag `1` kommt `2.0.0`, bis zum Tag `2` reicht jedes `2.x`. Bei mehr als
+acht Releases dazwischen werden die neuesten sieben und das erste nach der laufenden
+Version gezeigt, die übrigen gezählt.
+
+**Wie sie gelesen werden.** Der führende Knoten liest sie, wenn er nach neuen Versionen
+sucht, über GitHubs API (die neuesten 100 Releases). Ohne Konto beantwortet GitHub 60
+Anfragen pro Stunde und Adresse; sind sie aufgebraucht, liest er stattdessen den Atom-Feed
+der Releases, der die neuesten zehn auflistet, und sagt das. Antworten werden sechs Stunden
+lang in `cache/upstream.json` in seinem Datenverzeichnis aufbewahrt (höchstens 400) und
+danach mit ihrem ETag erneut erfragt. Jede Anfrage hat eine Zeitgrenze von 15 Sekunden und
+höchstens 4 MB.
+
+**Nur reiner Text.** Versionshinweise sind Texte, die andere geschrieben haben. OpsTend
+behält sie als reinen Text (das HTML des Feeds wird zu Text), höchstens 3.000 Zeichen pro
+Release mit einem Link zum Rest, zeigt sie als Text und nie als HTML, und gibt sie nie
+einem Modell.
+
+**Markierte Zeilen.** Zeilen werden nach festen Stichwortregeln markiert, ohne Modell; die
+Zusammenfassung der eingeklappten Hinweise nennt, was sie erwähnen:
+
+| Markierung | Eine Zeile erwähnt (Groß- und Kleinschreibung egal) |
+| --- | --- |
+| Inkompatible Änderung | *breaking*, *backward(s) incompatible*, *incompatible*, *no longer supported*, *removed support*, *drop(ped/s) support*, *action required* |
+| Migration | *migrate(s/d)*, *migration(s)*, *migrating*, *upgrade guide/notes/steps/instructions*, *schema change*, *manual step(s)/action/intervention*, *before upgrading* |
+| Sicherheit | *security*, eine CVE- oder GHSA-Kennung, *vulnerab…*, *XSS*, *CSRF*, *SSRF*, *RCE*, *injection*, *exploit…* |
+
+**Sicherheitsmeldungen.** Für die laufende Version liest OpsTend die veröffentlichten
+Sicherheitsmeldungen des Repositorys auf GitHub und die Einträge von OSV für das Repository
+beim Tag der Version, und zählt eine Lücke einmal. Jede sagt, welche Version sie behebt und
+ob die angebotene es tut. Sie werden nur einer **genauen** Version zugeordnet: dem Label
+`org.opencontainers.image.version` des Images, wenn es zum Tag passt, oder einem Tag mit
+drei Zahlen. Ein Tag wie `1`, der mit jedem Release weiterwandert, ist nicht genau; die
+Karte sagt das.
+
+Jede Sicherheitsmeldung wird beim nächsten [Sicherheitsscan](sicherheit.md) ein
+**Befund** der Anwendung, von derselben Art wie die des Image-Scans: sortiert mit den
+anderen nach dem KEV-Katalog, EPSS und danach, ob das Internet die Anwendung erreicht.
+Konnten die Sicherheitsmeldungen nicht gelesen werden, bleiben die bisher bekannten Befunde.
+
+**Was sich an Updates ändert.** Eine Sicherheitsmeldung installiert nie etwas, das sich
+nicht ohnehin installieren würde:
+
+- Ein angebotenes Update, das eine behebt, sagt das in seinem Grund (*Behebt die
+  Sicherheitsmeldungen …*). Wird die Lücke bekanntermaßen ausgenutzt, wartet es nicht auf
+  das Wartungsfenster; ob es sich von selbst installiert oder fragt, bleibt wie oben
+  beschrieben.
+- Eine neuere oder Hauptversion, die nur ein Mensch wählt und die eine Sicherheitsmeldung
+  behebt, die kein anderes Angebot behebt, wird als Auftrag vorgeschlagen, **der immer auf
+  deine Freigabe wartet**, mit dem, was er behebt, und dem Rat, zuerst ihre
+  Versionshinweise zu lesen. Bekanntermaßen ausgenutzte Lücken machen ihn dringend; er
+  installiert sich trotzdem nie von selbst. *Nicht von selbst anbieten* schaltet das ab.
+
+**Ohne Internet.** Sonst hängt nichts davon ab: Die Suche nach neuen Versionen arbeitet wie
+bisher, und die Karte sagt, warum es keine Hinweise oder Sicherheitsmeldungen gibt (*Die
+Versionshinweise konnten nicht abgerufen werden: …*, *GitHub kennt kein Repository …*,
+*Versionshinweise werden nur von GitHub gelesen; dieses Image stammt von …*).
+
 ## Adapter-Updates
 
 Eine Anwendung behält die Definition des [Adapters](../adapters.md), mit der sie
@@ -189,8 +272,10 @@ Postgres 17 geschrieben hat; die laufenden Container wurden nie angefasst.
 - Die Anwendung ist zwischen Schritt 3 und dem Ende von Schritt 4 nicht verfügbar.
 - Die Prüfungen entscheiden. Eine neue Version, die antwortet, sich aber falsch verhält,
   fällt nicht auf.
-- Schritte, die ein Hersteller zwischen Versionen von Hand verlangt, kennt OpsTend nicht:
-  Lies vor neueren Versionen und Hauptversionen die Release Notes.
-- Release Notes und Sicherheitshinweise von Anwendungen werden noch nicht gelesen.
+- Schritte, die ein Hersteller zwischen Versionen von Hand verlangt, führt OpsTend nicht
+  aus: Lies vor neueren Versionen und Hauptversionen die Versionshinweise unter **Versionen**.
+- Versionshinweise werden nur von GitHub gelesen, nicht von anderen Plattformen (GitLab,
+  Codeberg) oder aus Changelog-Dateien eines Repositorys; Sicherheitsmeldungen nur für eine
+  genau bekannte laufende Version.
 - Images werden über die Tags ihrer Registry gefunden; Software ohne Versions-Tags bekommt
   nur Neubauten.

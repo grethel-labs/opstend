@@ -35,6 +35,89 @@ s'arrête avant que quoi que ce soit ne change et le dit. Une image nommée par 
 (celle de chaque service système) reste nommée ainsi après la mise à jour ; une image
 nommée par son seul tag garde son tag et exécute le digest approuvé.
 
+## Notes de version et avis de sécurité
+
+Sous **Versions**, sur la page d'une application, chaque version proposée (sauf une
+reconstruction) a ses **notes de version** : les publications du dépôt source de
+l'application après la version en service et jusqu'à celle proposée, repliées, les plus
+récentes en premier. Au-dessus, les **avis de sécurité** du logiciel de l'application
+lui-même qui concernent la version en service.
+
+**D'où vient la source.** De l'étiquette ou de l'annotation
+`org.opencontainers.image.source` de l'image en service, lue dans son registre. Sans elle,
+de `origin` ou de `homepage` de l'adaptateur quand ils nomment un dépôt GitHub, et
+seulement pour le logiciel propre de l'adaptateur : l'adaptateur a un seul service, ou
+l'image porte le nom du dépôt (une base de données à côté, non). Une étiquette qui nomme
+un dépôt qui ne fait qu'empaqueter le logiciel n'est pas sa source : celles des images
+officielles de Docker (`docker.io/library/…`, construites dans `docker-library/…` et des
+dépôts semblables), `bitnami/containers`
+et `linuxserver/docker-…`. L'adaptateur est alors consulté comme ci-dessus ; sinon la
+carte dit que l'étiquette nomme un dépôt d'empaquetage.
+
+Chaque version proposée (sauf une reconstruction) montre soit ses notes de version, soit
+pourquoi il n'y en a pas : pas de source, un dépôt d'empaquetage, une source hors de
+GitHub, un dépôt sans publications pour ces versions, pas encore lues pour cette version,
+ou la raison de l'échec de la dernière recherche.
+
+**Quelles publications appartiennent à une version.** Le tag d'une publication nomme une
+version (`v1.2.3`, `1.2.3`, `release-1.2.3`, `app@1.2.3`) ; les préversions, les brouillons
+et les tags qui ne sont pas des versions sont laissés de côté. Une version est comparée
+aussi loin que le tag de l'image la nomme : après le tag `1` vient `2.0.0`, jusqu'au tag
+`2` va chaque `2.x`. Avec plus de huit publications entre les deux, les sept plus récentes
+et la première après la version en service sont montrées, et les autres sont comptées.
+
+**Comment elles sont lues.** Le nœud meneur les lit quand il recherche de nouvelles
+versions, par l'API de GitHub (les 100 publications les plus récentes). Sans compte, GitHub
+répond à 60 requêtes par heure et par adresse ; quand elles sont épuisées, il lit à la
+place le flux Atom des publications, qui liste les dix plus récentes, et le dit. Les
+réponses sont gardées six heures dans `cache/upstream.json` dans son répertoire de données
+(400 au plus) puis redemandées avec leur ETag. Chaque requête a un délai de 15 secondes et
+4 Mo au plus.
+
+**Texte brut uniquement.** Les notes de version sont des textes écrits par d'autres.
+OpsTend les garde en texte brut (le HTML du flux devient du texte), 3 000 caractères au
+plus par publication avec un lien vers la suite, les affiche comme du texte et jamais comme
+du HTML, et ne les donne jamais à un modèle.
+
+**Lignes signalées.** Les lignes sont signalées par des règles fixes de mots-clés, sans
+modèle ; le résumé des notes repliées dit ce qu'elles mentionnent :
+
+| Signal | Une ligne mentionne (casse indifférente) |
+| --- | --- |
+| Changement incompatible | *breaking*, *backward(s) incompatible*, *incompatible*, *no longer supported*, *removed support*, *drop(ped/s) support*, *action required* |
+| Migration | *migrate(s/d)*, *migration(s)*, *migrating*, *upgrade guide/notes/steps/instructions*, *schema change*, *manual step(s)/action/intervention*, *before upgrading* |
+| Sécurité | *security*, un identifiant CVE ou GHSA, *vulnerab…*, *XSS*, *CSRF*, *SSRF*, *RCE*, *injection*, *exploit…* |
+
+**Avis.** Pour la version en service, OpsTend lit les avis de sécurité publiés du dépôt sur
+GitHub et les entrées d'OSV pour le dépôt au tag de la version, et compte une faille une
+seule fois. Chacun dit quelle version le corrige et si la version proposée le fait. Ils ne
+sont associés qu'à une version **exacte** : l'étiquette
+`org.opencontainers.image.version` de l'image quand elle concorde avec le tag, ou un tag à
+trois nombres. Un tag comme `1`, qui avance à chaque publication, n'est pas exact ; la
+carte le dit.
+
+Chaque avis devient un **constat** de l'application, du même type que ceux de l'analyse des
+images, lors de la prochaine [analyse de sécurité](securite.md) : classé avec les autres
+selon le catalogue KEV, l'EPSS et selon qu'Internet atteint l'application. Quand les avis
+n'ont pas pu être lus, les constats connus auparavant restent.
+
+**Ce que cela change aux mises à jour.** Un avis n'installe jamais rien qui ne
+s'installerait pas de toute façon :
+
+- Une mise à jour proposée qui en corrige un le dit dans sa raison (*Corrige les avis de
+  sécurité …*). Si la faille est connue pour être exploitée, elle n'attend pas la fenêtre
+  de maintenance ; qu'elle s'installe d'elle-même ou demande reste comme décrit plus haut.
+- Une version plus récente ou majeure que seule une personne choisit, et qui corrige un
+  avis qu'aucune autre offre ne corrige, est proposée comme une tâche **qui attend toujours
+  votre accord**, avec ce qu'elle corrige et le conseil de lire d'abord ses notes de
+  version. Des failles connues pour être exploitées la rendent urgente ; elle ne s'installe
+  jamais d'elle-même. *Ne pas proposer de lui-même* désactive cela.
+
+**Sans Internet.** Rien d'autre n'en dépend : la recherche de nouvelles versions fonctionne
+comme avant, et la carte dit pourquoi il n'y a ni notes ni avis (*Les notes de version
+n'ont pas pu être récupérées : …*, *GitHub n'a pas de dépôt …*, *Les notes de version ne
+sont lues que sur GitHub ; cette image provient de …*).
+
 ## Mises à jour d'adaptateur
 
 Une application garde la définition de l'[adaptateur](../adapters.md) avec laquelle elle a
@@ -195,8 +278,10 @@ application a été arrêté dans le bac à sable, parce qu'il ne sait pas lire 
 - Les vérifications décident. Une nouvelle version qui répond mais se comporte mal n'est
   pas remarquée.
 - Les étapes qu'un éditeur veut voir faites à la main entre deux versions ne sont pas
-  connues d'OpsTend : lisez les notes de version avant les versions plus récentes et
-  majeures.
-- Les notes de version et les avis de sécurité des applications ne sont pas encore lus.
+  effectuées par OpsTend : lisez les notes de version sous **Versions** avant les versions
+  plus récentes et majeures.
+- Les notes de version ne sont lues que sur GitHub, ni sur d'autres plateformes (GitLab,
+  Codeberg) ni dans les fichiers de changements d'un dépôt ; les avis seulement pour une
+  version en service connue exactement.
 - Les images sont trouvées par les tags de leur registre ; un logiciel sans tags de
   version ne reçoit que des reconstructions.

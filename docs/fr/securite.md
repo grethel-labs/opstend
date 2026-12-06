@@ -245,6 +245,15 @@ pas, un constat et un incident disent depuis quand et pourquoi ; ce qui était c
 reste, et l'analyse utilise entre-temps la recherche intégrée, sauf si vous l'avez
 désactivée.
 
+En plus des failles des paquets d'une image, l'analyse signale les **avis de sécurité du
+logiciel de l'application lui-même** qui concernent sa version en service : les avis de
+GitHub sur son dépôt source et les entrées d'OSV le concernant, lus quand OpsTend recherche
+de nouvelles versions (voir
+[Mises à jour des applications](mises-a-jour-applications.md#notes-de-version-et-avis-de-securite)).
+Ce sont des constats du même type, classés de la même façon ; GitHub et OSV n'apprennent
+que le nom du dépôt et la version en service. Une version qui en corrige un est proposée de
+façon plus urgente, jamais installée d'elle-même là où elle demanderait sinon.
+
 Un constat garde le jour où il a été vu pour la première fois. Un constat qu'une analyse
 ultérieure ne trouve plus est montré comme corrigé pendant 30 jours.
 
