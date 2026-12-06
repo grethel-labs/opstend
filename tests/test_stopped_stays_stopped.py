@@ -48,9 +48,9 @@ class Podman(Runner):
     """Containers as Podman keeps them. `updates_restart`: Podman 5.1 and later can
     change a container's restart policy; before, only creating it again can."""
 
-    def __init__(self, w, updates_restart=True):
+    def __init__(self, w, updates_restart=True, agent_refuses=False):
         super().__init__()
-        self.w, self.updates_restart = w, updates_restart
+        self.w, self.updates_restart, self.agent_refuses = w, updates_restart, agent_refuses
         self.containers = {n: Container("always") for n in container_names(w)}
         self.calls = []
 
@@ -77,6 +77,8 @@ class Podman(Runner):
             for n in names:
                 self.containers[n].running = True
         elif cmd == "update":
+            if self.agent_refuses:  # the agent of a host not updated yet
+                raise PermissionError("podman update is not allowed through the agent")
             if not self.updates_restart:
                 return Result(argv, 125, "", "Error: unknown flag: --restart")
             for n in names:
@@ -149,6 +151,21 @@ async def test_before_podman_5_1_the_stopped_containers_are_created_again():
     await power(backend, "start")
     assert podman.up() == set(podman.containers)
     assert {c.policy for c in podman.containers.values()} == {"always"}
+    podman.reboot()
+    assert podman.up() == set(podman.containers)
+
+
+async def test_an_agent_that_refuses_podman_update_gets_the_containers_created_again():
+    """Found on a test machine: the agent of a host that is not updated yet refuses
+    `podman update`; the stop must hold all the same, and not fail half-way."""
+    w = app()
+    podman = Podman(w, agent_refuses=True)
+    backend, store = backend_with(w, podman)
+    await power(backend, "stop")
+    assert store.get("workload", "who")["state"] == "stopped"
+    podman.reboot()
+    assert podman.up() == set()
+    await power(backend, "start")
     podman.reboot()
     assert podman.up() == set(podman.containers)
 
@@ -260,3 +277,27 @@ async def test_the_watch_leaves_an_application_a_running_job_works_on(monkeypatc
     rt.store.put("job", job.id, job.model_dump(mode="json"))
     await rt._watch_workloads()
     assert rt.store.get("workload", "who")["state"] == "stopped"
+
+
+def test_a_node_of_an_earlier_version_reads_the_record():
+    """During a rolling update a node without `keep_stopped` reads the record: it ignores
+    the field, and what it writes back reads as not kept stopped (no job is offered)."""
+    from pydantic import create_model
+
+    from opstend.core.models import Localized
+    from opstend.workloads.models import Workload
+
+    fields = {
+        name: (info.annotation, info)
+        for name, info in Workload.model_fields.items()
+        if name != "keep_stopped"
+    }
+    Earlier = create_model("Earlier", __base__=Localized, **fields)
+    w = app()
+    w.state, w.keep_stopped = WorkloadState.STOPPED, True
+    doc = w.model_dump(mode="json")
+    assert doc["keep_stopped"] is True
+    old = Earlier.model_validate(doc)
+    assert old.state == "stopped" and not hasattr(old, "keep_stopped")
+    back = Workload.model_validate(old.model_dump(mode="json"))
+    assert back.keep_stopped is False

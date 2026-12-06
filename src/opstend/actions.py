@@ -2212,14 +2212,19 @@ class LiveBackend:
             await start_all(runner, names, wl.network_name)
 
     async def _restart_policy(self, wl: Any, runner: Any, names: list[str], policy: str) -> None:
-        """Podman 5.1 and later change it in place. Before (Ubuntu 24.04, Debian 12) the
-        containers are created again from the application's definition, with the same
-        volumes: stopped ones only created, with `always` started."""
+        """Podman 5.1 and later change it in place. Before (Ubuntu 24.04, Debian 12), or
+        where the host's agent is older and refuses `podman update`, the containers are
+        created again from the application's definition, with the same volumes: stopped
+        ones only created, with `always` started."""
         for name in names:
-            changed = await runner.run(
-                ["podman", "update", f"--restart={policy}", name], check=False, timeout=60
-            )
-            if changed.code != 0:
+            try:
+                changed = await runner.run(
+                    ["podman", "update", f"--restart={policy}", name], check=False, timeout=60
+                )
+                done = changed.code == 0
+            except PermissionError:
+                done = False
+            if not done:
                 await self._recreate(wl, runner, start=policy == "always", restart=policy)
                 return
 

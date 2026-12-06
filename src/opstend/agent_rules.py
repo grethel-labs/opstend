@@ -336,7 +336,7 @@ PODMAN = {
     "run": None, "create": None, "start": set(), "stop": set(), "restart": set(),
     "kill": set(), "pause": set(), "unpause": set(), "rm": set(), "ps": set(),
     "inspect": set(), "logs": set(), "pull": set(), "port": set(), "stats": set(),
-    "top": set(), "version": set(), "info": set(), "wait": set(),
+    "top": set(), "version": set(), "info": set(), "wait": set(), "update": set(),
     "healthcheck": {"run"},
     "image": {"inspect", "exists", "ls", "list", "rm", "prune"},
     "images": set(),
@@ -528,10 +528,16 @@ PODMAN_OPTIONS: dict[str, dict[str, bool]] = {
     "network disconnect": FLAGS(["-f", "--force"], False),
     "volume create": {"--label": True, "-l": True, "--ignore": False},
     "secret create": {"--replace": False, "--label": True, "-l": True},
+    # Only the restart policy: whether a container a person stopped starts at boot.
+    "update": {"--restart": True},
 }  # fmt: skip
+
+RESTART_POLICIES = {"no", "always"}
 
 
 def _podman_value(name: str, value: str) -> None:
+    if name == "--restart" and value not in RESTART_POLICIES:
+        raise refuse(f"the restart policy {value[:40]} is not allowed through the agent")
     if name in ("-d", "--driver") and value not in ("bridge", "macvlan", "ipvlan"):
         raise refuse(f"the network driver {value[:40]} is not allowed through the agent")
 
