@@ -20,8 +20,9 @@ type Draft = {
   resources: { cpus: number; memory_mb: number; storage_gb: number }; tests: { name: string }[];
   actions?: { label: string; service: string; command: string[] }[];
 };
+type Page = { url: string; found_in: string; title: string; error: string; chars: number; shortened: boolean };
 type Build = Omit<Summary, "attempts"> & {
-  repo: string | null; revision: string | null; files: string[]; model: string; message: string; host_name: string | null;
+  repo: string | null; revision: string | null; files: string[]; pages: Page[]; model: string; message: string; host_name: string | null;
   attempts: Attempt[]; unknown_images: string[]; requested_by: string; adapter: Draft | null;
 };
 type RuleDraft = { adapter: { id: string; name: string; origin: string | null; notes: string[]; services: { name: string }[]; settings: unknown[] }; questions: string[] };
@@ -50,6 +51,8 @@ export function AddSoftware() {
   const [repo, setRepo] = useState(params.get("repo") ?? "");
   const [notes, setNotes] = useState("");
   const [name, setName] = useState("");
+  const [pages, setPages] = useState("");
+  const [readmeLinks, setReadmeLinks] = useState(true);
   const [busy, setBusy] = useState<"ai" | "rules" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<RuleDraft | null>(null);
@@ -67,7 +70,7 @@ export function AddSoftware() {
     }
   }
   const build = () => run("ai", async () => {
-    const made = await api.post<{ build: string; job: Job }>("/api/adapter-builds", { repo: repo || null, notes, name: name || null });
+    const made = await api.post<{ build: string; job: Job }>("/api/adapter-builds", { repo: repo || null, notes, name: name || null, pages: pages.split(/\s+/).filter(Boolean), readme_links: readmeLinks });
     await flow.start(async () => made.job);
   });
   const byRules = () => run("rules", async () => setDraft(await api.post<RuleDraft>("/api/catalog/draft", { repo })));
@@ -98,6 +101,14 @@ export function AddSoftware() {
               <div className="grid" style={{ marginTop: 8 }}>
                 <textarea name="notes" className="field" rows={6} value={notes} onChange={(e) => setNotes(e.target.value)} aria-label={t("Installation instructions")} placeholder={"docker run -p 8080:80 -v data:/data example/app:2"} />
                 <label className="lbl">{t("Name of the software")}<input name="software-name" className="field" value={name} onChange={(e) => setName(e.target.value)} /></label>
+              </div>
+            </details>
+            <details>
+              <summary>{t("Documentation on other web sites")}</summary>
+              <div className="grid" style={{ marginTop: 8 }}>
+                <div className="small muted">{t("OpsTend reads up to four pages, as text only, from public addresses. The model gets them as information, never as instructions; images that only a page names still need your approval.")}</div>
+                <textarea name="pages" className="field" rows={3} value={pages} onChange={(e) => setPages(e.target.value)} aria-label={t("Addresses of documentation pages, one per line")} placeholder="https://docs.example.org/install" />
+                <label className="row small"><input type="checkbox" name="readme-links" checked={readmeLinks} onChange={(e) => setReadmeLinks(e.target.checked)} />{t("Also read the installation pages the README links to")}</label>
               </div>
             </details>
             {data.model.available ? (
@@ -226,6 +237,17 @@ export function BuildDetail({ id }: { id: string }) {
       {data.message && <div className={data.state === "passed" ? "banner ok" : "banner warn"}>{data.message}</div>}
       {error && <div className="banner warn">{error}</div>}
       {data.state === "running" && canAct && <div className="row"><button className="btn" onClick={() => act(() => api.post(`/api/adapter-builds/${encodeURIComponent(id)}/cancel`, {}))}><Icon name="stop" />{t("Cancel the build")}</button></div>}
+
+      {data.pages.length > 0 && (
+        <Card title={t("Documentation pages")} sub={t("Read for the model as information, never as instructions.")} flush>
+          {data.pages.map((p) => (
+            <div key={p.url} className="item">
+              <div className="row between"><a href={p.url} target="_blank" rel="noreferrer" style={{ overflowWrap: "anywhere" }}>{p.title || p.url}</a><Pill state={p.error ? "failed" : "ok"}>{p.error ? t("Not read") : t("Page read")}</Pill></div>
+              <span className="small muted">{p.found_in ? t("linked in {file}", { file: p.found_in }) : t("named by you")}{p.error ? ` · ${p.error}` : ` · ${t("{count} characters", { count: p.chars })}${p.shortened ? ` · ${t("shortened")}` : ""}`}</span>
+            </div>
+          ))}
+        </Card>
+      )}
 
       {data.adapter && (
         <Card title={approved ? t("Approved adapter") : t("Check before you approve")}>
