@@ -65,6 +65,8 @@ async def scan_host(
 async def _built_in(
     host: Linux, os_release: dict[str, str], client: httpx.AsyncClient, cache: Cache | None
 ) -> HostScan:
+    if os_release.get("ID") == "arch":
+        return await _arch(host, client)
     trivy = await host.runner.run(
         ["trivy", "rootfs", "--quiet", "--scanners", "vuln", "--format", "json", "/"],
         check=False,
@@ -88,6 +90,25 @@ async def _built_in(
                 "Let the leading node reach api.osv.dev, or connect a vulnerability data "
                 "service under Applications, System services."
             ),
+        )
+        return HostScan(host.host_id, [gap], False)
+    return HostScan(host.host_id, found, True)
+
+
+async def _arch(host: Linux, client: httpx.AsyncClient) -> HostScan:
+    """Arch Linux: OSV and Trivy know nothing of it; its own security tracker does."""
+    _, packages = await host.installed()
+    try:
+        found = await scanner.arch_scan(client, packages, host.host_id)
+    except (httpx.HTTPError, ValueError) as exc:
+        gap = scanner.coverage_gap(
+            host.host_id,
+            tr(
+                "The Arch Linux security tracker is not reachable: {error}",
+                error=str(exc) or type(exc).__name__,
+            ),
+            part="packages",
+            advice=tr("Let the leading node reach security.archlinux.org."),
         )
         return HostScan(host.host_id, [gap], False)
     return HostScan(host.host_id, found, True)

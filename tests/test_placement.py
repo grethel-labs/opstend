@@ -129,3 +129,63 @@ def test_the_leader_keeps_its_vote_unless_it_may_not_have_one():
     assert Planner().plan(nodes, current, "b").assignments["controller"] == ["b"]
     excluded = [node("a", 6000, voter="no"), node("b", 100)]
     assert Planner().plan(excluded, current, "a").assignments["controller"] == ["b"]
+
+
+# --- a controller lends its vote while its machine is updated (cluster.lent_votes) ---
+
+
+def test_a_controller_that_lent_its_vote_keeps_its_place_and_another_stands_in():
+    nodes = [node(i) for i in range(4)]
+    before = Planner().plan(nodes, leader="n0").assignments["controller"]
+    spare = next(n.id for n in nodes if n.id not in before)
+    other = next(n for n in before if n != "n0")
+    # n0 leads and lends its vote; while its machine reboots it is not even healthy.
+    nodes[0].state = NodeState.DOWN
+    plan = Planner().plan(nodes, {"controller": before}, other, lent={"n0"}, away={"n0"})
+    assert sorted(plan.assignments["controller"]) == sorted(before)
+    assert plan.stand_ins == [spare]
+    # Back and healthy, the loan is over: the same controllers, nobody stands in.
+    nodes[0].state = NodeState.HEALTHY
+    plan = Planner().plan(nodes, {"controller": before}, other, lent={"n0"}, away=set())
+    assert sorted(plan.assignments["controller"]) == sorted(before) and not plan.stand_ins
+
+
+def test_without_a_node_to_stand_in_the_others_vote_alone():
+    nodes = [node(i) for i in range(3)]
+    plan = Planner().plan(nodes, leader="n0", lent={"n2"}, away={"n2"})
+    assert sorted(plan.assignments["controller"]) == ["n0", "n1", "n2"] and not plan.stand_ins
+
+
+def test_a_single_controller_hands_its_vote_to_a_stand_in():
+    nodes = [node(0), node(1, mem=4096)]
+    plan = Planner().plan(nodes, {"controller": ["n0"]}, "n0", lent={"n0"}, away={"n0"})
+    assert plan.assignments["controller"] == ["n0"] and plan.stand_ins == ["n1"]
+    # The stand-in leads for a while; the place stays with n0 all the same.
+    plan = Planner().plan(nodes, {"controller": ["n0"]}, "n1", lent={"n0"}, away={"n0"})
+    assert plan.assignments["controller"] == ["n0"]
+
+
+def test_a_loan_lasts_while_its_job_runs_and_ends_once_the_node_votes_again():
+    from opstend.cluster import lent_votes
+    from opstend.cluster.placement import Placement
+    from opstend.core.store import Store
+
+    store = Store()
+    for i in range(4):
+        store.put("node", f"n{i}", node(i).model_dump(mode="json"))
+    store.put("job", "j1", {"id": "j1", "state": "running"})
+    store.put(lent_votes.KIND, "n0", lent_votes.lend("n0", "j1", "linux:a"))
+    assert lent_votes.state(store) == ({"n0"}, {"n0"})
+    plan = Placement(assignments={"controller": ["n0", "n1", "n2"]}, stand_ins=["n3"])
+    assert lent_votes.voters(plan, {"n0"}) == ["n1", "n2", "n3"]
+    assert lent_votes.ended(store, ["n1", "n2", "n3"]) == []
+    # The job ends however it ended; the node is down after going back: still away.
+    store.put("job", "j1", {"id": "j1", "state": "rolled_back"})
+    store.put("node", "n0", {**store.get("node", "n0"), "state": "down"})
+    assert lent_votes.state(store) == ({"n0"}, {"n0"})
+    # Healthy again: it votes, and once it does, the loan is over.
+    store.put("node", "n0", {**store.get("node", "n0"), "state": "healthy"})
+    assert lent_votes.state(store) == ({"n0"}, set())
+    assert lent_votes.voters(plan, set()) == ["n0", "n1", "n2"]
+    assert lent_votes.ended(store, ["n1", "n2", "n3"]) == []
+    assert lent_votes.ended(store, ["n0", "n1", "n2", "n3"]) == ["n0"]

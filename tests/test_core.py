@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, time, timedelta
+from typing import Any
 
 import pytest
 
@@ -116,14 +117,14 @@ def test_governor_respects_autonomy_and_kill_switch():
 # -- jobs -----------------------------------------------------------------
 
 
-def _engine(state: dict, fail: str | None = None, leader=lambda: True):
+def _engine(state: dict, fail: str | None = None, leader=lambda: True, error: Any = "boom"):
     store = Store()
     reg = ActionRegistry()
 
     def make(name):
         async def execute(params, ctx):
             if name == fail:
-                raise RuntimeError("boom")
+                raise RuntimeError(error)
             state[name] = params.get("value", True)
             return {"before": None}
 
@@ -192,6 +193,22 @@ async def test_failure_rolls_back_completed_steps():
         StepState.ROLLED_BACK,
         StepState.FAILED,
     ]
+
+
+async def test_why_a_step_failed_is_shown_in_the_readers_language():
+    """Seen in the lab: a German page said "After the update these services failed"."""
+    from opstend import i18n
+
+    said = i18n.tr("These applications did not start again: {apps}.", apps="Wiki")
+    engine, store = _engine({}, fail="a", error=said)
+    job = await engine.preview(
+        Job(title="t", category="power", target="g1", steps=[Step(action="a")]),
+        auto_approve=True,
+    )
+    await engine.run(job.id)
+    shown = i18n.localize(store.get("job", job.id), "de")["steps"][0]["error"]
+    german = i18n.catalog("de")["These applications did not start again: {apps}."]
+    assert shown == german.format(apps="Wiki") != str(said)
 
 
 async def test_idempotency_key_returns_existing_job():
@@ -307,9 +324,52 @@ def test_only_actions_with_a_way_back_claim_one():
     registry = ActionRegistry()
     store = Store()
     actions.register(registry, store, actions.LiveBackend(store, {}, {}, {}))
-    assert not registry.get("host.patch").reversible
+    # An update goes back only to the snapshot its job took (updates.host_way_back).
+    assert registry.get("host.patch").reversible
+    assert not registry.get("host.update_check").reversible
     assert registry.get("vpn.access").reversible
     import inspect
 
     undo = inspect.getsource(actions.LiveBackend.undo)
     assert all(f'"{name}"' in undo for name in actions.LiveBackend.reversible)
+
+
+async def test_a_leader_that_lost_the_lead_during_a_step_saves_nothing_more_of_the_job():
+    """Two nodes never write one job at once: the new leader carries it on."""
+    state: dict = {}
+    leads = {"now": True}
+    engine, _ = _engine(state, leader=lambda: leads["now"])
+
+    async def hand_over(params, ctx):
+        leads["now"] = False  # e.g. it gave its vote away (cluster.lent_votes)
+        return {}
+
+    engine.registry.register(
+        FunctionAction("host.update_vote", "patch", describe=lambda p: "v", execute=hand_over)
+    )
+    job = await engine.preview(
+        Job(title="t", category="patch", target="g1",
+            steps=[Step(action="host.update_vote"), Step(action="a")]),
+        auto_approve=True,
+    )  # fmt: skip
+    await engine.run(job.id)
+    saved = engine.get(job.id)
+    assert saved.state == JobState.RUNNING and saved.steps[0].state == StepState.RUNNING
+    assert "a" not in state
+
+
+async def test_steps_done_under_an_earlier_leader_are_taken_back_too():
+    state: dict = {}
+    engine, _ = _engine(state, fail="c")
+    job = await engine.preview(
+        Job(title="t", category="power", target="g1",
+            steps=[Step(action="a"), Step(action="c")]),
+        auto_approve=True,
+    )  # fmt: skip
+    job.state = JobState.SCHEDULED
+    job.steps[0].state, job.steps[0].output = StepState.DONE, {"before": None}
+    state["a"] = True
+    await engine._save(job)
+    done = await engine.run(job.id)
+    assert done.state == JobState.ROLLED_BACK and "a" not in state
+    assert [s.state for s in done.steps] == [StepState.ROLLED_BACK, StepState.FAILED]

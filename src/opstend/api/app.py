@@ -77,7 +77,7 @@ from opstend.network import modules as network_modules
 from opstend.network import plantuml
 from opstend.runtime import Runtime
 from opstend.security import fleet as security_scan
-from opstend.updates import host_mode, releases
+from opstend.updates import host_mode, host_way_back, releases
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
 from opstend.zorec.toolbox import Toolbox
@@ -1326,8 +1326,12 @@ def build_app(rt: Runtime) -> FastAPI:
         for w in waves:
             for tid in w.targets:
                 action = actions_for[tid]
+                after: list[Step] = []
                 if action == "host.patch":
-                    step = Step(action=action, params={"host": tid, "security_only": False})
+                    found = host_way_back.steps(tid, False, host_way_back.find(rt.store, tid))
+                    at = next(i for i, x in enumerate(found) if x.action == "host.patch")
+                    steps += found[:at]
+                    step, after = found[at], found[at + 1 :]
                 elif action == "network.device_upgrade":
                     step = Step(action=action, params={"device": tid})
                 elif action == "self.update":
@@ -1342,6 +1346,7 @@ def build_app(rt: Runtime) -> FastAPI:
                     "Wave {w_index_1}: {names_tid}", w_index_1=w.index + 1, names_tid=names[tid]
                 )
                 steps.append(step)
+                steps += after
         job = await rt.engine.preview(
             Job(
                 title=tr("Coordinated update of {len_steps} systems", len_steps=len(steps)),

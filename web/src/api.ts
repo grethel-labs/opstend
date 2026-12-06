@@ -111,7 +111,7 @@ export type Host = {
   id: string; name: string; platform: "proxmox" | "linux" | "unifi"; address: string; site: string;
   os: string; version: string; health: Health; capacity: Resources; usage: Usage; observed: Observed;
   tags: string[]; guests?: number; running?: number; updates?: number; stale?: boolean;
-  update_problem?: "" | "tools" | "refresh" | "list";
+  update_problem?: "" | "tools" | "refresh" | "list" | "sandbox" | "fetching";
 };
 
 export type Nic = { name: string; mac: string | null; bridge: string | null; vlan: number | null; ips: string[]; firewall: boolean };

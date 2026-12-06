@@ -29,7 +29,7 @@ from opstend.core.models import (
 )
 from opstend.core.store import Store
 from opstend.network import analysis, graph
-from opstend.updates import releases
+from opstend.updates import host_security, releases
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -76,7 +76,10 @@ class Fleet:
         return sorted(gone, key=lambda f: f.resolved_at or f.first_seen, reverse=True)
 
     def updates(self) -> list[Update]:
+        """Every pending update. Where the package manager does not mark security
+        updates, OpsTend's vulnerability data does (see `updates.host_security`)."""
         found = self._all("update", Update)
+        host_security.mark(self.store, found, self.store.list("host"), self.findings())
         return found + releases.offers(self.store.meta(releases.META), self.nodes())
 
     def tunnels(self) -> list[Tunnel]:

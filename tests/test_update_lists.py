@@ -8,8 +8,11 @@ import asyncio
 from opstend.adapters.linux import (
     REFRESH_EVERY,
     RETRY_AFTER,
+    RETRY_BUSY,
     STALE_AFTER,
+    ZYPPER_LOCKED,
     Linux,
+    UpdatesUnknown,
     parse_dnf_security,
 )
 from opstend.adapters.runner import CommandError, Result
@@ -19,14 +22,15 @@ class Machine:
     ssh = None
 
     def __init__(self, answers):
-        self.answers, self.ran = answers, []
+        self.answers, self.ran, self.envs = answers, [], {}
 
-    async def run(self, argv, *, check=True, **_):
+    async def run(self, argv, *, check=True, env=None, **_):
         self.ran.append(" ".join(argv))
-        code, out = self.answers.get(" ".join(argv), (0, ""))
+        self.envs[" ".join(argv)] = env
+        code, out, *err = self.answers.get(" ".join(argv), (0, ""))
         if check and code != 0:
             raise CommandError(argv, code, "no")
-        return Result(argv, code, out, "")
+        return Result(argv, code, out, err[0] if err else "")
 
 
 def linux(manager, answers=None):
@@ -55,12 +59,15 @@ async def test_the_package_lists_are_fetched_now_and_then_and_not_each_time():
     assert machine.ran.count("apk update -q") == 2
 
 
-async def test_a_machine_reached_over_ssh_is_left_alone():
-    adapter, machine = linux("apt")
-    machine.ssh = ["ssh", "x"]
-    await adapter.updates()
-    await settle(adapter)
-    assert not any(c.startswith("apt-get -q -o") for c in machine.ran)
+async def test_a_machine_reached_over_ssh_gets_fresh_lists_too():
+    """Machines managed only over SSH were never refreshed: Alpine showed old lists, and
+    Arch showed none at all after a reboot emptied /tmp."""
+    for manager, command in (("apt", "apt-get -q -o"), ("apk", "apk update -q")):
+        adapter, machine = linux(manager)
+        machine.ssh = ["ssh", "x"]
+        await adapter.updates()
+        await settle(adapter)
+        assert any(c.startswith(command) for c in machine.ran), manager
 
 
 async def test_lists_that_cannot_be_fetched_are_reported_once_they_are_old():
@@ -111,6 +118,44 @@ async def test_package_manager_calls_do_not_run_into_each_other():
     await settle(adapter)
     machine.answers["zypper -q list-updates"] = (7, "")  # someone else is using zypper
     assert await adapter.updates() == first
+
+
+async def test_the_reboot_question_waits_for_no_refresh_and_a_busy_zypper_is_asked_again_soon():
+    """Seen in the lab on openSUSE Leap: right after looking for updates, the inventory
+    asked `zypper needs-rebooting` while the lists were being fetched; zypper refused the
+    fetch (locked), and the lists stayed months old for another hour."""
+    adapter, machine = linux(
+        "zypper", {"zypper -q list-updates": (0, "v | repo | a | 1 | 2 | x\n"),
+                   "zypper needs-rebooting": (102, "")}
+    )  # fmt: skip
+    release = asyncio.Event()
+    quick = machine.run
+
+    async def slow(argv, **options):
+        if argv[-1] == "refresh":
+            await release.wait()
+        return await quick(argv, **options)
+
+    machine.run = slow
+    assert await adapter.reboot_required() is True
+    await adapter.updates()
+    machine.ran.clear()
+    assert await adapter.reboot_required() is True, "the last answer stands"
+    assert machine.ran == []
+    release.set()
+    await settle(adapter)
+    # Someone else holds zypper's lock: try again in a minute, and that is no news.
+    machine.answers["zypper -n -q refresh"] = (ZYPPER_LOCKED, "")
+    adapter.now += REFRESH_EVERY + 1
+    await adapter.updates()
+    await settle(adapter)
+    assert adapter._lists_problem() == ""
+    assert adapter._refresh_due <= adapter.now + RETRY_BUSY
+    machine.answers["zypper -n -q refresh"] = (0, "")
+    adapter.now += RETRY_BUSY + 1
+    await adapter.updates()
+    await settle(adapter)
+    assert adapter._refreshed_at == adapter.now
 
 
 async def report(adapter):
@@ -167,3 +212,90 @@ def test_security_updates_are_recognised_with_dnf_4_and_dnf_5():
     )
     assert parse_dnf_security(dnf4) == {"curl"}
     assert parse_dnf_security(dnf5) == {"libssh", "kernel-modules-core"}
+
+
+async def test_arch_keeps_its_copy_of_the_lists_where_a_reboot_does_not_empty_it():
+    adapter, machine = linux("pacman", {"checkupdates": (2, "")})
+    await adapter.updates()
+    await settle(adapter)
+    for command in ("checkupdates", "checkupdates --nosync"):
+        assert machine.envs[command] == {"CHECKUPDATES_DB": "/var/cache/opstend/checkupdates"}
+    assert not any(c.startswith("pacman -Sy") for c in machine.ran)
+
+
+async def unknown_because(adapter) -> str:
+    try:
+        await adapter.updates()
+    except UpdatesUnknown as exc:
+        return exc.why
+    raise AssertionError("no updates were claimed")
+
+
+async def test_arch_without_a_copy_of_the_lists_says_why_and_never_none():
+    adapter, _ = linux("pacman", {"checkupdates --nosync": (1, ""), "checkupdates": (2, "")})
+    assert await unknown_because(adapter) == "fetching"  # the first copy is on its way
+    # Fetching it fails: fakeroot is missing, or the sandbox cannot work in a container.
+    for stderr, why in (
+        ("==> ERROR: Cannot find the fakeroot binary.", "tools"),
+        ("error: switching to sandbox user 'alpm' failed!", "sandbox"),
+        ("error: failed retrieving file 'core.db'", "refresh"),
+    ):
+        adapter, _ = linux(
+            "pacman", {"checkupdates --nosync": (1, ""), "checkupdates": (1, "", stderr)}
+        )
+        adapter._keep_lists_fresh()
+        await settle(adapter)
+        assert await unknown_because(adapter) == why, stderr
+        assert adapter._lists_problem() == why
+
+
+async def test_arch_in_a_container_is_told_what_pacman_needs():
+    def facts(answers):
+        base = {"cat /etc/os-release": (0, "ID=arch\n"), "uname -n -m -r": (0, "a 6.1 x86_64")}
+        adapter, _ = linux("pacman", {**base, **answers})
+        return adapter
+
+    lxc = {"cat /run/systemd/container": (0, "lxc\n")}
+    assert (await facts(lxc).detect()).pacman_problem == "sandbox"
+    off = {**lxc, "cat /etc/pacman.conf": (0, "[options]\nDisableSandbox\n")}
+    assert (await facts(off).detect()).pacman_problem == ""
+    missing = {"pacman -Q pacman-contrib fakeroot": (1, "")}
+    assert (await facts(missing).detect()).pacman_problem == "tools"
+    assert (await facts({}).detect()).pacman_problem == ""
+
+
+async def test_arch_that_lost_fakeroot_says_so_and_not_that_listing_failed():
+    """Seen in the lab: after `pacman -R fakeroot` the host said "the updates could not
+    be listed" instead of what to install, because it had fetched the lists before."""
+    adapter, machine = linux("pacman", {"checkupdates": (2, "")})
+    await adapter.updates()
+    await settle(adapter)
+    assert adapter._refreshed_at is not None
+    stderr = "==> ERROR: Cannot find the fakeroot binary."
+    machine.answers["checkupdates --nosync"] = (1, "", stderr)
+    assert await unknown_because(adapter) == "tools"  # from what checkupdates said
+    adapter.facts.pacman_problem = "tools"  # and from the inventory, when it saw it first
+    machine.answers["checkupdates --nosync"] = (1, "", "")
+    assert await unknown_because(adapter) == "tools"
+
+
+async def test_updates_known_before_stay_while_listing_fails():
+    """Seen in the lab: on a machine short of memory `zypper list-updates` was killed
+    once; the host then showed no updates and the planned security update was withdrawn
+    as "no longer needed"."""
+    adapter, machine = linux(
+        "apk",
+        {
+            "apk -u list": (
+                0,
+                "musl-1.2.5-r13 x86_64 {musl} (MIT) [upgradable from: musl-1.2.5-r12]\n",
+            )
+        },
+    )
+    adapter.distro = "alpine"
+    found = await report(adapter)
+    assert [u.id for u in found.updates] == ["linux:a:musl"] and found.hosts[0].update_problem == ""
+    machine.answers["apk -u list"] = (-9, "")
+    found = await report(adapter)
+    assert found.hosts[0].update_problem == "list"
+    assert [u.id for u in found.updates] == ["linux:a:musl"], "what was known still waits"

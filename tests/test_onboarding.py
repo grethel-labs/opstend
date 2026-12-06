@@ -282,6 +282,33 @@ async def test_ssh_sends_credentials_only_to_the_confirmed_host_key():
         await asyncio.wait_for(server.wait_closed(), 5)
 
 
+async def test_the_host_key_shown_is_ed25519_where_the_server_has_one():
+    """Seen in the lab: the RSA key was shown, while people compare the Ed25519 one."""
+    keys = [asyncssh.generate_private_key("ssh-rsa"), asyncssh.generate_private_key("ssh-ed25519")]
+    server = await asyncssh.create_server(
+        _Server, "127.0.0.1", 0, server_host_keys=keys, process_factory=_handle
+    )
+    port = server.sockets[0].getsockname()[1]
+    try:
+        seen = await host_key("127.0.0.1", port)
+        assert seen["algorithm"] == "ssh-ed25519"
+        assert seen["fingerprint"] == keys[1].get_fingerprint("sha256")
+        session = await Session.connect("127.0.0.1", seen["key"], "root", "right", port=port)
+        await session.close()
+    finally:
+        server.close()
+        await asyncio.wait_for(server.wait_closed(), 5)
+    rsa_only = await asyncssh.create_server(
+        _Server, "127.0.0.1", 0, server_host_keys=[keys[0]], process_factory=_handle
+    )
+    try:
+        seen = await host_key("127.0.0.1", rsa_only.sockets[0].getsockname()[1])
+        assert seen["algorithm"].startswith("rsa-sha2") or seen["algorithm"] == "ssh-rsa"
+    finally:
+        rsa_only.close()
+        await asyncio.wait_for(rsa_only.wait_closed(), 5)
+
+
 async def test_the_drift_check_leaves_a_running_move_alone():
     """Regression (found in the lab): enforce() removed the new hub in the middle of a move."""
     import time as _time

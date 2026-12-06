@@ -29,6 +29,8 @@ from opstend.i18n import tr
 from opstend.selfmanage import app_updates, backups, recovery
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
+from opstend.updates.host_way_back import Way
+from opstend.updates.host_way_back import steps as update_steps
 
 # Renewal starts at least 30 days before the end; this late something is wrong.
 CERT_WARNING = timedelta(days=14)
@@ -73,6 +75,8 @@ class Observations:
     workloads: list[dict[str, Any]] = field(default_factory=list)
     # Linux machine -> which updates OpsTend installs by itself (see updates.host_mode).
     update_modes: dict[str, str] = field(default_factory=dict)
+    # Linux machine -> the way back of its updates (see updates.host_way_back).
+    way_backs: dict[str, Way] = field(default_factory=dict)
 
     def name(self, oid: str) -> str:
         return self.names.get(oid, oid.split(":")[-1].split("/")[-1])
@@ -289,7 +293,7 @@ class Reconciler:
                         name=obs.name(target),
                     ),
                     tr("This machine installs all updates by itself"),
-                    [Step(action="host.patch", params={"host": target, "security_only": False})],
+                    update_steps(target, False, obs.way_backs.get(target, Way())),
                     urgent=any(f.kev and f.target == target for f in obs.findings),
                     key=f"patch:{target}",
                 )
@@ -308,7 +312,7 @@ class Reconciler:
                     tr("Security updates are available and fix a known exploited issue")
                     if urgent
                     else tr("Security updates are available"),
-                    [Step(action="host.patch", params={"host": target, "security_only": True})],
+                    update_steps(target, True, obs.way_backs.get(target, Way())),
                     urgent=urgent,
                     key=f"patch:{target}",
                 )

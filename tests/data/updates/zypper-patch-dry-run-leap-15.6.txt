@@ -1,0 +1,144 @@
+Loading repository data...
+Warning: Repository 'Update repository of openSUSE Backports' metadata expired since 2026-07-10 11:19:15 UTC.
+Warning: Repository 'Main Update Repository' metadata expired since 2026-10-13 22:33:04 UTC.
+
+    Warning: Repository metadata expired: Check if 'autorefresh' is turned on (zypper lr), otherwise
+    manually refresh the repository (zypper ref). If this does not solve the issue, it could be that
+    you are using a broken mirror or the server has actually discontinued to support the repository.
+
+Reading installed packages...
+Patch 'openSUSE-SLE-15.6-2025-3847-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-3591-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-2921-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1527-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-837-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-680-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-363-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-222-1' is optional. Use 'zypper in patch:openSUSE-SLE-15.6-2025-222' to install it, or '--with-optional' to include all optional patches.
+Patch 'openSUSE-SLE-15.6-2024-4402-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-4200-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3681-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3346-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-2007-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-2558-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2026-1410-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2026-1434-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2026-791-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-4362-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-4303-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-4293-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-4155-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-4138-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-3877-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-3847-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-3836-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-3623-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-3934-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-3591-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-3371-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-3372-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-3930-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2026-1228-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-2956-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-2921-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-2720-1' is not in the specified category.
+Warning: Patch 'openSUSE-SLE-15.6-2025-2714-1' is interactive, skipping.
+Patch 'openSUSE-SLE-15.6-2025-2301-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-2239-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-2780-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-2237-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1733-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1527-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1648-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1375-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1394-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1714-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1217-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1198-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1291-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1739-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1130-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1353-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1016-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-915-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1242-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1245-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-794-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-969-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-837-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1728-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-832-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-680-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-626-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-501-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-508-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-363-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-358-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-547-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-222-1' is optional. Use 'zypper in patch:openSUSE-SLE-15.6-2025-222' to install it, or '--with-optional' to include all optional patches.
+Patch 'openSUSE-SLE-15.6-2025-135-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-77-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-42-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-10-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-79-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-4402-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-4378-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-4224-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-4244-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-4337-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-4200-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3935-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3812-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3865-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3896-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3681-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3726-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3589-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3450-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3504-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3476-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3346-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3300-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3659-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3239-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3583-1' is not in the specified category.
+Warning: Patch 'openSUSE-SLE-15.6-2024-3512-1' is interactive, skipping.
+Patch 'openSUSE-SLE-15.6-2024-3597-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2024-3528-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-1376-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-2007-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2026-912-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2026-863-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2026-844-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2025-2558-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2026-407-1' is not in the specified category.
+Patch 'openSUSE-SLE-15.6-2026-1113-1' is not in the specified category.
+Warning: Patch 'openSUSE-SLE-15.6-2026-1040-1' is interactive, skipping.
+Patch 'openSUSE-2025-464-1' is not in the specified category.
+Patch 'openSUSE-2025-234-1' is not in the specified category.
+Resolving package dependencies...
+
+The following 63 packages are going to be upgraded:
+  apparmor-abstractions apparmor-parser boost-license1_66_0 coreutils crypto-policies curl elfutils glib2-tools glibc gpg2 iputils krb5 libabsl2401_0_0 libapparmor1 libasm1 libaugeas0 libblkid1 libboost_system1_66_0 libboost_thread1_66_0 libbrotlicommon1 libbrotlidec1 libcurl4 libdw1 libelf1 libexpat1 libfa1 libfdisk1 libgcrypt20 libgio-2_0-0 libglib-2_0-0 libgmodule-2_0-0 libgobject-2_0-0 liblzma5 libmount1 libnghttp2-14 libopenssl3 libprocps8 libprotobuf-lite25_1_0 libsmartcols1 libsqlite3-0 libssh4 libssh-config libsystemd0 libtasn1 libtasn1-6 libudev1 libuuid1 libxml2-2 libz1 openssl-3 pam pam-config perl-base procps rsync sudo systemd systemd-sysvcompat tar update-alternatives util-linux util-linux-systemd xz
+
+The following 88 NEW patches are going to be installed:
+  openSUSE-SLE-15.6-2024-3204 openSUSE-SLE-15.6-2024-3216 openSUSE-SLE-15.6-2024-3501 openSUSE-SLE-15.6-2024-3745 openSUSE-SLE-15.6-2024-3925 openSUSE-SLE-15.6-2024-3943 openSUSE-SLE-15.6-2024-4035 openSUSE-SLE-15.6-2024-4254 openSUSE-SLE-15.6-2024-4288 openSUSE-SLE-15.6-2025-1134 openSUSE-SLE-15.6-2025-1137 openSUSE-SLE-15.6-2025-1201 openSUSE-SLE-15.6-2025-1334 openSUSE-SLE-15.6-2025-1367 openSUSE-SLE-15.6-2025-1438 openSUSE-SLE-15.6-2025-1456 openSUSE-SLE-15.6-2025-1511 openSUSE-SLE-15.6-2025-1534 openSUSE-SLE-15.6-2025-1550 openSUSE-SLE-15.6-2025-156 openSUSE-SLE-15.6-2025-1702 openSUSE-SLE-15.6-2025-1776 openSUSE-SLE-15.6-2025-2013 openSUSE-SLE-15.6-2025-2027 openSUSE-SLE-15.6-2025-2080 openSUSE-SLE-15.6-2025-2167 openSUSE-SLE-15.6-2025-2177 openSUSE-SLE-15.6-2025-2229 openSUSE-SLE-15.6-2025-2244 openSUSE-SLE-15.6-2025-2259 openSUSE-SLE-15.6-2025-2311 openSUSE-SLE-15.6-2025-2314 openSUSE-SLE-15.6-2025-2362 openSUSE-SLE-15.6-2025-2430 openSUSE-SLE-15.6-2025-2447 openSUSE-SLE-15.6-2025-2536 openSUSE-SLE-15.6-2025-2672 openSUSE-SLE-15.6-2025-2734 openSUSE-SLE-15.6-2025-2758 openSUSE-SLE-15.6-2025-2964 openSUSE-SLE-15.6-2025-2970 openSUSE-SLE-15.6-2025-3198 openSUSE-SLE-15.6-2025-3268 openSUSE-SLE-15.6-2025-3369 openSUSE-SLE-15.6-2025-3442 openSUSE-SLE-15.6-2025-348 openSUSE-SLE-15.6-2025-3624 openSUSE-SLE-15.6-2025-369 openSUSE-SLE-15.6-2025-3699 openSUSE-SLE-15.6-2025-401 openSUSE-SLE-15.6-2025-404 openSUSE-SLE-15.6-2025-4092 openSUSE-SLE-15.6-2025-4236 openSUSE-SLE-15.6-2025-430 openSUSE-SLE-15.6-2025-4308 openSUSE-SLE-15.6-2025-4511 openSUSE-SLE-15.6-2025-548 openSUSE-SLE-15.6-2025-582 openSUSE-SLE-15.6-2025-741 openSUSE-SLE-15.6-2025-746 openSUSE-SLE-15.6-2026-1065 openSUSE-SLE-15.6-2026-115 openSUSE-SLE-15.6-2026-1166 openSUSE-SLE-15.6-2026-1177 openSUSE-SLE-15.6-2026-1215 openSUSE-SLE-15.6-2026-1310 openSUSE-SLE-15.6-2026-1350 openSUSE-SLE-15.6-2026-1369 openSUSE-SLE-15.6-2026-18 openSUSE-SLE-15.6-2026-215 openSUSE-SLE-15.6-2026-224 openSUSE-SLE-15.6-2026-286 openSUSE-SLE-15.6-2026-312 openSUSE-SLE-15.6-2026-338 openSUSE-SLE-15.6-2026-371 openSUSE-SLE-15.6-2026-373 openSUSE-SLE-15.6-2026-374 openSUSE-SLE-15.6-2026-391 openSUSE-SLE-15.6-2026-432 openSUSE-SLE-15.6-2026-434 openSUSE-SLE-15.6-2026-50 openSUSE-SLE-15.6-2026-570 openSUSE-SLE-15.6-2026-77 openSUSE-SLE-15.6-2026-779 openSUSE-SLE-15.6-2026-783 openSUSE-SLE-15.6-2026-803 openSUSE-SLE-15.6-2026-826 openSUSE-SLE-15.6-2026-885
+
+63 packages to upgrade.
+
+Package download size:    30.4 MiB
+
+Package install size change:
+              |      91.0 MiB  required by to be installed packages
+    -4.4 KiB  |  -   91.0 MiB  released by to be removed packages
+
+Backend:  classic_rpmtrans --dry-run
+Continue? [y/n/v/...? shows all options] (y): y
+
+Checking for file conflicts: [...done]
+Warning: 63 packages had to be excluded from file conflicts check because they are not yet downloaded.
+
+    Note: Checking for file conflicts requires not installed packages to be downloaded in advance in
+    order to access their file lists. See option '--download-in-advance / --dry-run --download-only'
+    in the zypper manual page for details.
+
