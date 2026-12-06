@@ -128,7 +128,7 @@ log = logging.getLogger("opstend")
 
 UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 # What this version does that the rest of the cluster relies on.
-FEATURES = ["fence", releases.FEATURE, views.FEATURE, datakey.FEATURE]
+FEATURES = ["fence", releases.FEATURE, views.FEATURE, datakey.FEATURE, selfupdate.RUNTIME_FEATURE]
 RELEASE_CHECK = timedelta(hours=6)
 SOON_SECONDS = 2.0  # when a background task could not run yet
 VIEW_TIMEOUT = 5.0  # for a view to arrive, plus time for its size
@@ -804,6 +804,7 @@ class Runtime:
                             "usage": local_resources()[1].model_dump(),
                             "host_id": next(iter(self.own_hosts()), None),
                             "features": FEATURES,
+                            "python": selfupdate.runtime(),
                             "update_result": selfupdate.read_result(),
                             "data_keys": sorted(self.vault.ring),
                             "recovery_copy": next(
@@ -1947,6 +1948,7 @@ class Runtime:
             if node.id == self.config.node.id:
                 node.last_seen, node.version = now, __version__
                 node.features = FEATURES
+                node.python = selfupdate.runtime()
                 node.update_result = selfupdate.read_result()
                 node.data_keys = sorted(self.vault.ring)
                 node.capacity, node.usage = local_resources()
@@ -1992,6 +1994,7 @@ class Runtime:
                 # From the first record on: an update asked for right after setup
                 # otherwise found a node that seemed too old to update itself.
                 features=FEATURES,
+                python=selfupdate.runtime(),
             )
             await self.write(
                 {"op": "put", "kind": "node", "id": me.id, "data": me.model_dump(mode="json")}

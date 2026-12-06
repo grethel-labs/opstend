@@ -153,6 +153,8 @@ class Node(Stored):
     data_keys: list[str] = Field(default_factory=list)
     # What this node's version can do that others rely on, e.g. "fence".
     features: list[str] = Field(default_factory=list)
+    # The Python it runs on: {"version": "3.15.2", "own": True} where OpsTend brought it.
+    python: dict[str, Any] | None = None
 
 
 # --- Compute ---------------------------------------------------------------

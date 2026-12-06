@@ -10,7 +10,7 @@
 #      and init system (systemd or OpenRC),
 #   2. downloads the release wheel and SHA256SUMS from GitHub and verifies the checksum;
 #      with cosign installed it also verifies the Sigstore signature of SHA256SUMS,
-#   3. installs uv and a standalone Python 3.13 into /opt/opstend (nothing system-wide),
+#   3. installs uv and a standalone Python 3.15 into /opt/opstend (nothing system-wide),
 #   4. creates the unprivileged user `opstend`, the data and config directories,
 #   5. installs and starts the services: `opstend` (web app, API, automation; unprivileged)
 #      and `opstend-agent` (root, Unix socket only).
@@ -178,9 +178,13 @@ if [ ! -x "$PREFIX/bin/uv" ]; then
   install -m 0755 "$TMP/uv-$UVTRIPLE/uv" "$PREFIX/bin/uv"
 fi
 export UV_PYTHON_INSTALL_DIR="$PREFIX/python" UV_CACHE_DIR="$PREFIX/cache"
-PYTHON=3.13
+# A fixed Python (python-build-standalone 20261110). The uv above knows each build of it
+# with its SHA-256 and refuses a download that does not match. 3.15 lets OpsTend choose
+# the TLS key exchange per connection (opstend.tlsgroups). Keep in step with
+# updates/selfupdate.py (PYTHON); older Pythons in $PREFIX/python stay for rollbacks.
+PYTHON=3.15.2
 SYSTEM_PYTHON=no
-if ! retry "$PREFIX/bin/uv" python install -q 3.13; then
+if ! retry "$PREFIX/bin/uv" python install -q "$PYTHON"; then
   # Not every platform has a standalone Python (32-bit x86 has none): use the distribution's.
   say "no standalone Python for this platform; using the distribution's"
   need python3 || pkg_install python3
