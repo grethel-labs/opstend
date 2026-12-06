@@ -435,18 +435,20 @@ def _on_terminal() -> bool:
     """Whether a secret can be shown to a person: output goes to a terminal, and the
     terminal itself can be opened (see `_show_secret`)."""
     try:
-        with open("/dev/tty", "w"):
-            return sys.stdout.isatty()
+        os.close(os.open("/dev/tty", os.O_WRONLY | os.O_NOCTTY))
     except OSError:
         return False
+    return sys.stdout.isatty()
 
 
 def _show_secret(text: str) -> None:
     """Write to the terminal device itself, never to the output stream: a redirection,
     a pipe, a log of the service manager or `script` of a wrapper never sees it."""
-    with open("/dev/tty", "w") as terminal:
-        terminal.write(text)
-        terminal.flush()
+    fd = os.open("/dev/tty", os.O_WRONLY | os.O_NOCTTY)
+    try:
+        os.write(fd, text.encode())
+    finally:
+        os.close(fd)
 
 
 def _emergency_reset(args: argparse.Namespace) -> int:

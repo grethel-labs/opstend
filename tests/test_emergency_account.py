@@ -624,25 +624,11 @@ def test_the_command_is_listed_and_documented():
     assert args.command == "emergency-reset" and args.user == "Bert" and args.confirm == ""
 
 
-def test_the_password_is_written_to_the_terminal_device_not_to_the_output(monkeypatch, tmp_path):
+def test_the_password_is_written_to_the_terminal_device_not_to_the_output(monkeypatch):
     """`_show_secret` opens the terminal itself: output that is redirected never has it."""
-    opened = []
-
-    class Device:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            return False
-
-        def write(self, text):
-            opened.append(text)
-
-        def flush(self):
-            pass
-
-    monkeypatch.setattr(
-        "builtins.open", lambda path, mode="r", *a, **k: (opened.append(path), Device())[1]
-    )
+    calls = []
+    monkeypatch.setattr(os, "open", lambda path, flags: calls.append(("open", path)) or 99)
+    monkeypatch.setattr(os, "write", lambda fd, data: calls.append(("write", fd, data)))
+    monkeypatch.setattr(os, "close", lambda fd: calls.append(("close", fd)))
     cli._show_secret("secret-text")
-    assert opened == ["/dev/tty", "secret-text"]
+    assert calls == [("open", "/dev/tty"), ("write", 99, b"secret-text"), ("close", 99)]
