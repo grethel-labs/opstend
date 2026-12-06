@@ -118,12 +118,16 @@ def test_a_passed_build_can_be_corrected_with_a_hint_and_the_old_draft_loses_its
 
 
 def test_reading_a_reply_stays_fast_for_hostile_text():
-    import time
+    """Patterns that backtrack crawl on such text; reading it must grow only with its
+    length, and stay well under a second (CPU time, see growth).
+    """
+    from growth import LINEAR_AT_MOST, cpu_seconds, growth
 
-    hostile = "<think>" * 20_000 + "```yaml\n" * 5_000 + "id:" + " " * 40_000
-    started = time.perf_counter()
-    draft.split_reply(hostile)
-    assert time.perf_counter() - started < 0.5
+    def hostile(n):
+        return "<think>" * 20_000 * n + "```yaml\n" * 5_000 * n + "id:" + " " * 40_000 * n
+
+    assert growth(draft.split_reply, hostile, 4) < LINEAR_AT_MOST
+    assert cpu_seconds(lambda: draft.split_reply(hostile(1)), repeat=3) < 0.5
 
 
 def test_a_reply_is_split_as_before():
