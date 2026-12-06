@@ -50,7 +50,7 @@ Einen Dienst-Container zu reparieren darf nie denselben Dienst brauchen.
 | KI-Modell | keiner | der Modell-Dienst auf eigener Hardware oder das KI-Gateway *(gibt es)* | externe KI-API *(gibt es)* | keiner: ohne Modell arbeitet Zorec nach seinen Regeln *(gibt es)* |
 | Zugänge für KI | keiner | der Zugangs-Vermittler *(nicht gebaut)* | keiner | keiner |
 | Backups | jede Nacht auf einen anderen Host der Flotte *(gibt es)* | keiner | eine Kopie außerhalb der Flotte auf S3 oder SFTP *(gibt es)* | keiner |
-| Schwachstellendaten | keiner | der advisories-Dienst *(gibt es)* | advisories anderswo betrieben oder ein eigener Dienst mit demselben Vertrag *(gibt es)* | keiner |
+| Schwachstellendaten | keiner | der advisories-Dienst, von OpsTend selbst eingerichtet *(gibt es)* | advisories anderswo betrieben oder ein eigener Dienst mit demselben Vertrag *(gibt es)* | keiner; ohne Dienst sagt die Seite, seit wann die Daten fehlen |
 | Gemeinsamer Speicher | keiner | ein Speicher-Pool *(nicht gebaut)* | keiner | keiner |
 | Öffentlicher Zugang | keiner | Caddy auf einem Eingangsknoten, Zertifikate per ACME, offen oder auf Adressbereiche beschränkt, ohne vorgeschaltete Anmeldung *(gibt es)* | eigener Reverse-Proxy; OpsTend listet die Routen dafür *(gibt es)* | keiner: ohne Eingang ist nichts veröffentlicht |
 

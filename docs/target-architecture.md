@@ -48,7 +48,7 @@ Repairing a service container must never need that same service.
 | AI model | none | the model service on your hardware, or the AI gateway *(exists)* | an external API *(exists)* | none: without a model Zorec works by its rules *(exists)* |
 | Credentials for AI | none | the credential broker *(not built)* | none | none |
 | Backups | every night to another host of the fleet *(exists)* | none | a copy outside the fleet on S3 or SFTP *(exists)* | none |
-| Vulnerability data | none | the advisories service *(exists)* | advisories run elsewhere, or a service of your own with the same contract *(exists)* | none |
+| Vulnerability data | none | the advisories service, set up by OpsTend itself *(exists)* | advisories run elsewhere, or a service of your own with the same contract *(exists)* | none; without a service the page says since when the data is unavailable |
 | Shared storage | none | a storage pool *(not built)* | none | none |
 | Public entry | none | Caddy on an entry node, certificates by ACME, open or limited to address ranges, without sign-in in front *(exists)* | your own reverse proxy; OpsTend lists the routes for it *(exists)* | none: without an entry nothing is published |
 
