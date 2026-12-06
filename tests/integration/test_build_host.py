@@ -52,7 +52,9 @@ def leftovers(build_id: str) -> list[str]:
 
 
 async def test_an_image_is_built_sealed_in_scanned_and_carried(commit):
-    containerfile = open(os.path.join(os.path.dirname(__file__), "source-build", "Containerfile")).read()
+    containerfile = open(
+        os.path.join(os.path.dirname(__file__), "source-build", "Containerfile")
+    ).read()
     req = image.Request(
         build_id="ci1",
         repository=REPOSITORY,
