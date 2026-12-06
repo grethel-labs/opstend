@@ -68,6 +68,13 @@ der Stand von OpsTend aus einer älteren Kopie wiederhergestellt wurde - erschei
 nicht, da seine Version nicht bekannt ist. Hält ein Rechner nichts mehr von der Anwendung,
 wird auch das neueste Backup als einfache Dateien (`.current/`) dort entfernt.
 
+**Eine Anwendung entfernen.** Behältst du ihre Daten, bleiben auch ihre Backups. Entfernst
+du sie mit ihren Daten, gehen auch ihre Backups auf deinen Rechnern: auf jedem Rechner,
+der eines hält, auch dort, wo die Anwendung nur lief, samt ihren Einträgen und ihrem
+Passwort. Ein Rechner, der gerade weg ist, wird geleert, sobald er zurück ist; bis dahin
+kommt kein neues Backup einer Anwendung gleichen Namens dorthin. Kopien außerhalb der
+Flotte bleiben; lösche sie dort, wenn du sie nicht mehr brauchst.
+
 ## Der Wiederherstellungstest
 
 Ein Backup zählt erst, wenn es wiederhergestellt wurde. Der Test startet die Anwendung aus
