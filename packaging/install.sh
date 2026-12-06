@@ -215,7 +215,12 @@ REL="$PREFIX/releases/$VERSION"
 if [ ! -x "$REL/bin/opstend" ] || [ -n "$WHEEL_FILE" ]; then
   [ -x "$REL/bin/python" ] || "$PREFIX/bin/uv" venv -q --python "$PYTHON" "$REL"
   EXTRA_INDEX=""
-  [ "$ARCH" = "armv7" ] && EXTRA_INDEX="--extra-index-url https://www.piwheels.org/simple"
+  # piwheels builds for armv7 only for the Pythons of Raspberry Pi OS (3.13 and older so
+  # far). For a newer Python, PyPI has armv7 wheels for nearly everything, and the rest
+  # (cffi, PyYAML) builds here with the tools above.
+  if [ "$ARCH" = "armv7" ] && "$REL/bin/python" -I -c 'import sys; sys.exit(sys.version_info >= (3, 14))'; then
+    EXTRA_INDEX="--extra-index-url https://www.piwheels.org/simple"
+  fi
   # Every dependency at the version this release was tested with (its uv.lock travels in
   # the package); a package that came out an hour ago never reaches a node.
   CONSTRAINTS=""

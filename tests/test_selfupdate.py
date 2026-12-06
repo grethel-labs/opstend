@@ -557,3 +557,40 @@ def test_what_a_node_says_about_its_python_is_checked():
     assert _python_of({"version": "3.13.18", "own": "yes"}) == {"version": "3.13.18", "own": False}
     assert _python_of({"version": "3.15; rm -rf /"}) is None
     assert _python_of(None) is None
+
+
+def test_piwheels_only_for_the_pythons_it_builds_for(tmp_path, monkeypatch):
+    """Regression: on armv7, piwheels (no cp315 builds) shadowed PyPI's armv7 wheels
+    and the source of PyYAML, and the install on 3.15 failed.
+    """
+    import subprocess
+
+    from opstend.updates import selfupdate
+
+    def venv(version: str) -> Path:
+        dest = tmp_path / version
+        dest.mkdir()
+        (dest / "pyvenv.cfg").write_text(f"implementation = CPython\nversion_info = {version}\n")
+        return dest
+
+    assert selfupdate.piwheels_builds_for(venv("3.13.18"))
+    assert not selfupdate.piwheels_builds_for(venv("3.15.2"))
+    ran: list = []
+
+    def run(argv, **kw):
+        ran.append(argv)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(selfupdate.subprocess, "run", run)
+    monkeypatch.setattr(selfupdate.platform, "machine", lambda: "armv7l")
+    up = selfupdate.SelfUpdater(Layout(tmp_path), "1.0.0")
+    for python, version in ((selfupdate.PYTHON, "3.15.2"), ("/old/python3", "3.13.18")):
+        dest = tmp_path / "r" / version
+        monkeypatch.setattr(selfupdate.shutil, "rmtree", lambda path: None)  # the fake venv stays
+        dest.mkdir(parents=True)
+        (dest / "pyvenv.cfg").write_text(f"version_info = {version}\n")
+        up._environment("uv", {}, python, dest, tmp_path / "w.whl", [])
+        uses = "--extra-index-url" in ran[-1]
+        assert uses == (version != "3.15.2")
+    script = (Path(__file__).resolve().parents[1] / "packaging" / "install.sh").read_text()
+    assert "sys.version_info >= (3, 14)" in script.split("piwheels.org")[0][-400:]

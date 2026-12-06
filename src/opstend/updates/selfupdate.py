@@ -95,6 +95,19 @@ def _numbers(version: str) -> tuple[int, ...]:
         return (0,)
 
 
+def piwheels_builds_for(venv: Path) -> bool:
+    """piwheels builds for armv7 only for the Pythons of Raspberry Pi OS (3.13 and older
+    so far). For a newer one, PyPI has armv7 wheels for nearly everything, and the rest
+    (cffi, PyYAML) builds on the node with the tools the installer put there.
+    """
+    try:
+        cfg = (venv / "pyvenv.cfg").read_text()
+    except OSError:
+        return True
+    found = re.search(r"^version(?:_info)?\s*=\s*([\d.]+)", cfg, re.M)
+    return found is None or _numbers(found.group(1))[:2] < (3, 14)
+
+
 def brought(root: Path = Path("/opt/opstend")) -> bool:
     """Whether this process runs on a Python OpsTend brought along (not the
     distribution's, which is used where no standalone build exists).
@@ -566,7 +579,7 @@ class SelfUpdater:
         subprocess.run(venv, check=True, env=env)
         extra = (
             ["--extra-index-url", "https://www.piwheels.org/simple"]
-            if platform.machine().startswith("armv7")
+            if platform.machine().startswith("armv7") and piwheels_builds_for(dest)
             else []
         )
         target = {**env, "VIRTUAL_ENV": str(dest)}
