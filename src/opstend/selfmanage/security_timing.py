@@ -103,9 +103,9 @@ def urgency(t: Timing) -> str:
         return tr("Urgent: fixes a high-severity flaw, {cve} (your setting)", cve=_name(f))
     if t.rule is Rule.EPSS:
         return tr(
-            "Urgent: fixes {cve}, which is likely to be exploited soon: EPSS {epss} (your setting)",
+            "Urgent: fixes {cve}, which is likely to be exploited soon: EPSS {epss:.1%} (your setting)",
             cve=_name(f),
-            epss=f"{(f.epss if f else 0) or 0:.2f}",
+            epss=(f.epss if f else 0) or 0.0,
         )
     return tr("Urgent: your setting installs every security update at once")
 
@@ -124,10 +124,10 @@ def says(t: Timing, verdict: Verdict, start: datetime | None) -> str | None:
             return tr("Runs now: fixes a high-severity flaw, {cve} (your setting)", cve=_name(f))
         if t.rule is Rule.EPSS:
             return tr(
-                "Runs now: fixes {cve}, which is likely to be exploited soon: EPSS {epss} "
+                "Runs now: fixes {cve}, which is likely to be exploited soon: EPSS {epss:.1%} "
                 "(your setting)",
                 cve=_name(f),
-                epss=f"{(f.epss if f else 0) or 0:.2f}",
+                epss=(f.epss if f else 0) or 0.0,
             )
         return tr("Runs now: your setting installs every security update at once")
     if verdict == Verdict.WAIT_WINDOW and start is not None:

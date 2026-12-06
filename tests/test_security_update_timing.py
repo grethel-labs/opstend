@@ -19,6 +19,7 @@ from opstend.core.policy import (
     Policy,
     SecurityTiming,
     SecurityUpdates,
+    Verdict,
 )
 from opstend.core.store import Store
 from opstend.core.windows import DAYS, Window
@@ -187,7 +188,7 @@ async def test_machines_that_install_all_updates_follow_the_setting_too():
          "high-severity flaw, CVE-2026-1000 (your setting)"),
         ({"min_severity": "high"}, flaw(severity=Severity.MEDIUM), None),
         ({"min_epss": 0.1}, flaw(severity=Severity.LOW, epss=0.3), "Runs now: fixes "
-         "CVE-2026-1000, which is likely to be exploited soon: EPSS 0.30 (your setting)"),
+         "CVE-2026-1000, which is likely to be exploited soon: EPSS 30.0% (your setting)"),
         ({"min_epss": 0.1}, flaw(severity=Severity.LOW, epss=0.05), None),
         # Without a released fix, an update does not close it.
         ({"min_severity": "high"}, flaw(fixed=None), None),
@@ -254,6 +255,43 @@ async def test_a_used_up_budget_stops_it():
     [incident] = incidents
     assert incident.state == "needs_operator" and "Retry budget used up" in incident.detail
     assert "Urgent: your setting installs every security update at once" in incident.detail
+
+
+async def test_a_decision_that_waits_for_a_person_neither_runs_nor_spends_the_budget():
+    """Seen in the lab: patching was set back to automatic while an urgent update waited
+    for approval. The rules judged it "runs now" every round, spent the budget each time
+    without starting anything, and called the decision "Runs now". Then the budget was
+    used up and the update stayed blocked for an hour after the person rejected it."""
+    rec, engine = setup(patch=Autonomy.PROPOSE)
+    job, _ = await patch_job(rec, engine, pending(flaw(kev=True)))
+    rec.governor.policy.autonomy[Category.PATCH] = Autonomy.AUTO
+    for minute in range(0, 60, 20):
+        again, incident = await patch_job(
+            rec, engine, pending(flaw(kev=True)), TUESDAY + timedelta(minutes=minute)
+        )
+        assert again.id == job.id and again.state == JobState.AWAITING_APPROVAL
+        assert "Urgent: fixes CVE-2026-1000" in again.reason and "Runs now" not in again.reason
+        assert incident.state == "waiting"
+    assert (
+        rec.governor.decide(Category.PATCH, HOST, urgent=True, now=TUESDAY).verdict == Verdict.RUN
+    )
+    await engine.reject(job.id, "admin")
+    later = TUESDAY + timedelta(hours=1)
+    await rec.act(rec.propose(pending(flaw(kev=True)), later), later)
+    [fresh] = engine.list(open_only=True)
+    assert fresh.id != job.id and runs_now(fresh)
+
+
+async def test_a_job_that_is_due_already_is_not_charged_again_each_round():
+    rec, engine = setup()
+    job, _ = await patch_job(rec, engine, pending(flaw(kev=True)))
+    assert runs_now(job)
+    for minute in (1, 2, 3):  # it has not started yet: another automatic job runs first
+        again, incident = await patch_job(
+            rec, engine, pending(flaw(kev=True)), TUESDAY + timedelta(minutes=minute)
+        )
+        assert again.id == job.id and incident.state == "handling"
+    assert len(rec.governor._history[f"{Category.PATCH}:{HOST}"]) == 1
 
 
 # -- a waiting job follows a changed setting -----------------------------------------------

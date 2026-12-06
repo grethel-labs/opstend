@@ -220,3 +220,26 @@ def test_a_translated_text_can_be_copied():
     for again in (copy.copy(said), copy.deepcopy(said), copy.deepcopy({"m": [said]})["m"][0]):
         assert again == said and isinstance(again, i18n.I18nStr)
         assert again.meta() == said.meta()
+
+
+def test_a_text_cleared_after_storing_is_not_shown_from_its_old_template():
+    """Seen in the lab: after the kill switch went off, a waiting job still said "Paused:
+    the kill switch is on." in every language, because its message was cleared to plain
+    text while the template of the old message stayed in the job's `i18n` map."""
+    job = Job(title=tr("Paused: the kill switch is on."), category="patch", target="t")
+    job.message = tr("Paused: the kill switch is on.")
+    job.remember_texts("title", "message")
+    stored = Job.model_validate(json.loads(json.dumps(job.model_dump(mode="json"))))
+    for lang in i18n.languages():
+        stored.remember_texts("title", "message")  # saved again as loaded: nothing lost
+        shown = i18n.localize(stored.model_dump(mode="json"), lang)
+        assert shown["message"] == shown["title"] == i18n.render(job.i18n["title"], lang)
+    stored.message = ""
+    stored.remember_texts("title", "message")
+    for lang in i18n.languages():
+        shown = i18n.localize(stored.model_dump(mode="json"), lang)
+        assert shown["message"] == ""
+        assert shown["title"] == i18n.render(job.i18n["title"], lang)
+    stored.message = "Something a person wrote"
+    stored.remember_texts("message")
+    assert i18n.localize(stored.model_dump(mode="json"), "de")["message"] == stored.message

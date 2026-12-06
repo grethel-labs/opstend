@@ -33,7 +33,7 @@ from opstend.core.models import (
     Severity,
     Update,
 )
-from opstend.core.policy import Category, Governor, SecurityTiming, Verdict
+from opstend.core.policy import Category, Decision, Governor, SecurityTiming, Verdict
 from opstend.i18n import tr
 from opstend.selfmanage import app_updates, backups, recovery, security_timing
 from opstend.selfmanage.health import ProbeResult
@@ -509,6 +509,27 @@ class Reconciler:
             reason = both(reason, p.note)
         return reason, rule is not None
 
+    def _open(self, p: Proposal) -> list[Job]:
+        """The open jobs made earlier for the same thing."""
+        if not p.key:
+            return []
+        return [job for job in self.engine.list(open_only=True) if job.idempotency_key == p.key]
+
+    def _asked(self, p: Proposal) -> bool:
+        """Whether a job for the same thing already waits for a person's approval."""
+        return any(job.state == JobState.AWAITING_APPROVAL for job in self._open(p))
+
+    def _under_way(self, p: Proposal, now: datetime) -> Job | None:
+        """A job for the same thing that runs, or that the rules started and that only
+        waits for its turn."""
+        for job in self._open(p):
+            if job.state in (JobState.RUNNING, JobState.VERIFYING):
+                return job
+            due = job.not_before is None or job.not_before <= now
+            if job.state == JobState.SCHEDULED and job.approved_by == "policy" and due:
+                return job
+        return None
+
     async def _follow(
         self, job: Job, p: Proposal, reason: str, verdict: Verdict, now: datetime
     ) -> Job:
@@ -530,10 +551,27 @@ class Reconciler:
         if not p.steps:  # something only a person can sort out
             return _incident(p, p.key or p.target, tr("Needs you."), "needs_operator")
         budget = p.budget or p.target
+        under_way = self._under_way(p, now)
+        if under_way is not None:
+            # Started already: the rules said their part then. Asked again, the cooldown
+            # of that start would call it blocked and send "needs you" while it runs.
+            return Incident(
+                id=p.key or under_way.id,
+                target=p.target,
+                title=p.title,
+                detail=under_way.reason,
+                severity=Severity.HIGH if p.urgent else Severity.MEDIUM,
+                state="handling",
+                job_id=under_way.id,
+            )
         decision = self.governor.decide(p.category, budget, urgent=p.urgent, now=now)
         verdict = Verdict(decision.verdict)
         if p.ask and verdict in (Verdict.RUN, Verdict.WAIT_WINDOW):
             verdict = Verdict.WAIT_APPROVAL
+        if verdict in (Verdict.RUN, Verdict.WAIT_WINDOW) and self._asked(p):
+            # It waits for a person already: the rules neither start it nor spend for it.
+            verdict = Verdict.WAIT_APPROVAL
+            decision = Decision(verdict=verdict, reason=tr("Policy: needs approval."))
         reason, told = self._explained(p, verdict, now)
         if verdict == Verdict.BLOCKED:
             return _incident(
@@ -556,15 +594,20 @@ class Reconciler:
         state = "waiting"
         if verdict == Verdict.RUN:
             job = await self.engine.preview(made, auto_approve=True)
-            self.governor.spend(p.category, budget, now)
             state = "handling"
         elif verdict == Verdict.WAIT_WINDOW:
             made.not_before = self.governor.policy.window.next_open(now)[0]
             job = await self.engine.preview(made, auto_approve=True)
         else:
             job = await self.engine.preview(made)
-        if job.id != made.id:
+        started = job.id == made.id
+        if not started:
+            waited = job.not_before is not None
             job = await self._follow(job, p, reason, verdict, now)
+            started = waited and job.not_before is None  # moved forward just now
+        if verdict == Verdict.RUN and started:
+            # Spent once, when the rules start it; not again each round until it runs.
+            self.governor.spend(p.category, budget, now)
         severity = Severity.HIGH if p.urgent else Severity.MEDIUM
         return Incident(
             id=p.key or job.id,
