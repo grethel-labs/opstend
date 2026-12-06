@@ -994,3 +994,30 @@ def test_every_reason_and_entry_has_a_text():
                 entry = {"kind": kind, "ok": ok, "name": "Shop", "detail": "d", "count": 2,
                          "action": action, "reason": "budget"}  # fmt: skip
                 assert "{" not in island.describe(entry)
+
+
+@pytest.mark.parametrize("cut", [True, False])
+async def test_a_cut_off_node_does_not_repeat_every_round_that_it_cannot_save(caplog, cut):
+    """The island said once that it is cut off; background rounds that fail for that
+    reason must not fill the service log every minute meanwhile.
+    """
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    rt.island.host.enabled = lambda: cut
+    rt.island.host.silent_for = lambda: 600.0
+    rt.island.journal.begin(datetime.now(UTC) - timedelta(minutes=10))
+    rounds = asyncio.Event()
+
+    async def save():
+        rounds.set()
+        raise NotLeader(None)
+
+    caplog.set_level(logging.DEBUG, logger="opstend")
+    task = asyncio.create_task(rt._loop(save, 60.0, leader_only=False))
+    try:
+        await asyncio.wait_for(rounds.wait(), 5)
+        await asyncio.sleep(0)
+    finally:
+        task.cancel()
+        rt.island.journal.data.update(since=None, state_from=None, until=None, entries=[])
+    said = [r for r in caplog.records if "could not save" in r.getMessage()]
+    assert [r.levelno for r in said] == [logging.DEBUG if cut else logging.WARNING]

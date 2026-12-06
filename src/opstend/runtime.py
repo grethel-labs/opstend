@@ -1237,7 +1237,10 @@ class Runtime:
                     ran = True
                     await fn()
             except NotLeader:  # nothing can be saved just now; the next round tries again
-                log.warning("background task %s could not save: no majority", fn.__name__)
+                # A node cut off from the cluster said so once already (selfmanage.island);
+                # saying it again every round would bury what it does meanwhile.
+                say = log.debug if self.island.cut_off else log.warning
+                say("background task %s could not save: no majority", fn.__name__)
             except Exception:
                 log.exception("background task %s failed", fn.__name__)
             # Without a leader (or the lead) nothing ran: look again soon, so that the
