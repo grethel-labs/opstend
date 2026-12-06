@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from opstend import accounts
 from opstend.api import account
 from opstend.api.auth import Role, Session, Sessions, hash_password
 from opstend.api.confirm import confirm as confirm_identity
@@ -46,6 +47,8 @@ class ChangeUser(Confirmed):
     role: Role | None = None
     password: str | None = Field(default=None, max_length=256)  # a new one for them
     remove_second_factor: bool = False
+    # Hand the emergency account over to this one (only `true`: there is always one).
+    emergency: bool | None = None
 
 
 class OwnPassword(BaseModel):
@@ -97,6 +100,7 @@ def routes(
             "second_factor": bool(user.get("second_factor")),
             "created_at": user.get("created_at"),
             "source": user.get("source", "local"),
+            "emergency": accounts.is_emergency(user),
         }
 
     async def save(user: dict[str, Any]) -> None:
@@ -143,6 +147,22 @@ def routes(
         """
         confirm(request, s, body.your_password)
         user = get(user_id)
+        if body.emergency is False:
+            raise HTTPException(
+                409,
+                tr(
+                    "There is always one emergency account. Choose another account as the emergency account instead."
+                ),
+            )
+        if body.emergency and not accounts.is_local_admin(
+            {**user, "role": body.role or user["role"]}
+        ):
+            raise HTTPException(
+                409,
+                tr(
+                    "The emergency account must be a local administrator: an account that signs in with a password stored here."
+                ),
+            )
         if user.get("source") == "oidc" and (body.role is not None or body.password):
             raise HTTPException(
                 409,
@@ -151,6 +171,13 @@ def routes(
                 ),
             )
         if body.role is not None and body.role != user["role"]:
+            if accounts.is_emergency(user):
+                raise HTTPException(
+                    409,
+                    tr(
+                        "This is the emergency account and stays an administrator. Choose another account as the emergency account first."
+                    ),
+                )
             if (
                 user["role"] == Role.ADMIN
                 and user.get("source") != "oidc"
@@ -161,7 +188,17 @@ def routes(
         if body.password:
             user["password"] = _hashed(body.password)
         user["epoch"] = int(user.get("epoch", 0)) + 1
+        handed_from = None
+        if body.emergency and not accounts.is_emergency(user):
+            # The new holder first, then the old one: there is never none.
+            holder = accounts.emergency(rt.store)
+            handed_from = holder["id"] if holder else None
+            user[accounts.FLAG] = True
         await save(user)
+        if handed_from and handed_from != user_id:
+            old = get(handed_from)
+            old.pop(accounts.FLAG, None)
+            await save(old)
         if body.remove_second_factor:
             await account.turn_off(rt, user_id)
         rt.audit.record(
@@ -172,6 +209,7 @@ def routes(
                 "role": user["role"],
                 "new_password": bool(body.password),
                 "second_factor_removed": body.remove_second_factor,
+                "emergency_from": handed_from,
             },
         )
         if user_id == s.user:
@@ -187,6 +225,13 @@ def routes(
         user = get(user_id)
         if user_id == s.user:
             raise HTTPException(409, tr("You cannot remove your own account."))
+        if accounts.is_emergency(user):
+            raise HTTPException(
+                409,
+                tr(
+                    "This is the emergency account, the way back in when everything else fails. It cannot be removed. Choose another account as the emergency account first."
+                ),
+            )
         if (
             user["role"] == Role.ADMIN
             and user.get("source") != "oidc"

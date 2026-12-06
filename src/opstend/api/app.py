@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.routing import Route
 
-from opstend import __version__, actions, i18n, system_services, webtls
+from opstend import __version__, accounts, actions, i18n, system_services, webtls
 from opstend import metrics as opstend_metrics
 from opstend import setup as first_start
 from opstend.adapters.base import Capability
@@ -657,6 +657,8 @@ def build_app(rt: Runtime) -> FastAPI:
                     "password": hashed,
                     # The language the setup page was shown in, not always German.
                     "lang": lang,
+                    # The first administrator is the emergency account (see accounts).
+                    accounts.FLAG: True,
                 },
             }
         )
