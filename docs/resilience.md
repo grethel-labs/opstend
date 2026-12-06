@@ -114,6 +114,9 @@ A slow link makes things take longer; it should not make them fail.
 - A node that stops answering is shown as *suspect* after about half a minute and as
   *down* after about 90 seconds. It can look *suspect* for a moment while a large
   transfer fills its link. Applications start elsewhere only after the ten minutes above.
+- When the controllers were away together, every report is old once one of them leads
+  again. A new leader marks a node *suspect* or *down* only after it could have heard
+  from it for that long itself, so the votes stay with the controllers that come back.
 - Backups copy the data while the application keeps running, then stop it briefly to
   copy what changed. If the link breaks during the long first copy, the application
   stays up and the backup waits or fails.
