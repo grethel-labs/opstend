@@ -3,8 +3,14 @@
 A backup is a copy of every data volume that is marked for it, kept on another host
 when there is one. It is made in two passes: the first while the application runs,
 the second after it stopped, which only takes what changed since. So the copy is
-consistent and the interruption short. On disk a backup is a plain directory tree
-with the container's own user IDs, so it can be restored on any host.
+consistent and the interruption short. Files keep the container's own user IDs, so a
+backup can be restored on any host.
+
+The keeping host stores backups in a restic repository per application (see
+`backup_store`): each backup adds only what changed, and only what changed since the
+previous backup crosses the network. Its password is sealed in OpsTend's store. Backups
+of version 1.0 are plain folders, one full copy each (`Format.TREE`), and are read as
+they are until they are deleted.
 
 A backup only counts once it has been restored: the restore test starts the
 application from the backup in a sealed sandbox and runs its checks.
@@ -13,10 +19,13 @@ application from the backup in a sealed sandbox and runs its checks.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
+import secrets
 import time
 import uuid
+from collections.abc import AsyncIterator
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -28,7 +37,7 @@ from opstend.builder import trial
 from opstend.core.models import Localized, Stored, utcnow
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import first_start, manager
+from opstend.workloads import first_start, manager, transfer
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _idmap, _running, start_all
 from opstend.workloads.plan import (
@@ -49,11 +58,27 @@ SANDBOX = "sandbox"
 KEEP = {"before-update": 2, "before-restore": 1}
 
 
+# The command on the keeping host that runs restic for its backups.
+STORE = "backup-store"
+STORE_TIMEOUT = 6 * 3600
+
+
+class Format(StrEnum):
+    TREE = "tree"  # a full copy as plain files (1.0, or a copy brought back from outside)
+    RESTIC = "restic"  # a snapshot in the application's repository on the keeping host
+
+
 class BackupKind(StrEnum):
     MANUAL = "manual"
     SCHEDULED = "scheduled"
     BEFORE_UPDATE = "before-update"
     BEFORE_RESTORE = "before-restore"
+    # A copy brought back from outside the fleet: a backup of its own, beside the one it
+    # was copied from if that is still kept (`Backup.fetched_from`).
+    FETCHED = "fetched"
+    # Data a keeping host holds without a record (see `BackupOps.tidy`): shown, kept until
+    # a person deletes it, never restored, since what it belongs to is not known.
+    FOUND = "found"
 
 
 class RestoreTest(Localized):
@@ -67,7 +92,8 @@ class VolumeCopy(Stored):
     volume: str  # the volume's name on the application's host
     name: str  # the name the adapter gives it
     files: int = 0
-    bytes: int = 0
+    bytes: int = 0  # the size of its data
+    sent: int = 0  # what crossed the network for this backup
 
 
 class Backup(Localized):
@@ -75,7 +101,7 @@ class Backup(Localized):
     workload_id: str
     name: str  # the application's name
     kind: BackupKind = BackupKind.MANUAL
-    state: str = "running"  # running | complete | failed
+    state: str = "running"  # running | complete | failed | found (see BackupKind.FOUND)
     created_at: datetime = Field(default_factory=utcnow)
     host_id: str  # where the application ran
     stored_on: str  # host id that keeps the copy
@@ -89,6 +115,10 @@ class Backup(Localized):
     sandbox: dict[str, Any] | None = None  # a restore test running on a host right now
     # The copy outside the fleet: {"state": "copied"|"failed", "snapshot", "at", "error"}
     outside: dict[str, Any] | None = None
+    format: Format = Format.TREE
+    repo_snapshot: str = ""  # its snapshot in the repository on the keeping host
+    added_bytes: int | None = None  # what it added there; None for a full copy
+    fetched_from: str = ""  # the backup a copy from outside was made of
 
     @property
     def bytes(self) -> int:
@@ -99,6 +129,54 @@ class Backup(Localized):
 
     def snapshot(self) -> Workload:
         return Workload.model_validate(self.workload)
+
+
+def key_id(workload_id: str) -> str:
+    """The secret that holds the password of an application's backup repositories."""
+    return f"backups:{workload_id}"
+
+
+def new_key() -> str:
+    return secrets.token_urlsafe(32)
+
+
+async def store_call(runner: Runner, op: str, key: str, **fields: Any) -> dict[str, Any]:
+    """One operation of `backup_store` on the keeping host. The password goes on
+    standard input, never on a command line.
+    """
+    body = json.dumps({"op": op, "password": key, **fields}) + "\n"
+    result = await runner.run(
+        [OPSTEND, STORE], input_data=body.encode(), check=False, timeout=STORE_TIMEOUT
+    )
+    lines = (result.stdout or "").strip().splitlines()
+    if result.code != 0 or not lines:
+        raise RuntimeError(
+            tr(
+                "The backups on the keeping host could not be used: {reason}",
+                reason=((result.stderr or result.stdout).strip()[-500:] or "–"),
+            )
+        )
+    return dict(json.loads(lines[-1]))
+
+
+@contextlib.asynccontextmanager
+async def opened(record: Backup, storage: Side, key: str) -> AsyncIterator[None]:
+    """While inside, the backup can be read as plain files on its keeping host. A backup
+    in the repository that is not the newest is unpacked for that time.
+    """
+    if record.format != Format.RESTIC:
+        yield
+        return
+    await store_call(storage.runner, "open", key, workload=record.workload_id, backup=record.id)
+    try:
+        yield
+    finally:
+        try:
+            await store_call(
+                storage.runner, "close", key, workload=record.workload_id, backup=record.id
+            )
+        except Exception as exc:  # removed by the next backup of the application
+            log.warning("the unpacked backup %s stays for now: %s", record.id, exc)
 
 
 def images(doc: dict[str, Any]) -> dict[str, str]:
@@ -164,6 +242,25 @@ async def _start(runner: Runner, w: Workload, check: bool = True) -> None:
     await start_all(runner, container_names(w), w.network_name, check)
 
 
+async def _begin(record: Backup, storage: Side, key: str) -> str:
+    """Open the working copy on the keeping host for this backup; returns the backup it
+    holds complete, so that only what changed since is sent. Without a key, or when the
+    keeping host cannot (an older version, no restic to be had), the backup is a full
+    copy as plain files, as in version 1.0: backing up never depends on restic.
+    """
+    if not key:
+        return ""
+    try:
+        begun = await store_call(
+            storage.runner, "begin", key, workload=record.workload_id, backup=record.id
+        )
+    except Exception as exc:
+        log.warning("backup %s is a full copy: %s", record.id, exc)
+        return ""
+    record.format = Format.RESTIC
+    return str(begun.get("base") or "")
+
+
 async def create(
     w: Workload,
     record: Backup,
@@ -171,9 +268,15 @@ async def create(
     storage: Side,
     pull: Pull,
     leave_stopped: bool = False,
+    key: str = "",
+    known: list[str] | None = None,
+    found: list[dict[str, Any]] | None = None,
 ) -> Backup:
     """Copy the application's data to `storage`. The application keeps its state, unless
     `leave_stopped`: then nothing can change after a successful copy (for updates).
+    With `key`, the password of the application's repository, the backup goes into the
+    repository and adds only what changed. `known` names the backups of the application
+    recorded on `storage`; what the keeping host holds besides them is added to `found`.
     """
     volumes = data_volumes(w)
     if not volumes:
@@ -183,21 +286,25 @@ async def create(
     maps = {v: await _idmap(source.runner, owner) for v, (_, owner) in volumes.items()}
     passes: dict[str, dict[str, Any]] = {}
     copies = {v: VolumeCopy(volume=v, name=name) for v, (name, _) in volumes.items()}
+    base = await _begin(record, storage, key)
+    mirror = record.format == Format.RESTIC
 
     async def copy(volume: str, previous: dict[str, Any] | None) -> None:
         options: dict[str, Any] = {"idmap": maps[volume]}
         if previous is not None:
             options["previous"] = previous
+            if mirror:  # the last pass: the source keeps what it sent, for the next one
+                options["keep_as"] = record.id
+        elif base:
+            options["base"] = base
         # No mapping on the way in: the backup keeps the container's own user IDs.
-        result = await pull(
-            storage.node_id,
-            volume,
-            source.node_id,
-            options,
-            {"into": record.reference(volume), "idmap": []},
-        )
+        into: dict[str, Any] = {"into": record.reference(volume), "idmap": []}
+        if mirror:
+            into["mirror"] = True
+        result = await pull(storage.node_id, volume, source.node_id, options, into)
         passes[volume] = result["manifest"]
-        copies[volume].bytes += int(result["bytes"])
+        copies[volume].sent += int(result["bytes"])
+        copies[volume].bytes = transfer.data_size(result["manifest"])
         copies[volume].files = len(result["manifest"].get("files", {}))
 
     try:
@@ -222,16 +329,43 @@ async def create(
                 raise RuntimeError(
                     tr("Not running after the backup: {names}", names=", ".join(down))
                 )
+        if mirror:
+            # The application runs again (or waits for its update): storing the snapshot
+            # takes no time from it.
+            # Without `known` the keeping host is not asked what else it holds.
+            listed = {} if known is None else {"known": sorted({*known, record.id})}
+            done = await store_call(
+                storage.runner, "commit", key, workload=w.id, backup=record.id,
+                volumes=sorted(volumes), **listed,
+            )  # fmt: skip
+            record.repo_snapshot = str(done["snapshot"])
+            record.added_bytes = int(done.get("added_bytes", 0))
+            if found is not None:
+                found += [dict(o) for o in done.get("orphans") or [] if isinstance(o, dict)]
     except BaseException:
-        await delete(record, storage.runner)
+        try:
+            await delete(record, storage.runner, key if mirror else "")
+        except Exception as exc:  # the cause of the failure matters more
+            log.warning("the half backup %s stays for now: %s", record.id, exc)
         raise
     record.volumes = list(copies.values())
     record.state = "complete"
     return record
 
 
-async def delete(record: Backup, runner: Runner) -> None:
-    """Remove the files of a backup from the host that keeps them."""
+async def delete(record: Backup, runner: Runner, key: str = "") -> None:
+    """Remove a backup from the host that keeps it: its files, and any snapshot of it in
+    the repository there (also of one that was cut off, or brought back from outside).
+    """
+    if key:
+        try:
+            await store_call(runner, "delete", key, workload=record.workload_id, backup=record.id)
+            return
+        except Exception:
+            if record.format == Format.RESTIC:
+                raise
+            # Plain files only; the keeping host may not offer more (an older version).
+            log.info("backup %s is removed as plain files", record.id)
     request = json.dumps({"workload": record.workload_id, "backup": record.id})
     await runner.run(
         [OPSTEND, "backup-delete"], input_data=(request + "\n").encode(), check=False, timeout=900
@@ -244,6 +378,7 @@ async def _fill(
     side: Side,
     storage: Side,
     pull: Pull,
+    key: str = "",
 ) -> None:
     """Make the volumes of `target` (containers created or stopped) equal to the backup."""
     owners = volume_owners(target)
@@ -253,13 +388,16 @@ async def _fill(
             raise RuntimeError(
                 tr("The application no longer has the data volume {name}.", name=copy.name)
             )
-        await pull(
-            side.node_id,
-            record.reference(copy.volume),
-            storage.node_id,
-            {"idmap": []},
-            {"into": volume, "idmap": await _idmap(side.runner, owners[volume])},
-        )
+    async with opened(record, storage, key):
+        for copy in record.volumes:
+            volume = f"opstend-{target.id}-{copy.name}"
+            await pull(
+                side.node_id,
+                record.reference(copy.volume),
+                storage.node_id,
+                {"idmap": []},
+                {"into": volume, "idmap": await _idmap(side.runner, owners[volume])},
+            )
 
 
 async def restore(
@@ -269,11 +407,12 @@ async def restore(
     storage: Side,
     pull: Pull,
     settle: float = trial.SETTLE_SECONDS,
+    key: str = "",
 ) -> None:
     """Put the backup's data back into a deployed application and start it."""
     names = container_names(w)
     await _stop(side.runner, names)
-    await _fill(record, w, side, storage, pull)
+    await _fill(record, w, side, storage, pull, key)
     await _start(side.runner, w)
     outcome = await trial.observe(w, side.runner, [], settle)
     if not outcome.ok:
@@ -359,6 +498,7 @@ async def try_out(
     seen_by: first_start.Watch | None = None,
     say: first_start.Say | None = None,
     settle: float = trial.SETTLE_SECONDS,
+    key: str = "",
 ) -> trial.Outcome:
     """Start the sealed sandbox `copy` on the application's host and run its checks;
     removes everything of it afterwards (containers, outbound proxy, networks, secrets,
@@ -375,7 +515,7 @@ async def try_out(
             plan = podman_plan(copy, "127.0.0.1", [], start=False)
             await manager.execute(plan, side.runner, vault)
             if record is not None and storage is not None:
-                await _fill(record, copy, side, storage, pull)
+                await _fill(record, copy, side, storage, pull, key)
             if production is not None:
                 await copy_caches(copy, production, side, pull)
             await _start(side.runner, copy)
@@ -401,6 +541,7 @@ async def rehearse(
     seen_by: first_start.Watch | None = None,
     say: first_start.Say | None = None,
     way_out: NetworkPolicy | None = None,
+    key: str = "",
 ) -> trial.Outcome:
     """Start `snapshot` from the backup in a sealed sandbox and run its checks.
 
@@ -416,7 +557,7 @@ async def rehearse(
     copy = rehearsal(record, snapshot, side.host_id, way_out)
     return await try_out(
         copy, side, vault, pull, record=record, storage=storage, production=production,
-        seen_by=seen_by, say=say, settle=settle,
+        seen_by=seen_by, say=say, settle=settle, key=key,
     )  # fmt: skip
 
 

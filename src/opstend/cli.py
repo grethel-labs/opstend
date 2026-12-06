@@ -167,6 +167,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("backup-delete", help="delete one backup from this host (JSON on stdin, root)")
     sub.add_parser(
+        "backup-store",
+        help="keep the backups on this host in restic repositories (JSON on stdin, root)",
+    )
+    sub.add_parser(
         "offsite", help="copy backups to storage outside the fleet and back (JSON on stdin, root)"
     )
     for name, text in (("volume-export", "write"), ("volume-import", "read")):
@@ -272,6 +276,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.workloads import offsite
 
         return offsite.cli()
+    if args.command == "backup-store":
+        from opstend.workloads import backup_store
+
+        return backup_store.cli()
     if args.command == "backup-delete":
         from opstend.workloads import transfer
 

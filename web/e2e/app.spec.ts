@@ -350,7 +350,10 @@ test("an offered version shows its release notes as text and the advisory it fix
   await expect(notes.getByRole("link", { name: "On GitHub" }).first()).toHaveAttribute("href", "https://github.com/louislam/uptime-kuma/releases/tag/2.0.1");
   await expect(notes.getByRole("link", { name: "Source repository" })).toHaveAttribute("href", "https://github.com/louislam/uptime-kuma");
   // The proposal to install the version that fixes it waits for a person.
+  // Only the hash changes here, so the application page can still be on screen for a
+  // moment (its jobs also name Uptime Kuma): wait for the Updates page first.
   await page.goto("/#/updates");
+  await expect(page.getByRole("heading", { name: "Coordinated rollout" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Uptime Kuma/ })).toContainText("Fixes a security advisory");
 });
 
@@ -410,6 +413,8 @@ test("an application is backed up and shows that its backup restores", async ({ 
   await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
   await page.goto("/#/apps/kuma");
   await expect(page.getByText("By hand").first()).toBeVisible();
+  // Each backup says how big its data is and how much of it took new room.
+  await expect(card.getByText(/ of it stored for the first time/).first()).toBeVisible();
 });
 
 test("an application is installed into a sandbox with isolation preview", async ({ page }) => {

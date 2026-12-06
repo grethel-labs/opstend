@@ -455,7 +455,9 @@ async def test_a_new_secret_is_made_and_removed_again_when_the_update_fails(monk
     )
     with pytest.raises(RuntimeError):
         await ops.update_adapter("inf-test", found, "0.3.0", {"api": NEW})
-    assert [d["id"] for d in store.list("secret")] == ["inf-test-key-1"]
+    # The password of its backups, made with the backup before the update, stays.
+    kept = [d["id"] for d in store.list("secret")]
+    assert kept == ["backups:inf-test", "inf-test-key-1"]
     _log2, store2, ops2, _ = setup(monkeypatch)
     await ops2.update_adapter("inf-test", found, "0.3.0", {"api": NEW})
     after = store2.get("workload", "inf-test")
