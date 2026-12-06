@@ -120,7 +120,11 @@ def test_removal_waits_for_what_would_break():
     dead = retire.plan(fleet(c=NodeState.DOWN), "c", ["a", "b", "c"], "a")
     assert not dead["blockers"]  # a dead machine cannot move anything first
     text = " ".join(dead["effects"])
-    assert "marked as failed: Wiki" in text and "1 backup kept on it is lost" in text and "stolen" in text
+    assert (
+        "marked as failed: Wiki" in text
+        and "1 backup kept on it is lost" in text
+        and "stolen" in text
+    )
 
 
 async def test_forgetting_a_node_leaves_nothing_of_it_behind():
