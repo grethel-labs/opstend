@@ -10,7 +10,7 @@
 #      and init system (systemd or OpenRC),
 #   2. downloads the release wheel and SHA256SUMS from GitHub and verifies the checksum;
 #      with cosign installed it also verifies the Sigstore signature of SHA256SUMS,
-#   3. installs uv and a standalone Python 3.13 into /opt/opstend (nothing system-wide),
+#   3. installs uv and a standalone Python 3.15 into /opt/opstend (nothing system-wide),
 #   4. creates the unprivileged user `opstend`, the data and config directories,
 #   5. installs and starts the services: `opstend` (web app, API, automation; unprivileged)
 #      and `opstend-agent` (root, Unix socket only).
@@ -177,9 +177,13 @@ if [ ! -x "$PREFIX/bin/uv" ]; then
   install -m 0755 "$TMP/uv-$UVTRIPLE/uv" "$PREFIX/bin/uv"
 fi
 export UV_PYTHON_INSTALL_DIR="$PREFIX/python" UV_CACHE_DIR="$PREFIX/cache"
-PYTHON=3.13
+# A fixed Python (python-build-standalone 20261110). The uv above knows each build of it
+# with its SHA-256 and refuses a download that does not match. 3.15 lets OpsTend choose
+# the TLS key exchange per connection (opstend.tlsgroups). Keep in step with
+# updates/selfupdate.py (PYTHON); older Pythons in $PREFIX/python stay for rollbacks.
+PYTHON=3.15.2
 SYSTEM_PYTHON=no
-if ! retry "$PREFIX/bin/uv" python install -q 3.13; then
+if ! retry "$PREFIX/bin/uv" python install -q "$PYTHON"; then
   # Not every platform has a standalone Python (32-bit x86 has none): use the distribution's.
   say "no standalone Python for this platform; using the distribution's"
   need python3 || pkg_install python3
@@ -211,7 +215,22 @@ REL="$PREFIX/releases/$VERSION"
 if [ ! -x "$REL/bin/opstend" ] || [ -n "$WHEEL_FILE" ]; then
   [ -x "$REL/bin/python" ] || "$PREFIX/bin/uv" venv -q --python "$PYTHON" "$REL"
   EXTRA_INDEX=""
-  [ "$ARCH" = "armv7" ] && EXTRA_INDEX="--extra-index-url https://www.piwheels.org/simple"
+  # piwheels builds for armv7 only for the Pythons of Raspberry Pi OS (3.13 and older so
+  # far). For a newer Python, PyPI has armv7 wheels for nearly everything, and the rest
+  # (cffi, PyYAML) builds here with the tools above.
+  if [ "$ARCH" = "armv7" ] && "$REL/bin/python" -I -c 'import sys; sys.exit(sys.version_info >= (3, 14))'; then
+    EXTRA_INDEX="--extra-index-url https://www.piwheels.org/simple"
+  elif [ "$ARCH" = "armv7" ]; then
+    # This Python was built with clang, and its build flags hold two that GCC does not
+    # know on 32-bit ARM (-mno-thumb is GCC's default with -marm; the other only keeps
+    # leaf frame pointers). Builds from 20261123 on leave them out. Until then, the
+    # compiler call goes without them.
+    printf '%s\n' '#!/bin/sh' \
+      'for a do shift; case "$a" in -mno-omit-leaf-frame-pointer|-mno-thumb) ;; *) set -- "$@" "$a" ;; esac; done' \
+      'exec cc "$@"' > "$TMP/cc"
+    chmod 0755 "$TMP/cc"
+    export CC="$TMP/cc"
+  fi
   # Every dependency at the version this release was tested with (its uv.lock travels in
   # the package); a package that came out an hour ago never reaches a node.
   CONSTRAINTS=""
@@ -331,7 +350,8 @@ fi
 
 ok=no
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-  if curl -fsk -o /dev/null https://127.0.0.1:8443/api/session; then ok=yes; break; fi
+  # Bounded: a port that drops packets or a service that hangs must not hold this up.
+  if curl -fsk --connect-timeout 3 --max-time 5 -o /dev/null https://127.0.0.1:8443/api/session; then ok=yes; break; fi
   sleep 2
 done
 if [ "$ok" != "yes" ]; then
