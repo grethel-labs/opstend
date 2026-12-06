@@ -2,11 +2,10 @@
 applications - stays quick: every page's data arrives in well under a second.
 """
 
-import time
-
 import pytest
 from fastapi.testclient import TestClient
 
+from growth import cpu_seconds
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.runtime import Runtime
@@ -19,7 +18,8 @@ PATHS = [
     "/api/events?limit=200", "/metrics", "/api/system-services",
     "/api/network/topology?layers=physical,network",
 ]  # fmt: skip
-# Generous for shared CI machines running tests in parallel.
+# CPU time of the fastest of three answers, so a busy CI machine does not count; still
+# ten times what the slowest page takes on a laptop.
 LIMIT = 2.0
 
 
@@ -41,9 +41,8 @@ def test_the_large_fleet_is_what_it_says(large):
 @pytest.mark.parametrize("path", PATHS)
 def test_every_page_gets_its_data_quickly(large, path):
     client, _ = large
-    client.get(path)  # the first answer may fill caches
-    started = time.perf_counter()
-    response = client.get(path)
-    took = time.perf_counter() - started
+    response = client.get(path)  # the first answer may fill caches
     assert response.status_code == 200, response.text[:200]
-    assert took < LIMIT, f"{path} took {took:.2f} s"
+    # The work the answer takes, not the waiting on a busy machine (see growth).
+    took = cpu_seconds(lambda: client.get(path), repeat=3)
+    assert took < LIMIT, f"{path} took {took:.2f} s of CPU time"

@@ -487,15 +487,16 @@ def test_a2a_refusals_are_tasks_or_http_429(client, monkeypatch):
 
 
 def test_repository_addresses_are_found_in_linear_time():
-    """Agents send long texts; finding a repository address must not backtrack."""
-    import time
-
+    """Agents send long texts; finding a repository address must not backtrack: the
+    work grows only with the length (CPU time, see growth).
+    """
+    from growth import LINEAR_AT_MOST, cpu_seconds, growth
     from opstend.zorec.assistant import repository
 
     assert repository("deploy https://github.com/a/b please") == "https://github.com/a/b"
     assert repository("use https://example.org/x/y.git now") == "https://example.org/x/y.git"
     assert repository("https://example.org/a.git/tree/main") == "https://example.org/a.git"
     assert repository("https://example.org/nothing") is None
-    started = time.monotonic()
     assert repository("http://" * 50_000) is None
-    assert time.monotonic() - started < 1
+    assert growth(repository, lambda n: "http://" * n, 200_000) < LINEAR_AT_MOST
+    assert cpu_seconds(lambda: repository("http://" * 50_000), repeat=3) < 1
