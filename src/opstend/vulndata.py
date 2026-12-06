@@ -567,12 +567,12 @@ def first_load_mb(ecosystems: list[str]) -> int:
 
 
 def parse_df_free(text: str) -> int | None:
-    """The free GB of the one file system `df -P -k <path>` names."""
-    lines = text.strip().splitlines()
-    words = lines[-1].split() if len(lines) >= 2 else []
-    if len(words) < 6 or not words[3].isdigit():
-        return None
-    return int(words[3]) // 1024**2
+    """The free GB of the file system DATA_PATH is on, from plain `df`: the agent of a
+    node takes no path."""
+    from opstend.adapters.linux import df_row
+
+    row = df_row(text, DATA_PATH)
+    return row[2] // 1024**2 if row is not None else None
 
 
 async def disk_problem(rt: Runtime, host: str, need: int) -> str:
@@ -590,8 +590,7 @@ async def disk_problem(rt: Runtime, host: str, need: int) -> str:
         error = str(tr("OpsTend's agent does not answer there"))
     else:
         try:
-            done = await machine.runner.run(["df", "-P", "-k", DATA_PATH], check=False,
-                                            timeout=15)  # fmt: skip
+            done = await machine.runner.run(["df"], check=False, timeout=15)
             free = parse_df_free(done.stdout) if done.code == 0 else None
             error = done.stderr.strip()[:200] or f"df: {done.code}"
         except (CommandError, OSError) as exc:
