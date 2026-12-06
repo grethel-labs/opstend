@@ -41,9 +41,9 @@ und antwortet mit einer Anfrage je Host oder Image. OpsTend sendet ihm:
   Schwachstellendatenbank herunterzuladen.
 
 Sonst wird nichts gesendet: keine Hostnamen, keine Adressen, keine Konfiguration. Der
-Schlüssel, den OpsTend sendet, liegt verschlüsselt in OpsTends eigenem Speicher, egal was
-den Platz für Geheimnisse füllt, und erscheint in keinem Auftrag, keinem Log und keiner
-Antwort der API.
+Schlüssel, den OpsTend sendet, liegt mit den Geheimnissen der anderen Dienste in OpenBao,
+nur OpsTend liest ihn, und er erscheint in keinem Auftrag, keinem Log und keiner Antwort
+der API.
 
 Eine Flotte ohne Internet lässt sich so scannen, solange der Dienst seine Daten hat.
 Trivys eigenes Image muss dann einmal geladen werden oder aus deinem Registry-Spiegel

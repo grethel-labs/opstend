@@ -27,6 +27,20 @@ place, also set up [storage outside the fleet](backups.md#outside-the-fleet): Op
 newest copy then goes there with the backups of your applications. See
 [disaster recovery](disaster-recovery.md).
 
+## Requirements
+
+Measured on a one-machine installation with 1 GB of memory:
+
+- **OpsTend** itself (web app, automation and the root agent) used about 250 MB: the
+  service about 180 MB, the agent about 75 MB. A controller of a larger fleet uses more
+  (about 350 MB were measured on one with several machines and applications).
+- **OpenBao**, the secrets service OpsTend runs, used about 25 MB once open and under
+  50 MB at its peak with hundreds of secrets; OpsTend reserves 128 MB for it
+  ([details](secrets.md#memory-and-small-installs)).
+- So **one machine with 1 GB** runs OpsTend and OpenBao. Plan the memory of your
+  applications on top; OpsTend places an application only on a host with room for it.
+- Disk: OpsTend needs a few hundred MB; OpenBao's data stays at a few MB.
+
 ## Install
 
 ```sh
@@ -49,6 +63,8 @@ fingerprint of the node's web certificate.
 Open the setup link. Choose what this machine should be:
 
 - **A new OpsTend** – create the administrator account. This machine starts the cluster.
+  OpsTend then runs its secrets service, OpenBao, by itself on a suitable host - nothing
+  to do; or tick **Use my own OpenBao or Vault instead** ([secrets](secrets.md)).
 - **Connect to my existing OpsTend** – paste a connection code from your OpsTend
   (**Cluster and roles → Connect a node**, valid once for 30 minutes). The machine
   restarts as a member; sign in with your existing account.

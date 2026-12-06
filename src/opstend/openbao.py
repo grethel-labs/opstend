@@ -72,20 +72,33 @@ class Client:
     # A node signs in with its cluster certificate instead (see `as_node`).
     cert: tuple[str, str] | None = None
     node_role: str = ""
+    # OpenBao run by OpsTend: `ca_pem` is OpenBao's own certificate (a leaf that signs only
+    # itself), and exactly that certificate is trusted, at whatever address OpenBao runs
+    # now - after a move or a recovery on another host its address changes, its
+    # certificate does not.
+    pinned: bool = False
     _expires: float = field(default=0.0, repr=False)
 
-    def _http(self, timeout: float) -> httpx.Client:
-        transport = self.transport or TRANSPORT
-        if transport is not None:
-            return httpx.Client(base_url=self.address, transport=transport, timeout=timeout)
+    def ssl_context(self) -> ssl.SSLContext:
+        """The TLS settings for this server: its own CA, or the pinned certificate."""
         context = (
             ssl.create_default_context(cadata=self.ca_pem)
             if self.ca_pem
             else ssl.create_default_context()
         )
+        if self.pinned and self.ca_pem:
+            # Only the holder of the pinned certificate's key passes the verification that
+            # stays on; the name in it is not what is checked.
+            context.check_hostname = False
         if self.cert:
             context.load_cert_chain(*self.cert)
-        return httpx.Client(base_url=self.address, verify=context, timeout=timeout)
+        return context
+
+    def _http(self, timeout: float) -> httpx.Client:
+        transport = self.transport or TRANSPORT
+        if transport is not None:
+            return httpx.Client(base_url=self.address, transport=transport, timeout=timeout)
+        return httpx.Client(base_url=self.address, verify=self.ssl_context(), timeout=timeout)
 
     def request(
         self,
@@ -270,9 +283,11 @@ class Client:
         return [str(k).removeprefix(NODE_PREFIX) for k in keys if str(k).startswith(NODE_PREFIX)]
 
 
-def as_node(address: str, ca_pem: str, node_id: str, cert: str, key: str) -> Client:
+def as_node(
+    address: str, ca_pem: str, node_id: str, cert: str, key: str, pinned: bool = False
+) -> Client:
     """OpenBao, signed in as one node with its cluster certificate."""
-    return Client(address, ca_pem, cert=(cert, key), node_role=NODE_PREFIX + node_id)
+    return Client(address, ca_pem, cert=(cert, key), node_role=NODE_PREFIX + node_id, pinned=pinned)
 
 
 def node_rules(read: list[str], write: list[str]) -> str:

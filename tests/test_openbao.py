@@ -164,6 +164,9 @@ def bao(monkeypatch):
 @pytest.fixture
 def rt():
     runtime = Runtime(Config(), demo=True, demo_delay=0.0)
+    # With the demo's data, but as a real system with no OpenBao yet (the demo shows one).
+    runtime.store.delete("workload", "openbao")
+    runtime.demo = False
 
     async def write(command):
         runtime.store.apply(command)
@@ -265,13 +268,16 @@ async def test_a_sealed_openbao_says_so_instead_of_breaking(rt, bao):
     doc = rt.vault.seal("wiki-pw", "pw-long-enough", label="x", owner="workload/wiki")
     await rt.write({"op": "put", "kind": "secret", "id": doc["id"], "data": doc})
     bao.sealed = True
-    with pytest.raises(openbao.Unavailable, match="sealed"):
+    from opstend.secrets import MissingKey
+
+    with pytest.raises(MissingKey, match="sealed"):
         rt.vault.reveal("wiki-pw")
 
 
 def test_the_api_takes_an_external_openbao_after_trying_it(monkeypatch, bao):
     bao.initialized, bao.sealed = True, False
     rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    rt.store.set_meta(secretstore.CONFIG, secretstore.Settings().model_dump_json())  # updated
     with TestClient(build_app(rt)) as client:
         client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
         body = {"address": "https://bao.example:8200", "ca_pem": "", "role_id": "role-1234567",
@@ -348,6 +354,7 @@ async def test_an_application_is_not_taken_down_when_its_secrets_cannot_be_read(
                                          "secrets": {"MQTT_PASSWORD": "broker-pw"}})  # fmt: skip
     backend = LiveBackend(rt.store, {}, {}, {})
     backend.vault = rt.vault
+    backend.secrets_patience = 0  # it does not wait for OpenBao to come back
     bao.sealed = True
     for action in ("workload.close", "workload.deploy", "workload.update"):
         with pytest.raises(RuntimeError, match="nothing was changed"):
@@ -738,3 +745,307 @@ async def test_a_sandbox_copy_reads_the_secrets_of_the_application_it_copies(rt,
     rt.store.put("workload", "reader-sbx", copy)
     assert secretstore.automatic(rt, "node-b") == ["apps/reader-sbx/", "apps/reader/"]
     assert secretstore.automatic(rt, "node-a") == ["apps/reader/"]
+
+
+# -- OpenBao holds the secrets; OpsTend keeps only its own access data -------------------
+
+
+def live(rt):
+    """The runtime's jobs with the real backend (the demo's refuses OpenBao's steps)."""
+    from opstend.actions import LiveBackend, register
+    from opstend.core.jobs import ActionRegistry
+
+    backend = LiveBackend(rt.store, {}, {}, {})
+    backend.vault = rt.vault
+    backend.write = rt.write
+    backend.secrets = rt.secrets_action
+    registry = ActionRegistry()
+    register(registry, rt.store, backend)
+    rt.engine.registry = registry
+    rt.engine._writer = rt.write
+    rt.demo = False
+    return backend
+
+
+def test_only_opstends_own_access_data_stays_built_in():
+    from opstend.secrets import access_purpose, bootstrap, outside_path
+
+    for owner in ("secrets", "offsite", "integration/pve", "vpn/site", "network_source/gw",
+                  "notifications", "identity", "user/ada"):  # fmt: skip
+        assert bootstrap(owner), owner
+    for owner in ("workload/wiki", "zorec/cloud", "vulnerability-data"):
+        assert not bootstrap(owner), owner
+    assert access_purpose("offsite") == "restore OpenBao"
+    assert access_purpose("user/ada") == "sign in"
+    # Applications under apps/ (nodes read there), services where only OpsTend reads.
+    assert outside_path("w-pw", "workload/wiki") == "apps/wiki/w-pw"
+    assert outside_path("zorec-cloud", "zorec/cloud") == "services/zorec/cloud/zorec-cloud"
+
+
+async def test_a_new_opstend_keeps_no_secret_of_an_application_built_in(rt, bao):
+    from opstend.secrets import NotReady
+
+    await secretstore.save(rt, secretstore.Settings(provider="managed"))
+    with pytest.raises(NotReady, match="being set up"):
+        rt.vault.seal("wiki-pw", "hunter2-long", label="x", owner="workload/wiki")
+    with pytest.raises(NotReady):
+        rt.vault.seal("zorec-cloud", "sk-long-key", label="x", owner="zorec/cloud")
+    # What OpsTend needs while OpenBao is not there keeps working.
+    for owner in ("notifications", "user/ada", "offsite", "integration/pve"):
+        assert "sealed" in rt.vault.seal(f"s-{owner}", "value-long", label="x", owner=owner)
+    # Your own OpenBao, not entered yet: the reason says where to enter it.
+    await secretstore.save(rt, secretstore.Settings(provider="external", unseal="external"))
+    with pytest.raises(NotReady, match="Settings, Secrets"):
+        rt.vault.seal("wiki-pw", "hunter2-long", label="x", owner="workload/wiki")
+
+
+async def test_a_new_opstend_sets_openbao_up_by_itself_as_a_system_service(rt, bao):
+    from opstend.core.jobs import JobState
+    from opstend.workloads.models import RecoveryPolicy
+
+    live(rt)
+    await secretstore.save(rt, secretstore.Settings(provider="managed"))
+    await secretstore.ensure(rt)
+    job = secretstore.setting_up(rt)
+    assert job is not None and job.state == JobState.SCHEDULED and job.approved_by == "policy"
+    assert [s.action for s in job.steps] == [
+        "workload.deploy", "secrets.initialize", "secrets.move"
+    ]  # fmt: skip
+    w = rt.store.get("workload", job.steps[0].params["workload"])
+    assert w["adapter"] == "openbao" and w["host_id"] == job.steps[0].params["host"]
+    assert w["recovery"] == RecoveryPolicy.AUTOMATIC  # recovered elsewhere by itself
+    # Its own key is OpsTend's access data: OpenBao starts without OpenBao.
+    key = rt.store.get("secret", w["secrets"]["TLS_KEY"])
+    assert "sealed" in key and key["owner"] == f"workload/{w['id']}"
+    # A second look makes no second job.
+    await secretstore.ensure(rt)
+    assert len([j for j in rt.engine.list() if j.target == secretstore.TARGET]) == 1
+    # Then the job runs: OpenBao is set up, and holds the next secret.
+    await secretstore.initialize(rt, secretstore.Settings.model_validate(
+        job.steps[1].params["settings"]))  # fmt: skip
+    await secretstore.move(rt, "openbao")
+    doc = rt.vault.seal("wiki-pw", "hunter2-long", label="x", owner="workload/wiki")
+    assert doc["held"] == HELD_OUTSIDE and bao.kv["apps/wiki/wiki-pw"] == "hunter2-long"
+
+
+async def test_with_your_own_openbao_nothing_is_installed(rt, bao):
+    live(rt)
+    await secretstore.save(rt, secretstore.Settings(provider="external", unseal="external"))
+    await secretstore.ensure(rt)
+    assert secretstore.setting_up(rt) is None
+    assert not [w for w in rt.store.list("workload") if w.get("adapter") == "openbao"]
+
+
+async def test_openbao_goes_to_a_healthy_member_at_home_with_room(rt, bao):
+    from opstend.workloads.models import Workload
+
+    live(rt)
+    found = rt.adapters()["openbao"]
+    w = Workload(id="openbao", name="OpenBao", adapter="openbao",
+                 services=[], resources={"cpus": 0.5, "memory_mb": 128})  # fmt: skip
+    host, why = secretstore.choose_host(rt, w, found)
+    assert host and not why
+    node = next(n for n in rt.store.list("node") if n.get("host_id") == host)
+    assert node["state"] == "healthy"
+    # At another site only when nothing at home fits.
+    for n in rt.store.list("node"):
+        rt.store.put("node", n["id"], {**n, "labels": {**n.get("labels", {}), "external": "yes"}}
+                     if n.get("host_id") == host else n)  # fmt: skip
+    assert secretstore.choose_host(rt, w, found)[0] != host
+    # No node healthy: no host, and the reason.
+    for n in rt.store.list("node"):
+        rt.store.put("node", n["id"], {**n, "state": "down"})
+    host, why = secretstore.choose_host(rt, w, found)
+    assert host is None and why
+
+
+async def test_without_a_host_the_slot_says_why_and_installs_wait(rt, bao):
+    live(rt)
+    for h in rt.store.list("host"):
+        rt.store.delete("host", h["id"])
+    await secretstore.save(rt, secretstore.Settings(provider="managed"))
+    await secretstore.ensure(rt)
+    assert secretstore.setting_up(rt) is None
+    kind, sentence, _ = secretstore.slot_state(rt)
+    assert kind == "none" and "No host" in sentence
+    from opstend.secrets import NotReady
+
+    with pytest.raises(NotReady, match="No host"):
+        rt.vault.seal("wiki-pw", "hunter2-long", label="x", owner="workload/wiki")
+
+
+async def test_an_updated_fleet_keeps_working_and_is_offered_the_move_once(rt, bao):
+    from opstend.core.jobs import JobState
+
+    live(rt)
+    doc = rt.vault.seal("wiki-pw", "hunter2-long", label="x", owner="workload/wiki")
+    assert "sealed" in doc  # before the move, as before the update
+    await rt.write({"op": "put", "kind": "secret", "id": "wiki-pw", "data": doc})
+    await secretstore.ensure(rt)
+    job = secretstore.setting_up(rt)
+    assert job is not None and job.state == JobState.AWAITING_APPROVAL  # a person decides
+    assert "1 secrets move" in job.reason
+    await rt.engine.reject(job.id, "ada")
+    await secretstore.ensure(rt)
+    assert secretstore.setting_up(rt) is None  # offered once; Settings offers it again
+    assert rt.vault.reveal("wiki-pw") == "hunter2-long"
+
+
+async def test_the_move_is_all_or_nothing(rt, bao, monkeypatch):
+    values = {}
+    for n in range(4):
+        doc = rt.vault.seal(f"app{n}-pw", f"value-{n}-long", label="x", owner=f"workload/app{n}")
+        await rt.write({"op": "put", "kind": "secret", "id": doc["id"], "data": doc})
+        values[doc["id"]] = f"value-{n}-long"
+    await managed(rt)
+    real, writes = bao.__call__, []
+
+    def flaky(request):
+        if request.method == "POST" and "/opstend/data/apps/" in request.url.path:
+            writes.append(request.url.path)
+            if len(writes) == 3:
+                return httpx.Response(500, json={"errors": ["disk full"]})
+        return real(request)
+
+    monkeypatch.setattr(openbao, "TRANSPORT", httpx.MockTransport(flaky))
+    secretstore._clients.clear()
+    with pytest.raises(openbao.Unavailable):
+        await secretstore.move(rt, "openbao")
+    # Nothing changed here, nothing is left there, every value is readable.
+    assert all("sealed" in rt.store.get("secret", k) for k in values)
+    assert not [k for k in bao.kv if k.startswith("apps/app")]
+    assert not secretstore.load(rt).active
+    assert all(rt.vault.reveal(k) == v for k, v in values.items())
+
+
+async def test_services_secrets_move_too_but_access_data_stays(rt, bao):
+    own = {"notifications-token": "notifications", "offsite:password": "offsite",
+           "vpn-key": "vpn/site", "totp-ada": "user/ada"}  # fmt: skip
+    for sid, owner in own.items():
+        doc = rt.vault.seal(sid, "value-long", label="x", owner=owner)
+        await rt.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+    for sid, owner in {"zorec-cloud": "zorec/cloud", "vulnerability-data-key":
+                       "vulnerability-data"}.items():  # fmt: skip
+        doc = rt.vault.seal(sid, "value-long", label="x", owner=owner)
+        await rt.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+    await managed(rt)
+    await secretstore.move(rt, "openbao")
+    assert bao.kv["services/zorec/cloud/zorec-cloud"] == "value-long"
+    assert rt.store.get("secret", "vulnerability-data-key")["held"] == HELD_OUTSIDE
+    for sid in own:
+        assert "sealed" in rt.store.get("secret", sid), sid
+    # What opens OpenBao stays here too.
+    assert "sealed" in rt.store.get("secret", secretstore.CREDENTIALS)
+    titles = {a["purpose"] for a in secretstore.overview(rt)["access_data"]}
+    assert {"notify", "restore OpenBao", "reach hosts", "sign in", "open OpenBao"} <= titles
+    # No node may read the secrets of services.
+    rules = secretstore.node_policy(rt, "node-nuc-c")
+    assert "services/" not in rules
+
+
+async def test_openbao_is_reached_at_its_new_address_after_a_recovery(rt, bao):
+    settings = await managed(rt)
+    rt.store.put("workload", "openbao", {"id": "openbao", "adapter": "openbao", "name": "OpenBao",
+                                          "host_id": "linux:nuc-c"})  # fmt: skip
+    await secretstore.save(rt, settings.model_copy(update={"workload": "openbao"}))
+    changed = secretstore.follow(rt, "openbao")
+    assert changed["address"] == "https://10.20.10.13:8200"
+    await rt.secrets_action("secrets.follow", {"workload": "openbao"})
+    assert secretstore.load(rt).address == "https://10.20.10.13:8200"
+    assert secretstore.follow(rt, "openbao") is None  # nothing more to change
+    assert secretstore.follow(rt, "wiki") is None  # not OpenBao
+    assert secretstore.client(rt).pinned
+
+
+def test_a_pinned_certificate_is_trusted_at_any_address_and_nothing_else(tmp_path):
+    """OpenBao keeps its certificate when it is recovered on another host: OpsTend trusts
+    exactly that certificate, whatever address it answers at.
+    """
+    import socket
+    import ssl
+    import threading
+
+    from opstend import webtls
+
+    cert, key = webtls.make(["10.9.9.9"])  # not the address it is reached at
+    (tmp_path / "c.pem").write_bytes(cert)
+    (tmp_path / "k.pem").write_bytes(key)
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(tmp_path / "c.pem", tmp_path / "k.pem")
+    listener = socket.create_server(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+
+    def serve():
+        for _ in range(3):
+            conn, _ = listener.accept()
+            try:
+                with server.wrap_socket(conn, server_side=True):
+                    pass
+            except (ssl.SSLError, OSError):
+                pass
+
+    threading.Thread(target=serve, daemon=True).start()
+
+    def connects(client):
+        try:
+            with (
+                socket.create_connection(("127.0.0.1", port), timeout=5) as raw,
+                client.ssl_context().wrap_socket(raw, server_hostname="127.0.0.1"),
+            ):
+                return True
+        except ssl.SSLError:
+            return False
+
+    address = f"https://127.0.0.1:{port}"
+    assert connects(openbao.Client(address, cert.decode(), pinned=True))
+    assert not connects(openbao.Client(address, cert.decode()))  # the name is checked
+    other, _ = webtls.make(["127.0.0.1"])
+    assert not connects(openbao.Client(address, other.decode(), pinned=True))
+    listener.close()
+
+
+async def test_a_job_waits_for_openbao_and_says_why(rt, bao, monkeypatch):
+    backend = live(rt)
+    await managed(rt)
+    await secretstore.move(rt, "openbao")
+    doc = rt.vault.seal("broker-pw", "pw-long-enough", label="x", owner="workload/broker")
+    await rt.write({"op": "put", "kind": "secret", "id": doc["id"], "data": doc})
+    rt.store.put("workload", "broker", {"id": "broker", "name": "Broker", "host_id": "linux:a",
+                                         "secrets": {"MQTT_PASSWORD": "broker-pw"}})  # fmt: skip
+    said = []
+
+    async def progress(job_id, text):
+        said.append(str(text))
+        bao.sealed = False  # OpsTend unsealed it meanwhile
+
+    backend.progress = progress
+    backend.secrets_poll = 0
+    bao.sealed = True
+    await backend._secrets_first("broker", "job-1")
+    assert said and "Waiting for OpenBao" in said[0]
+
+
+async def test_openbao_down_is_an_incident_that_says_what_happens(rt, bao, monkeypatch):
+    await managed(rt)
+    await secretstore.move(rt, "openbao")
+    rt.demo = False
+    assert secretstore.trouble(rt) is None
+
+    def down(request):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(openbao, "TRANSPORT", httpx.MockTransport(down))
+    reason, ours = secretstore.trouble(rt)
+    assert "cannot be reached" in reason and ours
+
+
+def test_the_built_in_store_is_no_choice_for_applications(bao):
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as client:
+        client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+        for answer in (
+            client.post("/api/secrets/move", json={"to": "builtin"}),
+            client.delete("/api/secrets/openbao"),
+        ):
+            assert answer.status_code == 409
+            assert "own access data" in answer.json()["detail"]

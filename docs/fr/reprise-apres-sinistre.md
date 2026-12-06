@@ -34,7 +34,7 @@ cette page et gardez-la avec le code.
 | Comptes, seconds facteurs, clés des jetons d'API | Les données de vos applications (voir [sauvegardes](sauvegardes.md)) |
 | Paramètres, politique, intégrations, notifications | Les mesures et l'inventaire plus anciens que la copie (ils sont relus) |
 | Les applications et leurs adaptateurs, le registre des sauvegardes | Ce qui a été décidé après la copie |
-| Les secrets enregistrés, la clé qui les ouvre, l'autorité de certification du cluster | |
+| Les données d'accès propres à OpsTend (dont l'accès à OpenBao et au stockage hors de la flotte), la clé qui les ouvre, l'autorité de certification du cluster | Les secrets des applications et des services : OpenBao les garde, sauvegardé comme une application |
 
 Qui ouvre une copie contrôle le parc. C'est pourquoi elle n'est jamais enregistrée que
 chiffrée : une nouvelle paire de clés par code de récupération (X25519), AES-256-GCM pour

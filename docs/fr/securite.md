@@ -332,8 +332,8 @@ mémoire. OpsTend compte les requêtes à partir du journal d'accès à la place
 
 ## Secrets
 
-Les secrets des applications peuvent se trouver dans OpenBao au lieu du stockage
-d'OpsTend ; voir [Secrets et OpenBao](secrets.md).
+OpenBao garde les secrets des applications et des services ; OpsTend ne garde intégrées
+que ses propres données d'accès. Voir [Secrets et OpenBao](secrets.md).
 
 Un secret qu'OpsTend a généré pour une application (le mot de passe de sa propre page,
 par exemple) n'est montré qu'à un administrateur connecté à l'application web, jamais

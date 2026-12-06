@@ -13,7 +13,8 @@ letzten Abschnitt genannt ist.
 | --- | --- |
 | Root auf jedem Rechner | Der Agent auf jedem Rechner (`opstend-agent`, root, Unix-Socket) |
 | Daten der Anwendungen | Volumes auf den Rechnern, Backups (lokal und außerhalb der Flotte) |
-| Geheimnisse: Passwörter von Anwendungen, Proxmox-Konten und Netzwerkquellen (UniFi, SNMP, OPNsense, OpenWrt, MikroTik), Tokens, der Datenschlüssel | Verschlüsselt im replizierten Speicher; der Datenschlüssel in `/etc/opstend/secrets` |
+| Geheimnisse von Anwendungen und Diensten (Passwörter, Schlüssel von KI-Anbietern) | In OpenBao: sein Volume und seine Backups |
+| OpsTends eigene Zugangsdaten: Proxmox-Konten und Netzwerkquellen (UniFi, SNMP, OPNsense, OpenWrt, MikroTik), Tokens, der Weg zu OpenBao; der Datenschlüssel | Verschlüsselt im replizierten Speicher; der Datenschlüssel in `/etc/opstend/secrets` |
 | Kontrolle über die Flotte | Konten und Sitzungen, API-Tokens, KI-Zugänge, die Zertifikate des Clusters |
 | Unversehrtheit von OpsTend selbst | Signierte Versionen, die Installation unter `/opt/opstend` (root) |
 

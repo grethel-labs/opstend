@@ -43,9 +43,9 @@ répond en une requête par hôte ou par image. OpsTend lui envoie :
   télécharger de base de vulnérabilités.
 
 Rien d'autre n'est envoyé : aucun nom d'hôte, aucune adresse, aucune configuration. La
-clé qu'envoie OpsTend est gardée chiffrée dans le stockage propre d'OpsTend, quoi qui
-remplisse l'emplacement des secrets, et n'apparaît dans aucune tâche, aucun journal ni
-aucune réponse de l'API.
+clé qu'envoie OpsTend est gardée dans OpenBao avec les secrets des autres services, seul
+OpsTend la lit, et elle n'apparaît dans aucune tâche, aucun journal ni aucune réponse de
+l'API.
 
 Un parc sans internet peut être analysé ainsi, tant que le service a ses données. L'image
 de Trivy elle-même doit alors être récupérée une fois, ou venir de votre miroir de

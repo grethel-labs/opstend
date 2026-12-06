@@ -71,7 +71,7 @@ from opstend.entry import service as entry_service
 from opstend.i18n import tr
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
-from opstend.secrets import DataKey, Vault
+from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
@@ -444,6 +444,8 @@ class Runtime:
                 key = self.vault.reveal(cfg.secret_id)
             except KeyError as exc:
                 raise ProviderError("the API key is missing") from exc
+            except MissingKey as exc:  # in OpenBao, which cannot be reached now
+                raise ProviderError(str(exc)) from exc
         elif self._config_provider and cfg.id == self._config_provider[0].id:
             key = self._config_provider[1]
         provider = build_provider(cfg, key)
@@ -1665,6 +1667,18 @@ class Runtime:
             return await secretstore.initialize(self, planned)
         if action == "secrets.move":
             return await secretstore.move(self, p["to"])
+        if action == "secrets.follow":
+            changed = secretstore.follow(self, p["workload"])
+            if changed is not None:
+                await secretstore.save(self, secretstore.Settings.model_validate(changed))
+                self.audit.record("opstend", "secrets.address", secretstore.TARGET,
+                                  detail={"address": changed["address"]})  # fmt: skip
+            return {"address": (changed or {}).get("address", "")}
+        if action == "undo:secrets.initialize":
+            await secretstore.undo_initialize(self, p)
+            return {}
+        if action == "verify:secrets.follow":
+            return True
         if action == "verify:secrets.initialize":
             bao = secretstore.client(self)
             if bao is None:
@@ -1742,6 +1756,7 @@ class Runtime:
     async def _watch_secrets(self) -> None:
         await asyncio.to_thread(secretstore.watch_sync, self)
         await secretstore.keep_nodes(self)
+        await secretstore.ensure(self)
 
     async def _advance_data_key(self) -> None:
         await datakey.advance(self)
@@ -1818,6 +1833,29 @@ class Runtime:
                     ),
                     Severity.HIGH,
                     "needs_operator",
+                )
+            )
+        if (down := await asyncio.to_thread(secretstore.trouble, self)) is not None:
+            reason, ours = down
+            found.append(
+                Incident(
+                    "openbao-down",
+                    secretstore.TARGET,
+                    tr("OpenBao cannot serve the secrets"),
+                    tr(
+                        "{reason}. Running applications keep running; starting or moving one "
+                        "that needs a secret waits. OpsTend restarts OpenBao, or starts it on "
+                        "another host from its backup.",
+                        reason=reason,
+                    )
+                    if ours
+                    else tr(
+                        "{reason}. Running applications keep running; starting or moving one "
+                        "that needs a secret waits until your OpenBao or Vault answers again.",
+                        reason=reason,
+                    ),
+                    Severity.HIGH,
+                    "handling" if ours else "needs_operator",
                 )
             )
         if (unreachable := self.vulnerability_data_incident()) is not None:

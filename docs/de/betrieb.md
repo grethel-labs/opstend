@@ -27,6 +27,22 @@ Rechner an einem Ort, richte auch [Speicher außerhalb der Flotte](backups.md#au
 ein: OpsTends neueste Kopie geht dann mit den Backups deiner Anwendungen dorthin. Siehe
 [Wiederherstellung nach einem Ausfall](wiederherstellung.md).
 
+## Voraussetzungen
+
+Gemessen auf einer Installation mit einem Rechner und 1 GB Arbeitsspeicher:
+
+- **OpsTend** selbst (Web-App, Automatik und der Root-Agent) brauchte etwa 250 MB: der
+  Dienst etwa 180 MB, der Agent etwa 75 MB. Ein Controller einer größeren Flotte braucht
+  mehr (gemessen wurden etwa 350 MB auf einem mit mehreren Rechnern und Anwendungen).
+- **OpenBao**, der Geheimnisdienst, den OpsTend betreibt, brauchte geöffnet etwa 25 MB
+  und mit Hunderten Geheimnissen in der Spitze unter 50 MB; OpsTend reserviert 128 MB
+  dafür ([Einzelheiten](geheimnisse.md#arbeitsspeicher-und-kleine-installationen)).
+- **Ein Rechner mit 1 GB** betreibt also OpsTend und OpenBao. Plane den Speicher deiner
+  Anwendungen obendrauf; OpsTend stellt eine Anwendung nur auf einen Host, der Platz für
+  sie hat.
+- Festplatte: OpsTend braucht einige hundert MB; die Daten von OpenBao bleiben bei
+  wenigen MB.
+
 ## Installieren
 
 ```sh
@@ -50,7 +66,9 @@ dazu den Fingerabdruck des Web-Zertifikats des Knotens.
 Öffne den Link zur Einrichtung. Wähle, was dieser Rechner sein soll:
 
 - **Ein neues OpsTend** – lege das Administratorkonto an. Dieser Rechner beginnt den
-  Cluster.
+  Cluster. OpsTend betreibt danach seinen Geheimnisdienst OpenBao von selbst auf einem
+  passenden Host - du musst nichts tun; oder kreuze **Stattdessen mein eigenes OpenBao
+  oder Vault nutzen** an ([Geheimnisse](geheimnisse.md)).
 - **Mit meinem bestehenden OpsTend verbinden** – füge einen Verbindungscode aus deinem
   OpsTend ein (**Cluster und Rollen → Knoten verbinden**, einmal und 30 Minuten gültig).
   Der Rechner startet als Mitglied neu; melde dich mit deinem bestehenden Konto an.
