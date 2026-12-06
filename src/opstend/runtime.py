@@ -128,7 +128,7 @@ log = logging.getLogger("opstend")
 
 UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 # What this version does that the rest of the cluster relies on.
-FEATURES = ["fence", releases.FEATURE, views.FEATURE, datakey.FEATURE]
+FEATURES = ["fence", releases.FEATURE, views.FEATURE, datakey.FEATURE, selfupdate.RUNTIME_FEATURE]
 RELEASE_CHECK = timedelta(hours=6)
 SOON_SECONDS = 2.0  # when a background task could not run yet
 VIEW_TIMEOUT = 5.0  # for a view to arrive, plus time for its size
@@ -185,6 +185,26 @@ class _QuietServer(uvicorn.Server):
     @contextlib.contextmanager
     def capture_signals(self) -> Iterator[None]:
         yield
+
+
+# How bad a node's state is, for judging it no better than it was.
+_RANK = {
+    NodeState.HEALTHY: 0,
+    NodeState.JOINING: 0,
+    NodeState.SUSPECT: 1,
+    NodeState.DOWN: 2,
+    NodeState.DRAINING: 0,
+    NodeState.LEFT: 0,
+}
+
+
+def _judged(silent: timedelta) -> NodeState:
+    """A node's state from how long nothing was heard of it."""
+    if silent > DOWN_AFTER:
+        return NodeState.DOWN
+    if silent > SUSPECT_AFTER:
+        return NodeState.SUSPECT
+    return NodeState.HEALTHY
 
 
 class Runtime:
@@ -306,6 +326,8 @@ class Runtime:
         self._restarts: dict[str, dict[str, int]] = {}  # workload -> container restart counts
         # job id -> (lane, what it touches, task)
         self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
+        # The term this node leads in, and when it first saw that (see _membership).
+        self._leading: tuple[int, datetime] | None = None
         # When each machine was last asked what it keeps of each application
         # (`BackupOps.survey`); empty after a start, so that all are asked at once.
         self._surveyed: dict[tuple[str, str], float] = {}
@@ -806,6 +828,7 @@ class Runtime:
                             "usage": local_resources()[1].model_dump(),
                             "host_id": next(iter(self.own_hosts()), None),
                             "features": FEATURES,
+                            "python": selfupdate.runtime(),
                             "update_result": selfupdate.read_result(),
                             "data_keys": sorted(self.vault.ring),
                             "recovery_copy": next(
@@ -1980,27 +2003,30 @@ class Runtime:
     async def _membership(self) -> None:
         """Mark silent nodes suspect or down and re-plan roles when membership changes."""
         now = datetime.now(UTC)
+        if self._leading is None or self._leading[0] != self.raft.term:
+            self._leading = (self.raft.term, now)
+        leading = self._leading[1]
         nodes = self.fleet().nodes()
         for node in nodes:
             if node.id == self.config.node.id:
                 node.last_seen, node.version = now, __version__
                 node.features = FEATURES
+                node.python = selfupdate.runtime()
                 node.update_result = selfupdate.read_result()
                 node.data_keys = sorted(self.vault.ring)
                 node.capacity, node.usage = local_resources()
                 if self.identity is not None:
                     node.cert_expires = certificates.expires(self.identity)
-            age = now - node.last_seen
             state = NodeState(node.state)
             new = state
             if state not in (NodeState.DRAINING, NodeState.LEFT):
-                new = (
-                    NodeState.DOWN
-                    if age > DOWN_AFTER
-                    else NodeState.SUSPECT
-                    if age > SUSPECT_AFTER
-                    else NodeState.HEALTHY
-                )
+                new = _judged(now - node.last_seen)
+                if _RANK[new] > _RANK[state]:
+                    # Silence from before this leader took over may be the cluster's own:
+                    # without a majority nobody could record a report. A node is judged
+                    # worse only on what this leader could have heard itself.
+                    heard = _judged(now - max(node.last_seen, leading))
+                    new = max(state, heard, key=_RANK.__getitem__)
             if new != state or node.id == self.config.node.id:
                 if node.id == self.config.node.id and not self.demo:
                     node.host_id = next(iter(self.own_hosts()), None)
@@ -2030,6 +2056,7 @@ class Runtime:
                 # From the first record on: an update asked for right after setup
                 # otherwise found a node that seemed too old to update itself.
                 features=FEATURES,
+                python=selfupdate.runtime(),
             )
             await self.write(
                 {"op": "put", "kind": "node", "id": me.id, "data": me.model_dump(mode="json")}

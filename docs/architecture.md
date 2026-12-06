@@ -45,7 +45,8 @@ pinned host key (Linux); network devices are read through network sources.
   web (2), collector and discovery (one per site), scanner, backup and Zorec
   (prefers GPU) on the nodes with room. Existing placements stay where possible.
 - **Membership** (`runtime.py`): heartbeats; nodes silent for 30 s are suspect,
-  for 90 s down; roles move and the voter set follows the plan one member at a time.
+  for 90 s down, counted from no earlier than the start of the current leader's term;
+  roles move and the voter set follows the plan one member at a time.
 - **Enrollment** (`cluster/enrollment.py`, `cluster/node.py`): the first node
   creates the cluster CA. A join token carries the CA fingerprint, a one-time secret
   and the issuer's address. The joining node pins the CA, pins every request to the
