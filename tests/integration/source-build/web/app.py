@@ -8,7 +8,3 @@ app = Flask(__name__)
 @app.get("/")
 def index() -> str:
     return "built from source by OpsTend\n"
-
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8080)  # noqa: S104 - inside its container
