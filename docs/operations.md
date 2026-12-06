@@ -41,6 +41,13 @@ starts `opstend` and `opstend-agent`. Re-running it upgrades and keeps the previ
 version for rollback. Options: `--version X`, `--join <code>`, `--apply <file>`,
 `--name`, `--address`, `--demo`, `--wheel <file>` (air-gapped), `--no-service`.
 
+Tools it needs and does not find (such as `curl`, or `checkupdates` and `fakeroot` on
+Arch Linux) come from the distribution's package manager. Arch Linux supports only
+complete upgrades, so there this upgrades the whole system (`pacman -Syu`). Where
+firewalld runs (by default on openSUSE, Fedora and their relatives), the installer opens
+port 8443 (web app) and port 47471 (cluster) for good; without them a connected machine
+would never be heard of.
+
 At the end it prints a **setup link** with the one-time setup code, and the
 fingerprint of the node's web certificate.
 

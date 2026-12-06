@@ -43,6 +43,13 @@ la versión anterior para volver atrás. Opciones: `--version X`, `--join <code>
 `--apply <file>`, `--name`, `--address`, `--demo`, `--wheel <file>` (sin internet),
 `--no-service`.
 
+Las herramientas que necesita y no encuentra (como `curl`, o `checkupdates` y `fakeroot`
+en Arch Linux) las instala con el gestor de paquetes de la distribución. Arch Linux solo
+admite actualizaciones completas, así que allí actualiza todo el sistema (`pacman -Syu`).
+Donde funciona firewalld (por defecto en openSUSE, Fedora y sus parientes), el instalador
+abre de forma permanente el puerto 8443 (aplicación web) y el puerto 47471 (clúster); sin
+ellos nunca se sabría nada de una máquina conectada.
+
 Al final muestra un **enlace de configuración** con el código de configuración de un solo
 uso y la huella del certificado web del nodo.
 

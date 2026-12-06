@@ -42,6 +42,13 @@ und behält die vorige Version zum Zurückgehen. Optionen: `--version X`, `--joi
 `--apply <file>`, `--name`, `--address`, `--demo`, `--wheel <file>` (ohne Internet),
 `--no-service`.
 
+Werkzeuge, die er braucht und nicht findet (etwa `curl`, oder `checkupdates` und
+`fakeroot` unter Arch Linux), holt er über den Paketmanager der Distribution. Arch Linux
+unterstützt nur vollständige Upgrades, deshalb aktualisiert er dort das ganze System
+(`pacman -Syu`). Wo firewalld läuft (standardmäßig unter openSUSE, Fedora und deren
+Verwandten), öffnet der Installer Port 8443 (Web-App) und Port 47471 (Cluster) dauerhaft;
+ohne sie würde man von einem verbundenen Rechner nie etwas hören.
+
 Am Ende gibt er einen **Link zur Einrichtung** mit dem einmaligen Einrichtungscode aus,
 dazu den Fingerabdruck des Web-Zertifikats des Knotens.
 
