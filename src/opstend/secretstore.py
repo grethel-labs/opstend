@@ -38,7 +38,7 @@ from pydantic import BaseModel, Field
 
 from opstend import i18n, openbao, webtls
 from opstend.core.jobs import Job, JobState, StepState
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.secrets import HELD_OUTSIDE, NotReady, access_purpose, outside_path
 from opstend.workloads.models import Workload
 
@@ -432,10 +432,14 @@ async def setup(
         Step(action="secrets.move", params={"to": "openbao"}),
     ]  # fmt: skip
     reason = (
-        tr(
+        trn(
+            "OpsTend runs OpenBao for the secrets of applications and services, sealed and "
+            "backed up like any application. {n} secret moves into it; it is read back "
+            "before it leaves the built-in store, and the way back restores it.",
             "OpsTend runs OpenBao for the secrets of applications and services, sealed and "
             "backed up like any application. {n} secrets move into it; each is read back "
             "before it leaves the built-in store, and the way back restores them.",
+            by="n",
             n=moving,
         )
         if moving

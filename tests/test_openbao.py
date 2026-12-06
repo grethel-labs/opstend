@@ -918,7 +918,7 @@ async def test_an_updated_fleet_keeps_working_and_is_offered_the_move_once(rt, b
     await secretstore.ensure(rt)
     job = secretstore.setting_up(rt)
     assert job is not None and job.state == JobState.AWAITING_APPROVAL  # a person decides
-    assert "1 secrets move" in job.reason
+    assert "1 secret moves" in job.reason
     await rt.engine.reject(job.id, "ada")
     await secretstore.ensure(rt)
     assert secretstore.setting_up(rt) is None  # offered once; Settings offers it again

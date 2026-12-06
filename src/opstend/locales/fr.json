@@ -3393,5 +3393,6 @@
  "Journal of this node": "Journal de ce nœud",
  "No vulnerability data exists for {count} system package of {what} ({kind}): nothing is known about it.": "Il n'existe pas de données de vulnérabilités pour {count} paquet système de {what} ({kind}) : on ne sait rien à son sujet.",
  "Backups while cut off are turned off in your automation rules.": "Les sauvegardes pendant une coupure sont désactivées dans vos règles d'automatisation.",
- "{n} secret of applications and services: {inside} in OpenBao, {builtin} still in the built-in store.": "{n} secret des applications et des services : {inside} dans OpenBao, {builtin} encore dans le stockage intégré."
+ "{n} secret of applications and services: {inside} in OpenBao, {builtin} still in the built-in store.": "{n} secret des applications et des services : {inside} dans OpenBao, {builtin} encore dans le stockage intégré.",
+ "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secret moves into it; it is read back before it leaves the built-in store, and the way back restores it.": "OpsTend fait tourner OpenBao pour les secrets des applications et des services, scellé et sauvegardé comme toute application. {n} secret y est déplacé ; il est relu avant de quitter le stockage intégré, et le retour en arrière le rétablit."
 }
