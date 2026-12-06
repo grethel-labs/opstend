@@ -15,6 +15,7 @@ from opstend.api import account
 from opstend.api import island as island_api
 from opstend.api.app import build_app
 from opstend.api.auth import hash_password
+from opstend.cluster import wire
 from opstend.cluster.consensus import (
     AppendRequest,
     Entry,
@@ -34,6 +35,7 @@ from opstend.selfmanage import island
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.workloads import Check
 from opstend.workloads.models import Workload
+from wired import followed
 
 PASSWORD = "correct horse battery"
 
@@ -659,8 +661,12 @@ class Leader:
             self.store.put("workload", wid, {"id": wid, "host_id": host, "state": "running"})
 
     async def write(self, command):
-        self.writes.append(command)
-        self.store.apply(command)
+        # As the other nodes receive it: through the real transport, the same in every
+        # language (see tests/wired.py).
+        there = followed(command)
+        assert there == wire.plain(command)
+        self.writes.append(there)
+        self.store.apply(there)
 
 
 async def test_the_leader_records_each_entry_once_even_if_sent_again(caplog):
