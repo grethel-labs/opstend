@@ -18,7 +18,7 @@ from typing import Any, Protocol
 
 import httpx
 
-from opstend import hostpower
+from opstend import hostpower, i18n
 from opstend.adapters.base import Compute, GuestAction
 from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError
 from opstend.core.models import Guest, GuestKind, GuestState, Health
@@ -2021,8 +2021,10 @@ class LiveBackend:
             elif later:
                 doc["state"] = "deploying"  # not watched until its own checks pass
                 doc["tests"] = wl.tests
-                doc["message"] = tr(
-                    "Started. Its first start takes long; its job shows how far it is."
+                doc = i18n.with_text(
+                    doc,
+                    "message",
+                    tr("Started. Its first start takes long; its job shows how far it is."),
                 )
             else:
                 doc["state"] = "testing" if wl.environment == "sandbox" else "running"

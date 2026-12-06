@@ -60,6 +60,11 @@ class I18nStr(str):
         obj.params = params
         return obj
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        # How copy and deepcopy build it again. Without it a copy failed, and no data
+        # holding a translated text could be copied at all.
+        return I18nStr, (str(self), self.template, self.params)
+
     def meta(self) -> dict[str, Any]:
         return {"t": self.template, "p": {k: _plain(v) for k, v in self.params.items()}}
 
@@ -140,6 +145,15 @@ def pick(accept_language: str | None, preferred: str | None = None) -> str:
 def capture(fields: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Templates of every I18nStr among `fields`, for storing next to the text."""
     return {k: v.meta() for k, v in fields.items() if isinstance(v, I18nStr)}
+
+
+def with_text(doc: dict[str, Any], field: str, text: str) -> dict[str, Any]:
+    """`doc` with `field` set to `text` as plain data, the way the cluster stores it: a
+    translated text keeps its template in the doc's `i18n` map, any other text drops the
+    template an earlier one left there."""
+    texts = {k: v for k, v in (doc.get("i18n") or {}).items() if k != field}
+    texts.update(capture({field: text}))
+    return {**doc, field: str(text), "i18n": texts}
 
 
 def localize(data: Any, lang: str | None = None) -> Any:

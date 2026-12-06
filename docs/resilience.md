@@ -48,6 +48,9 @@ A slow link makes things take longer; it should not make them fail.
 
 - Messages between nodes get time according to their size, down to about 256 kbit/s.
   While data from the leader is still arriving, a node calls no election.
+- Every change is checked before it is stored: one that could not be sent to the other
+  nodes is refused, and its job says what in it could not be sent. The leader's journal
+  says once why a node gets no messages, and again when it answers.
 - A node that stops answering is shown as *suspect* after about half a minute and as
   *down* after about 90 seconds. It can look *suspect* for a moment while a large
   transfer fills its link. Applications start elsewhere only after the ten minutes above.

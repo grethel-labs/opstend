@@ -3130,5 +3130,10 @@
  "{node} still votes, so no snapshot was taken. Nothing was changed; prepare the update again.": "{node} vote encore, aucun instantané n'a donc été pris. Rien n'a été modifié ; préparez de nouveau la mise à jour.",
  "{text}. They start again after the check, expected after about {minutes} minutes; longer if the machine has to reboot": "{text}. Elles redémarrent après la vérification, en principe au bout d'environ {minutes} minutes ; plus longtemps si la machine doit redémarrer",
  "{text}. They start again after the check; at the last update of this machine they were stopped for {minutes} minutes": "{text}. Elles redémarrent après la vérification ; lors de la dernière mise à jour de cette machine, elles sont restées arrêtées {minutes} minutes",
- "{text}. They start again after the check; at the last update of this machine they were stopped for a minute at most": "{text}. Elles redémarrent après la vérification ; lors de la dernière mise à jour de cette machine, elles sont restées arrêtées une minute au plus"
+ "{text}. They start again after the check; at the last update of this machine they were stopped for a minute at most": "{text}. Elles redémarrent après la vérification ; lors de la dernière mise à jour de cette machine, elles sont restées arrêtées une minute au plus",
+ "This change could not be stored in the cluster: {where} holds {what}. Nothing was stored.": "Cette modification n'a pas pu être enregistrée dans le cluster : {where} contient {what}. Rien n'a été enregistré.",
+ "a key that is not text ({kind})": "une clé qui n'est pas du texte ({kind})",
+ "text that is not valid UTF-8": "du texte qui n'est pas de l'UTF-8 valide",
+ "a number that is not finite ({value})": "un nombre qui n'est pas fini ({value})",
+ "data that is not plain ({kind})": "des données qui ne sont pas simples ({kind})"
 }

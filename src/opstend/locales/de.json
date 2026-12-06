@@ -3130,5 +3130,10 @@
  "{node} still votes, so no snapshot was taken. Nothing was changed; prepare the update again.": "{node} stimmt noch ab, daher wurde kein Snapshot angelegt. Nichts wurde verändert; bereite das Update neu vor.",
  "{text}. They start again after the check, expected after about {minutes} minutes; longer if the machine has to reboot": "{text}. Sie starten nach der Prüfung wieder, voraussichtlich nach etwa {minutes} Minuten; länger, wenn der Rechner neu starten muss",
  "{text}. They start again after the check; at the last update of this machine they were stopped for {minutes} minutes": "{text}. Sie starten nach der Prüfung wieder; beim letzten Update dieses Rechners waren sie {minutes} Minuten angehalten",
- "{text}. They start again after the check; at the last update of this machine they were stopped for a minute at most": "{text}. Sie starten nach der Prüfung wieder; beim letzten Update dieses Rechners waren sie höchstens eine Minute angehalten"
+ "{text}. They start again after the check; at the last update of this machine they were stopped for a minute at most": "{text}. Sie starten nach der Prüfung wieder; beim letzten Update dieses Rechners waren sie höchstens eine Minute angehalten",
+ "This change could not be stored in the cluster: {where} holds {what}. Nothing was stored.": "Diese Änderung konnte nicht im Cluster gespeichert werden: {where} enthält {what}. Nichts wurde gespeichert.",
+ "a key that is not text ({kind})": "einen Schlüssel, der kein Text ist ({kind})",
+ "text that is not valid UTF-8": "Text, der kein gültiges UTF-8 ist",
+ "a number that is not finite ({value})": "eine Zahl, die nicht endlich ist ({value})",
+ "data that is not plain ({kind})": "Daten, die nicht schlicht sind ({kind})"
 }

@@ -209,3 +209,14 @@ def test_a_text_built_again_from_a_stored_one_keeps_its_times():
     )
     again = i18n.I18nStr(str(stored), stored.template, stored.meta()["p"])
     assert i18n.render(again.meta(), "en") == "down since 2026-12-04 07:06 UTC"
+
+
+def test_a_translated_text_can_be_copied():
+    """Seen in the lab: the cluster copies every message it sends (`dataclasses.asdict`),
+    and a translated text could not be copied, so nothing reached the followers."""
+    import copy
+
+    said = i18n.tr("{count} minutes", count=3)
+    for again in (copy.copy(said), copy.deepcopy(said), copy.deepcopy({"m": [said]})["m"][0]):
+        assert again == said and isinstance(again, i18n.I18nStr)
+        assert again.meta() == said.meta()

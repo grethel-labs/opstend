@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import Field
 
+from opstend import i18n
 from opstend.adapters.runner import Runner
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
@@ -253,12 +254,11 @@ async def smoke_tests(
     if Egress(w.network.egress) == Egress.ALLOWLIST:
         # Without it the application has no way out, however healthy it looks.
         checks.append(
-            {
-                "name": tr("The outbound proxy answers"),
-                "service": "egress",
-                "port": 3128,
-                "path": "tcp",
-            }
+            i18n.with_text(
+                {"service": "egress", "port": 3128, "path": "tcp"},
+                "name",
+                tr("The outbound proxy answers"),
+            )
         )
     for test in checks:
         if test.get("path") == "tcp":
