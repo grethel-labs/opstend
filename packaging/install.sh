@@ -220,6 +220,16 @@ if [ ! -x "$REL/bin/opstend" ] || [ -n "$WHEEL_FILE" ]; then
   # (cffi, PyYAML) builds here with the tools above.
   if [ "$ARCH" = "armv7" ] && "$REL/bin/python" -I -c 'import sys; sys.exit(sys.version_info >= (3, 14))'; then
     EXTRA_INDEX="--extra-index-url https://www.piwheels.org/simple"
+  elif [ "$ARCH" = "armv7" ]; then
+    # This Python was built with clang, and its build flags hold two that GCC does not
+    # know on 32-bit ARM (-mno-thumb is GCC's default with -marm; the other only keeps
+    # leaf frame pointers). Builds from 20261123 on leave them out. Until then, the
+    # compiler call goes without them.
+    printf '%s\n' '#!/bin/sh' \
+      'for a do shift; case "$a" in -mno-omit-leaf-frame-pointer|-mno-thumb) ;; *) set -- "$@" "$a" ;; esac; done' \
+      'exec cc "$@"' > "$TMP/cc"
+    chmod 0755 "$TMP/cc"
+    export CC="$TMP/cc"
   fi
   # Every dependency at the version this release was tested with (its uv.lock travels in
   # the package); a package that came out an hour ago never reaches a node.
