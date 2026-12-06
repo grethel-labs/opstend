@@ -36,7 +36,7 @@ uv sync                                   # Python env
 uv run opstend demo                       # http://127.0.0.1:8080 with example data
 (cd web && npm run dev)                   # live-reload UI against the demo on :8080
 uv run pytest                             # unit tests, in parallel (-n 0 to debug one)
-uv run pytest -m cluster -n 5 tests/integration   # three real nodes, leader failover (~50 s)
+uv run pytest -m cluster -n 6 tests/integration   # three real nodes: failover, island mode (~5 min)
 # the public entry against real Caddy and Pebble (binaries: see the job "entry" in ci.yml)
 CADDY=… PEBBLE=… PEBBLE_CHALLTESTSRV=… uv run pytest -m entry -n 0 tests/integration/test_entry_caddy.py
 (cd web && npm run lint)                   # oxlint: real mistakes fail

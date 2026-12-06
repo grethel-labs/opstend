@@ -310,6 +310,20 @@ class RaftNode:
             return mine + sum(1 for p in self.peers if self._lately(p)) >= self.quorum
         return self.clock() - self._led_at <= self.config.silent_after
 
+    def leader_heard_at(self) -> float:
+        """When, on this node's clock, a leader with a majority was last heard: by a
+        follower from the leader's messages, by a leader from enough voters answering.
+        """
+        if self.role != Role.LEADER:
+            return self._led_at
+        mine = 1 if self.id in self.voters else 0
+        need = self.quorum - mine
+        if need <= 0:
+            return self.clock()
+        heard = sorted((self._heard.get(p, float("-inf")) for p in self.peers), reverse=True)
+        last = heard[need - 1] if len(heard) >= need else float("-inf")
+        return max(last, self._led_at)
+
     @property
     def known_history(self) -> int:
         return max(self.history, self.heard_of)
@@ -443,6 +457,7 @@ class RaftNode:
 
     async def _become_leader(self) -> None:
         self.leader_id = self.id
+        self._led_at = self.clock()  # a majority just voted for it
         for p in self.targets:
             self.next_index[p] = self.last_index + 1
             self.match_index[p] = 0

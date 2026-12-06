@@ -189,6 +189,12 @@ def build_parser() -> argparse.ArgumentParser:
     code = sub.add_parser("setup-code", help="show the code that sets up a new installation (root)")
     code.add_argument("--config", default="/etc/opstend/opstend.yaml")
 
+    island = sub.add_parser(
+        "island",
+        help="show what this node did for its own machine while cut off from the cluster (root)",
+    )
+    island.add_argument("--config", default="/etc/opstend/opstend.yaml")
+
     cert = sub.add_parser(
         "web-certificate",
         help="show the web app's certificate, or make a new one for this machine's addresses",
@@ -228,6 +234,8 @@ def main(argv: list[str] | None = None) -> int:
         return _setup_code(args)
     if args.command == "web-certificate":
         return _web_certificate(args)
+    if args.command == "island":
+        return _island(args)
     if args.command == "recovery":
         return disaster_cli.run(args)
     if args.command == "second-factor-off":
@@ -337,6 +345,39 @@ def _setup_code(args: argparse.Namespace) -> int:
     port = config.listen.web.rpartition(":")[2]
     print(code)
     print(f"https://{config.node.address}:{port}/#/setup?code={code}", file=sys.stderr)
+    return 0
+
+
+def _island(args: argparse.Namespace) -> int:
+    """The journal of island mode, also on a machine where nobody signs in."""
+    from pathlib import Path
+
+    from opstend.config import Config
+    from opstend.selfmanage import island
+
+    config = Config.load(args.config)
+    path = Path(config.data_dir) / island.FILE
+    try:
+        exists = path.exists()
+    except PermissionError:
+        exists = True
+    if exists and not os.access(path, os.R_OK):
+        print("Run this with sudo.", file=sys.stderr)
+        return 1
+    journal = island.Journal(path if exists else None)
+    data = journal.data
+    if data.get("since") and not data.get("until"):
+        print(f"Cut off from the cluster since {data['since']}; state from {data['state_from']}.")
+    elif not journal.entries:
+        print("Nothing to report: this node was not cut off, or it has handed everything back.")
+    for entry in journal.entries:
+        by = f" [{entry['by']}]" if entry.get("by") else ""
+        print(f"{entry['at']}  {island.describe(entry)}{by}")
+    if data.get("dropped"):
+        print(f"{data['dropped']} older entries did not fit and were dropped.")
+    for copy in data.get("backups", []):
+        folder = f"/var/lib/opstend-backups/{copy['workload']}/{copy['id']}"
+        print(f"Copy made while cut off: {folder} ({copy['at']})")
     return 0
 
 

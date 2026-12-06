@@ -64,6 +64,8 @@ from opstend.config import Config, read_secret
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, Step, StepState
 from opstend.core.models import (
+    DOWN_AFTER,
+    SUSPECT_AFTER,
     Node,
     NodeState,
     Platform,
@@ -91,6 +93,7 @@ from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
 from opstend.secrets import DataKey, Vault
 from opstend.security import fleet as security_scan
+from opstend.selfmanage import island as island_mode
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
@@ -310,6 +313,8 @@ class Runtime:
         )
         self.engine.on_change(self._secrets_follow_job)
         self.audit.subscribe(lambda e: self.publish({"type": "event", "entry": e}))
+        # Cut off from every leader, this node looks after its own machine only.
+        self.island = island_mode.for_runtime(self)
         self._config_provider: tuple[ProviderConfig, str | None] | None = None
         if config.zorec.provider != "none":
             try:
@@ -579,6 +584,8 @@ class Runtime:
 
     async def write(self, command: dict[str, Any], patience: float = 10.0) -> Any:
         """Replicate a command. During a leader change, wait and retry for up to `patience` s."""
+        if self.island.active:  # cut off for longer than a leader change takes
+            raise NotLeader(None)
         command = wire.plain(command)  # refused here if it could not reach the other nodes
         loop = asyncio.get_running_loop()
         deadline = loop.time() + patience
@@ -687,6 +694,7 @@ class Runtime:
             self._tasks.append(
                 asyncio.create_task(self._loop(self._watch_workloads, 30.0, leader_only=False))
             )
+            self._tasks.append(asyncio.create_task(self.island.run()))
             self._tasks.append(asyncio.create_task(self._firewall_at_start()))
             self._tasks.append(
                 asyncio.create_task(self._loop(self._fence, 15.0, leader_only=False))
@@ -1060,6 +1068,8 @@ class Runtime:
 
     async def _watch_workloads(self) -> None:
         """Check the applications on this node's own machine (see selfmanage.workloads)."""
+        if self.island.active:
+            return  # the island checks them and keeps the results on this machine
         mine = set(self.own_hosts())
         wanted = set()
         for doc in self.store.list("workload"):
@@ -1246,8 +1256,8 @@ class Runtime:
         What a person approved runs at once. Automatic jobs run one after another.
         Copying data takes long and holds up nothing, so backups run beside the rest.
         """
-        if self.raft.role != Role.LEADER:
-            return
+        if self.raft.role != Role.LEADER or self.island.active:
+            return  # a leader without its majority for this long starts nothing
         await self._follow_policy()
         for job in reversed(self.engine.due()):  # the oldest first
             if self.policy.kill_switch and job.approved_by == "policy":
@@ -1457,11 +1467,15 @@ class Runtime:
 
     async def _fence(self) -> None:
         """On every node: stop old copies of applications that now run elsewhere."""
-        if self.removed or not self.raft.leader_id:
+        if self.removed or not self.raft.leader_id or self.island.active:
             return  # without the cluster's current word nothing is removed
-        for host_id in self.own_hosts():
-            if host_id in self.machines:
-                await fence.fence(self.store, self.write, host_id, self.machines[host_id].runner)
+        # After an island action that is still under way, so that it cannot start again
+        # what is stopped here.
+        async with self.island.lock:
+            for host_id in self.own_hosts():
+                if host_id in self.machines:
+                    runner = self.machines[host_id].runner
+                    await fence.fence(self.store, self.write, host_id, runner)
 
     async def _local_requests(self) -> None:
         from opstend.api import account
@@ -1600,8 +1614,8 @@ class Runtime:
 
     async def _send_views(self) -> None:
         """Tell the nodes that only carry out what they may know."""
-        if not isinstance(self.raft.transport, HttpTransport):
-            return
+        if not isinstance(self.raft.transport, HttpTransport) or self.island.active:
+            return  # without its majority this leader's word is not the cluster's
         voters = list(self.raft.voters)
         sending = []
         for node in self.store.list("node"):
@@ -1801,6 +1815,8 @@ class Runtime:
 
     async def _reconcile(self) -> None:
         _ = self.policy  # pick up policy changes committed by other nodes
+        if self.island.active:
+            return  # nothing it decides could be saved; the island acts for its machine
         fleet = self.fleet()
         obs = Observations(
             services=fleet.services(),
@@ -1916,9 +1932,9 @@ class Runtime:
             if state not in (NodeState.DRAINING, NodeState.LEFT):
                 new = (
                     NodeState.DOWN
-                    if age > timedelta(seconds=90)
+                    if age > DOWN_AFTER
                     else NodeState.SUSPECT
-                    if age > timedelta(seconds=30)
+                    if age > SUSPECT_AFTER
                     else NodeState.HEALTHY
                 )
             if new != state or node.id == self.config.node.id:

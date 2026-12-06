@@ -106,6 +106,10 @@ class Policy(Model):
     window: Window = Field(default_factory=Window)
     kill_switch: bool = False
     require_backup_before_disruptive: bool = True
+    # While a node is cut off from the cluster, back up its applications to the same
+    # machine at their usual schedule (see selfmanage.island). Off by default: such a
+    # copy does not survive the loss of the machine, and it takes room on it.
+    island_backups: bool = False
     # Absent in policies saved before it existed: today's rule (known exploited at once).
     security_updates: SecurityUpdates = Field(
         default_factory=SecurityUpdates,

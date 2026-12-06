@@ -5,7 +5,8 @@ import { Icon } from "./components/Icon";
 import { pickLang } from "./languages";
 import { Zorec } from "./components/Zorec";
 import type { FleetState } from "./components/mascot/status";
-import { useSession, applyTheme, go, href, LangContext, loadCatalog, type Catalog, SessionContext, storedTheme, useData, useRoute, useT, type Lang, type Theme } from "./lib";
+import { useSession, applyTheme, go, href, IslandContext, LangContext, loadCatalog, type Catalog, type Island, SessionContext, storedTheme, useData, useRoute, useT, type Lang, type Theme } from "./lib";
+import { IslandBanner, IslandPage } from "./pages/Island";
 import { Cluster } from "./pages/Cluster";
 import { DeviceDetail, GuestDetail, HostDetail, ObjectRedirect } from "./pages/Details";
 import { Infrastructure } from "./pages/Infrastructure";
@@ -53,13 +54,13 @@ export function App() {
   return (
     <LangContext.Provider value={{ lang, catalog }}>
       <SessionContext.Provider value={{ session, refresh }}>
-        {session.managed_by ? <Managed session={session} /> : session.user ? <Shell /> : session.setup || session.joining ? <Setup session={session} onDone={refresh} /> : <Login onDone={refresh} removed={session.removed} oidc={session.oidc ?? null} />}
+        {session.managed_by ? <Managed session={session} /> : session.user ? <Shell /> : session.setup || session.joining ? <Setup session={session} onDone={refresh} /> : <Login onDone={refresh} removed={session.removed} oidc={session.oidc ?? null} island={session.island ?? null} />}
       </SessionContext.Provider>
     </LangContext.Provider>
   );
 }
 
-type Overview = FleetState & { cluster?: { quorum?: boolean } };
+type Overview = FleetState & { cluster?: { quorum?: boolean; island?: Island | null } };
 
 function Shell() {
   const t = useT();
@@ -129,13 +130,17 @@ function Shell() {
     if (p.startsWith("/jobs/")) return <JobDetail id={decodeURIComponent(p.slice(6))} />;
     if (p === "/jobs") return <Jobs />;
     if (p === "/cluster") return <Cluster />;
+    if (p === "/island") return <IslandPage />;
     if (p === "/console") return <Console />;
     if (p === "/screen") return <Screen />;
     if (p === "/settings") return <Settings theme={theme} setTheme={(x) => { applyTheme(x); setTheme(x); }} />;
     return <Operations />;
   }, [route.path, route.params.toString(), theme, visit]);
 
+  // The overview is looked at again every 15 seconds; until it arrives, the session says.
+  const island = ov ? ov.cluster?.island ?? null : session.island ?? null;
   return (
+    <IslandContext.Provider value={island}>
     <div className="shell">
       <nav className={`nav${menu ? " open" : ""}`} aria-label={t("Main navigation")}>
         <a className="brand" href={href("/")}>
@@ -166,7 +171,8 @@ function Shell() {
         </header>
         <main className="content" id="main">
           {session.removed && <div className="banner warn">{t("This machine was removed from its cluster. What you see here no longer changes. Reinstall it to use it again.")}</div>}
-          {ov?.cluster?.quorum === false && (
+          {island && <IslandBanner island={island} />}
+          {!island && ov?.cluster?.quorum === false && (
             <div className="banner warn" role="alert">
               <Icon name="alert" />
               <span>{t("Too many controllers cannot be reached: nothing can be changed, and what you see may be out of date.")}</span>
@@ -198,6 +204,7 @@ function Shell() {
       </nav>
       <Zorec fleet={ov} />
     </div>
+    </IslandContext.Provider>
   );
 }
 

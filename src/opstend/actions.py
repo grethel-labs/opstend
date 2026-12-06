@@ -2086,20 +2086,27 @@ class LiveBackend:
 
     async def _repair_workload(self, svc: dict[str, Any]) -> dict[str, Any]:
         """Restart an application; deploy it again if containers are gone. Then check it."""
-        from opstend.workloads import manager
-        from opstend.workloads.models import Workload
-
-        doc = self.store.get("workload", svc["workload_id"])
-        if doc is None:
-            raise RuntimeError(tr("The application no longer exists."))
-        wl = Workload.model_validate(doc)
-        manager.restore_checks(wl, self._adapters())
-        redeployed = await self._start_app(wl)
+        redeployed = await self.repair(svc["workload_id"])
         # Judge the repaired application by new checks, not by the old failures.
         await self.write(
             {"op": "put", "kind": "service", "id": svc["id"], "data": {**svc, "checks": []}}
         )
         return {"redeployed": redeployed}
+
+    async def repair(self, workload_id: str) -> bool:
+        """Restart an application on its host, or deploy it again from its stored
+        definition if containers are gone, then run its checks. Whether it was deployed
+        again. Writes nothing to the cluster's data (also used while cut off, see island).
+        """
+        from opstend.workloads import manager
+        from opstend.workloads.models import Workload
+
+        doc = self.store.get("workload", workload_id)
+        if doc is None:
+            raise RuntimeError(tr("The application no longer exists."))
+        wl = Workload.model_validate(doc)
+        manager.restore_checks(wl, self._adapters())
+        return await self._start_app(wl)
 
     async def _start_app(self, wl: Any) -> bool:
         """Start an application again, or deploy it again where its containers are gone

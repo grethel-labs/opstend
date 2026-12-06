@@ -608,6 +608,25 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             raise HTTPException(409, STALE_KEY) from exc
         return {"result": result, "index": rt.raft.commit_index}
 
+    @app.post("/cluster/island")
+    async def island_journal(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        """A node that was cut off hands back what it did for its own machine meanwhile;
+        the leader records each entry once in the cluster's history (see island).
+        """
+        from opstend.selfmanage import island
+
+        asking = caller(request).node_id
+        if rt.raft.role != Role.LEADER or rt.island.active:
+            raise HTTPException(421, f"leader is {rt.raft.leader_id}")
+        try:
+            recorded = await island.record(rt, asking, body.get("report"))
+        except island.Refused as exc:
+            log.warning("refused the island journal of %s: %s", _one_line(asking), exc)
+            raise HTTPException(422, str(exc)) from exc
+        except NotLeader as exc:
+            raise HTTPException(421, f"leader is {exc.leader}") from exc
+        return {"result": {"recorded": recorded}, "index": rt.raft.commit_index}
+
     @app.post("/cluster/self-update")
     async def self_update(body: dict[str, Any]) -> dict[str, Any]:
         """The leader asks this node to update itself during a coordinated rollout."""

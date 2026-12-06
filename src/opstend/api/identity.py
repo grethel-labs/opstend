@@ -199,11 +199,20 @@ def routes(
             "lang": i18n.pick(request.headers.get("accept-language")),
             "epoch": 0,
         }
+        if rt.island.active and user.get("role") != role:
+            # Cut off, an account can be used as it is, but not created or changed: a new
+            # role must end older sessions everywhere.
+            return failed(
+                tr(
+                    "This machine is cut off from the cluster. Sign in with an account it already knows, as it is."
+                )
+            )
         if user.get("role") not in (None, role):
             user["epoch"] = int(user.get("epoch", 0)) + 1  # old sessions keep no old rights
         user.update(name=name, role=role, source="oidc", issuer=settings.issuer, subject=str(claims["sub"]),
                     email=str(claims.get("email", ""))[:200], groups=groups[:50])  # fmt: skip
-        await rt.write({"op": "put", "kind": "user", "id": uid, "data": user})
+        if not rt.island.active:
+            await rt.write({"op": "put", "kind": "user", "id": uid, "data": user})
         s = sessions.create(
             uid, name, Role(role), user.get("lang", "de"), int(user["epoch"]), source="oidc"
         )
