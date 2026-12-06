@@ -3,6 +3,7 @@ import { api, onLive } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Loading } from "../components/ui";
 import { go, href, useCan, useData, useRoute, useT } from "../lib";
+import { Reloader } from "../reload";
 
 type Candidate = { address: string; kind: "linux" | "proxmox" | "unifi" | "opstend-node" | "other"; name: string | null; os: string | null; detail: Record<string, string>; managed: string | null };
 type Step = { title: string; state: "pending" | "running" | "done" | "failed" | "skipped"; detail: string };
@@ -19,20 +20,21 @@ type Target = { address: string; kind: "linux" | "proxmox" | "opstend"; name: st
 
 export function useTask(id: string | null) {
   const [task, setTask] = useState<Task | null>(null);
-  const load = useCallback(() => {
-    if (id) api.get<Task>(`/api/onboarding/tasks/${id}`).then(setTask, () => undefined);
-  }, [id]);
   useEffect(() => {
     setTask(null);
     if (!id) return;
-    load();
-    const timer = window.setInterval(load, 1500);
-    const off = onLive((e) => e.type === "onboarding" && e.id === id && load());
+    let alive = true;
+    const loader = new Reloader(() => api.get<Task>(`/api/onboarding/tasks/${id}`).then((t) => alive && setTask(t), () => undefined));
+    loader.now();
+    const timer = window.setInterval(() => loader.change(), 1500);
+    const off = onLive((e) => e.type === "onboarding" && e.id === id && loader.change());
     return () => {
+      alive = false;
       window.clearInterval(timer);
       off();
+      loader.stop();
     };
-  }, [id, load]);
+  }, [id]);
   return task;
 }
 

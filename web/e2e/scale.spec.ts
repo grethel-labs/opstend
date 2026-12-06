@@ -5,9 +5,9 @@ import { expect, test } from "@playwright/test";
 // laptop: 0.1-1.2 s per page, 1 s for the map with every VM.
 //
 // "There" means: its heading, and no part of it still loading. Not "the network is
-// idle": the demo keeps sending live events, each page loads its data again after
-// one, and under load the 500 ms without a request that Playwright waits for may not
-// come for half a minute although the page has long been shown.
+// idle": the demo keeps sending live events, each page loads its data again up to
+// once a second, so the 500 ms without a request that Playwright waits for may not
+// come although the page has long been shown.
 const PAGES = [
   "/", "/infra", "/hosts/linux:srv-007", "/apps", "/apps/app-07", "/security", "/updates",
   "/jobs", "/network", "/cluster", "/network/topology",
@@ -26,3 +26,51 @@ for (const path of PAGES) {
     expect(Date.now() - started, path).toBeLessThan(6000);
   });
 }
+
+// Live events come in bursts while jobs run (the demo sends several a second). An open
+// page loads each of its data again at most once a second, never twice at once, and
+// still follows the changes.
+test("an open page loads its data at most once a second while events keep coming", async ({ page }) => {
+  await page.goto("/#/hosts/linux:srv-007");
+  await page.locator("main h1").first().waitFor();
+  const starts = new Map<string, number[]>();
+  const running = new Map<string, number>();
+  let most = 0;
+  const key = (url: string) => {
+    const u = new URL(url);
+    return u.pathname.startsWith("/api/") && u.pathname !== "/api/stream" ? u.pathname + u.search : null;
+  };
+  page.on("request", (q) => {
+    const k = key(q.url());
+    if (!k) return;
+    starts.set(k, [...(starts.get(k) ?? []), Date.now()]);
+    running.set(k, (running.get(k) ?? 0) + 1);
+    most = Math.max(most, running.get(k)!);
+  });
+  const finished = (q: { url(): string }) => {
+    const k = key(q.url());
+    if (k) running.set(k, (running.get(k) ?? 1) - 1);
+  };
+  page.on("requestfinished", finished);
+  page.on("requestfailed", finished);
+  const seconds = 10;
+  const events = await page.evaluate(
+    (ms) =>
+      new Promise<number>((resolve) => {
+        let n = 0;
+        const stream = new EventSource("/api/stream");
+        stream.onmessage = () => n++;
+        setTimeout(() => (stream.close(), resolve(n)), ms);
+      }),
+    seconds * 1000,
+  );
+  expect(events, "the demo sends live events").toBeGreaterThan(2 * seconds);
+  expect(most, "never two requests for the same data at once").toBe(1);
+  const counts = Object.fromEntries([...starts].map(([k, v]) => [k, v.length]));
+  // Requests per second for each data source, kept in the report.
+  const rates = Object.entries(counts).map(([k, n]) => `${k}: ${(n / seconds).toFixed(1)}/s`);
+  test.info().annotations.push({ type: "requests per second", description: `${events} events; ${rates.join(", ")}` });
+  console.log(`${events} events in ${seconds} s; requests per second: ${rates.join(", ")}`);
+  expect(counts["/api/hosts/linux%3Asrv-007"] ?? 0, "the page still follows the changes").toBeGreaterThanOrEqual(3);
+  for (const [k, n] of Object.entries(counts)) expect(n, `${k}: ${n} in ${seconds} s`).toBeLessThanOrEqual(seconds + 1);
+});
