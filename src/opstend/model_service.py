@@ -954,8 +954,9 @@ async def wait_for_start(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
             else:
                 await _progress(rt, job_id, waiting_text(doc.get("name", ""), port, 0), None)
             await asyncio.sleep(rt.demo_delay)
-        doc = {**doc, "state": "running", "message": "",
-               "tests": [{**t, "ok": True, "detail": ""} for t in doc.get("tests") or []]}  # fmt: skip
+        doc = i18n.with_text({**doc, "state": "running",
+               "tests": [{**t, "ok": True, "detail": ""} for t in doc.get("tests") or []]},
+               "message", "")  # fmt: skip
         await rt.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
         await _done_starting(rt)
         return {"seconds": 0}
@@ -984,7 +985,7 @@ async def wait_for_start(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
         )  # fmt: skip
         tests = await manager.smoke_tests(w, runner)
         doc = _workload(rt, p["workload"])
-        doc = {**doc, "tests": tests, "message": ""}
+        doc = i18n.with_text({**doc, "tests": tests}, "message", "")
         failed = [t for t in tests if not t["ok"]]
         doc["state"] = "failed" if failed else "running"
         await rt.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})

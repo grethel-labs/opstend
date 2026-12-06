@@ -31,6 +31,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
+from opstend.cluster.wire import plain
+
 log = logging.getLogger(__name__)
 
 
@@ -267,6 +269,12 @@ class RaftNode:
         self._lock = asyncio.Lock()
         self._bulk: dict[str, asyncio.Task[None]] = {}  # large messages under way
         self._flying: dict[str, asyncio.Task[None]] = {}  # answers still awaited
+        # For saying why an election happened: what was sent to whom and when, what
+        # arrived from the leader last, and which peers were already reported.
+        self._sent_at: dict[str, float] = {}
+        self._arrived: tuple[str, float] = ("nothing", float("-inf"))
+        self._reported: set[str] = set()
+        self._failing: dict[str, str] = {}  # peer -> why the last message did not arrive
         for entry in self.log:
             if entry.command.get("op") == "voters":
                 self.voters = list(entry.command["voters"])
@@ -393,9 +401,12 @@ class RaftNode:
     async def _elect(self) -> None:
         async with self._lock:
             # Every election moves the jobs of the old leader; say why there was one.
+            what, at = self._arrived
             log.info(
-                "election for term %d: no word from leader %s for %.1f s",
+                "election for term %d: no word from leader %s for %.1f s; last arrived: "
+                "%s %.1f s ago",
                 self.term + 1, self.leader_id or "-", self.clock() - self._led_at,
+                what, self.clock() - at,
             )  # fmt: skip
             self.term += 1
             self.voted_for = self.id
@@ -409,7 +420,9 @@ class RaftNode:
             )
         votes = 1
         asked = list(self.peers)
-        results = await asyncio.gather(*(self._call(self.transport.vote(p, req)) for p in asked))
+        results = await asyncio.gather(
+            *(self._call(self.transport.vote(p, req), peer=p) for p in asked)
+        )
         # Every answer is looked at before counting: one voter that knows a newer
         # history ends the election, even if the others would grant it.
         newest = max((r.history for r in results if r is not None), default=0)
@@ -488,6 +501,9 @@ class RaftNode:
         """Replicate a command and return its result once committed."""
         if self.role != Role.LEADER:
             raise NotLeader(self.leader_id)
+        # Only what can be sent may enter the log: one entry that cannot would stop the
+        # log from reaching every follower. The leader applies it as they receive it.
+        command = plain(command)
         loop = asyncio.get_running_loop()
         index = self._append_local(command)
         pending = _Pending(index, self.term, loop.create_future())
@@ -499,10 +515,21 @@ class RaftNode:
         self._next_heartbeat = self.clock() + self.config.heartbeat
         term = self.term
         sends = []
+        now = self.clock()
         for peer in self.targets:
             flying = self._flying.get(peer)
-            if flying is not None and not flying.done():
-                continue  # its answer to the last message is still on its way
+            bulk = self._bulk.get(peer)
+            if (flying is not None and not flying.done()) or (bulk and not bulk.done()):
+                # Its answer to the last message is still on its way. A voter that hears
+                # nothing for long elects another leader: say so while it can be seen.
+                waited = now - self._sent_at.get(peer, now)
+                if peer in self.voters and waited > self.config.election_min / 2:
+                    self._report(peer, f"a message is under way for {waited:.1f} s")
+                if flying is not None and not flying.done():
+                    continue
+            else:
+                self._sent_at[peer] = now
+                self._reported.discard(peer)
             self._flying[peer] = task = asyncio.create_task(self._send(peer, term))
             sends.append(task)
         if sends:
@@ -520,6 +547,11 @@ class RaftNode:
                 self.leader_id = None
                 await self._set_role(Role.FOLLOWER)
 
+    def _report(self, peer: str, what: str) -> None:
+        if peer not in self._reported:
+            self._reported.add(peer)
+            log.info("heartbeats to %s held back: %s", peer, what)
+
     def _answered_late(self, task: asyncio.Task[None]) -> None:
         if task.cancelled():
             return
@@ -535,6 +567,8 @@ class RaftNode:
         if nxt <= self.snap_index:
             # The state as it is now, named by the position it includes.
             upto = self.last_applied
+            log.info("sending the whole state to %s: it needs %d, the log starts after %d",
+                     peer, nxt, self.snap_index)  # fmt: skip
             state = self.machine.dump()
             whole = SnapshotRequest(
                 term, self.id, upto, self.term_at(upto), list(self.voters), state, self.history
@@ -595,7 +629,9 @@ class RaftNode:
         self._flying.clear()
 
     async def _send_snapshot(self, peer: str, req: SnapshotRequest) -> None:
-        resp = await self._call(self.transport.snapshot(peer, req), self._time_for(_size(req.data)))
+        resp = await self._call(
+            self.transport.snapshot(peer, req), self._time_for(_size(req.data)), peer
+        )
         if resp is None or self.role != Role.LEADER or self.term != req.term:
             return
         self._heard[peer] = self.clock()
@@ -608,7 +644,7 @@ class RaftNode:
             await self._step_down(resp.term)
 
     async def _send_entries(self, peer: str, req: AppendRequest, nxt: int, size: int) -> None:
-        resp = await self._call(self.transport.append(peer, req), self._time_for(size))
+        resp = await self._call(self.transport.append(peer, req), self._time_for(size), peer)
         if resp is None or self.role != Role.LEADER or self.term != req.term:
             return
         self._heard[peer] = self.clock()
@@ -640,6 +676,7 @@ class RaftNode:
         link, a large one takes longer than an election timeout. No election while the
         leader is evidently there.
         """
+        self._arrived = (f"part of a message from {sender}", self.clock())
         if self.role != Role.LEADER and sender in self.voters and not self.outdated:
             if self.leader_id in (None, sender):
                 self._led_at = self.clock()
@@ -697,6 +734,7 @@ class RaftNode:
         self.snap_index, self.snap_term = upto, term
 
     async def handle_append(self, req: AppendRequest) -> AppendResponse:
+        self._arrived = (f"{len(req.entries)} entries from {req.leader}", self.clock())
         async with self._lock:
             if req.history != self.history or self.outdated:
                 if req.history > self.known_history and self._may_follow(req.leader):
@@ -829,13 +867,27 @@ class RaftNode:
 
     # -- utilities -------------------------------------------------------
 
-    async def _call(self, coro: Awaitable[Any], timeout: float | None = None) -> Any:
+    async def _call(
+        self, coro: Awaitable[Any], timeout: float | None = None, peer: str = ""
+    ) -> Any:
+        """Send one message; None when no answer came. Why a peer gets nothing is logged
+        once per cause, and when it answers again."""
         try:
-            return await asyncio.wait_for(coro, timeout or self.config.rpc_timeout)
-        except (TimeoutError, OSError, ConnectionError):
+            answer = await asyncio.wait_for(coro, timeout or self.config.rpc_timeout)
+        except TimeoutError:
+            self._failed(peer, "no answer in time")
             return None
-        except Exception:
+        except Exception as exc:  # unreachable, refused, or a message that cannot be sent
+            self._failed(peer, f"{type(exc).__name__}: {exc}"[:300])
             return None
+        if answer is not None and self._failing.pop(peer, None) is not None:
+            log.info("%s answers again", peer)
+        return answer
+
+    def _failed(self, peer: str, cause: str) -> None:
+        if peer and self._failing.get(peer) != cause:
+            self._failing[peer] = cause
+            log.warning("a message to %s did not arrive: %s", peer, cause)
 
     def status(self) -> dict[str, Any]:
         return {

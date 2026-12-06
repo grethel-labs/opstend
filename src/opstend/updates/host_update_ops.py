@@ -16,7 +16,7 @@ import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from opstend import hostpower
+from opstend import hostpower, i18n
 from opstend.adapters.base import GuestAction
 from opstend.cluster import lent_votes
 from opstend.core.jobs import Kept
@@ -140,13 +140,8 @@ class HostUpdates:
             if wdoc is None:
                 continue  # removed in the meantime
             if wdoc.get("state") != "stopped":
-                wdoc = {
-                    **wdoc,
-                    "state": "stopped",
-                    "message": tr(
-                        "Stopped while its machine is updated; it starts again after the check."
-                    ),
-                }
+                said = tr("Stopped while its machine is updated; it starts again after the check.")
+                wdoc = i18n.with_text({**wdoc, "state": "stopped"}, "message", said)
                 await self.b.write({"op": "put", "kind": "workload", "id": wid, "data": wdoc})
             containers = container_names(Workload.model_validate(wdoc))
             if not containers:
@@ -192,9 +187,10 @@ class HostUpdates:
                 await self.b._start_app(wl)
             except Exception as exc:
                 failed.append(f"{wl.name}: {str(exc)[:300]}")
-                wdoc = {**wdoc, "state": "failed", "message": str(exc)[:500]}
+                wdoc = i18n.with_text({**wdoc, "state": "failed"}, "message", str(exc)[:500])
             else:
-                wdoc = {**wdoc, "state": before if before in wb.APPS else "running", "message": ""}
+                state = before if before in wb.APPS else "running"
+                wdoc = i18n.with_text({**wdoc, "state": state}, "message", "")
             await self.b.write({"op": "put", "kind": "workload", "id": wid, "data": wdoc})
         at = datetime.fromisoformat(str(apps.get("at")))
         minutes = max(1, math.ceil((datetime.now(UTC) - at).total_seconds() / 60))

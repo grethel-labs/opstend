@@ -45,6 +45,7 @@ from opstend.cluster import (
     placement,
     retire,
     views,
+    wire,
 )
 from opstend.cluster.consensus import (
     NotLeader,
@@ -564,6 +565,7 @@ class Runtime:
 
     async def write(self, command: dict[str, Any], patience: float = 10.0) -> Any:
         """Replicate a command. During a leader change, wait and retry for up to `patience` s."""
+        command = wire.plain(command)  # refused here if it could not reach the other nodes
         loop = asyncio.get_running_loop()
         deadline = loop.time() + patience
         while True:

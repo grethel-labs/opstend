@@ -14,6 +14,7 @@ from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, StepState
 from opstend.core.models import GuestState, Snapshot
 from opstend.core.store import Store
 from opstend.updates import host_way_back as wb
+from wired import followed
 
 MAC = "bc:24:11:00:00:01"
 
@@ -127,7 +128,8 @@ def engine_for(store, machine, pve=None, other=None):
     backend = actions.LiveBackend(store, {"pve:c:": pve} if pve else {}, {}, linux)
 
     async def write(change):
-        store.apply(change)
+        # As in a cluster: what the followers receive must be what the leader keeps.
+        store.apply(followed(change))
 
     backend.write = write
     backend.reboot_patience = 0.3
