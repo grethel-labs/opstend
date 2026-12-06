@@ -3,12 +3,12 @@ import { api } from "../api";
 import { Card, Empty, Pill } from "./ui";
 import { Icon } from "./Icon";
 import { href, useData, useT, useLang, when } from "../lib";
+import { blocks, type Alert, type Inline, type Line, type Mark } from "./releaseText";
 
-/** What a line of release notes mentions, by fixed keyword rules (workloads/upstream.py). */
-export type Mark = "breaking" | "migration" | "security";
+export type { Mark } from "./releaseText";
 /** One release between the running and the offered version. Its text is written by others:
- * it is only ever shown as plain text. */
-export type ReleaseNote = { tag: string; name: string; published: string; url: string; cut: boolean; lines: { text: string; marks: Mark[] }[] };
+ * a small, safe part of its Markdown is shown as structure (releaseText.ts), never as HTML. */
+export type ReleaseNote = { tag: string; name: string; published: string; url: string; cut: boolean; lines: Line[] };
 export type Notes = { source: string; via: string; problem: string; releases: ReleaseNote[]; more: number; marks: Mark[]; fixes: string[] };
 /** A security advisory the running version is in. */
 export type Advisory = {
@@ -128,9 +128,65 @@ function useMarks(): Record<Mark, string> {
   return { breaking: t("Breaking change"), migration: t("Migration"), security: t("Security") };
 }
 
+/** Text, code spans and links of one line. A link goes to https only and shows where it
+ * leads: its address on hover, and its host after the text when the text is not the address. */
+function Inlines({ parts }: { parts: Inline[] }) {
+  return (
+    <>
+      {parts.map((p, k) => {
+        if (p.kind === "code") return <code key={k}>{p.text}</code>;
+        if (p.kind === "text") return <span key={k}>{p.text}</span>;
+        return (
+          <span key={k}>
+            <a href={p.href} title={p.href} target="_blank" rel="noopener noreferrer">{p.text}</a>
+            {p.text !== p.href && <span className="muted link-host"> ({p.host})</span>}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+function Marks({ marks, labels }: { marks: Mark[]; labels: Record<Mark, string> }) {
+  return <>{marks.map((m) => <span key={m} className={`mark ${m}`}>{labels[m]}</span>)}</>;
+}
+
+const marked = (marks: Mark[], base?: string) => [base, marks.length ? "marked" : undefined].filter(Boolean).join(" ") || undefined;
+
+/** The text of one release: headings, list items, quotes and GitHub's alerts, code spans and
+ * links as React elements; everything else as plain text. Lines keep their marks. */
+function ReleaseText({ lines, labels }: { lines: Line[]; labels: Record<Mark, string> }) {
+  const t = useT();
+  const alerts: Record<Alert, string> = { note: t("Note"), tip: t("Tip"), important: t("Important"), warning: t("Warning"), caution: t("Caution") };
+  return (
+    <div className="release-text" data-testid="release-text">
+      {blocks(lines).map((b, k) => {
+        if (b.kind === "blank") return <div key={k} className="gap" />;
+        if (b.kind === "heading") return <div key={k} className={marked(b.marks, "heading")}><Marks marks={b.marks} labels={labels} /><b><Inlines parts={b.inline} /></b></div>;
+        if (b.kind === "text") return <div key={k} className={marked(b.marks)}><Marks marks={b.marks} labels={labels} /><Inlines parts={b.inline} /></div>;
+        if (b.kind === "list") return (
+          <ul key={k}>
+            {b.items.map((i, j) => (
+              <li key={j} className={marked(i.marks)} style={i.depth ? { marginLeft: `${i.depth * 1.2}em` } : undefined}>
+                <Marks marks={i.marks} labels={labels} /><Inlines parts={i.inline} />
+              </li>
+            ))}
+          </ul>
+        );
+        return (
+          <blockquote key={k} className={b.alert ? `alert ${b.alert}` : undefined}>
+            {b.alert && <b className="alert-label">{alerts[b.alert]}</b>}
+            {b.lines.map((l, j) => <div key={j} className={marked(l.marks)}><Marks marks={l.marks} labels={labels} /><Inlines parts={l.inline} /></div>)}
+          </blockquote>
+        );
+      })}
+    </div>
+  );
+}
+
 /** What changed between the running and the offered version, collapsed: the releases of the
- * application's source repository as plain text, with the lines that mention breaking
- * changes, migrations or security marked. Never rendered as HTML. */
+ * application's source repository, with the lines that mention breaking changes, migrations
+ * or security marked. Never rendered as HTML. */
 export function ReleaseNotes({ notes }: { notes?: Notes | null }) {
   const t = useT();
   const lang = useLang();
@@ -151,20 +207,15 @@ export function ReleaseNotes({ notes }: { notes?: Notes | null }) {
             {external(r.url) && <a href={external(r.url)} target="_blank" rel="noopener noreferrer">{t("On GitHub")}</a>}
           </div>
           {r.published && <span className="muted">{when(r.published, lang)}</span>}
-          <div className="release-text">
-            {r.lines.map((line, k) => (
-              <div key={k} className={line.marks.length ? "marked" : undefined}>
-                {line.marks.map((m) => <span key={m} className={`mark ${m}`}>{labels[m]}</span>)}
-                {line.text || "\u00a0"}
-              </div>
-            ))}
-          </div>
+          <ReleaseText lines={r.lines} labels={labels} />
           {r.cut && <span className="muted">{t("Shortened. Read all of it at the source.")}</span>}
         </div>
       ))}
-      {notes.more > 0 && <span className="muted">{t("Releases in between that are not shown: {count}.", { count: notes.more })}</span>}
-      {notes.problem && <span className="muted">{notes.problem}</span>}
-      {external(notes.source) && <a href={external(notes.source)} target="_blank" rel="noopener noreferrer">{t("Source repository")}</a>}
+      <div className="release-foot">
+        {notes.more > 0 && <span className="muted">{t("Releases in between that are not shown: {count}.", { count: notes.more })}</span>}
+        {notes.problem && <span className="muted">{notes.problem}</span>}
+        {external(notes.source) && <a href={external(notes.source)} target="_blank" rel="noopener noreferrer">{t("Source repository")}</a>}
+      </div>
     </details>
   );
 }

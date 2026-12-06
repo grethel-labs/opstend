@@ -1273,14 +1273,15 @@ def _notes(store: Store, wl: Workload, candidate: str) -> None:
                         url=release.format("2.0.1"),
                         body="Example release notes of the demo.\n\n### Fixes\n"
                         "- The dashboard loads faster with many monitors.\n"
-                        "- Translations were updated.",
+                        "- Translations were updated ([list](https://github.com/louislam/uptime-kuma/releases)).",
                     ),
                     upstream.Release(
                         tag="2.0.0",
                         name="2.0.0",
                         published="2026-10-19T09:00:00Z",
                         url=release.format("2.0.0"),
-                        body="Example release notes of the demo.\n\n### Breaking changes\n"
+                        body="Example release notes of the demo.\n\n> [!IMPORTANT]\n"
+                        "> Back up the folder `/app/data` before the update.\n\n### Breaking changes\n"
                         "- Node.js 18 is no longer supported.\n"
                         "- At its first start the data is migrated to a new database "
                         "layout; with a long history this takes a while.\n\n"

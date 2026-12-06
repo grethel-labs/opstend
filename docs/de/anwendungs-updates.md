@@ -75,8 +75,10 @@ höchstens 4 MB.
 
 **Nur reiner Text.** Versionshinweise sind Texte, die andere geschrieben haben. OpsTend
 behält sie als reinen Text (das HTML des Feeds wird zu Text), höchstens 3.000 Zeichen pro
-Release mit einem Link zum Rest, zeigt sie als Text und nie als HTML, und gibt sie nie
-einem Modell.
+Release mit einem Link zum Rest, und gibt sie nie einem Modell. Die App zeigt sie nie als
+HTML: Einen kleinen Teil ihres Markdowns zeigt sie mit eigenen Elementen (Überschriften,
+Aufzählungen, Zitate und GitHubs Hinweisblöcke mit einfacher Bezeichnung, Code und Links
+nur zu https-Adressen, die zeigen, wohin sie führen), alles andere als Text.
 
 **Markierte Zeilen.** Zeilen werden nach festen Stichwortregeln markiert, ohne Modell; die
 Zusammenfassung der eingeklappten Hinweise nennt, was sie erwähnen:

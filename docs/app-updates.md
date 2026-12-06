@@ -71,7 +71,10 @@ ETag. Every request has a time-out of 15 seconds and at most 4 MB.
 
 **Plain text only.** Release notes are text written by others. OpsTend keeps them as plain
 text (the HTML of the feed becomes text), at most 3,000 characters per release with a link
-to the rest, shows them as text and never as HTML, and never gives them to a model.
+to the rest, and never gives them to a model. The app never shows them as HTML: it shows a
+small part of their Markdown as its own elements (headings, list items, quotes and GitHub's
+alerts with a plain label, code spans, and links to https addresses only, which show where
+they lead), and everything else as text.
 
 **Marked lines.** Lines are marked by fixed keyword rules, without a model; the summary of
 the collapsed notes names what they mention:

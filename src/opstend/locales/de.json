@@ -3039,5 +3039,9 @@
  "{repository} has no releases for these versions.": "{repository} hat keine Releases für diese Versionen.",
  "{service} {version} is affected by {advisory}.": "{service} {version} ist von {advisory} betroffen.",
  "The image's source label names its packaging repository {repository}, not the source of {name}.": "Das Quell-Label des Images nennt sein Paketierungs-Repository {repository}, nicht die Quelle von {name}.",
- "The release notes of this version are read the next time OpsTend looks for new versions.": "Die Versionshinweise dieser Version werden gelesen, wenn OpsTend das nächste Mal nach neuen Versionen sucht."
+ "The release notes of this version are read the next time OpsTend looks for new versions.": "Die Versionshinweise dieser Version werden gelesen, wenn OpsTend das nächste Mal nach neuen Versionen sucht.",
+ "Note": "Hinweis",
+ "Tip": "Tipp",
+ "Important": "Wichtig",
+ "Caution": "Vorsicht"
 }

@@ -498,4 +498,12 @@ div.mono, p.mono, span.mono { overflow-wrap: anywhere; }
 .release-notes .marked { background: var(--warn-soft); border-radius: 4px; }
 .release-notes .mark { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--warn); border: 1px solid var(--warn); }
 .release-notes .mark.security { color: var(--bad); border-color: var(--bad); }
+.release-notes .release-text .gap { height: 0.6em; }
+.release-notes .release-text .heading { margin-top: 4px; }
+.release-notes .release-text ul { margin: 2px 0; padding-left: 1.2em; }
+.release-notes .release-text blockquote { margin: 4px 0; padding: 2px 8px; border-left: 3px solid var(--line); }
+.release-notes .release-text blockquote.alert { border-left-color: var(--warn); }
+.release-notes .release-text blockquote.caution, .release-notes .release-text blockquote.important { border-left-color: var(--bad); }
+.release-notes .release-text .alert-label { display: block; }
+.release-notes .release-foot { display: grid; gap: 2px; margin-top: 8px; }
 .advisory { display: grid; gap: 2px; padding-left: 8px; margin-top: 6px; }

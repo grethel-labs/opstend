@@ -334,11 +334,69 @@ test("an offered version shows its release notes as text and the advisory it fix
   await expect(line).toBeVisible();
   await expect(line.locator(".mark")).toHaveText("Breaking change");
   await expect(notes.locator(".marked", { hasText: "migrated to a new database layout" }).locator(".mark")).toHaveText("Migration");
+  // A small part of Markdown is shown as structure: headings, items, alerts, code and links.
+  await expect(notes.locator(".heading b", { hasText: "Breaking changes" })).toHaveText("Breaking changes");
+  await expect(notes.getByText("### Breaking changes")).toHaveCount(0);
+  await expect(line).toHaveJSProperty("tagName", "LI");
+  const alert = notes.locator("blockquote.alert.important");
+  await expect(alert.locator(".alert-label")).toHaveText("Important");
+  await expect(alert).not.toContainText("[!IMPORTANT]");
+  await expect(alert.locator("code")).toHaveText("/app/data");
+  const list = notes.getByRole("link", { name: "list" });
+  await expect(list).toHaveAttribute("href", "https://github.com/louislam/uptime-kuma/releases");
+  await expect(list).toHaveAttribute("title", "https://github.com/louislam/uptime-kuma/releases");
+  await expect(list).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(notes.locator(".link-host")).toHaveText(" (github.com)");
   await expect(notes.getByRole("link", { name: "On GitHub" }).first()).toHaveAttribute("href", "https://github.com/louislam/uptime-kuma/releases/tag/2.0.1");
   await expect(notes.getByRole("link", { name: "Source repository" })).toHaveAttribute("href", "https://github.com/louislam/uptime-kuma");
   // The proposal to install the version that fixes it waits for a person.
   await page.goto("/#/updates");
   await expect(page.getByRole("link", { name: /Uptime Kuma/ })).toContainText("Fixes a security advisory");
+});
+
+test.describe("release notes from an answer", () => {
+  // The answer is changed on its way, so the offline cache must not answer instead.
+  test.use({ serviceWorkers: "block" });
+
+  test("release notes written by others never become markup or a link that runs something", async ({ page }) => {
+    const hostile = [
+      "<script>window.__ran = true</script>",
+      '<img src=x onerror="window.__ran = true">',
+      "<b>not bold</b>",
+      "[click me](javascript:window.__ran=true)",
+      "- [item](JavaScript:alert(1)) and javascript:alert(1)",
+      "> [!CAUTION]",
+      "> <iframe src=https://example.org></iframe>",
+    ];
+    await page.route(/\/api\/workloads\/[^/]+\/updates$/, async (route) => {
+      const data = await (await route.fetch()).json();
+      const notes = data.items.find((i: { notes?: unknown }) => i.notes)?.notes;
+      if (!notes) return route.fulfill({ json: data });
+      notes.releases[0].lines = hostile.map((text) => ({ text, marks: [] }));
+      notes.more = 19;
+      notes.problem = "A reason shown as text.";
+      await route.fulfill({ json: data });
+    });
+    await page.goto("/#/apps/kuma");
+    const notes = page.getByTestId("release-notes");
+    await notes.locator("summary").click();
+    const text = notes.getByTestId("release-text").first();
+    await expect(text).toContainText("<script>window.__ran = true</script>");
+    await expect(text).toContainText("<b>not bold</b>");
+    await expect(text).toContainText("[click me](javascript:window.__ran=true)");
+    await expect(text.locator("script, img, iframe, b:not(.alert-label)")).toHaveCount(0);
+    await expect(text.locator("a")).toHaveCount(1);
+    await expect(text.locator("a")).toHaveAttribute("href", "https://example.org/");
+    await expect(text.locator("blockquote.caution .alert-label")).toHaveText("Caution");
+    expect(await page.evaluate(() => (window as unknown as { __ran?: boolean }).__ran)).toBeUndefined();
+    // The lines under the releases are apart from each other.
+    const more = notes.getByText("Releases in between that are not shown: 19.");
+    const source = notes.getByRole("link", { name: "Source repository" });
+    const reason = notes.getByText("A reason shown as text.");
+    const [a, b, c] = [await more.boundingBox(), await reason.boundingBox(), await source.boundingBox()];
+    expect(b!.y).toBeGreaterThanOrEqual(a!.y + a!.height - 1);
+    expect(c!.y).toBeGreaterThanOrEqual(b!.y + b!.height - 1);
+  });
 });
 
 test("an application is backed up and shows that its backup restores", async ({ page }) => {

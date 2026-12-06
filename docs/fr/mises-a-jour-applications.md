@@ -76,8 +76,11 @@ réponses sont gardées six heures dans `cache/upstream.json` dans son répertoi
 
 **Texte brut uniquement.** Les notes de version sont des textes écrits par d'autres.
 OpsTend les garde en texte brut (le HTML du flux devient du texte), 3 000 caractères au
-plus par publication avec un lien vers la suite, les affiche comme du texte et jamais comme
-du HTML, et ne les donne jamais à un modèle.
+plus par publication avec un lien vers la suite, et ne les donne jamais à un modèle. L'app ne
+les affiche jamais comme du HTML : elle montre une petite partie de leur Markdown avec ses
+propres éléments (titres, listes, citations et encadrés de GitHub avec un libellé simple,
+code, et liens uniquement vers des adresses https, qui montrent où ils mènent), et tout le
+reste comme du texte.
 
 **Lignes signalées.** Les lignes sont signalées par des règles fixes de mots-clés, sans
 modèle ; le résumé des notes repliées dit ce qu'elles mentionnent :

@@ -75,8 +75,10 @@ il loro ETag. Ogni richiesta ha un tempo limite di 15 secondi e al massimo 4 MB.
 
 **Solo testo semplice.** Le note di rilascio sono testi scritti da altri. OpsTend le
 conserva come testo semplice (l'HTML del feed diventa testo), al massimo 3.000 caratteri per
-release con un link al resto, le mostra come testo e mai come HTML, e non le dà mai a un
-modello.
+release con un link al resto, e non le dà mai a un modello. L'app non le mostra mai come
+HTML: mostra una piccola parte del loro Markdown con elementi propri (titoli, elenchi,
+citazioni e riquadri di GitHub con un'etichetta semplice, codice, e link solo a indirizzi
+https, che mostrano dove portano), e tutto il resto come testo.
 
 **Righe evidenziate.** Le righe vengono evidenziate da regole fisse di parole chiave, senza
 modello; il riepilogo delle note chiuse dice che cosa menzionano:

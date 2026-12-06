@@ -75,8 +75,10 @@ su ETag. Cada consulta tiene un tiempo límite de 15 segundos y 4 MB como máxim
 
 **Solo texto plano.** Las notas de la versión son textos escritos por otros. OpsTend las
 guarda como texto plano (el HTML del feed se convierte en texto), 3.000 caracteres como
-máximo por publicación con un enlace al resto, las muestra como texto y nunca como HTML, y
-nunca se las da a un modelo.
+máximo por publicación con un enlace al resto, y nunca se las da a un modelo. La app nunca
+las muestra como HTML: muestra una pequeña parte de su Markdown con elementos propios
+(títulos, listas, citas y avisos de GitHub con una etiqueta simple, código, y enlaces solo a
+direcciones https, que muestran adónde llevan), y todo lo demás como texto.
 
 **Líneas marcadas.** Las líneas se marcan con reglas fijas de palabras clave, sin modelo; el
 resumen de las notas plegadas dice qué mencionan:
