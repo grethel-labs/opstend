@@ -167,6 +167,9 @@ def rt():
     # With the demo's data, but as a real system with no OpenBao yet (the demo shows one).
     runtime.store.delete("workload", "openbao")
     runtime.demo = False
+    # Set up: someone has an account (a fresh node leaves the slot alone).
+    runtime.store.apply({"op": "put", "kind": "user", "id": "ada",
+                         "data": {"id": "ada", "username": "ada", "role": "admin"}})  # fmt: skip
 
     async def write(command):
         runtime.store.apply(command)
@@ -872,6 +875,19 @@ async def test_without_a_host_the_slot_says_why_and_installs_wait(rt, bao):
 
     with pytest.raises(NotReady, match="No host"):
         rt.vault.seal("wiki-pw", "hunter2-long", label="x", owner="workload/wiki")
+
+
+async def test_a_fresh_node_writes_nothing_for_openbao_before_it_is_set_up(rt, bao):
+    # A node waiting for its first account, or to join a cluster, keeps its store empty:
+    # what it wrote would stand in the way of joining.
+    live(rt)
+    for user in rt.store.list("user"):
+        await rt.write({"op": "delete", "kind": "user", "id": user["id"]})
+    assert rt.fresh()
+    await secretstore.ensure(rt)
+    assert secretstore.setting_up(rt) is None
+    assert not rt.store.meta(secretstore.OFFERED)
+    assert not rt.store.meta(secretstore.SETUP_PROBLEM)
 
 
 async def test_an_updated_fleet_keeps_working_and_is_offered_the_move_once(rt, bao):

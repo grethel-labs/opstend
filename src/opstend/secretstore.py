@@ -474,8 +474,8 @@ async def ensure(rt: Runtime) -> None:
       once for a person to approve (Settings, Secrets offers it again).
     - Secrets left in the built-in store although OpenBao is used: their move, offered.
     """
-    if rt.demo or setting_up(rt) is not None:
-        return
+    if rt.demo or rt.fresh() or setting_up(rt) is not None:
+        return  # a node before its first account, or before it joins, writes nothing
     settings = load(rt)
     if settings.provider == "managed" and not settings.active:
         last = last_setup(rt)
