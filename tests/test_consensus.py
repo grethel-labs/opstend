@@ -554,3 +554,65 @@ async def test_a_copy_older_than_the_loan_never_leads_and_loses_nothing(tmp_path
     net.down.add(now[0].id)
     await run(clock, net, 10)
     assert leaders(net) == [] and node.role == Role.FOLLOWER
+
+
+async def test_a_voter_that_lends_its_vote_learns_it_at_once_and_calls_no_election():
+    """Seen in the lab: each loan made the cluster elect several times. The leader
+    stopped sending the log to the node the moment it took its vote, until the node
+    list named it a learner again; the node never heard that it no longer votes, called
+    an election, and its higher term made the leader step down."""
+    clock, net, _ = cluster(4)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    term = leader.term
+    lender = next(n for n in net.nodes if n != leader.id and n in leader.voters)
+    for node in net.nodes.values():
+        node.learners = []  # the node list is refreshed only now and then
+    await leader.change_voters([v for v in leader.voters if v != lender])
+    await run(clock, net, 10)
+    for node in net.nodes.values():
+        node.learners = [lender] if node.id != lender else []  # the node list caught up
+    await run(clock, net, 10)
+    assert leaders(net) == [leader] and leader.term == term
+    assert lender not in net.nodes[lender].voters, "it heard of it"
+
+
+async def test_a_slow_member_does_not_delay_the_heartbeats_of_the_others():
+    """Seen in the lab: a small machine that answered late held up every round of the
+    leader, the voters heard nothing for two seconds and elected another leader."""
+    clock, net, _ = cluster(4)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    slow = next(n for n in net.nodes if n != leader.id)
+    quick = leader.transport
+
+    class Late:
+        async def vote(self, peer, req):
+            return await quick.vote(peer, req)
+
+        async def snapshot(self, peer, req):
+            return await quick.snapshot(peer, req)
+
+        async def append(self, peer, req):
+            if peer == slow:
+                await asyncio.sleep(0.9)  # within the time a small message may take
+            return await quick.append(peer, req)
+
+    leader.transport = Late()
+    others = [n for n in net.nodes.values() if n.id not in (leader.id, slow)]
+    loop = asyncio.get_running_loop()
+    for _ in range(3):
+        clock.t += 1.0
+        heard = [n._led_at for n in others]
+        started = loop.time()
+        await leader.tick()
+        # A round waits a heartbeat long at most: then the next one is due anyway.
+        waited = loop.time() - started
+        assert waited < leader.config.heartbeat + 0.1, "the round waited for the slow member"
+        assert all(n._led_at > h for n, h in zip(others, heard, strict=True))
+    await asyncio.sleep(1.0)
+    clock.t += 1.0
+    await leader.tick()
+    await asyncio.sleep(1.0)
+    assert net.nodes[slow].last_index == leader.last_index, "it still gets the log"
+    leader.close()

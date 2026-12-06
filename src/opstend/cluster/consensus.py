@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import random
 import sqlite3
 import threading
@@ -29,6 +30,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
+
+log = logging.getLogger(__name__)
 
 
 class Role(StrEnum):
@@ -263,6 +266,7 @@ class RaftNode:
         self._led_at = self.clock()  # when a leader was last heard; a start counts
         self._lock = asyncio.Lock()
         self._bulk: dict[str, asyncio.Task[None]] = {}  # large messages under way
+        self._flying: dict[str, asyncio.Task[None]] = {}  # answers still awaited
         for entry in self.log:
             if entry.command.get("op") == "voters":
                 self.voters = list(entry.command["voters"])
@@ -356,6 +360,9 @@ class RaftNode:
         return self.id not in self.voters or leader in self.voters
 
     async def _step_down(self, term: int) -> None:
+        if self.role == Role.LEADER:
+            log.info("no longer leader: term %d is over, another node is in term %d",
+                     self.term, term)  # fmt: skip
         if term > self.term:
             self.term = term
             self.voted_for = None
@@ -385,6 +392,11 @@ class RaftNode:
 
     async def _elect(self) -> None:
         async with self._lock:
+            # Every election moves the jobs of the old leader; say why there was one.
+            log.info(
+                "election for term %d: no word from leader %s for %.1f s",
+                self.term + 1, self.leader_id or "-", self.clock() - self._led_at,
+            )  # fmt: skip
             self.term += 1
             self.voted_for = self.id
             self.storage.save_state(self.term, self.id)
@@ -462,6 +474,10 @@ class RaftNode:
         self.log.append(entry)
         self.storage.append(self.last_index, [entry])
         if command.get("op") == "voters":
+            # A voter that gives up its vote stays a member: it keeps receiving the log,
+            # so it hears at once that it no longer votes and calls no election.
+            gone = [v for v in self.voters if v not in command["voters"] and v != self.id]
+            self.learners = [*self.learners, *(v for v in gone if v not in self.learners)]
             self.voters = list(command["voters"])
             for p in self.peers:
                 self.next_index.setdefault(p, self.last_index)
@@ -482,7 +498,19 @@ class RaftNode:
     async def _replicate(self) -> None:
         self._next_heartbeat = self.clock() + self.config.heartbeat
         term = self.term
-        await asyncio.gather(*(self._send(p, term) for p in self.targets))
+        sends = []
+        for peer in self.targets:
+            flying = self._flying.get(peer)
+            if flying is not None and not flying.done():
+                continue  # its answer to the last message is still on its way
+            self._flying[peer] = task = asyncio.create_task(self._send(peer, term))
+            sends.append(task)
+        if sends:
+            # A member that answers late must not hold up the heartbeats of the others:
+            # the voters would elect another leader. Its answer counts when it comes.
+            _, late = await asyncio.wait(sends, timeout=self.config.heartbeat)
+            for task in late:
+                task.add_done_callback(self._answered_late)
         if self.role == Role.LEADER:
             self._advance_commit()
             self._apply()
@@ -491,6 +519,13 @@ class RaftNode:
                 # and the remaining voters elect one of themselves.
                 self.leader_id = None
                 await self._set_role(Role.FOLLOWER)
+
+    def _answered_late(self, task: asyncio.Task[None]) -> None:
+        if task.cancelled():
+            return
+        if task.exception() is None and self.role == Role.LEADER:
+            self._advance_commit()
+            self._apply()
 
     async def _send(self, peer: str, term: int) -> None:
         under_way = self._bulk.get(peer)
@@ -553,10 +588,11 @@ class RaftNode:
         self._stop_bulk()
 
     def _stop_bulk(self) -> None:
-        for task in self._bulk.values():
+        for task in [*self._bulk.values(), *self._flying.values()]:
             if task is not asyncio.current_task():
                 task.cancel()
         self._bulk.clear()
+        self._flying.clear()
 
     async def _send_snapshot(self, peer: str, req: SnapshotRequest) -> None:
         resp = await self._call(self.transport.snapshot(peer, req), self._time_for(_size(req.data)))
