@@ -7,8 +7,12 @@ and stays closed as long as either holds.
 
 * **Between nodes** (the cluster port, mutual TLS): only the hybrid group. Every node
   brings the same OpenSSL with its own Python, so nothing older has to be served there.
-  ``cluster.post_quantum: preferred`` allows a classical group as well, for a node whose
-  OpenSSL lacks the hybrid one.
+  Each node says in its feature list (`FEATURE`) that its OpenSSL has the hybrid group;
+  as long as one node does not (a node of an earlier version during a rolling update, or
+  one that runs on its distribution's older OpenSSL), the others also accept classical
+  groups, so that no node loses contact. Nodes that can do the hybrid group still agree
+  on it among themselves. ``cluster.post_quantum: preferred`` allows classical groups on
+  a node regardless.
 * **Browsers and other clients** (the web port): the hybrid group first, X25519 and the
   NIST curves still accepted, so older clients keep working.
 
@@ -28,6 +32,7 @@ from typing import Any
 log = logging.getLogger("opstend.tls")
 
 HYBRID = "X25519MLKEM768"
+FEATURE = "pqtls"  # in a node's feature list: its OpenSSL has the hybrid group
 # OpenSSL's group list syntax: "?" skips a group this OpenSSL does not know, "/" starts
 # a group of lower preference (the server asks the client again rather than settle for
 # a classical group, if the client can do the hybrid one at all).
@@ -105,3 +110,10 @@ def load_cluster(config: Any, ctx: ssl.SSLContext) -> None:
     """Load a uvicorn configuration for the cluster port with OpsTend's own context."""
     config.load()
     config.ssl = ctx
+
+
+def strict_between(features: list[list[str]], configured: bool = True) -> bool:
+    """Whether the cluster port may refuse classical groups, given the feature lists of
+    all nodes: only when it is configured so and every node can do the hybrid group.
+    """
+    return configured and all(FEATURE in found for found in features)

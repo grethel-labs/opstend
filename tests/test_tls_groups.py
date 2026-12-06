@@ -254,3 +254,55 @@ def test_openssl_s_client_sees_the_same(identity, tmp_path):
         if tlsgroups.enforced():
             refused = s_client(cluster.port, *mtls, "-groups", "X25519")
             assert "error" in refused and "Protocol version" not in refused, refused
+
+
+def test_strict_only_while_every_node_can_do_the_hybrid_group():
+    able = ["fence", tlsgroups.FEATURE]
+    assert tlsgroups.strict_between([able, able])
+    assert not tlsgroups.strict_between([able, ["fence"]])  # e.g. a node of 1.0.0
+    assert not tlsgroups.strict_between([able], configured=False)
+
+
+def test_a_node_of_an_earlier_version_keeps_contact(identity):
+    """A node that cannot choose groups (Python 3.13, or 1.0.0) uses OpenSSL's own list,
+    which offers the hybrid group: a strict cluster port still takes it. And when a node
+    without the hybrid group is in the cluster, the running port relaxes for new
+    connections without a restart.
+    """
+    earlier = ssl.create_default_context(cafile=str(identity.path("ca.crt")))
+    earlier.load_cert_chain(str(identity.path("node.crt")), str(identity.path("node.key")))
+    earlier.check_hostname = False
+    with cluster_port(identity) as server:
+        assert connect(server.port, earlier) == HYBRID
+        ctx = server.server.config.ssl
+        tlsgroups.cluster(ctx, require=False)
+        assert connect(server.port, classical_only(identity.client_context())) == "X25519"
+        assert connect(server.port, identity.client_context()) == HYBRID
+
+
+async def test_the_runtime_follows_what_the_nodes_can(tmp_path):
+    from opstend.config import Config
+    from opstend.runtime import FEATURES, Runtime
+
+    assert tlsgroups.FEATURE in FEATURES
+    rt = Runtime(Config(data_dir=str(tmp_path)), demo=False)
+    rt.identity.bootstrap("test", rt.config.node.id, ["127.0.0.1"])
+    server_ctx = rt.identity.server_context()
+    rt._client_tls = rt.identity.client_context()
+
+    class Loaded:
+        ssl = server_ctx
+
+    rt._cluster_config = Loaded()
+    able = {"state": "healthy", "features": list(FEATURES)}
+    rt.store.put("node", "a", {"id": "a", **able})
+    rt.store.put("node", "b", {"id": "b", "state": "healthy", "features": ["fence"]})
+    rt.identity.post_quantum = True
+    await rt._tls_policy()
+    assert rt.identity.post_quantum is False  # b cannot: nobody refuses it
+    rt.store.put("node", "b", {"id": "b", **able})
+    await rt._tls_policy()
+    assert rt.identity.post_quantum is True
+    rt.store.put("node", "b", {"id": "b", "state": "left", "features": []})
+    await rt._tls_policy()
+    assert rt.identity.post_quantum is True  # a node that left does not count
