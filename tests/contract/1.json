@@ -1567,6 +1567,7 @@
     "path:user_id"
    ],
    "body": [
+    "emergency",
     "password",
     "remove_second_factor",
     "role",

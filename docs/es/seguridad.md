@@ -154,6 +154,27 @@ flota; los derechos por sede todavía no existen.
 - Siempre hay al menos un administrador, y nadie elimina su propia cuenta.
 - Una tarea ya aprobada sigue ejecutándose cuando se elimina a la persona que la aprobó.
 
+**La cuenta de emergencia.** Un administrador local es la cuenta de emergencia: el primer
+administrador creado en la configuración inicial y, en una instalación anterior, el
+administrador local más antiguo (marcado automáticamente, una vez). **Ajustes → Cuentas**
+la señala. Inicia sesión con una contraseña guardada aquí, así que funciona cuando un
+proveedor de identidad no responde, en una máquina aislada del clúster y después de una
+restauración. No se puede eliminar ni degradar, tampoco por otro administrador. Para
+sustituirla, abre **Cambiar** en otro administrador local y haz de esa cuenta la cuenta de
+emergencia; siempre hay exactamente una. Siguen siendo posibles más cuentas locales: solo
+esta tiene la protección adicional.
+
+**¿Has perdido la contraseña del único administrador?** Ejecuta `sudo opstend
+emergency-reset` en un terminal de una máquina con voto (`ssh -t` sirve). Cuando escribes
+`reset`, establece una contraseña aleatoria para la cuenta de emergencia (`--user <name>`
+elige otro administrador local), desactiva su segundo factor, cierra sus sesiones en todos
+los nodos y muestra la contraseña una sola vez. La contraseña no se registra ni se escribe
+en ningún archivo, y el registro de auditoría dice «root on this machine» sin ella. El
+comando necesita el servicio en marcha y la mayoría del clúster: si falta alguno, lo dice y
+no cambia nada. Una máquina de otra sede lo rechaza. Quien tiene root en una máquina con
+voto controla OpsTend de todos modos. Los tokens de API de la cuenta siguen funcionando;
+revócalos en **Ajustes → Acceso a la API** si formaban parte de la pérdida.
+
 Las passkeys todavía no se admiten.
 
 ### Iniciar sesión con tu proveedor de identidad

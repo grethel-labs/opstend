@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -12,8 +14,9 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from opstend import second_factor
+from opstend import accounts, second_factor
 from opstend.api.auth import Session, Sessions, check_password
+from opstend.cluster.consensus import NotLeader
 from opstend.i18n import tr
 
 if TYPE_CHECKING:
@@ -201,12 +204,24 @@ def routes(
 
 
 REQUEST = "second-factor-off"
+RESET = "emergency-reset"
+RESET_ANSWER = "emergency-reset.answer"
+RESET_FRESH_SECONDS = 10 * 60  # an older request is not carried out: nobody waits for it
+PASSWORD_HASH = re.compile(r"scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}")
 
 
 async def apply_local_requests(rt: Runtime) -> None:
-    """`sudo opstend second-factor-off` leaves a request here; only root and the service
-    can write to the data directory.
+    """`sudo opstend second-factor-off` and `sudo opstend emergency-reset` leave a request
+    here; only root and the service can write to the data directory.
     """
+    # Turning a second factor off needs the cluster: it waits until a leader is known. A
+    # reset is answered at any time, also on a node that is cut off.
+    if rt.raft.leader_id or rt.identity is None:
+        await _second_factor_request(rt)
+    await apply_emergency_reset(rt)
+
+
+async def _second_factor_request(rt: Runtime) -> None:
     path = rt.data_dir / "requests" / REQUEST
     with contextlib.suppress(FileNotFoundError):
         user = path.read_text().strip().lower()[:64]
@@ -216,3 +231,87 @@ async def apply_local_requests(rt: Runtime) -> None:
         elif await turn_off(rt, user):
             rt.audit.record("root on this machine", "account.second_factor.off", "user")
         path.unlink()
+
+
+def _answer(rt: Runtime, request_id: str, status: str, user: str = "", **more: Any) -> None:
+    """What happened to the request, for `opstend emergency-reset` to say. No secrets."""
+    folder = rt.data_dir / "requests"
+    target = folder / RESET_ANSWER
+    scratch = folder / f"{RESET_ANSWER}.new"
+    scratch.write_text(json.dumps({"id": request_id, "status": status, "user": user, **more}))
+    scratch.replace(target)
+
+
+async def apply_emergency_reset(rt: Runtime) -> None:
+    """Carry out a request of `opstend emergency-reset`: a new password (already hashed by
+    the command; the clear text never reaches this process or any file), the second factor
+    off, every session of the account ended on every node. The answer says what happened.
+
+    The request is taken (renamed) first, so that it is carried out at most once and the
+    command can tell "not picked up yet" from "taken".
+    """
+    folder = rt.data_dir / "requests"
+    path = folder / RESET
+    taken = folder / f"{RESET}.taken"
+    try:
+        path.replace(taken)
+    except FileNotFoundError:
+        return
+    request_id = ""
+    try:
+        fresh = time.time() - taken.stat().st_mtime < RESET_FRESH_SECONDS
+        doc = json.loads(taken.read_text())
+        request_id = str(doc["id"])[:64]
+        wanted = doc.get("user")
+        hashed = str(doc["password_hash"])
+        if not isinstance(wanted, str | None) or not PASSWORD_HASH.fullmatch(hashed):
+            raise ValueError("request not understood")
+    except (OSError, ValueError, KeyError, TypeError):
+        log.warning("an emergency-reset request was not understood and was dropped")
+        _answer(rt, request_id, "invalid")
+        taken.unlink(missing_ok=True)
+        return
+    try:
+        if not fresh:
+            _answer(rt, request_id, "expired")
+        elif rt.restricted:
+            # Root on a machine at another site does not decide about accounts.
+            _answer(rt, request_id, "restricted")
+        else:
+            await _reset(rt, request_id, wanted, hashed)
+    except Exception:
+        log.exception("the emergency-reset request could not be carried out")
+        _answer(rt, request_id, "failed")
+    finally:
+        taken.unlink(missing_ok=True)
+
+
+async def _reset(rt: Runtime, request_id: str, wanted: str | None, hashed: str) -> None:
+    user = (
+        rt.store.get("user", wanted.strip().lower()[:64])
+        if wanted
+        else accounts.emergency(rt.store)
+    )
+    if user is None:
+        return _answer(rt, request_id, "unknown")
+    if not accounts.is_local_admin(user):
+        return _answer(rt, request_id, "not_local_admin", user["id"])
+    stored = user.pop("second_factor", None)
+    user["password"] = hashed
+    user["epoch"] = int(user.get("epoch", 0)) + 1  # every session of the account ends
+    try:
+        await rt.write({"op": "put", "kind": "user", "id": user["id"], "data": user})
+    except NotLeader:
+        return _answer(rt, request_id, "no_majority", user["id"])
+    if stored:
+        try:
+            await rt.write({"op": "delete", "kind": "secret", "id": stored["secret_id"]})
+        except NotLeader:  # the key is no longer used by anything; a later removal clears it
+            log.warning("the old second-factor key of %s stays stored for now", user["id"])
+    rt.audit.record(
+        "root on this machine",
+        "account.emergency_reset",
+        f"user/{user['id']}",
+        detail={"second_factor_removed": bool(stored)},
+    )
+    _answer(rt, request_id, "done", user["id"], second_factor_removed=bool(stored))

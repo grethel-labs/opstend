@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,entry-requests,service-address,backup-delete,backup-store,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,entry-requests,service-address,backup-delete,backup-store,offsite,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,entry-requests,service-address,backup-delete,backup-store,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,entry-requests,service-address,backup-delete,backup-store,offsite,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -41,6 +41,8 @@ positional arguments:
     volume-import       read a workload volume as a stream (root)
     second-factor-off   turn off a person's second factor when phone and recovery codes
                         are lost (root)
+    emergency-reset     set a new password for the emergency account when it is lost
+                        (root, on a node with a vote)
     recovery            bring OpsTend back after a disaster (root, service stopped)
     setup-code          show the code that sets up a new installation (root)
     island              show what this node did for its own machine while cut off from
@@ -276,6 +278,18 @@ positional arguments:
 
 options:
   -h, --help       show this help message and exit
+  --config CONFIG
+```
+
+## `opstend emergency-reset`
+
+```text
+usage: opstend emergency-reset [-h] [--user USER] [--confirm CONFIRM] [--config CONFIG]
+
+options:
+  -h, --help         show this help message and exit
+  --user USER        another local administrator instead of the emergency account
+  --confirm CONFIRM  the word to type for confirmation, for scripts
   --config CONFIG
 ```
 

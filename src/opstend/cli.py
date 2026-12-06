@@ -7,8 +7,11 @@ import contextlib
 import json
 import logging
 import os
+import secrets
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -190,6 +193,18 @@ def build_parser() -> argparse.ArgumentParser:
     off.add_argument("user")
     off.add_argument("--config", default="/etc/opstend/opstend.yaml")
 
+    reset = sub.add_parser(
+        "emergency-reset",
+        help="set a new password for the emergency account when it is lost (root, on a node with a vote)",
+    )
+    reset.add_argument(
+        "--user", default=None, help="another local administrator instead of the emergency account"
+    )
+    reset.add_argument(
+        "--confirm", default="", help="the word to type for confirmation, for scripts"
+    )
+    reset.add_argument("--config", default="/etc/opstend/opstend.yaml")
+
     disaster_cli.add_parser(sub)
 
     code = sub.add_parser("setup-code", help="show the code that sets up a new installation (root)")
@@ -246,6 +261,8 @@ def main(argv: list[str] | None = None) -> int:
         return disaster_cli.run(args)
     if args.command == "second-factor-off":
         return _second_factor_off(args)
+    if args.command == "emergency-reset":
+        return _emergency_reset(args)
     if args.command in ("plan", "apply"):
         from opstend.declare.cli import run_plan_or_apply
 
@@ -419,6 +436,199 @@ def _second_factor_off(args: argparse.Namespace) -> int:
         return 1
     print(f"The running service turns it off for {args.user} within a few seconds.")
     return 0
+
+
+RESET_WORD = "reset"
+RESET_WAIT = 30.0  # seconds the running service gets to pick the request up
+RESET_TAKEN_WAIT = 60.0  # and to carry it out once it has taken it
+
+
+def _on_terminal() -> bool:
+    """Whether a secret can be shown to a person: output goes to a terminal, and the
+    terminal itself can be opened (see `_show_secret`)."""
+    try:
+        os.close(os.open("/dev/tty", os.O_WRONLY | os.O_NOCTTY))
+    except OSError:
+        return False
+    return sys.stdout.isatty()
+
+
+def _show_secret(text: str) -> None:
+    """Write to the terminal device itself, never to the output stream: a redirection,
+    a pipe, a log of the service manager or `script` of a wrapper never sees it."""
+    fd = os.open("/dev/tty", os.O_WRONLY | os.O_NOCTTY)
+    try:
+        os.write(fd, text.encode())
+    finally:
+        os.close(fd)
+
+
+def _emergency_reset(args: argparse.Namespace) -> int:
+    """A new random password for the emergency account. Like `second-factor-off`, this
+    leaves a request in the data directory for the running service, which alone reaches
+    the cluster's data. Unlike it, the answer comes back, because the password must be
+    shown only when it is really set. The password is hashed here: the request holds no
+    clear text, and the clear text is printed on the terminal and nowhere else.
+    """
+
+    from opstend import accounts, i18n
+    from opstend.api.account import RESET, RESET_ANSWER
+    from opstend.api.auth import hash_password
+    from opstend.config import Config
+    from opstend.i18n import tr
+
+    i18n.current.set(
+        i18n.pick(
+            os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG")
+        )
+    )
+
+    def say(text: str, file: Any = None) -> None:
+        print(text, file=file or sys.stdout)
+
+    if os.geteuid() != 0:
+        say(tr("Run this with sudo."), sys.stderr)
+        return 1
+    if not _on_terminal():
+        say(
+            tr(
+                "The new password is shown on the terminal only, so that it cannot end up in a file or a log. Run this in a terminal."
+            ),
+            sys.stderr,
+        )
+        return 1
+    data = Path(Config.load(args.config).data_dir)
+    if args.user:
+        say(
+            tr(
+                "This gives the account {user} a new random password, ends its sessions on every node and turns off its second factor.",
+                user=args.user,
+            )
+        )
+    else:
+        say(
+            tr(
+                "This gives the emergency account a new random password, ends its sessions on every node and turns off its second factor."
+            )
+        )
+    typed = args.confirm
+    if not typed:
+        say(tr("Type {word} to go on, anything else stops.", word=RESET_WORD))
+        try:
+            typed = input("> ")
+        except EOFError:
+            typed = ""
+    if typed.strip().lower() != RESET_WORD:
+        say(tr("Nothing was changed."))
+        return 1
+
+    password = accounts.new_password()
+    folder = data / "requests"
+    request = {
+        "id": secrets.token_hex(8),
+        "user": args.user,
+        "password_hash": hash_password(password),
+    }
+    owner = data.stat()
+    folder.mkdir(mode=0o700, exist_ok=True)
+    os.chown(folder, owner.st_uid, owner.st_gid)
+    (folder / RESET_ANSWER).unlink(missing_ok=True)
+    scratch = folder / f"{RESET}.{secrets.token_hex(4)}.new"
+    fd = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as out:
+        out.write(json.dumps(request))
+    os.chown(scratch, owner.st_uid, owner.st_gid)
+    pending = folder / RESET
+    scratch.replace(pending)
+    say(tr("Waiting for the OpsTend service on this machine to carry it out ..."))
+
+    def answer() -> dict[str, Any] | None:
+        try:
+            found = json.loads((folder / RESET_ANSWER).read_text())
+        except (OSError, ValueError):
+            return None
+        return found if isinstance(found, dict) and found.get("id") == request["id"] else None
+
+    result = _wait(answer, RESET_WAIT, lambda: not pending.exists())
+    if result is None:
+        try:
+            pending.unlink()  # still untouched: withdraw it, so that it cannot happen later
+        except FileNotFoundError:  # the service took it just now: wait for what it did
+            result = _wait(answer, RESET_TAKEN_WAIT)
+        else:
+            say(
+                tr(
+                    "The OpsTend service did not answer. Is it running on this machine? Nothing was changed."
+                )
+            )
+            return 1
+    if result is None:
+        say(
+            tr(
+                "The OpsTend service has not said whether it worked. Check its log and the audit log."
+            )
+        )
+        return 1
+    (folder / RESET_ANSWER).unlink(missing_ok=True)
+    status, user = result.get("status"), str(result.get("user", ""))
+    if status != "done":
+        say(_reset_refusal(str(status), user, bool(args.user)))
+        return 1
+    say(tr("Done. The new password of {user} is:", user=user))
+    _show_secret(f"\n    {password}\n\n")
+    say(
+        tr(
+            "It is shown only now and kept nowhere. Sign in with it and change it under Sign-in security."
+        )
+    )
+    say(tr("Its sessions on every node have ended."))
+    if result.get("second_factor_removed"):
+        say(tr("Its second factor was turned off: set it up again after signing in."))
+    return 0
+
+
+def _wait(
+    answer: Callable[[], dict[str, Any] | None],
+    seconds: float,
+    stop: Callable[[], bool] | None = None,
+) -> dict[str, Any] | None:
+    """Look for the service's answer until it comes, `stop` says so or the time is up."""
+    import time
+
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        found = answer()
+        if found is not None or (stop is not None and stop()):
+            return found
+        time.sleep(0.2)
+    return answer()
+
+
+def _reset_refusal(status: str, user: str, named: bool) -> str:
+    from opstend.i18n import tr
+
+    if status == "restricted":
+        return tr(
+            "This machine has no vote in the cluster, so it does not decide about accounts. Nothing was changed. Run this on a machine with a vote."
+        )
+    if status == "unknown":
+        return (
+            tr("There is no such account. Nothing was changed.")
+            if named
+            else tr("There is no emergency account yet. Nothing was changed.")
+        )
+    if status == "not_local_admin":
+        return tr(
+            "{user} is not a local administrator, and only those can be reset here. Nothing was changed.",
+            user=user,
+        )
+    if status == "no_majority":
+        return tr(
+            "This machine is cut off from the cluster and cannot store the change. Nothing was changed. Run this on a machine that is connected."
+        )
+    return tr(
+        "The request could not be carried out; the log of the OpsTend service says why. Nothing was changed."
+    )
 
 
 def _vpn(command: str) -> int:
