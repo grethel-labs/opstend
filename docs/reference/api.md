@@ -528,6 +528,7 @@ Body (`ChangeUser`):
 | `role` | Role |  |  |
 | `password` | string |  |  |
 | `remove_second_factor` | boolean | `false` |  |
+| `emergency` | boolean |  |  |
 
 ### `POST /api/users/{user_id}/remove`
 

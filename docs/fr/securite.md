@@ -162,6 +162,28 @@ pour tout le parc ; les droits par site n'existent pas encore.
 - Une tâche déjà approuvée s'exécute quand même si la personne qui l'a approuvée est
   supprimée.
 
+**Le compte de secours.** Un administrateur local est le compte de secours : le premier
+administrateur créé à l'installation et, sur une installation plus ancienne, le plus ancien
+administrateur local (marqué automatiquement, une fois). **Paramètres → Comptes** le
+signale. Il se connecte avec un mot de passe enregistré ici ; il fonctionne donc quand un
+fournisseur d'identité est hors service, sur une machine isolée du cluster et après une
+restauration. Il ne peut être ni supprimé ni rétrogradé, pas même par un autre
+administrateur. Pour le remplacer, ouvrez **Modifier** sur un autre administrateur local et
+faites de ce compte le compte de secours ; il y en a toujours exactement un. D'autres
+comptes locaux restent possibles : seul celui-ci bénéficie de la protection supplémentaire.
+
+**Mot de passe de l'unique administrateur perdu ?** Exécutez `sudo opstend emergency-reset`
+dans un terminal sur une machine disposant d'une voix (`ssh -t` convient). Après que vous
+avez tapé `reset`, la commande définit un mot de passe aléatoire pour le compte de secours
+(`--user <name>` choisit un autre administrateur local), désactive son second facteur,
+met fin à ses sessions sur tous les nœuds et affiche le mot de passe une seule fois. Le mot
+de passe n'est ni journalisé ni écrit dans un fichier, et le journal d'audit indique « root
+on this machine » sans lui. La commande a besoin du service en marche et de la majorité du
+cluster : si l'un manque, elle le dit et ne change rien. Une machine d'un autre site la
+refuse. Qui est root sur une machine disposant d'une voix contrôle OpsTend de toute façon.
+Les jetons d'API du compte continuent de fonctionner ; révoquez-les sous **Paramètres →
+Accès API** s'ils faisaient partie de la perte.
+
 Les passkeys ne sont pas encore prises en charge.
 
 ### Se connecter avec votre fournisseur d'identité

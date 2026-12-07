@@ -153,6 +153,28 @@ tutta la flotta; i diritti per sede non esistono ancora.
 - Un'operazione già approvata gira comunque quando la persona che l'ha approvata viene
   rimossa.
 
+**L'account di emergenza.** Un amministratore locale è l'account di emergenza: il primo
+amministratore creato nella configurazione iniziale e, in un'installazione precedente,
+l'amministratore locale più vecchio (marcato automaticamente, una volta). **Impostazioni →
+Account** lo contrassegna. Accede con una password memorizzata qui, quindi funziona quando
+un provider di identità non risponde, su una macchina isolata dal cluster e dopo un
+ripristino. Non può essere rimosso né declassato, nemmeno da un altro amministratore. Per
+sostituirlo, apri **Modifica** su un altro amministratore locale e rendi quell'account
+l'account di emergenza; ce n'è sempre esattamente uno. Altri account locali restano
+possibili: solo questo ha la protezione in più.
+
+**Persa la password dell'unico amministratore?** Esegui `sudo opstend emergency-reset` in
+un terminale su una macchina con diritto di voto (va bene `ssh -t`). Dopo che hai scritto
+`reset`, imposta una password casuale per l'account di emergenza (`--user <name>` sceglie
+un altro amministratore locale), disattiva il suo secondo fattore, termina le sue sessioni
+su ogni nodo e mostra la password una sola volta. La password non viene registrata né
+scritta in alcun file, e il registro di audit riporta «root on this machine» senza di
+essa. Il comando richiede il servizio in esecuzione e la maggioranza del cluster: se manca
+uno dei due, lo dice e non cambia nulla. Una macchina di un'altra sede lo rifiuta. Chi ha
+root su una macchina con diritto di voto controlla comunque OpsTend. I token API
+dell'account continuano a funzionare; revocali in **Impostazioni → Accesso API** se
+facevano parte della perdita.
+
 Le passkey non sono ancora supportate.
 
 ### Accedere con il tuo provider di identità
