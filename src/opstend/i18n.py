@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from contextvars import ContextVar
 from datetime import datetime
 from functools import cache
@@ -191,6 +192,22 @@ def trn(one: str, other: str, *, by: str = "count", **params: Any) -> str:
     return I18nStr(render(meta), other, params, one, by)
 
 
+def joined(texts: Iterable[Any], sep: str = ", ") -> str:
+    """Texts one after another with `sep` (", ", "; " or " "), each keeping its own template:
+    stored and read in another language, every part is translated, not only the frame."""
+    out: Any = ""
+    for i, text in enumerate(texts):
+        if i == 0:
+            out = text
+        elif sep == "; ":
+            out = tr("{first}; {rest}", first=out, rest=text)
+        elif sep == " ":
+            out = tr("{first} {rest}", first=out, rest=text)
+        else:
+            out = tr("{first}, {rest}", first=out, rest=text)
+    return out if isinstance(out, str) else str(out)
+
+
 def pick(accept_language: str | None, preferred: str | None = None) -> str:
     available = languages()
     if preferred in available:
@@ -208,6 +225,16 @@ def pick(accept_language: str | None, preferred: str | None = None) -> str:
 def capture(fields: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Templates of every I18nStr among `fields`, for storing next to the text."""
     return {k: v.meta() for k, v in fields.items() if isinstance(v, I18nStr)}
+
+
+def stored(text: str, meta: dict[str, Any] | None) -> str:
+    """A text read back from storage with its template, so that it can be told in another
+    language again (a stored text without one stays plain)."""
+    if meta is None or not renders(meta, text):
+        return text
+    return I18nStr(
+        str(text), str(meta["t"]), dict(meta.get("p", {})), meta.get("one"), meta.get("by")
+    )
 
 
 def renders(meta: dict[str, Any], text: Any) -> bool:

@@ -140,6 +140,26 @@ it points to it. The same choice exists in `opstend apply` (`vpn.type`).
 The hub can be **moved** under **Network → VPN** (tunnels stay up). If its node fails,
 the cluster moves it by itself. External nodes never vote in the cluster.
 
+## Where an application runs
+
+OpsTend picks the host with the most room unless you name one. A host takes an
+application when it has the memory, the CPU, the right processor architecture and the
+requested devices, and when the ports the application publishes are free. Before it
+offers a host, OpsTend asks the host what already listens there: a program such as `sshd`
+on every address of the host (`0.0.0.0`) blocks that port on every address, including an
+application's fixed address; a program on one address blocks only that address.
+
+- An application's CPU is a ceiling, not a share of its own. A small machine takes an
+  application that asks for as many CPUs as the machine has, as long as memory is free.
+- When no host fits, the message says what the application needs and what each host
+  lacks, for example *only 475 MB memory free, 1024 MB needed*. A host that has not been
+  measured yet says so instead of being called full.
+- When a port is taken, the message names the port and the program that holds it, and
+  what you can do: choose another host, give the application a fixed address (its ports
+  are then its own), or let the program use another port or only one address, for
+  example `ListenAddress` in `sshd_config`. Nothing is cut: an application is never
+  started on a port that is taken.
+
 ## Move applications
 
 On an application's page choose **Move to another host**. OpsTend prepares the new host

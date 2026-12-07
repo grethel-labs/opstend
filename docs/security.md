@@ -144,6 +144,26 @@ fleet; rights per site do not exist yet.
 - There is always at least one administrator, and nobody removes their own account.
 - A job that was already approved still runs when the person who approved it is removed.
 
+**The emergency account.** One local administrator is the emergency account: the first
+administrator created at setup, and on an installation that existed before, the oldest
+local administrator (marked automatically, once). **Settings → Accounts** labels it. It
+signs in with a password stored here, so it works when an identity provider is down, on a
+machine cut off from the cluster and after a restore. It cannot be removed or demoted,
+not even by another administrator. To retire it, open **Change** on another local
+administrator and make that account the emergency account; there is always exactly one.
+More local accounts stay possible: only this one has the extra protection.
+
+**Lost the password of the only administrator?** Run `sudo opstend emergency-reset` in a
+terminal on a machine with a vote (`ssh -t` works). After you type `reset` it sets a
+random password for the emergency account (`--user <name>` picks another local
+administrator), turns its second factor off, ends its sessions on every node and prints
+the password once. The password is not logged and not written to any file, and the audit
+log says "root on this machine" without it. The command needs the running service and the
+cluster's majority: if either is missing it says so and changes nothing. A machine at
+another site refuses it. Whoever has root on a machine with a vote controls OpsTend
+anyway. API tokens of the account keep working; revoke them under **Settings → API
+access** if they were part of the loss.
+
 Passkeys are not supported yet.
 
 ### Signing in with your identity provider

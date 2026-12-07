@@ -99,6 +99,16 @@ path "sys/seal-status"    { capabilities = ["read"] }
 OpsTend probiert es aus, bevor es speichert, dann **In OpenBao verschieben**. Dein eigenes
 OpenBao zu entsiegeln ist deine Sache.
 
+## Wie Anwendungen ihre Geheimnisse bekommen
+
+OpsTend gibt einer Anwendung ihre Geheimnisse als Podman-Secrets, als Umgebungsvariablen
+oder als Dateien. Ändert sich ein Geheimnis, entfernt OpsTend das alte Podman-Secret und
+legt es neu an - der laufende Container nimmt dabei keinen Schaden. Podman liest ein Secret
+als Umgebungsvariable beim Neustart eines Containers neu ein, eine eingebundene Datei aber
+nicht; ein bloßer Neustart ließe also den alten Wert in der Datei. Das passiert hier nicht:
+OpsTend ersetzt den Container immer, und der neue startet in beiden Fällen mit dem neuen
+Wert.
+
 ## Zurückverschieben
 
 **Zurück in OpsTends Speicher verschieben** ist ein Auftrag, wie das Verschieben nach

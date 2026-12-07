@@ -25,6 +25,7 @@ import uvicorn
 
 from opstend import (
     __version__,
+    accounts,
     actions,
     approval_links,
     i18n,
@@ -741,8 +742,11 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self._survey_backups, 600.0)))
         if not self.demo:
             self._tasks.append(
-                asyncio.create_task(self._loop(self._local_requests, 5.0, leader_only=False))
+                asyncio.create_task(
+                    self._loop(self._local_requests, 5.0, leader_only=False, without_leader=True)
+                )
             )
+            self._tasks.append(asyncio.create_task(self._loop(self._keep_emergency, 30.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._check_app_updates, 120.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(
@@ -1053,6 +1057,13 @@ class Runtime:
             raise ConnectionError(f"{node_id} does not manage its machine")
         return self.machines[node["host_id"]].runner
 
+    def host_runner(self, host_id: str) -> Runner | None:
+        """The runner of a managed Linux host, or None where nothing real runs (the demo)
+        or OpsTend does not manage the machine."""
+        if self.demo or host_id not in self.machines:
+            return None
+        return self.machines[host_id].runner
+
     def load_vpn(self) -> Vpn | None:
         doc = self.store.get("vpn", VPN_DOC)
         return Vpn.model_validate(doc) if doc else None
@@ -1329,15 +1340,25 @@ class Runtime:
             await asyncio.wait_for(asyncio.gather(*building, return_exceptions=True), 30)
 
     async def _loop(
-        self, fn: Callable[[], Awaitable[None]], every: float, leader_only: bool = True
+        self,
+        fn: Callable[[], Awaitable[None]],
+        every: float,
+        leader_only: bool = True,
+        without_leader: bool = False,
     ) -> None:
+        """Run `fn` every `every` seconds: on the leader, or (not `leader_only`) on any node
+        that knows a leader; `without_leader` also while no leader is known (a cut-off
+        node), for work that has to answer there too.
+        """
         # Background work renders texts in English; stored templates translate on read.
         i18n.current.set(i18n.DEFAULT)
         while True:
             ran = False
             try:
-                if self.raft.role == Role.LEADER or (
-                    not leader_only and (self.raft.leader_id or self.identity is None)
+                if (
+                    self.raft.role == Role.LEADER
+                    or without_leader
+                    or (not leader_only and (self.raft.leader_id or self.identity is None))
                 ):
                     ran = True
                     await fn()
@@ -1598,9 +1619,16 @@ class Runtime:
                     runner = self.machines[host_id].runner
                     await fence.fence(self.store, self.write, host_id, runner)
 
+    async def _keep_emergency(self) -> None:
+        """Exactly one local administrator is the emergency account (see accounts)."""
+        if not self.island.cut_off:
+            await accounts.ensure(self, settle=2.0)
+
     async def _local_requests(self) -> None:
         from opstend.api import account
 
+        # Also on a node that is cut off: a request is answered there (it says why it
+        # cannot be carried out) instead of waiting for nobody.
         await account.apply_local_requests(self)
 
     @property
