@@ -420,11 +420,7 @@ async def test_a_deployment_lets_the_node_read_its_secrets_itself(rt, bao, monke
             sent.append(("node reads", argv, path))
             return Result(argv, 0, "", "")
 
-    plan = [
-        Command(
-            ["podman", "secret", "create", "--replace", "x", "-"], "store", stdin_secret="wiki-pw"
-        )
-    ]
+    plan = [Command(["podman", "secret", "create", "x", "-"], "store", stdin_secret="wiki-pw")]
     await manager.execute(plan, Remote(), rt.vault)
     assert sent == [("node reads", plan[0].argv, "apps/wiki/wiki-pw")]
     # Without nodes known to OpenBao, the leader passes the value on as before.
@@ -446,11 +442,7 @@ async def test_a_node_that_cannot_reach_openbao_gets_the_value_passed_on_but_nev
     doc = rt.vault.seal("wiki-pw", "wiki-secret-value", label="x", owner="workload/wiki")
     await rt.write({"op": "put", "kind": "secret", "id": doc["id"], "data": doc})
     rt.store.set_meta(secretstore.NODES, json.dumps({"ready": True}))
-    plan = [
-        Command(
-            ["podman", "secret", "create", "--replace", "x", "-"], "store", stdin_secret="wiki-pw"
-        )
-    ]
+    plan = [Command(["podman", "secret", "create", "x", "-"], "store", stdin_secret="wiki-pw")]
 
     class FarAway:
         reads_secrets = True

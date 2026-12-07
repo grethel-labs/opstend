@@ -100,6 +100,16 @@ path "sys/seal-status"    { capabilities = ["read"] }
 OpsTend l'essaie avant de l'enregistrer, puis **Les déplacer dans OpenBao**. Desceller
 votre propre OpenBao est votre affaire.
 
+## Comment les applications reçoivent leurs secrets
+
+OpsTend donne à une application ses secrets sous forme de secrets Podman, de variables
+d'environnement ou de fichiers. Quand un secret change, OpsTend supprime l'ancien secret
+Podman et le recrée ; le conteneur en cours d'exécution n'en souffre pas. Podman relit un
+secret donné en variable d'environnement au redémarrage d'un conteneur, mais pas un fichier
+monté ; un simple redémarrage laisserait l'ancienne valeur dans le fichier. Ce n'est pas le
+cas ici : OpsTend remplace toujours le conteneur, et le nouveau démarre avec la nouvelle
+valeur dans les deux cas.
+
 ## Revenir en arrière
 
 **Les replacer dans le stockage d'OpsTend** est une tâche, comme le déplacement dans

@@ -2074,6 +2074,17 @@ class LiveBackend:
             if doc.get("has_data") and doc.get("host_id") == host_id:
                 if gone := await missing_data(wl, runner):
                     raise RuntimeError(data_is_gone(gone))
+            if p.get("fresh") and (
+                refusal := await manager.port_refusal(
+                    wl, host, runner, [x for x in peers.values() if x.id != wl.id]
+                )
+            ):
+                # A new installation: a port taken since the preview is refused as the
+                # preview would. (Copies of an application deploy next to it: not here.)
+                doc = i18n.with_text(doc, "message", refusal)
+                doc["state"] = "failed"
+                await self._save_workload(doc)
+                raise RuntimeError(refusal)
             doc.update(state="deploying", host_id=host_id)
             await self._save_workload(doc)
             # A first start that takes long (a model service downloads gigabytes first):
@@ -2364,6 +2375,12 @@ class LiveBackend:
         if missing:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        from opstend.workloads import manager
+
+        if refusal := await manager.port_refusal(
+            moved, target_host, target.runner, [x for x in peers.values() if x.id != wl.id]
+        ):
+            raise RuntimeError(refusal)  # nothing is copied yet
         before = doc["state"]
         await self._save_workload({**doc, "state": "moving"})
         try:

@@ -149,6 +149,28 @@ Tailscale, Headscale …), lo segnala. La stessa scelta esiste in `opstend apply
 L'hub può essere **spostato** in **Rete → VPN** (i tunnel restano attivi). Se il suo nodo
 si guasta, il cluster lo sposta da solo. I nodi esterni non votano mai nel cluster.
 
+## Dove gira un'applicazione
+
+OpsTend sceglie l'host con più margine, a meno che tu ne indichi uno. Un host accetta
+un'applicazione quando ha la memoria, la CPU, l'architettura di processore giusta e i
+dispositivi richiesti, e quando le porte pubblicate dall'applicazione sono libere. Prima
+di proporre un host, OpsTend gli chiede che cosa è già in ascolto: un programma come
+`sshd` su tutti gli indirizzi dell'host (`0.0.0.0`) blocca quella porta su ognuno, anche
+sull'indirizzo fisso di un'applicazione; un programma su un solo indirizzo blocca solo
+quello.
+
+- La CPU di un'applicazione è un tetto, non una quota propria. Una macchina piccola
+  accetta un'applicazione che chiede tante CPU quante ne ha la macchina, finché c'è
+  memoria libera.
+- Se nessun host va bene, il messaggio dice di che cosa ha bisogno l'applicazione e che
+  cosa manca a ciascun host, per esempio *solo 475 MB di memoria liberi, 1024 MB
+  necessari*. Un host non ancora misurato lo dice, invece di essere dichiarato pieno.
+- Se una porta è occupata, il messaggio indica la porta e il programma che la tiene, e che
+  cosa puoi fare: scegliere un altro host, dare all'applicazione un indirizzo fisso (le
+  sue porte sono allora solo sue) oppure far usare al programma un'altra porta o un solo
+  indirizzo, per esempio `ListenAddress` in `sshd_config`. Non si taglia nulla: un'applicazione
+  non parte mai su una porta occupata.
+
 ## Spostare applicazioni
 
 Nella pagina di un'applicazione scegli **Sposta su un altro host**. OpsTend prepara il

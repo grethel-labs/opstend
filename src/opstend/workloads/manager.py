@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import secrets as pysecrets
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -23,18 +24,27 @@ from opstend.workloads.models import (
     NetworkPolicy,
     Resources,
     Workload,
+    WorkloadState,
     sandbox_from,
 )
 from opstend.workloads.plan import (
+    CPU_SHARE,
+    MEMORY_SHARE,
     Command,
+    Reserved,
     candidates,
+    cpu_need,
+    holds_room,
     isolation_summary,
     match_devices,
+    memory_committed,
     podman_plan,
     port_clashes,
+    port_conflicts,
     removal_plan,
     reservations,
 )
+from opstend.workloads.ports import EVERY_ADDRESS, Listener, read_listeners
 
 
 class InstallRequest(Model):
@@ -75,15 +85,46 @@ def secret_placeholders(adapter: Adapter) -> dict[str, str]:
     return {s.name: f"preview-{s.name}" for s in adapter.settings if s.type == SettingType.SECRET}
 
 
-def not_there(w: Workload, host: Host | None, reasons: list[str], others: list[Workload]) -> str:
+def not_there(
+    w: Workload,
+    host: Host | None,
+    reasons: list[str],
+    others: list[Workload],
+    listening: dict[str, list[Listener]] | None = None,
+) -> str:
     """Why the application cannot go to the host a person chose, and what to do instead.
-    A taken port is solved by another host or by a fixed address of the application's own
-    (its ports are then its own); adapters fix their ports, so there is no port to change.
+    A taken port is solved by another host, by a fixed address of the application's own
+    (its ports are then its own) or, when a program holds it on every address, by that
+    program using another port or one address only. Adapters fix their ports, so the
+    application's own port is not one to change.
     """
     if host is None:
         return tr("There is no host {host}. Choose another host.", host=w.host_id or "–")
-    why = ", ".join(reasons)
-    if not w.address and port_clashes(w, host, others):
+    return i18n.joined(
+        [_cannot_take(w, host, reasons, others, listening), *failed_notes(w, [host], others)], " "
+    )
+
+
+def _cannot_take(
+    w: Workload,
+    host: Host,
+    reasons: list[str],
+    others: list[Workload],
+    listening: dict[str, list[Listener]] | None,
+) -> str:
+    why = i18n.joined(reasons)
+    clashes = port_clashes(w, host, others, (listening or {}).get(host.id))
+    if everywhere := next((c for c in clashes if c.everywhere), None):
+        return tr(
+            "{host} cannot take {name}: {reasons}. {program} listens on every address of "
+            "{host}, so no address of it is free for that port. Choose another host, or let "
+            "{program} use another port or one address only, then try again.",
+            host=host.name,
+            name=w.name,
+            reasons=why,
+            program=everywhere.name,
+        )
+    if not w.address and clashes:
         return tr(
             "{host} cannot take {name}: {reasons}. Choose another host, or give {name} a "
             "fixed address in your network: then its ports are its own.",
@@ -99,25 +140,122 @@ def not_there(w: Workload, host: Host | None, reasons: list[str], others: list[W
     )
 
 
+def failed_holders(w: Workload, host: Host, others: list[Workload]) -> list[Workload]:
+    """Applications that failed on `host` after they had run: they still hold their room
+    there. Named only when `w` would fit without them, so that removing them helps."""
+    failed = [
+        o
+        for o in others
+        if o.host_id == host.id and o.state == WorkloadState.FAILED and holds_room(o)
+    ]
+
+    def fits(kept: list[Workload]) -> bool:
+        held = reservations(kept).get(host.id, Reserved())
+        return (
+            host.capacity.cpu_cores * CPU_SHARE - held.cpu >= cpu_need(w, host)
+            and int(host.capacity.memory_mb * MEMORY_SHARE) - memory_committed(host, held)
+            >= w.resources.memory_mb
+        )
+
+    gone = {o.id for o in failed}
+    if not failed or fits(others) or not fits([o for o in others if o.id not in gone]):
+        return []
+    return failed
+
+
+def failed_notes(w: Workload, hosts: list[Host], others: list[Workload]) -> list[str]:
+    """One sentence for each failed application that holds room a host lacks, with what to
+    do about it."""
+    return [
+        tr(
+            "{name} failed on {host} and still holds its room. Remove it if you do not need it.",
+            name=o.name,
+            host=h.name,
+        )
+        for h in hosts
+        for o in failed_holders(w, h, others)
+    ]
+
+
+def nowhere(
+    w: Workload,
+    ranked: list[Any],
+    hosts: list[Host],
+    others: list[Workload],
+    listening: dict[str, list[Listener]] | None = None,
+) -> str:
+    """Why no host takes the application: what it needs, what each host lacks and, when a
+    taken port or a failed application is part of it, what a person can do about that."""
+    if not ranked:
+        return tr("No host is known yet, so there is nowhere to run {name}.", name=w.name)
+    # The CPU it can use at most: its ceiling, or the largest machine's share.
+    caps = [h.capacity.cpu_cores * CPU_SHARE for h in hosts if h.capacity.cpu_cores > 0]
+    said = [
+        tr(
+            "No host can take {name}, which needs {cpus} CPU and {memory} MB memory. {hosts}.",
+            name=w.name,
+            cpus=round(min(w.resources.cpus, max(caps)) if caps else w.resources.cpus, 1),
+            memory=w.resources.memory_mb,
+            hosts=i18n.joined(
+                [
+                    tr("{host}: {reasons}", host=c.name, reasons=i18n.joined(c.reasons) or "–")
+                    for c in ranked
+                ],
+                "; ",
+            ),
+        )
+    ]
+    clashes = [
+        (h, c) for h in hosts for c in port_clashes(w, h, others, (listening or {}).get(h.id))
+    ]
+    if everywhere := next(((h, c) for h, c in clashes if c.everywhere), None):
+        said.append(
+            tr(
+                "{program} listens on every address of {host}: let it use another port or one "
+                "address only, and {name} can use that port there.",
+                program=everywhere[1].name,
+                host=everywhere[0].name,
+                name=w.name,
+            )
+        )
+    elif clashes and not w.address:
+        said.append(
+            tr(
+                "Give {name} a fixed address in your network: then its ports are its own.",
+                name=w.name,
+            )
+        )
+    said += failed_notes(w, hosts, others)
+    return i18n.joined(said, " ")
+
+
 def preview(
-    w: Workload, adapter: Adapter, hosts: list[Host], workloads: list[Workload]
+    w: Workload,
+    adapter: Adapter,
+    hosts: list[Host],
+    workloads: list[Workload],
+    listening: dict[str, list[Listener]] | None = None,
 ) -> dict[str, Any]:
     """What installing `w` would do. A host a person chose (`w.host_id`) gets every check a
     host OpsTend picks gets: if it does not fit, there is no host and the problem says why.
     """
     others = [x for x in workloads if x.id != w.id]
-    ranked = candidates(w, hosts, [], reservations(others), adapter.architectures, others)
+    ranked = candidates(
+        w, hosts, [], reservations(others), adapter.architectures, others, listening
+    )
     problems: list[str] = []
     if w.host_id:
         chosen = next((c for c in ranked if c.host_id == w.host_id), None)
         host = chosen if chosen and chosen.fits else None
         if host is None:
             asked = next((h for h in hosts if h.id == w.host_id), None)
-            problems.append(not_there(w, asked, chosen.reasons if chosen else [], others))
+            problems.append(
+                not_there(w, asked, chosen.reasons if chosen else [], others, listening)
+            )
     else:
         host = next((c for c in ranked if c.fits), None)
         if host is None:
-            problems.append(tr("No host has enough free resources and the requested devices."))
+            problems.append(nowhere(w, ranked, hosts, others, listening))
     devices: list[HostDevice] = []
     host_doc = next((h for h in hosts if host and h.id == host.host_id), None)
     if host_doc:
@@ -157,6 +295,23 @@ async def _undo(done: list[Command], runner: Runner) -> None:
             await runner.run(prev.undo, check=False, input_data=data)
 
 
+async def _make_room(secret: str, runner: Runner) -> None:
+    """Remove a secret of this name that a former deployment left, so it can be created again.
+
+    A secret a running container uses can be removed: that container keeps running and keeps
+    what it was given. Podman rereads a secret given as an environment variable when the
+    container restarts, and fails if it is gone; it does not reread one mounted as a file.
+    That is no problem here, because OpsTend never restarts the old container after this: it
+    always replaces the container, and the new one is created with the new value, in both ways.
+    Not `secret create --replace`: Podman 4.9.3 (Ubuntu 24.04) fails with "no secret data with
+    ID" when there is nothing to replace. Only a secret that is there is removed, so a first
+    deployment is a plain create.
+    """
+    found = await runner.run(["podman", "secret", "exists", secret], check=False)
+    if found.code == 0:
+        await runner.run(["podman", "secret", "rm", secret], check=False)
+
+
 async def execute(
     plan: list[Command],
     runner: Runner,
@@ -167,6 +322,8 @@ async def execute(
     done: list[Command] = []
     for cmd in plan:
         stdin: bytes | None = None
+        if cmd.secret:
+            await _make_room(cmd.secret, runner)
         store = getattr(vault, "store", None)  # a sandbox's throw-away vault has none
         held = store.get("secret", cmd.stdin_secret) if store and cmd.stdin_secret else None
         if held and node_reads(held, runner, vault):
@@ -200,9 +357,73 @@ async def execute(
             await _undo(done, runner)
             if cmd.argv[:2] == ["podman", "pull"]:
                 raise RuntimeError(pull_failure(cmd.argv[-1], res.stderr))
+            if (taken := bind_failure(res.stderr)) is not None:
+                raise RuntimeError(await port_failure(cmd.describe, taken, runner))
             raise RuntimeError(f"{cmd.describe}: {res.stderr.strip()[:300] or res.code}")
         done.append(cmd)
     return [c.argv for c in done]
+
+
+# What Podman says when a port it should publish is held by another program.
+BIND_FAILURE = re.compile(r"listen (?:tcp|udp)\d? (\S+):(\d+): bind: address already in use")
+CONTAINER_PROGRAMS = {"conmon", "rootlessport", "pasta", "slirp4netns", "docker-proxy"}
+
+
+def bind_failure(stderr: str) -> tuple[str, int] | None:
+    """The address and port of a failed bind in Podman's error, ("", 0) when it says only
+    that an address is in use, None when it is another failure."""
+    if (found := BIND_FAILURE.search(stderr)) is not None:
+        return found.group(1).strip("[]"), int(found.group(2))
+    return ("", 0) if "address already in use" in stderr else None
+
+
+async def port_failure(step: str, taken: tuple[str, int], runner: Runner) -> str:
+    """A port that was free when the deployment was checked and is not any more, in plain
+    words: which port, what holds it if the host says, and what to do."""
+    address, port = taken
+    if not port:
+        return tr(
+            "{step}: a port is already used by another program on this host. Choose another "
+            "host, or let that program use another port or one address only, then try again.",
+            step=step,
+        )
+    holder = None
+    for found in await read_listeners(runner) or []:
+        if (found.port == port and EVERY_ADDRESS in (found.address, address)) or (
+            found.port == port and found.address == address
+        ):
+            holder = found
+            break
+    program = (
+        tr("another program")
+        if holder is None or not holder.program
+        else tr("another container")
+        if holder.program in CONTAINER_PROGRAMS
+        else holder.program
+    )
+    return tr(
+        "{step}: port {port} on {address} is already used by {program}. Choose another host, "
+        "or let {program} use another port or one address only, then try again.",
+        step=step,
+        port=port,
+        address=address,
+        program=program,
+    )
+
+
+async def port_refusal(
+    w: Workload, host: Host, runner: Runner, others: list[Workload]
+) -> str | None:
+    """When a deployment starts: the refusal the preview would give, if a port the
+    application publishes is held on `host` now. None when it is free or the host cannot
+    be asked."""
+    found = await read_listeners(runner)
+    if found is None:
+        return None
+    reasons = port_conflicts(w, host, others, found)
+    if not reasons:
+        return None
+    return not_there(w, host, reasons, others, {host.id: found})
 
 
 def pull_failure(image: str, stderr: str) -> str:
