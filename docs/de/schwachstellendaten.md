@@ -106,7 +106,7 @@ heruntergeladen; bis das fertig ist, sagt der Platz, seit wann es keine Daten gi
 
 ### HTTPS
 
-Der mitgelieferte Adapter (advisories 1.0.0) bedient **nur HTTPS**, auf Port 8444;
+Der mitgelieferte Adapter (advisories 1.1.0) bedient **nur HTTPS**, auf Port 8444;
 einfaches HTTP wird nicht veröffentlicht. Beim ersten Start erzeugt der Dienst eine
 eigene Zertifizierungsstelle und ein Zertifikat für die Namen in seiner Einstellung
 `names` und bewahrt beide in seinem Volume auf. OpsTend sendet den Schlüssel nur über
@@ -184,8 +184,8 @@ und antwortet mit einer Anfrage je Host oder Image. OpsTend sendet ihm:
   [Anwendungs-Updates](anwendungs-updates.md#versionshinweise-und-sicherheitsmeldungen)): das GitHub-Repository ihrer Software und
   das Tag der laufenden Version, und die CVE-Nummern der gefundenen Meldungen, für ihren
   KEV-Eintrag und ihren EPSS-Wert. Der Dienst fragt dafür api.osv.dev und GitHub und
-  behält jede Antwort sechs Stunden. Ein Dienst, der diese Fragen noch nicht beantworten
-  kann (advisories 1.0.0, der jetzt mitgelieferte Adapter), bedient den Scan weiter; die
+  behält jede Antwort sechs Stunden. Ein Dienst, der diese Fragen nicht beantworten
+  kann (advisories 1.0.0 und älter), bedient den Scan weiter; die
   Versionskarte sagt, dass seine Anwendung aktualisiert werden muss.
 
 Sonst wird nichts gesendet: keine Hostnamen, keine Adressen, keine Konfiguration. Der
@@ -265,6 +265,8 @@ zweiten Rechner für diese Seite):
 | Arbeitsspeicher des ruhenden Servers | 54 MB | – |
 | Arbeitsspeicher höchstens, je Bericht | 66–554 MB (554 MB: jeder Kernel eines ungepatchten Ubuntu-Release auf einmal) | – |
 
+advisories 1.1 nimmt Arch Linux in den Standard auf: etwa 1 MB und 2 s mehr.
+
 Der Adapter verlangt **2 Prozessoren, 1 GB Arbeitsspeicher und 8 GB Platte**, und
 OpsTend stellt den Dienst nur auf einen Host mit so viel Platz. Bei einer kleinen
 Installation:
@@ -298,9 +300,8 @@ nicht sagen, welche bekannten Schwachstellen ihre Pakete haben. Ein solcher Host
 
 **Arch Linux** ist auch nicht in OSV; die Quelle ist sein eigener
 [Security Tracker](https://security.archlinux.org/). Ein Schwachstellendienst, der ihn
-spiegelt, antwortet für Arch-Linux-Hosts wie für alle anderen; einer, der das nicht tut
-(advisories 1.0.0, der jetzt mitgelieferte Adapter), lässt sie *Sicherheitsscan
-unvollständig*. OpsTend lädt den Tracker nicht selbst.
+spiegelt, antwortet für Arch-Linux-Hosts wie für alle anderen; der mitgelieferte Adapter
+(advisories 1.1.0) spiegelt ihn. Ein älterer lässt sie *Sicherheitsscan unvollständig*. OpsTend lädt den Tracker nicht selbst.
 
 Dieselben Befunde sagen, welche wartenden Updates von Alpine, openSUSE Tumbleweed und
 Arch Linux eine Sicherheitslücke beheben (ihre Paketmanager sagen das nicht): siehe

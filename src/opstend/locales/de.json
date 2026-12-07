@@ -2409,7 +2409,7 @@
  "Answers which known vulnerabilities affect a list of packages, from a local mirror of OSV, CISA KEV and FIRST EPSS data.": "Beantwortet, welche bekannten Schwachstellen eine Liste von Paketen betreffen, aus einer lokalen Kopie der Daten von OSV, CISA KEV und FIRST EPSS.",
  "Installed at the first start as the admin key named \"initial\". Clients send it as \"Authorization: Bearer <key>\". At least 24 characters.": "Wird beim ersten Start als Admin-Schlüssel mit dem Namen \"initial\" eingerichtet. Programme senden ihn als \"Authorization: Bearer <key>\". Mindestens 24 Zeichen.",
  "Ecosystems to mirror": "Zu spiegelnde Ökosysteme",
- "OSV ecosystem names, separated by commas. Fewer ecosystems need less disk and time.": "Namen der OSV-Ökosysteme, durch Kommas getrennt. Weniger Ökosysteme brauchen weniger Platz und Zeit.",
+ "OSV ecosystem names, and Arch Linux (from its security tracker), separated by commas. Fewer ecosystems need less disk and time.": "Namen der OSV-Ökosysteme und Arch Linux (aus dem Arch Linux Security Tracker), durch Kommas getrennt. Weniger Ökosysteme brauchen weniger Platz und Zeit.",
  "Time between refreshes": "Zeit zwischen zwei Aktualisierungen",
  "For example 30m, 6h or 1d. 0 switches the schedule off.": "Zum Beispiel 30m, 6h oder 1d. 0 schaltet den Zeitplan ab.",
  "The service answers": "Der Dienst antwortet",
@@ -3462,5 +3462,9 @@
  "Disconnect": "Trennen",
  "Stop using a vulnerability data service: from then on the scan finds no new flaws and says so": "Keinen Schwachstellendienst mehr nutzen: Ab dann findet der Scan keine neuen Lücken und sagt das",
  "Vulnerability data unavailable since {since:%Y-%m-%d %H:%M} UTC": "Schwachstellendaten nicht verfügbar seit {since:%Y-%m-%d %H:%M} UTC",
- "No vulnerability data service": "Kein Schwachstellendienst"
+ "No vulnerability data service": "Kein Schwachstellendienst",
+ "Make a read-only key for a client": "Einen Nur-Lese-Schlüssel für einen Client anlegen",
+ "Makes a key with the scope read for the client named by the last argument and prints it on the first line, once. Only its hash is kept.": "Legt einen Schlüssel mit dem Recht read für den Client an, den das letzte Argument nennt, und gibt ihn einmal in der ersten Zeile aus. Nur sein Hash wird gespeichert.",
+ "Switch off the key of a client": "Den Schlüssel eines Clients abschalten",
+ "Switches off the read key of the client named by the last argument, without a restart. Repeating it, or naming no key, is not an error. Keys with another scope stay.": "Schaltet den Lese-Schlüssel des Clients ab, den das letzte Argument nennt, ohne Neustart. Es zu wiederholen oder keinen Schlüssel zu nennen, ist kein Fehler. Schlüssel mit anderen Rechten bleiben."
 }

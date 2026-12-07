@@ -110,7 +110,7 @@ le nouvel hôte ; d'ici là, l'emplacement indique depuis quand il n'y a pas de 
 
 ### HTTPS
 
-L'adaptateur livré (advisories 1.0.0) sert **uniquement en HTTPS**, sur le port 8444 ;
+L'adaptateur livré (advisories 1.1.0) sert **uniquement en HTTPS**, sur le port 8444 ;
 le HTTP simple n'est pas publié. À son premier démarrage, le service crée sa propre
 autorité de certification et un certificat pour les noms de son paramètre `names`, et
 garde les deux dans son volume. OpsTend n'envoie la clé que sur TLS vérifié par rapport à
@@ -189,9 +189,8 @@ répond en une requête par hôte ou par image. OpsTend lui envoie :
   [mises à jour des applications](mises-a-jour-applications.md#notes-de-version-et-avis-de-securite)) : le dépôt GitHub de son
   logiciel et l'étiquette de la version en cours, et les numéros CVE des avis trouvés,
   pour leur entrée KEV et leur score EPSS. Le service interroge pour cela api.osv.dev et
-  GitHub et garde chaque réponse six heures. Un service qui ne sait pas encore répondre
-  à ces questions (advisories 1.0.0, l'adaptateur livré maintenant) sert toujours
-  l'analyse ; la carte des versions indique qu'il faut mettre à jour son application.
+  GitHub et garde chaque réponse six heures. Un service qui ne sait pas répondre
+  à ces questions (advisories 1.0.0 et antérieurs) sert toujours l'analyse ; la carte des versions indique qu'il faut mettre à jour son application.
 
 Rien d'autre n'est envoyé : pas de noms d'hôtes, pas d'adresses, pas de configuration.
 La clé qu'envoie OpsTend est gardée chiffrée dans le magasin propre d'OpsTend, quoi qui
@@ -272,6 +271,8 @@ deuxième machine pour cette page) :
 | Mémoire du serveur au repos | 54 Mo | – |
 | Mémoire au maximum, par rapport | 66–554 Mo (554 Mo : tous les noyaux d'une version d'Ubuntu non corrigée à la fois) | – |
 
+advisories 1.1 ajoute Arch Linux au défaut : environ 1 Mo et 2 s de plus.
+
 L'adaptateur demande **2 processeurs, 1 Go de mémoire et 8 Go de disque**, et OpsTend ne
 place le service que sur un hôte qui a cette place. Sur une petite installation :
 
@@ -306,9 +307,8 @@ incomplète* avec cette raison, quoi qui remplisse cet emplacement.
 
 **Arch Linux** n'est pas non plus dans OSV ; la source est son propre
 [suivi de sécurité](https://security.archlinux.org/). Un service de données de
-vulnérabilités qui le copie répond pour les hôtes Arch Linux comme pour les autres ; un
-service qui ne le fait pas (advisories 1.0.0, l'adaptateur livré maintenant) les laisse en
-*Analyse de sécurité incomplète*. OpsTend ne télécharge pas le suivi lui-même.
+vulnérabilités qui le copie répond pour les hôtes Arch Linux comme pour les autres ; l'adaptateur livré
+(advisories 1.1.0) le copie. Un service plus ancien les laisse en *Analyse de sécurité incomplète*. OpsTend ne télécharge pas le suivi lui-même.
 
 Les mêmes constats disent quelles mises à jour en attente d'Alpine, d'openSUSE Tumbleweed
 et d'Arch Linux corrigent un problème de sécurité (leurs gestionnaires de paquets ne le

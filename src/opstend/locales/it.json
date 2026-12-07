@@ -2409,7 +2409,7 @@
  "Answers which known vulnerabilities affect a list of packages, from a local mirror of OSV, CISA KEV and FIRST EPSS data.": "Indica quali vulnerabilità note riguardano un elenco di pacchetti, da una copia locale dei dati di OSV, CISA KEV e FIRST EPSS.",
  "Installed at the first start as the admin key named \"initial\". Clients send it as \"Authorization: Bearer <key>\". At least 24 characters.": "Installata al primo avvio come chiave di amministrazione di nome \"initial\". I programmi la inviano come \"Authorization: Bearer <key>\". Almeno 24 caratteri.",
  "Ecosystems to mirror": "Ecosistemi da copiare",
- "OSV ecosystem names, separated by commas. Fewer ecosystems need less disk and time.": "Nomi degli ecosistemi OSV, separati da virgole. Meno ecosistemi richiedono meno disco e meno tempo.",
+ "OSV ecosystem names, and Arch Linux (from its security tracker), separated by commas. Fewer ecosystems need less disk and time.": "Nomi degli ecosistemi OSV, e Arch Linux (dal suo tracker di sicurezza), separati da virgole. Meno ecosistemi richiedono meno disco e meno tempo.",
  "Time between refreshes": "Tempo tra due aggiornamenti",
  "For example 30m, 6h or 1d. 0 switches the schedule off.": "Per esempio 30m, 6h o 1d. 0 disattiva la pianificazione.",
  "The service answers": "Il servizio risponde",
@@ -3462,5 +3462,9 @@
  "Disconnect": "Disconnetti",
  "Stop using a vulnerability data service: from then on the scan finds no new flaws and says so": "Smettere di usare un servizio di dati sulle vulnerabilità: da quel momento la scansione non trova nuove falle e lo dice",
  "Vulnerability data unavailable since {since:%Y-%m-%d %H:%M} UTC": "Dati sulle vulnerabilità non disponibili dal {since:%Y-%m-%d %H:%M} UTC",
- "No vulnerability data service": "Nessun servizio di dati sulle vulnerabilità"
+ "No vulnerability data service": "Nessun servizio di dati sulle vulnerabilità",
+ "Make a read-only key for a client": "Crea una chiave di sola lettura per un client",
+ "Makes a key with the scope read for the client named by the last argument and prints it on the first line, once. Only its hash is kept.": "Crea una chiave con il permesso read per il client indicato dall'ultimo argomento e la stampa una sola volta, sulla prima riga. Si conserva solo il suo hash.",
+ "Switch off the key of a client": "Disattiva la chiave di un client",
+ "Switches off the read key of the client named by the last argument, without a restart. Repeating it, or naming no key, is not an error. Keys with another scope stay.": "Disattiva la chiave di lettura del client indicato dall'ultimo argomento, senza riavvio. Ripeterlo, o non indicare alcuna chiave, non è un errore. Le chiavi con altri permessi restano."
 }

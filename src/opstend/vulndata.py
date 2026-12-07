@@ -550,7 +550,8 @@ def needed(rt: Runtime, found: Adapter) -> list[str]:
     the languages. Everything the adapter offers while a host's distribution is not
     known (it did not answer `learn`). Empty when the adapter has no such setting.
 
-    The default of sixteen ecosystems downloads about 1.5 GB at the first load and
+    The default of advisories 1.0 (sixteen ecosystems; 1.1 adds Arch Linux, about 1 MB)
+    downloads about 1.5 GB at the first load and
     needs up to 3 GB of disk; Ubuntu alone is two thirds of it."""
     names = offered(found)
     systems, known = _systems(rt)

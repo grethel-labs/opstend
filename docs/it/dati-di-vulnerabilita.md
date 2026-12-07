@@ -107,7 +107,7 @@ nuovo host; finché non è finito, lo slot dice da quando non ci sono dati.
 
 ### HTTPS
 
-L'adattatore fornito (advisories 1.0.0) serve **solo HTTPS**, sulla porta 8444; il
+L'adattatore fornito (advisories 1.1.0) serve **solo HTTPS**, sulla porta 8444; il
 semplice HTTP non viene pubblicato. Al primo avvio il servizio crea una propria autorità
 di certificazione e un certificato per i nomi della sua impostazione `names`, e li
 conserva entrambi nel suo volume. OpsTend invia la chiave solo tramite TLS verificato
@@ -183,8 +183,7 @@ EPSS e risponde con una richiesta per host o immagine. OpsTend gli invia:
   GitHub del suo software e il tag della versione in esecuzione, e i numeri CVE degli
   avvisi trovati, per la loro voce KEV e il loro punteggio EPSS. Il servizio chiede per
   questo ad api.osv.dev e a GitHub e conserva ogni risposta per sei ore. Un servizio che
-  non sa ancora rispondere a queste domande (advisories 1.0.0, l'adattatore fornito ora)
-  continua a servire la scansione; la scheda delle versioni dice di aggiornare la sua
+  non sa rispondere a queste domande (advisories 1.0.0 e precedenti) continua a servire la scansione; la scheda delle versioni dice di aggiornare la sua
   applicazione.
 
 Non viene inviato nient'altro: né nomi di host, né indirizzi, né configurazione. La
@@ -265,6 +264,8 @@ macchina per questa pagina):
 | Memoria del server a riposo | 54 MB | – |
 | Memoria al massimo, per rapporto | 66–554 MB (554 MB: tutti i kernel di una release di Ubuntu senza patch insieme) | – |
 
+advisories 1.1 aggiunge Arch Linux al predefinito: circa 1 MB e 2 s in più.
+
 L'adattatore chiede **2 processori, 1 GB di memoria e 8 GB di disco**, e OpsTend colloca
 il servizio solo su un host con questo spazio. In una piccola installazione:
 
@@ -297,8 +298,8 @@ sicurezza incompleta* con questo motivo, qualunque cosa riempia questo slot.
 
 Anche **Arch Linux** non è in OSV; la fonte è il suo
 [security tracker](https://security.archlinux.org/). Un servizio di dati sulle
-vulnerabilità che lo copia risponde per gli host Arch Linux come per gli altri; uno che non
-lo fa (advisories 1.0.0, l'adattatore fornito ora) li lascia in *Scansione di sicurezza
+vulnerabilità che lo copia risponde per gli host Arch Linux come per gli altri; l'adattatore fornito
+(advisories 1.1.0) lo copia. Uno più vecchio li lascia in *Scansione di sicurezza
 incompleta*. OpsTend non scarica il tracker da sé.
 
 Gli stessi rilievi dicono quali aggiornamenti in attesa di Alpine, openSUSE Tumbleweed e

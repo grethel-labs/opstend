@@ -14,7 +14,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Idea | Today | What is missing |
 | --- | --- | --- |
 | [One fleet, across sites](docs/concept.md#fleet) | ✅ works | OPNsense, OpenWrt, MikroTik and SNMP were tested on virtual machines, not on hardware switches, firewalls or access points; UniFi only against recorded answers. For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser. Rights per site (who may operate which location). SNMP, OPNsense, OpenWrt and MikroTik only read; changes go through UniFi and Linux routers. |
-| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Hosts that are neither a VM or container of a managed Proxmox VE nor openSUSE with snapper (bare metal, ZFS roots) have no way back from an update; the job says so before it runs. On Arch, security updates are told apart only with a vulnerability data service that mirrors the Arch Linux security tracker; until OpsTend ships such a release of the advisories service, Arch hosts show the security scan as incomplete. Arch Linux ARM has no source. Release notes are read from GitHub only, not from other forges or changelog files; advisories are matched only to an exact running version. Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. Withdrawing public access by itself is built and tested, but has not run on lab machines. |
+| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Hosts that are neither a VM or container of a managed Proxmox VE nor openSUSE with snapper (bare metal, ZFS roots) have no way back from an update; the job says so before it runs. Arch Linux ARM has no source of vulnerability data: its security updates are not told apart. Release notes are read from GitHub only, not from other forges or changelog files; advisories are matched only to an exact running version. Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. Withdrawing public access by itself is built and tested, but has not run on lab machines. |
 | [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Software that has to be built from source; adapters use published container images. Reading documentation on other web sites; paste what matters into the build. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
 | [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Rights per site - a role counts for the whole fleet. Passkeys. |
@@ -70,9 +70,9 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
   installation sets the service up by itself (policy area *Set up and repair system
   services*), a fleet that used the removed built-in lookup gets a switch job that waits
   for approval, the advisories of applications come through the service too, and without
-  data every scan, card and decision says *unavailable since …* and why. Built, tested and
-  run on lab machines, except moving the service to another host; the adapter waits for
-  an advisories release with the repository and KEV/EPSS questions and Arch Linux.
+  data every scan, card and decision says *unavailable since …* and why. The catalog
+  carries advisories 1.1.0 (Arch Linux, the repository and KEV/EPSS questions). Built,
+  tested and run on lab machines, except moving the service to another host.
 - [x] **Public entries:** an application published through HTTPS from an entry node,
   certificates by ACME, withdrawing live.
 - [x] **The model service run by OpsTend:** grethel-labs/inference as the managed

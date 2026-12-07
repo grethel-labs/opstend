@@ -72,7 +72,7 @@ project's single source of truth, and it only counts what runs on real systems.
 **Not yet**
 
 - Hosts that are neither a VM or container of a managed Proxmox VE nor openSUSE with snapper (bare metal, ZFS roots) have no way back from an update; the job says so before it runs.
-- On Arch, security updates are told apart only with a vulnerability data service that mirrors the Arch Linux security tracker; until OpsTend ships such a release of the advisories service, Arch hosts show the security scan as incomplete. Arch Linux ARM has no source.
+- Arch Linux ARM has no source of vulnerability data: its security updates are not told apart.
 - Release notes are read from GitHub only, not from other forges or changelog files; advisories are matched only to an exact running version.
 - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. Withdrawing public access by itself is built and tested, but has not run on lab machines.
 
