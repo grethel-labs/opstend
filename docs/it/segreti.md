@@ -165,6 +165,15 @@ un'operazione che approvi tu. Unseal, backup e ripristino del tuo OpenBao sono c
 tuo. Finché non è inserito, installare un'applicazione che ha bisogno di un segreto dice
 dove inserirlo.
 
+## Come le applicazioni ricevono i loro segreti
+
+OpsTend dà a un'applicazione i suoi segreti come segreti Podman, come variabili d'ambiente
+o come file. Quando un segreto cambia, OpsTend rimuove il vecchio segreto Podman e lo crea
+di nuovo; il container in esecuzione non ne risente. Podman rilegge un segreto dato come
+variabile d'ambiente al riavvio di un container, ma non un file montato; un semplice
+riavvio lascerebbe il vecchio valore nel file. Qui non succede: OpsTend sostituisce sempre
+il container, e il nuovo parte con il valore nuovo in entrambi i modi.
+
 ## Memoria e installazioni piccole
 
 Misurato con l'immagine e la configurazione che usa OpsTend (OpenBao 2.7, archiviazione

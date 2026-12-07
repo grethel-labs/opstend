@@ -169,6 +169,27 @@ Der Hub lässt sich unter **Netzwerk → VPN** **umziehen** (die Tunnel bleiben 
 Fällt sein Knoten aus, zieht der Cluster ihn von selbst um. Externe Knoten stimmen im
 Cluster nie mit ab.
 
+## Wo eine Anwendung läuft
+
+OpsTend wählt den Host mit dem meisten Platz, wenn du keinen nennst. Ein Host nimmt eine
+Anwendung auf, wenn er Arbeitsspeicher, CPU, die passende Prozessorarchitektur und die
+gewünschten Geräte hat und die Ports, die die Anwendung veröffentlicht, frei sind. Bevor
+OpsTend einen Host anbietet, fragt es ihn, was dort schon lauscht: Ein Programm wie
+`sshd` auf allen Adressen des Hosts (`0.0.0.0`) sperrt diesen Port auf jeder Adresse, auch
+auf der festen Adresse einer Anwendung; ein Programm auf einer Adresse sperrt nur diese.
+
+- Die CPU einer Anwendung ist eine Obergrenze, kein eigener Anteil. Eine kleine Maschine
+  nimmt eine Anwendung auf, die so viele CPUs verlangt, wie die Maschine hat, solange
+  Arbeitsspeicher frei ist.
+- Passt kein Host, sagt die Meldung, was die Anwendung braucht und was jedem Host fehlt,
+  zum Beispiel *nur 475 MB Arbeitsspeicher frei, 1024 MB nötig*. Ein Host, der noch nicht
+  gemessen wurde, sagt das, statt voll genannt zu werden.
+- Ist ein Port belegt, nennt die Meldung den Port und das Programm, das ihn hält, und was
+  du tun kannst: einen anderen Host wählen, der Anwendung eine feste Adresse geben (ihre
+  Ports gehören dann ihr allein) oder das Programm einen anderen Port oder nur eine
+  Adresse benutzen lassen, zum Beispiel `ListenAddress` in `sshd_config`. Nichts wird
+  gekappt: Eine Anwendung wird nie auf einem belegten Port gestartet.
+
 ## Anwendungen umziehen
 
 Wähle auf der Seite einer Anwendung **Auf anderen Host umziehen**. OpsTend bereitet den

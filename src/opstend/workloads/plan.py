@@ -18,7 +18,7 @@ import ipaddress
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 from opstend.core.models import Guest, Host, HostDevice, Platform
 from opstend.deploy.spec import Exposure, ServiceSpec
@@ -29,7 +29,9 @@ from opstend.workloads.models import (
     DeviceRequest,
     Egress,
     Workload,
+    WorkloadState,
 )
+from opstend.workloads.ports import EVERY_ADDRESS, Listener
 
 PROXY_FILES = 4096
 EGRESS_PROXY_IMAGE = "docker.io/ubuntu/squid:6.6-24.04_edge"
@@ -147,7 +149,6 @@ class Candidate:
 
 
 # What every managed host already listens on: SSH, OpsTend's web app and cluster port.
-EVERY_ADDRESS = "0.0.0.0"  # noqa: S104 - the public entry listens on every address
 TAKEN_PORTS = {(22, "tcp"): "SSH", (8443, "tcp"): "OpsTend", (47471, "tcp"): "OpsTend"}
 
 
@@ -160,65 +161,116 @@ def published(w: Workload) -> list[tuple[int, str]]:
     ]
 
 
-def port_clashes(w: Workload, host: Host, others: list[Workload]) -> list[tuple[int, str]]:
+@dataclass(frozen=True)
+class Clash:
+    """A port the application would publish that something on the host already uses."""
+
+    port: int
+    name: str  # what uses it
+    everywhere: bool = False  # a program on every address: no address of the host is free
+
+
+def port_clashes(
+    w: Workload, host: Host, others: list[Workload], listeners: list[Listener] | None = None
+) -> list[Clash]:
     """Ports the application would publish that something on this host already uses, each
-    with what uses it. An application with its own fixed address has its own ports.
+    with what uses it: OpsTend and SSH (known), other applications (known) and what the
+    host itself reports as listening (`listeners`). A port is bound on one address, so an
+    application with a fixed address still meets a program on every address, and the
+    other way round; two different addresses do not meet.
     """
     here = w.bind(host.address)
-    out = []
+    out: list[Clash] = []
     for port, protocol in published(w):
         if here in (host.address, EVERY_ADDRESS) and (port, protocol) in TAKEN_PORTS:
-            out.append((port, TAKEN_PORTS[(port, protocol)]))
+            out.append(Clash(port, TAKEN_PORTS[(port, protocol)]))
         for other in others:
             there = other.bind(host.address)
             if (
                 other.id != w.id
                 and other.host_id == host.id
-                and other.state not in ("removed", "expired", "draft")
+                and holds_room(other)
                 and (there == here or EVERY_ADDRESS in (there, here))
                 and (port, protocol) in published(other)
             ):
-                out.append((port, other.name))
+                out.append(Clash(port, other.name))
+        if any(c.port == port for c in out):
+            continue  # already said, by the name people know it by
+        for found in listeners or []:
+            if (
+                (found.port, found.protocol) == (port, protocol)
+                and (found.address == here or EVERY_ADDRESS in (found.address, here))
+            ):  # fmt: skip
+                out.append(Clash(port, found.program or tr("another program"), found.everywhere))
+                break
     return out
 
 
-def port_conflicts(w: Workload, host: Host, others: list[Workload]) -> list[str]:
+def port_conflicts(
+    w: Workload, host: Host, others: list[Workload], listeners: list[Listener] | None = None
+) -> list[str]:
     """`port_clashes` as reasons a person reads."""
     return [
-        tr("port {port} is used by {name}", port=port, name=name)
-        for port, name in port_clashes(w, host, others)
+        tr("port {port} is used by {name}", port=c.port, name=c.name)
+        for c in port_clashes(w, host, others, listeners)
     ]
+
+
+# What of a host applications may use: the rest is kept for the system and OpsTend.
+CPU_SHARE = 0.9
+MEMORY_SHARE = 0.85
 
 
 def candidates(
     workload: Workload,
     hosts: list[Host],
     guests: list[Guest],
-    reserved: dict[str, tuple[float, int]],
+    reserved: dict[str, Reserved],
     architectures: list[str] | None = None,
     others: list[Workload] | None = None,
+    listening: dict[str, list[Listener]] | None = None,
 ) -> list[Candidate]:
-    """Hosts that can run the workload as Podman containers, best first."""
+    """Hosts that can run the workload as Podman containers, best first. `listening` is
+    what each host reports as listening (`workloads.ports`); a host not in it is not asked."""
     out: list[Candidate] = []
     for h in hosts:
         reasons: list[str] = []
         arch = next((t.split("=", 1)[1] for t in h.tags if t.startswith("arch=")), "amd64")
-        used_cpu, used_mem = reserved.get(h.id, (0.0, 0))
-        free_cpu = h.capacity.cpu_cores * 0.9 - used_cpu
-        free_mem = int(h.capacity.memory_mb * 0.85) - (h.usage.memory_mb or 0) - used_mem
+        held = reserved.get(h.id, Reserved())
+        free_cpu = h.capacity.cpu_cores * CPU_SHARE - held.cpu
+        free_mem = int(h.capacity.memory_mb * MEMORY_SHARE) - memory_committed(h, held)
         if Platform(h.platform) != Platform.LINUX:
             reasons.append(tr("containers run on Linux hosts"))
         if architectures and arch not in architectures:
             reasons.append(tr("the images do not support {arch}", arch=arch))
-        if free_cpu < workload.resources.cpus:
-            reasons.append(tr("only {free:.1f} CPU free", free=max(free_cpu, 0)))
-        if free_mem < workload.resources.memory_mb:
-            reasons.append(tr("only {free} MB memory free", free=max(free_mem, 0)))
+        if h.capacity.cpu_cores <= 0 or h.capacity.memory_mb <= 0:
+            # Nothing is known about its size yet (the first reading is still to come).
+            reasons.append(tr("its resources have not been measured yet; try again in a moment"))
+        else:
+            # The CPU of an application is a ceiling, not a share of its own: asking for more
+            # than the machine has must not keep a small host from taking it.
+            need_cpu = cpu_need(workload, h)
+            if free_cpu < need_cpu:
+                reasons.append(
+                    tr(
+                        "only {free:.1f} CPU free, {needed:.1f} needed",
+                        free=max(free_cpu, 0),
+                        needed=need_cpu,
+                    )
+                )
+            if free_mem < workload.resources.memory_mb:
+                reasons.append(
+                    tr(
+                        "only {free} MB memory free, {needed} MB needed",
+                        free=max(free_mem, 0),
+                        needed=workload.resources.memory_mb,
+                    )
+                )
         if h.health in ("critical",):
             reasons.append(tr("the host is not healthy"))
         chosen, missing = match_devices(workload.devices, h.devices, workload.id)
         reasons += missing
-        reasons += port_conflicts(workload, h, others or [])
+        reasons += port_conflicts(workload, h, others or [], (listening or {}).get(h.id))
         fits = not reasons
         score = (free_mem / max(workload.resources.memory_mb, 1)) + free_cpu + len(chosen) * 10
         out.append(
@@ -236,13 +288,63 @@ def candidates(
     return sorted(out, key=lambda c: c.score, reverse=True)
 
 
-def reservations(workloads: list[Workload]) -> dict[str, tuple[float, int]]:
-    out: dict[str, tuple[float, int]] = {}
+class Reserved(NamedTuple):
+    """What the applications of a host hold of it: their CPU ceilings, the memory of those
+    that run (already part of what the host measures) and of those that do not run now but
+    will need theirs again."""
+
+    cpu: float = 0.0
+    running_mb: int = 0
+    idle_mb: int = 0
+
+
+RUNNING_STATES = {
+    WorkloadState.DEPLOYING,
+    WorkloadState.MOVING,
+    WorkloadState.BACKING_UP,
+    WorkloadState.RESTORING,
+    WorkloadState.UPDATING,
+    WorkloadState.TESTING,
+    WorkloadState.RUNNING,
+}
+
+
+def holds_room(w: Workload) -> bool:
+    """Whether the application has a claim on its host. Not one that was removed, one that
+    never left the draft, and not an installation that failed before anything ran: nothing
+    of it exists on the host, and it must not keep other applications out. (A failed one
+    that has run before still holds what it had until a person removes it.)"""
+    if not w.host_id or w.state in ("removed", "expired", "draft"):
+        return False
+    return not (w.state == WorkloadState.FAILED and not w.pins and not w.has_data)
+
+
+def reservations(workloads: list[Workload]) -> dict[str, Reserved]:
+    out: dict[str, Reserved] = {}
     for w in workloads:
-        if w.host_id and w.state not in ("removed", "expired", "draft"):
-            cpu, mem = out.get(w.host_id, (0.0, 0))
-            out[w.host_id] = (cpu + w.resources.cpus, mem + w.resources.memory_mb)
+        if holds_room(w):
+            held = out.get(w.host_id or "", Reserved())
+            running = w.state in RUNNING_STATES
+            out[w.host_id or ""] = Reserved(
+                held.cpu + w.resources.cpus,
+                held.running_mb + (w.resources.memory_mb if running else 0),
+                held.idle_mb + (0 if running else w.resources.memory_mb),
+            )
     return out
+
+
+def memory_committed(host: Host, held: Reserved) -> int:
+    """The memory of a host that is spoken for. What a running application uses is part of
+    what the host measures, and its limit is what it may use: it counts once, as the
+    larger of the two (the limits of all that run, against the measure). Applications that
+    do not run now are added: they will need theirs again."""
+    return max(host.usage.memory_mb or 0, held.running_mb) + held.idle_mb
+
+
+def cpu_need(w: Workload, host: Host) -> float:
+    """The CPU an application needs of a host: its ceiling, but no more than applications
+    may use of that machine at all."""
+    return min(w.resources.cpus, host.capacity.cpu_cores * CPU_SHARE)
 
 
 # --- podman -----------------------------------------------------------------------------------
@@ -257,6 +359,10 @@ class Command:
     undo: list[str] | None = None
     undo_stdin: str | None = None
     check: bool = True
+    # Name of a Podman secret this command creates. `execute` makes room for it first: a
+    # secret that is there is replaced. (`secret create --replace` fails on Podman 4.9.3,
+    # the one of Ubuntu 24.04, when nothing is there yet.)
+    secret: str | None = None
 
 
 def _squid_config(hosts: list[str]) -> str:
@@ -522,11 +628,12 @@ def podman_plan(
         cfg = f"opstend-{w.id}-egress-config"
         plan.append(
             Command(
-                ["podman", "secret", "create", "--replace", cfg, "-"],
+                ["podman", "secret", "create", cfg, "-"],
                 tr("Store the outbound allowlist"),
                 stdin_text=_squid_config(w.network.egress_hosts),
                 undo=["podman", "secret", "rm", cfg],
                 check=True,
+                secret=cfg,
             )
         )
         plan.append(
@@ -607,10 +714,11 @@ def podman_plan(
         name = f"opstend-{w.id}-{env.lower()}"
         plan.append(
             Command(
-                ["podman", "secret", "create", "--replace", name, "-"],
+                ["podman", "secret", "create", name, "-"],
                 tr("Store secret {name}", name=env),
                 stdin_secret=secret_id,
                 undo=["podman", "secret", "rm", name],
+                secret=name,
             )
         )
     for s in w.services:
@@ -618,10 +726,11 @@ def podman_plan(
             name = f"opstend-{w.id}-file-{s.name}-{i}"
             plan.append(
                 Command(
-                    ["podman", "secret", "create", "--replace", name, "-"],
+                    ["podman", "secret", "create", name, "-"],
                     tr("Write {path}", path=f["path"]),
                     stdin_text=f["content"],
                     undo=["podman", "secret", "rm", name],
+                    secret=name,
                 )
             )
     for s in startup_order(w.services):

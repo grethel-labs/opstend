@@ -172,6 +172,16 @@ Wiederherstellen deines eigenen OpenBao ist deine Sache. Solange es nicht einget
 ist, sagt das Installieren einer Anwendung, die ein Geheimnis braucht, wo du es
 einträgst.
 
+## Wie Anwendungen ihre Geheimnisse bekommen
+
+OpsTend gibt einer Anwendung ihre Geheimnisse als Podman-Secrets, als Umgebungsvariablen
+oder als Dateien. Ändert sich ein Geheimnis, entfernt OpsTend das alte Podman-Secret und
+legt es neu an - der laufende Container nimmt dabei keinen Schaden. Podman liest ein Secret
+als Umgebungsvariable beim Neustart eines Containers neu ein, eine eingebundene Datei aber
+nicht; ein bloßer Neustart ließe also den alten Wert in der Datei. Das passiert hier nicht:
+OpsTend ersetzt den Container immer, und der neue startet in beiden Fällen mit dem neuen
+Wert.
+
 ## Arbeitsspeicher und kleine Installationen
 
 Gemessen mit dem Image und der Konfiguration, die OpsTend nutzt (OpenBao 2.7,

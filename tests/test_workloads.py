@@ -396,3 +396,331 @@ def test_a_chosen_host_that_fits_is_kept_and_an_unknown_one_is_refused():
     w.host_id = "linux:gone"
     result = manager.preview(w, adapter, hosts, [])
     assert result["host"] is None and "Choose another host" in result["problems"][0]
+
+
+# --- secrets on old and new Podman -----------------------------------------------------------
+class SecretHost:
+    """A host's Podman and its secrets, as Podman 4.9.3 (Ubuntu 24.04) or 5 answers.
+
+    4.9.3 deletes first when `secret create --replace` is given, and fails with
+    "no secret data with ID" when there is nothing to delete; 5 creates it.
+    """
+
+    def __init__(self, podman: str, existing=()):
+        self.podman, self.calls = podman, []
+        self.secrets = {name: "old" for name in existing}
+        self.mounts: list[tuple[str, str]] = []  # what a running container was given
+
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        from opstend.adapters.runner import Result
+
+        self.calls.append(list(argv))
+        if argv[:3] == ["podman", "secret", "exists"]:
+            return Result(argv, 0 if argv[3] in self.secrets else 1, "", "")
+        if argv[:3] == ["podman", "secret", "rm"]:
+            if argv[3] not in self.secrets:
+                return Result(argv, 1, "", f"Error: no secret with name or id {argv[3]}")
+            del self.secrets[argv[3]]
+            return Result(argv, 0, argv[3], "")
+        if argv[:3] == ["podman", "secret", "create"]:
+            replace = "--replace" in argv
+            name = argv[-2]
+            if replace and self.podman == "4.9.3" and name not in self.secrets:
+                return Result(argv, 125, "", "Error: deleting secret : : no secret data with ID")
+            if name in self.secrets and not replace:
+                return Result(argv, 125, "", f"Error: secret name in use: {name}")
+            self.secrets[name] = (input_data or b"").decode()
+            return Result(argv, 0, "id", "")
+        return Result(argv, 0, "", "")
+
+
+class NoVault:
+    def reveal(self, secret_id):
+        return f"value-of-{secret_id}"
+
+
+def _with_allowlist_secret():
+    adapter = CATALOG["jellyfin"]
+    from opstend.workloads import manager
+
+    w = adapter.instantiate("jf", "Media", {}, manager.secret_placeholders(adapter))
+    w.network.egress = Egress.ALLOWLIST
+    w.network.egress_hosts = ["api.example.org"]
+    return w
+
+
+@pytest.mark.parametrize("podman", ["4.9.3", "5.4.2"])
+async def test_secrets_of_an_application_with_an_allowlist_are_created_on_old_and_new_podman(
+    podman,
+):
+    from opstend.workloads import manager
+
+    w = _with_allowlist_secret()
+    host = SecretHost(podman)
+    await manager.execute(podman_plan(w, "10.0.0.5", []), host, NoVault())
+    assert "opstend-jf-egress-config" in host.secrets, "the proxy's configuration is stored"
+    assert "http_port 3128" in host.secrets["opstend-jf-egress-config"]
+    assert not [c for c in host.calls if c[:3] == ["podman", "secret", "rm"]], "nothing to remove"
+    assert not [c for c in host.calls if "--replace" in c and c[1] == "secret"], (
+        "--replace fails on Podman 4.9.3 for a secret that is not there yet"
+    )
+
+
+@pytest.mark.parametrize("podman", ["4.9.3", "5.4.2"])
+async def test_a_second_deployment_replaces_the_secrets_it_finds(podman):
+    from opstend.workloads import manager
+
+    w = _with_allowlist_secret()
+    w.files = [{"service": w.services[0].name, "path": "/etc/app.conf", "content": "new"}]
+    first = SecretHost(podman)
+    await manager.execute(podman_plan(w, "10.0.0.5", []), first, NoVault())
+    host = SecretHost(podman, existing=first.secrets)
+    host.secrets["opstend-jf-egress-config"] = "old"
+    await manager.execute(podman_plan(w, "10.0.0.5", []), host, NoVault())
+    assert host.secrets["opstend-jf-egress-config"] != "old"
+    assert host.secrets[f"opstend-jf-file-{w.services[0].name}-0"] == "new"
+    calls = host.calls
+    exists = calls.index(["podman", "secret", "exists", "opstend-jf-egress-config"])
+    gone = calls.index(["podman", "secret", "rm", "opstend-jf-egress-config"])
+    made = next(i for i, c in enumerate(calls) if c[:3] == ["podman", "secret", "create"])
+    assert exists < gone < made, "removed only after it was found, created right after"
+    assert calls[gone + 1][:3] == ["podman", "secret", "create"], "nothing in between"
+
+
+async def test_a_failing_secret_still_undoes_the_plan():
+    from opstend.adapters.runner import Result
+    from opstend.workloads import manager
+
+    class Broken(SecretHost):
+        async def run(self, argv, **kw):
+            if argv[:3] == ["podman", "secret", "create"] and argv[-2].endswith("-key"):
+                self.calls.append(list(argv))
+                return Result(argv, 125, "", "Error: disk full")
+            return await super().run(argv, **kw)
+
+    adapter = CATALOG["vaultwarden"]
+    w = adapter.instantiate("vault", "Safe", {}, {"admin_token": "s1"})
+    w.secrets = {"KEY": "s1"}
+    host = Broken("4.9.3")
+    with pytest.raises(RuntimeError, match="disk full"):
+        await manager.execute(podman_plan(w, "10.0.0.5", []), host, NoVault())
+    assert ["podman", "network", "rm", "-f", "opstend-wl-vault"] in host.calls
+
+
+# --- a small single node -------------------------------------------------------------------
+def solo(cores=2, mem=4096, used=900, measured=True):
+    return Host(
+        id="linux:solo",
+        name="solo",
+        platform=Platform.LINUX,
+        address="10.0.0.5",
+        capacity=Resources(cpu_cores=cores if measured else 0, memory_mb=mem if measured else 0),
+        usage=Usage(memory_mb=used),
+        tags=["arch=amd64"],
+    )
+
+
+def want(adapter_id, host_id=None, settings=None):
+    from opstend.workloads import manager
+
+    adapter = CATALOG[adapter_id]
+    w = adapter.instantiate("app", "App", settings or {}, manager.secret_placeholders(adapter))
+    w.host_id = host_id
+    return adapter, w
+
+
+@pytest.mark.parametrize("chosen", [None, "linux:solo"])
+@pytest.mark.parametrize(
+    ("app", "cores", "mem"),
+    [
+        ("advisories", 2, 4096),  # asks 2 CPU as a ceiling, on a machine with 2 cores
+        ("jellyfin", 2, 4096),
+        ("vaultwarden", 1, 2048),  # asks 1 CPU on a machine with 1 core
+    ],
+)
+def test_a_small_single_node_takes_an_application_when_it_has_room(app, cores, mem, chosen):
+    from opstend.workloads import manager
+
+    adapter, w = want(app, chosen)
+    result = manager.preview(w, adapter, [solo(cores, mem)], [])
+    assert result["host"] == "linux:solo", result["problems"]
+    assert not result["problems"]
+
+
+def test_automatic_choice_and_a_named_host_agree_on_a_single_node():
+    from opstend.workloads import manager
+
+    for node in (solo(), solo(mem=1100), solo(measured=False), solo(cores=1, mem=8192)):
+        for app in ("advisories", "vaultwarden", "paperless"):
+            adapter, auto = want(app)
+            _, named = want(app, "linux:solo")
+            asked = manager.preview(auto, adapter, [node], [])["host"]
+            assert manager.preview(named, adapter, [node], [])["host"] == asked, (app, node)
+
+
+def test_a_host_without_room_says_how_much_is_needed_and_how_much_is_free():
+    from opstend.workloads import manager
+
+    adapter, w = want("advisories")  # 2 CPU, 1024 MB
+    result = manager.preview(w, adapter, [solo(cores=2, mem=1500, used=800)], [])
+    assert result["host"] is None
+    text = str(result["problems"][0])
+    assert "needs 1.8 CPU and 1024 MB memory" in text
+    assert "solo: only 475 MB memory free, 1024 MB needed" in text
+    assert "CPU free" not in text, "the CPU is enough: only what is lacking is said"
+
+
+@pytest.mark.parametrize("lang", ["de", "es", "fr", "it"])
+def test_the_lack_of_room_is_told_in_every_language(lang):
+    from opstend import i18n
+    from opstend.workloads import manager
+
+    adapter, w = want("advisories")
+    token = i18n.current.set(lang)
+    try:
+        problem = manager.preview(w, adapter, [solo(cores=1, mem=1500, used=800)], [])["problems"][
+            0
+        ]
+        measured = manager.preview(w, adapter, [solo(measured=False)], [])["problems"][0]
+    finally:
+        i18n.current.reset(token)
+    for text in (str(problem), str(measured)):
+        assert "{" not in text
+        for english in ("No host", "needs", "memory", "only", "measured", "CPU free"):
+            assert english not in text, (lang, english, text)
+    for number in ("1024", "475", "solo"):
+        assert number in str(problem), (lang, problem)
+
+
+def test_a_host_that_is_not_measured_yet_is_not_called_full():
+    from opstend.workloads import manager
+
+    adapter, w = want("vaultwarden")
+    problem = manager.preview(w, adapter, [solo(measured=False)], [])["problems"][0]
+    assert "not been measured yet" in str(problem) and "0 MB" not in str(problem)
+
+
+def test_without_any_host_there_is_nowhere_to_run():
+    from opstend.workloads import manager
+
+    adapter, w = want("vaultwarden")
+    problem = manager.preview(w, adapter, [], [])["problems"][0]
+    assert "nowhere to run App" in str(problem)
+
+
+# --- what a host has left ------------------------------------------------------------------
+def placed(app_id, name, host_id="linux:solo", state="running", **kw):
+    adapter = CATALOG[app_id]
+    from opstend.workloads import manager
+
+    w = adapter.instantiate(name, name, {}, manager.secret_placeholders(adapter))
+    w.host_id, w.state = host_id, state
+    for key, value in kw.items():
+        setattr(w, key, value)
+    return w
+
+
+def test_a_first_install_that_failed_before_anything_ran_reserves_nothing():
+    from opstend.workloads import manager
+    from opstend.workloads.plan import reservations
+
+    broken = placed("gitea", "git", state="failed")  # never started: nothing pinned
+    adapter, w = want("advisories")
+    assert reservations([broken]) == {}
+    result = manager.preview(w, adapter, [solo(cores=2, mem=4096, used=700)], [broken])
+    assert result["host"] == "linux:solo", result["problems"]
+
+
+def test_a_failed_application_that_ran_before_still_holds_its_room_and_is_named():
+    from opstend.workloads import manager
+
+    ran = placed("gitea", "git", state="failed", pins={"server": "x@sha256:" + "a" * 64})
+    adapter, w = want("advisories")
+    result = manager.preview(w, adapter, [solo(cores=2, mem=4096, used=700)], [ran])
+    assert result["host"] is None
+    text = str(result["problems"][0])
+    assert "only 0.8 CPU free, 1.8 needed" in text
+    assert "git failed on solo and still holds its room" in text and "Remove it" in text
+
+
+def test_a_failed_application_is_only_named_when_it_is_part_of_the_reason():
+    from opstend.workloads import manager
+
+    ran = placed("gitea", "git", state="failed", pins={"server": "x@sha256:" + "a" * 64})
+    adapter, w = want("vaultwarden")
+    other = Host(
+        id="linux:arm", name="arm", platform=Platform.LINUX, address="10.0.0.9",
+        capacity=Resources(cpu_cores=8, memory_mb=16384), tags=["arch=riscv64"],
+    )  # fmt: skip
+    result = manager.preview(w, adapter, [solo(cores=8, mem=16384, used=700), other], [ran])
+    assert result["host"] == "linux:solo", "it fits with the failed one in place"
+    adapter = CATALOG["advisories"]
+    _, big = want("advisories")
+    big.resources = big.resources.model_copy(update={"memory_mb": 100_000})
+    text = str(
+        manager.preview(big, adapter, [solo(cores=8, mem=16384, used=700)], [ran])["problems"][0]
+    )
+    assert "git failed" not in text, "its room is not why this does not fit"
+
+
+def test_a_running_application_is_counted_once_not_twice():
+    from opstend.workloads.plan import candidates, reservations
+
+    running = placed("advisories", "adv")  # reserves 1024 MB
+
+    def free(host, others):
+        return candidates(want("vaultwarden")[1], [host], [], reservations(others))[
+            0
+        ].free_memory_mb
+
+    # Measured use already holds the running application: its limit is not added again.
+    assert free(solo(mem=4096, used=1900), [running]) == int(4096 * 0.85) - 1900
+    # Little measured use yet: its limit counts instead, the larger of the two.
+    assert free(solo(mem=4096, used=300), [running]) == int(4096 * 0.85) - 1024
+    # Nothing running: only what is measured.
+    assert free(solo(mem=4096, used=300), []) == int(4096 * 0.85) - 300
+    # A stopped application uses nothing now, but keeps its room for when it starts.
+    stopped = placed("advisories", "adv", state="stopped")
+    assert free(solo(mem=4096, used=1900), [stopped]) == int(4096 * 0.85) - 1900 - 1024
+    both = free(solo(mem=4096, used=1900), [running, stopped])
+    assert both == int(4096 * 0.85) - max(1900, 1024) - 1024
+
+
+def test_the_refusal_names_the_cpu_a_host_is_asked_for_not_more_than_it_has():
+    from opstend.workloads import manager
+
+    adapter, w = want("inference-gateway", settings={"names": "lab"})  # asks for 6 CPU
+    text = str(manager.preview(w, adapter, [solo(cores=2, mem=4096)], [])["problems"][0])
+    assert "needs 1.8 CPU and 7168 MB memory" in text, text
+    assert "6.0" not in text
+    # With a bigger host in the fleet the larger need is the one that counts.
+    text = str(
+        manager.preview(w, adapter, [solo(cores=2, mem=4096), solo(cores=4, mem=4096)], [])[
+            "problems"
+        ][0]
+    )
+    assert "needs 3.6 CPU" in text
+
+
+@pytest.mark.parametrize("lang", ["de", "es", "fr", "it"])
+def test_the_failed_application_that_holds_a_host_is_named_in_every_language(lang):
+    from opstend import i18n
+    from opstend.workloads import manager
+
+    ran = placed("gitea", "git", state="failed", pins={"server": "x@sha256:" + "a" * 64})
+    adapter, w = want("advisories")
+    token = i18n.current.set(lang)
+    try:
+        auto = str(
+            manager.preview(w, adapter, [solo(cores=2, mem=4096, used=700)], [ran])["problems"][0]
+        )
+        w.host_id = "linux:solo"
+        named = str(
+            manager.preview(w, adapter, [solo(cores=2, mem=4096, used=700)], [ran])["problems"][0]
+        )
+    finally:
+        i18n.current.reset(token)
+    for text in (auto, named):
+        assert "git" in text and "solo" in text and "0.8" in text and "1.8" in text, (lang, text)
+        for english in ("failed", "Remove", "only", "needed", "cannot take", "No host"):
+            assert english not in text, (lang, english, text)

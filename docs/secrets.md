@@ -157,6 +157,15 @@ OpsTend tries it before it saves it; secrets that are still built in move in a j
 approve. Unsealing, backing up and restoring your own OpenBao is your matter. Until it
 is entered, installing an application that needs a secret says where to enter it.
 
+## How applications get their secrets
+
+OpsTend gives an application its secrets as Podman secrets, as environment variables or as
+files. When a secret changes, OpsTend removes the old Podman secret and creates it anew -
+the running container is not harmed by that. Podman rereads an environment secret when a
+container restarts, but not a mounted file, so restarting alone would leave the old value in
+the file. That does not happen here: OpsTend always replaces the container, and the new one
+starts with the new value in both ways.
+
 ## Memory and small installs
 
 Measured with the image and configuration OpsTend uses (OpenBao 2.7, Raft storage, TLS,
