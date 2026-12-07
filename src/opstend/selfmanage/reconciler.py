@@ -571,7 +571,7 @@ class Reconciler:
                 id=p.key or under_way.id,
                 target=p.target,
                 title=p.title,
-                detail=under_way.reason,
+                detail=under_way.stored_text("reason"),
                 severity=Severity.HIGH if p.urgent else Severity.MEDIUM,
                 state="handling",
                 job_id=under_way.id,
