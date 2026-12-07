@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from contextvars import ContextVar
 from datetime import datetime
 from functools import cache
@@ -189,6 +190,22 @@ def trn(one: str, other: str, *, by: str = "count", **params: Any) -> str:
     thing as well."""
     meta = {"t": other, "p": params, "one": one, **({"by": by} if by != "count" else {})}
     return I18nStr(render(meta), other, params, one, by)
+
+
+def joined(texts: Iterable[Any], sep: str = ", ") -> str:
+    """Texts one after another with `sep` (", ", "; " or " "), each keeping its own template:
+    stored and read in another language, every part is translated, not only the frame."""
+    out: Any = ""
+    for i, text in enumerate(texts):
+        if i == 0:
+            out = text
+        elif sep == "; ":
+            out = tr("{first}; {rest}", first=out, rest=text)
+        elif sep == " ":
+            out = tr("{first} {rest}", first=out, rest=text)
+        else:
+            out = tr("{first}, {rest}", first=out, rest=text)
+    return out if isinstance(out, str) else str(out)
 
 
 def pick(accept_language: str | None, preferred: str | None = None) -> str:
