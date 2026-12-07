@@ -70,9 +70,9 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
   installation sets the service up by itself (policy area *Set up and repair system
   services*), a fleet that used the removed built-in lookup gets a switch job that waits
   for approval, the advisories of applications come through the service too, and without
-  data every scan, card and decision says *unavailable since …* and why. Built and tested;
-  the live test is open, and the adapter waits for an advisories release with the
-  repository and KEV/EPSS questions.
+  data every scan, card and decision says *unavailable since …* and why. Built, tested and
+  run on lab machines, except moving the service to another host; the adapter waits for
+  an advisories release with the repository and KEV/EPSS questions and Arch Linux.
 - [x] **Public entries:** an application published through HTTPS from an entry node,
   certificates by ACME, withdrawing live.
 - [x] **The model service run by OpsTend:** grethel-labs/inference as the managed
@@ -372,7 +372,7 @@ later as a managed system).
 | Proxmox HA clusters (join nodes, per-guest HA with checks) | done | contract + browser tests; **live** on nested PVE 9.3: cluster formed from the app, HA guest restarted on another node about 2 minutes after its node was killed |
 | Moving applications between hosts (pre-copy, short stop, rollback, fixed address) | done | unit tests incl. two agents over sockets; **live**: Uptime Kuma with 150 MB data, checksum identical, 5 s unreachable on its fixed address, address restored after reboot; rollback seen on a real failure |
 | Vulnerability data as a slot (the advisories service run by OpsTend or elsewhere; until December 2026 also a built-in lookup) | done | unit + API tests; **live** on 2026-12-04 with OpsTend 0.42.3: advisories 0.2.0 run by OpsTend on a lab node, a full scan of five hosts and eleven application images through the service in 20 s, every target checked, data 2.8 hours old |
-| Vulnerability data only from the advisories service (set up by itself, switch job for fleets that used the built-in lookup, application advisories through the service, *unavailable since …* everywhere, category *system* in the policy) | built | unit + API + browser tests (desktop and phone width); not live yet |
+| Vulnerability data only from the advisories service (set up by itself, switch job for fleets that used the built-in lookup, application advisories through the service, *unavailable since …* everywhere, category *system* in the policy) | built | unit + API + browser tests (desktop and phone width); **live** on 2026-12-06 with a development build on an eleven-node lab fleet that used the built-in lookup: the switch job mirrored only what the fleet runs (Debian, Alpine, openSUSE and the languages; first load 1 min 42 s, 442 MB downloaded, 0.7 GB of disk), a host without room was refused before installing, a stopped service showed *unavailable since …* and was scanned again a minute after OpsTend restarted it, and Arch updates were told apart as `arch-audit` does with a pre-release build of the service. Not live yet: moving the service to another host |
 | Public entries (Caddy on an entry node, ACME, withdrawing live) | done | unit tests, real Caddy against Pebble in CI; **live** on a build of the branch (see PR #138) and again on 2026-12-04 with OpsTend 0.42.3: entry set up on the node at another site, an application at home published, HTTPS answered, HTTP redirected with 308, security headers; withdrawn (no connection), restored, removed (no connection, nothing left). Not live: Let's Encrypt with public DNS, a router forwarding 80/443 |
 | The model service run by OpsTend (grethel-labs/inference from its adapter, models from a fixed table, or the AI gateway) | done | unit + API + browser tests; **live** on development builds of PR #139: inference 0.1.0 with qwen3-0.6b installed in one job, Zorec answered with it, going back restored the previous models; on 2026-12-04 with OpsTend 0.42.3: the AI gateway 0.2.0 as the model service, Zorec connected through it |
 
