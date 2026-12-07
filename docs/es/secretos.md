@@ -36,7 +36,9 @@ Justo después de crear la primera cuenta, OpsTend configura OpenBao por sí sol
 tienes que hacer nada. La pantalla de configuración lo dice; quien ya tiene un OpenBao o
 un Vault marca **Usar en su lugar mi propio OpenBao o Vault**, y no se instala nada.
 
-La tarea que lo hace la aprueba la política y aparece entre las tareas:
+La tarea que lo hace la aprueba esa elección de la primera cuenta: se ejecuta también
+cuando la política deja que una persona decida sobre los despliegues, y aparece entre
+las tareas:
 
 1. OpenBao arranca en un host adecuado, elegido como cualquier servicio del sistema: con
    sitio para él, su nodo sano y miembro de pleno derecho, en casa antes que en otra

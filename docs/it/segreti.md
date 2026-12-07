@@ -36,7 +36,9 @@ Subito dopo la creazione del primo account, OpsTend configura OpenBao da solo - 
 fare nulla. La schermata di configurazione lo dice; chi ha già un OpenBao o un Vault
 spunta **Usa invece il mio OpenBao o Vault**, e non viene installato nulla.
 
-L'operazione che se ne occupa è approvata dalla politica e compare tra le operazioni:
+L'operazione che se ne occupa è approvata da questa scelta del primo account: viene
+quindi eseguita anche quando la politica lascia decidere a una persona sui rilasci, e
+compare tra le operazioni:
 
 1. OpenBao si avvia su un host adatto, scelto come ogni servizio di sistema: con spazio
    per lui, il suo nodo sano e membro a pieno titolo, a casa prima di un'altra sede, la

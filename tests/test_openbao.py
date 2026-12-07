@@ -828,10 +828,11 @@ async def test_a_new_opstend_sets_openbao_up_by_itself_as_a_system_service(rt, b
     from opstend.workloads.models import RecoveryPolicy
 
     live(rt)
-    await secretstore.save(rt, secretstore.Settings(provider="managed"))
+    # The first account chose it on the setup screen (OpsTend runs OpenBao, the default).
+    await secretstore.save(rt, secretstore.Settings(provider="managed", chosen_by="ada"))
     await secretstore.ensure(rt)
     job = secretstore.setting_up(rt)
-    assert job is not None and job.state == JobState.SCHEDULED and job.approved_by == "policy"
+    assert job is not None and job.state == JobState.SCHEDULED and job.approved_by == "ada"
     assert [s.action for s in job.steps] == [
         "workload.deploy", "secrets.initialize", "secrets.move"
     ]  # fmt: skip
@@ -880,6 +881,33 @@ async def test_openbao_starts_with_the_certificate_it_was_given(rt, bao):
     again = await secretstore.setup(rt, "ada")
     w = rt.store.get("workload", again.steps[0].params["workload"])
     assert started_with(w, "TLS_CERT") == w["settings"]["tls_cert"] == cert
+
+
+async def test_the_setup_and_the_offered_move_stay_until_they_ran_or_a_person_decided(rt, bao):
+    # Found live: on a new OpsTend the setup job was asked again under a policy that lets a
+    # person decide on deployments, then withdrawn by the reconciler as an offer of its own
+    # that was no longer wanted, and made anew every few seconds; OpenBao never came.
+    from opstend.core.jobs import JobState
+
+    live(rt)
+    await secretstore.save(rt, secretstore.Settings(provider="managed", chosen_by="ada"))
+    await secretstore.ensure(rt)
+    job = secretstore.setting_up(rt)
+    assert job is not None
+    await rt._follow_policy()
+    await rt.reconciler.act([])
+    assert rt.engine.get(job.id).state == JobState.SCHEDULED
+    assert rt.engine.get(job.id).approved_by == "ada"
+    # Retried after a failure, it is still the person's choice that approves it.
+    await rt.engine.reject(job.id, "ada")
+    await secretstore.ensure(rt)
+    again = secretstore.setting_up(rt)
+    assert again is not None and again.approved_by == "ada"
+    assert secretstore.load(rt).chosen_by == "ada"
+    # What waits for a person (the move offered to an updated fleet) waits.
+    offered = await secretstore.offer_move(rt)
+    await rt.reconciler.act([])
+    assert rt.engine.get(offered.id).state == JobState.AWAITING_APPROVAL
 
 
 async def test_with_your_own_openbao_nothing_is_installed(rt, bao):

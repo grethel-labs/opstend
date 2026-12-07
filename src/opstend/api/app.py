@@ -693,7 +693,7 @@ def build_app(rt: Runtime) -> FastAPI:
         # person brings their own.
         await secretstore.save(
             rt,
-            secretstore.Settings(provider="managed")
+            secretstore.Settings(provider="managed", chosen_by=uid)
             if body.secrets == "openbao"
             else secretstore.Settings(provider="external", unseal="external"),
         )

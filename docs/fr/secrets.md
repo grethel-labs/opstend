@@ -36,7 +36,9 @@ Juste après la création du premier compte, OpsTend configure OpenBao de lui-m�
 n'avez rien à faire. L'écran de configuration le dit ; qui a déjà un OpenBao ou un Vault
 coche **Utiliser plutôt mon propre OpenBao ou Vault**, et rien n'est installé.
 
-La tâche qui s'en charge est approuvée par la politique et figure parmi les tâches :
+La tâche qui s'en charge est approuvée par ce choix du premier compte : elle s'exécute
+donc aussi quand la politique laisse une personne décider des déploiements, et figure
+parmi les tâches :
 
 1. OpenBao démarre sur un hôte adapté, choisi comme tout service système : avec de la
    place pour lui, son nœud en bonne santé et membre à part entière, chez vous avant un

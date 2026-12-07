@@ -33,7 +33,8 @@ Right after the first account is created, OpsTend sets OpenBao up by itself - th
 nothing to do. The setup screen says so; whoever has an OpenBao or Vault already ticks
 **Use my own OpenBao or Vault instead**, and nothing is installed.
 
-The job that does it is approved by policy and shown under jobs:
+The job that does it is approved by that choice of the first account, so it also runs
+when the policy lets a person decide on deployments, and it is shown under jobs:
 
 1. OpenBao starts on a suitable host, chosen like any system service: with room for it,
    its node healthy and a full member, at home before another site, a controller's

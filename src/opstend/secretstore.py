@@ -77,6 +77,9 @@ class Settings(BaseModel):
     threshold: int = Field(default=1, ge=1, le=10)
     # Application secrets go to OpenBao (after it was set up and the move was done).
     active: bool = False
+    # The first account, which chose on the setup screen that OpsTend runs OpenBao: that
+    # choice approves the setup, also when the policy lets a person decide on deployments.
+    chosen_by: str = ""
 
 
 # What the demo shows: OpenBao run by OpsTend (its secrets stay in the store, `router`).
@@ -371,8 +374,9 @@ async def setup(
     auto: bool = False,
 ) -> Job:
     """One job that runs OpenBao as a system service, sets it up and moves every secret
-    that belongs there into it. `auto`: approved by policy (a new OpsTend); otherwise it
-    waits for a person (an updated fleet, or a person who asked). Raises RuntimeError with
+    that belongs there into it. `auto`: approved by the first account's choice on the setup
+    screen (a new OpsTend); otherwise it waits for a person (an updated fleet, or a person
+    who asked). Raises RuntimeError with
     the reason when no host can take it.
     """
     from opstend.core.jobs import Step
@@ -441,6 +445,7 @@ async def setup(
         unseal=unseal,
         shares=shares if unseal == "manual" else 1,
         threshold=threshold if unseal == "manual" else 1,
+        chosen_by=before.chosen_by,
     )
     if before.provider != "builtin":
         # From now on new secrets wait for this OpenBao instead of going elsewhere.
@@ -478,9 +483,12 @@ async def setup(
         steps=steps,
         requested_by=user,
         reason=str(reason),
-        idempotency_key="secrets-openbao-setup",
     )
-    return await rt.engine.preview(job, auto_approve=auto)
+    # No idempotency key: those mark the reconciler's own offers, which it withdraws.
+    created = await rt.engine.preview(job)
+    if auto and before.chosen_by:
+        created = await rt.engine.approve(created.id, before.chosen_by, created.fingerprint)
+    return created
 
 
 async def offer_move(rt: Runtime) -> Job:
@@ -489,7 +497,7 @@ async def offer_move(rt: Runtime) -> Job:
 
     job = Job(title=str(tr("Move the remaining secrets into OpenBao")), category="deploy",
               target=TARGET, steps=[Step(action="secrets.move", params={"to": "openbao"})],
-              requested_by="opstend", idempotency_key="secrets-openbao-move")  # fmt: skip
+              requested_by="opstend")  # fmt: skip
     created = await rt.engine.preview(job)
     return created
 
@@ -497,8 +505,8 @@ async def offer_move(rt: Runtime) -> Job:
 async def ensure(rt: Runtime) -> None:
     """On the leader: what the secrets slot needs next, without a person where possible.
 
-    - A new OpsTend (managed, not set up): the job that sets OpenBao up, approved by
-      policy; after a failure it is tried again every `RETRY_S`.
+    - A new OpsTend (managed, not set up): the job that sets OpenBao up, approved by the
+      first account's choice; after a failure it is tried again every `RETRY_S`.
     - An updated fleet (builtin): the job that moves its secrets into OpenBao, offered
       once for a person to approve (Settings, Secrets offers it again).
     - Secrets left in the built-in store although OpenBao is used: their move, offered.

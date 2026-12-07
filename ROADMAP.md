@@ -165,7 +165,7 @@ QDevice and ZFS replication, reading documentation on the web, acceptance on rea
 applications and services; OpsTend keeps only its own access data built in - what it
 needs to sign people in, reach and change hosts, notify, restore backups, and open or restore OpenBao
 ([secrets](docs/secrets.md)). Built: a new OpsTend sets OpenBao up by itself on a
-suitable host, approved by policy; an updated fleet is offered the move as a job (all
+suitable host, approved by the first account's choice on the setup screen; an updated fleet is offered the move as a job (all
 or nothing, read back first); with OpenBao down, jobs that need a secret wait and say
 why, and OpsTend recovers OpenBao on another host and follows its address; the
 built-in store is no choice for applications any more. Open: trying all of it live in

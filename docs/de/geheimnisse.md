@@ -36,7 +36,9 @@ musst nichts tun. Der Einrichtungsbildschirm sagt das; wer schon ein OpenBao ode
 hat, kreuzt **Stattdessen mein eigenes OpenBao oder Vault nutzen** an, und es wird nichts
 installiert.
 
-Der Auftrag dafür wird von der Richtlinie freigegeben und steht bei den Aufträgen:
+Der Auftrag dafür ist mit dieser Wahl des ersten Kontos freigegeben, läuft also auch,
+wenn die Richtlinie bei Bereitstellungen einen Menschen entscheiden lässt, und steht bei
+den Aufträgen:
 
 1. OpenBao startet auf einem passenden Host, ausgewählt wie jeder Systemdienst: mit
    Platz dafür, sein Knoten gesund und volles Mitglied, zu Hause vor einem anderen
