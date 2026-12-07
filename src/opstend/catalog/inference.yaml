@@ -1,18 +1,18 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.0.0 (asset opstend-adapter.yaml),
-# integration/opstend/adapter.yaml at commit c7261e48b81064b835c6447b26d0c116172890e4.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.1.0 (asset opstend-adapter.yaml),
+# integration/opstend/adapter.yaml at commit dad0817e08dc6febf19dc7f33b918319159d0375.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
 # OpsTend adapter for the inference service, CPU image. See README.md beside this file.
 id: inference
 name: Inference
-version: "1.0.0"
+version: "1.1.0"
 description: Language models on your own hardware behind an OpenAI-compatible API (llama.cpp). Runs on the CPU.
 category: ai
 homepage: https://github.com/grethel-labs/inference
 provides: [ai-model]
 services:
   - name: api
-    image: ghcr.io/grethel-labs/inference:1.0.0@sha256:8659d4ffe90249b8d2b072a44f851dfb9a9525814073c96e58d28ca280535b9b
+    image: ghcr.io/grethel-labs/inference:1.1.0@sha256:12db606fe105fd0cdfe8cd0838ef9dfde02f39b0f257fbd9976f9f0c8c513cd9
     ports: [{container: 9444, exposure: lan}]
     volumes:
       - {name: models, path: /data/models, backup: false}
