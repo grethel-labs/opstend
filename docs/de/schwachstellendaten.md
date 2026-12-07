@@ -280,7 +280,9 @@ Installation:
   verwendet; solange einer nicht antwortet, schlägt es den ganzen Standard vor. Ohne Ubuntu-Host sind das höchstens etwa 0,6 GB Download statt 1,5 GB: Ubuntu
   allein ist zwei Drittel des Standards. Kommt später ein Host mit einer anderen
   Distribution dazu, wird sie von selbst ergänzt (*… im Schwachstellendaten-Dienst
-  ebenfalls spiegeln*);
+  ebenfalls spiegeln*). Eine Distribution, die erst eine neuere Version des Adapters
+  anbietet (Arch Linux seit advisories 1.1), wird ergänzt, sobald du die Anwendung
+  aktualisiert hast;
 - du kannst die Einstellung *Zu spiegelnde Ökosysteme* der Anwendung ändern (zum
   Beispiel `Debian,Alpine`). Ein Ökosystem, das fehlt, erscheint auf den Hosts und
   Images, die es brauchen, als *Sicherheitsscan unvollständig*, nie als sauber;

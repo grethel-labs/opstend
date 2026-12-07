@@ -287,7 +287,9 @@ place le service que sur un hôte qui a cette place. Sur une petite installation
   hôte Ubuntu, cela fait au plus environ 0,6 Go à télécharger au lieu de 1,5 Go : Ubuntu
   seul représente deux tiers du défaut. Un hôte avec une autre distribution qui arrive
   plus tard est ajouté tout seul (*Reproduire aussi … dans le service de données de
-  vulnérabilités*) ;
+  vulnérabilités*). Une distribution que seule une version plus récente de l'adaptateur
+  propose (Arch Linux depuis advisories 1.1) est ajoutée une fois l'application mise à
+  jour ;
 - vous pouvez changer le paramètre *Écosystèmes à copier* de l'application (par exemple
   `Debian,Alpine`). Un écosystème qui manque apparaît comme *Analyse de sécurité
   incomplète* sur les hôtes et les images qui en ont besoin, jamais comme sain ;

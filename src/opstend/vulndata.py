@@ -1041,8 +1041,9 @@ def use_steps(rt: Runtime, doc: dict[str, Any]) -> list[Any]:
 def more_ecosystems(rt: Runtime) -> dict[str, Any] | None:
     """The service OpsTend runs does not mirror a distribution a host of the fleet runs
     now (a new host): add it to the setting, on the careful path of every change of
-    settings. Only names its adapter offers; for others the scan says that the service
-    has no data."""
+    settings. Only names its adapter offers, and only while the service runs the version
+    of the adapter the catalog carries; for others the scan says that the service has no
+    data."""
     from opstend.core.jobs import Step
 
     settings = load(rt)
@@ -1052,6 +1053,11 @@ def more_ecosystems(rt: Runtime) -> dict[str, Any] | None:
     found = rt.adapters().get(doc.get("adapter") or "")
     held = (doc.get("settings") or {}).get(ECOSYSTEMS_SETTING)
     if doc.get("state") != "running" or found is None or not isinstance(held, str):
+        return None
+    if doc.get("adapter_version") != found.version:
+        # The service runs an older version than the catalog carries, which may not know
+        # a name the newer one offers. Its update is a person's decision; after it the
+        # name is asked for.
         return None
     have = [e.strip() for e in held.split(",") if e.strip()]
     key = f"system:vulnerability-data:ecosystems:{settings.workload}"

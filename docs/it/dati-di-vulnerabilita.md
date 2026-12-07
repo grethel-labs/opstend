@@ -278,7 +278,9 @@ il servizio solo su un host con questo spazio. In una piccola installazione:
   usa; finché uno non risponde, propone tutto il predefinito. Senza un host Ubuntu sono al massimo circa 0,6 GB da scaricare invece di 1,5 GB:
   Ubuntu da solo è due terzi del predefinito. Un host con un'altra distribuzione che
   arriva dopo viene aggiunto da solo (*Replicare anche … nel servizio di dati sulle
-  vulnerabilità*);
+  vulnerabilità*). Una distribuzione che solo una versione più recente dell'adattatore
+  offre (Arch Linux da advisories 1.1) viene aggiunta dopo che hai aggiornato
+  l'applicazione;
 - puoi cambiare l'impostazione *Ecosistemi da copiare* dell'applicazione (ad esempio
   `Debian,Alpine`). Un ecosistema che manca appare come *Scansione di sicurezza
   incompleta* sugli host e sulle immagini che ne hanno bisogno, mai come pulito;

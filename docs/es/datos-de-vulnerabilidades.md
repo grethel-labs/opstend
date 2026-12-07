@@ -278,7 +278,9 @@ coloca el servicio en un host con ese sitio. En una instalación pequeña:
   usa; mientras uno no responde, propone todo el valor por defecto. Sin un host Ubuntu son como mucho unos 0,6 GB de descarga en lugar de 1,5 GB:
   solo Ubuntu son dos tercios del valor por defecto. Si más tarde llega un host con otra
   distribución, se añade sola (*Replicar también … en el servicio de datos de
-  vulnerabilidades*);
+  vulnerabilidades*). Una distribución que solo ofrece una versión más reciente del
+  adaptador (Arch Linux desde advisories 1.1) se añade cuando hayas actualizado la
+  aplicación;
 - puedes cambiar el ajuste *Ecosistemas que copiar* de la aplicación (por ejemplo
   `Debian,Alpine`). Un ecosistema que falta aparece como *Análisis de seguridad
   incompleto* en los hosts e imágenes que lo necesitan, nunca como limpio;
