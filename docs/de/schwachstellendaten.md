@@ -21,7 +21,7 @@ Nichts einzurichten. Der führende Knoten muss `api.osv.dev`, `www.cisa.gov` und
 einmal heruntergeladen und behalten, bis osv.dev sagt, dass er sich geändert hat, der
 KEV-Katalog wird höchstens einmal pro Stunde mit einer bedingten Anfrage geholt, und
 EPSS-Werte werden einen Tag lang behalten. Diese Kopien liegen in
-`cache/vulnerabilities.json` im Datenverzeichnis des Knotens; sie werden nicht repliziert
+`cache/vulnerabilities.db` im Datenverzeichnis des Knotens; sie werden nicht repliziert
 und können jederzeit gelöscht werden. Antwortet osv.dev mit „zu viele Anfragen“, wartet
 OpsTend so lange, wie es verlangt.
 
