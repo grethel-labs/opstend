@@ -464,7 +464,7 @@ test("vulnerability data is a system service OpsTend runs: stopped, it says sinc
   await expect(slot).toContainText("Run by OpsTend");
   const card = page.getByTestId("vulnerability-data");
   await expect(card).toContainText("A vulnerability data service that OpsTend runs");
-  await expect(card).toContainText("Fedora, Arch Linux");
+  await expect(card).toContainText("Fedora, Arch Linux ARM");
   await expect(card).not.toContainText("osv.dev");
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await card.getByRole("button", { name: "Test" }).click();

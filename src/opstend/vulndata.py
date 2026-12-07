@@ -629,7 +629,7 @@ def _workload_key(rt: Runtime, workload_id: str) -> str:
 
 def overview(rt: Runtime) -> dict[str, Any]:
     """The slot as the app shows it. Never the key, never the certificate."""
-    from opstend.security import fleet
+    from opstend.security import fleet, scanner
 
     settings = load(rt)
     app = None
@@ -678,8 +678,9 @@ def overview(rt: Runtime) -> dict[str, Any]:
         ],
         "loading": i18n.localize(loading) if loading else None,
         "scan": fleet.shown(rt.store),
-        # Stated plainly, wherever the data comes from (checked 3 December 2026).
-        "no_source": ["Fedora", "Arch Linux"],
+        # Stated plainly, wherever the data comes from (checked 3 December 2026). Arch
+        # Linux has its security tracker, which the service mirrors.
+        "no_source": list(scanner.NO_SOURCE.values()),
     }
 
 
