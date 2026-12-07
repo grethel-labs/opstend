@@ -227,6 +227,16 @@ def capture(fields: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {k: v.meta() for k, v in fields.items() if isinstance(v, I18nStr)}
 
 
+def stored(text: str, meta: dict[str, Any] | None) -> str:
+    """A text read back from storage with its template, so that it can be told in another
+    language again (a stored text without one stays plain)."""
+    if meta is None or not renders(meta, text):
+        return text
+    return I18nStr(
+        str(text), str(meta["t"]), dict(meta.get("p", {})), meta.get("one"), meta.get("by")
+    )
+
+
 def renders(meta: dict[str, Any], text: Any) -> bool:
     """Whether `text` is what the stored template `meta` says, in one of the languages
     (a text is stored as rendered in the language of whoever caused it)."""
