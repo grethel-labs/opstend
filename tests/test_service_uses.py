@@ -529,6 +529,31 @@ async def test_the_plan_opens_exactly_one_way_and_hands_the_key_over_as_a_secret
     assert any("10.0.0.5" in str(x["text"]) and "8444" in str(x["text"]) for x in lines)
 
 
+def test_a_service_that_hands_out_keys_is_reachable_from_its_own_host():
+    """An application on the same host comes from another Podman network. Podman keeps
+    isolated networks apart, also on the way to a published port, so the published ports
+    of a service are on a network of their own that the host firewall closes instead."""
+
+    def creates(adapter: Adapter) -> dict[str, list[str]]:
+        w = adapter.instantiate("svc", "Svc", {}, {})
+        return {
+            c.argv[-1]: c.argv
+            for c in plan.podman_plan(w, "10.0.0.5", [])
+            if c.argv[:3] == ["podman", "network", "create"]
+        }
+
+    made = creates(provider_adapter("advisories", "advisories"))
+    published = made["opstend-wl-svc-pub"]
+    assert "isolate=true" not in published and "opstend.published=yes" in published
+    assert "opstend-wl-svc-in" not in made, "an older isolated network is not reused"
+    other = creates(load_builtin()["advisories"].model_copy(update={"actions": []}))
+    assert "isolate=true" in other["opstend-wl-svc-in"] and "opstend-wl-svc-pub" not in other
+    w = provider_adapter("advisories", "advisories").instantiate("svc", "Svc", {}, {})
+    removed = [c.argv for c in plan.removal_plan(w)]
+    assert ["podman", "network", "rm", "-f", "opstend-wl-svc-pub"] in removed
+    assert ["podman", "network", "rm", "-f", "opstend-wl-svc-in"] in removed
+
+
 async def test_the_host_firewall_gets_the_same_single_way_and_nothing_more(world):
     await world.advisories_at()
     world.consumer()

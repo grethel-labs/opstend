@@ -298,6 +298,17 @@ class Workload(Localized):
         network that its way out leads to, besides what its network policy names."""
         return sorted({(x.address, x.port) for x in self.wiring})
 
+    def hands_out_keys(self) -> bool:
+        """Whether it is a service that other applications are given a key of."""
+        actions = (self.definition or {}).get("actions") or []
+        return any(a.get("id") == "client-key-add" for a in actions)
+
+    def entry_network(self) -> str:
+        """The network its published ports are on. A service that hands out keys has one
+        that Podman does not isolate (the host firewall closes it instead), under a name
+        of its own so that an isolated network made earlier is not reused."""
+        return f"{self.network_name}-{'pub' if self.hands_out_keys() else 'in'}"
+
     def through_proxy(self) -> bool:
         """Whether its way out is the outbound proxy: an allowlist, or services it uses
         while it has no internet."""

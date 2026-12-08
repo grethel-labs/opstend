@@ -769,7 +769,14 @@ def podman_plan(
             if p.exposure in (Exposure.LAN, Exposure.PUBLIC) and p.protocol == "tcp"
         ]
         if ingress:
-            in_net = f"{w.network_name}-in"
+            in_net = w.entry_network()
+            # Podman keeps isolated networks apart, also on the way to a published port of
+            # this host: an application here could not reach a service here.
+            how = (
+                ["--label", "opstend.published=yes"]
+                if w.hands_out_keys()
+                else ["--opt", "isolate=true"]
+            )
             plan.append(
                 Command(
                     [
@@ -778,8 +785,7 @@ def podman_plan(
                         "create",
                         "--label",
                         f"opstend.workload={w.id}",
-                        "--opt",
-                        "isolate=true",
+                        *how,
                         in_net,
                     ],
                     tr("Create the entry network"),
@@ -801,7 +807,7 @@ def podman_plan(
                         "--label",
                         f"opstend.workload={w.id}",
                         "--network",
-                        f"{w.network_name}-in",
+                        w.entry_network(),
                         "--cap-drop=ALL",
                         UNPRIVILEGED_PORTS,
                         "--security-opt=no-new-privileges",
@@ -908,6 +914,14 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
             check=False,
         )
     )
+    if w.hands_out_keys():
+        plan.append(
+            Command(
+                ["podman", "network", "rm", "-f", w.entry_network()],
+                tr("Remove the entry network"),
+                check=False,
+            )
+        )
     for c in w.connections:
         plan.append(
             Command(

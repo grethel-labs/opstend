@@ -41,6 +41,7 @@ from opstend.workloads import hostprep
 TABLE = "opstend_isolation"
 LABEL = "opstend.workload"
 LAN_LABEL = "opstend.lan"  # "yes": may reach the local network
+PUBLISHED_LABEL = "opstend.published"  # "yes": see `Network.published`
 INTERFACE = re.compile(r"[A-Za-z0-9_.-]{1,15}")
 PRIVATE_4 = (
     "0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, "
@@ -55,6 +56,8 @@ class Network:
     interface: str
     lan: bool  # allowed to reach the local network
     name: str = ""
+    # Published ports only, and not isolated by Podman: this table closes it.
+    published: bool = False
 
 
 def parse_networks(data: list[dict[str, Any]]) -> list[Network]:
@@ -68,7 +71,9 @@ def parse_networks(data: list[dict[str, Any]]) -> list[Network]:
         if not INTERFACE.fullmatch(interface):
             # Never skip a workload network silently: that would leave it open.
             raise RuntimeError(f"network {net.get('name')} has no usable interface name")
-        out.append(Network(interface, labels.get(LAN_LABEL) == "yes", str(net.get("name") or "")))
+        name = str(net.get("name") or "")
+        published = labels.get(PUBLISHED_LABEL) == "yes"
+        out.append(Network(interface, labels.get(LAN_LABEL) == "yes", name, published))
     return sorted(out, key=lambda n: n.interface)
 
 
@@ -105,13 +110,24 @@ def rules(networks: list[Network], entry: hostside.HostRules | None = None) -> s
             f"iifname {every} drop",
         ]
         through = []
+        # Nothing starts a connection into such a network from another one, except to a
+        # published port (the packet was forwarded on: `dnat`). This comes first.
+        for n in networks:
+            others = [o.interface for o in networks if o.interface != n.interface]
+            if n.published and others:
+                through.append(
+                    f'iifname {_set(others)} oifname "{n.interface}" '
+                    "ct state new ct status & dnat == 0 drop"
+                )
         closed = [n.interface for n in networks if not n.lan]
         if closed:
             limited = _set(closed)
             through.append(f"iifname {limited} ct state established,related accept")
             # Containers of one network talk to each other, also if bridged traffic is filtered.
             through += [f'iifname "{name}" oifname "{name}" accept' for name in closed]
-            through += ways
+            through += hostside.reach_lines(
+                entry, {n.name: n.interface for n in networks if not n.lan and n.name}, True
+            )
             through += [
                 f"iifname {limited} ip daddr {{ {PRIVATE_4} }} drop",
                 f"iifname {limited} ip6 daddr {{ {PRIVATE_6} }} drop",

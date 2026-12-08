@@ -86,17 +86,25 @@ class HostRules(BaseModel):
         return not self.reach and not self.guards
 
 
-def reach_lines(rules: HostRules, interfaces: dict[str, str]) -> list[str]:
+def reach_lines(rules: HostRules, interfaces: dict[str, str], forwarded: bool = False) -> list[str]:
     """Rules for the forward chain, before private networks are dropped, and for the
     input chain, before the host is closed: an address may be this host's own (a
     certificate authority next to the entry). A network that is not on this host (the
     entry moved away) gets none.
+
+    ``forwarded``: for the forward chain, by the destination the sender used. A published
+    port of this host is forwarded on to a container, and the packet then names that.
     """
     out = []
     for r in sorted(set(rules.reach), key=lambda r: (r.network, r.address, r.port)):
         interface = interfaces.get(r.network)
         if interface:
-            out.append(f'iifname "{interface}" ip daddr {r.address} tcp dport {r.port} accept')
+            to = (
+                f"meta l4proto tcp ct original ip daddr {r.address} ct original proto-dst {r.port}"
+                if forwarded
+                else f"ip daddr {r.address} tcp dport {r.port}"
+            )
+            out.append(f'iifname "{interface}" {to} accept')
     return out
 
 
