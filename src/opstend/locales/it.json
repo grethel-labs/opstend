@@ -3477,5 +3477,9 @@
  "{part}: {what}": "{part}: {what}",
  "{what} (if it stays so, update OpsTend on {host})": "{what} (se resta così, aggiorna OpsTend su {host})",
  "Read these hosts again": "Rileggi questi host",
- "Podman is not installed on it yet: it is installed with the application, and its version must then be {needed} or newer": "Podman non è ancora installato: viene installato con l'applicazione e la sua versione deve essere allora {needed} o successiva"
+ "Podman is not installed on it yet: it is installed with the application, and its version must then be {needed} or newer": "Podman non è ancora installato: viene installato con l'applicazione e la sua versione deve essere allora {needed} o successiva",
+ "its processor has {features}": "il suo processore ha {features}",
+ "it reaches {name}": "raggiunge {name}",
+ "its node has the label {label}": "il suo nodo ha l'etichetta {label}",
+ "{free} GB free for containers, {needed} GB needed": "{free} GB liberi per i container, ne servono {needed} GB"
 }
