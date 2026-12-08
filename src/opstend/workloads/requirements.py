@@ -117,11 +117,17 @@ def check(w: Workload, host: Host, staying: bool = False) -> list[dict[str, Any]
             if facts.podman is None:
                 add(p.part, "podman", "unknown", tr("its Podman version has not been read yet"))
             elif not facts.podman:
+                # It comes with the first application of a host, so the host is not left
+                # out: `verify` installs it and judges its version before anything starts.
                 add(
                     p.part,
                     "podman",
-                    "unmet",
-                    tr("Podman is not installed on it, {needed} or newer is needed", needed=wanted),
+                    "advice",
+                    tr(
+                        "Podman is not installed on it yet: it is installed with the "
+                        "application, and its version must then be {needed} or newer",
+                        needed=wanted,
+                    ),
                 )
             else:
                 add(
@@ -149,7 +155,9 @@ def check(w: Workload, host: Host, staying: bool = False) -> list[dict[str, Any]
                         needed=wanted,
                     ),
                 )
-        for name in (needs.reach.internet if needs.reach else None) or []:
+        # A sandbox is sealed: it has no way to the internet, so none is asked for.
+        sealed = w.environment == "sandbox"
+        for name in (needs.reach.internet if needs.reach and not sealed else None) or []:
             if name.startswith("*."):
                 continue  # a pattern cannot be tried
             seen = (facts.reach or {}).get(name)
@@ -332,12 +340,35 @@ async def verify(w: Workload, host: Host, runner: Runner, staying: bool = False)
     start a part that cannot run. Raises with the reasons; nothing was started."""
     if not asks_something(w):
         return
-    from opstend.workloads.plan import choose_devices
+    from opstend.workloads.plan import OPSTEND, choose_devices
 
-    now = await _read(host, runner)
-    _chosen, missing = choose_devices(w.devices, now.devices, w.id)
-    problems = [c["text"] for c in check(w, now, staying) if c["outcome"] in BLOCKING]
-    problems += [result(d.service or "", "devices", o, t)["text"] for d, o, t in missing]
+    async def judged() -> tuple[Host, list[Any]]:
+        now = await _read(host, runner)
+        _chosen, missing = choose_devices(w.devices, now.devices, w.id)
+        problems = [c["text"] for c in check(w, now, staying) if c["outcome"] in BLOCKING]
+        problems += [result(d.service or "", "devices", o, t)["text"] for d, o, t in missing]
+        return now, problems
+
+    now, problems = await judged()
+    versions = [
+        (p.part, p.requires.os.podman_min)
+        for p in (w.needs.parts if w.needs else [])
+        if p.requires.os and p.requires.os.podman_min
+    ]
+    if versions and not problems and now.facts and now.facts.podman == "":
+        # Only now is its version known: install what the first application brings anyway.
+        await runner.run([OPSTEND, "host-prepare"], timeout=900)
+        now, problems = await judged()
+        if now.facts and now.facts.podman == "":
+            problems += [
+                result(
+                    part,
+                    "podman",
+                    "unmet",
+                    tr("Podman is not installed on it, {needed} or newer is needed", needed=wanted),
+                )["text"]
+                for part, wanted in versions
+            ]
     if problems:
         raise RuntimeError(
             tr(
@@ -358,6 +389,8 @@ def reach_names(adapters: list[Any], workloads: list[Workload]) -> list[str]:
         for p in needs.parts if needs else []:
             found.update((p.requires.reach.internet if p.requires.reach else None) or [])
     for w in workloads:
+        if w.environment == "sandbox":
+            continue  # sealed: its adapter may not be approved, and it reaches nothing
         for p in w.needs.parts if w.needs else []:
             found.update((p.requires.reach.internet if p.requires.reach else None) or [])
     return sorted(n for n in found if not n.startswith("*."))

@@ -9,13 +9,14 @@ import yaml
 from pydantic import ValidationError
 
 from opstend import i18n
+from opstend.adapters.linux import ARCH_ALIASES
 from opstend.adapters.runner import Result
 from opstend.builder import draft
 from opstend.core.models import Facts, Host, HostDevice, Node, Platform, Resources, Usage
 from opstend.workloads import holdback, manager, redefine, requirements
 from opstend.workloads.catalog import Adapter
-from opstend.workloads.models import Workload
-from opstend.workloads.plan import candidates, podman_plan
+from opstend.workloads.models import Workload, promote, sandbox_from
+from opstend.workloads.plan import OPSTEND, candidates, podman_plan
 from wired import followed
 
 ENGINE = """
@@ -229,7 +230,6 @@ CASES = [
     ("storage", host(fact=facts(storage_free_gb=12)), "unmet", "", "12 GB"),
     ("storage", host(fact=facts(storage_free_gb=None)), "unknown", "", "read"),
     ("podman", host(fact=facts(podman="4.4.1")), "unmet", "", "4.4.1"),
-    ("podman", host(fact=facts(podman="")), "unmet", "", "not installed"),
     ("podman", host(fact=facts(podman=None)), "unknown", "", "read"),
     ("kernel", host(version="5.15.0-1"), "unmet", "", "5.15.0-1"),
     ("kernel", host(version=""), "unknown", "", "read"),
@@ -256,6 +256,35 @@ def test_every_unmet_or_unknown_requirement_keeps_the_host_out_and_says_why(
     for lang in i18n.languages():
         if lang != "en":
             assert i18n.localize(check["text"], lang) != text, (lang, text)
+
+
+def test_a_host_without_podman_is_offered_and_told_what_it_will_need():
+    """Podman is installed with the first application of a host, so a host that has none
+    yet must not be left out: no application with a Podman version could ever be the first."""
+    found = judged(engine(), host(fact=facts(podman="")))
+    assert found.fits, found.reasons
+    check = next(c for c in found.checks if c["kind"] == "podman")
+    assert check["outcome"] == "advice" and "not installed" in str(check["text"])
+    assert "4.9" in str(check["text"])
+    for lang in i18n.languages():
+        if lang != "en":
+            assert i18n.localize(check["text"], lang) != str(check["text"]), lang
+
+
+@pytest.mark.parametrize("arch", sorted(set(ARCH_ALIASES.values())))
+def test_architectures_are_named_as_hosts_report_them(arch):
+    w = adapter(NOTES + f"requires: {{arch: ['{arch}']}}").instantiate("n", "N", {}, {})
+    assert judged(w, host(arch=arch)).fits
+
+
+def test_a_sealed_sandbox_asks_for_no_way_to_the_internet():
+    """A sandbox has no internet, and the names of an adapter that is not approved are not
+    probed: asking would keep every own adapter with `reach` out of its own sandbox."""
+    sandbox = sandbox_from(engine())
+    unread = host(fact=facts(reach=None))
+    assert judged(sandbox, unread).fits, judged(sandbox, unread).reasons
+    assert requirements.reach_names([], [sandbox]) == []
+    assert not judged(promote(sandbox), unread).fits  # in production it is asked again
 
 
 def test_labels_are_those_of_the_node():
@@ -413,6 +442,37 @@ class Real:
             ),
         }.get(tuple(argv), "")
         return Result(argv, 0, out, "")
+
+
+class Bare(Real):
+    """A host without Podman until `opstend host-prepare` installs the distribution's."""
+
+    def __init__(self, installs="podman version 5.4.2"):
+        super().__init__(podman="")
+        self.installs = installs
+
+    async def run(self, argv, check=True, **kw):
+        if argv == [OPSTEND, "host-prepare"]:
+            self.calls.append(argv)
+            self.podman = self.installs
+            return Result(argv, 0, "", "")
+        return await super().run(argv, check, **kw)
+
+
+async def test_podman_is_installed_before_its_version_is_judged():
+    runner = Bare()
+    await requirements.verify(engine(), host(fact=facts(podman="")), runner)
+    assert [OPSTEND, "host-prepare"] in runner.calls
+    with pytest.raises(RuntimeError, match=r"4\.3\.1"):
+        await requirements.verify(engine(), host(), Bare("podman version 4.3.1"))
+    with pytest.raises(RuntimeError, match="not installed"):
+        await requirements.verify(engine(), host(), Bare(""))
+    # Something else is missing: nothing is installed for an application that is refused.
+    lacking = Bare()
+    lacking.cpuinfo = "flags : avx\n"
+    with pytest.raises(RuntimeError, match="avx2"):
+        await requirements.verify(engine(), host(), lacking)
+    assert [OPSTEND, "host-prepare"] not in lacking.calls
 
 
 async def test_the_host_itself_is_asked_before_the_first_command():
@@ -641,3 +701,24 @@ async def test_a_person_can_ask_for_a_machine_to_be_read_now(monkeypatch):
     await rt.ask_to_read("linux:far")
     await rt._read_when_asked()
     assert collected == ["own", "far"]
+
+
+def test_a_held_back_adapter_is_refused_in_words_not_as_a_fault(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from opstend.api.app import build_app
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+
+    monkeypatch.setattr(holdback, "old_nodes", lambda rt, feature: ["alt"])
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt), raise_server_exceptions=False) as c:
+        s = c.get("/api/session", headers={"accept-language": "en"}).json()
+        c.headers["x-csrf-token"] = s["csrf"]
+        text = NOTES.replace("id: notes", "id: my-notes") + (
+            "requires: {os: {podman_min: '4.9'}}\n"
+            "tests: [{name: Answers, service: web, port: 80, path: /, expect_status: [200]}]\n"
+        )
+        r = c.post("/api/catalog/import", json={"adapter_yaml": text})
+    assert r.status_code == 409, r.text
+    assert "alt" in r.json()["detail"]

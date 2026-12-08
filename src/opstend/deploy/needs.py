@@ -26,7 +26,18 @@ VERSION = re.compile(r"\d{1,4}(\.\d{1,4}){0,3}")
 # A name on the internet, not an address: its last label has letters.
 NAME = re.compile(r"(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]")
 LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,62}")
-ARCHITECTURES = ("amd64", "arm64", "armhf", "ppc64el", "s390x", "riscv64", "i386")
+# As hosts report them (`adapters.linux.normalize_arch`).
+ARCHITECTURES = (
+    "amd64",
+    "arm64",
+    "armv7",
+    "armv6",
+    "386",
+    "ppc64le",
+    "s390x",
+    "riscv64",
+    "loong64",
+)
 
 
 class DeviceKind(StrEnum):

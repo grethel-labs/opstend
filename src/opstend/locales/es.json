@@ -3476,5 +3476,6 @@
  "{host} does not meet what {name} needs, so nothing was started: {reasons}": "{host} no cumple lo que necesita {name}, así que no se ha iniciado nada: {reasons}",
  "{part}: {what}": "{part}: {what}",
  "{what} (if it stays so, update OpsTend on {host})": "{what} (si sigue así, actualiza OpsTend en {host})",
- "Read these hosts again": "Volver a leer estos hosts"
+ "Read these hosts again": "Volver a leer estos hosts",
+ "Podman is not installed on it yet: it is installed with the application, and its version must then be {needed} or newer": "Podman todavía no está instalado: se instala con la aplicación y su versión debe ser entonces {needed} o más reciente"
 }
