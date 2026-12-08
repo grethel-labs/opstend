@@ -337,6 +337,12 @@ closed: its outbound proxy (or, with internet access, its network) may reach the
 address and port of the service and nothing else there, in the proxy and in the host's
 workload firewall. The service must be reachable at an IPv4 address.
 
+The application and the service may run on the same host. A service with the two key
+actions publishes its ports on a network that Podman does not isolate from the others
+(Podman would drop an application's connection to a published port of its own host);
+OpsTend's firewall closes it instead, so that only connections to a published port get in,
+and only from an application that was given this way (or may reach the local network).
+
 **When something changes.** OpsTend keeps what it wired with the application and
 compares it with the services as they are. When a service moves or its address changes,
 the application is connected again (job `workload.rewire`, a backup first, tried on a
