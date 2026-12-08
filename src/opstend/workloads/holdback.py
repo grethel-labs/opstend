@@ -18,6 +18,10 @@ if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 
+class HeldBack(RuntimeError):
+    """An adapter that waits; its message is a sentence written for people."""
+
+
 def _requires(data: dict[str, Any]) -> bool:
     parts = [data, *(data.get("services") or [])]
     if any(p.get("requires") or p.get("prefers") for p in parts):
@@ -70,4 +74,4 @@ def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
         return
     for says, feature, why in _kept():
         if says(data) and (old := old_nodes(rt, feature)):
-            raise RuntimeError(why(", ".join(old)))
+            raise HeldBack(why(", ".join(old)))
