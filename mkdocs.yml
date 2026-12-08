@@ -164,6 +164,7 @@ nav:
       - Zielbild: de/zielbild.md
       - Aufbau-Szenarien / setups: reference/scenarios.md
       - Target architecture: target-architecture.md
+      - "Design: requirements and emergency path": design-requirements.md
       - Architecture today: architecture.md
       - Security: security.md
       - Threat model: threat-model.md
