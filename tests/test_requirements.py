@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from opstend import i18n
 from opstend.adapters.linux import ARCH_ALIASES
 from opstend.adapters.runner import Result
+from opstend.agent import check as agent_check
 from opstend.builder import draft
 from opstend.core.models import Facts, Host, HostDevice, Node, Platform, Resources, Usage
 from opstend.workloads import holdback, manager, redefine, requirements
@@ -445,14 +446,17 @@ class Real:
 
 
 class Bare(Real):
-    """A host without Podman until `opstend host-prepare` installs the distribution's."""
+    """A host without Podman until `opstend prepare-containers` installs the distribution's.
+    It takes only what the host's agent would run."""
 
     def __init__(self, installs="podman version 5.4.2"):
         super().__init__(podman="")
         self.installs = installs
 
     async def run(self, argv, check=True, **kw):
-        if argv == [OPSTEND, "host-prepare"]:
+        if argv[0] == OPSTEND:
+            agent_check(argv)
+            assert argv == [OPSTEND, "prepare-containers"]
             self.calls.append(argv)
             self.podman = self.installs
             return Result(argv, 0, "", "")
@@ -462,7 +466,7 @@ class Bare(Real):
 async def test_podman_is_installed_before_its_version_is_judged():
     runner = Bare()
     await requirements.verify(engine(), host(fact=facts(podman="")), runner)
-    assert [OPSTEND, "host-prepare"] in runner.calls
+    assert [OPSTEND, "prepare-containers"] in runner.calls
     with pytest.raises(RuntimeError, match=r"4\.3\.1"):
         await requirements.verify(engine(), host(), Bare("podman version 4.3.1"))
     with pytest.raises(RuntimeError, match="not installed"):
@@ -472,7 +476,7 @@ async def test_podman_is_installed_before_its_version_is_judged():
     lacking.cpuinfo = "flags : avx\n"
     with pytest.raises(RuntimeError, match="avx2"):
         await requirements.verify(engine(), host(), lacking)
-    assert [OPSTEND, "host-prepare"] not in lacking.calls
+    assert [OPSTEND, "prepare-containers"] not in lacking.calls
 
 
 async def test_the_host_itself_is_asked_before_the_first_command():
