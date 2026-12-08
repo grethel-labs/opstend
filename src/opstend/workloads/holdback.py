@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.core.models import NodeState
 from opstend.i18n import tr
-from opstend.workloads import requirements, uses
+from opstend.workloads import engines, requirements, uses
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -28,9 +28,24 @@ def _requires(data: dict[str, Any]) -> bool:
     )
 
 
+def _engine(data: dict[str, Any]) -> bool:
+    return engines.SLOT in (data.get("provides") or []) or any(
+        u.get("slot") == engines.SLOT for u in data.get("uses") or []
+    )
+
+
 def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str], Any]]]:
     """(whether the adapter says it, the node feature it needs, why not yet)."""
     return [
+        (
+            _engine,
+            engines.FEATURE,
+            lambda names: tr(
+                "Update OpsTend on these nodes first: {names}. An older version would leave the "
+                "port of an AI engine open to the local network.",
+                names=names,
+            ),
+        ),
         (
             lambda data: bool(data.get("uses")),
             uses.FEATURE,

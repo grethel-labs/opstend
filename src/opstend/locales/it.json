@@ -3547,5 +3547,15 @@
  "{name} waits for you to open its emergency path": "{name} aspetta che tu apra il suo percorso di emergenza",
  "{name} waits for your approval for {alias}.": "{name} aspetta la tua approvazione per {alias}.",
  "{provider} is not connected in {gateway}: sign in or add the connection there first.": "{provider} non è collegato in {gateway}: accedi o aggiungi prima la connessione lì.",
- "{workload} may no longer use the emergency path of the AI gateway": "{workload} non può più usare il percorso di emergenza del gateway IA"
+ "{workload} may no longer use the emergency path of the AI gateway": "{workload} non può più usare il percorso di emergenza del gateway IA",
+ "AI engine": "Motore IA",
+ "Run by OpsTend: {names}": "Gestito da OpsTend: {names}",
+ "The AI model service runs its engine itself.": "Il servizio di modelli IA esegue da sé il proprio motore.",
+ "{name} has no action that says which certificate to trust.": "{name} non ha un'azione che dica di quale certificato fidarsi.",
+ "The certificate of {name} does not name the address of its host. Set its setting for the address clients use to {address}.": "Il certificato di {name} non indica l'indirizzo del suo host. Imposta su {address} l'impostazione dell'indirizzo usato dai client.",
+ "Update OpsTend on these nodes first: {names}. An older version would leave the port of an AI engine open to the local network.": "Aggiorna prima OpsTend su questi nodi: {names}. Una versione precedente lascerebbe aperta alla rete locale la porta di un motore IA.",
+ "OpsTend has not read the certificate of {name} yet.": "OpsTend non ha ancora letto il certificato di {name}.",
+ "One {service} service is no longer there": "Un servizio {service} non c'è più",
+ "Applications you allowed the emergency path get answers for what they mark as shareable; the others get errors.": "Le applicazioni a cui hai consentito il percorso di emergenza ricevono risposte per ciò che marcano come condivisibile; le altre ricevono errori.",
+ "The emergency path is off: applications that need AI get errors until {name} runs again. You can allow it for chosen applications.": "Il percorso di emergenza è disattivato: le applicazioni che hanno bisogno di IA ricevono errori finché {name} non torna in funzione. Puoi consentirlo per applicazioni scelte."
 }

@@ -35,6 +35,7 @@ class Slot(StrEnum):
     VULNERABILITY_DATA = "vulnerability-data"
     STORAGE = "storage"
     PUBLIC_ENTRY = "public-entry"
+    AI_ENGINE = "ai-engine"
 
 
 class Provider(StrEnum):
@@ -59,6 +60,7 @@ def titles() -> dict[Slot, str]:
         Slot.VULNERABILITY_DATA: tr("Vulnerability data"),
         Slot.STORAGE: tr("Shared storage"),
         Slot.PUBLIC_ENTRY: tr("Public access"),
+        Slot.AI_ENGINE: tr("AI engine"),
     }
 
 
@@ -147,6 +149,14 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
 
     kind, sentence = vulndata.describe(rt)
     found[Slot.VULNERABILITY_DATA] = (Provider(kind), sentence, "/security")
+
+    engines = provided.get(Slot.AI_ENGINE, [])
+    found[Slot.AI_ENGINE] = (
+        (Provider.MANAGED, tr("Run by OpsTend: {names}", names=", ".join(w.name for w in engines)),
+         "/apps")
+        if engines
+        else (Provider.NONE, tr("The AI model service runs its engine itself."), "/apps")
+    )  # fmt: skip
 
     channel = rt.notification_channel
     if channel.enabled:

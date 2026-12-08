@@ -26,7 +26,14 @@ import stat
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+)
 
 STATE = Path("/etc/opstend/entry.json")
 # The ways of applications to the services they use (see `opstend.workloads.uses`): the
@@ -66,9 +73,26 @@ class Guard(BaseModel):
 
     address: str  # where the port is published on this host
     port: int = Field(ge=1, le=65535)
-    sources: tuple[str, ...] = Field(default=(), max_length=16)
+    sources: tuple[str, ...] = Field(default=(), max_length=64)
+    # Workload networks on this host that may open it as well.
+    networks: tuple[str, ...] = Field(default=(), max_length=64)
 
     _address = field_validator("address")(staticmethod(_ipv4))
+
+    @model_serializer(mode="wrap")
+    def _leave_out_what_is_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """An earlier version reads these rules strictly and does not know `networks`."""
+        data: dict[str, Any] = handler(self)
+        if not data.get("networks"):
+            data.pop("networks", None)
+        return data
+
+    @field_validator("networks")
+    @classmethod
+    def _networks(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if not all(NETWORK.fullmatch(v) for v in value):
+            raise ValueError("the name of a workload network is expected")
+        return tuple(sorted(set(value)))
 
     @field_validator("sources")
     @classmethod
@@ -100,7 +124,7 @@ def reach_lines(rules: HostRules, interfaces: dict[str, str]) -> list[str]:
     return out
 
 
-def guard_lines(rules: HostRules) -> list[str]:
+def guard_lines(rules: HostRules, interfaces: dict[str, str] | None = None) -> list[str]:
     """Rules for a chain that sees packets as they arrive, before any port forwarding:
     the published address and port are still what the sender used.
     """
@@ -108,6 +132,10 @@ def guard_lines(rules: HostRules) -> list[str]:
     for g in sorted(set(rules.guards), key=lambda g: (g.address, g.port)):
         # New connections only: answers to connections this host opened itself pass.
         port = f"ip daddr {g.address} tcp dport {g.port} ct state new"
+        # A network that is not on this host is simply not excepted.
+        inside = sorted(i for n in g.networks if (i := (interfaces or {}).get(n)))
+        if inside:
+            port = "iifname != { " + ", ".join(f'"{i}"' for i in inside) + " } " + port
         if g.sources:
             out.append(f"{port} ip saddr != {{ {', '.join(g.sources)} }} drop")
         else:
@@ -137,11 +165,10 @@ def stored_uses() -> HostRules:
 
 def apply(rules: HostRules, path: Path = STATE) -> str:
     """As root: keep the state, then rebuild the workload firewall with it. The ways of
-    applications to their services (`USES`) hold single ways out and nothing else."""
+    applications to their services (`USES`) are single ways out, and the guards of the
+    ports of AI engines."""
     if os.geteuid() != 0:
         raise PermissionError("must run as root")
-    if path == USES and rules.guards:
-        raise ValueError("the ways to services have no guards")
     from opstend.workloads import isolation
 
     previous = path.read_text() if path.exists() else None

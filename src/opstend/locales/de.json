@@ -3547,5 +3547,15 @@
  "{name} waits for you to open its emergency path": "{name} wartet darauf, dass du den Notfallweg öffnest",
  "{name} waits for your approval for {alias}.": "{name} wartet für {alias} auf deine Freigabe.",
  "{provider} is not connected in {gateway}: sign in or add the connection there first.": "{provider} ist in {gateway} nicht verbunden: Melde dich dort zuerst an oder füge die Verbindung hinzu.",
- "{workload} may no longer use the emergency path of the AI gateway": "{workload} darf den Notfallweg des KI-Gateways nicht mehr nutzen"
+ "{workload} may no longer use the emergency path of the AI gateway": "{workload} darf den Notfallweg des KI-Gateways nicht mehr nutzen",
+ "AI engine": "KI-Engine",
+ "Run by OpsTend: {names}": "Von OpsTend betrieben: {names}",
+ "The AI model service runs its engine itself.": "Der KI-Modelldienst betreibt seine Engine selbst.",
+ "{name} has no action that says which certificate to trust.": "{name} hat keine Aktion, die sagt, welchem Zertifikat zu trauen ist.",
+ "The certificate of {name} does not name the address of its host. Set its setting for the address clients use to {address}.": "Das Zertifikat von {name} nennt nicht die Adresse seines Hosts. Setze die Einstellung für die Adresse, die Clients verwenden, auf {address}.",
+ "Update OpsTend on these nodes first: {names}. An older version would leave the port of an AI engine open to the local network.": "Aktualisiere OpsTend zuerst auf diesen Knoten: {names}. Eine ältere Version würde den Port einer KI-Engine für das lokale Netz offen lassen.",
+ "OpsTend has not read the certificate of {name} yet.": "OpsTend hat das Zertifikat von {name} noch nicht gelesen.",
+ "One {service} service is no longer there": "Ein Dienst „{service}“ ist nicht mehr da",
+ "Applications you allowed the emergency path get answers for what they mark as shareable; the others get errors.": "Anwendungen, denen du den Notfallweg erlaubt hast, bekommen Antworten auf das, was sie als teilbar markieren; die anderen bekommen Fehler.",
+ "The emergency path is off: applications that need AI get errors until {name} runs again. You can allow it for chosen applications.": "Der Notfallweg ist aus: Anwendungen, die KI brauchen, bekommen Fehler, bis {name} wieder läuft. Du kannst ihn für ausgewählte Anwendungen erlauben."
 }

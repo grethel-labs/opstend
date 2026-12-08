@@ -1785,6 +1785,7 @@
   "adapter:SmokeTest.service",
   "adapter:Target.env",
   "adapter:Target.service",
+  "adapter:Use.many",
   "adapter:Use.required",
   "adapter:Use.scope",
   "adapter:Use.service",

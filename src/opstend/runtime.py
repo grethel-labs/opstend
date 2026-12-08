@@ -118,6 +118,7 @@ from opstend.vpn.manager import (
 )
 from opstend.workloads import (
     emergency,
+    engines,
     fence,
     holdback,
     outside,
@@ -149,6 +150,7 @@ FEATURES = [
     uses.FEATURE,
     requirements.FEATURE,
     emergency.FEATURE,
+    engines.FEATURE,
     selfupdate.RUNTIME_FEATURE,
 ]
 if tlsgroups.hybrid_available():
@@ -243,6 +245,7 @@ class Runtime:
         self._notes_cache: upstream.Cache | None = None
         self._read: dict[str, str] = {}  # machines read because a person asked
         self._uses_asked: dict[str, float] = {}  # when a service was asked about a key
+        self._engines_read: dict[str, float] = {}  # when an AI engine said its certificate
         self._uses_refused: set[str] = set()  # applications whose key a service refused
         if not demo:
             data.mkdir(parents=True, exist_ok=True)
@@ -1992,6 +1995,7 @@ class Runtime:
         if self.demo:
             return []
         try:
+            await engines.refresh(self, self._engines_read)
             await uses.settle(self)
             self._uses_refused = await uses.check_keys(self, self._uses_asked)
             if uses.stale_hosts(self) and not uses.old_nodes(self):
