@@ -6,6 +6,8 @@ import re
 import string
 from pathlib import Path
 
+import pytest
+
 from opstend import i18n
 from opstend.core.jobs import Job, Step
 from opstend.i18n import tr
@@ -130,9 +132,21 @@ async def test_incident_reasons_are_translated_as_a_whole():
     assert "health" not in german and "policy" not in german, german
 
 
-def test_the_german_web_app_gets_no_english_texts():
-    """Every API text of the demo that has a German translation must arrive translated."""
+@pytest.mark.parametrize("hour", [12, 2], ids=["by day", "at night"])
+def test_the_german_web_app_gets_no_english_texts(hour, monkeypatch):
+    """Every API text of the demo that has a German translation must arrive translated,
+    whatever time the node thinks it is: the backups of the night make their own texts."""
     import time
+    from datetime import UTC, datetime
+
+    from opstend.selfmanage import reconciler
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 11, 30, hour, 0, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(reconciler, "datetime", Clock)
 
     from fastapi.testclient import TestClient
 
