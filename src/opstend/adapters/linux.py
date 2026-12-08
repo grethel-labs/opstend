@@ -29,6 +29,7 @@ from opstend.core.models import (
     GuestState,
     Health,
     Host,
+    HostDevice,
     Nic,
     Observed,
     Platform,
@@ -400,6 +401,8 @@ CPU_FEATURES: dict[str, tuple[str, ...]] = {
     "sve": ("sve",),
     "i8mm": ("i8mm",),
 }
+# The device files of the machine, to tell its devices from those udev only knows of.
+DEVICE_NODES = ["find", "/dev", "-maxdepth", "4", "-type", "c"]
 # Where rootful Podman keeps images and volumes.
 CONTAINER_STORAGE = "/var/lib/containers/storage"
 
@@ -421,6 +424,21 @@ def parse_cpuinfo(text: str) -> list[str] | None:
 def parse_podman_version(text: str) -> str:
     found = re.search(r"version\s+(\d+(?:\.\d+)+)", text)
     return found.group(1) if found else ""
+
+
+async def with_files(runner: Runner, devices: list[HostDevice]) -> list[HostDevice]:
+    """Only the devices that have their file here: in a container udev lists those of the
+    machine underneath. Unchanged when the files cannot be listed (an agent of an earlier
+    version).
+    """
+    if not devices:
+        return devices
+    try:
+        listed = await runner.run(DEVICE_NODES, check=False, timeout=30)
+    except (CommandError, OSError):
+        return devices
+    files = set(listed.stdout.split())
+    return [d for d in devices if d.path in files] if files else devices
 
 
 def parse_podman_ps(text: str, host_id: str) -> list[Guest]:
@@ -641,7 +659,7 @@ class Linux:
         if udev.code == 0:
             from opstend.workloads.plan import parse_udev
 
-            inv.hosts[-1].devices = parse_udev(udev.stdout)
+            inv.hosts[-1].devices = await with_files(self.runner, parse_udev(udev.stdout))
         if f.podman:
             inv.hosts[-1].tags.append("podman")
         inv.bridges += await self._bridges()

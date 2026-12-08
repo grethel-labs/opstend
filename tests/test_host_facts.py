@@ -85,9 +85,13 @@ def test_a_gpu_knows_its_maker_from_the_pci_id():
     assert chosen == [first] and not missing
 
 
+# The device files of the two cards of `UDEV`.
+NODES = "".join(f"{d.path}\n" for d in parse_udev(UDEV)) + "/dev/null\n"
+
+
 class Machine:
-    def __init__(self, refuse=(), podman="podman version 4.9.3\n"):
-        self.refuse, self.podman = refuse, podman
+    def __init__(self, refuse=(), podman="podman version 4.9.3\n", nodes=NODES):
+        self.refuse, self.podman, self.nodes = refuse, podman, nodes
 
     async def run(self, argv, check=True, **kw):
         out, code = "", 0
@@ -109,6 +113,8 @@ class Machine:
             out = DF
         elif argv == ["udevadm", "info", "--export-db"]:
             out = UDEV
+        elif argv == linux.DEVICE_NODES:
+            out = self.nodes
         elif argv[:2] == ["podman", "ps"]:
             out = "[]"
         else:
@@ -144,6 +150,31 @@ async def test_what_cannot_be_read_stays_unknown_and_the_rest_is_reported():
     assert host.facts.cpu_features is None
     assert host.facts.podman == ""  # read: there is none
     assert host.capacity.cpu_cores == 8
+
+
+async def test_a_device_without_its_file_is_not_offered():
+    """In an LXC container udev lists the devices of the machine underneath; only those
+    whose files the container was given are its own."""
+    host = await host_of(Machine(nodes="/dev/null\n/dev/zero\n"))
+    assert host.devices == []
+    host = await host_of(Machine(nodes="/dev/null\n/dev/dri/renderD129\n"))
+    assert [d.path for d in host.devices] == ["/dev/dri/renderD129"]
+    # An agent of an earlier version does not list them: what udev says is kept.
+    host = await host_of(Machine(refuse=linux.DEVICE_NODES))
+    assert len(host.devices) == 2
+
+
+def test_the_agent_lists_device_files_only_in_the_one_form():
+    check(linux.DEVICE_NODES)
+    for argv in (
+        ["find", "/", "-maxdepth", "4", "-type", "c"],
+        [*linux.DEVICE_NODES, "-delete"],
+        [*linux.DEVICE_NODES, "-exec", "id", ";"],
+        ["find", "/dev"],
+        ["find", "/etc/shadow"],
+    ):
+        with pytest.raises(PermissionError):
+            check(argv)
 
 
 def test_a_newer_node_may_know_more_facts():

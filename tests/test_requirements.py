@@ -9,7 +9,7 @@ import yaml
 from pydantic import ValidationError
 
 from opstend import i18n
-from opstend.adapters.linux import ARCH_ALIASES
+from opstend.adapters.linux import ARCH_ALIASES, DEVICE_NODES
 from opstend.adapters.runner import Result
 from opstend.agent import check as agent_check
 from opstend.builder import draft
@@ -496,6 +496,17 @@ async def test_podman_is_installed_before_its_version_is_judged():
     assert [OPSTEND, "prepare-containers"] not in lacking.calls
 
 
+async def test_a_card_without_its_file_does_not_count_when_the_host_is_asked():
+    class NoCard(Real):
+        async def run(self, argv, check=True, **kw):
+            if argv == DEVICE_NODES:
+                return Result(argv, 0, "/dev/null\n", "")
+            return await super().run(argv, check, **kw)
+
+    with pytest.raises(RuntimeError, match="gpu"):
+        await requirements.verify(engine(), host(), NoCard())
+
+
 async def test_the_host_itself_is_asked_before_the_first_command():
     await requirements.verify(engine(), host(), Real())
     for runner, said in (
@@ -504,7 +515,9 @@ async def test_the_host_itself_is_asked_before_the_first_command():
     ):
         with pytest.raises(RuntimeError, match=said):
             await requirements.verify(engine(), host(), runner)
-        assert all(c[0] in ("cat", "podman", "uname", "df", "udevadm") for c in runner.calls)
+        assert all(
+            c[0] in ("cat", "podman", "uname", "df", "udevadm", "find") for c in runner.calls
+        )
         assert ["podman", "--version"] in runner.calls
     quiet = Real()
     await requirements.verify(adapter(NOTES).instantiate("n", "N", {}, {}), host(), quiet)
