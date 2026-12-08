@@ -410,9 +410,8 @@ def test_only_people_decide_and_only_through_its_own_page(setup):
     made = client(operator).post("/api/workloads/gateway/emergency", json=allow)
     assert made.status_code == 200, made.text
     job = made.json()
-    assert (
-        "Notfallweg" in job["title"] and "verlässt diese Flotte" in job["title"]
-    )  # in their language
+    said = emergency.describe_grant(setup.rt.store, setup.params())
+    assert job["title"] == i18n.localize(said, "de") != str(said)  # in their language
     approve = {"fingerprint": job["fingerprint"]}
     assert client(operator).post(f"/api/jobs/{job['id']}/approve", json=approve).status_code == 403
     nothing = client(admin).post(
