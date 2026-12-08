@@ -22,7 +22,7 @@ Rien à configurer. Le nœud qui dirige doit atteindre `api.osv.dev`, `www.cisa.
 `api.first.org`. Il demande aussi peu que possible : une entrée d'osv.dev est téléchargée
 une fois et gardée jusqu'à ce qu'osv.dev dise qu'elle a changé, le catalogue KEV est
 récupéré par une requête conditionnelle au plus une fois par heure, et les scores EPSS
-sont gardés un jour. Ces copies se trouvent dans `cache/vulnerabilities.json` dans le
+sont gardés un jour. Ces copies se trouvent dans `cache/vulnerabilities.db` dans le
 répertoire de données du nœud ; elles ne sont pas répliquées et peuvent être supprimées à
 tout moment. Quand osv.dev répond « trop de requêtes », OpsTend attend aussi longtemps
 qu'il le demande.

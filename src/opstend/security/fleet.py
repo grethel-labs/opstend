@@ -442,7 +442,7 @@ def exposure(rt: Runtime) -> scanner.Exposure:
 
 
 def cache_of(rt: Runtime) -> Cache:
-    return Cache(None if rt.demo else rt.data_dir / "cache" / "vulnerabilities.json")
+    return Cache(None if rt.demo else rt.data_dir / "cache" / "vulnerabilities.db")
 
 
 async def _save(rt: Runtime, doc: dict[str, Any]) -> None:
@@ -465,33 +465,36 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
     notices: list[Finding] = []
     kev: set[str] = set()
     epss: dict[str, float] = {}
-    async with httpx.AsyncClient(
-        timeout=60, headers={"user-agent": scanner.AGENT}, transport=transport
-    ) as client:
-        if service is not None:
-            try:
-                done = await collect(rt, client, service, cache, only)
-                used = "service"
-            except advisories.Unavailable as exc:
-                reason = exc.reason
-                certificate = exc.certificate
-                log.warning("vulnerability data service at %s: %s", settings.address, exc)
-                used = "fallback" if settings.fallback else "none"
-        if done is None and used != "none":
-            done = await collect(rt, client, None, cache, only)
-        if done is not None and used != "service":
-            feeds = scanner.ThreatFeeds(client, cache)
-            try:
-                await feeds.refresh_kev()
-            except (httpx.HTTPError, ValueError) as exc:
-                log.warning("CISA KEV not reachable: %s", exc)
-                notices.append(feed_notice("CISA KEV", str(exc) or type(exc).__name__))
-            try:
-                epss = await feeds.epss(f.cve for f in done.findings if f.cve)
-            except (httpx.HTTPError, ValueError, KeyError) as exc:
-                notices.append(feed_notice("EPSS", str(exc) or type(exc).__name__))
-            kev = feeds.kev
-    cache.save()
+    try:
+        async with httpx.AsyncClient(
+            timeout=60, headers={"user-agent": scanner.AGENT}, transport=transport
+        ) as client:
+            if service is not None:
+                try:
+                    done = await collect(rt, client, service, cache, only)
+                    used = "service"
+                except advisories.Unavailable as exc:
+                    reason = exc.reason
+                    certificate = exc.certificate
+                    log.warning("vulnerability data service at %s: %s", settings.address, exc)
+                    used = "fallback" if settings.fallback else "none"
+            if done is None and used != "none":
+                done = await collect(rt, client, None, cache, only)
+            if done is not None and used != "service":
+                feeds = scanner.ThreatFeeds(client, cache)
+                try:
+                    await feeds.refresh_kev()
+                except (httpx.HTTPError, ValueError) as exc:
+                    log.warning("CISA KEV not reachable: %s", exc)
+                    notices.append(feed_notice("CISA KEV", str(exc) or type(exc).__name__))
+                try:
+                    epss = await feeds.epss(f.cve for f in done.findings if f.cve)
+                except (httpx.HTTPError, ValueError, KeyError) as exc:
+                    notices.append(feed_notice("EPSS", str(exc) or type(exc).__name__))
+                kev = feeds.kev
+        cache.save()
+    finally:
+        cache.close()
 
     since = advisories.moment(before.get("unreachable_since")) if reason else None
     if reason:
