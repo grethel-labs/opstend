@@ -36,6 +36,17 @@ const EPSS_STEPS = [0.01, 0.05, 0.1, 0.2, 0.5];
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
+// A save sends the whole policy, so the saves have to arrive in the order they were made:
+// two requests under way at once can overtake each other, and the older rules would win.
+// Outside the component, so that it also holds when the page is left and opened again.
+let lastWrite: Promise<unknown> = Promise.resolve();
+
+function inTurn<T>(write: () => Promise<T>): Promise<T> {
+  const next = lastWrite.then(write);
+  lastWrite = next.catch(() => undefined); // a refused save does not stop the next one
+  return next;
+}
+
 export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => void }) {
   const t = useT();
   const lang = useLang();
@@ -74,7 +85,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
         : p.autonomy.patch === "auto" && p.autonomy.upgrade === "propose" ? "balanced" : null;
   async function applyPreset(id: string) {
     try {
-      await api.post("/api/policy/preset", { preset: id });
+      await inTurn(() => api.post("/api/policy/preset", { preset: id }));
       reload();
       setSaved(t("Saved"));
     } catch (e) {
@@ -88,7 +99,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
   async function save(next: Policy) {
     setPolicy(next);
     try {
-      await api.put("/api/policy", next);
+      await inTurn(() => api.put("/api/policy", next));
       setSaved(t("Saved"));
     } catch (e) {
       setSaved(String((e as Error).message));

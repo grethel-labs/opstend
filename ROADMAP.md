@@ -168,10 +168,14 @@ needs to sign people in, reach and change hosts, notify, restore backups, and op
 suitable host, approved by the first account's choice on the setup screen; an updated fleet is offered the move as a job (all
 or nothing, read back first); with OpenBao down, jobs that need a secret wait and say
 why, and OpsTend recovers OpenBao on another host and follows its address; the
-built-in store is no choice for applications any more. Open: trying all of it live in
-the lab (a new installation, the move of an updated fleet, OpenBao stopped, its host
-switched off); moving from an OpenBao OpsTend runs to your own one (and back) once
+built-in store is no choice for applications any more. Tried live on fresh machines: a
+new installation, your own OpenBao, the move of a fleet updated from 1.9.0 (with a
+controller left on 1.9.0, and OpenBao stopped during the move), OpenBao down, its host
+switched off. Open: moving from an OpenBao OpsTend runs to your own one (and back) once
 secrets are in it.
+
+Designed, not built: requirements per service and part, the AI engine as a service of its own, and an
+emergency path of the AI gateway ([design](docs/design-requirements.md)).
 
 ### Decided for after 1.0
 
