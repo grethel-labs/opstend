@@ -100,7 +100,7 @@ def test_nothing_qualifies_and_every_host_says_why():
     assert "small: only 12 GB of memory free" in said
     assert "plain: engine: no free gpu of AMD / Intel" not in said  # it has none at all
     assert "plain: engine: no free gpu device" in said
-    assert "It starts again by itself when gpu is back." in said
+    assert said.endswith("It starts again by itself when gpu is back")
     in_every_language(found.reason)
     # Memory that is used a little differently does not rewrite the incident each round.
     small.usage.memory_mb = 1600
@@ -123,7 +123,7 @@ def test_hosts_that_may_not_take_it_say_that_too():
 
 def test_alone_in_the_fleet():
     [found] = propose(engine(), [host("gpu", gpu=True)], [GONE])
-    assert "There is no other host in the fleet." in str(found.reason)
+    assert "There is no other host in the fleet" in str(found.reason)
     in_every_language(found.reason)
 
 
@@ -149,7 +149,7 @@ def test_what_uses_it_is_named():
         ],
     )  # fmt: skip
     [found] = propose(engine(), [host("plain")], [GONE, node("plain")], [user])
-    assert "Meanwhile Gateway does without it." in str(found.reason)
+    assert str(found.reason).endswith("is back. Meanwhile Gateway does without it")
     in_every_language(found.reason)
 
 
@@ -242,6 +242,10 @@ async def test_the_incident_stays_while_the_host_is_away_and_ends_when_it_is_bac
         [raised] = mine()
         assert raised["state"] == "needs_operator"
         assert "It starts again by itself when" in raised["detail"]
+        # The reconciler ends the reason with a period of its own.
+        for lang in i18n.languages():
+            said = str(i18n.localize(dict(raised), lang)["detail"])
+            assert ".." not in said, (lang, said)
         await seen("down", 31)
         assert [i["since"] for i in mine()] == [raised["since"]]
         await seen("healthy", 0)
