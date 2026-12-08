@@ -20,8 +20,8 @@ There is one source: the vulnerability data service
   nothing is known: the scan and every decision that rests on the data say since when
   and why (`gap`), and what was found before stays.
 
-The key is OpsTend's own secret: it stays in the built-in store, whatever fills the
-secrets slot. The address and the authority are settings and replicate with the
+The key is a secret of a service: like every secret that is not OpsTend's own access
+data, it lives in OpenBao (see `opstend.secrets`). The address and the authority are settings and replicate with the
 cluster's data.
 
 When the service does not answer, the scan says so (a finding and an incident, with
@@ -46,7 +46,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import BaseModel, Field, model_validator
 
-from opstend import i18n
+from opstend import i18n, secretstore
 from opstend.i18n import tr, trn
 from opstend.security import advisories
 
@@ -59,7 +59,7 @@ log = logging.getLogger("opstend.security")
 SLOT = "vulnerability-data"
 CONFIG = "vulnerability-data.provider"  # store meta
 LOADING = "vulnerability-data.loading"  # store meta: how far a first load is
-KEY = "vulnerability-data-key"  # OpsTend's own secret: the key it sends
+KEY = "vulnerability-data-key"  # the key OpsTend sends; in OpenBao
 ADAPTER = "advisories"  # the default; any adapter that meets the contract below may run
 KEY_SETTING = "api_key"  # the adapter's setting that takes the first key
 NAMES_SETTING = "names"  # the adapter's setting for the names in its TLS certificate
@@ -149,9 +149,14 @@ async def save(rt: Runtime, settings: Settings) -> None:
 
 
 def _key(rt: Runtime) -> str:
+    """The key, or "" when there is none or OpenBao cannot give it now: the service then
+    refuses, and the scan says so.
+    """
+    from opstend.secrets import MissingKey
+
     try:
         return str(rt.vault.reveal(KEY))
-    except KeyError:
+    except (KeyError, MissingKey):
         return ""
 
 
@@ -274,7 +279,7 @@ def not_installable(rt: Runtime, adapter_id: str | None = None) -> str:
             name=found.name,
             problems=" ".join(problems),
         )
-    return ""
+    return "" if rt.demo else secretstore.not_ready(rt)
 
 
 def port(found: Adapter) -> int:
@@ -439,15 +444,7 @@ async def read_connection(rt: Runtime, workload_id: str) -> dict[str, Any]:
     output = await live.backup_ops().run_command(doc["id"], action.command, action.service)
     data = checked_connection(parse_connection(output), served)
     if data["names"] and address not in data["names"]:
-        raise RuntimeError(
-            tr(
-                "The certificate of {workload} does not name {address}, where OpsTend reaches "
-                "it. Read its connection again under System services, Vulnerability data: "
-                "that puts the address into its setting names first.",
-                workload=workload_id,
-                address=address,
-            )
-        )
+        raise RuntimeError(_not_named(workload_id, address))
     return data
 
 
@@ -456,8 +453,30 @@ async def remember_connection(rt: Runtime, workload_id: str, data: dict[str, Any
     every = json.loads(rt.store.meta(CONNECTION) or "{}")
     before = every.get(workload_id) or {}
     every[workload_id] = {"url": data["url"], "ca_pem": data["ca_pem"], "at": time.time()}
+    if data.get("names"):  # what its certificate names: a move can leave them behind
+        every[workload_id]["names"] = data["names"]
     await rt.write({"op": "meta", "key": CONNECTION, "value": json.dumps(every)})
     return bool(before) and before.get("ca_pem") != data["ca_pem"]
+
+
+def unnamed_address(rt: Runtime, workload_id: str) -> Any:
+    """Why a client cannot connect although the service runs: its certificate does not
+    name the address it is reached at now. Empty when it does, or nothing is known."""
+    names = (known_connection(rt, workload_id) or {}).get("names")
+    address = reach(rt, workload_id)[0]
+    if not names or address in names:
+        return ""
+    return _not_named(workload_id, address)
+
+
+def _not_named(workload_id: str, address: str) -> Any:
+    return tr(
+        "The certificate of {workload} does not name {address}, where OpsTend reaches "
+        "it. Read its connection again under System services, Vulnerability data: "
+        "that puts the address into its setting names first.",
+        workload=workload_id,
+        address=address,
+    )
 
 
 async def forget_connection(rt: Runtime, workload_id: str) -> None:
@@ -1188,10 +1207,11 @@ async def install(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     from opstend.workloads import manager
     from opstend.workloads.models import Environment
 
-    found = adapter(rt, p.get("adapter"))
-    if found is None or (reason := not_installable(rt, found.id)):
-        raise RuntimeError(reason or tr("This version of OpsTend has no adapter for the "
-                                        "vulnerability data service."))  # fmt: skip
+    adapter_id = p.get("adapter")
+    found = adapter(rt, adapter_id)
+    reason = not_installable(rt, adapter_id)
+    if found is None or reason:
+        raise RuntimeError(reason)
     existing = rt.store.get("workload", p["workload"])
     if existing and existing.get("state") != "removed":
         if existing.get("adapter") == found.id and existing.get("host_id") == p["host"]:
@@ -1551,7 +1571,9 @@ async def follow(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
 
 
 async def put_key(rt: Runtime, key: str) -> None:
-    doc = rt.vault.inside(KEY, key, label="Vulnerability data: OpsTend's key", owner=SLOT)
+    doc = await asyncio.to_thread(
+        rt.vault.seal, KEY, key, label="Vulnerability data: OpsTend's key", owner=SLOT
+    )
     await rt.write({"op": "put", "kind": "secret", "id": KEY, "data": doc})
 
 

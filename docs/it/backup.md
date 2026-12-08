@@ -127,7 +127,7 @@ applicazione in uno storage altrove, con [restic](https://restic.net):
 - **Cifrato prima di partire.** Un nuovo repository riceve una password creata da OpsTend
   e mostrata una volta; conservala con il tuo [codice di
   ripristino](ripristino-dopo-disastro.md). Con essa restic legge le copie anche senza
-  OpsTend. OpsTend la salva come ogni segreto.
+  OpsTend. OpsTend la tiene con i propri dati di accesso, per poter ripristinare da lì anche OpenBao.
 - **Viene inviato solo ciò che è nuovo**, e i dati identici vengono salvati una volta
   sola.
 - **S3** (AWS e servizi compatibili come Garage; indica una regione solo se il tuo

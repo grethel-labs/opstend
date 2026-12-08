@@ -1,7 +1,7 @@
 id: openbao
 name: OpenBao
-version: "1.0.0"
-description: Secrets store (the open fork of Vault) for the secrets of your applications.
+version: "1.0.1"
+description: Secrets store (the open fork of Vault) that holds the secrets of your applications and services. OpsTend runs it as a system service.
 category: security
 homepage: https://openbao.org
 provides: [secrets]
@@ -11,7 +11,9 @@ services:
     ports: [{container: 8200, exposure: lan}]
     volumes: [{name: data, path: /openbao/data, backup: true}]
     health: {kind: tcp, port: 8200}
-    memory_mb: 256
+    # Measured: about 16 MB sealed, 25 MB open, under 50 MB at its peak with hundreds of
+    # secrets (docs/secrets.md). The limit leaves room on hosts with 1 GB.
+    memory_mb: 128
     read_only: true
     user: "0"
     # The TLS key arrives as a secret; it is written to memory only, then the server
@@ -50,7 +52,7 @@ files:
         tls_key_file  = "/tmp/tls/key.pem"
         tls_min_version = "tls12"
       }
-resources: {cpus: 0.5, memory_mb: 256, storage_gb: 1}
+resources: {cpus: 0.5, memory_mb: 128, storage_gb: 1}
 network: {egress: none}
 tests:
   - {name: Server accepts connections, service: server, port: 8200, path: tcp}

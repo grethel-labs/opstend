@@ -83,10 +83,10 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/offsite/copies` | admin | Every copy in the storage outside, newest first, asked there right now |
 | `POST /api/offsite/fetch` | operator | Bring a copy back to one of your machines, so it can be restored |
 | `GET /api/secrets` | admin | Where the secrets of applications live, and how OpenBao is (never a value) |
-| `POST /api/secrets/openbao` | admin (web app only) | Run OpenBao on a host and move the secrets of applications into it: one job with a preview |
-| `DELETE /api/secrets/openbao` | admin (web app only) | Stop using OpenBao, once no secret of an application is in it any more (move them back first) |
-| `PUT /api/secrets/external` | admin (web app only) | Use your own OpenBao or Vault |
-| `POST /api/secrets/move` | admin | Move the secrets of applications into OpenBao or back, as a job |
+| `POST /api/secrets/openbao` | admin (web app only) | Run OpenBao as a system service and move every secret that belongs there into it: one job with a preview |
+| `DELETE /api/secrets/openbao` | admin (web app only) | Refused since OpenBao holds the secrets of applications and services: there is no built-in store for them to go back to |
+| `PUT /api/secrets/external` | admin (web app only) | Use your own OpenBao or Vault instead of one OpsTend runs; nothing is installed |
+| `POST /api/secrets/move` | admin | Move what is still in the built-in store (an updated fleet) into OpenBao, as a job with a preview, a check and a way back |
 | `POST /api/secrets/unseal` | admin (web app only) | Pass one unseal key share on to OpenBao |
 | `POST /api/secrets/shares` | admin (web app only) | The unseal key shares of manual mode, once |
 | `PUT /api/secrets/unseal-mode` | admin (web app only) | Automatic: OpsTend keeps the shares you give and unseals by itself |
@@ -196,6 +196,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/app-updates` | viewer | Newer versions of installed applications |
 | `GET /api/workloads/{workload_id}/updates` | viewer | Newer versions of one application, and when OpsTend last looked |
 | `POST /api/workloads/{workload_id}/check-updates` | operator | Look for newer versions now |
+| `POST /api/workloads/{workload_id}/rewire` | operator | Connect an application to the services it uses as they are now (the address, the certificate authority, a service installed since), or with `rotate` also give it new keys and switch the old ones off |
 | `PUT /api/workloads/{workload_id}/update-policy` | operator | `automatic` (fixes install themselves, newer versions ask), `ask` or `off` |
 | `PUT /api/workloads/{workload_id}/backup-policy` | operator | How often the application is backed up, how many are kept and how often one is test-restored |
 | `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images` (service to new image, as offered by `/updates`), or `command` with the id of one of the adapter's actions, or `recover` with `backup` and `host` when the application's host is gone |
@@ -331,7 +332,8 @@ Body (`FromOutside`):
 
 ### `POST /api/setup`
 
-Create the first administrator on a fresh node. Needs the node's setup code.
+Create the first administrator on a fresh node. Needs the node's setup code. OpsTend
+then sets OpenBao up for the secrets by itself, unless `secrets` is `own`.
 
 Body (`FirstAdmin`):
 
@@ -340,6 +342,7 @@ Body (`FirstAdmin`):
 | `username` | string | **required** |  |
 | `password` | string | **required** |  |
 | `code` | string |  | The setup code of this installation |
+| `secrets` | `openbao` \\| `own` | `"openbao"` | `openbao`: OpsTend runs OpenBao for the secrets by itself; `own`: your own OpenBao or Vault, entered under Settings, Secrets (nothing is installed) |
 
 ### `PUT /api/session/lang`
 
@@ -646,9 +649,11 @@ Role: **admin**.
 
 ### `POST /api/secrets/openbao`
 
-Run OpenBao on a host and move the secrets of applications into it: one job
-with a preview. In automatic mode OpsTend keeps the unseal key shares and unseals
-after a restart; in manual mode they are shown once, and a person unseals.
+Run OpenBao as a system service and move every secret that belongs there into
+it: one job with a preview. Without `host`, OpsTend picks one like for any system
+service. In automatic mode OpsTend keeps the unseal key shares and unseals after a
+restart; in manual mode they are shown once, and a person unseals. A new OpsTend
+does this by itself; this is for an updated fleet and for trying again.
 
 Role: **admin (web app only)**.
 
@@ -656,24 +661,24 @@ Body (`opstend__api__secrets_api__Managed`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `host` | string | **required** |  |
+| `host` | string |  | empty: OpsTend picks a host |
 | `unseal` | `auto` \\| `manual` | `"auto"` |  |
 | `shares` | integer | `1` |  |
 | `threshold` | integer | `1` |  |
 
 ### `DELETE /api/secrets/openbao`
 
-Stop using OpenBao, once no secret of an application is in it any more (move
-them back first). OpsTend forgets its way in and any unseal keys it kept. An
-OpenBao OpsTend runs stays as an application; remove it on its page.
+Refused since OpenBao holds the secrets of applications and services: there is
+no built-in store for them to go back to. Kept so that 1.x callers get the reason.
 
 Role: **admin (web app only)**.
 
 ### `PUT /api/secrets/external`
 
-Use your own OpenBao or Vault. OpsTend needs an AppRole that may create, read
-and delete under the KV version 2 mount `opstend/`. It is tried at once; then
-move the secrets with `/api/secrets/move`.
+Use your own OpenBao or Vault instead of one OpsTend runs; nothing is installed.
+OpsTend needs an AppRole that may create, read and delete under the KV version 2
+mount `opstend/`. It is tried at once. Secrets already stored in the built-in store
+(an updated fleet) move in a job for you to approve.
 
 Role: **admin (web app only)**.
 
@@ -688,7 +693,8 @@ Body (`opstend__api__secrets_api__External`):
 
 ### `POST /api/secrets/move`
 
-Move the secrets of applications into OpenBao or back, as a job.
+Move what is still in the built-in store (an updated fleet) into OpenBao, as a
+job with a preview, a check and a way back. `to: builtin` is refused.
 
 Role: **admin**.
 
@@ -696,7 +702,7 @@ Body (`Move`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `to` | `openbao` \\| `builtin` | **required** |  |
+| `to` | `openbao` \\| `builtin` | `"openbao"` |  |
 
 ### `POST /api/secrets/unseal`
 
@@ -1897,6 +1903,20 @@ Role: **viewer**.
 ### `POST /api/workloads/{workload_id}/check-updates`
 
 Look for newer versions now. Reads the image registries; changes nothing.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/rewire`
+
+Connect an application to the services it uses as they are now (the address, the
+certificate authority, a service installed since), or with `rotate` also give it
+new keys and switch the old ones off. OpsTend does this by itself when a service
+moves; this is for doing it on purpose. Returns a job; the change is first tried
+on a copy of the application's data. 409 when it uses no service.
 
 Role: **operator**.
 

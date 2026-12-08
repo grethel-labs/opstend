@@ -259,7 +259,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
                 {s.help && <span className="help">{s.help}</span>}
                 {s.type === "secret" ? (
                   <><input className="field" type="password" autoComplete="new-password" value={secrets[s.name] ?? ""} onChange={(e) => setSecrets({ ...secrets, [s.name]: e.target.value })} />
-                    <span className="help">{s.generate ? t("Leave empty and OpsTend makes up a strong one. Stored encrypted.") : t("Stored encrypted; never shown again or written to jobs.")}</span></>
+                    <span className="help">{s.generate ? t("Leave empty and OpsTend makes up a strong one. Kept in OpenBao.") : t("Kept in OpenBao; never shown again or written to jobs.")}</span></>
                 ) : s.type === "boolean" ? (
                   <input type="checkbox" name={`setting-${s.name}`} checked={Boolean(settings[s.name])} onChange={(e) => setSettings({ ...settings, [s.name]: e.target.checked })} />
                 ) : s.type === "select" ? (

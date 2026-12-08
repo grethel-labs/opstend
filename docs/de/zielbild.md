@@ -19,7 +19,7 @@ Jede Fähigkeit, die das System braucht, ist ein **Steckplatz** mit austauschbar
 | Steckplatz | Eingebaut (Rückfallebene) | Von OpsTend betrieben | Eigener, externer |
 | --- | --- | --- | --- |
 | Fernzugriff (VPN) | WireGuard-Hub *(gibt es)* | z. B. NetBird | „schon verbunden“ *(gibt es)* |
-| Geheimnisse | verschlüsselter Speicher im Cluster *(gibt es)* | OpenBao | vorhandenes OpenBao/Vault |
+| Geheimnisse | keiner: nur OpsTends eigene Zugangsdaten, die OpenBao öffnen und wiederherstellen | OpenBao, richtet sich selbst ein *(gibt es)* | vorhandenes OpenBao/Vault *(gibt es)* |
 | Identität (Nutzer, Gruppen, OIDC/LDAP) | eigene Konten *(gibt es)* | FreeIPA als Verzeichnis, authentik als Anmeldedienst | beliebiger OIDC- oder LDAP-Anbieter |
 | Zertifikate und DNS | Cluster-CA nur für OpsTend *(gibt es)* | FreeIPA | vorhandene CA, vorhandenes DNS |
 | Zeit | Zeitdienst des Betriebssystems | eigener NTP-Dienst | vorhandener NTP-Server |
@@ -29,15 +29,19 @@ Jede Fähigkeit, die das System braucht, ist ein **Steckplatz** mit austauschbar
 Drei Regeln halten das stabil:
 
 1. **Keine Henne-Ei-Fallen.** Was nötig ist, um einen Dienst wiederherzustellen, liegt nie
-   nur in diesem Dienst. Die Zugangsdaten zu OpenBao bleiben im eingebauten Speicher, ein
-   lokales Notfall-Konto funktioniert auch ohne Identitätsdienst.
+   nur in diesem Dienst. OpenBao hält die Geheimnisse von Anwendungen und Diensten;
+   OpsTend behält nur seine eigenen Zugangsdaten fest eingebaut - was es braucht, um
+   Menschen anzumelden, Hosts zu erreichen und zu ändern, zu benachrichtigen, Sicherungen wiederherzustellen und OpenBao
+   zu öffnen oder wiederherzustellen. Ein lokales Notfall-Konto funktioniert auch ohne
+   Identitätsdienst.
 2. **Fällt ein Dienst aus, bleibt die Verwaltung bedienbar.** Sie sagt, was gerade nicht
    geht.
 3. **Wechsel sind Aufträge.** Von eingebaut zu betrieben oder extern wird mit Vorschau,
    Prüfung und Weg zurück umgestellt.
 
-Technisch beschreibt jeder Adapter, was er **anbietet** und was er **braucht**, und ob er
-als Container oder VM läuft. Beispiel: Eine Anwendung braucht „Anmeldung per OIDC“; OpsTend
+Technisch beschreibt jeder Adapter, was er **anbietet** und was er **braucht**, welche
+Dienste der Flotte er **nutzt** (OpsTend gibt ihm deren Adresse und einen eigenen
+Schlüssel), und ob er als Container oder VM läuft. Beispiel: Eine Anwendung braucht „Anmeldung per OIDC“; OpsTend
 legt beim jeweiligen Anbieter den Client an, trägt ihn ein und räumt ihn beim Entfernen
 wieder ab. Gruppen des Identitätsdienstes werden auf Rollen abgebildet, auch auf die von
 OpsTend selbst.
@@ -162,7 +166,11 @@ Stand dieser Stufe:
    Gruppen, Notfall-Konto bleibt), dann OpenBao, Zugangs-Vermittler, Modell-Dienst.
 5. FreeIPA und authentik als von OpsTend betriebene Dienste.
 
-## OpenBao: entschieden, noch nicht gebaut
+## OpenBao
+
+Gebaut; siehe [Geheimnisse und OpenBao](geheimnisse.md). Ein neues OpsTend richtet es
+selbst als Systemdienst ein; einer aktualisierten Flotte wird der Umzug ihrer Geheimnisse
+als Auftrag angeboten.
 
 **Entsiegeln.** OpenBao startet nach jedem Neustart versiegelt. Es gibt beide Wege:
 

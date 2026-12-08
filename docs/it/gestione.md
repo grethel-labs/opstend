@@ -28,6 +28,22 @@ flotta](backup.md#fuori-dalla-flotta): la copia più recente di OpsTend va allor
 insieme ai backup delle tue applicazioni. Vedi
 [ripristino dopo un disastro](ripristino-dopo-disastro.md).
 
+## Requisiti
+
+Misurato su un'installazione con una sola macchina e 1 GB di memoria:
+
+- **OpsTend** stesso (app web, automazione e agente root) usava circa 250 MB: il servizio
+  circa 180 MB, l'agente circa 75 MB. Un controller di una flotta più grande ne usa di più
+  (circa 350 MB misurati su uno con diverse macchine e applicazioni).
+- **OpenBao**, il servizio di segreti che OpsTend esegue, usava circa 25 MB una volta
+  aperto e meno di 50 MB al massimo con centinaia di segreti; OpsTend gli riserva 128 MB
+  ([dettagli](segreti.md#memoria-e-installazioni-piccole)).
+- **Una macchina con 1 GB** esegue quindi OpsTend e OpenBao. Prevedi in più la memoria
+  delle tue applicazioni; OpsTend mette un'applicazione solo su un host che ha spazio per
+  lei.
+- Disco: OpsTend ha bisogno di qualche centinaio di MB; i dati di OpenBao restano a pochi
+  MB.
+
 ## Installare
 
 ```sh
@@ -58,7 +74,9 @@ l'impronta del certificato web del nodo.
 Apri il link di configurazione. Scegli che cosa deve essere questa macchina:
 
 - **Un nuovo OpsTend** – crea l'account amministratore. Questa macchina avvia il
-  cluster.
+  cluster. OpsTend esegue poi da solo il suo servizio di segreti, OpenBao, su un host
+  adatto - non devi fare nulla; oppure spunta **Usa invece il mio OpenBao o Vault**
+  ([segreti](segreti.md)).
 - **Collega al mio OpsTend esistente** – incolla un codice di connessione dal tuo
   OpsTend (**Cluster e ruoli → Collega un nodo**, valido una volta per 30 minuti). La
   macchina si riavvia come membro; accedi con il tuo account esistente.

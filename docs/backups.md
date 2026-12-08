@@ -117,7 +117,7 @@ somewhere else, with [restic](https://restic.net):
 
 - **Encrypted before it leaves.** A new repository gets a password made by OpsTend and
   shown once; keep it with your [recovery code](disaster-recovery.md). With it, restic
-  reads the copies even without OpsTend. OpsTend stores it like every secret.
+  reads the copies even without OpsTend. OpsTend keeps it with its own access data, so it can restore OpenBao from there too.
 - **Only what is new is sent**, and identical data is stored once.
 - **S3** (AWS and compatible services such as Garage; give a region only if your provider
   asks for one) or **SFTP**. For SFTP you enter the server's host key

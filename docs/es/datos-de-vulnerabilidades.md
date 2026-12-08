@@ -149,6 +149,20 @@ adaptador tuyo aprobado, por ejemplo con tu compilación del servicio o una imag
 espejo del registro. Cuando hay más de uno, la tarjeta pregunta cuál; uno al que le falta
 parte del contrato aparece con lo que le falta y no se ofrece.
 
+### Aplicaciones que usan el servicio
+
+Una aplicación que dice `uses: [{slot: vulnerability-data}]` en su adaptador recibe el
+servicio sin que nadie escriba una dirección ni una clave: las variables
+`OPSTEND_VULNERABILITY_DATA_URL`, `OPSTEND_VULNERABILITY_DATA_TOKEN` y, para un servicio
+con una autoridad propia, `OPSTEND_VULNERABILITY_DATA_CA_FILE`. La clave se crea solo para
+esa aplicación, se guarda sellada como todo secreto, no se muestra ni se registra nunca, y
+se desactiva cuando se elimina la aplicación. La red de la aplicación sigue cerrada salvo
+la única dirección y el único puerto del servicio. OpsTend lo mantiene correcto cuando el
+servicio se mueve o cambia su clave. Funciona con un servicio que OpsTend ejecuta y cuyo
+adaptador tiene las acciones `client-key-add` y `client-key-revoke`; con otro, OpsTend lo
+dice y no entrega su propia clave. Detalles:
+[Services an application uses](../reference/interfaces.md#services-an-application-uses).
+
 ## Tu propio servicio
 
 **Conectar tu propio servicio** pide la dirección, una clave y, si el certificado del
@@ -188,8 +202,8 @@ puntuaciones EPSS y responde con una petición por host o imagen. OpsTend le env
   actualizar su aplicación.
 
 No se envía nada más: ni nombres de host, ni direcciones, ni configuración. La clave que
-envía OpsTend se guarda cifrada en el almacén propio de OpsTend, llene lo que llene la
-ranura de secretos, y no aparece en ninguna tarea, registro ni respuesta de la API.
+envía OpsTend se guarda en OpenBao con los secretos de los demás servicios, solo OpsTend
+la lee, y no aparece en ninguna tarea, registro ni respuesta de la API.
 
 ## Sin datos
 

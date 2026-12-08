@@ -64,6 +64,10 @@
  "No vulnerability data exists for {count} system packages of {what} ({kind}): nothing is known about them.": [
   "No vulnerability data exists for {count} system package of {what} ({kind}): nothing is known about it."
  ],
+ "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secrets move into it; each is read back before it leaves the built-in store, and the way back restores them.": [
+  "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secret moves into it; it is read back before it leaves the built-in store, and the way back restores it.",
+  "n"
+ ],
  "Rebooting it now would leave {left} of {needed} needed controllers. Wait until the others are healthy.": [
   "Rebooting it now would leave {left} of {needed} needed controller. Wait until the others are healthy.",
   "needed"

@@ -17,12 +17,19 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import Field
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from opstend.core.models import Model
 from opstend.deploy.spec import EnvVar, Exposure, HealthSpec, PortSpec, ServiceSpec, VolumeSpec
 from opstend.system_services import Slot
-from opstend.workloads.models import DeviceRequest, Egress, NetworkPolicy, Resources, Workload
+from opstend.workloads.models import (
+    DeviceRequest,
+    Egress,
+    NetworkPolicy,
+    Resources,
+    Use,
+    Workload,
+)
 
 CATALOG_DIR = Path(__file__).resolve().parent.parent / "catalog"
 
@@ -144,6 +151,9 @@ class Adapter(Model):
     # Slots this software fills for the whole system. Such an application is a system
     # service; one that provides nothing is independent.
     provides: list[Slot] = Field(default_factory=list)
+    # Services of the fleet this software uses (`ai-model`, `vulnerability-data`). OpsTend
+    # gives it their address and its own key as environment variables.
+    uses: list[Use] = Field(default_factory=list)
     services: list[ServiceSpec]
     settings: list[Setting] = Field(default_factory=list)
     files: list[ConfigFile] = Field(default_factory=list)
@@ -158,6 +168,27 @@ class Adapter(Model):
     notes: list[str] = Field(default_factory=list)
     first_start: FirstStart | None = None
     origin: str | None = None  # repository the adapter was drafted from
+
+    @model_serializer(mode="wrap")
+    def _leave_out_what_is_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """An adapter that uses no service is written as it was before `uses` existed: a
+        node of an earlier version reads stored adapters strictly and would refuse one
+        with a key it does not know."""
+        data: dict[str, Any] = handler(self)
+        if not data.get("uses"):
+            data.pop("uses", None)
+        return data
+
+    @model_validator(mode="after")
+    def _uses_are_sound(self) -> Adapter:
+        slots = [u.slot for u in self.uses]
+        if len(set(slots)) != len(slots):
+            raise ValueError("uses: every service is listed once")
+        names = {s.name for s in self.services}
+        for use in self.uses:
+            if use.service is not None and use.service not in names:
+                raise ValueError(f"uses: {use.slot} names the unknown service {use.service}")
+        return self
 
     def instantiate(
         self, workload_id: str, name: str, values: dict[str, Any], secret_ids: dict[str, str]
@@ -203,7 +234,10 @@ class Adapter(Model):
             name=name,
             adapter=self.id,
             adapter_version=self.version,
-            definition=self.model_dump(mode="json"),
+            # Without `uses`, which is in `uses` below: a node of an earlier version reads
+            # this strictly, and the application's record carries what it needs.
+            definition=self.model_dump(mode="json", exclude={"uses"}),
+            uses=[u.model_copy() for u in self.uses],
             services=services,
             settings=settings,
             secrets=secrets,

@@ -295,6 +295,101 @@ serves; it counts every application in the list as reached from the internet. Wi
 an entry and without *I run a reverse proxy myself* the list is empty (`provider` is
 `none`): public entries that are still stored are served by nothing.
 
+## Services an application uses
+
+An application says which services of the fleet it uses with `uses` in its
+[adapter](adapter.md), and nobody types an address or a key:
+
+```yaml
+uses:
+  - slot: vulnerability-data   # or: ai-model
+    required: false            # true: not installed or started without it
+    service: app               # the service of the application that gets the variables
+  - slot: ai-model
+    scope: local               # local (default), subscription or cloud; ai-model only
+```
+
+Only `ai-model` and `vulnerability-data` can be used; any other id is refused when the
+adapter is checked, and the error lists the ones that can. Each slot is named once.
+
+**How far the key of the AI model service reaches.** `scope` (only for `ai-model`; for
+`vulnerability-data` it is refused, its key can only read) is one of `local` (default: the
+models of this machine), `subscription` (also the AI subscriptions signed in to the
+gateway) or `cloud` (also cloud models). Anything above `local` lets the application spend
+your subscriptions and the credit behind them, so it is said in plain words when the
+application is installed, is shown on its page, and a person has to approve it: the install
+job always waits for approval, and a later connection that would give a farther key (a
+service that came after the application, a changed `scope`) is a job that waits for a
+person whatever the automation rules say. Changing the `scope` in the adapter is the same
+job; it gives a new key and switches the old one off after the change worked. A key that is
+only replaced at the scope a person approved (it was refused, or the service moved) needs
+no new approval.
+
+**What the application gets.** On installation, and again whenever something changes,
+OpsTend gives the named container (all of them when `service` is empty):
+
+| Variable | Value |
+| --- | --- |
+| `OPSTEND_<SLOT>_URL` | The base address of the service (`<SLOT>` is the slot in capitals with underscores: `VULNERABILITY_DATA`, `AI_MODEL`) |
+| `OPSTEND_<SLOT>_TOKEN` | A key made for this application alone. It is a secret of the application: sealed, never shown, never logged |
+| `OPSTEND_<SLOT>_CA_FILE` | Path of a file with the certificate authority to trust (`/run/secrets/opstend-<slot>-ca.pem`); only for a service that speaks TLS with an authority of its own |
+
+The key is sent as `Authorization: Bearer <key>`. The application's network stays
+closed: its outbound proxy (or, with internet access, its network) may reach the one
+address and port of the service and nothing else there, in the proxy and in the host's
+workload firewall. The service must be reachable at an IPv4 address.
+
+The application and the service may run on the same host. A service with the two key
+actions publishes its ports on a network that Podman does not isolate from the others
+(Podman would drop an application's connection to a published port of its own host);
+OpsTend's firewall closes it instead, so that only connections to a published port get in,
+and of the applications on that host only
+from one that was given this way (or may reach the local network).
+
+**When something changes.** OpsTend keeps what it wired with the application and
+compares it with the services as they are. When a service moves or its address changes,
+the application is connected again (job `workload.rewire`, a backup first, tried on a
+copy of the data, back on failure) and keeps its key. When the service is another one
+(its authority changed) or refuses the key, the application gets a new key and the old
+one is switched off after the change worked. **Give new keys** (`POST
+/api/workloads/{id}/rewire` with `rotate`) does that on purpose. When the application is
+removed, its keys are switched off and deleted; a service that cannot be asked at that
+moment is asked again until it answers.
+
+**When there is no such service.** The application page and the preview say so, in the
+reader's language. With `required: false` (the default) it starts without the service
+and is connected when one is there; with `required: true` it is not installed or started.
+
+**Older nodes.** An application that uses a service runs only on hosts whose OpsTend
+keeps it wired (node feature `service-uses`). While an older node is in the fleet,
+nothing is wired and an adapter that names a service is not stored: an older node would
+refuse it.
+
+**What a service must offer** so that OpsTend can give each application a key of its
+own. OpsTend never hands on its own key. The service is an adapter OpsTend runs, with two
+actions of the adapter (see `actions`), run in a one-off container beside the service:
+
+| Action id | Command | Must |
+| --- | --- | --- |
+| `client-key-add` | the action's command, then `--scope <scope> --` (only for the AI model service: `local`, `subscription` or `cloud`, nothing else is ever passed), then the name of the client | make a key that opens this service only, with the least right it needs (read; for the AI model service no farther than the scope), and print it alone on the **first line** of its output. A name that exists already is refused (exit 1) |
+| `client-key-revoke` | the action's command, then the same name | switch that key off, and no other, without a restart. It must succeed when the key is switched off already or the service never saw the name (for example after its data was made anew), so that OpsTend can repeat it until it knows it was heard |
+
+The name is made by OpsTend (`<application>-<8 hex digits>`; lowercase letters, digits and
+dashes, at most 63) and is new for every key, also after a failed try; a service may use a
+name only once. It is appended as the last argument, and a command should end in `--` so that the name
+is never taken for an option; the advisories service has the actions `client-key-add` (`advisories key add --scope read --`)
+and `client-key-revoke` (`advisories key revoke --scope read --if-exists --`), the AI
+gateway `client-key-add` (`gateway client-key-add`, OpsTend adds `--scope <scope> -- <name>`) and
+`client-key-revoke` (`gateway client-key-revoke`). OpsTend asks `GET <url>/models` with the
+key to see that the gateway still accepts it (200; 401 for a revoked key). When a try to
+make a key fails, OpsTend switches that name off again. When a service has lost its keys,
+it refuses the application's key; OpsTend finds that (it asks the service with the key
+every ten minutes), proposes the job `workload.rewire` and the application gets a new key.
+
+The service finds the key by comparing in constant time, and keeps the keys apart per
+client. A service whose adapter does not have the actions yet is reported to the person ("needs an
+update"), and the application is not given a shared key instead.
+
 ## Not built
 
 **WebAuthn** passkeys; **ACME** certificates for OpsTend's own web app (published

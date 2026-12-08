@@ -400,10 +400,15 @@ RULES = HostRules(
 def test_the_entry_reaches_exactly_the_published_port_and_nothing_else_private():
     table = isolation.rules(NETWORKS, RULES)
     forward = table.split("chain forward")[1].split("chain guard")[0]
-    way = 'iifname "podman3" ip daddr 192.168.1.21 tcp dport 8096 accept'
+    # By the address the sender used: a port of this host itself is forwarded on to a
+    # container, and then only the original destination still names it.
+    way = (
+        'iifname "podman3" meta l4proto tcp ct original ip daddr 192.168.1.21 '
+        "ct original proto-dst 8096 accept"
+    )
     assert way in forward
     assert forward.index(way) < forward.index("10.0.0.0/8"), "before private networks are dropped"
-    assert "podman4" not in way and forward.count("tcp dport") == 1
+    assert "podman4" not in way and forward.count("proto-dst") == 1
     # The entry's network is still closed to every other private address.
     drop = next(line for line in forward.splitlines() if "192.168.0.0/16" in line)
     assert '"podman3"' in drop and drop.strip().endswith("drop")

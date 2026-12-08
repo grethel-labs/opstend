@@ -77,12 +77,13 @@ function NewOpsTend({ code, codeField, onBack, onDone }: { code: string; codeFie
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
+  const [ownVault, setOwnVault] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function submit() {
     if (password !== again) return setError(t("The two passwords differ."));
     setError(null);
     try {
-      await api.post("/api/setup", { username, password, code });
+      await api.post("/api/setup", { username, password, code, secrets: ownVault ? "own" : "openbao" });
       onDone();
     } catch (e) {
       setError(String((e as Error).message));
@@ -96,6 +97,13 @@ function NewOpsTend({ code, codeField, onBack, onDone }: { code: string; codeFie
       <label className="lbl">{t("Password")}<span className="help">{t("At least 12 characters")}</span>
         <input className="field" type="password" name="new-password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
       <label className="lbl">{t("Repeat the password")}<input className="field" type="password" name="repeat-password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
+      <div className="stack small" data-testid="setup-secrets">
+        <b>{t("Secrets")}</b>
+        <span className="muted">{ownVault
+          ? t("You enter your own OpenBao or Vault under Settings, Secrets after signing in. Nothing is installed; until then, applications that need a secret wait.")
+          : t("OpsTend runs its secrets service, OpenBao, for the passwords and keys of your applications and services. It installs, seals, backs up and repairs it by itself; there is nothing for you to do.")}</span>
+        <label className="chk"><input type="checkbox" name="own-vault" checked={ownVault} onChange={(e) => setOwnVault(e.target.checked)} />{t("Use my own OpenBao or Vault instead")}</label>
+      </div>
       {error && <div className="banner warn">{error}</div>}
       <div className="row"><button type="button" className="btn ghost" onClick={onBack}>{t("Back")}</button><button className="btn primary" disabled={!username || password.length < 12 || !again}>{t("Create account")}</button></div>
     </form>

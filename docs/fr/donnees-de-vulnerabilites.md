@@ -154,6 +154,20 @@ votre miroir de registre. Quand il y en a plusieurs, la carte demande lequel ; u
 adaptateur à qui manque une partie du contrat est listé avec ce qui lui manque et n'est
 pas proposé.
 
+### Applications qui utilisent le service
+
+Une application qui indique `uses: [{slot: vulnerability-data}]` dans son adaptateur
+reçoit le service sans que personne ne saisisse une adresse ou une clé : les variables
+`OPSTEND_VULNERABILITY_DATA_URL`, `OPSTEND_VULNERABILITY_DATA_TOKEN` et, pour un service
+avec sa propre autorité, `OPSTEND_VULNERABILITY_DATA_CA_FILE`. La clé est créée pour cette
+seule application, conservée scellée comme tout secret, jamais affichée ni journalisée, et
+désactivée quand l'application est supprimée. Le réseau de l'application reste fermé, sauf
+l'unique adresse et l'unique port du service. OpsTend maintient cela à jour quand le
+service se déplace ou que sa clé change. Cela fonctionne pour un service qu'OpsTend
+exécute et dont l'adaptateur a les actions `client-key-add` et `client-key-revoke` ; pour
+un autre, OpsTend le dit et ne transmet pas sa propre clé. Détails :
+[Services an application uses](../reference/interfaces.md#services-an-application-uses).
+
 ## Votre propre service
 
 **Connecter votre propre service** demande l'adresse, une clé et, si le certificat du
@@ -192,10 +206,10 @@ répond en une requête par hôte ou par image. OpsTend lui envoie :
   GitHub et garde chaque réponse six heures. Un service qui ne sait pas répondre
   à ces questions (advisories 1.0.0 et antérieurs) sert toujours l'analyse ; la carte des versions indique qu'il faut mettre à jour son application.
 
-Rien d'autre n'est envoyé : pas de noms d'hôtes, pas d'adresses, pas de configuration.
-La clé qu'envoie OpsTend est gardée chiffrée dans le magasin propre d'OpsTend, quoi qui
-remplisse l'emplacement des secrets, et n'apparaît dans aucune tâche, aucun journal ni
-aucune réponse de l'API.
+Rien d'autre n'est envoyé : aucun nom d'hôte, aucune adresse, aucune configuration. La
+clé qu'envoie OpsTend est gardée dans OpenBao avec les secrets des autres services, seul
+OpsTend la lit, et elle n'apparaît dans aucune tâche, aucun journal ni aucune réponse de
+l'API.
 
 ## Sans données
 

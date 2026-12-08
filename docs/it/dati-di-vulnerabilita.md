@@ -149,6 +149,20 @@ adattatore approvato, ad esempio con la tua build del servizio o un'immagine dal
 mirror del registry. Quando ce n'è più di uno, la scheda chiede quale; uno a cui manca una
 parte del contratto viene elencato con ciò che gli manca e non viene offerto.
 
+### Applicazioni che usano il servizio
+
+Un'applicazione che dice `uses: [{slot: vulnerability-data}]` nel suo adattatore riceve il
+servizio senza che nessuno digiti un indirizzo o una chiave: le variabili
+`OPSTEND_VULNERABILITY_DATA_URL`, `OPSTEND_VULNERABILITY_DATA_TOKEN` e, per un servizio
+con un'autorità propria, `OPSTEND_VULNERABILITY_DATA_CA_FILE`. La chiave è creata solo per
+quell'applicazione, conservata sigillata come ogni segreto, mai mostrata né registrata, e
+disattivata quando l'applicazione viene rimossa. La rete dell'applicazione resta chiusa
+tranne l'unico indirizzo e l'unica porta del servizio. OpsTend lo mantiene corretto quando
+il servizio si sposta o la sua chiave cambia. Funziona per un servizio che OpsTend esegue e
+il cui adattatore ha le azioni `client-key-add` e `client-key-revoke`; per un altro,
+OpsTend lo dice e non cede la propria chiave. Dettagli:
+[Services an application uses](../reference/interfaces.md#services-an-application-uses).
+
 ## Il tuo servizio
 
 **Collega un tuo servizio** chiede l'indirizzo, una chiave e, se il certificato del
@@ -186,10 +200,10 @@ EPSS e risponde con una richiesta per host o immagine. OpsTend gli invia:
   non sa rispondere a queste domande (advisories 1.0.0 e precedenti) continua a servire la scansione; la scheda delle versioni dice di aggiornare la sua
   applicazione.
 
-Non viene inviato nient'altro: né nomi di host, né indirizzi, né configurazione. La
-chiave che OpsTend invia è conservata cifrata nell'archivio proprio di OpsTend,
-qualunque cosa riempia lo slot dei segreti, e non compare in nessuna operazione, log o
-risposta dell'API.
+Nient'altro viene inviato: nessun nome di host, nessun indirizzo, nessuna
+configurazione. La chiave che OpsTend invia è conservata in OpenBao con i segreti degli
+altri servizi, la legge solo OpsTend, e non compare in nessuna operazione, nessun log e
+nessuna risposta dell'API.
 
 ## Senza dati
 

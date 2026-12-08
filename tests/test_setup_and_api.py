@@ -233,3 +233,26 @@ def test_the_first_account_speaks_the_language_of_the_setup_page(monkeypatch, he
         assert r.status_code == 200, r.text
         assert r.json()["lang"] == lang
         assert rt.store.get("user", "admin")["lang"] == lang
+
+
+@pytest.mark.parametrize(("secrets", "provider", "chosen_by"),
+                         [("openbao", "managed", "admin"), ("own", "external", "")])  # fmt: skip
+def test_the_first_account_chooses_where_secrets_are_kept(
+    monkeypatch, secrets, provider, chosen_by
+):
+    from fastapi.testclient import TestClient
+
+    from opstend import secretstore
+    from opstend.api.app import build_app
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as client:
+        monkeypatch.setattr(rt, "fresh", lambda: True)
+        body = {"username": "Admin", "password": "long enough password", "code": "",
+                "secrets": secrets}  # fmt: skip
+        assert client.post("/api/setup", json=body).status_code == 200
+        settings = secretstore.load(rt)
+        # The choice of OpsTend running OpenBao approves its setup job (`secretstore.setup`).
+        assert (settings.provider, settings.chosen_by) == (provider, chosen_by)

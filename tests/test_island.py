@@ -41,6 +41,10 @@ from wired import followed
 PASSWORD = "correct horse battery"
 
 
+NOON = datetime(2026, 11, 30, 11, 0, tzinfo=UTC)  # 12:00 in Berlin
+NIGHT = datetime(2026, 11, 30, 2, 0, tzinfo=UTC)  # 03:00 in Berlin
+
+
 def workload(wid="shop", host="linux:far", state="running"):
     return Workload.model_validate(
         {"id": wid, "name": wid.title(), "host_id": host, "state": state, "services": []}
@@ -50,7 +54,10 @@ def workload(wid="shop", host="linux:far", state="running"):
 class Fake:
     """A node and its machine, as an island sees them."""
 
-    def __init__(self, tmp_path=None, policy=None):
+    def __init__(self, tmp_path=None, policy=None, now=NOON):
+        # The island's clock is fixed: daily backups wait for the night (01:00-05:00 in
+        # Berlin), so at which hour the tests run must not decide how many are made.
+        self.now = now
         self.silent = 0.0
         self.heard = True  # a leader's word arrived since this process started
         self.policy = policy if policy is not None else Policy()
@@ -82,7 +89,7 @@ class Fake:
             check=self.check,
         )
         path = tmp_path / "island.json" if tmp_path else None
-        self.island = island.Island(self.host, island.Journal(path))
+        self.island = island.Island(self.host, island.Journal(path, now=lambda: self.now))
 
     async def check(self, w, _runner, _before):
         result = self.results.pop(0) if self.results else ProbeResult.HEALTHY
@@ -274,7 +281,7 @@ async def test_with_the_kill_switch_on_nothing_changes():
 async def test_the_budget_counts_what_the_cluster_did_before():
     policy = Policy(budget=Budget(max_actions=2, per_minutes=60, cooldown_minutes=0))
     fake = Fake(policy=policy)
-    now = datetime.now(UTC)
+    now = fake.now
     fake.jobs = [now - timedelta(minutes=20), now - timedelta(minutes=10)]
     await fake.cut_off()
     await fake.rounds([ProbeResult.UNHEALTHY] * 3)
@@ -780,6 +787,27 @@ async def test_backups_made_while_cut_off_are_handed_to_the_cluster(tmp_path):
     assert [b["id"] for b in fake.sent[0]["backups"]] == [ident]
     assert fake.island.journal.data["backups"] == [], "the cluster's now: the island prunes none"
     assert island.Journal(tmp_path / "island.json").data["backups"] == []
+
+
+async def test_a_scheduled_backup_of_the_night_is_handed_over_like_any_other(tmp_path):
+    """The daily backup of a cut-off node is made in the night, once, and goes to the
+    cluster with the others; by day nothing is due."""
+    for now, count in ((NOON, 0), (NIGHT, 1)):
+        fake = Fake(tmp_path / str(count), policy=Policy(island_backups=True), now=now)
+        (tmp_path / str(count)).mkdir()
+        fake.apps = [Workload.model_validate(SHOP)]
+
+        async def backup(w, ident, fake=fake):
+            fake.backups.append(ident)
+            return {"bytes": 10, "format": "restic", "record": island_backup(id=ident)}
+
+        fake.host.backup = backup
+        await fake.cut_off()
+        await fake.island.check_round()
+        assert len(fake.backups) == count, now
+        fake.silent = 0.0
+        await fake.island.tick(1.0)
+        assert [b["id"] for b in fake.sent[0]["backups"]] == fake.backups
 
 
 async def test_the_leader_lists_an_islands_backups_with_the_applications(monkeypatch):
