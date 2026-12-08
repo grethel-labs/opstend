@@ -3502,5 +3502,6 @@
  "{host} has not answered for 10 minutes. {name} needs {needs}. No other host qualifies: {hosts}. It starts again by itself when {host} is back.": "{host} no responde desde hace 10 minutos. {name} necesita {needs}. Ningún otro host sirve: {hosts}. Se vuelve a iniciar sola cuando {host} regrese.",
  "{host} has not answered for 10 minutes. {name} needs {needs}. There is no other host in the fleet. It starts again by itself when {host} is back.": "{host} no responde desde hace 10 minutos. {name} necesita {needs}. No hay ningún otro host en la flota. Se vuelve a iniciar sola cuando {host} regrese.",
  "{host} is no longer part of the fleet. {name} needs {needs}. No other host qualifies: {hosts}.": "{host} ya no forma parte de la flota. {name} necesita {needs}. Ningún otro host sirve: {hosts}.",
- "{host} is no longer part of the fleet. {name} needs {needs}. There is no other host in the fleet.": "{host} ya no forma parte de la flota. {name} necesita {needs}. No hay ningún otro host en la flota."
+ "{host} is no longer part of the fleet. {name} needs {needs}. There is no other host in the fleet.": "{host} ya no forma parte de la flota. {name} necesita {needs}. No hay ningún otro host en la flota.",
+ "Podman is not installed on it yet: it is installed with the application, and its version must then be {needed} or newer": "Podman todavía no está instalado: se instala con la aplicación y su versión debe ser entonces {needed} o más reciente"
 }
