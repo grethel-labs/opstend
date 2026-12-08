@@ -712,7 +712,7 @@ def due(rt: Runtime, refused: set[str] | None = None) -> list[dict[str, Any]]:
                        service=title)
                 )  # fmt: skip
             if x is None:
-                reasons.append(tr("A {service} service is available now", service=title))
+                reasons.append(tr("The {service} service is available now", service=title))
             elif not _same(x, found):
                 reasons.append(tr("The {service} service is another one now", service=title))
             elif (x.url, x.address, x.port) != (found.url, found.address, found.port):
@@ -800,7 +800,7 @@ def status(rt: Runtime, w: Workload) -> list[dict[str, Any]]:
             provided(rt, use.slot)
             if x is None:
                 entry["text"] = tr(
-                    "A {service} service is available now. {name} is connected to it next.",
+                    "The {service} service is available now. {name} is connected to it next.",
                     service=_title(use.slot),
                     name=w.name,
                 )
@@ -815,7 +815,8 @@ def notes(rt: Runtime, w: Workload) -> list[Any]:
     should be. Sandboxes are not connected, so there is nothing to say."""
     if w.environment != Environment.PRODUCTION:
         return []
-    return [x["text"] for x in status(rt, w) if "text" in x]
+    said = {str(x["text"]): x["text"] for x in status(rt, w) if "text" in x}
+    return list(said.values())
 
 
 def preview(rt: Runtime, w: Workload) -> tuple[Any, list[Any]]:

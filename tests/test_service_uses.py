@@ -1424,3 +1424,11 @@ async def test_an_application_is_not_sent_to_an_address_the_certificate_does_not
     )
     assert [x["workload"] for x in uses.due(world.rt)] == ["guard"]
     assert uses.notes(world.rt, w) == []
+
+
+def test_the_page_says_the_same_reason_once(world, monkeypatch):
+    """Found in the lab: with an older node both services gave the same sentence."""
+    world.consumer()
+    monkeypatch.setattr(uses, "status", lambda rt, w: [{"text": "Update first."}] * 2)
+    w = world.stored()
+    assert uses.notes(world.rt, w) == ["Update first."]
