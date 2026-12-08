@@ -724,3 +724,36 @@ def test_the_failed_application_that_holds_a_host_is_named_in_every_language(lan
         assert "git" in text and "solo" in text and "0.8" in text and "1.8" in text, (lang, text)
         for english in ("failed", "Remove", "only", "needed", "cannot take", "No host"):
             assert english not in text, (lang, english, text)
+
+
+def test_podman_is_installed_after_whoever_holds_the_package_manager(monkeypatch):
+    # Found live on a fresh Ubuntu 24.04: unattended-upgrades held the dpkg lock right
+    # after the first boot, apt gave up at once, and OpenBao could not be set up.
+    from opstend.workloads import hostprep
+
+    ran = []
+    monkeypatch.setattr(
+        hostprep.shutil, "which", lambda tool: "/usr/bin/x" if tool == "apt-get" else None
+    )
+    monkeypatch.setattr(hostprep.subprocess, "run", lambda argv, **kw: ran.append(argv))
+    assert "installed" in hostprep.ensure_podman()
+    assert [argv[0] for argv in ran] == ["apt-get", "apt-get"]
+    for argv in ran:
+        assert f"DPkg::Lock::Timeout={hostprep.LOCK_WAIT_S}" in argv, argv
+    assert hostprep.LOCK_WAIT_S >= 300
+
+
+def test_a_failed_preparation_says_what_failed_without_a_traceback(monkeypatch, capsys):
+    import subprocess
+
+    from opstend import cli
+    from opstend.workloads import hostprep
+
+    def fails():
+        raise subprocess.CalledProcessError(100, ["apt-get", "install", "podman"],
+                                            stderr=b"E: Unable to locate package podman\n")  # fmt: skip
+
+    monkeypatch.setattr(hostprep, "prepare", fails)
+    assert cli.main(["prepare-containers"]) == 1
+    err = capsys.readouterr().err
+    assert "Unable to locate package podman" in err and "Traceback" not in err

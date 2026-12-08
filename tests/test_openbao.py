@@ -1189,6 +1189,11 @@ async def test_openbao_down_is_an_incident_that_says_what_happens(rt, bao, monke
     monkeypatch.setattr(openbao, "TRANSPORT", httpx.MockTransport(down))
     reason, who = secretstore.trouble(rt)
     assert "cannot be reached" in reason and who == "opstend"
+    # Found live: in German the reason stayed English inside the translated incident.
+    from opstend import i18n
+
+    meta = i18n.capture({"reason": reason})["reason"]
+    assert i18n.render(meta, "de") != str(reason)
     # A person stopped it in OpsTend: it stays stopped (also through a restart of its
     # machine), so OpsTend does not claim to restart it, and a person starts it again.
     doc = rt.store.get("workload", "openbao") or {"id": "openbao", "adapter": "openbao"}

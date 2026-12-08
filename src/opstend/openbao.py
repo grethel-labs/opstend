@@ -20,6 +20,8 @@ from typing import Any
 
 import httpx
 
+from opstend.i18n import tr
+
 MOUNT = "opstend"  # KV v2: the secrets of applications live under apps/
 POLICY = "opstend"
 ROLE = "opstend"
@@ -117,14 +119,25 @@ class Client:
             with self._http(timeout) as http:
                 response = http.request(method, f"/v1/{path}", json=body, headers=headers)
         except httpx.HTTPError as exc:
-            raise Unreachable(f"OpenBao cannot be reached ({type(exc).__name__})") from exc
+            raise Unreachable(
+                tr("OpenBao cannot be reached ({error})", error=type(exc).__name__)
+            ) from exc
         if response.status_code == 503 and "sealed" in response.text:
-            raise Unavailable("OpenBao is sealed")
+            raise Unavailable(tr("OpenBao is sealed"))
         if response.status_code == 404 and method in ("GET", "LIST"):
             raise KeyError(path)
         if response.status_code >= 400:
             errors = "; ".join(response.json().get("errors", [])) if response.content else ""
-            raise Unavailable(f"OpenBao refused {path} ({response.status_code}) {errors}".strip())
+            raise Unavailable(
+                tr(
+                    "OpenBao refused {path} ({status}): {errors}",
+                    path=path,
+                    status=response.status_code,
+                    errors=errors,
+                )
+                if errors
+                else tr("OpenBao refused {path} ({status})", path=path, status=response.status_code)
+            )
         return response.json() if response.content else {}
 
     def _token(self) -> str:
@@ -140,7 +153,7 @@ class Client:
             self._expires = time.monotonic() + max(30, int(answer.get("lease_duration", 600)) - 30)
             return self.token
         if not self.role_id:
-            raise Unavailable("no credentials for OpenBao")
+            raise Unavailable(tr("no credentials for OpenBao"))
         answer = self.request(
             "POST",
             "auth/approle/login",

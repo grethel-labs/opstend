@@ -3452,5 +3452,9 @@
  "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secret moves into it; it is read back before it leaves the built-in store, and the way back restores it.": "OpsTend esegue OpenBao per i segreti di applicazioni e servizi, sigillato e salvato come ogni applicazione. Vi viene spostato {n} segreto; viene riletto prima di lasciare l'archivio integrato, e la via del ritorno lo ripristina.",
  "Update OpsTend on these nodes first: {names}. Until then the secrets stay in the built-in store, where they read them, and everything keeps working.": "Aggiorna prima OpsTend su questi nodi: {names}. Fino ad allora i segreti restano nell'archivio integrato, dove li leggono, e tutto continua a funzionare.",
  "Restore backups": "Ripristinare i backup",
- "{reason}. OpenBao was stopped in OpsTend and stays stopped until a person starts it again. Running applications keep running; starting or moving one that needs a secret waits until then.": "{reason}. OpenBao è stato fermato in OpsTend e resta fermo finché una persona non lo riavvia. Le applicazioni in esecuzione continuano a funzionare; avviare o spostare un'applicazione che ha bisogno di un segreto attende fino ad allora."
+ "{reason}. OpenBao was stopped in OpsTend and stays stopped until a person starts it again. Running applications keep running; starting or moving one that needs a secret waits until then.": "{reason}. OpenBao è stato fermato in OpsTend e resta fermo finché una persona non lo riavvia. Le applicazioni in esecuzione continuano a funzionare; avviare o spostare un'applicazione che ha bisogno di un segreto attende fino ad allora.",
+ "OpenBao cannot be reached ({error})": "OpenBao non è raggiungibile ({error})",
+ "OpenBao refused {path} ({status}): {errors}": "OpenBao ha rifiutato {path} ({status}): {errors}",
+ "OpenBao refused {path} ({status})": "OpenBao ha rifiutato {path} ({status})",
+ "no credentials for OpenBao": "nessuna credenziale per OpenBao"
 }

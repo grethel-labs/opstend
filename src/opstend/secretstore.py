@@ -573,10 +573,13 @@ def trouble(rt: Runtime) -> tuple[str, Literal["opstend", "stopped", "yours"]] |
     try:
         status = bao.status()
     except openbao.Unavailable as exc:
+        # The message itself, not str(exc): it keeps its template, so the incident is
+        # read in each person's language.
+        reason = exc.args[0] if exc.args and isinstance(exc.args[0], str) else str(exc)
         if settings.provider != "managed":
-            return str(exc), "yours"
+            return reason, "yours"
         doc = rt.store.get("workload", settings.workload) or {}
-        return str(exc), "stopped" if doc.get("keep_stopped") else "opstend"
+        return reason, "stopped" if doc.get("keep_stopped") else "opstend"
     if status.sealed and settings.unseal == "auto":
         return tr("OpenBao is sealed"), "opstend"
     return None
