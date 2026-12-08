@@ -49,6 +49,7 @@ from opstend.workloads.models import (
     sandbox_from,
 )
 from opstend.workloads.plan import candidates, isolation_summary, reservations
+from opstend.workloads.ports import Listener, read_listeners
 from opstend.workloads.updates import AppUpdates
 
 if TYPE_CHECKING:
@@ -161,6 +162,18 @@ def routes(
 
     def hosts() -> list[Host]:
         return rt.fleet().hosts()
+
+    async def listening(only: str | None = None) -> dict[str, list[Listener]]:
+        """What listens on each Linux host OpsTend manages, as the host itself says (a port
+        another program holds only the host knows). A host that cannot be asked is left
+        out: it is not called free, but not refused for it either.
+        """
+        wanted = [
+            h.id for h in hosts() if h.platform == Platform.LINUX and (only is None or h.id == only)
+        ]
+        runners = {i: r for i in wanted if (r := rt.host_runner(i)) is not None}
+        found = await asyncio.gather(*(read_listeners(r) for r in runners.values()))
+        return {i: seen for i, seen in zip(runners, found, strict=True) if seen is not None}
 
     def silent_hosts() -> set[str]:
         """Hosts whose nodes are all down."""
@@ -388,14 +401,17 @@ def routes(
     async def preview(req: manager.InstallRequest, _: Any = Depends(operator)) -> dict[str, Any]:
         """What installing would do: chosen host, other candidates with reasons, isolation and
         every step. Nothing changes. A host given in `host` gets every check a host OpsTend
-        picks gets (ports, memory, devices, architecture); if it does not fit, `host` is null
+        picks gets (ports, also those a program on the host itself holds, memory, devices,
+        architecture); if it does not fit, `host` is null
         and `problems` says why and what to do, and installing is refused the same way.
         """
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
         w, adapter_def = resolve(req, manager.secret_placeholders(found))
-        result: dict[str, Any] = manager.preview(w, adapter_def, hosts(), workloads())
+        result: dict[str, Any] = manager.preview(
+            w, adapter_def, hosts(), workloads(), await listening(w.host_id)
+        )
         # What happens to ports meant for the public, with and without an entry.
         _, notes = await entry_service.steps_for(rt.entry_ctx(), w, "")
         result["isolation"] = [*result["isolation"], *({"ok": False, "text": n} for n in notes)]
@@ -446,7 +462,7 @@ def routes(
         for service in w.services:
             if images and service.name in images:
                 service.image = images[service.name]
-        info = manager.preview(w, adapter_def, hosts(), workloads())
+        info = manager.preview(w, adapter_def, hosts(), workloads(), await listening(w.host_id))
         if info["host"] is None:
             raise HTTPException(409, info["problems"][0])
         blocked, used = uses.preview(rt, w)
@@ -503,7 +519,7 @@ def routes(
             [
                 Step(
                     action="workload.deploy",
-                    params={**(deploy or {}), "workload": w.id, "host": w.host_id},
+                    params={**(deploy or {}), "workload": w.id, "host": w.host_id, "fresh": True},
                 ),
                 *(
                     [Step(action="workload.first_start", params=waiting(w.id, long))]
@@ -584,7 +600,7 @@ def routes(
             )
         return out
 
-    def targets(w: Workload) -> list[dict[str, Any]]:
+    def targets(w: Workload, taken: dict[str, list[Listener]]) -> list[dict[str, Any]]:
         found = rt.adapters().get(w.adapter or "")
         managed = {n.host_id: n for n in rt.fleet().nodes() if n.host_id}
         others = [x for x in workloads() if x.id != w.id]
@@ -595,6 +611,7 @@ def routes(
             reservations(others),
             found.architectures if found else None,
             others,
+            taken,
         )
         out = []
         linux = {h.id for h in hosts() if h.platform == Platform.LINUX}
@@ -626,7 +643,7 @@ def routes(
             suggestion = f"{host.address.rsplit('.', 1)[0]}.x/24"
         return {
             "blockers": move_blockers(w),
-            "targets": targets(w),
+            "targets": targets(w, await listening()),
             "address": w.address,
             "address_hint": suggestion,
             "lan": w.exposure() != "internal",
@@ -987,13 +1004,18 @@ def routes(
                 raise HTTPException(422, str(exc)) from exc
             # With a new fixed address the ports are its own.
             wanted_there = w.model_copy(update={"address": moved_to})
-            choice = next((t for t in targets(wanted_there) if t["host_id"] == body.host), None)
+            taken = await listening(body.host)
+            choice = next(
+                (t for t in targets(wanted_there, taken) if t["host_id"] == body.host), None
+            )
             if choice is None:
                 problems.append(tr("Choose another host."))
             elif not choice["fits"]:
                 there = next(h for h in hosts() if h.id == body.host)
                 others = [x for x in workloads() if x.id != w.id]
-                problems.append(manager.not_there(wanted_there, there, choice["reasons"], others))
+                problems.append(
+                    manager.not_there(wanted_there, there, choice["reasons"], others, taken)
+                )
             try:
                 address = lan_address(body.address) if body.address else ""
             except ValueError as exc:

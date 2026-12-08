@@ -97,6 +97,15 @@ path "sys/seal-status"    { capabilities = ["read"] }
 OpsTend lo prova prima di salvarlo, poi **Spostali in OpenBao**. Fare l'unseal del tuo
 OpenBao è compito tuo.
 
+## Come le applicazioni ricevono i loro segreti
+
+OpsTend dà a un'applicazione i suoi segreti come segreti Podman, come variabili d'ambiente
+o come file. Quando un segreto cambia, OpsTend rimuove il vecchio segreto Podman e lo crea
+di nuovo; il container in esecuzione non ne risente. Podman rilegge un segreto dato come
+variabile d'ambiente al riavvio di un container, ma non un file montato; un semplice
+riavvio lascerebbe il vecchio valore nel file. Qui non succede: OpsTend sostituisce sempre
+il container, e il nuovo parte con il valore nuovo in entrambi i modi.
+
 ## Tornare indietro
 
 **Riportali nell'archivio di OpsTend** è un'operazione, come lo spostamento in OpenBao;
