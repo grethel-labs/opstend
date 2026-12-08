@@ -260,6 +260,10 @@ test("system services and applications are told apart", async ({ page }) => {
   await page.goto("/#/apps?tab=system");
   await expect(page.locator('[data-zorec="slot-notifications"]')).toContainText("Run by OpsTend");
   await expect(page.locator('[data-zorec="slot-storage"]')).toContainText("Not possible yet");
+  // The demo's ntfy server offers the slot, but no channel points at it; the entry is used.
+  await expect(page.locator('[data-zorec="slot-app-push"]')).toContainText("not in use");
+  await expect(page.locator('[data-zorec="slot-app-entry"]')).not.toContainText("not in use");
+  await expect(page.locator('[data-zorec="slot-backups"]')).toContainText("No copy outside the fleet yet.");
 });
 
 test("an application says what happens when its host is gone", async ({ page }) => {
