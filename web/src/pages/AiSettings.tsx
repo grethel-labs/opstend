@@ -51,7 +51,7 @@ export function AiSettings() {
   const t = useT();
   const lang = useLang();
   const isAdmin = useCan("admin");
-  const { data, reload } = useData<Data>(isAdmin ? "/api/zorec/settings" : null, ["zorec.selection"]);
+  const { data, reload } = useData<Data>(isAdmin ? "/api/zorec/settings" : null, ["zorec.settings", "zorec.selection"]);
   const [draft, setDraft] = useState<AISettings | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<string | null>(null);
