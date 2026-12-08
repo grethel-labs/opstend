@@ -128,6 +128,14 @@ async def check(
     return Check(ProbeResult.HEALTHY), restarts
 
 
+async def runs_anyway(w: Workload, runner: Runner) -> bool:
+    """Whether every container of an application stored as stopped runs: started outside
+    OpsTend, or by a restart of its machine before a stop kept them down."""
+    names = container_names(w)
+    found = await containers(w, runner)
+    return bool(names) and all(n in found and found[n].running for n in names)
+
+
 def service_id(workload_id: str) -> str:
     return f"wl-{workload_id}"
 
