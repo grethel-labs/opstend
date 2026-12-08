@@ -74,7 +74,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 **Pas encore**
 
 - Les hôtes qui ne sont ni une VM ou un conteneur d'un Proxmox VE géré ni un openSUSE avec snapper (machines physiques, racines ZFS) n'ont pas de chemin de retour après une mise à jour ; la tâche le dit avant de s'exécuter.
-- Sous Arch, les mises à jour de sécurité ne sont distinguées qu'avec la recherche intégrée, pas avec un service de données de vulnérabilités ; Arch Linux ARM n'a pas de source.
+- Arch Linux ARM n'a pas de source de données de vulnérabilités : ses mises à jour de sécurité ne sont pas distinguées.
 - Les notes de version ne sont lues que sur GitHub, ni sur d'autres plateformes ni dans des fichiers de changements ; les avis ne sont associés qu'à une version en service connue exactement.
 - Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public. Le retrait de l'accès public par OpsTend lui-même est construit et testé, mais n'a pas tourné sur les machines du labo.
 

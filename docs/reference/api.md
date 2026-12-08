@@ -112,13 +112,13 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/model-service` | admin | Stop running the model service: one job with a preview |
 | `GET /api/model-service/choices` | admin | For one host: every adapter that provides an AI model, whether it meets the contract for a model service OpsTend runs (`missing`: what it lacks, in plain words), and the models of each one that does: whether each fits (memory the model needs, or the adapter reserves, against the memory free there; a GPU render node for a GPU image), why not, how long its first start may take, and which is chosen first |
 | `POST /api/model-service/connect` | admin | Connect the model service OpsTend runs to Zorec again, for example after its model source was removed in the AI settings: one job that fetches the connection data, asks the service a real question and adds it |
-| `GET /api/vulnerability-data` | viewer | Where the security scan gets its vulnerability data: built in (osv.dev, CISA KEV and EPSS asked directly), a service OpsTend runs, or your own; and what the last scan used and how old that data was |
-| `PUT /api/vulnerability-data` | admin | Choose whether the scan asks the public services directly while the service does not answer |
+| `GET /api/vulnerability-data` | viewer | Where the security scan gets its vulnerability data: the service OpsTend runs, your own, or none (`provider`); what the last scan used and how old that data was; while there is no usable data, since when and why (`unavailable`); and the job that sets the service up while it is open (`pending`) |
+| `PUT /api/vulnerability-data` | admin | Deprecated: chose whether the scan asked osv.dev, KEV and EPSS directly while the service did not answer |
 | `POST /api/vulnerability-data/test` | admin | Ask a service for its status and send it one real query |
 | `PUT /api/vulnerability-data/external` | admin | Use a vulnerability data service that runs elsewhere |
-| `DELETE /api/vulnerability-data/external` | admin | Stop using your own service: the scan asks osv.dev, CISA KEV and EPSS directly again, and OpsTend forgets the key |
-| `POST /api/vulnerability-data/managed` | admin | Run the vulnerability data service on a host: one job with a preview |
-| `DELETE /api/vulnerability-data/managed` | admin | Go back to the built-in lookup and remove the service OpsTend runs, with the data it downloaded: one job with a preview |
+| `DELETE /api/vulnerability-data/external` | admin | Stop using your own service, and OpsTend forgets the key |
+| `POST /api/vulnerability-data/managed` | admin | Run the vulnerability data service on a host: one job with a preview, the same that self-management makes for a fleet without it |
+| `DELETE /api/vulnerability-data/managed` | admin | Stop using the service OpsTend runs and remove it, with the data it downloaded: one job with a preview |
 | `POST /api/vulnerability-data/managed/connection` | admin | Read the address and the certificate authority of the service OpsTend runs again, and let the scan use them: one job with a preview |
 | `POST /api/security/scan` | operator | Ask for a security scan now instead of waiting for the next one (every six hours) |
 | `GET /api/identity/oidc` | admin | How signing in with an identity provider is set up, without the client secret, and the callback addresses to register there |
@@ -1022,16 +1022,18 @@ Body (`Connect`):
 
 ### `GET /api/vulnerability-data`
 
-Where the security scan gets its vulnerability data: built in (osv.dev, CISA KEV
-and EPSS asked directly), a service OpsTend runs, or your own; and what the last
-scan used and how old that data was. Never the key.
+Where the security scan gets its vulnerability data: the service OpsTend runs,
+your own, or none (`provider`); what the last scan used and how old that data was;
+while there is no usable data, since when and why (`unavailable`); and the job
+that sets the service up while it is open (`pending`). Never the key.
 
 Role: **viewer**.
 
 ### `PUT /api/vulnerability-data`
 
-Choose whether the scan asks the public services directly while the service
-does not answer.
+Deprecated: chose whether the scan asked osv.dev, KEV and EPSS directly while
+the service did not answer. OpsTend no longer has that lookup; the option is
+accepted and changes nothing.
 
 Role: **admin**.
 
@@ -1039,7 +1041,7 @@ Body (`Options`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `fallback` | boolean | **required** | When the service does not answer: ask osv.dev, KEV and EPSS directly until it does |
+| `fallback` | boolean | **required** | Ignored: OpsTend no longer has a lookup of its own to fall back to |
 
 ### `POST /api/vulnerability-data/test`
 
@@ -1073,21 +1075,25 @@ Body (`opstend__api__vulnerability_api__External`):
 | `address` | string | **required** | https://host[:port]; plain http:// only inside your own network |
 | `key` | string |  | The key OpsTend sends. Left empty, the stored key stays |
 | `ca_pem` | string |  | Certificate authority to trust for this service (PEM), if not a public one. Left out while a service of yours is connected, the stored one stays |
-| `fallback` | boolean | `true` |  |
+| `fallback` | boolean | `false` | Ignored: OpsTend no longer has a lookup of its own to fall back to |
 
 ### `DELETE /api/vulnerability-data/external`
 
-Stop using your own service: the scan asks osv.dev, CISA KEV and EPSS directly
-again, and OpsTend forgets the key.
+Stop using your own service, and OpsTend forgets the key. From then on there is
+no vulnerability data, and the scan and the advisories of applications say so,
+until OpsTend runs the service (`POST /api/vulnerability-data/managed`) or you
+connect one again.
 
 Role: **admin**.
 
 ### `POST /api/vulnerability-data/managed`
 
-Run the vulnerability data service on a host: one job with a preview. It
-installs the application with a key OpsTend makes up, waits until its first load
-is complete (several gigabytes; the job says how far it is), asks it a real
-question and only then lets the scan use it. Until then nothing changes.
+Run the vulnerability data service on a host: one job with a preview, the same
+that self-management makes for a fleet without it. It installs the application
+with a key OpsTend makes up and seals at once, waits until its first load is
+complete (up to 1.5 GB, less without Ubuntu; the job says how far it is), asks it a real question and
+only then lets the scan use it. Until then nothing changes. Replaces your own
+service only at its last step.
 
 Role: **admin**.
 
@@ -1097,11 +1103,13 @@ Body (`opstend__api__vulnerability_api__Managed`):
 | --- | --- | --- | --- |
 | `host` | string |  | The host that runs the service. Left out, OpsTend chooses one with enough room |
 | `adapter` | string |  | The adapter to run it from: any that offers vulnerability data and meets the slot's contract. Left out, the curated one (advisories) |
+| `ecosystems` | list of string |  | What the service mirrors: names its adapter offers. Left out, what the fleet runs (the distributions of its hosts, Debian and Alpine for the images of applications, and the languages) |
 
 ### `DELETE /api/vulnerability-data/managed`
 
-Go back to the built-in lookup and remove the service OpsTend runs, with the
-data it downloaded: one job with a preview.
+Stop using the service OpsTend runs and remove it, with the data it downloaded:
+one job with a preview. From then on there is no vulnerability data, and the scan
+and the advisories of applications say so, until you set one up again.
 
 Role: **admin**.
 
@@ -2514,7 +2522,8 @@ Role: **operator**.
 Findings (vulnerabilities and hardening), most severe and most likely exploited
 first. `resolved`: findings a later scan no longer found, kept for 30 days with
 `resolved_at`. `source`: where the vulnerability data of the last scan came from
-and how old it was.
+and how old it was; while there is none, since when (`unreachable_since`) and why
+(`problem`).
 
 Role: **viewer**.
 

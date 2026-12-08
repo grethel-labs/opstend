@@ -52,6 +52,7 @@ Un'operazione destinata a sparire è segnalata nelle risposte dell'API con l'int
 | `GET /api/network/modules` | 4 dicembre 2026 | `GET /api/network/sources` (lo stesso elenco) | nessuno |
 | chiave di configurazione `integrations.unifi` | 4 dicembre 2026 | `integrations.network` con `type: unifi`; la vecchia chiave viene ancora letta e ripresa, con un avviso nel log | nessuno |
 | nomi di azioni `unifi.*` (per esempio `unifi.device_restart`) | 4 dicembre 2026 | `network.*`; i vecchi nomi eseguono le nuove azioni | nessuno |
+| `PUT /api/vulnerability-data` e il campo `fallback` di `PUT /api/vulnerability-data/external` | 6 dicembre 2026 | niente: OpsTend non interroga più da sé osv.dev, KEV ed EPSS, quindi non c'è nulla su cui ripiegare. Entrambi vengono accettati e non cambiano nulla; `fallback` nelle risposte è sempre `false` | nessuno |
 
 ## Sicurezza
 

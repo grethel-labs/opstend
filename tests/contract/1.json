@@ -1255,6 +1255,7 @@
    "required": [],
    "body": [
     "adapter",
+    "ecosystems",
     "host"
    ]
   },

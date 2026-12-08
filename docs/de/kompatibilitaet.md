@@ -54,6 +54,7 @@ nutzbar:
 | `GET /api/network/modules` | 4. Dezember 2026 | `GET /api/network/sources` (dieselbe Liste) | keiner gesetzt |
 | Konfigurationsschlüssel `integrations.unifi` | 4. Dezember 2026 | `integrations.network` mit `type: unifi`; der alte Schlüssel wird weiter gelesen und übernommen, mit einer Warnung im Log | keiner gesetzt |
 | Aktionsnamen `unifi.*` (etwa `unifi.device_restart`) | 4. Dezember 2026 | `network.*`; die alten Namen führen die neuen Aktionen aus | keiner gesetzt |
+| `PUT /api/vulnerability-data` und das Feld `fallback` von `PUT /api/vulnerability-data/external` | 6. Dezember 2026 | nichts: OpsTend fragt osv.dev, KEV und EPSS nicht mehr selbst, es gibt also nichts, worauf es ausweichen könnte. Beides wird angenommen und ändert nichts; `fallback` ist in Antworten immer `false` | keiner gesetzt |
 
 ## Sicherheit
 

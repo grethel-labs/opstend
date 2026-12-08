@@ -10,6 +10,11 @@ scores and answers over HTTP, so that OpsTend's scan needs no internet. OpsTend 
   same as "no findings".
 * ``GET /readyz`` and ``GET /v1/status``: whether its first load is complete, and how
   old its data is.
+* ``POST /v1/query`` with the ecosystem ``GIT`` and
+  ``GET /v1/repositories/github/{owner}/{name}/advisories``: OSV's records of an
+  application's source repository at a tag, and the advisories GitHub publishes for
+  it (see workloads.upstream). The service asks those sources and keeps the answers.
+* ``POST /v1/threats``: KEV and EPSS of the CVE ids of those advisories.
 
 Every request carries ``Authorization: Bearer <key>``. The key is never part of a log
 line or an error text. TLS is verified, against the stored certificate authority when
@@ -36,6 +41,7 @@ from opstend.security import scanner
 # One request carries at most this many packages; a service that finds it too large
 # (413) gets them in smaller parts.
 CHUNK = 1000
+THREATS = 1000  # CVE ids per question about KEV and EPSS
 SMALLEST = 50
 WAIT_MAX = 60.0  # how long a "too many requests" answer may ask OpsTend to wait
 UNMAPPED = "unmapped:"  # coverage label of what the service cannot map to any data
@@ -54,7 +60,7 @@ LEVELS = {
     "medium": Severity.MEDIUM,
     "high": Severity.HIGH,
     "critical": Severity.CRITICAL,
-    # Unknown is not harmless: shown as medium, like the built-in lookup does.
+    # Unknown is not harmless: shown as medium.
     "unknown": Severity.MEDIUM,
 }
 ORDER = [Severity.LOW, Severity.MEDIUM, Severity.HIGH, Severity.CRITICAL]
@@ -342,6 +348,41 @@ class Client:
             raise ValueError("not a CycloneDX document")
         return parse_report(_json(await self._call("POST", "/v1/report", bom)))
 
+    async def repository_advisories(self, repo: str) -> list[dict[str, Any]]:
+        """The security advisories GitHub publishes for `owner/name`, as GitHub writes
+        them; the service asks GitHub and keeps the answer for a while."""
+        owner, _, name = repo.partition("/")
+        path = (f"/v1/repositories/github/{quote(owner, safe='')}/{quote(name, safe='')}"
+                "/advisories")  # fmt: skip
+        data = _json(await self._call("GET", path, timeout=30.0))
+        if not isinstance(data, dict) or not isinstance(data.get("advisories"), list):
+            raise Unavailable(tr("its answer is not a list of advisories"))
+        return [a for a in data["advisories"] if isinstance(a, dict)]
+
+    async def osv_query(self, query: dict[str, Any]) -> dict[str, Any]:
+        """The service's answer to one query of the OSV API (`/v1/query`): for the
+        ecosystem GIT, OSV's records of a repository at a tag."""
+        data = _json(await self._call("POST", "/v1/query", query, timeout=30.0))
+        if not isinstance(data, dict):
+            raise Unavailable(tr("its answer is not JSON"))
+        return data
+
+    async def threats(self, cves: list[str]) -> dict[str, tuple[bool, float | None]]:
+        """KEV (listed or not) and EPSS score of CVE ids known from elsewhere."""
+        out: dict[str, tuple[bool, float | None]] = {}
+        for start in range(0, len(cves), THREATS):
+            data = _json(await self._call("POST", "/v1/threats",
+                                          {"cves": cves[start : start + THREATS]}))  # fmt: skip
+            for item in (data.get("threats") if isinstance(data, dict) else None) or []:
+                if not isinstance(item, dict) or not isinstance(item.get("cve"), str):
+                    continue
+                score = _part(item, "epss").get("score")
+                out[item["cve"]] = (
+                    _part(item, "kev").get("listed") is True,
+                    float(score) if isinstance(score, (int, float)) else None,
+                )
+        return out
+
     async def check(self) -> dict[str, Any]:
         """Prove that the service is usable: it is ready, and a real question gets a
         real answer. Returns what the page shows; raises `Unavailable` otherwise.
@@ -480,8 +521,8 @@ def gaps(report: Report, target: str, what: str = "") -> list[Finding]:
                         ),
                         part=f"packages:{c.ecosystem}:{what}",
                         advice=tr(
-                            "OSV has no data for this distribution (Fedora and Arch Linux are "
-                            "two of them). Keep it up to date: which known flaws its packages "
+                            "OSV has no data for this distribution (Fedora and Arch Linux ARM "
+                            "are two of them). Keep it up to date: which known flaws its packages "
                             "have cannot be told."
                         ),
                     )
@@ -502,7 +543,7 @@ def gaps(report: Report, target: str, what: str = "") -> list[Finding]:
                 part=f"packages:{c.ecosystem}:{what}",
                 advice=tr(
                     "Add {ecosystem} to the data the service mirrors, or let it ask osv.dev for "
-                    "what it does not have. OSV itself has no data for Fedora and Arch Linux.",
+                    "what it does not have. OSV itself has no data for Fedora and Arch Linux ARM.",
                     ecosystem=c.ecosystem,
                 ),
             )

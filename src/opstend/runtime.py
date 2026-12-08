@@ -777,6 +777,8 @@ class Runtime:
             with contextlib.suppress(OSError):
                 self._beacons = await discovery.listen_beacons(self._on_beacon)
         self._tasks.append(asyncio.create_task(self._loop(self._scan_when_asked, 2.0)))
+        if not self.demo:
+            self._tasks.append(asyncio.create_task(self._loop(self._recheck_service, 60.0)))
         if self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._demo_tick, 5.0)))
         for _ in range(40):
@@ -1530,7 +1532,15 @@ class Runtime:
                 None if self.demo else self.data_dir / "cache" / "upstream.json"
             )
         try:
-            notes = await upstream.lookup(w, found, Registry(), adapter, self._notes_cache)
+            missing = vulndata.gap(self)
+            notes = await upstream.lookup(
+                w, found, Registry(), adapter, self._notes_cache,
+                vulnerabilities=vulndata.client(self), since=missing["since"] if missing else "",
+            )  # fmt: skip
+            kept = self.store.get(upstream.KIND, w.id)
+            notes = upstream.keep_known(
+                notes, upstream.AppNotes.model_validate(kept) if kept else None
+            )
         except Exception as exc:
             log.exception("could not read the release notes of %s", w.id)
             # What was read before stays; the card says why the offered versions have none.
@@ -2047,6 +2057,8 @@ class Runtime:
         _ = self.policy  # pick up policy changes committed by other nodes
         if self.island.active:
             return  # nothing it decides could be saved; the island acts for its machine
+        await vulndata.settle(self)
+        await vulndata.learn(self)
         fleet = self.fleet()
         rewires = await self._service_uses()
         obs = Observations(
@@ -2085,6 +2097,8 @@ class Runtime:
                 if h.platform == Platform.LINUX
             },
             roles=json.loads(self.store.meta("placement") or "{}").get("assignments"),
+            system_services=vulndata.wanted(self),
+            vulnerability_gap=str(vulndata.gap_sentence(self)),
             names={
                 **{h.id: h.name for h in fleet.hosts()},
                 **{s.id: s.name for s in fleet.services()},
@@ -2306,13 +2320,23 @@ class Runtime:
         if not since or notice is None:
             return None
         texts = notice.get("i18n") or {}
+        # While the job that sets the service up runs, OpsTend is handling it.
+        job = vulndata.pending_job(self)
+        state = (
+            "needs_operator"
+            if job is None
+            else "waiting"
+            if job["state"] == "awaiting_approval"
+            else "handling"
+        )
         return Incident(
             "vulnerability-data-unreachable",
             vulndata.TARGET,
             i18n.I18nStr(notice["title"], **_template(texts.get("title"), notice["title"])),
             i18n.I18nStr(notice["detail"], **_template(texts.get("detail"), notice["detail"])),
             Severity(notice.get("severity", "medium")),
-            "needs_operator",
+            state,
+            job_id=job["id"] if job else None,
             since=datetime.fromisoformat(since),
         )
 
@@ -2321,6 +2345,7 @@ class Runtime:
         prioritised by threat data and exposure (see security.fleet).
         """
         async with self._scan_lock:
+            await vulndata.settle(self)
             await vulndata.tidy(self)
             await security_scan.run(self)
         self.publish({"type": "tick"})
@@ -2329,6 +2354,10 @@ class Runtime:
         """A person asked for a scan (`POST /api/security/scan`): the leader runs it."""
         if security_scan.requested(self.store) and not self._scan_lock.locked():
             await self._scan()
+
+    async def _recheck_service(self) -> None:
+        """While the vulnerability data service did not answer: scan as soon as it does."""
+        await vulndata.recheck(self)
 
     async def _scan_hosts(self, hosts: set[str]) -> None:
         """Look at these hosts again, so that what an update fixed does not stay on the

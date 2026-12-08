@@ -5,6 +5,7 @@ that is known to be exploited is closed off, and can be opened again.
 import asyncio
 import json
 
+import httpx
 from fastapi.testclient import TestClient
 
 from opstend.adapters.runner import Result
@@ -13,9 +14,10 @@ from opstend.config import Config
 from opstend.core.models import Finding
 from opstend.core.policy import Governor, Policy
 from opstend.runtime import Runtime
-from opstend.security import images
+from opstend.security import advisories, images
 from opstend.selfmanage.reconciler import Observations, Reconciler
 from opstend.workloads import closeoff
+from test_vulnerability_data import BOM, KEY, FakeAdvisories
 
 APP = {
     "id": "blog", "name": "Blog", "state": "running", "host_id": "linux:vps",
@@ -32,24 +34,23 @@ def test_the_image_that_runs_is_scanned_once_and_trivy_is_pinned():
     found = images.images([APP, other, {**APP, "id": "gone", "state": "removed"}])
     assert found["docker.io/library/ghost@sha256:" + "a" * 64] == ["blog"]
     assert found["docker.io/library/mysql:8"] == ["blog", "blog2"]
-    assert "@sha256:" in images.TRIVY and images.command("x")[:3] == ["podman", "run", "--rm"]
+    assert "@sha256:" in images.TRIVY and images.bom_command("x")[:3] == ["podman", "run", "--rm"]
 
 
 def test_findings_land_on_each_application_and_a_failed_scan_says_so():
-    report = {"Results": [{"Target": "x", "Vulnerabilities": [
-        {"VulnerabilityID": "CVE-2024-1", "PkgName": "openssl", "InstalledVersion": "1",
-         "FixedVersion": "2", "Severity": "HIGH", "Title": "bad"}]}]}  # fmt: skip
-
     class Runner:
         async def run(self, argv, **_):
             ok = "mysql" not in argv[-1]
             return Result(
-                argv, 0 if ok else 1, json.dumps(report) if ok else "", "" if ok else "pull failed"
+                argv, 0 if ok else 1, json.dumps(BOM) if ok else "", "" if ok else "pull failed"
             )
 
-    findings = asyncio.run(images.scan(Runner(), [APP]))
+    service = advisories.Client(
+        "https://advisories.example", KEY, transport=httpx.MockTransport(FakeAdvisories())
+    )
+    findings, _ = asyncio.run(images.scan_with_service(Runner(), [APP], service))
     targets = {(f.target, f.cve) for f in findings}
-    assert ("workload/blog", "CVE-2024-1") in targets
+    assert ("workload/blog", "CVE-2026-1000") in targets
     assert any(f.target == "workload/blog" and "not scanned" in f.detail for f in findings)
 
 

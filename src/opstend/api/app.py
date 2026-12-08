@@ -1234,7 +1234,8 @@ def build_app(rt: Runtime) -> FastAPI:
         """Findings (vulnerabilities and hardening), most severe and most likely exploited
         first. `resolved`: findings a later scan no longer found, kept for 30 days with
         `resolved_at`. `source`: where the vulnerability data of the last scan came from
-        and how old it was.
+        and how old it was; while there is none, since when (`unreachable_since`) and why
+        (`problem`).
         """
         f = rt.fleet()
         order = {"critical": 0, "high": 1, "medium": 2, "low": 3}

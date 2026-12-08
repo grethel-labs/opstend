@@ -205,6 +205,7 @@ OWN_ENDPOINT = frozenset(
         "vpn.move",
         "vulnerability_data.connect",
         "vulnerability_data.https",
+        "vulnerability_data.install",
         "vulnerability_data.load",
         "vulnerability_data.use",
         "workload.backup",
@@ -233,6 +234,7 @@ ADMIN_ONLY = frozenset(
         "vpn.move",
         "vulnerability_data.connect",
         "vulnerability_data.https",
+        "vulnerability_data.install",
         "vulnerability_data.load",
         "vulnerability_data.use",
     }
@@ -892,12 +894,32 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 workload=w(p),
             ),
         ),
+        "vulnerability_data.install": (
+            Category.SYSTEM,
+            lambda p: (
+                tr(
+                    "Install {adapter} on {host} as a system service, mirroring {ecosystems}, with "
+                    "a key OpsTend makes up and seals at once; backed up, updated and sealed like "
+                    "every application",
+                    adapter=p.get("adapter") or "advisories",
+                    host=_name(store, "host", p["host"]),
+                    ecosystems=str(p["ecosystems"]).replace(",", ", "),
+                )
+                if p.get("ecosystems")
+                else tr(
+                    "Install {adapter} on {host} as a system service, with a key OpsTend makes up "
+                    "and seals at once; backed up, updated and sealed like every application",
+                    adapter=p.get("adapter") or "advisories",
+                    host=_name(store, "host", p["host"]),
+                )
+            ),
+        ),
         "vulnerability_data.load": (
             Category.DEPLOY,
             lambda p: tr(
                 "Wait until {workload} has loaded its vulnerability data for the first time "
-                "(several gigabytes, this can take long); the security scan keeps using what "
-                "it uses now",
+                "(up to 1.5 GB to download, less without Ubuntu; this can take an hour); until "
+                "then the security scan keeps using what it uses now",
                 workload=w(p),
             ),
         ),
@@ -910,8 +932,8 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 )
                 if p["settings"].get("provider") == "managed"
                 else tr(
-                    "Let the security scan ask osv.dev, the CISA KEV catalog and EPSS "
-                    "directly again"
+                    "Stop using a vulnerability data service: from then on the scan finds "
+                    "no new flaws and says so"
                 )
             ),
         ),
@@ -1210,6 +1232,11 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "model_service.forget": lambda p, s: _ai_facts(s),
     "workload.offsite_push": _backup_facts,
     "workload.offsite_fetch": lambda p, s: [p.get("snapshot"), s.get("node", p["node"]) and True],
+    # Where the service goes, and that the name is still free.
+    "vulnerability_data.install": lambda p, s: [
+        (s.get("host", p["host"]) or {}).get("address"),
+        (s.get("workload", p["workload"]) or {}).get("state"),
+    ],
     "workload.deploy": lambda p, s: {
         k: v
         for k, v in (s.get("workload", p["workload"]) or {}).items()

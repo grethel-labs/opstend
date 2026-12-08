@@ -67,6 +67,29 @@ Die KI bekommt nie einen Wert, sondern nur eine **Erlaubnis**, etwas tun zu lass
 Jede Erlaubnis nennt, wer, wohin, was und wie lange; Schreibendes kann eine Freigabe
 verlangen; alles steht im Protokoll.
 
+## Systemdienste in OpsTends eigenen Containern
+
+Entschieden am 6. Dezember 2026: Systemdienste laufen als OpsTends eigene Container, wo
+immer das möglich und sinnvoll ist, und OpsTend nutzt sie selbst. Keine doppelte Pflege:
+Ein Steckplatz, den ein von OpsTend betriebener Container füllt, bekommt keinen
+eingebauten Zwilling. Anbieter anderswo bleiben wählbar.
+
+- **Schwachstellendaten** sind der erste Steckplatz, der so gebaut ist: der Dienst
+  advisories, den eine neue Installation selbst einrichtet, oder ein eigener anderswo.
+  OpsTends direkte Abfrage (osv.dev, KEV und EPSS, vom Leader gefragt) ist entfernt,
+  samt ihrer Rückfallebene. Ohne den Dienst gibt es keine Daten, und OpsTend sagt, seit
+  wann und warum; bekannte Befunde und die schützenden Schritte, die darauf beruhen,
+  bleiben. Den Dienst zu reparieren oder umzuziehen braucht keine Schwachstellendaten,
+  Regel 1 oben gilt also. Siehe [Schwachstellendaten](schwachstellendaten.md); der Stand
+  steht in der Roadmap.
+- Die Selbstverwaltung richtet solche Dienste im Bereich **Systemdienste einrichten und
+  reparieren** ein und repariert sie; mit *Vorsichtig* wartet sie auf eine Freigabe, und
+  die Einstellungen der Automatisierung bieten sie gleich dort an. Ein Wechsel, der
+  ändert, wie eine bestehende Installation arbeitet (von der entfernten Abfrage zum
+  Dienst), wartet immer auf eine.
+- Die anderen Steckplätze folgen einer nach dem anderen; bis ein Steckplatz umgestellt
+  ist, bleibt seine Zeile in der Tabelle oben, wie sie ist.
+
 ## Den KI-Dienst ohne KI installieren
 
 Der Modell-Dienst ist eine unabhängige Anwendung, die den Steckplatz „KI-Modell“ füllt.

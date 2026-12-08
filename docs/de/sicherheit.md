@@ -247,33 +247,30 @@ ein Auftrag seine Updates installiert hat.
 Woher das Wissen über Schwachstellen kommt, ist ein Systemdienst, beschrieben unter
 [Schwachstellendaten](schwachstellendaten.md):
 
-- **Eingebaut** (Standard): Der Leader fragt osv.dev, den KEV-Katalog der CISA und die
-  EPSS-API selbst. Die Namen und Versionen installierter Pakete verlassen dafür dein
-  Netz. Images scannt Trivy, das als Container mit festem Digest auf dem eigenen Rechner
-  des Leaders läuft; so wird nirgends ein Scanner installiert, und jedes Image wird mit
-  dem Digest benannt, der tatsächlich läuft. Seine Datenbank liegt im Volume
-  `opstend-trivy-cache`.
-- **Ein Schwachstellendienst**, von OpsTend betrieben oder dein eigener: Der Scan fragt
-  nur diesen Dienst. Für Images listet Trivy dann nur den Inhalt auf (ein
-  CycloneDX-Dokument) und lädt keine Datenbank herunter. Nichts aus dem Scan verlässt
-  dein Netz; eine Flotte ohne Internet lässt sich scannen, solange der Dienst seine Daten
-  hat.
+- Der [Schwachstellendienst](https://github.com/grethel-labs/advisories), von OpsTend als
+  Systemdienst betrieben (eine neue Installation richtet ihn selbst ein) oder dein
+  eigener anderswo. Der Scan fragt nur diesen Dienst; OpsTend hat keine eigene Abfrage.
+  Für Images läuft Trivy als Container mit festem Digest, so wird nirgends ein Scanner
+  installiert, und listet nur den Inhalt (ein CycloneDX-Dokument) des Digests auf, der
+  tatsächlich läuft; es lädt keine Datenbank herunter. Nichts aus dem Scan verlässt dein
+  Netz; eine Flotte ohne Internet lässt sich scannen, solange der Dienst seine Daten hat.
 
 Was sich nicht prüfen lässt, wird nie als sauber gezeigt: Ein Image, das sich nicht
-scannen lässt, ein Host, der nicht antwortet, eine Distribution, für die die Quelle keine
-Daten hat (für Fedora und Arch Linux ARM gibt es nirgends welche; für Arch Linux nur über
-seinen eigenen Security Tracker, mit der eingebauten Abfrage), erscheinen jeweils als
-*Sicherheitsscan unvollständig* mit dem Grund und dem, was zu tun ist. Antwortet der
-Dienst nicht, sagen ein Befund und eine Störung, seit wann und warum; was bekannt war,
-bleibt, und der Scan nutzt so lange die eingebaute Abfrage, außer du hast das
-abgeschaltet.
+scannen lässt, ein Host, der nicht antwortet, eine Distribution, für die der Dienst keine
+Daten hat (für Fedora und Arch Linux ARM gibt es nirgends welche; für Arch Linux nur in einem Dienst, der seinen eigenen Security Tracker spiegelt), erscheinen jeweils als
+*Sicherheitsscan unvollständig* mit dem Grund und dem, was zu tun ist. Ohne
+Schwachstellendaten (kein Dienst, lädt noch, antwortet nicht) sagen ein Befund und eine
+Störung *Schwachstellendaten nicht verfügbar seit …* und warum; was bekannt war, bleibt,
+die Hosts werden weiter auf Härtung geprüft, und schützende Schritte, die auf bekannten
+Befunden beruhen, gehen weiter. Einen Dienst, den OpsTend betreibt, repariert und
+verschiebt es wie jede Anwendung.
 
 Neben den Lücken in den Paketen eines Images meldet der Scan die **Sicherheitsmeldungen der
 Software der Anwendung selbst**, von denen ihre laufende Version betroffen ist: die
 Sicherheitsmeldungen von GitHub zu ihrem Quell-Repository und die Einträge von OSV dazu,
-gelesen, wenn OpsTend nach neuen Versionen sucht (siehe
+die der Schwachstellendienst holt, wenn OpsTend nach neuen Versionen sucht (siehe
 [Anwendungs-Updates](anwendungs-updates.md#versionshinweise-und-sicherheitsmeldungen)). Sie
-sind Befunde derselben Art und werden gleich sortiert; GitHub und OSV erfahren dafür den
+sind Befunde derselben Art und werden gleich sortiert; GitHub und OSV erfahren vom Dienst dafür den
 Namen des Repositorys und die laufende Version, sonst nichts. Eine Version, die eine behebt,
 wird dringender angeboten, nie von selbst installiert, wo sie sonst fragen würde.
 
