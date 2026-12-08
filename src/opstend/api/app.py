@@ -80,6 +80,7 @@ from opstend.network import plantuml
 from opstend.runtime import Runtime
 from opstend.security import fleet as security_scan
 from opstend.updates import host_mode, host_way_back, releases
+from opstend.workloads.holdback import HeldBack
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
 from opstend.zorec.toolbox import Toolbox
@@ -298,6 +299,11 @@ def build_app(rt: Runtime) -> FastAPI:
         # Raised with a sentence written for people, e.g. for something not possible yet.
         reason = exc.args[0] if exc.args else ""
         return JSONResponse({"detail": i18n.localize(reason)}, status_code=409)
+
+    @app.exception_handler(HeldBack)
+    async def held_back(_request: Request, exc: HeldBack) -> JSONResponse:
+        # Something that waits for every node to be updated; it says which.
+        return JSONResponse({"detail": i18n.localize(exc.args[0])}, status_code=409)
 
     @app.exception_handler(StaleKey)
     async def key_replaced(_request: Request, _exc: StaleKey) -> JSONResponse:
