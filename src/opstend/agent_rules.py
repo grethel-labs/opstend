@@ -608,6 +608,7 @@ RULES: dict[str, Rule] = {
     "nft": _nft,
     "ss": _ss,
     "udevadm": _exactly("udevadm", ["info", "--export-db"]),
+    "find": _exactly("find", ["/dev", "-maxdepth", "4", "-type", "c"]),  # device files
     "sshd": _exactly("sshd", ["-T"]),
     "reboot": _exactly("reboot", []),  # OpenRC; systemd machines use systemctl
     "bridge": _rule("bridge", FLAGS(["-j", "-d", "-s", "-c"], False), {"link", "vlan", "fdb"}),
