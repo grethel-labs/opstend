@@ -119,7 +119,7 @@ from opstend.vpn.manager import (
 from opstend.workloads import fence, outside, redefine, upstream
 from opstend.workloads import updates as app_versions
 from opstend.workloads.catalog import Adapter, AdapterStatus, load_builtin
-from opstend.workloads.models import Workload
+from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.registry import Registry
 from opstend.zorec import selection
 from opstend.zorec.assistant import Zorec
@@ -1153,6 +1153,9 @@ class Runtime:
         mine = set(self.own_hosts())
         wanted = set()
         for doc in self.store.list("workload"):
+            if doc.get("host_id") in mine and doc.get("state") == WorkloadState.STOPPED:
+                await self._stopped_but_running(doc)
+                continue
             if doc.get("host_id") not in mine or doc.get("state") not in app_health.WATCHED:
                 continue
             w = Workload.model_validate(doc)
@@ -1174,6 +1177,28 @@ class Runtime:
             # Stopped, removed or moved away: no stale alarms from this node.
             if old.get("workload_id") and old.get("host_id") in mine and old["id"] not in wanted:
                 await self.write({"op": "delete", "kind": "service", "id": old["id"]})
+
+    async def _stopped_but_running(self, doc: dict[str, Any]) -> None:
+        """An application stored as stopped whose containers run: record the truth. It is
+        never stopped from here; for a system service the reconciler offers a job. Not
+        while a job works on it: a host update stores it as stopped before it stops it."""
+        w = Workload.model_validate(doc)
+        working = (JobState.RUNNING, JobState.VERIFYING)
+        jobs = [j for j in self.engine.list(open_only=True) if j.state in working]
+        if any(f"workload/{w.id}" in self._touches(j) for j in jobs):
+            return
+        try:
+            if not await app_health.runs_anyway(w, self.machines[w.host_id or ""].runner):
+                return
+        except Exception as exc:  # the next round looks again
+            log.warning("checking %s failed: %s", w.id, exc)
+            return
+        said = tr(
+            "It was stopped, and its containers run again: started outside OpsTend or by a "
+            "restart of its machine."
+        )
+        found = i18n.with_text({**doc, "state": WorkloadState.RUNNING}, "message", said)
+        await self.write({"op": "put", "kind": "workload", "id": w.id, "data": found})
 
     async def _firewall_at_start(
         self, every: float = FIREWALL_RETRY, tries: int = FIREWALL_TRIES

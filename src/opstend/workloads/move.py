@@ -132,7 +132,11 @@ async def move(
         await manager.remove(moved, target.runner, purge=True)
 
     try:
-        plan = podman_plan(moved, moved.bind(target.address), devices, peers, start=False)
+        # A stopped application stays stopped there, also when that host restarts.
+        policy = "always" if was_running else "no"
+        plan = podman_plan(
+            moved, moved.bind(target.address), devices, peers, start=False, restart=policy
+        )
         await manager.execute(plan, target.runner, vault)
         # Load the check image now, not while the service is stopped.
         await target.runner.run(

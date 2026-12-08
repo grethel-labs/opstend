@@ -1560,6 +1560,7 @@ class DemoBackend:
             return {}
         if action == "workload.power":
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
+            doc["keep_stopped"] = p["action"] == "stop"
             s.put("workload", doc["id"], doc)
             for g in s.list("guest"):
                 if f"opstend.workload={doc['id']}" in g.get("tags", []):
@@ -2161,10 +2162,10 @@ class LiveBackend:
             return {"later": True} if later else {}
         if action == "workload.move":
             return await self._move(wl, doc, p)
-        names = [wl.container(s.name) for s in wl.services]
         if action == "workload.power":
-            await runner.run(["podman", p["action"], *names], timeout=300)
+            await self._power(wl, runner, p["action"])
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
+            doc["keep_stopped"] = p["action"] == "stop"
         elif action == "workload.test":
             doc["tests"] = await manager.smoke_tests(wl, runner)
         elif action == "workload.remove":
@@ -2240,14 +2241,66 @@ class LiveBackend:
         manager.restore_checks(wl, self._adapters())
         return await self._start_app(wl)
 
+    async def _power(self, wl: Any, runner: Any, what: str) -> None:
+        """Start, stop or restart every container of an application: its outbound proxy
+        and its entries as well. A stop holds through a restart of the machine: the
+        containers lose the restart policy `always`, with which podman-restart.service
+        would start them at boot (also after a stop by hand); a start gives it back.
+        """
+        from opstend.workloads.move import start_all
+        from opstend.workloads.plan import container_names
+
+        names = container_names(wl)
+        if what == "stop":
+            await runner.run(["podman", "stop", *reversed(names)], timeout=300)
+            await self._restart_policy(wl, runner, names, "no")
+            return
+        await self._restart_policy(wl, runner, names, "always")
+        if what == "restart":
+            await runner.run(["podman", "restart", *names], timeout=300)
+        else:
+            await start_all(runner, names, wl.network_name)
+
+    async def _restart_policy(self, wl: Any, runner: Any, names: list[str], policy: str) -> None:
+        """Podman 5.1 and later change it in place. Before (Ubuntu 24.04, Debian 12), or
+        where the host's agent is older and refuses `podman update`, the containers are
+        created again from the application's definition, with the same volumes: stopped
+        ones only created, with `always` started."""
+        for name in names:
+            try:
+                changed = await runner.run(
+                    ["podman", "update", f"--restart={policy}", name], check=False, timeout=60
+                )
+                done = changed.code == 0
+            except PermissionError:
+                done = False
+            if not done:
+                await self._recreate(wl, runner, start=policy == "always", restart=policy)
+                return
+
+    async def _recreate(
+        self, wl: Any, runner: Any, start: bool = True, restart: str = "always"
+    ) -> None:
+        """Create an application's containers again from its stored definition."""
+        from opstend.core.models import Host
+        from opstend.workloads import manager
+        from opstend.workloads.models import Workload
+        from opstend.workloads.plan import match_devices, podman_plan
+
+        host = Host.model_validate(self.store.get("host", wl.host_id))
+        devices, missing = match_devices(wl.devices, host.devices, wl.id)
+        if missing:
+            raise RuntimeError("; ".join(missing))
+        peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        plan = podman_plan(wl, wl.bind(host.address), devices, peers, start, restart)
+        await manager.execute(plan, runner, self.vault)
+
     async def _start_app(self, wl: Any) -> bool:
         """Start an application again, or deploy it again where its containers are gone
         (its volumes stay). Then check it. Says whether it was deployed again."""
-        from opstend.core.models import Host
         from opstend.workloads import manager
         from opstend.workloads.backups import data_is_gone, missing_data
-        from opstend.workloads.models import Workload
-        from opstend.workloads.plan import container_names, match_devices, podman_plan
+        from opstend.workloads.plan import container_names
 
         if not wl.host_id or wl.host_id not in self.linux:
             raise RuntimeError(tr("No managed Linux host for this workload"))
@@ -2258,13 +2311,7 @@ class LiveBackend:
         if redeployed:
             if gone := await missing_data(wl, runner):
                 raise RuntimeError(data_is_gone(gone))
-            host = Host.model_validate(self.store.get("host", wl.host_id))
-            devices, missing = match_devices(wl.devices, host.devices, wl.id)
-            if missing:
-                raise RuntimeError("; ".join(missing))
-            peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
-            plan = podman_plan(wl, wl.bind(host.address), devices, peers)
-            await manager.execute(plan, runner, self.vault)
+            await self._recreate(wl, runner)
         failed = [t for t in await manager.smoke_tests(wl, runner) if not t["ok"]]
         if failed:
             raise RuntimeError(manager.checks_failed(failed))
