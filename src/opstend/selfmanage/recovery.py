@@ -207,7 +207,8 @@ def nothing_qualifies(
     hosts: list[Host],
     apps: list[Workload],
 ) -> Any:
-    """The explanation a person gets when no other host can take the application."""
+    """The explanation a person gets when no other host can take the application. Without
+    a final period: the reconciler adds what happens now (`reconciler.both`)."""
     here = next((n for n in nodes if n.host_id == w.host_id), None)
     host = next((h.name for h in hosts if h.id == w.host_id), None) or (
         here.name if here else (w.host_id or "").rpartition(":")[2]
@@ -219,7 +220,7 @@ def nothing_qualifies(
     if here is None and not ranked:
         said = tr(
             "{host} is no longer part of the fleet. {name} needs {needs}. There is no other "
-            "host in the fleet.",
+            "host in the fleet",
             host=host,
             name=name,
             needs=needs,
@@ -227,7 +228,7 @@ def nothing_qualifies(
     elif here is None:
         said = tr(
             "{host} is no longer part of the fleet. {name} needs {needs}. No other host "
-            "qualifies: {hosts}.",
+            "qualifies: {hosts}",
             host=host,
             name=name,
             needs=needs,
@@ -236,7 +237,7 @@ def nothing_qualifies(
     elif not ranked:
         said = tr(
             "{host} has not answered for 10 minutes. {name} needs {needs}. There is no other "
-            "host in the fleet. It starts again by itself when {host} is back.",
+            "host in the fleet. It starts again by itself when {host} is back",
             host=host,
             name=name,
             needs=needs,
@@ -244,7 +245,7 @@ def nothing_qualifies(
     else:
         said = tr(
             "{host} has not answered for 10 minutes. {name} needs {needs}. No other host "
-            "qualifies: {hosts}. It starts again by itself when {host} is back.",
+            "qualifies: {hosts}. It starts again by itself when {host} is back",
             host=host,
             name=name,
             needs=needs,
@@ -253,11 +254,11 @@ def nothing_qualifies(
     if using := sorted(x.name for x in apps if any(w.id == given.provider for given in x.wiring)):
         apps_said = ", ".join(using)
         then = (
-            tr("Meanwhile {apps} does without it.", apps=apps_said)
+            tr("Meanwhile {apps} does without it", apps=apps_said)
             if len(using) == 1
-            else tr("Meanwhile {apps} do without it.", apps=apps_said)
+            else tr("Meanwhile {apps} do without it", apps=apps_said)
         )
-        said = i18n.joined([said, then], " ")
+        said = tr("{what}. {then}", what=said, then=then)
     return said
 
 

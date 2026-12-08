@@ -482,7 +482,7 @@ ADAPTER_DOCS = {
     "Adapter.prefers": "What is nicer: changes the order of the hosts that fit, excludes none",
     "ServiceSpec.requires": "What this part needs of a host beyond `cpus` and `memory_mb`. Parts run on one host, which has to meet all of them.",
     "ServiceSpec.prefers": "What would be nicer for this part",
-    "Requires.arch": "Architectures, as hosts report them: `amd64`, `arm64`, `armhf`, `ppc64el`, `s390x`, `riscv64`, `i386`",
+    "Requires.arch": "Architectures, as hosts report them: `amd64`, `arm64`, `armv7`, `armv6`, `386`, `ppc64le`, `s390x`, `riscv64`, `loong64`",
     "Requires.cpu_features": "Instruction sets that must all be there: `sse4_2`, `avx`, `avx2`, `fma`, `f16c`, `avx512f`, `avx512vnni`, `aes`, `neon`, `dotprod`, `sve`, `i8mm`. Any other name is refused.",
     "Requires.devices": "Devices, as in `devices`; a person approves them at installation",
     "Requires.storage_gb": "Free space where Podman keeps its data; the parts' values are added up",
