@@ -329,7 +329,7 @@ async def _read(host: Host, runner: Runner) -> Host:
     return host.model_copy(
         update={
             "version": (kernel or "").strip(),
-            "devices": parse_udev(udev) if udev else host.devices,
+            "devices": await linux.with_files(runner, parse_udev(udev)) if udev else host.devices,
             "facts": known.model_copy(
                 update={
                     "cpu_features": linux.parse_cpuinfo(cpuinfo) if cpuinfo else None,
