@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, onLive, type Session } from "./api";
 import { catalog } from "./demo/online";
 import { ONLINE_DEMO } from "./mode";
+import { Reloader } from "./reload";
 
 // --- language -------------------------------------------------------------------
 // One catalog per language lives on the server (src/opstend/locales/<lang>.json) and is
@@ -87,6 +88,9 @@ export function useCan(role: "viewer" | "operator" | "admin") {
 export type Island = { since: string | null; state_from: string | null };
 export const IslandContext = createContext<Island | null>(null);
 
+/** The overview the navigation counts from, for the start page: one request, not two. */
+export const OverviewContext = createContext<unknown>(null);
+
 /** The reason why something that needs the cluster cannot be done now, or null. */
 export function useIsland() {
   const island = useContext(IslandContext);
@@ -122,40 +126,42 @@ export function href(path: string) {
 
 // --- data -----------------------------------------------------------------------
 
-/** Load JSON from the API and refresh it on live events. */
+/** Load JSON from the API and load it again on live events: at most once a second,
+ * never twice at once (see `Reloader`). `reload()`, after a person's own action, loads
+ * at once; `refresh()`, for a timer, keeps to the same limit as live events. */
 export function useData<T>(path: string | null, live: string[] = ["job", "tick", "incidents", "event"]) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [version, setVersion] = useState(0);
-  const reload = useCallback(() => setVersion((v) => v + 1), []);
+  const reloader = useRef<Reloader | null>(null);
 
   useEffect(() => {
     if (!path) return;
     let alive = true;
-    api.get<T>(path).then(
-      (d) => alive && (setData(d), setError(null)),
-      (e) => alive && setError(String(e.message ?? e)),
+    const loader = new Reloader((latest) =>
+      api.get<T>(path).then(
+        (d) => alive && latest() && (setData(d), setError(null)),
+        (e) => alive && latest() && setError(String(e.message ?? e)),
+      ),
     );
+    reloader.current = loader;
+    loader.now();
     return () => {
       alive = false;
+      loader.stop();
+      if (reloader.current === loader) reloader.current = null;
     };
-  }, [path, version]);
+  }, [path]);
 
   useEffect(() => {
     if (!path || live.length === 0) return;
-    let timer: number | undefined;
-    const off = onLive((e) => {
-      if (!live.includes(e.type)) return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(reload, 250);
+    return onLive((e) => {
+      if (live.includes(e.type)) reloader.current?.change();
     });
-    return () => {
-      off();
-      window.clearTimeout(timer);
-    };
-  }, [path, reload, live.join(",")]);
+  }, [path, live.join(",")]);
 
-  return { data, error, reload };
+  const reload = useCallback(() => reloader.current?.now(), []);
+  const refresh = useCallback(() => reloader.current?.change(), []);
+  return { data, error, reload, refresh };
 }
 
 // --- formatting -----------------------------------------------------------------
