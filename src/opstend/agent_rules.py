@@ -36,6 +36,7 @@ READABLE = {
     "/var/lib/misc/dnsmasq.leases",  # the clients of a router (network.router)
     "/run/systemd/container",  # which container this machine is, if any
     "/etc/pacman.conf",  # whether pacman's download sandbox is turned off (Arch Linux)
+    "/proc/cpuinfo",  # the instruction sets of the processor, for placement
 }
 # Variables a caller may set for a command, with the values they may have (None: any).
 ENVIRONMENT: dict[str, frozenset[str] | None] = {

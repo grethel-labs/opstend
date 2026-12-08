@@ -23,6 +23,7 @@ from typing import Any
 from opstend.adapters.base import Bridge, Capability, GuestAction, Inventory, Unsupported
 from opstend.adapters.runner import CommandError, Runner
 from opstend.core.models import (
+    Facts,
     Guest,
     GuestKind,
     GuestState,
@@ -315,6 +316,7 @@ class HostFacts:
     cpus: int = 0
     memory_mb: int = 0
     podman: bool = False
+    podman_version: str = ""
     libvirt: bool = False
 
     snapper: bool = False  # a snapper configuration covers the btrfs root (openSUSE)
@@ -378,6 +380,45 @@ def parse_df(text: str, path: str = "/var/lib") -> tuple[int, int] | None:
     if best is None:
         return None
     return best[1] // 1024**2, best[2] // 1024**2
+
+
+# The instruction sets an adapter can ask for, and what /proc/cpuinfo calls each (x86
+# `flags`, Arm `Features`).
+CPU_FEATURES: dict[str, tuple[str, ...]] = {
+    "sse4_2": ("sse4_2",),
+    "avx": ("avx",),
+    "avx2": ("avx2",),
+    "fma": ("fma",),
+    "f16c": ("f16c",),
+    "avx512f": ("avx512f",),
+    "avx512vnni": ("avx512_vnni",),
+    "aes": ("aes",),
+    "neon": ("asimd", "neon"),
+    "dotprod": ("asimddp",),
+    "sve": ("sve",),
+    "i8mm": ("i8mm",),
+}
+# Where rootful Podman keeps images and volumes.
+CONTAINER_STORAGE = "/var/lib/containers/storage"
+
+
+def parse_cpuinfo(text: str) -> list[str] | None:
+    """The instruction sets of `CPU_FEATURES` that every core has, or None when the file
+    lists none (as on architectures that describe their processor otherwise)."""
+    cores = []
+    for line in text.splitlines():
+        key, _, value = line.partition(":")
+        if key.strip() in ("flags", "Features"):
+            cores.append(set(value.split()))
+    if not cores:
+        return None
+    shared = set.intersection(*cores)
+    return sorted(name for name, spelled in CPU_FEATURES.items() if shared.intersection(spelled))
+
+
+def parse_podman_version(text: str) -> str:
+    found = re.search(r"version\s+(\d+(?:\.\d+)+)", text)
+    return found.group(1) if found else ""
 
 
 def parse_podman_ps(text: str, host_id: str) -> list[Guest]:
@@ -469,7 +510,9 @@ class Linux:
             if comm == "systemd"
             else ("openrc" if comm in ("init", "openrc-init") else comm or "unknown")
         )
-        f.podman = (await self.runner.run(["podman", "--version"], check=False)).code == 0
+        podman = await self.runner.run(["podman", "--version"], check=False)
+        f.podman = podman.code == 0
+        f.podman_version = parse_podman_version(podman.stdout) if f.podman else ""
         f.libvirt = (await self.runner.run(["virsh", "--version"], check=False)).code == 0
         if f.os.get("ID") in SNAPPER_OS:
             configs = await self.runner.run(["snapper", "-q", "list-configs"], check=False)
@@ -514,10 +557,18 @@ class Linux:
         cpu_pct = min(100.0, float(load[0]) / max(1, f.cpus) * 100) if load else None
         # Where applications and their containers keep their data. Plain `df`: the agent
         # takes no path, and a hanging network mount must not hold up the inventory.
+        storage = None
         try:
-            disk = parse_df((await self.runner.run(["df"], check=False, timeout=15)).stdout)
+            table = (await self.runner.run(["df"], check=False, timeout=15)).stdout
+            disk = parse_df(table)
+            storage = parse_df(table, CONTAINER_STORAGE)
         except CommandError:
             disk = None
+        features = None
+        # Refused by an agent of an earlier version: then they stay unknown.
+        with contextlib.suppress(CommandError, OSError):
+            cpuinfo = await self.runner.run(["cat", "/proc/cpuinfo"], check=False)
+            features = parse_cpuinfo(cpuinfo.stdout)
         inv.hosts.append(
             Host(
                 id=self.host_id,
@@ -537,6 +588,11 @@ class Linux:
                     disk_gb=disk[1] if disk else None,
                 ),
                 observed=Observed(source="linux-agent"),
+                facts=Facts(
+                    cpu_features=features,
+                    podman=f.podman_version if f.podman_version or not f.podman else None,
+                    storage_free_gb=storage[0] - storage[1] if storage else None,
+                ),
                 tags=[
                     f"arch={f.arch}",
                     f"pkg={f.manager}",

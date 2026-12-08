@@ -184,6 +184,17 @@ class HostDevice(Stored):
     in_use_by: str | None = None
 
 
+class Facts(Stored):
+    """What a host offers beyond its size, as the machine itself says, for placement.
+    A value that is None has not been read: it is unknown, never "no".
+    """
+
+    cpu_features: list[str] | None = None  # instruction sets every core has
+    podman: str | None = None  # its version; empty when it is not installed
+    storage_free_gb: int | None = None  # free where Podman keeps its data
+    labels: dict[str, str] | None = None  # of the OpsTend node that runs on it
+
+
 class Host(Stored):
     """A managed system: a Proxmox node or a Linux server."""
 
@@ -212,6 +223,7 @@ class Host(Stored):
     # The MAC addresses of its network cards: a VM or container that has one of them is
     # this machine (the way back of its updates, updates.host_way_back).
     macs: list[str] = Field(default_factory=list)
+    facts: Facts | None = None
 
 
 class GuestKind(StrEnum):

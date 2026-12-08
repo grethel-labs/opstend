@@ -49,12 +49,21 @@ INGRESS_IMAGE = "docker.io/alpine/socat:1.8.1.3"
 def parse_udev(text: str) -> list[HostDevice]:
     """Devices from `udevadm info --export-db`."""
     out: list[HostDevice] = []
+    blocks = []
     for block in text.split("\n\n"):
         props: dict[str, str] = {}
         for line in block.splitlines():
             if line.startswith("E: ") and "=" in line:
                 key, _, value = line[3:].partition("=")
                 props[key] = value
+        blocks.append(props)
+    # The PCI id of each card, by its place in the tree: a render node sits below its card.
+    cards = {
+        p["DEVPATH"]: p["PCI_ID"].lower().partition(":")
+        for p in blocks
+        if p.get("DEVPATH") and p.get("PCI_ID")
+    }
+    for props in blocks:
         dev, subsystem = props.get("DEVNAME", ""), props.get("SUBSYSTEM", "")
         if not dev:
             continue
@@ -66,12 +75,17 @@ def parse_udev(text: str) -> list[HostDevice]:
             if x
         )
         if subsystem == "drm" and re.search(r"/renderD\d+$", dev):
+            path = props.get("DEVPATH", "")
+            above = max((c for c in cards if path.startswith(c + "/")), key=len, default="")
+            maker, _, model = cards.get(above, ("", "", ""))
             out.append(
                 HostDevice(
                     id=dev,
                     kind="gpu",
                     name=name or "GPU render node",
                     path=dev,
+                    vendor=maker or None,
+                    product=model or None,
                     driver=props.get("ID_PATH_TAG"),
                 )
             )
