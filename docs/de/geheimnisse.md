@@ -97,6 +97,11 @@ KI-Anbietern und des Dienstes für Schwachstellendaten).
   der Host weg, startet es OpenBao aus seiner neuesten Sicherung auf einem anderen Host
   und erreicht es unter der neuen Adresse. Bei deinem eigenen OpenBao oder Vault bittet
   die Störung dich, nachzusehen.
+- **Eine Anwendung stoppen und wieder starten** braucht kein OpenBao, solange ihre
+  Container auf ihrem Host sind: Ihre Geheimnisse liegen schon dort. Ein Stopp hält auch
+  über einen Neustart der Maschine.
+- Hat ein Mensch OpenBao in OpsTend gestoppt, bleibt es gestoppt: Die Störung sagt das,
+  und ein Mensch startet es wieder.
 
 ## Entsiegeln
 

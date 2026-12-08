@@ -93,6 +93,11 @@ dei dati sulle vulnerabilità).
 - OpsTend segnala un incidente e ripara OpenBao: riavvia il container; quando l'host non
   c'è più, avvia OpenBao su un altro host dal suo backup più recente e lo raggiunge al
   nuovo indirizzo. Per il tuo OpenBao o Vault, l'incidente ti chiede di controllare.
+- **Fermare un'applicazione e riavviarla** non ha bisogno di OpenBao finché i suoi
+  container sono sul suo host: i suoi segreti sono già lì. Un arresto resta anche dopo un
+  riavvio della macchina.
+- Se una persona ha fermato OpenBao in OpsTend, resta fermo: l'incidente lo dice, e una
+  persona lo riavvia.
 
 ## Unseal
 

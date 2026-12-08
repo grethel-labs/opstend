@@ -96,6 +96,11 @@ service de données de vulnérabilités).
   l'hôte a disparu, il démarre OpenBao sur un autre hôte depuis sa sauvegarde la plus
   récente et le joint à la nouvelle adresse. Pour votre propre OpenBao ou Vault,
   l'incident vous demande d'aller voir.
+- **Arrêter une application et la redémarrer** n'a pas besoin d'OpenBao tant que ses
+  conteneurs sont sur son hôte : ses secrets y sont déjà. Un arrêt tient aussi à travers
+  un redémarrage de la machine.
+- Si une personne a arrêté OpenBao dans OpsTend, il reste arrêté : l'incident le dit, et
+  une personne le redémarre.
 
 ## Desceller
 

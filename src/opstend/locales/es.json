@@ -3451,5 +3451,6 @@
  "{n} secret of applications and services: {inside} in OpenBao, {builtin} still in the built-in store.": "{n} secreto de aplicaciones y servicios: {inside} en OpenBao, {builtin} todavía en el almacén integrado.",
  "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secret moves into it; it is read back before it leaves the built-in store, and the way back restores it.": "OpsTend ejecuta OpenBao para los secretos de aplicaciones y servicios, sellado y con copia de seguridad como cualquier aplicación. {n} secreto pasa a él; se vuelve a leer antes de salir del almacén integrado, y el camino de vuelta lo restablece.",
  "Update OpsTend on these nodes first: {names}. Until then the secrets stay in the built-in store, where they read them, and everything keeps working.": "Actualiza primero OpsTend en estos nodos: {names}. Hasta entonces, los secretos se quedan en el almacén integrado, donde los leen, y todo sigue funcionando.",
- "Restore backups": "Restaurar copias de seguridad"
+ "Restore backups": "Restaurar copias de seguridad",
+ "{reason}. OpenBao was stopped in OpsTend and stays stopped until a person starts it again. Running applications keep running; starting or moving one that needs a secret waits until then.": "{reason}. OpenBao se detuvo en OpsTend y sigue detenido hasta que una persona lo vuelva a iniciar. Las aplicaciones en marcha siguen funcionando; iniciar o mover una que necesita un secreto espera hasta entonces."
 }

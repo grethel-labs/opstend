@@ -2072,26 +2072,34 @@ class Runtime:
                 )
             )
         if (down := await asyncio.to_thread(secretstore.trouble, self)) is not None:
-            reason, ours = down
+            reason, who = down
+            texts = {
+                "opstend": tr(
+                    "{reason}. Running applications keep running; starting or moving one "
+                    "that needs a secret waits. OpsTend restarts OpenBao, or starts it on "
+                    "another host from its backup.",
+                    reason=reason,
+                ),
+                "stopped": tr(
+                    "{reason}. OpenBao was stopped in OpsTend and stays stopped until a person "
+                    "starts it again. Running applications keep running; starting or moving "
+                    "one that needs a secret waits until then.",
+                    reason=reason,
+                ),
+                "yours": tr(
+                    "{reason}. Running applications keep running; starting or moving one "
+                    "that needs a secret waits until your OpenBao or Vault answers again.",
+                    reason=reason,
+                ),
+            }
             found.append(
                 Incident(
                     "openbao-down",
                     secretstore.TARGET,
                     tr("OpenBao cannot serve the secrets"),
-                    tr(
-                        "{reason}. Running applications keep running; starting or moving one "
-                        "that needs a secret waits. OpsTend restarts OpenBao, or starts it on "
-                        "another host from its backup.",
-                        reason=reason,
-                    )
-                    if ours
-                    else tr(
-                        "{reason}. Running applications keep running; starting or moving one "
-                        "that needs a secret waits until your OpenBao or Vault answers again.",
-                        reason=reason,
-                    ),
+                    texts[who],
                     Severity.HIGH,
-                    "handling" if ours else "needs_operator",
+                    "handling" if who == "opstend" else "needs_operator",
                 )
             )
         if (unreachable := self.vulnerability_data_incident()) is not None:

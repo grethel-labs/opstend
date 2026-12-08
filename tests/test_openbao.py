@@ -1187,8 +1187,15 @@ async def test_openbao_down_is_an_incident_that_says_what_happens(rt, bao, monke
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(openbao, "TRANSPORT", httpx.MockTransport(down))
-    reason, ours = secretstore.trouble(rt)
-    assert "cannot be reached" in reason and ours
+    reason, who = secretstore.trouble(rt)
+    assert "cannot be reached" in reason and who == "opstend"
+    # A person stopped it in OpsTend: it stays stopped (also through a restart of its
+    # machine), so OpsTend does not claim to restart it, and a person starts it again.
+    doc = rt.store.get("workload", "openbao") or {"id": "openbao", "adapter": "openbao"}
+    await rt.write(followed({"op": "put", "kind": "workload", "id": "openbao",
+                             "data": {**doc, "state": "stopped", "keep_stopped": True}}))  # fmt: skip
+    reason, who = secretstore.trouble(rt)
+    assert who == "stopped"
 
 
 def test_the_built_in_store_is_no_choice_for_applications(bao):

@@ -94,6 +94,11 @@ de datos de vulnerabilidades).
   host ha desaparecido, arranca OpenBao en otro host desde su copia de seguridad más
   reciente y llega a él en la nueva dirección. Para tu propio OpenBao o Vault, el
   incidente te pide que lo revises.
+- **Detener una aplicación y volver a arrancarla** no necesita OpenBao mientras sus
+  contenedores estén en su host: sus secretos ya están allí. Una parada se mantiene
+  también tras un reinicio de la máquina.
+- Si una persona detuvo OpenBao en OpsTend, sigue detenido: el incidente lo dice, y una
+  persona lo vuelve a arrancar.
 
 ## Desellar
 

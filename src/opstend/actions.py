@@ -2275,13 +2275,25 @@ class LiveBackend:
             except PermissionError:
                 done = False
             if not done:
-                await self._recreate(wl, runner, start=policy == "always", restart=policy)
+                await self._recreate(
+                    wl, runner, start=policy == "always", restart=policy, keep_secrets=True
+                )
                 return
 
     async def _recreate(
-        self, wl: Any, runner: Any, start: bool = True, restart: str = "always"
+        self,
+        wl: Any,
+        runner: Any,
+        start: bool = True,
+        restart: str = "always",
+        keep_secrets: bool = False,
     ) -> None:
-        """Create an application's containers again from its stored definition."""
+        """Create an application's containers again from its stored definition.
+
+        `keep_secrets`: only the restart policy changes, so the application's secrets that
+        are on the host already stay as they are. A stop or start then never needs OpenBao,
+        which may be down meanwhile.
+        """
         from opstend.core.models import Host
         from opstend.workloads import manager
         from opstend.workloads.models import Workload
@@ -2293,6 +2305,17 @@ class LiveBackend:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
         plan = podman_plan(wl, wl.bind(host.address), devices, peers, start, restart)
+        if keep_secrets:
+            kept = []
+            for cmd in plan:
+                if cmd.stdin_secret and cmd.secret:
+                    there = await runner.run(
+                        ["podman", "secret", "exists", cmd.secret], check=False
+                    )
+                    if there.code == 0:
+                        continue
+                kept.append(cmd)
+            plan = kept
         await manager.execute(plan, runner, self.vault)
 
     async def _start_app(self, wl: Any) -> bool:

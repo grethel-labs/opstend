@@ -560,10 +560,11 @@ def follow(rt: Runtime, workload_id: str) -> dict[str, Any] | None:
     return settings.model_copy(update={"address": address}).model_dump(mode="json")
 
 
-def trouble(rt: Runtime) -> tuple[str, bool] | None:
-    """When OpenBao is in use but cannot serve: what is wrong, and whether OpsTend is on
-    it itself (it runs OpenBao). None while it works, and while it is sealed waiting for
-    a person (`waits_for_a_person` says that).
+def trouble(rt: Runtime) -> tuple[str, Literal["opstend", "stopped", "yours"]] | None:
+    """When OpenBao is in use but cannot serve: what is wrong, and who acts: `opstend`
+    repairs the OpenBao it runs, `stopped` when a person stopped that one in OpsTend (it
+    stays stopped until a person starts it), `yours` for your own OpenBao or Vault. None
+    while it works, and while it is sealed waiting for a person (`waits_for_a_person`).
     """
     settings = load(rt)
     bao = client(rt, settings)
@@ -572,9 +573,12 @@ def trouble(rt: Runtime) -> tuple[str, bool] | None:
     try:
         status = bao.status()
     except openbao.Unavailable as exc:
-        return str(exc), settings.provider == "managed"
+        if settings.provider != "managed":
+            return str(exc), "yours"
+        doc = rt.store.get("workload", settings.workload) or {}
+        return str(exc), "stopped" if doc.get("keep_stopped") else "opstend"
     if status.sealed and settings.unseal == "auto":
-        return tr("OpenBao is sealed"), True
+        return tr("OpenBao is sealed"), "opstend"
     return None
 
 

@@ -87,6 +87,11 @@ still built in (keys of AI providers and of the vulnerability data service).
 - OpsTend reports an incident and repairs OpenBao: it restarts the container; when the
   host is gone, it starts OpenBao on another host from its newest backup and reaches it
   at the new address. For your own OpenBao or Vault, the incident asks you to look.
+- **Stopping an application and starting it again** needs no OpenBao while its
+  containers are on its host: its secrets are there already. A stop holds through a
+  restart of the machine.
+- If a person stopped OpenBao in OpsTend, it stays stopped: the incident says so, and a
+  person starts it again.
 
 ## Unsealing
 
