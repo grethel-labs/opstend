@@ -1858,6 +1858,7 @@ Body (`NewSettings`):
 ### `GET /api/workloads/{workload_id}/recovery`
 
 Whether the application's host is gone, and from which backups it could start where.
+`hosts` could take it, best first; `others` could not, each with its `reasons`.
 
 Role: **viewer**.
 

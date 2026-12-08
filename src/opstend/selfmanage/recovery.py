@@ -8,16 +8,19 @@ copy (see `fence`).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
+from opstend import i18n
 from opstend.core.jobs import Step
 from opstend.core.models import Host, Node, NodeState, Platform, Trust, trust_of
 from opstend.core.policy import Category
+from opstend.deploy.needs import DeviceRequest
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
-from opstend.workloads import uses
+from opstend.workloads import requirements, uses
 from opstend.workloads.backups import Backup, data_volumes
 from opstend.workloads.models import (
     Environment,
@@ -25,7 +28,7 @@ from opstend.workloads.models import (
     Workload,
     WorkloadState,
 )
-from opstend.workloads.plan import candidates, reservations
+from opstend.workloads.plan import Candidate, candidates, reservations
 
 # A reboot or a short network problem must not start a second copy.
 AWAY = timedelta(minutes=10)
@@ -75,6 +78,46 @@ def usable_backups(w: Workload, records: list[Backup], nodes: list[Node]) -> lis
     )
 
 
+def judged(
+    w: Workload,
+    hosts: list[Host],
+    nodes: list[Node],
+    workloads: list[Workload],
+    architectures: list[str] | None = None,
+) -> list[Candidate]:
+    """Every other Linux host, whether it could take the application now and, if not, why:
+    what placement says (`candidates`) and what only the node on it tells."""
+    if architectures is None:
+        architectures = (w.definition or {}).get("architectures")
+    by_host = {n.host_id: n for n in nodes}
+    others = [x for x in workloads if x.id != w.id]
+    ranked = candidates(
+        w,
+        [h for h in hosts if h.id != w.host_id and h.platform == Platform.LINUX],
+        [],
+        reservations(others),
+        architectures,
+        others,
+    )
+    for c in ranked:
+        node = by_host.get(c.host_id)
+        if node is None:
+            why = tr("OpsTend does not run on this host")
+        elif node.state != NodeState.HEALTHY:
+            why = tr("the host is not healthy")
+        elif trust_of(node.labels) != Trust.MEMBER:
+            why = tr("a managed host does not take over applications")
+        elif w.wiring and uses.FEATURE not in node.features:
+            # An older OpsTend would start it without what it was given for its services.
+            why = tr("OpsTend there is too old to connect it to the services it uses")
+        else:
+            continue
+        c.fits = False
+        c.checks.insert(0, {"part": "", "kind": "node", "outcome": "unmet", "text": why})
+        c.reasons.insert(0, why)
+    return ranked
+
+
 def places(
     w: Workload,
     hosts: list[Host],
@@ -85,22 +128,150 @@ def places(
     """Hosts that could run it now, best first: healthy, fully trusted, with room; hosts
     at home before hosts elsewhere.
     """
-    trusted = [
-        n for n in nodes if n.state == NodeState.HEALTHY and trust_of(n.labels) == Trust.MEMBER
-    ]
-    healthy = {n.host_id for n in trusted}
-    elsewhere = {n.host_id for n in trusted if n.labels.get("external") == "yes"}
-    usable = [
-        h for h in hosts if h.id in healthy and h.id != w.host_id and h.platform == Platform.LINUX
-    ]
-    others = [x for x in workloads if x.id != w.id]
-    if w.wiring:
-        # An older OpsTend would start it without what it was given for its services.
-        old = {n.host_id for n in nodes if uses.FEATURE not in n.features}
-        usable = [h for h in usable if h.id not in old]
-    ranked = candidates(w, usable, [], reservations(others), architectures, others)
+    elsewhere = {n.host_id for n in nodes if n.labels.get("external") == "yes"}
+    ranked = judged(w, hosts, nodes, workloads, architectures)
     # A stable sort: within each place the ranking by fit stays.
     return sorted((c.host_id for c in ranked if c.fits), key=lambda host: host in elsewhere)
+
+
+def short(c: Candidate) -> Any:
+    """Why a host does not take it, for an incident: free memory and CPU in whole numbers,
+    so that the text does not change with every look at the host."""
+    texts = []
+    for check in c.checks:
+        if check["outcome"] not in requirements.BLOCKING:
+            continue
+        if check["kind"] == "memory":
+            texts.append(tr("only {free} GB of memory free", free=max(c.free_memory_mb, 0) // 1024))
+        elif check["kind"] == "cpu":
+            texts.append(tr("only {free} CPU free", free=int(max(c.free_cpu, 0))))
+        else:
+            texts.append(check["text"])
+    return i18n.joined(texts)
+
+
+def _device(d: DeviceRequest) -> Any:
+    if str(d.kind) != "gpu":
+        return tr("a {kind} device", kind=str(d.kind))
+    makers: Any = ""
+    for maker in d.vendor:
+        name = requirements.VENDOR_NAMES[maker]
+        makers = tr("{first} or {second}", first=makers, second=name) if makers else name
+    api = requirements.API_NAMES.get(d.api or "")
+    if makers and api:
+        return tr("a GPU ({vendors}, with {api})", vendors=makers, api=api)
+    if makers:
+        return tr("a GPU ({vendors})", vendors=makers)
+    return tr("a GPU with {api}", api=api) if api else tr("a GPU")
+
+
+def wants(w: Workload) -> Any:
+    """What the application needs of a host, in a few words each."""
+    memory = w.resources.memory_mb
+    out: list[Any] = [
+        tr("{gb} GB of memory", gb=math.ceil(memory / 1024))
+        if memory >= 1024
+        else tr("{mb} MB of memory", mb=memory)
+    ]
+    out += [_device(d) for d in w.devices if not d.optional]
+    parts = [p.requires for p in w.needs.parts] if w.needs else []
+    if arch := sorted({a for r in parts for a in r.arch}):
+        out.append(tr("{arch} hardware", arch=", ".join(arch)))
+    if features := sorted({f for r in parts for f in r.cpu_features}):
+        out.append(tr("a processor with {features}", features=", ".join(features)))
+    out += [
+        tr("Podman {version} or newer", version=r.os.podman_min)
+        for r in parts
+        if r.os and r.os.podman_min
+    ]
+    out += [
+        tr("a kernel {version} or newer", version=r.os.kernel_min)
+        for r in parts
+        if r.os and r.os.kernel_min
+    ]
+    if storage := sum(r.storage_gb for r in parts):
+        out.append(tr("{gb} GB free for containers", gb=storage))
+    if names := sorted({n for r in parts if r.reach for n in r.reach.internet or []}):
+        out.append(tr("a way to {names}", names=", ".join(names)))
+    out += [
+        tr("a node labelled {label}", label=f"{k}={v}") for r in parts for k, v in r.labels.items()
+    ]
+    return i18n.joined(out)
+
+
+def nothing_qualifies(
+    w: Workload,
+    name: str,
+    ranked: list[Candidate],
+    nodes: list[Node],
+    hosts: list[Host],
+    apps: list[Workload],
+) -> Any:
+    """The explanation a person gets when no other host can take the application."""
+    here = next((n for n in nodes if n.host_id == w.host_id), None)
+    host = next((h.name for h in hosts if h.id == w.host_id), None) or (
+        here.name if here else (w.host_id or "").rpartition(":")[2]
+    )
+    needs = wants(w)
+    others = i18n.joined(
+        [tr("{host}: {reasons}", host=c.name, reasons=short(c) or "–") for c in ranked], "; "
+    )
+    if here is None and not ranked:
+        said = tr(
+            "{host} is no longer part of the fleet. {name} needs {needs}. There is no other "
+            "host in the fleet.",
+            host=host,
+            name=name,
+            needs=needs,
+        )
+    elif here is None:
+        said = tr(
+            "{host} is no longer part of the fleet. {name} needs {needs}. No other host "
+            "qualifies: {hosts}.",
+            host=host,
+            name=name,
+            needs=needs,
+            hosts=others,
+        )
+    elif not ranked:
+        said = tr(
+            "{host} has not answered for 10 minutes. {name} needs {needs}. There is no other "
+            "host in the fleet. It starts again by itself when {host} is back.",
+            host=host,
+            name=name,
+            needs=needs,
+        )
+    else:
+        said = tr(
+            "{host} has not answered for 10 minutes. {name} needs {needs}. No other host "
+            "qualifies: {hosts}. It starts again by itself when {host} is back.",
+            host=host,
+            name=name,
+            needs=needs,
+            hosts=others,
+        )
+    if using := sorted(x.name for x in apps if any(w.id == given.provider for given in x.wiring)):
+        apps_said = ", ".join(using)
+        then = (
+            tr("Meanwhile {apps} does without it.", apps=apps_said)
+            if len(using) == 1
+            else tr("Meanwhile {apps} do without it.", apps=apps_said)
+        )
+        said = i18n.joined([said, then], " ")
+    return said
+
+
+def download(w: Workload) -> Any:
+    """What a start elsewhere has to fetch first that no backup holds, if much."""
+    size = ((w.definition or {}).get("first_start") or {}).get("download_gb")
+    left_out = sorted({v.name for s in w.services for v in s.volumes if not v.backup})
+    if not size or not left_out:
+        return ""
+    return tr(
+        "It must download {gb} GB first; the volume {volume} is not in the backup",
+        gb=size,
+        volume=", ".join(left_out),
+    )
 
 
 def _why(newest: Backup | None, warning: str) -> str:
@@ -138,6 +309,7 @@ def propose(
         stateless = not data_volumes(w)
         found = [] if stateless else usable_backups(w, backups, nodes)
         # Where it did not work before is left out; a person may still choose it.
+        ranked = judged(w, hosts, nodes, apps)
         targets = [h for h in places(w, hosts, nodes, apps) if h not in w.recovery_failed]
         key = f"recover:{w.id}"
         if not targets or not (found or stateless):
@@ -149,7 +321,7 @@ def propose(
                     reason=list(w.recovery_failed.values())[-1],
                 )
                 if w.recovery_failed
-                else tr("No other host has room for it")
+                else nothing_qualifies(w, name(w.id), ranked, nodes, hosts, apps)
             )
             out.append(
                 Proposal(
@@ -165,6 +337,9 @@ def propose(
             continue
         newest = found[0] if found else None
         warning = cannot_stop_itself(w.host_id, nodes)
+        why = _why(newest, warning)
+        if then := download(w):
+            why = tr("{what}. {then}", what=why, then=then)
         out.append(
             Proposal(
                 Category.RESCHEDULE,
@@ -172,7 +347,7 @@ def propose(
                 tr("Start {name} on another host", name=name(w.id))
                 if newest is None
                 else tr("Start {name} on another host from its backup", name=name(w.id)),
-                _why(newest, warning),
+                why,
                 [
                     Step(
                         action="workload.recover",
