@@ -21,6 +21,7 @@ ALLOWED = {
     "ip",
     "lsblk",
     "df",
+    "find",  # the device files of the host, in one fixed form (agent_rules)
     "nproc",
     "free",
     "lscpu",
