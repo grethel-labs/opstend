@@ -341,7 +341,8 @@ The application and the service may run on the same host. A service with the two
 actions publishes its ports on a network that Podman does not isolate from the others
 (Podman would drop an application's connection to a published port of its own host);
 OpsTend's firewall closes it instead, so that only connections to a published port get in,
-and only from an application that was given this way (or may reach the local network).
+and of the applications on that host only
+from one that was given this way (or may reach the local network).
 
 **When something changes.** OpsTend keeps what it wired with the application and
 compares it with the services as they are. When a service moves or its address changes,
