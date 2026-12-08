@@ -39,8 +39,9 @@ Drei Regeln halten das stabil:
 3. **Wechsel sind Aufträge.** Von eingebaut zu betrieben oder extern wird mit Vorschau,
    Prüfung und Weg zurück umgestellt.
 
-Technisch beschreibt jeder Adapter, was er **anbietet** und was er **braucht**, und ob er
-als Container oder VM läuft. Beispiel: Eine Anwendung braucht „Anmeldung per OIDC“; OpsTend
+Technisch beschreibt jeder Adapter, was er **anbietet** und was er **braucht**, welche
+Dienste der Flotte er **nutzt** (OpsTend gibt ihm deren Adresse und einen eigenen
+Schlüssel), und ob er als Container oder VM läuft. Beispiel: Eine Anwendung braucht „Anmeldung per OIDC“; OpsTend
 legt beim jeweiligen Anbieter den Client an, trägt ihn ein und räumt ihn beim Entfernen
 wieder ab. Gruppen des Identitätsdienstes werden auf Rollen abgebildet, auch auf die von
 OpsTend selbst.

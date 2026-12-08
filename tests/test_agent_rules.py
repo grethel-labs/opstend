@@ -216,6 +216,8 @@ OWN = [
     ["opstend", "vpn-apply"],
     # the public entry: Caddy checks and loads its configuration, read from stdin
     ["opstend", "entry-apply"],
+    # the ways of applications to the services they use: rules on stdin, nothing else
+    ["opstend", "uses-apply"],
     ["opstend", "entry-requests"],
     ["podman", "exec", "-i", "entry-server", "caddy", "version"],
     # An image of one's own for the entry is checked sealed in, without a network.
@@ -416,6 +418,7 @@ ESCAPES = [
     ["podman", "exec", "--user", "0", "-i", "entry-server", "caddy", "validate", "--config", "-"],
     ["podman", "exec", "-i", "-l", "caddy", "validate", "--config", "-"],
     ["opstend", "entry-apply", "--file", "/etc/shadow"],
+    ["opstend", "uses-apply", "--file", "/etc/shadow"],
     ["podman", "container", "exec", "x", "sh"],
     ["podman", "--runtime", "/tmp/x", "ps"],
     ["podman", "--runtime=/tmp/x", "run", "img"],

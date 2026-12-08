@@ -63,6 +63,7 @@ BACKUP_ACTIONS = (
     "workload.delete_backup",
     "workload.update",
     "workload.configure",
+    "workload.rewire",
     "workload.run_action",
     "workload.recover",
     "workload.offsite_push",
@@ -158,6 +159,7 @@ REBUILDS = frozenset(
         "workload.restore",
         "workload.recover",
         "workload.configure",
+        "workload.rewire",
     }
 )
 # What the public entry carries out (see opstend.entry.service).
@@ -214,6 +216,7 @@ OWN_ENDPOINT = frozenset(
         "workload.offsite_fetch",
         "workload.offsite_push",
         "workload.recover",
+        "workload.rewire",
         "workload.restore",
         "workload.run_action",
         "workload.update",
@@ -272,6 +275,18 @@ async def follow_vulnerability(slot: Any, action: str, p: dict[str, Any]) -> Non
         await slot("vulnerability_data.follow", {"workload": p["workload"]})
     except Exception as exc:  # the change itself succeeded
         log.warning("reading the connection of %s again failed: %s", p["workload"], exc)
+
+
+async def follow_uses(slot: Any, action: str, p: dict[str, Any]) -> None:
+    """After an application was built again, moved or removed: the host firewall holds
+    the ways its applications need to the services they use. A failure is logged; the
+    reconciler brings the hosts up to date again (`workloads.uses.stale_hosts`)."""
+    if action not in ENTRY_FOLLOWS or not p.get("workload") or slot is None:
+        return
+    try:
+        await slot("sync", {"workload": p["workload"]})
+    except Exception as exc:
+        log.warning("the ways of applications to their services were not updated: %s", exc)
 
 
 def own_secrets(store: Store, workload_id: str, secret_ids: dict[str, str]) -> None:
@@ -695,6 +710,21 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "workload.configure": (
             Category.DEPLOY,
             lambda p: _configure_effect(store, p),
+        ),
+        "workload.rewire": (
+            Category.DEPLOY,
+            lambda p: (
+                tr(
+                    "Give {workload} new keys for the services it uses (short interruption)",
+                    workload=w(p),
+                )
+                if p.get("rotate")
+                else tr(
+                    "Connect {workload} to the services it uses as they are now (short "
+                    "interruption). First tried on a copy of its data",
+                    workload=w(p),
+                )
+            ),
         ),
         "workload.recover": (
             Category.RESCHEDULE,
@@ -1146,6 +1176,10 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "workload.configure": lambda p, s: {
         k: (s.get("workload", p["workload"]) or {}).get(k)
         for k in ("services", "settings", "secrets", "host_id")
+    },
+    "workload.rewire": lambda p, s: {
+        k: (s.get("workload", p["workload"]) or {}).get(k)
+        for k in ("services", "uses", "wiring", "host_id")
     },
     # What is switched to HTTPS is the application as it runs and its adapter as it is.
     "vulnerability_data.https": lambda p, s: [
@@ -1705,6 +1739,7 @@ class LiveBackend:
         self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
+        self.uses: Any = None  # set by the runtime: (what, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
         self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
         self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
@@ -1796,6 +1831,7 @@ class LiveBackend:
             await self.entry("follow", action, p, result)
         await follow_vulnerability(self.vulnerability, action, p)
         await follow_model_service(self.model_service, action, p)
+        await follow_uses(self.uses, action, p)
         return result
 
     async def _call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
@@ -2124,6 +2160,14 @@ class LiveBackend:
                 doc["state"] = "failed"
                 await self._save_workload(doc)
                 raise RuntimeError(refusal)
+            wiring: dict[str, Any] = {}
+            if wl.uses and self.uses is not None:
+                # The services it uses: their address and a key of its own. A required
+                # one that is not there stops the start; the others are connected later.
+                wiring = await self.uses("wire", {"workload": wl.id, "host": host_id})
+                doc.update(wiring["fields"])
+                wl = Workload.model_validate(doc)
+                manager.restore_checks(wl, self._adapters())
             doc.update(state="deploying", host_id=host_id)
             await self._save_workload(doc)
             # A first start that takes long (a model service downloads gigabytes first):
@@ -2143,6 +2187,8 @@ class LiveBackend:
 
             doc["pins"] = {**wl.pins, **await updates.pins(wl, runner)}
             doc["has_data"] = any(s.volumes for s in wl.services)
+            if wiring:
+                await self.uses("done", wiring)
             failed = [t for t in doc["tests"] if not t["ok"]]
             if failed:
                 doc["state"] = "failed"
@@ -2171,6 +2217,10 @@ class LiveBackend:
         elif action == "workload.remove":
             await manager.remove(wl, runner, bool(p.get("purge")))
             doc["state"] = "removed"
+            if wl.wiring and self.uses is not None:
+                # Its keys are switched off at the services and their secrets deleted,
+                # whether its data stays or not: a key is made again if it comes back.
+                doc.update(await self.uses("unwire", {"workload": wl.id}))
             if p.get("purge"):
                 doc["has_data"] = False
                 # Its data includes its backups on your machines, wherever they are.
@@ -2406,6 +2456,8 @@ class LiveBackend:
                 current, running_adapter(self.store, current.id), p["settings"], p["secrets"]
             )
             return dict(await ops.configure(current, target))
+        if action == "workload.rewire":
+            return await self._rewire(ops, p)
         if action == "workload.backup":
             record = await ops.backup(p["workload"], p.get("kind") or "manual")
             return {"backup": record.id, "bytes": record.bytes, "downtime_s": record.downtime_s}
@@ -2417,6 +2469,27 @@ class LiveBackend:
             return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"]))
         await ops.delete(p["backup"])
         return {}
+
+    async def _rewire(self, ops: Any, p: dict[str, Any]) -> dict[str, Any]:
+        """Give an application the services it uses as they are now (new address, new
+        authority, a service installed since, new keys), on the careful path of every
+        change of an application: tried on a copy of its data, then switched, or back."""
+        from opstend.workloads.models import Workload
+
+        if self.uses is None:
+            raise RuntimeError(tr("This system cannot connect applications to services."))
+        current = ops.running(p["workload"])
+        made = await self.uses(
+            "wire", {"workload": current.id, "rotate": bool(p.get("rotate")), "plan": True}
+        )
+        target = Workload.model_validate({**current.model_dump(mode="json"), **made["fields"]})
+        try:
+            result = dict(await ops.configure(current, target))
+        except Exception:
+            await self.uses("undo", made)
+            raise
+        await self.uses("done", made)
+        return {**result, "connected": len(target.wiring)}
 
     async def _move(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import move as moving

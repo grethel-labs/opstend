@@ -385,15 +385,7 @@ async def read_connection(rt: Runtime, workload_id: str) -> dict[str, Any]:
     output = await live.backup_ops().run_command(doc["id"], action.command, action.service)
     data = checked_connection(parse_connection(output), served)
     if data["names"] and address not in data["names"]:
-        raise RuntimeError(
-            tr(
-                "The certificate of {workload} does not name {address}, where OpsTend reaches "
-                "it. Read its connection again under System services, Vulnerability data: "
-                "that puts the address into its setting names first.",
-                workload=workload_id,
-                address=address,
-            )
-        )
+        raise RuntimeError(_not_named(workload_id, address))
     return data
 
 
@@ -402,8 +394,30 @@ async def remember_connection(rt: Runtime, workload_id: str, data: dict[str, Any
     every = json.loads(rt.store.meta(CONNECTION) or "{}")
     before = every.get(workload_id) or {}
     every[workload_id] = {"url": data["url"], "ca_pem": data["ca_pem"], "at": time.time()}
+    if data.get("names"):  # what its certificate names: a move can leave them behind
+        every[workload_id]["names"] = data["names"]
     await rt.write({"op": "meta", "key": CONNECTION, "value": json.dumps(every)})
     return bool(before) and before.get("ca_pem") != data["ca_pem"]
+
+
+def unnamed_address(rt: Runtime, workload_id: str) -> Any:
+    """Why a client cannot connect although the service runs: its certificate does not
+    name the address it is reached at now. Empty when it does, or nothing is known."""
+    names = (known_connection(rt, workload_id) or {}).get("names")
+    address = reach(rt, workload_id)[0]
+    if not names or address in names:
+        return ""
+    return _not_named(workload_id, address)
+
+
+def _not_named(workload_id: str, address: str) -> Any:
+    return tr(
+        "The certificate of {workload} does not name {address}, where OpsTend reaches "
+        "it. Read its connection again under System services, Vulnerability data: "
+        "that puts the address into its setting names first.",
+        workload=workload_id,
+        address=address,
+    )
 
 
 async def forget_connection(rt: Runtime, workload_id: str) -> None:

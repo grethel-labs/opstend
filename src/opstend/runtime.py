@@ -116,7 +116,7 @@ from opstend.vpn.manager import (
     rank_hubs,
     status_on,
 )
-from opstend.workloads import fence, outside, redefine, upstream
+from opstend.workloads import fence, outside, redefine, upstream, uses
 from opstend.workloads import updates as app_versions
 from opstend.workloads.catalog import Adapter, AdapterStatus, load_builtin
 from opstend.workloads.models import Workload, WorkloadState
@@ -137,6 +137,7 @@ FEATURES = [
     views.FEATURE,
     datakey.FEATURE,
     PSK_FEATURE,
+    uses.FEATURE,
     selfupdate.RUNTIME_FEATURE,
     secretstore.FEATURE,
 ]
@@ -230,6 +231,8 @@ class Runtime:
         self.data_dir = data
         # GitHub's and OSV's answers about applications, kept on this node (see upstream).
         self._notes_cache: upstream.Cache | None = None
+        self._uses_asked: dict[str, float] = {}  # when a service was asked about a key
+        self._uses_refused: set[str] = set()  # applications whose key a service refused
         if not demo:
             data.mkdir(parents=True, exist_ok=True)
             setup.apply_pending_join(data)
@@ -318,6 +321,7 @@ class Runtime:
             self.backend.vpn = self.vpn
         if isinstance(self.backend, actions.LiveBackend):
             self.backend.node_update = self._node_update
+            self.backend.uses = partial(uses.action, self)
             self.backend.voters = lambda: list(self.raft.voters)
             self.backend.consensus = self.raft
             self.backend.pull = self.pull_volume
@@ -646,6 +650,7 @@ class Runtime:
         if self.island.cut_off:  # cut off, also when it restarted as an island (see island)
             raise NotLeader(None)
         command = wire.plain(command)  # refused here if it could not reach the other nodes
+        uses.hold_back(self, command)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + patience
         while True:
@@ -2003,11 +2008,47 @@ class Runtime:
         if isinstance(self.backend, actions.LiveBackend):
             await self.backend.backup_ops().survey(self._busy(), self._surveyed, time.monotonic())
 
+    async def _service_uses(self) -> list[dict[str, Any]]:
+        """Keep applications wired to the services they use: old keys switched off, the
+        hosts holding the ways their applications need, keys that a service refuses found.
+        Returns the applications that have to be connected again."""
+        if self.demo:
+            return []
+        try:
+            await uses.settle(self)
+            self._uses_refused = await uses.check_keys(self, self._uses_asked)
+            if uses.stale_hosts(self) and not uses.old_nodes(self):
+                await uses.sync_hosts(self)
+        except Exception:
+            log.warning(
+                "the services that applications use could not be looked after", exc_info=True
+            )
+        return uses.due(self, self._uses_refused)
+
+    def _uses_incidents(self) -> list[Incident]:
+        """Running applications that do without a service they use, said once and plainly."""
+        if self.demo:
+            return []
+        return [
+            Incident(
+                f"uses:{w.id}:{use.slot}",
+                f"workload/{w.id}",
+                tr("{name} runs without a service it uses", name=w.name)
+                if not use.required
+                else tr("{name} lacks a service it needs", name=w.name),
+                exc.text,
+                Severity.MEDIUM if use.required else Severity.LOW,
+                "needs_operator",
+            )
+            for w, use, exc in uses.waiting(self)
+        ]
+
     async def _reconcile(self) -> None:
         _ = self.policy  # pick up policy changes committed by other nodes
         if self.island.active:
             return  # nothing it decides could be saved; the island acts for its machine
         fleet = self.fleet()
+        rewires = await self._service_uses()
         obs = Observations(
             services=fleet.services(),
             probes={
@@ -2032,6 +2073,7 @@ class Runtime:
             app_notes=self.store.list(upstream.KIND),
             adapter_updates=self.adapter_updates(),
             hosts=fleet.hosts(),
+            rewires=rewires,
             update_modes={
                 h.id: host_mode.effective(self.store, h)
                 for h in fleet.hosts()
@@ -2102,6 +2144,7 @@ class Runtime:
                     "handling" if who == "opstend" else "needs_operator",
                 )
             )
+        found += self._uses_incidents()
         if (unreachable := self.vulnerability_data_incident()) is not None:
             found.append(unreachable)
         await self._publish_incidents(found)

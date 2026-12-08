@@ -164,6 +164,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="set the firewall rules of the public entry on this host (JSON on stdin, root)",
     )
     sub.add_parser(
+        "uses-apply",
+        help="set the ways of applications to the services they use on this host (JSON on stdin, root)",
+    )
+    sub.add_parser(
         "entry-requests",
         help="count the requests in the public entry's access log (JSON on stdin, root)",
     )
@@ -285,6 +289,12 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.entry import hostside
 
         print(hostside.apply(hostside.HostRules.model_validate_json(sys.stdin.read(256 * 1024))))
+        return 0
+    if args.command == "uses-apply":
+        from opstend.entry import hostside
+
+        rules = hostside.HostRules.model_validate_json(sys.stdin.read(256 * 1024))
+        print(hostside.apply(rules, hostside.USES))
         return 0
     if args.command == "entry-requests":
         import json
