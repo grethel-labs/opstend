@@ -32,7 +32,7 @@ Kopie herunter und bewahre sie beim Code auf.
 | Konten, zweite Faktoren, Schlüssel der API-Tokens | Die Daten deiner Anwendungen (siehe [Backups](backups.md)) |
 | Einstellungen, Regeln, Anbindungen, Benachrichtigungen | Messwerte und Bestandsdaten, die älter als die Kopie sind (sie werden neu eingelesen) |
 | Anwendungen mit ihren Adaptern, Verzeichnis der Backups | Was nach der Kopie entschieden wurde |
-| Gespeicherte Geheimnisse, der Schlüssel dazu, die Zertifizierungsstelle des Clusters | |
+| OpsTends eigene Zugangsdaten (darunter der Weg zu OpenBao und zum Speicher außerhalb der Flotte), der Schlüssel dazu, die Zertifizierungsstelle des Clusters | Die Geheimnisse von Anwendungen und Diensten: OpenBao hält sie, gesichert wie eine Anwendung |
 
 Wer eine Kopie öffnet, beherrscht die Flotte. Deshalb liegt sie nur verschlüsselt vor:
 zu jedem Wiederherstellungscode ein neues Schlüsselpaar (X25519), der Inhalt mit

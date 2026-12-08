@@ -345,8 +345,8 @@ OpsTend cuenta las peticiones a partir del registro de accesos en su lugar.
 
 ## Secretos
 
-Los secretos de las aplicaciones pueden estar en OpenBao en lugar de en el almacén propio
-de OpsTend; ver [Secretos y OpenBao](secretos.md).
+OpenBao guarda los secretos de aplicaciones y servicios; OpsTend guarda integrados solo
+sus propios datos de acceso. Ver [Secretos y OpenBao](secretos.md).
 
 Un secreto que OpsTend generó para una aplicación (la contraseña de su propia página, por
 ejemplo) solo se muestra a un administrador con sesión iniciada en la aplicación web,

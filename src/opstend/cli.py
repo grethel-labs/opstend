@@ -327,9 +327,18 @@ def main(argv: list[str] | None = None) -> int:
         run = transfer.cli_export if args.command == "volume-export" else transfer.cli_import
         return run(args.volume)
     if args.command == "prepare-containers":
-        from opstend.workloads.hostprep import prepare
+        import subprocess
 
-        print("; ".join(prepare()))
+        from opstend.workloads import hostprep
+
+        try:
+            print("; ".join(hostprep.prepare()))
+        except subprocess.CalledProcessError as exc:
+            said = (exc.stderr or b"").decode(errors="replace").strip()
+            print(
+                f"{' '.join(map(str, exc.cmd))}: {said[-600:] or exc.returncode}", file=sys.stderr
+            )
+            return 1
         return 0
     parser.print_help()
     return 2

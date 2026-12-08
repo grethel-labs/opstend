@@ -1170,7 +1170,13 @@ def load(store: Store) -> None:
     )
     entry.host_id, entry.state, entry.created_by = "linux:edge-01", WorkloadState.RUNNING, "anna"
     _containers(store, entry)
-    for wl in (kuma, mqtt, sandbox, push, entry):
+    # OpenBao, the secrets service OpsTend runs for itself and the applications.
+    bao = catalog["openbao"].instantiate(
+        "openbao", "OpenBao", {"tls_cert": "demo"}, {"tls_key": "openbao-tls_key-demo"}
+    )
+    bao.host_id, bao.state, bao.created_by = "linux:nuc-c", WorkloadState.RUNNING, "opstend"
+    _containers(store, bao)  # the slot's settings: see secretstore.DEMO
+    for wl in (kuma, mqtt, sandbox, push, entry, bao):
         wl.tests = [{**t, "ok": True, "detail": "200"} for t in wl.tests]
         store.put("workload", wl.id, wl.model_dump(mode="json"))
     # The entry serves exactly what is stored: nothing to bring up to date.

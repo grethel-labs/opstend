@@ -1,26 +1,33 @@
-"""The secrets slot: where the secrets of applications live.
+"""The secrets slot: OpenBao holds the secrets of applications and services.
 
-- **builtin** (default): sealed with the cluster's data key in the replicated state.
-- **managed**: OpenBao, run by OpsTend as an application on a host you choose.
-- **external**: your own OpenBao or HashiCorp Vault.
+- **managed** (what a new OpsTend does by itself): OpenBao, run by OpsTend as a system
+  service on a suitable host, sealed and backed up like any application; recovered on
+  another host from its backup when its host is gone.
+- **external**: your own OpenBao or HashiCorp Vault. Nothing is installed.
 
-The way into OpenBao (its address, the certificate to trust and OpsTend's AppRole) and,
-in automatic mode, its unseal key shares are OpsTend's own secrets: they stay in the
-built-in store, so restoring OpenBao never needs OpenBao. So do the secrets of whatever
-fills the slot itself.
+OpsTend keeps only its own access data built in (`opstend.secrets.ACCESS_DATA`): what it
+needs to sign people in, reach and change hosts, notify, restore backups, and open or restore OpenBao -
+the way into OpenBao (its address, the certificate to trust, OpsTend's AppRole), the
+unseal key shares in automatic mode, the secrets of the application that runs OpenBao,
+and the credentials of the storage outside the fleet. So repairing or restoring OpenBao
+never needs OpenBao.
+
+A fleet updated from a version that kept the secrets of applications in the built-in
+store (`provider == "builtin"`, the state before the move) keeps working as before until
+the job that moves them into OpenBao runs; OpsTend offers that job by itself (`ensure`),
+with a preview, a check and a way back.
 
 **Unsealing** after a restart of OpenBao: automatically by OpsTend (convenient; whoever
 takes over a controller can open OpenBao too), or by a person (the shares are shown
 once when OpenBao is set up; afterwards OpsTend only passes on what a person types and
-keeps nothing). A sealed OpenBao is an incident: until it is unsealed, applications
-cannot start or change, and the page lists which ones wait.
-
-Moving the secrets between the built-in store and OpenBao is a job, both ways.
+keeps nothing). While OpenBao is sealed or down, running applications keep running;
+what would start or move one that needs a secret waits and says why.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -29,10 +36,11 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
-from opstend import openbao, webtls
+from opstend import i18n, openbao, webtls
 from opstend.core.jobs import Job, JobState, StepState
-from opstend.i18n import tr
-from opstend.secrets import HELD_OUTSIDE, outside_path
+from opstend.i18n import tr, trn
+from opstend.secrets import HELD_OUTSIDE, NotReady, access_purpose, outside_path
+from opstend.workloads.models import Workload
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -46,7 +54,20 @@ SHOW_ONCE = "openbao-unseal-once"
 TLS_SETTING = "tls_key"
 
 
+ADAPTER = "openbao"
+TARGET = "secrets/openbao"
+# The job that sets OpenBao up is tried again after this long when it failed.
+RETRY_S = 900.0
+OFFERED = "secrets.offered"  # store meta: the move of an updated fleet was offered
+# From this version on, a node reads every secret of applications and services from
+# OpenBao. The previous release did so only for applications, once the slot was active.
+FEATURE = "openbao-only"
+
+
 class Settings(BaseModel):
+    # builtin: an updated fleet before its secrets moved into OpenBao (no meta stored).
+    # managed with no address: OpsTend is setting OpenBao up. external with no address:
+    # a person chose their own and has not entered it yet.
     provider: Literal["builtin", "managed", "external"] = "builtin"
     address: str = Field(default="", max_length=300)
     ca_pem: str = Field(default="", max_length=20000)
@@ -56,11 +77,21 @@ class Settings(BaseModel):
     threshold: int = Field(default=1, ge=1, le=10)
     # Application secrets go to OpenBao (after it was set up and the move was done).
     active: bool = False
+    # The first account, which chose on the setup screen that OpsTend runs OpenBao: that
+    # choice approves the setup, also when the policy lets a person decide on deployments.
+    chosen_by: str = ""
+
+
+# What the demo shows: OpenBao run by OpsTend (its secrets stay in the store, `router`).
+DEMO = Settings(provider="managed", address="https://10.20.10.13:8200", workload="openbao",
+                active=True)  # fmt: skip
 
 
 def load(rt: Runtime) -> Settings:
     raw = rt.store.meta(CONFIG)
-    return Settings.model_validate_json(raw) if raw else Settings()
+    if raw:
+        return Settings.model_validate_json(raw)
+    return DEMO.model_copy() if rt.demo else Settings()
 
 
 async def save(rt: Runtime, settings: Settings) -> None:
@@ -78,10 +109,10 @@ _clients: dict[str, openbao.Client] = {}
 
 
 def client(rt: Runtime, settings: Settings | None = None) -> openbao.Client | None:
-    """OpenBao, signed in as OpsTend, or None while the slot is built in."""
+    """OpenBao, signed in as OpsTend, or None while the slot is built in (and in the demo)."""
     settings = settings or load(rt)
-    if settings.provider == "builtin" or not settings.address:
-        return None
+    if rt.demo or settings.provider == "builtin" or not settings.address:
+        return None  # the demo only shows OpenBao; it reaches no network
     creds = _credentials(rt)
     key = f"{settings.address}|{creds.get('role_id')}|{len(settings.ca_pem)}"
     found = _clients.get(key)
@@ -91,6 +122,7 @@ def client(rt: Runtime, settings: Settings | None = None) -> openbao.Client | No
             settings.ca_pem,
             role_id=creds.get("role_id", ""),
             secret_id=creds.get("secret_id", ""),
+            pinned=settings.provider == "managed",
         )
         _clients.clear()
         _clients[key] = found
@@ -98,7 +130,9 @@ def client(rt: Runtime, settings: Settings | None = None) -> openbao.Client | No
 
 
 def providers(rt: Runtime) -> set[str]:
-    """Applications that fill the secrets slot: their own secrets stay built in."""
+    """Applications that fill the secrets slot: their own secrets are OpsTend's access
+    data, so OpenBao can always be started again.
+    """
     adapters = rt.adapters()
     out = set()
     for doc in rt.store.list("workload"):
@@ -108,16 +142,44 @@ def providers(rt: Runtime) -> set[str]:
     return out
 
 
+def belongs_in_openbao(owner: str, keep: set[str]) -> bool:
+    """Whether a secret of this owner lives in OpenBao (`keep`: `providers`)."""
+    return bool(owner) and access_purpose(owner) is None and owner not in keep
+
+
+def not_ready(rt: Runtime, settings: Settings | None = None) -> str:
+    """Why a secret cannot be stored in OpenBao yet, in words; "" once it can."""
+    settings = settings or load(rt)
+    if settings.active or settings.provider == "builtin":
+        return ""
+    if settings.provider == "external" and not settings.address:
+        return tr(
+            "Secrets are kept in your own OpenBao or Vault, and it is not entered yet. "
+            "Enter it under Settings, Secrets."
+        )
+    problem = setup_problem(rt)
+    if problem:
+        return tr(
+            "OpenBao, which keeps the secrets, could not be set up yet: {problem}",
+            problem=problem,
+        )
+    return tr("OpenBao, which keeps the secrets, is being set up. Try again in a few minutes.")
+
+
 def router(rt: Runtime) -> Any:
-    """For `Vault.outside`: OpenBao's client for the secrets of applications, when
-    they go there.
+    """For `Vault.outside`: OpenBao's client for every secret that is not OpsTend's own
+    access data; None for that access data, and for an updated fleet before its move.
     """
 
-    def outside(owner: str) -> openbao.Client | None:
-        if not owner.startswith("workload/") or owner in providers(rt):
-            return None
+    def outside(owner: str, reading: bool = False) -> openbao.Client | None:
+        if rt.demo or not belongs_in_openbao(owner, providers(rt)):
+            return None  # the demo has no OpenBao: it keeps its few secrets here
         settings = load(rt)
-        return client(rt, settings) if settings.active else None
+        if settings.active or (reading and settings.address):
+            return client(rt, settings)
+        if settings.provider == "builtin":
+            return None  # an updated fleet works as before until its move
+        raise NotReady(not_ready(rt, settings))
 
     return outside
 
@@ -125,19 +187,63 @@ def router(rt: Runtime) -> Any:
 # -- what the page shows ---------------------------------------------------------------
 
 
+def movable(rt: Runtime) -> list[dict[str, Any]]:
+    """The stored secrets that live in OpenBao, or are to move there."""
+    keep = providers(rt)
+    return [d for d in rt.store.list("secret") if belongs_in_openbao(str(d.get("owner", "")), keep)]
+
+
+def access_data(rt: Runtime) -> list[dict[str, Any]]:
+    """OpsTend's own access data: how many secrets, for which purpose (never a value)."""
+    keep = providers(rt)
+    counts: dict[str, int] = {}
+    for doc in rt.store.list("secret"):
+        owner = str(doc.get("owner", ""))
+        purpose = "open OpenBao" if owner in keep else access_purpose(owner)
+        if purpose is not None:
+            counts[purpose] = counts.get(purpose, 0) + 1
+    words = {
+        "sign in": tr("Sign people in"),
+        "reach hosts": tr("Reach and change hosts"),
+        "notify": tr("Notify"),
+        "restore backups": tr("Restore backups"),
+        "open OpenBao": tr("Open OpenBao"),
+        "restore OpenBao": tr("Restore OpenBao"),
+    }
+    return [{"purpose": k, "title": words[k], "count": counts[k]} for k in words if k in counts]
+
+
 def overview(rt: Runtime) -> dict[str, Any]:
     settings = load(rt)
-    docs = [d for d in rt.store.list("secret") if str(d.get("owner", "")).startswith("workload/")]
-    held = sum(1 for d in docs if d.get("held") == HELD_OUTSIDE)
+    docs = movable(rt)
+    # The demo shows OpenBao as it would be; its secrets stay here (`router`).
+    held = (
+        len(docs)
+        if rt.demo and settings.active
+        else sum(1 for d in docs if d.get("held") == HELD_OUTSIDE)
+    )
+    host = ""
+    if settings.provider == "managed" and settings.workload:
+        doc = rt.store.get("workload", settings.workload) or {}
+        host = str((rt.store.get("host", str(doc.get("host_id") or "")) or {}).get("name", ""))
     state: dict[str, Any] = {
         **settings.model_dump(exclude={"ca_pem"}),
+        "host": host,
         "has_credentials": bool(_credentials(rt)),
-        "secrets": {"applications": len(docs), "in_openbao": held, "built_in": len(docs) - held},
+        "secrets": {"total": len(docs), "in_openbao": held, "built_in": len(docs) - held},
+        "access_data": access_data(rt),
         "shares_to_show": rt.store.get("secret", SHOW_ONCE) is not None,
         "status": None,
         "problem": "",
+        "not_ready": not_ready(rt, settings),
+        "setting_up": setting_up(rt) is not None,
         "waiting": waiting(rt) if held else [],
     }
+    if rt.demo and settings.active:
+        state["status"] = openbao.Status(True, False, version="2.7.2").__dict__
+        return state
+    if not settings.active and held < len(docs):
+        state["problem"] = behind(rt)  # the move waits for every node to be updated
     bao = client(rt, settings)
     if bao is not None:
         try:
@@ -171,15 +277,349 @@ def server_certificate(address: str) -> tuple[str, str]:
     return cert.decode(), key.decode()
 
 
+PORT = 8200
+SETUP_PROBLEM = "secrets.setup_problem"  # store meta: why no setup job could be made
+SETUP_WORKLOAD = "secrets.setup_workload"  # store meta: the application `setup` made
+
+
+def setting_up(rt: Runtime) -> Job | None:
+    """The job that sets OpenBao up or moves secrets into it, while it is open."""
+    return next(
+        (j for j in rt.engine.list(open_only=True) if j.target == TARGET),
+        None,
+    )
+
+
+def last_setup(rt: Runtime) -> Job | None:
+    """The newest job of the secrets slot, open or not."""
+    jobs = [j for j in rt.engine.list() if j.target == TARGET]
+    return max(jobs, key=lambda j: j.created_at) if jobs else None
+
+
+def setup_problem(rt: Runtime) -> str:
+    """Why OpenBao is not set up, in words: no host could take it, or what the last job
+    that set it up said when it failed. "" while nothing went wrong.
+    """
+    settings = load(rt)
+    if settings.active:
+        return ""
+    stored = rt.store.meta(SETUP_PROBLEM) or ""
+    if stored:
+        # Kept with its template, so each reader sees it in their language.
+        return str(i18n.localize(json.loads(stored)).get("text", ""))
+    job = last_setup(rt)
+    if job is None or job.state not in (JobState.FAILED, JobState.ROLLED_BACK):
+        return ""
+    error = next((s.error for s in job.steps if s.error), None)
+    return str(error or job.message or tr("The job failed."))
+
+
+def choose_host(rt: Runtime, w: Workload, found: Any) -> tuple[str | None, str]:
+    """The host OpenBao runs on, picked like any system service: one with room for it,
+    whose node is healthy and a full member, at home before elsewhere, a controller's
+    machine before others. Returns the host, or None and why there is none.
+    """
+    from opstend.core.models import NodeState, Trust, trust_of
+    from opstend.workloads.plan import candidates, reservations
+
+    fleet = rt.fleet()
+    others = [Workload.model_validate(d) for d in rt.store.list("workload") if d["id"] != w.id]
+    ranked = candidates(w, fleet.hosts(), [], reservations(others), found.architectures, others)
+    nodes: dict[str, list[Any]] = {}
+    for n in fleet.nodes():
+        if n.host_id:
+            nodes.setdefault(n.host_id, []).append(n)
+    voters = set(rt.raft.voters)
+
+    def fit(host_id: str) -> tuple[bool, bool, bool]:
+        here = nodes.get(host_id, [])
+        return (
+            not any(n.state == NodeState.HEALTHY and trust_of(n.labels) == Trust.MEMBER
+                    for n in here),
+            any(n.labels.get("external") == "yes" for n in here),
+            not any(n.id in voters for n in here),
+        )  # fmt: skip
+
+    usable = sorted((c for c in ranked if c.fits and not fit(c.host_id)[0]),
+                    key=lambda c: fit(c.host_id))  # fmt: skip
+    if usable:
+        return usable[0].host_id, ""
+    if not ranked:
+        return None, tr("No host of the fleet can run containers yet.")
+    reasons = "; ".join(f"{c.name}: {', '.join(c.reasons) or tr('its node is not healthy')}"
+                        for c in ranked[:4])  # fmt: skip
+    return None, tr("No host can run OpenBao now ({reasons}).", reasons=reasons)
+
+
+def rendered(w: Workload, adapter: Any) -> None:
+    """Fill the workload's settings into the environment its services start with again."""
+    from opstend.workloads.catalog import SettingType
+
+    ids = {item.name: w.secrets[item.env] for item in adapter.settings
+           if item.type == SettingType.SECRET and item.env in w.secrets}  # fmt: skip
+    fresh = {svc.name: svc for svc in adapter.instantiate(w.id, w.name, w.settings, ids).services}
+    for svc in w.services:
+        if svc.name in fresh:
+            svc.env = fresh[svc.name].env
+
+
+async def setup(
+    rt: Runtime,
+    user: str,
+    *,
+    host: str | None = None,
+    unseal: Literal["auto", "manual"] = "auto",
+    shares: int = 1,
+    threshold: int = 1,
+    auto: bool = False,
+) -> Job:
+    """One job that runs OpenBao as a system service, sets it up and moves every secret
+    that belongs there into it. `auto`: approved by the first account's choice on the setup
+    screen (a new OpsTend); otherwise it waits for a person (an updated fleet, or a person
+    who asked). Raises RuntimeError with
+    the reason when no host can take it.
+    """
+    from opstend.core.jobs import Step
+    from opstend.workloads import manager
+    from opstend.workloads.models import Environment, RecoveryPolicy, WorkloadState
+
+    found = rt.adapters().get(ADAPTER)
+    if found is None:
+        raise RuntimeError(tr("Adapter not found"))
+    before = load(rt)
+    if before.provider == "builtin" and (old := behind(rt)):
+        raise RuntimeError(old)  # an updated fleet: its secrets would move
+    earlier = before.workload or rt.store.meta(SETUP_WORKLOAD) or ""
+    existing = rt.store.get("workload", earlier) if earlier else None
+    if existing is not None and existing.get("state") == WorkloadState.REMOVED:
+        existing = None
+    if existing is not None:
+        # An earlier try that did not finish: the same application, set up again.
+        w = Workload.model_validate(existing)
+        if host:
+            w.host_id = host
+    else:
+        taken = {d["id"] for d in rt.store.list("workload")}
+        wid = next(i for i in (ADAPTER, *(f"{ADAPTER}-{n}" for n in range(1, 100)))
+                   if i not in taken)  # fmt: skip
+        secret_ids = {"tls_key": manager.new_secret_id(wid, "tls_key")}
+        req = manager.InstallRequest(adapter=ADAPTER, id=wid, name="OpenBao", host=host,
+                                     environment=Environment.PRODUCTION,
+                                     settings={"tls_cert": "pending"})  # fmt: skip
+        w = manager.build(req, found, secret_ids)
+        w.host_id = host
+    if not w.host_id:
+        chosen, why = choose_host(rt, w, found)
+        if chosen is None:
+            stored = json.dumps(i18n.with_text({}, "text", why))
+            await rt.write({"op": "meta", "key": SETUP_PROBLEM, "value": stored})
+            raise RuntimeError(why)
+        w.host_id = chosen
+    host_doc = rt.store.get("host", w.host_id) or {}
+    address = str(host_doc.get("address") or "")
+    if not address:
+        raise RuntimeError(tr("Host not found"))
+    if existing is None:
+        cert, key = server_certificate(address)
+        w.settings["tls_cert"] = cert
+        secret_id = next(iter(w.secrets.values()))
+        # OpenBao's own key is OpsTend's access data: OpenBao must start without OpenBao.
+        doc = rt.vault.inside(secret_id, key, label="OpenBao: tls_key", owner=f"workload/{w.id}")
+        await rt.write({"op": "put", "kind": "secret", "id": secret_id, "data": doc})
+    else:
+        cert = str(w.settings.get("tls_cert") or before.ca_pem)
+    w.settings["tls_cert"] = cert
+    # The certificate exists only now that the host is known: the services start with it.
+    rendered(w, found)
+    # When its host is gone, OpsTend starts it elsewhere from its backup by itself.
+    w.recovery = RecoveryPolicy.AUTOMATIC
+    w.created_by = w.created_by or user
+    await rt.write({"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")})
+    await rt.write({"op": "meta", "key": SETUP_WORKLOAD, "value": w.id})
+    await rt.write({"op": "meta", "key": SETUP_PROBLEM, "value": ""})
+    planned = Settings(
+        provider="managed",
+        address=f"https://{address}:{PORT}",
+        ca_pem=cert,
+        workload=w.id,
+        unseal=unseal,
+        shares=shares if unseal == "manual" else 1,
+        threshold=threshold if unseal == "manual" else 1,
+        chosen_by=before.chosen_by,
+    )
+    if before.provider != "builtin":
+        # From now on new secrets wait for this OpenBao instead of going elsewhere.
+        await save(rt, planned.model_copy(update={"address": "", "active": False}))
+    moving = len([d for d in movable(rt) if d.get("held") != HELD_OUTSIDE])
+    steps = [
+        Step(action="workload.deploy", params={"workload": w.id, "host": w.host_id}),
+        Step(action="secrets.initialize", params={
+            "shares": planned.shares, "threshold": planned.threshold,
+            "settings": planned.model_dump(mode="json"),
+        }),
+        Step(action="secrets.move", params={"to": "openbao"}),
+    ]  # fmt: skip
+    reason = (
+        trn(
+            "OpsTend runs OpenBao for the secrets of applications and services, sealed and "
+            "backed up like any application. {n} secret moves into it; it is read back "
+            "before it leaves the built-in store, and the way back restores it.",
+            "OpsTend runs OpenBao for the secrets of applications and services, sealed and "
+            "backed up like any application. {n} secrets move into it; each is read back "
+            "before it leaves the built-in store, and the way back restores them.",
+            by="n",
+            n=moving,
+        )
+        if moving
+        else tr(
+            "OpsTend runs OpenBao for the secrets of applications and services, sealed and "
+            "backed up like any application."
+        )
+    )
+    job = Job(
+        title=str(tr("Set up OpenBao for the secrets")),
+        category="deploy",
+        target=TARGET,
+        steps=steps,
+        requested_by=user,
+        reason=str(reason),
+    )
+    # No idempotency key: those mark the reconciler's own offers, which it withdraws.
+    created = await rt.engine.preview(job)
+    if auto and before.chosen_by:
+        created = await rt.engine.approve(created.id, before.chosen_by, created.fingerprint)
+    return created
+
+
+async def offer_move(rt: Runtime) -> Job:
+    """A job, for a person to approve, that moves into OpenBao what is still built in."""
+    from opstend.core.jobs import Step
+
+    job = Job(title=str(tr("Move the remaining secrets into OpenBao")), category="deploy",
+              target=TARGET, steps=[Step(action="secrets.move", params={"to": "openbao"})],
+              requested_by="opstend")  # fmt: skip
+    created = await rt.engine.preview(job)
+    return created
+
+
+async def ensure(rt: Runtime) -> None:
+    """On the leader: what the secrets slot needs next, without a person where possible.
+
+    - A new OpsTend (managed, not set up): the job that sets OpenBao up, approved by the
+      first account's choice; after a failure it is tried again every `RETRY_S`.
+    - An updated fleet (builtin): the job that moves its secrets into OpenBao, offered
+      once for a person to approve (Settings, Secrets offers it again).
+    - Secrets left in the built-in store although OpenBao is used: their move, offered.
+    """
+    if rt.demo or rt.fresh() or setting_up(rt) is not None:
+        return  # a node before its first account, or before it joins, writes nothing
+    settings = load(rt)
+    if settings.provider == "managed" and not settings.active:
+        last = last_setup(rt)
+        if last is not None and last.state in (JobState.FAILED, JobState.ROLLED_BACK):
+            if time.time() - last.updated_at.timestamp() < RETRY_S:
+                return
+        try:
+            await setup(rt, "opstend", unseal=settings.unseal if settings.unseal != "external"
+                        else "auto", auto=True)  # fmt: skip
+        except RuntimeError as exc:
+            log.info("OpenBao cannot be set up yet: %s", exc)
+        return
+    if settings.provider == "builtin":
+        if rt.store.meta(OFFERED):
+            return
+        try:
+            await setup(rt, "opstend")
+        except RuntimeError as exc:
+            log.info("the move into OpenBao cannot be offered yet: %s", exc)
+            return
+        await rt.write({"op": "meta", "key": OFFERED, "value": "setup"})
+        return
+    if settings.active and where(rt) in ("mixed", "builtin"):
+        if rt.store.meta(OFFERED) == "move" or behind(rt):
+            return
+        await offer_move(rt)
+        await rt.write({"op": "meta", "key": OFFERED, "value": "move"})
+
+
+def follow(rt: Runtime, workload_id: str) -> dict[str, Any] | None:
+    """After the application that runs OpenBao was moved, recovered or restored: the
+    address it answers at now. Returns the settings to save, or None when nothing changed.
+    OpsTend trusts OpenBao's own certificate, not a name in it, so the address may change.
+    """
+    settings = load(rt)
+    if settings.provider != "managed" or settings.workload != workload_id:
+        return None
+    doc = rt.store.get("workload", workload_id) or {}
+    host = rt.store.get("host", str(doc.get("host_id") or "")) or {}
+    if not host.get("address") or not settings.address:
+        return None
+    address = f"https://{host['address']}:{PORT}"
+    if address == settings.address:
+        return None
+    return settings.model_copy(update={"address": address}).model_dump(mode="json")
+
+
+def trouble(rt: Runtime) -> tuple[str, Literal["opstend", "stopped", "yours"]] | None:
+    """When OpenBao is in use but cannot serve: what is wrong, and who acts: `opstend`
+    repairs the OpenBao it runs, `stopped` when a person stopped that one in OpsTend (it
+    stays stopped until a person starts it), `yours` for your own OpenBao or Vault. None
+    while it works, and while it is sealed waiting for a person (`waits_for_a_person`).
+    """
+    settings = load(rt)
+    bao = client(rt, settings)
+    if rt.demo or bao is None or not settings.active:
+        return None
+    try:
+        status = bao.status()
+    except openbao.Unavailable as exc:
+        # The message itself, not str(exc): it keeps its template, so the incident is
+        # read in each person's language.
+        reason = exc.args[0] if exc.args and isinstance(exc.args[0], str) else str(exc)
+        if settings.provider != "managed":
+            return reason, "yours"
+        doc = rt.store.get("workload", settings.workload) or {}
+        return reason, "stopped" if doc.get("keep_stopped") else "opstend"
+    if status.sealed and settings.unseal == "auto":
+        return tr("OpenBao is sealed"), "opstend"
+    return None
+
+
+def slot_state(rt: Runtime) -> tuple[str, str, str]:
+    """For the system services page: (provider, sentence, link)."""
+    settings = load(rt)
+    link = "/settings?tab=secrets"
+    if settings.provider == "builtin":
+        return ("builtin", tr("Stored encrypted in the cluster until they move into OpenBao."),
+                link)  # fmt: skip
+    if not settings.active:
+        why = not_ready(rt, settings)
+        return ("none", why, link)
+    if settings.provider == "managed":
+        doc = rt.store.get("workload", settings.workload) or {}
+        host = (rt.store.get("host", str(doc.get("host_id") or "")) or {}).get("name", "")
+        return ("managed", tr("OpenBao, run by OpsTend on {host}, holds the secrets of "
+                              "applications and services.", host=host or "?"), link)  # fmt: skip
+    return ("external", tr("Your own OpenBao or Vault holds the secrets of applications and "
+                           "services."), link)  # fmt: skip
+
+
 async def initialize(rt: Runtime, settings: Settings) -> dict[str, Any]:
     """A new OpenBao: shares, OpsTend's AppRole, the KV store; then the root token is
     given up. In automatic mode the shares are kept; in manual mode they wait to be
     shown once to a person.
     """
-    bao = openbao.Client(settings.address, settings.ca_pem)
+    before = load(rt).model_dump(mode="json")
+    bao = openbao.Client(settings.address, settings.ca_pem, pinned=settings.provider == "managed")
     status = await answering(bao)
     if status.initialized:
-        raise RuntimeError(tr("This OpenBao was set up before; OpsTend cannot take it over."))
+        if not _credentials(rt) or settings.workload != rt.store.meta(SETUP_WORKLOAD):
+            raise RuntimeError(tr("This OpenBao was set up before; OpsTend cannot take it over."))
+        # OpsTend set it up in an earlier try that did not finish: use it.
+        if status.sealed:
+            await asyncio.to_thread(watch_sync_with, rt, bao)
+        await save(rt, settings)
+        return {"shares": settings.shares, "threshold": settings.threshold, "before": before}
     shares, root = await asyncio.to_thread(bao.initialize, settings.shares, settings.threshold)
     # Kept before anything else can go wrong: without them this OpenBao is lost.
     await _put_inside(rt, SHOW_ONCE, json.dumps(shares), "OpenBao: unseal key shares")
@@ -206,7 +646,15 @@ async def initialize(rt: Runtime, settings: Settings) -> dict[str, Any]:
         await rt.write({"op": "delete", "kind": "secret", "id": SHOW_ONCE})
     # Only now does OpenBao fill the slot: a set-up that failed leaves it as it was.
     await save(rt, settings)
-    return {"shares": settings.shares, "threshold": settings.threshold}
+    return {"shares": settings.shares, "threshold": settings.threshold, "before": before}
+
+
+async def undo_initialize(rt: Runtime, result: dict[str, Any]) -> None:
+    """The way back of setting OpenBao up: the slot as it was before. OpenBao stays set up
+    and OpsTend keeps its way in, so the next try uses it.
+    """
+    if "before" in result:
+        await save(rt, Settings.model_validate(result["before"]))
 
 
 async def answering(bao: openbao.Client, wait: float = 120.0) -> openbao.Status:
@@ -243,14 +691,19 @@ def watch_sync(rt: Runtime) -> None:
     """On the leader: unseal by itself in automatic mode; otherwise tell people."""
     settings = load(rt)
     bao = client(rt, settings)
-    if bao is None:
+    if bao is None or settings.unseal != "auto":
         return
+    watch_sync_with(rt, bao)
+
+
+def watch_sync_with(rt: Runtime, bao: openbao.Client) -> None:
+    """Unseal this OpenBao with the shares OpsTend keeps, if it is sealed."""
     try:
         status = bao.status()
     except openbao.Unavailable as exc:
         log.warning("OpenBao: %s", exc)
         return
-    if not status.initialized or not status.sealed or settings.unseal != "auto":
+    if not status.initialized or not status.sealed:
         return
     try:
         shares = list(json.loads(rt.vault.reveal(SHARES)))
@@ -283,52 +736,93 @@ def waits_for_a_person(rt: Runtime) -> list[str] | None:
 # -- moving the secrets ----------------------------------------------------------------
 
 
-async def move(rt: Runtime, to: str) -> dict[str, Any]:
-    """Move every secret of an application into OpenBao (`to="openbao"`) or back into
-    the built-in store. Returns what changed, for the way back.
+def behind(rt: Runtime) -> str:
+    """Why the secrets cannot move into OpenBao yet: a node that keeps the cluster's data
+    still runs a release that would not read them there. "" when nothing stands in the way.
+    Until then every secret stays where those nodes read it, and the fleet keeps working.
     """
+    from opstend.cluster.datakey import keeps_keys
+
+    if rt.demo:
+        return ""
+    voters = list(rt.raft.voters)
+    old = [
+        n.name for n in rt.fleet().nodes() if keeps_keys(n, voters) and FEATURE not in n.features
+    ]
+    if not old:
+        return ""
+    return tr(
+        "Update OpsTend on these nodes first: {names}. Until then the secrets stay in the "
+        "built-in store, where they read them, and everything keeps working.",
+        names=", ".join(sorted(old)),
+    )
+
+
+async def move(rt: Runtime, to: str) -> dict[str, Any]:
+    """Move every secret that is not OpsTend's own access data into OpenBao
+    (`to="openbao"`), all or nothing: every value is written and read back first, and
+    only then do the documents here switch over; a failure on the way deletes what was
+    written and leaves the store as it was. `to="builtin"` is only the way back of that
+    job for an updated fleet: what it moved is sealed here again as before.
+    """
+    if to == "openbao" and (old := behind(rt)):
+        raise RuntimeError(old)
     settings = load(rt)
     bao = client(rt, settings)
     if bao is None:
         raise RuntimeError(tr("OpenBao is not set up."))
-    keep = providers(rt)
+    docs = movable(rt)
     moved: list[str] = []
-    for doc in rt.store.list("secret"):
-        owner = str(doc.get("owner", ""))
-        if not owner.startswith("workload/") or owner in keep:
+    if to == "openbao":
+        todo = [d for d in docs if d.get("held") != HELD_OUTSIDE]
+        written: list[str] = []
+        try:
+            for doc in todo:
+                value = rt.vault.open(doc["id"], doc["sealed"])
+                path = outside_path(doc["id"], str(doc.get("owner", "")))
+                await asyncio.to_thread(bao.write, path, value)
+                written.append(path)
+                if await asyncio.to_thread(bao.read, path) != value:
+                    raise RuntimeError(tr("OpenBao gave back another value than was written."))
+        except Exception:
+            for path in written:
+                with contextlib.suppress(Exception):
+                    await asyncio.to_thread(bao.delete, path)
+            raise
+        switched: list[dict[str, Any]] = []
+        try:
+            for doc in todo:
+                new = {k: v for k, v in doc.items() if k != "sealed"} | {
+                    "held": HELD_OUTSIDE,
+                    "path": outside_path(doc["id"], str(doc.get("owner", ""))),
+                }
+                await rt.write({"op": "put", "kind": "secret", "id": doc["id"], "data": new})
+                switched.append(doc)
+        except Exception:
+            for doc in switched:
+                await rt.write({"op": "put", "kind": "secret", "id": doc["id"], "data": doc})
+            raise
+        moved = [d["id"] for d in todo]
+        await save(rt, settings.model_copy(update={"active": True}))
+        return {"moved": moved, "to": to}
+    for doc in docs:
+        if doc.get("held") != HELD_OUTSIDE:
             continue
-        outside = doc.get("held") == HELD_OUTSIDE
-        if to == "openbao" and not outside:
-            value = rt.vault.open(doc["id"], doc["sealed"])
-            path = outside_path(doc["id"], owner)
-            await asyncio.to_thread(bao.write, path, value)
-            new = {k: v for k, v in doc.items() if k != "sealed"} | {
-                "held": HELD_OUTSIDE,
-                "path": path,
-            }
-        elif to == "builtin" and outside:
-            value = await asyncio.to_thread(bao.read, doc["path"])
-            new = rt.vault.inside(doc["id"], value, label=doc["label"], owner=owner)
-        else:
-            continue
+        value = await asyncio.to_thread(bao.read, doc["path"])
+        new = rt.vault.inside(doc["id"], value, label=doc["label"], owner=str(doc["owner"]))
         await rt.write({"op": "put", "kind": "secret", "id": doc["id"], "data": new})
         moved.append(doc["id"])
-    await save(rt, settings.model_copy(update={"active": to == "openbao"}))
-    if to == "builtin":
-        for doc_id in moved:
-            doc = rt.store.get("secret", doc_id) or {}
+    await save(rt, settings.model_copy(update={"active": False}))
+    for doc_id in moved:
+        doc = rt.store.get("secret", doc_id) or {}
+        with contextlib.suppress(Exception):
             await asyncio.to_thread(bao.delete, outside_path(doc_id, str(doc.get("owner", ""))))
     return {"moved": moved, "to": to}
 
 
 def where(rt: Runtime) -> str:
-    """Where the secrets of applications are now."""
-    docs = [
-        d
-        for d in rt.store.list("secret")
-        if str(d.get("owner", "")).startswith("workload/")
-        and str(d.get("owner")) not in providers(rt)
-    ]
+    """Where the secrets that belong in OpenBao are now."""
+    docs = movable(rt)
     if not docs:
         return "none"
     if all(d.get("held") == HELD_OUTSIDE for d in docs):
@@ -488,6 +982,7 @@ def read_as_node(rt: Runtime, path: str) -> str:
         me,
         str(rt.identity.path("node.crt")),
         str(rt.identity.path("node.key")),
+        pinned=settings.provider == "managed",
     )
     return bao.read(path)
 
@@ -521,6 +1016,8 @@ async def follow_job(rt: Runtime, job: Job) -> None:
 
 async def keep_nodes(rt: Runtime) -> None:
     """On the leader: sync the access of nodes and remember whether that works."""
+    if rt.demo:
+        return
     settings = load(rt)
     if not settings.active:
         state = {"ready": False, "problem": ""}

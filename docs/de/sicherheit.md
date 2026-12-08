@@ -354,8 +354,8 @@ Anfragen stattdessen aus dem Zugriffslog.
 
 ## Geheimnisse
 
-Die Geheimnisse von Anwendungen können in OpenBao statt in OpsTends eigenem Speicher
-liegen; siehe [Geheimnisse und OpenBao](geheimnisse.md).
+OpenBao hält die Geheimnisse von Anwendungen und Diensten; OpsTend behält nur seine
+eigenen Zugangsdaten fest eingebaut. Siehe [Geheimnisse und OpenBao](geheimnisse.md).
 
 Ein Geheimnis, das OpsTend für eine Anwendung erzeugt hat (zum Beispiel das Passwort
 ihrer eigenen Seite), wird nur einem Administrator gezeigt, der in der Web-App angemeldet

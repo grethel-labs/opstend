@@ -343,8 +343,8 @@ OpsTend conta invece le richieste dal log degli accessi.
 
 ## Segreti
 
-I segreti delle applicazioni possono stare in OpenBao invece che nell'archivio di
-OpsTend; vedi [Segreti e OpenBao](segreti.md).
+OpenBao tiene i segreti di applicazioni e servizi; OpsTend tiene integrati solo i propri
+dati di accesso. Vedi [Segreti e OpenBao](segreti.md).
 
 Un segreto che OpsTend ha generato per un'applicazione (ad esempio la password della sua
 pagina) viene mostrato solo a un amministratore che ha effettuato l'accesso all'app web,

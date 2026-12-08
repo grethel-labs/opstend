@@ -95,7 +95,7 @@ from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
-from opstend.secrets import DataKey, Vault
+from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
 from opstend.selfmanage import island as island_mode
 from opstend.selfmanage import workloads as app_health
@@ -139,6 +139,7 @@ FEATURES = [
     PSK_FEATURE,
     uses.FEATURE,
     selfupdate.RUNTIME_FEATURE,
+    secretstore.FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
@@ -522,6 +523,8 @@ class Runtime:
                 key = self.vault.reveal(cfg.secret_id)
             except KeyError as exc:
                 raise ProviderError("the API key is missing") from exc
+            except MissingKey as exc:  # in OpenBao, which cannot be reached now
+                raise ProviderError(str(exc)) from exc
         elif self._config_provider and cfg.id == self._config_provider[0].id:
             key = self._config_provider[1]
         provider = build_provider(cfg, key)
@@ -1889,6 +1892,18 @@ class Runtime:
             return await secretstore.initialize(self, planned)
         if action == "secrets.move":
             return await secretstore.move(self, p["to"])
+        if action == "secrets.follow":
+            changed = secretstore.follow(self, p["workload"])
+            if changed is not None:
+                await secretstore.save(self, secretstore.Settings.model_validate(changed))
+                self.audit.record("opstend", "secrets.address", secretstore.TARGET,
+                                  detail={"address": changed["address"]})  # fmt: skip
+            return {"address": (changed or {}).get("address", "")}
+        if action == "undo:secrets.initialize":
+            await secretstore.undo_initialize(self, p)
+            return {}
+        if action == "verify:secrets.follow":
+            return True
         if action == "verify:secrets.initialize":
             bao = secretstore.client(self)
             if bao is None:
@@ -1966,6 +1981,7 @@ class Runtime:
     async def _watch_secrets(self) -> None:
         await asyncio.to_thread(secretstore.watch_sync, self)
         await secretstore.keep_nodes(self)
+        await secretstore.ensure(self)
 
     async def _advance_data_key(self) -> None:
         await datakey.advance(self)
@@ -2095,6 +2111,37 @@ class Runtime:
                     ),
                     Severity.HIGH,
                     "needs_operator",
+                )
+            )
+        if (down := await asyncio.to_thread(secretstore.trouble, self)) is not None:
+            reason, who = down
+            texts = {
+                "opstend": tr(
+                    "{reason}. Running applications keep running; starting or moving one "
+                    "that needs a secret waits. OpsTend restarts OpenBao, or starts it on "
+                    "another host from its backup.",
+                    reason=reason,
+                ),
+                "stopped": tr(
+                    "{reason}. OpenBao was stopped in OpsTend and stays stopped until a person "
+                    "starts it again. Running applications keep running; starting or moving "
+                    "one that needs a secret waits until then.",
+                    reason=reason,
+                ),
+                "yours": tr(
+                    "{reason}. Running applications keep running; starting or moving one "
+                    "that needs a secret waits until your OpenBao or Vault answers again.",
+                    reason=reason,
+                ),
+            }
+            found.append(
+                Incident(
+                    "openbao-down",
+                    secretstore.TARGET,
+                    tr("OpenBao cannot serve the secrets"),
+                    texts[who],
+                    Severity.HIGH,
+                    "handling" if who == "opstend" else "needs_operator",
                 )
             )
         found += self._uses_incidents()

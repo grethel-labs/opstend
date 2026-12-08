@@ -229,6 +229,18 @@ test("the key for stored secrets is replaced, with what that does not do", async
   await expect(card.getByText(/Key: [0-9a-f]{8}/)).not.toHaveText(before);
 });
 
+test("OpenBao keeps the secrets, and OpsTend's own access data is named as such", async ({ page }) => {
+  await page.goto("/#/settings?tab=secrets");
+  const where = page.locator("section", { has: page.getByRole("heading", { name: "Where secrets are kept" }) });
+  await expect(where).toContainText("OpenBao holds the secrets of applications and services.");
+  await expect(where).toContainText("OpenBao, run by OpsTend");
+  const own = page.locator("section", { has: page.getByRole("heading", { name: "OpsTend's own access data" }) });
+  await expect(own).toContainText("Repairing or restoring OpenBao never needs OpenBao.");
+  // The built-in store is no choice for applications any more.
+  await expect(page.getByRole("button", { name: /Move .*back/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Stop using/ })).toHaveCount(0);
+});
+
 test("storage outside the fleet is set up, with an honest warning until then", async ({ page }) => {
   await page.goto("/#/settings?tab=offsite");
   await expect(page.getByText("Backups only exist on your own machines.")).toBeVisible();
@@ -868,6 +880,29 @@ test.describe("first start", () => {
     await page.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(page.getByText("Sign in", { exact: false }).first()).toBeVisible({ timeout: 15_000 });
     expect(sent).toEqual([{ code: "ABCD-EFGH-JKMN", connection_code: "opstend1.abc.def.ghi", name: "" }]);
+  });
+
+  test("a new OpsTend says that it runs OpenBao, or uses your own", async ({ page }) => {
+    const sent: Record<string, unknown>[] = [];
+    await page.route("**/api/session", (route) => route.fulfill({
+      json: { user: null, setup: true, joining: false, needs_code: false, node: { name: "pi-2", address: "10.0.0.9" }, demo: false, version: "1.0.0" },
+    }));
+    await page.route("**/api/setup", (route) => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ json: { ok: true } });
+    });
+    await page.goto("/#/setup");
+    await page.getByRole("button", { name: /A new OpsTend/ }).click();
+    const secrets = page.getByTestId("setup-secrets");
+    await expect(secrets).toContainText("OpsTend runs its secrets service, OpenBao");
+    await page.locator('input[name="own-vault"]').check();
+    await expect(secrets).toContainText("Nothing is installed");
+    await page.locator('input[name="username"]').fill("admin");
+    await page.locator('input[name="new-password"]').fill("a long password 1");
+    await page.locator('input[name="repeat-password"]').fill("a long password 1");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ username: "admin", secrets: "own" });
   });
 
   test("a fresh node restores OpsTend from its copy outside the fleet", async ({ page }) => {

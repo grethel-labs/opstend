@@ -16,7 +16,9 @@ def test_every_slot_is_shown_with_its_provider_and_unbuilt_ones_say_so():
         web.get("/api/session")
         slots = {s["slot"]: s for s in web.get("/api/system-services").json()}
         assert set(slots) == set(Slot)
-        assert slots["secrets"]["provider"] == "builtin"
+        # OpenBao, run by OpsTend, holds the secrets: there is no built-in twin.
+        assert slots["secrets"]["provider"] == "managed"
+        assert slots["secrets"]["applications"][0]["id"] == "openbao"
         assert slots["storage"]["provider"] == "planned", "not built must not look built"
         assert slots["ai-model"]["provider"] == "none"
         push = slots["notifications"]

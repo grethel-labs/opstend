@@ -21,7 +21,7 @@ fallback), run by OpsTend, or your own external one.
 | Slot | Built in | Run by OpsTend | External |
 | --- | --- | --- | --- |
 | Remote access | WireGuard hub *(exists)* | e.g. NetBird | "already connected" *(exists)* |
-| Secrets | encrypted store in the cluster *(exists)* | OpenBao | your OpenBao or Vault |
+| Secrets | none: only OpsTend's own access data, which opens and restores OpenBao | OpenBao, set up by itself *(exists)* | your OpenBao or Vault *(exists)* |
 | Identity (users, groups, OIDC/LDAP) | own accounts *(exists)* | FreeIPA as directory, authentik for sign-in | any OIDC or LDAP provider |
 | Certificates and DNS | cluster CA for OpsTend only *(exists)* | FreeIPA | your CA and DNS |
 | Time | the operating system's | an NTP service | your NTP server |
@@ -29,8 +29,10 @@ fallback), run by OpsTend, or your own external one.
 | AI model | none: Zorec works without *(exists)* | model service on your hardware | external API *(exists)* |
 
 1. **No chicken-and-egg.** Whatever restoring a service needs is never only inside it.
-   Access to OpenBao stays in the built-in store; a local emergency account works without
-   the identity service.
+   OpenBao holds the secrets of applications and services; OpsTend keeps only its own
+   access data built in - what it needs to sign people in, reach and change hosts,
+   notify, restore backups, and open or restore OpenBao. A local emergency account works without the
+   identity service.
 2. **A service that fails leaves management usable**, and OpsTend says what is
    unavailable.
 3. **Switching providers is a job** with a preview, a check and a way back.
@@ -126,7 +128,10 @@ default. People work on a controller; a managed node's web app only points there
 5. FreeIPA and authentik as services run by OpsTend. FreeIPA in practice needs its own
    VM, so VMs must become a runtime for services.
 
-## OpenBao: decided, not yet built
+## OpenBao
+
+Built; see [Secrets and OpenBao](secrets.md). A new OpsTend sets it up by itself as a
+system service; an updated fleet is offered the move of its secrets as a job.
 
 **Unsealing.** OpenBao starts sealed after every restart. Both ways exist:
 

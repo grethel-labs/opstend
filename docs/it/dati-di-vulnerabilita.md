@@ -40,9 +40,9 @@ EPSS e risponde con una richiesta per host o per immagine. OpsTend gli invia:
   scaricare un database di vulnerabilità.
 
 Nient'altro viene inviato: nessun nome di host, nessun indirizzo, nessuna
-configurazione. La chiave che OpsTend invia è conservata cifrata nell'archivio di OpsTend
-stesso, qualunque cosa riempia lo slot dei segreti, e non compare in nessuna operazione,
-nessun log e nessuna risposta dell'API.
+configurazione. La chiave che OpsTend invia è conservata in OpenBao con i segreti degli
+altri servizi, la legge solo OpsTend, e non compare in nessuna operazione, nessun log e
+nessuna risposta dell'API.
 
 Così si può analizzare una flotta senza internet, purché il servizio abbia i suoi dati.
 L'immagine di Trivy stessa va allora scaricata una volta, oppure deve venire dal tuo

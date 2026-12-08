@@ -125,7 +125,10 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
             "/infra/add",
         )
 
-    found[Slot.SECRETS] = (Provider.BUILTIN, tr("Stored encrypted in the cluster."), "")
+    from opstend import secretstore
+
+    kind, sentence, link = secretstore.slot_state(rt)
+    found[Slot.SECRETS] = (Provider(kind), sentence, link)
     accounts = len(rt.store.list("user")) or int(rt.demo)  # the demo account is not stored
     found[Slot.IDENTITY] = (
         Provider.BUILTIN,
@@ -201,7 +204,8 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
             for w in provided.get(slot, [])
         ]
         # An application that fills a slot counts, even if nothing is pointed at it yet.
-        if apps and kind in (Provider.NONE, Provider.PLANNED):
+        # The secrets slot says itself why OpenBao does not serve yet.
+        if apps and kind in (Provider.NONE, Provider.PLANNED) and slot != Slot.SECRETS:
             kind, detail = Provider.MANAGED, tr("Installed; nothing uses it yet.")
         out.append(
             {
