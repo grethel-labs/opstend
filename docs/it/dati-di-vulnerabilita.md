@@ -20,7 +20,7 @@ Niente da configurare. Il nodo che guida deve raggiungere `api.osv.dev`, `www.ci
 `api.first.org`. Chiede il meno possibile: una voce di osv.dev viene scaricata una volta
 e conservata finché osv.dev non dice che è cambiata, il catalogo KEV viene recuperato con
 una richiesta condizionale al massimo una volta all'ora, e i punteggi EPSS vengono
-conservati per un giorno. Queste copie stanno in `cache/vulnerabilities.json` nella
+conservati per un giorno. Queste copie stanno in `cache/vulnerabilities.db` nella
 directory dei dati del nodo; non vengono replicate e si possono eliminare in qualsiasi
 momento. Quando osv.dev risponde «troppe richieste», OpsTend aspetta quanto chiede.
 

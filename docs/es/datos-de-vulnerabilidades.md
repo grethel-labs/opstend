@@ -22,7 +22,7 @@ Nada que configurar. El nodo que dirige necesita alcanzar `api.osv.dev`, `www.ci
 y `api.first.org`. Pregunta lo menos posible: una entrada de osv.dev se descarga una vez
 y se guarda hasta que osv.dev dice que ha cambiado, el catálogo KEV se obtiene con una
 petición condicional como mucho una vez por hora, y las puntuaciones EPSS se guardan un
-día. Estas copias están en `cache/vulnerabilities.json` en el directorio de datos del
+día. Estas copias están en `cache/vulnerabilities.db` en el directorio de datos del
 nodo; no se replican y se pueden borrar en cualquier momento. Cuando osv.dev responde
 «demasiadas peticiones», OpsTend espera lo que pida.
 
