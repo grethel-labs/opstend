@@ -260,7 +260,7 @@ function JobCard({ id, onState }: { id: string; onState: (gesture: Gesture) => v
   const loader = useRef<Reloader | null>(null);
   useEffect(() => {
     let alive = true;
-    const r = new Reloader(() => api.get<{ job: Job }>(`/api/jobs/${id}`).then((r) => alive && setJob(r.job), () => undefined));
+    const r = new Reloader((latest) => api.get<{ job: Job }>(`/api/jobs/${id}`).then((r) => alive && latest() && setJob(r.job), () => undefined));
     loader.current = r;
     r.now();
     const off = onLive((e) => e.type === "job" && e.id === id && r.change());

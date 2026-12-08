@@ -30,8 +30,11 @@ for (const path of PAGES) {
 // Live events come in bursts while jobs run (the demo sends several a second). An open
 // page loads each of its data again at most once a second, never twice at once, and
 // still follows the changes.
-test("an open page loads its data at most once a second while events keep coming", async ({ page }) => {
-  await page.goto("/#/hosts/linux:srv-007");
+// The start page is also checked: it shows what the navigation counts, from one request.
+// The window is longer than the 15 s after which the overview is looked at anyway.
+for (const [path, source] of [["/hosts/linux:srv-007", "/api/hosts/linux%3Asrv-007"], ["/", "/api/overview"]])
+test(`an open page loads its data at most once a second while events keep coming (${path})`, async ({ page }) => {
+  await page.goto("/#" + path);
   await page.locator("main h1").first().waitFor();
   const starts = new Map<string, number[]>();
   const running = new Map<string, number>();
@@ -53,7 +56,7 @@ test("an open page loads its data at most once a second while events keep coming
   };
   page.on("requestfinished", finished);
   page.on("requestfailed", finished);
-  const seconds = 10;
+  const seconds = 17;
   const events = await page.evaluate(
     (ms) =>
       new Promise<number>((resolve) => {
@@ -71,6 +74,8 @@ test("an open page loads its data at most once a second while events keep coming
   const rates = Object.entries(counts).map(([k, n]) => `${k}: ${(n / seconds).toFixed(1)}/s`);
   test.info().annotations.push({ type: "requests per second", description: `${events} events; ${rates.join(", ")}` });
   console.log(`${events} events in ${seconds} s; requests per second: ${rates.join(", ")}`);
-  expect(counts["/api/hosts/linux%3Asrv-007"] ?? 0, "the page still follows the changes").toBeGreaterThanOrEqual(3);
+  expect(counts[source] ?? 0, "the page still follows the changes").toBeGreaterThanOrEqual(3);
+  for (const [k, at] of starts)
+    for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1], `${k}: ms between two requests`).toBeGreaterThan(800);
   for (const [k, n] of Object.entries(counts)) expect(n, `${k}: ${n} in ${seconds} s`).toBeLessThanOrEqual(seconds + 1);
 });

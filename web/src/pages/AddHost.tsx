@@ -24,7 +24,7 @@ export function useTask(id: string | null) {
     setTask(null);
     if (!id) return;
     let alive = true;
-    const loader = new Reloader(() => api.get<Task>(`/api/onboarding/tasks/${id}`).then((t) => alive && setTask(t), () => undefined));
+    const loader = new Reloader((latest) => api.get<Task>(`/api/onboarding/tasks/${id}`).then((t) => alive && latest() && setTask(t), () => undefined));
     loader.now();
     const timer = window.setInterval(() => loader.change(), 1500);
     const off = onLive((e) => e.type === "onboarding" && e.id === id && loader.change());

@@ -88,6 +88,9 @@ export function useCan(role: "viewer" | "operator" | "admin") {
 export type Island = { since: string | null; state_from: string | null };
 export const IslandContext = createContext<Island | null>(null);
 
+/** The overview the navigation counts from, for the start page: one request, not two. */
+export const OverviewContext = createContext<unknown>(null);
+
 /** The reason why something that needs the cluster cannot be done now, or null. */
 export function useIsland() {
   const island = useContext(IslandContext);
@@ -125,7 +128,7 @@ export function href(path: string) {
 
 /** Load JSON from the API and load it again on live events: at most once a second,
  * never twice at once (see `Reloader`). `reload()`, after a person's own action, loads
- * at once. */
+ * at once; `refresh()`, for a timer, keeps to the same limit as live events. */
 export function useData<T>(path: string | null, live: string[] = ["job", "tick", "incidents", "event"]) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -134,10 +137,10 @@ export function useData<T>(path: string | null, live: string[] = ["job", "tick",
   useEffect(() => {
     if (!path) return;
     let alive = true;
-    const loader = new Reloader(() =>
+    const loader = new Reloader((latest) =>
       api.get<T>(path).then(
-        (d) => alive && (setData(d), setError(null)),
-        (e) => alive && setError(String(e.message ?? e)),
+        (d) => alive && latest() && (setData(d), setError(null)),
+        (e) => alive && latest() && setError(String(e.message ?? e)),
       ),
     );
     reloader.current = loader;
@@ -157,7 +160,8 @@ export function useData<T>(path: string | null, live: string[] = ["job", "tick",
   }, [path, live.join(",")]);
 
   const reload = useCallback(() => reloader.current?.now(), []);
-  return { data, error, reload };
+  const refresh = useCallback(() => reloader.current?.change(), []);
+  return { data, error, reload, refresh };
 }
 
 // --- formatting -----------------------------------------------------------------

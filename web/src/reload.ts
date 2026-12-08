@@ -3,7 +3,10 @@
 // fleet or a slow link that is a steady stream of requests, each queued behind the
 // last. A Reloader loads at most once per `gap` for live changes, never starts a second
 // request while one is running, and a change that arrives meanwhile leads to exactly
-// one load afterwards. A person's own action loads again at once.
+// one load afterwards. A person's own action loads again at once. A request that is not
+// answered within `STALL_MS` no longer holds back the next one: a browser can wait
+// minutes for an answer that is lost (a phone changes networks, a node dies under it),
+// and the page must not stand still that long.
 
 export type Clock = {
   now(): number;
@@ -18,6 +21,7 @@ const browserClock: Clock = {
 };
 
 export const GAP_MS = 1000;
+export const STALL_MS = 10_000;
 
 export class Reloader {
   private running = false;
@@ -26,9 +30,15 @@ export class Reloader {
   private timer: unknown = null;
   private last = Number.NEGATIVE_INFINITY;
   private stopped = false;
+  // The number of the request under way, and of the newest one that was answered.
+  private started = 0;
+  private answered = 0;
+  private stall: unknown = null;
 
   constructor(
-    private readonly load: () => Promise<unknown>,
+    // `latest()` says, when the answer is in, whether it is still the newest one; an
+    // answer that comes after that of a later request is old and must not be shown.
+    private readonly load: (latest: () => boolean) => Promise<unknown>,
     private readonly gap = GAP_MS,
     private readonly clock: Clock = browserClock,
   ) {}
@@ -60,6 +70,7 @@ export class Reloader {
   stop() {
     this.stopped = true;
     this.cancel();
+    this.clock.cancel(this.stall);
   }
 
   private plan() {
@@ -80,17 +91,27 @@ export class Reloader {
   private start() {
     this.running = true;
     this.last = this.clock.now();
+    const mine = ++this.started;
     const done = () => {
+      // Given up on, and another request has started since: that one decides now.
+      if (!this.running || mine !== this.started) return;
       this.running = false;
+      this.clock.cancel(this.stall);
       if (this.stopped) return;
       const wanted = this.wanted;
       this.wanted = "none";
       if (wanted === "now") this.start();
       else if (wanted === "change") this.plan();
     };
+    const latest = () => {
+      if (mine < this.answered) return false;
+      this.answered = mine;
+      return true;
+    };
+    this.stall = this.clock.later(done, STALL_MS);
     let loading: Promise<unknown>;
     try {
-      loading = this.load();
+      loading = this.load(latest);
     } catch (e) {
       loading = Promise.reject(e);
     }

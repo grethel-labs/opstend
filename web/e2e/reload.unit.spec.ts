@@ -2,7 +2,7 @@
 // clock of their own: at most one load per second for live changes, never two at once,
 // exactly one after changes that came meanwhile, and at once for a person's action.
 import { expect, test } from "@playwright/test";
-import { type Clock, Reloader } from "../src/reload";
+import { type Clock, Reloader, STALL_MS } from "../src/reload";
 
 class FakeClock implements Clock {
   t = 0;
@@ -193,4 +193,70 @@ test("nothing loads after the page is gone", async () => {
   r.now();
   await clock.advance(5000);
   expect(s.started).toEqual([0]);
+});
+
+// A request whose answer never comes (a phone changes networks, a node dies under it)
+// must not stop the page from loading for good.
+test("a request that is never answered does not stop later loads", async () => {
+  const clock = new FakeClock();
+  const s = source(clock);
+  const r = new Reloader(s.load, 1000, clock);
+  r.now();
+  await clock.advance(200);
+  r.change();
+  await clock.advance(STALL_MS - 201);
+  expect(s.started).toEqual([0]);
+  await clock.advance(1);
+  expect(s.started).toEqual([0, STALL_MS]);
+});
+
+test("a person's action is not lost behind a request that is never answered", async () => {
+  const clock = new FakeClock();
+  const s = source(clock);
+  const r = new Reloader(s.load, 1000, clock);
+  r.now();
+  await clock.advance(200);
+  r.now();
+  await clock.advance(STALL_MS);
+  expect(s.started).toEqual([0, STALL_MS]);
+});
+
+test("an answer that comes after a newer one is dropped", async () => {
+  const clock = new FakeClock();
+  const open: (() => void)[] = [];
+  const shown: number[] = [];
+  let n = 0;
+  const r = new Reloader(
+    (latest) => {
+      const mine = ++n;
+      return new Promise<void>((resolve) => open.push(resolve)).then(() => {
+        if (latest()) shown.push(mine);
+      });
+    },
+    1000,
+    clock,
+  );
+  r.now();
+  await clock.advance(STALL_MS);
+  r.change();
+  await clock.advance(0);
+  open[1](); // the second request answers first
+  await settle();
+  open[0](); // the first one at last
+  await settle();
+  expect(shown).toEqual([2]);
+});
+
+test("a late answer does not count as the end of the request that runs now", async () => {
+  const clock = new FakeClock();
+  const s = source(clock);
+  const r = new Reloader(s.load, 1000, clock);
+  r.now();
+  await clock.advance(STALL_MS);
+  r.change();
+  await clock.advance(0);
+  r.change();
+  await s.answer(); // the first, late one
+  await clock.advance(2000);
+  expect(s.started).toEqual([0, STALL_MS]);
 });

@@ -1,9 +1,10 @@
+import { useContext } from "react";
 import { asset } from "../mode";
 import { api, type AuditEntry, type Insight, type Job, type Service } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Kpi, Loading, Meter, Pill, useJobFlow } from "../components/ui";
 import type { OwnBackupState } from "./OwnBackup";
-import { clock, gb, go, href, useCan, useData, useLang, useSession, useT, useTn } from "../lib";
+import { clock, gb, go, href, OverviewContext, useCan, useData, useLang, useSession, useT, useTn } from "../lib";
 
 type Incident = { id: string; target: string; title: string; detail: string; severity: string; state: string; job_id: string | null };
 type Overview = {
@@ -21,7 +22,7 @@ export function Operations() {
   const lang = useLang();
   const { session } = useSession();
   const canAct = useCan("operator");
-  const { data } = useData<Overview>("/api/overview");
+  const data = useContext(OverviewContext) as Overview | null;
   const own = useData<OwnBackupState>(useCan("admin") ? "/api/disaster" : null, ["tick"]).data;
   const flow = useJobFlow();
   if (!data) return <Loading />;
