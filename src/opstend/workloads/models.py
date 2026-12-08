@@ -276,6 +276,9 @@ class Workload(Localized):
     created_by: str = "system"
     created_at: datetime = Field(default_factory=utcnow)
     message: str = ""
+    # A person stopped it: its containers keep that through a restart of their machine,
+    # and OpsTend offers to stop a system service again that runs anyway.
+    keep_stopped: bool = False
 
     @field_validator("id")
     @classmethod

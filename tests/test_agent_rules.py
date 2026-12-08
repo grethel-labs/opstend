@@ -106,6 +106,9 @@ OWN = [
     ["podman", "start", "kuma-app"],
     ["podman", "stop", "--time", "30", "kuma-app"],
     ["podman", "restart", "whoami-web"],
+    # A person's stop holds through a reboot; a start gives the policy back (#189).
+    ["podman", "update", "--restart=no", "kuma-app"],
+    ["podman", "update", "--restart=always", "kuma-app"],
     ["podman", "rm", "-f", "whoami-web"],
     ["podman", "logs", "--tail", "200", "kuma-app"],
     ["podman", "inspect", "--format", "{{json .Mounts}}", "kuma-app"],
@@ -252,6 +255,12 @@ OWN = [
 ]  # fmt: skip
 
 ESCAPES = [
+    # `podman update` changes the restart policy only: no devices, limits or hooks.
+    ["podman", "update", "--device", "/dev/sda", "kuma-app"],
+    ["podman", "update", "--restart=always", "--device=/dev/sda", "kuma-app"],
+    ["podman", "update", "--memory", "100g", "kuma-app"],
+    ["podman", "update", "--restart=on-failure:9999", "kuma-app"],
+    ["podman", "update", "--restart=no", "/etc/passwd"],
     # a program given by a path the service user could have written
     ["/tmp/x/podman", "ps"],
     ["./podman", "ps"],
