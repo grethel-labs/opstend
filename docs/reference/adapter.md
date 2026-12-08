@@ -241,7 +241,7 @@ fleet, an adapter that says any of this is not stored; update that node first.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `arch` | list of string |  | Architectures, as hosts report them: `amd64`, `arm64`, `armhf`, `ppc64el`, `s390x`, `riscv64`, `i386` |
+| `arch` | list of string |  | Architectures, as hosts report them: `amd64`, `arm64`, `armv7`, `armv6`, `386`, `ppc64le`, `s390x`, `riscv64`, `loong64` |
 | `cpu_features` | list of string |  | Instruction sets that must all be there: `sse4_2`, `avx`, `avx2`, `fma`, `f16c`, `avx512f`, `avx512vnni`, `aes`, `neon`, `dotprod`, `sve`, `i8mm`. Any other name is refused. |
 | `devices` | list of DeviceRequest |  | Devices, as in `devices`; a person approves them at installation |
 | `storage_gb` | integer | `0` | Free space where Podman keeps its data; the parts' values are added up |
