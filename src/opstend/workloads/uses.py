@@ -219,6 +219,8 @@ def _vulnerability_data(rt: Runtime) -> Provided:
     if provider != "managed" or not settings.workload:
         raise _none(slot)
     _running(rt, slot, settings.workload)
+    if why := vulndata.unnamed_address(rt, settings.workload):
+        raise Unavailable(why, "stopped")
     try:
         url, ca_pem = vulndata.managed_connection(rt, settings.workload)
     except RuntimeError as exc:
@@ -794,18 +796,26 @@ def status(rt: Runtime, w: Workload) -> list[dict[str, Any]]:
             "scope": use.scope,
             "may": scope_text(use.scope),
         }
-        if x is None:
-            try:
-                provided(rt, use.slot)
+        try:
+            provided(rt, use.slot)
+            if x is None:
                 entry["text"] = tr(
                     "A {service} service is available now. {name} is connected to it next.",
                     service=_title(use.slot),
                     name=w.name,
                 )
-            except Unavailable as exc:
-                entry["text"] = exc.text
+        except Unavailable as exc:
+            entry["text"] = exc.text
         out.append(entry)
     return out
+
+
+def notes(rt: Runtime, w: Workload) -> list[Any]:
+    """What the application's page says about services it uses that are not as they
+    should be. Sandboxes are not connected, so there is nothing to say."""
+    if w.environment != Environment.PRODUCTION:
+        return []
+    return [x["text"] for x in status(rt, w) if "text" in x]
 
 
 def preview(rt: Runtime, w: Workload) -> tuple[Any, list[Any]]:

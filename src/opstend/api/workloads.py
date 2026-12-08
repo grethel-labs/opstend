@@ -356,7 +356,11 @@ def routes(
         address = next((h.address for h in hosts() if h.id == w.host_id), None)
         return {
             "workload": shown,
-            "isolation": isolation_summary(w, address, published_names().get(w.id)),
+            "isolation": [
+                *isolation_summary(w, address, published_names().get(w.id)),
+                # A service it uses that it has not, or cannot reach as it is now.
+                *({"ok": False, "text": n} for n in dump(uses.notes(rt, w))),
+            ],
             "guests": dump(guests),
             "jobs": dump([j for j in rt.engine.list() if j.target == f"workload/{w.id}"][:10]),
             "adapter": localized(found.model_dump(mode="json")) if found else None,

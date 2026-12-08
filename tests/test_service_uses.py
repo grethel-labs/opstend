@@ -1394,3 +1394,33 @@ async def test_a_name_that_exists_is_never_asked_for_again(world):
     found = uses.provided(world.rt, AI)
     with pytest.raises(uses.Unavailable, match="did not make a key"):
         await uses.issue(world.rt, found, second.key_name, "local")
+
+
+async def test_an_application_is_not_sent_to_an_address_the_certificate_does_not_name(world):
+    """Found in the lab: a moved advisories service keeps its certificate, which names the
+    old address. Connecting the application to the new one would look done and not work."""
+    await world.advisories_at()
+    world.consumer()
+    await world.wire()
+    await vulndata.remember_connection(
+        world.rt,
+        "advisories",
+        {"url": "https://10.0.0.5:8444", "ca_pem": CA_PEM, "names": ["10.0.0.5"]},
+    )
+    doc = world.rt.store.get("workload", "advisories")
+    world.rt.store.put("workload", "advisories", {**doc, "host_id": "linux:app"})
+    assert uses.due(world.rt) == []
+    w = world.stored()
+    ((entry),) = uses.status(world.rt, w)
+    assert entry["connected"] and "10.0.0.6" in str(entry["text"])
+    assert uses.notes(world.rt, w) == [entry["text"]]  # the application's page says it
+    sandbox = w.model_copy(update={"environment": Environment.SANDBOX})
+    assert uses.notes(world.rt, sandbox) == []  # a sandbox is not connected at all
+    # The connection was read again and the certificate names the new address.
+    await vulndata.remember_connection(
+        world.rt,
+        "advisories",
+        {"url": "https://10.0.0.6:8444", "ca_pem": CA_PEM, "names": ["10.0.0.6"]},
+    )
+    assert [x["workload"] for x in uses.due(world.rt)] == ["guard"]
+    assert uses.notes(world.rt, w) == []
