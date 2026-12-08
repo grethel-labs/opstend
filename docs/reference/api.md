@@ -526,6 +526,7 @@ Body (`ChangeUser`):
 | `role` | Role |  |  |
 | `password` | string |  |  |
 | `remove_second_factor` | boolean | `false` |  |
+| `emergency` | boolean |  |  |
 
 ### `POST /api/users/{user_id}/remove`
 
@@ -1742,7 +1743,8 @@ Role: **viewer**.
 
 What installing would do: chosen host, other candidates with reasons, isolation and
 every step. Nothing changes. A host given in `host` gets every check a host OpsTend
-picks gets (ports, memory, devices, architecture); if it does not fit, `host` is null
+picks gets (ports, also those a program on the host itself holds, memory, devices,
+architecture); if it does not fit, `host` is null
 and `problems` says why and what to do, and installing is refused the same way.
 
 Role: **operator**.

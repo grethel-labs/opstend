@@ -161,6 +161,28 @@ für die ganze Flotte; Rechte je Standort gibt es noch nicht.
 - Ein Auftrag, der schon freigegeben war, läuft weiter, wenn die Person, die ihn
   freigegeben hat, entfernt wird.
 
+**Das Notfallkonto.** Ein lokaler Administrator ist das Notfallkonto: der erste
+Administrator aus der Einrichtung, in einer früheren Installation der älteste lokale
+Administrator (einmal automatisch markiert). **Einstellungen → Konten** kennzeichnet es.
+Es meldet sich mit einem hier gespeicherten Passwort an und funktioniert deshalb, wenn ein
+Identitätsanbieter ausfällt, auf einem vom Cluster abgeschnittenen Rechner und nach einer
+Wiederherstellung. Es lässt sich nicht entfernen oder herabstufen, auch nicht von einem
+anderen Administrator. Um es abzulösen, öffne **Ändern** bei einem anderen lokalen
+Administrator und mach dieses Konto zum Notfallkonto; es gibt immer genau eines. Weitere
+lokale Konten bleiben möglich: Nur dieses eine hat den zusätzlichen Schutz.
+
+**Passwort des einzigen Administrators verloren?** Führe `sudo opstend emergency-reset` in
+einem Terminal auf einem Rechner mit Stimme aus (`ssh -t` genügt). Nachdem du `reset`
+getippt hast, setzt der Befehl ein zufälliges Passwort für das Notfallkonto (`--user <name>`
+wählt einen anderen lokalen Administrator), schaltet dessen zweiten Faktor aus, beendet
+seine Sitzungen auf allen Knoten und zeigt das Passwort einmal an. Das Passwort wird nicht
+protokolliert und in keine Datei geschrieben; das Audit-Log vermerkt „root on this
+machine“, ohne das Passwort. Der Befehl braucht den laufenden Dienst und die Mehrheit des
+Clusters: Fehlt eines davon, sagt er es und ändert nichts. Ein Rechner an einem anderen
+Standort lehnt ihn ab. Wer auf einem Rechner mit Stimme root hat, beherrscht OpsTend
+sowieso. API-Tokens des Kontos gelten weiter; widerrufe sie unter **Einstellungen →
+API-Zugang**, falls sie zum Verlust gehören.
+
 Passkeys werden noch nicht unterstützt.
 
 ### Anmelden mit deinem Identitätsanbieter
@@ -443,6 +465,23 @@ weiterleiten, weil man über seine Web-App arbeiten kann. Ein Rechner, in den ei
 wurde, könnte das nutzen, um Daten des Clusters zu ändern, und dazu gehören Aufträge.
 Behandle jeden Knoten als vertrauenswürdige Infrastruktur, und entferne einen sofort, wenn
 du ihm misstraust.
+
+## Schlüsselaustausch und Quantencomputer
+
+Wer heute verschlüsselten Verkehr aufzeichnet, könnte ihn später mit einem
+Quantencomputer öffnen. Das verwendet jede Verbindung von OpsTend:
+
+| Verbindung | Schlüsselaustausch |
+| --- | --- |
+| Knoten ↔ Knoten (Cluster-Port, gegenseitiges TLS 1.3) | `X25519MLKEM768`, X25519 kombiniert mit ML-KEM-768. Wo das Python des Knotens TLS-Gruppen wählen kann (ab 3.15), nimmt der Cluster-Port nichts anderes an, solange jeder Knoten diese Gruppe kann; solange einer sie nicht kann (ein Knoten einer früheren Version während eines Updates oder einer mit älterem OpenSSL), nehmen die anderen auch klassische Gruppen an, damit er erreichbar bleibt. Mit einem älteren Python stellt OpenSSL 3.5 diese Gruppe an die erste Stelle, sodass sich die Knoten darauf einigen; ein Client, der nur klassische Gruppen anbietet, wird aber nicht abgewiesen. `cluster.post_quantum: preferred` nimmt auch klassische Gruppen an, für einen Knoten, dessen OpenSSL die hybride Gruppe nicht kennt |
+| Browser und andere Clients ↔ Web-Port | `X25519MLKEM768` zuerst; X25519 und die NIST-Kurven werden weiter angenommen, damit ältere Clients funktionieren. Clients, die nur TLS 1.2 sprechen, bekommen eine klassische Gruppe |
+| Schlüssel, die ein Knoten bekommt (der Datenschlüssel beim Beitritt, Datenschlüssel und der CA-Schlüssel über den Cluster-Port) | ECDH P-256 und ML-KEM-768 zusammen: Beide gemeinsamen Geheimnisse gehen in ein HKDF-SHA256, wie bei X-Wing. Ein Knoten einer früheren Version bietet keinen ML-KEM-Schlüssel an und bekommt ECDH P-256 allein |
+| WireGuard zwischen dem VPN-Hub und OpsTends Knoten an anderen Standorten | Curve25519 und ein zufälliger Preshared Key für jedes Paar, verschlüsselt im Cluster abgelegt, jeden Tag ersetzt und nachdem ein Knoten entfernt wurde. Bestehende Tunnel bekommen ihn von selbst, sobald jeder Knoten eine Version hat, die ihn behält. Ein VPN, das du selbst betreibst, verwendet, was in seiner Konfiguration steht |
+| SSH zu Hosts | Die Wahl von OpenSSH, bei aktuellen Versionen `mlkem768x25519-sha256` |
+
+Nicht abgedeckt: die Signaturen von Zertifikaten (ECDSA, Ed25519), Web Push (P-256,
+von seinem Standard festgelegt) und die Verschlüsselung von OpsTends eigenen
+Zustandskopien.
 
 ## Was die Abkapselung nicht abdeckt
 

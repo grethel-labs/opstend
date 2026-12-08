@@ -93,6 +93,10 @@ application of this machine there, and back it up if backups while cut off are o
 are recorded in the journal. A node at another site has no sign-in, cut off or not: its
 page shows the notice, and `sudo opstend island` shows the journal.
 
+The **emergency account** signs in there like every local account. Setting a new password
+for it (`sudo opstend emergency-reset`) needs a machine with a vote that is connected to
+the cluster; on a cut-off node the command says so and changes nothing.
+
 **Limits.** A node that still hears a leader which has lost its own majority does not
 count as cut off until that leader stops sending (a leader without its majority for 90
 seconds stops sending to nodes at other sites). If the cluster started one of the
@@ -114,6 +118,9 @@ A slow link makes things take longer; it should not make them fail.
 - A node that stops answering is shown as *suspect* after about half a minute and as
   *down* after about 90 seconds. It can look *suspect* for a moment while a large
   transfer fills its link. Applications start elsewhere only after the ten minutes above.
+- When the controllers were away together, every report is old once one of them leads
+  again. A new leader marks a node *suspect* or *down* only after it could have heard
+  from it for that long itself, so the votes stay with the controllers that come back.
 - Backups copy the data while the application keeps running, then stop it briefly to
   copy what changed. If the link breaks during the long first copy, the application
   stays up and the backup waits or fails.

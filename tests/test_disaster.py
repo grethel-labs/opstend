@@ -18,6 +18,19 @@ from opstend.disaster import archive, copies, rebuild
 from opstend.runtime import Runtime
 
 
+class Nobody:
+    """The network after a disaster: nothing answers (see test_restore_guard)."""
+
+    def identity_at(self, host, port):
+        return None
+
+    def ask(self, url, node_id):
+        return None
+
+
+NOBODY = Nobody()
+
+
 def a_job(job_id, state):
     return {"id": job_id, "state": state, "title": "t", "category": "patch", "target": "host/h"}
 
@@ -107,7 +120,12 @@ def test_observations_do_not_make_a_new_copy_necessary():
 def test_restoring_onto_a_new_machine_takes_a_lost_controllers_place(tmp_path):
     ca = ClusterCA.create("home")
     done = rebuild.restore(
-        tmp_path, a_payload(ca), address="10.0.0.99", cluster_port=47471, take_over="b"
+        tmp_path,
+        a_payload(ca),
+        address="10.0.0.99",
+        cluster_port=47471,
+        take_over="b",
+        network=NOBODY,
     )
     assert done["node"] == "b" and done["interrupted_jobs"] == 1
     identity = Identity(tmp_path)
@@ -140,16 +158,28 @@ def test_restoring_onto_a_new_machine_takes_a_lost_controllers_place(tmp_path):
     )
     assert json.loads((tmp_path / "node.json").read_text())["name"] == "b"
     with pytest.raises(rebuild.RebuildError, match="already in use"):
-        rebuild.restore(tmp_path, a_payload(ca), address="x", cluster_port=1)
+        rebuild.restore(tmp_path, a_payload(ca), address="x", cluster_port=1, network=NOBODY)
     with pytest.raises(rebuild.RebuildError, match="take the name of one of"):
         rebuild.restore(
-            tmp_path / "other", a_payload(ca), address="x", cluster_port=1, take_over="zz"
+            tmp_path / "other",
+            a_payload(ca),
+            address="x",
+            cluster_port=1,
+            take_over="zz",
+            network=NOBODY,
         )
 
 
 def test_one_surviving_voter_carries_on_with_everything_it_had(tmp_path):
     ca = ClusterCA.create("home")
-    rebuild.restore(tmp_path, a_payload(ca), address="10.0.0.1", cluster_port=47471, take_over="a")
+    rebuild.restore(
+        tmp_path,
+        a_payload(ca),
+        address="10.0.0.1",
+        cluster_port=47471,
+        take_over="a",
+        network=NOBODY,
+    )
     raft = RaftStorage(tmp_path / "raft.db")
     first = raft.histories()[0]
     assert first > 0
@@ -181,7 +211,9 @@ def test_one_surviving_voter_carries_on_with_everything_it_had(tmp_path):
 async def test_a_restored_cluster_starts_leads_and_accepts_changes(tmp_path):
     """The real runtime on the restored directory: it leads at once and writes."""
     ca = ClusterCA.create("home")
-    rebuild.restore(tmp_path, a_payload(ca), address="127.0.0.1", cluster_port=0, take_over="a")
+    rebuild.restore(
+        tmp_path, a_payload(ca), address="127.0.0.1", cluster_port=0, take_over="a", network=NOBODY
+    )
     config = Config.model_validate(
         {
             "node": {"id": "node-a", "name": "a", "address": "127.0.0.1"},
@@ -272,10 +304,17 @@ def test_a_fresh_installation_that_nobody_set_up_can_be_restored_onto(tmp_path):
     (tmp_path / "setup-code").write_text("ABCD")
     broken = {**a_payload(ca), "ca_key": ClusterCA.create("other").key_pem().decode()}
     with pytest.raises(EnrollmentError, match="does not belong"):
-        rebuild.restore(tmp_path, broken, address="10.0.0.50", cluster_port=1, take_over="a")
+        rebuild.restore(
+            tmp_path, broken, address="10.0.0.50", cluster_port=1, take_over="a", network=NOBODY
+        )
     assert (tmp_path / "setup-code").exists(), "a bad copy changes nothing"
     done = rebuild.restore(
-        tmp_path, a_payload(ca), address="10.0.0.50", cluster_port=47471, take_over="a"
+        tmp_path,
+        a_payload(ca),
+        address="10.0.0.50",
+        cluster_port=47471,
+        take_over="a",
+        network=NOBODY,
     )
     assert done["node"] == "a" and not (tmp_path / "setup-code").exists()
     assert Identity(tmp_path).path("ca.crt").read_bytes() == ca.cert_pem

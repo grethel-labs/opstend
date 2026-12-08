@@ -144,6 +144,26 @@ fleet; rights per site do not exist yet.
 - There is always at least one administrator, and nobody removes their own account.
 - A job that was already approved still runs when the person who approved it is removed.
 
+**The emergency account.** One local administrator is the emergency account: the first
+administrator created at setup, and on an installation that existed before, the oldest
+local administrator (marked automatically, once). **Settings → Accounts** labels it. It
+signs in with a password stored here, so it works when an identity provider is down, on a
+machine cut off from the cluster and after a restore. It cannot be removed or demoted,
+not even by another administrator. To retire it, open **Change** on another local
+administrator and make that account the emergency account; there is always exactly one.
+More local accounts stay possible: only this one has the extra protection.
+
+**Lost the password of the only administrator?** Run `sudo opstend emergency-reset` in a
+terminal on a machine with a vote (`ssh -t` works). After you type `reset` it sets a
+random password for the emergency account (`--user <name>` picks another local
+administrator), turns its second factor off, ends its sessions on every node and prints
+the password once. The password is not logged and not written to any file, and the audit
+log says "root on this machine" without it. The command needs the running service and the
+cluster's majority: if either is missing it says so and changes nothing. A machine at
+another site refuses it. Whoever has root on a machine with a vote controls OpsTend
+anyway. API tokens of the account keep working; revoke them under **Settings → API
+access** if they were part of the loss.
+
 Passkeys are not supported yet.
 
 ### Signing in with your identity provider
@@ -392,6 +412,22 @@ Any current member, including a node without a vote, may forward writes to the l
 because its web app lets people work from it. A machine that is broken into could use
 this to change cluster data, which includes jobs. Treat every node as trusted
 infrastructure, and remove one at once if you suspect it.
+
+## Key exchange and quantum computers
+
+Somebody who records encrypted traffic today might open it later with a quantum
+computer. This is what each connection of OpsTend uses:
+
+| Connection | Key exchange |
+| --- | --- |
+| Node ↔ node (cluster port, mutual TLS 1.3) | `X25519MLKEM768`, X25519 combined with ML-KEM-768. Where the node's Python can choose TLS groups (3.15 and later), the cluster port accepts nothing else, as long as every node can do this group; while one cannot (a node of an earlier version during an update, or one with an older OpenSSL), the others also accept classical groups, so that it keeps contact. With an earlier Python, OpenSSL 3.5 puts this group first, so nodes agree on it, but a client that offers only classical groups is not refused. `cluster.post_quantum: preferred` also accepts classical groups, for a node whose OpenSSL lacks the hybrid one |
+| Browsers and other clients ↔ web port | `X25519MLKEM768` first; X25519 and the NIST curves are still accepted, so older clients keep working. Clients that speak only TLS 1.2 get a classical group |
+| Keys handed to a node (the data key at joining, data keys and the CA key over the cluster port) | ECDH P-256 and ML-KEM-768 together: both shared secrets go into one HKDF-SHA256, as in X-Wing. A node of an earlier version offers no ML-KEM key and gets ECDH P-256 alone |
+| WireGuard between the VPN hub and OpsTend's nodes at other sites | Curve25519 and a random preshared key for each pair, kept encrypted in the cluster, replaced every day and after a node was removed. Tunnels from before get one by themselves once every node runs a version that keeps it. A VPN you run yourself uses what its configuration says |
+| SSH to hosts | OpenSSH's own choice, on current versions `mlkem768x25519-sha256` |
+
+Not covered by this: the signatures of certificates (ECDSA, Ed25519), Web Push (P-256,
+fixed by its standard) and the encryption of OpsTend's own state copies.
 
 ## What isolation does not cover
 

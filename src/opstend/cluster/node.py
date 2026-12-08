@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import ssl
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,7 +29,7 @@ from pydantic import BaseModel, ValidationError
 from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
 
-from opstend import i18n
+from opstend import i18n, tlsgroups
 from opstend.cluster import certificates, datakey, reports, views
 from opstend.cluster.consensus import NotLeader, Role, SnapshotRequest, ViewRequest, VoteRequest
 from opstend.cluster.enrollment import (
@@ -52,9 +53,10 @@ from opstend.cluster.transport import decode, decode_append, encode
 from opstend.core.models import Node, Trust, Usage
 from opstend.core.store import StaleKey
 from opstend.disaster import copies as state_copies
+from opstend.disaster import guard as restore_guard
 from opstend.disaster.copies import NAME
 from opstend.i18n import tr
-from opstend.secrets import KEY_ID, seal_for
+from opstend.secrets import KEY_ID, DataKey, offer, open_sealed, seal_for
 from opstend.updates import selfupdate
 
 if TYPE_CHECKING:
@@ -66,8 +68,10 @@ log = logging.getLogger("opstend.cluster")
 class Identity:
     """Files under <data_dir>/cluster: ca.crt, (ca.key on voters), node.crt, node.key."""
 
-    def __init__(self, data_dir: Path) -> None:
+    def __init__(self, data_dir: Path, post_quantum: bool = True) -> None:
         self.dir = data_dir / "cluster"
+        # Between nodes only the post-quantum hybrid key exchange (see tlsgroups).
+        self.post_quantum = post_quantum
 
     @property
     def exists(self) -> bool:
@@ -118,18 +122,17 @@ class Identity:
         p.chmod(0o600 if secret else 0o644)
 
     def server_context(self) -> ssl.SSLContext:
+        """The cluster port: TLS 1.3, a certificate of the cluster CA, hybrid key exchange."""
         ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH, cafile=str(self.path("ca.crt")))
         ctx.load_cert_chain(str(self.path("node.crt")), str(self.path("node.key")))
         ctx.verify_mode = ssl.CERT_REQUIRED
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-        return ctx
+        return tlsgroups.cluster(ctx, self.post_quantum)
 
     def client_context(self) -> ssl.SSLContext:
         ctx = ssl.create_default_context(cafile=str(self.path("ca.crt")))
         ctx.load_cert_chain(str(self.path("node.crt")), str(self.path("node.key")))
         ctx.check_hostname = False
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-        return ctx
+        return tlsgroups.cluster(ctx, self.post_quantum)
 
     async def join(self, token: str, node_id: str, info: dict[str, Any]) -> dict[str, Any]:
         """Join the cluster that issued `token`. Returns peers and voters."""
@@ -143,6 +146,11 @@ class Identity:
         seen = await _web_certificate_of(server)
         key = new_key()
         csr = make_csr(key, node_id, info.get("addresses", []))
+        # Which formats of sealed data this node opens, with a fresh ML-KEM key for the
+        # hybrid one. It is part of what the node says about itself, so the proof covers
+        # it: nobody between the two machines can strip it to force the older format.
+        sealing, kem_key = offer()
+        info = {**info, "sealing": sealing}
         async with httpx.AsyncClient(verify=pinned_context(seen), timeout=15) as client:
             answer = await client.get(f"https://{server}/api/cluster/web-proof")
             if answer.status_code != 200:
@@ -187,9 +195,7 @@ class Identity:
         self._write("ca.crt", ca_pem)
         self._write("node.key", key_pem(key), secret=True)
         if data.get("data_key"):
-            from opstend.secrets import DataKey, open_sealed
-
-            DataKey(open_sealed(key, data["data_key"])).save(self.path("data.key"))
+            DataKey(open_sealed(key, data["data_key"], kem_key)).save(self.path("data.key"))
         # node.crt marks a complete identity, so it is written last.
         self._write("node.crt", data["cert"].encode())
         return data
@@ -405,6 +411,9 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
         peers = json.loads(rt.store.meta("peers") or "{}")
         peers[node_id] = f"https://{info.get('address')}:{info.get('cluster_port', 47471)}"
         await rt.write({"op": "meta", "key": "peers", "value": json.dumps(peers)})
+        # A restore from a copy older than this must not make a second machine this node.
+        arrived = restore_guard.arrival(rt.store, node_id, "joined", joining["address"])
+        await rt.write({"op": "meta", "key": restore_guard.ARRIVALS, "value": arrived})
         rt.audit.record("cluster", "node.join", f"node/{node_id}")
         from cryptography import x509
         from cryptography.hazmat.primitives import serialization
@@ -425,13 +434,24 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
         if views.lives_from_views(joining, list(rt.raft.voters)):
             answer["view_only"] = True
         else:
-            answer["data_key"] = seal_for(node_key, rt.vault.key.key)
+            # Hybrid when the new node offers it (see opstend.secrets); a node of an
+            # earlier version offers nothing and gets the format it knows.
+            answer["data_key"] = seal_for(node_key, rt.vault.key.key, info.get("sealing"))
         return {**answer, "signature": ca.sign_answer(body.csr.encode(), answer)}
 
 
 STALE_KEY = "stale data key"
 # The longest a command the leader runs on this node's machine may take.
 EXEC_LIMIT = 6 * 3600.0
+
+
+def _python_of(found: Any) -> dict[str, Any] | None:
+    """What a node says it runs on, cut to what is expected; an older version says nothing."""
+    if not isinstance(found, dict) or not re.fullmatch(
+        r"\d{1,2}\.\d{1,3}\.\d{1,3}", str(found.get("version", ""))
+    ):
+        return None
+    return {"version": str(found["version"]), "own": found.get("own") is True}
 
 
 def _update_result(found: Any) -> dict[str, Any] | None:
@@ -495,11 +515,18 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
 
     @app.post("/cluster/certificate/ca-key")
     async def ca_key(request: Request) -> dict[str, Any]:
-        """A voter asks for the CA key; it is encrypted so that only that node can read it."""
+        """A voter asks for the CA key; it is encrypted so that only that node can read it.
+        A voter of an earlier version sends no body and gets the older format.
+        """
         peer = caller(request)
         if peer.node_id not in rt.raft.voters or rt.identity is None:
             raise HTTPException(403, "only voters hold the CA key")
-        sealed = certificates.share_ca_key(rt.identity, peer)
+        try:
+            asked = await request.json()
+        except ValueError:
+            asked = {}
+        offered = asked.get("sealing") if isinstance(asked, dict) else None
+        sealed = certificates.share_ca_key(rt.identity, peer, offered)
         if sealed is None:
             raise HTTPException(409, "this node does not hold it")
         rt.audit.record("cluster", "node.ca_key", f"node/{peer.node_id}")
@@ -562,7 +589,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         if key is None:
             raise HTTPException(404, "this node does not hold that key")
         rt.audit.record(peer.node_id, "node.data_key", f"node/{peer.node_id}")
-        return {"sealed": seal_for(peer.public_key_pem, key.key)}
+        return {"sealed": seal_for(peer.public_key_pem, key.key, body.get("sealing"))}
 
     @app.post("/cluster/view")
     async def view(body: dict[str, Any], request: Request) -> dict[str, Any]:
@@ -722,6 +749,21 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             headers={"x-opstend-name": names[-1]},
         )
 
+    @app.post("/cluster/recovery/controller")
+    async def recovery_controller(body: dict[str, Any]) -> dict[str, Any]:
+        """A machine about to be restored as a controller asks first whether the cluster
+        still works and whether another machine already is that controller (see
+        disaster.guard): who leads, when this node last heard of it, and when a machine
+        last joined or was restored as it. Not open to nodes that only carry out (see
+        peers).
+        """
+        raft = rt.raft
+        works = raft.has_quorum and not raft.outdated and raft.leader_id
+        cluster = restore_guard.leadership(
+            rt.store, list(raft.voters), raft.leader_id if works else None, raft.heard_voters()
+        )
+        return restore_guard.report(rt.store, str(body.get("node", ""))[:128], cluster=cluster)
+
     @app.post("/cluster/volume/grant")
     async def volume_grant(body: dict[str, Any], request: Request) -> dict[str, str]:
         """The leader allows one node to copy one volume from this machine, once."""
@@ -811,6 +853,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             [str(f)[:32] for f in features[:16]] if isinstance(features, list) else []
         )
         node["update_result"] = _update_result(body.get("update_result"))
+        node["python"] = _python_of(body.get("python"))
         held = body.get("data_keys")
         node["data_keys"] = (
             [k for k in held[:16] if isinstance(k, str) and KEY_ID.fullmatch(k)]

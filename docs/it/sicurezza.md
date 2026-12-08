@@ -153,6 +153,28 @@ tutta la flotta; i diritti per sede non esistono ancora.
 - Un'operazione già approvata gira comunque quando la persona che l'ha approvata viene
   rimossa.
 
+**L'account di emergenza.** Un amministratore locale è l'account di emergenza: il primo
+amministratore creato nella configurazione iniziale e, in un'installazione precedente,
+l'amministratore locale più vecchio (marcato automaticamente, una volta). **Impostazioni →
+Account** lo contrassegna. Accede con una password memorizzata qui, quindi funziona quando
+un provider di identità non risponde, su una macchina isolata dal cluster e dopo un
+ripristino. Non può essere rimosso né declassato, nemmeno da un altro amministratore. Per
+sostituirlo, apri **Modifica** su un altro amministratore locale e rendi quell'account
+l'account di emergenza; ce n'è sempre esattamente uno. Altri account locali restano
+possibili: solo questo ha la protezione in più.
+
+**Persa la password dell'unico amministratore?** Esegui `sudo opstend emergency-reset` in
+un terminale su una macchina con diritto di voto (va bene `ssh -t`). Dopo che hai scritto
+`reset`, imposta una password casuale per l'account di emergenza (`--user <name>` sceglie
+un altro amministratore locale), disattiva il suo secondo fattore, termina le sue sessioni
+su ogni nodo e mostra la password una sola volta. La password non viene registrata né
+scritta in alcun file, e il registro di audit riporta «root on this machine» senza di
+essa. Il comando richiede il servizio in esecuzione e la maggioranza del cluster: se manca
+uno dei due, lo dice e non cambia nulla. Una macchina di un'altra sede lo rifiuta. Chi ha
+root su una macchina con diritto di voto controlla comunque OpsTend. I token API
+dell'account continuano a funzionare; revocali in **Impostazioni → Accesso API** se
+facevano parte della perdita.
+
 Le passkey non sono ancora supportate.
 
 ### Accedere con il tuo provider di identità
@@ -428,6 +450,22 @@ Ogni membro attuale, anche un nodo senza voto, può inoltrare scritture al leade
 la sua app web permette di lavorare da lì. Una macchina violata potrebbe usarlo per
 modificare i dati del cluster, che comprendono le operazioni. Tratta ogni nodo come
 infrastruttura fidata, e rimuovine uno subito se lo sospetti.
+
+## Scambio di chiavi e computer quantistici
+
+Chi registra oggi traffico cifrato potrebbe aprirlo più tardi con un computer
+quantistico. Ecco che cosa usa ogni connessione di OpsTend:
+
+| Connessione | Scambio di chiavi |
+| --- | --- |
+| Nodo ↔ nodo (porta del cluster, TLS 1.3 reciproco) | `X25519MLKEM768`, X25519 combinato con ML-KEM-768. Dove il Python del nodo può scegliere i gruppi TLS (dalla 3.15), la porta del cluster non accetta altro, finché ogni nodo sa usare questo gruppo; finché uno non può (un nodo di una versione precedente durante un aggiornamento, o uno con un OpenSSL più vecchio), gli altri accettano anche gruppi classici, così resta raggiungibile. Con un Python precedente, OpenSSL 3.5 mette questo gruppo al primo posto, quindi i nodi si accordano su di esso, ma un client che offre solo gruppi classici non viene rifiutato. `cluster.post_quantum: preferred` accetta anche gruppi classici, per un nodo il cui OpenSSL non conosce quello ibrido |
+| Browser e altri client ↔ porta web | Prima `X25519MLKEM768`; X25519 e le curve NIST restano accettati, così i client più vecchi continuano a funzionare. I client che parlano solo TLS 1.2 ottengono un gruppo classico |
+| Chiavi consegnate a un nodo (la chiave dei dati all'adesione, le chiavi dei dati e la chiave della CA tramite la porta del cluster) | ECDH P-256 e ML-KEM-768 insieme: entrambi i segreti condivisi entrano in un unico HKDF-SHA256, come in X-Wing. Un nodo di una versione precedente non offre una chiave ML-KEM e riceve solo ECDH P-256 |
+| WireGuard tra l'hub VPN e i nodi di OpsTend in altre sedi | Curve25519 e una chiave precondivisa casuale per ogni coppia, conservata cifrata nel cluster, sostituita ogni giorno e dopo la rimozione di un nodo. I tunnel esistenti ne ricevono una da soli appena ogni nodo ha una versione che la mantiene. Una VPN che gestisci tu usa ciò che dice la sua configurazione |
+| SSH verso gli host | La scelta di OpenSSH, con le versioni attuali `mlkem768x25519-sha256` |
+
+Non coperto: le firme dei certificati (ECDSA, Ed25519), Web Push (P-256, fissato dal
+suo standard) e la cifratura delle copie dello stato di OpsTend stesso.
 
 ## Che cosa l'isolamento non copre
 

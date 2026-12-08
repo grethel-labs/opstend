@@ -191,6 +191,42 @@ def test_new_releases_are_offered_to_the_nodes_that_lag_behind():
     assert failed["latest"] == "" and "ConnectError" in failed["error"]
 
 
+def test_a_node_on_the_newest_release_but_an_older_python_is_offered_the_move():
+    """A node updated while the leader still ran code that did not know about Python
+    (the leader is the last to update) is left on its old interpreter. The next rollout
+    must offer it the move, otherwise nothing ever does."""
+    import json
+
+    from opstend.core.models import Node
+    from opstend.updates import releases, selfupdate
+
+    note = json.dumps({"latest": "0.3.0"})
+
+    def node(name, python, features=(selfupdate.RUNTIME_FEATURE,)):
+        return Node(
+            id=f"node-{name}",
+            name=name,
+            address="x",
+            version="0.3.0",
+            features=list(features),
+            python=python,
+        )
+
+    old = {"version": "3.13.18", "own": True}
+    nodes = [
+        node("behind", old),
+        node("current", {"version": selfupdate.PYTHON, "own": True}),
+        node("distribution", {**old, "own": False}),  # its own Python: nothing to move
+        node("unknown", None),  # reported by a leader that does not store it
+        node("old-code", old, features=("self-update",)),  # cannot move itself
+    ]
+    offered = releases.offers(note, nodes)
+    assert [(u.target, u.current, u.available) for u in offered] == [
+        ("node-behind", "0.3.0", "0.3.0")
+    ]
+    assert selfupdate.PYTHON in offered[0].notes and "3.13.18" in offered[0].notes
+
+
 async def test_the_update_step_waits_for_the_version_or_the_reason(monkeypatch):
     from opstend import actions
     from opstend.core.store import Store
@@ -371,3 +407,256 @@ def test_an_older_package_without_tested_versions_installs_as_before(tmp_path: P
     from opstend.updates.selfupdate import tested_versions
 
     assert tested_versions(_wheel(tmp_path / "w.whl", False), tmp_path / "locked", "uv", {}) == []
+
+
+# --- OpsTend's Python ---------------------------------------------------------------
+
+
+def test_the_installer_and_the_update_bring_the_same_python():
+    import re
+
+    from opstend.updates import selfupdate
+
+    script = (Path(__file__).resolve().parents[1] / "packaging" / "install.sh").read_text()
+    assert re.search(r"^PYTHON=(\S+)$", script, re.M).group(1) == selfupdate.PYTHON
+    assert selfupdate.PYTHON.startswith("3.15.")  # chooses TLS groups per connection
+
+
+def on_python(monkeypatch, root: Path, version: tuple[int, int, int], own: bool) -> None:
+    from opstend.updates import selfupdate
+
+    base = (root / "python" if own else Path("/usr")) / "cpython-x" / "bin" / "python3"
+    monkeypatch.setattr(selfupdate.sys, "_base_executable", str(base), raising=False)
+    monkeypatch.setattr(selfupdate.sys, "version_info", (*version, "final", 0))
+
+
+def test_a_node_says_what_it_runs_on_and_whether_it_can_move(tmp_path, monkeypatch):
+    from opstend.updates import selfupdate
+
+    on_python(monkeypatch, tmp_path, (3, 13, 18), own=True)
+    found = selfupdate.runtime(tmp_path)
+    assert found == {"version": "3.13.18", "own": True} and selfupdate.should_move(found)
+    assert not selfupdate.should_move({"version": "3.13.18", "own": False})  # the distribution's
+    assert not selfupdate.should_move({"version": selfupdate.PYTHON, "own": True})
+    assert not selfupdate.should_move(None)  # an earlier version says nothing
+
+
+def test_the_next_release_goes_onto_opstends_python(tmp_path, monkeypatch):
+    import subprocess
+
+    from opstend.updates import selfupdate
+
+    ran: list = []
+
+    def run(argv, **kw):
+        ran.append(argv)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(selfupdate.subprocess, "run", run)
+    up = selfupdate.SelfUpdater(Layout(tmp_path), "1.0.0")
+    on_python(monkeypatch, tmp_path, (3, 13, 18), own=True)
+    current = str(tmp_path / "python" / "cpython-x" / "bin" / "python3")
+    assert up.interpreters("uv", {}) == [selfupdate.PYTHON, current]
+    assert ran == [["uv", "python", "install", "-q", selfupdate.PYTHON]]
+
+    # Where it cannot be had (no network, no build): the release runs on what is there.
+    def fails(argv, **kw):
+        raise subprocess.CalledProcessError(1, argv)
+
+    monkeypatch.setattr(selfupdate.subprocess, "run", fails)
+    assert up.interpreters("uv", {}) == [current]
+    # The distribution's Python (32-bit x86): nothing to download.
+    on_python(monkeypatch, tmp_path, (3, 13, 5), own=False)
+    assert up.interpreters("uv", {}) == ["/usr/cpython-x/bin/python3"]
+
+
+def test_a_dependency_that_does_not_build_keeps_the_release_on_the_old_python(
+    tmp_path, monkeypatch
+):
+    import subprocess
+
+    from opstend.updates import selfupdate
+
+    up = selfupdate.SelfUpdater(Layout(tmp_path), "1.0.0")
+    monkeypatch.setattr(up, "interpreters", lambda uv, env: [selfupdate.PYTHON, "/old/python"])
+    tried: list = []
+
+    def environment(uv, env, python, dest, wheel, pins):
+        tried.append(python)
+        if python == selfupdate.PYTHON:
+            raise subprocess.CalledProcessError(1, ["uv", "pip", "install"])
+
+    monkeypatch.setattr(up, "_environment", environment)
+    assert up.build("uv", {}, tmp_path / "r", tmp_path / "w.whl", []) == "/old/python"
+    assert tried == [selfupdate.PYTHON, "/old/python"]
+    # Moving the running version, there is nothing to gain from the old Python.
+    tried.clear()
+    with pytest.raises(subprocess.CalledProcessError):
+        up.build("uv", {}, tmp_path / "r", tmp_path / "w.whl", [], moving=True)
+    monkeypatch.setattr(up, "interpreters", lambda uv, env: ["/old/python"])
+    with pytest.raises(UpdateError, match="cannot be installed here"):
+        up.build("uv", {}, tmp_path / "r", tmp_path / "w.whl", [], moving=True)
+
+
+def test_the_running_version_moves_onto_the_new_python_and_can_go_back(tmp_path, monkeypatch):
+    from opstend.updates import selfupdate
+
+    layout = Layout(tmp_path)
+    (layout.releases / "1.1.0").mkdir(parents=True)
+    layout.switch("1.1.0")
+    old_python = tmp_path / "python" / "cpython-3.13.18-linux-x86_64-gnu"
+    old_python.mkdir(parents=True)
+    on_python(monkeypatch, tmp_path, (3, 13, 18), own=True)
+    up = selfupdate.SelfUpdater(layout, "1.1.0")
+    assert up._wanted("1.1.0") and not up._wanted("1.0.0")
+    moved = f"1.1.0+python{selfupdate.PYTHON}"
+
+    def stage(rel):
+        dest = layout.releases / moved
+        dest.mkdir()
+        return dest
+
+    ran: list = []
+    monkeypatch.setattr(up, "stage", stage)
+    monkeypatch.setattr(selfupdate, "restart_service", lambda name="opstend": ran.append(name))
+    monkeypatch.setattr(selfupdate, "healthy", lambda url, version="": False)
+    with pytest.raises(UpdateError, match=r"returned to 1\.1\.0"):
+        up.apply(release("1.1.0"), "https://x")
+    # Back on the release that runs on the old Python, which is still there.
+    assert layout.active_version() == "1.1.0" and old_python.is_dir()
+    (layout.releases / moved).rmdir()
+    monkeypatch.setattr(selfupdate, "healthy", lambda url, version="": version == "1.1.0")
+    assert up.apply(release("1.1.0"), "https://x") == "1.1.0"
+    assert layout.active_version() == moved
+    assert (layout.releases / "1.1.0").is_dir() and old_python.is_dir()
+
+
+async def test_a_node_updated_by_its_older_code_then_moves_onto_the_new_python():
+    from opstend import actions
+    from opstend.core.store import Store
+    from opstend.updates import selfupdate
+
+    store = Store()
+    old = {"version": "3.13.18", "own": True}
+    node = {
+        "id": "node-b",
+        "name": "b",
+        "version": "1.0.0",
+        "state": "healthy",
+        "features": ["self-update"],
+    }
+    store.put("node", "node-b", node)
+    backend = actions.LiveBackend(store, {}, {}, {})
+    backend.update_every, backend.update_patience = 0.001, 0.2
+    params = {"node": "node-b", "version": "1.1.0"}
+    asked: list = []
+    # 1.0.0 installs 1.1.0 on its own Python; 1.1.0 can move and is asked again.
+    reports: list = [
+        {"version": "1.1.0", "features": [selfupdate.RUNTIME_FEATURE], "python": old},
+        {"python": {"version": selfupdate.PYTHON, "own": True}},
+    ]
+
+    async def start(node_id, version):
+        asked.append(version)
+        current = store.get("node", node_id)
+        store.put("node", node_id, {**current, **reports.pop(0)})
+        return {"code": 0}
+
+    backend.node_update = start
+    found = await backend.call("opstend.self_update", params)
+    assert found == {"updated": True, "python": selfupdate.PYTHON}
+    assert asked == ["1.1.0", "1.1.0"]
+    assert await backend.call("opstend.self_update", params) == {"already": True}
+    # A node that cannot get the new Python stays as it is; the update goes on.
+    store.put("node", "node-b", {**store.get("node", "node-b"), "python": old})
+    reports.append(
+        {
+            "update_result": {
+                "version": "1.1.0",
+                "ok": False,
+                "at": "2030",
+                "message": "Python 3.15.2 cannot be installed here",
+            }
+        }
+    )
+    found = await backend.call("opstend.self_update", params)
+    assert found["python"] == "3.13.18" and "cannot be installed" in found["python_kept"]
+    # The distribution's Python: nothing to move.
+    store.put("node", "node-b", {**store.get("node", "node-b"), "python": {**old, "own": False}})
+    assert await backend.call("opstend.self_update", params) == {"already": True}
+
+
+def test_what_a_node_says_about_its_python_is_checked():
+    from opstend.cluster.node import _python_of
+
+    assert _python_of({"version": "3.15.2", "own": True}) == {"version": "3.15.2", "own": True}
+    assert _python_of({"version": "3.13.18", "own": "yes"}) == {"version": "3.13.18", "own": False}
+    assert _python_of({"version": "3.15; rm -rf /"}) is None
+    assert _python_of(None) is None
+
+
+def test_piwheels_only_for_the_pythons_it_builds_for(tmp_path, monkeypatch):
+    """Regression: on armv7, piwheels (no cp315 builds) shadowed PyPI's armv7 wheels
+    and the source of PyYAML, and the install on 3.15 failed.
+    """
+    import subprocess
+
+    from opstend.updates import selfupdate
+
+    def venv(version: str) -> Path:
+        dest = tmp_path / version
+        dest.mkdir()
+        (dest / "pyvenv.cfg").write_text(f"implementation = CPython\nversion_info = {version}\n")
+        return dest
+
+    assert selfupdate.piwheels_builds_for(venv("3.13.18"))
+    assert not selfupdate.piwheels_builds_for(venv("3.15.2"))
+    ran: list = []
+
+    envs: list = []
+
+    def run(argv, **kw):
+        ran.append(argv)
+        envs.append(kw.get("env") or {})
+        if argv[1] == "venv":  # what uv writes into a new environment
+            dest = Path(argv[-1])
+            dest.mkdir(parents=True)
+            (dest / "pyvenv.cfg").write_text(f"version_info = {dest.name}\n")
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(selfupdate.subprocess, "run", run)
+    monkeypatch.setattr(selfupdate.platform, "machine", lambda: "armv7l")
+    up = selfupdate.SelfUpdater(Layout(tmp_path), "1.0.0")
+    for python, version in ((selfupdate.PYTHON, "3.15.2"), ("/old/python3", "3.13.18")):
+        up._environment("uv", {}, python, tmp_path / "r" / version, tmp_path / "w.whl", [])
+        uses = "--extra-index-url" in ran[-1]
+        assert uses == (version != "3.15.2")
+        assert ("CC" in envs[-1]) == (version == "3.15.2")  # see the next test
+    script = (Path(__file__).resolve().parents[1] / "packaging" / "install.sh").read_text()
+    assert "sys.version_info >= (3, 14)" in script.split("piwheels.org")[0][-400:]
+
+
+def test_packages_build_on_armv7_with_gcc_despite_clangs_flags(tmp_path, monkeypatch):
+    """Regression: cffi did not build for Python 3.15 on armv7, whose flags hold two
+    that only clang knows.
+    """
+    import subprocess
+
+    from opstend.updates import selfupdate
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "cc").write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    (bin_dir / "cc").chmod(0o755)
+    wrapper = selfupdate.arm_compiler(tmp_path)
+    args = ["-fno-omit-frame-pointer", "-mno-omit-leaf-frame-pointer", "-marm", "-mno-thumb"]
+    out = subprocess.run(
+        [wrapper, *args, "-c", "a b.c"],
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    assert out == ["-fno-omit-frame-pointer", "-marm", "-c", "a b.c"]
+    script = (Path(__file__).resolve().parents[1] / "packaging" / "install.sh").read_text()
+    assert "|".join(selfupdate.CLANG_ONLY) in script

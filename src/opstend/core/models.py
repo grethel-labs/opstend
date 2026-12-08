@@ -50,6 +50,11 @@ class Localized(Stored):
                 data = {**data, "i18n": {**data.get("i18n", {}), **found}}
         return data
 
+    def stored_text(self, field: str) -> str:
+        """A text of this object as `tr` made it, to build another text from it: unlike
+        the plain field, it can still be told in each reader's language."""
+        return i18n.stored(getattr(self, field), self.i18n.get(field))
+
     def remember_texts(self, *fields: str) -> None:
         """Keep templates of texts assigned after construction. A field that now holds
         other plain text (cleared, or written by a person) drops its old template, which
@@ -153,6 +158,8 @@ class Node(Stored):
     data_keys: list[str] = Field(default_factory=list)
     # What this node's version can do that others rely on, e.g. "fence".
     features: list[str] = Field(default_factory=list)
+    # The Python it runs on: {"version": "3.15.2", "own": True} where OpsTend brought it.
+    python: dict[str, Any] | None = None
 
 
 # --- Compute ---------------------------------------------------------------

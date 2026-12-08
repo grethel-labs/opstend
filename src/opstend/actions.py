@@ -972,7 +972,10 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "workload.remove": (
             Category.DEPLOY,
             lambda p: (
-                tr("Remove {workload} and delete its data", workload=w(p))
+                tr(
+                    "Remove {workload} and delete its data and its backups on your machines",
+                    workload=w(p),
+                )
                 if p.get("purge")
                 else tr("Remove {workload}; keep its data", workload=w(p))
             ),
@@ -1584,6 +1587,10 @@ class DemoBackend:
             for g in s.list("guest"):
                 if f"opstend.workload={doc['id']}" in g.get("tags", []):
                     s.delete("guest", g["id"])
+            if p.get("purge"):  # its backups go with its data
+                for b in s.list("backup"):
+                    if b.get("workload_id") == doc["id"]:
+                        s.delete("backup", b["id"])
             doc["state"] = "removed"
             s.put("workload", doc["id"], doc)
         return {}
@@ -1913,6 +1920,8 @@ class LiveBackend:
             raise RuntimeError(tr("This node is not part of the cluster any more."))
         name = node.get("name", node_id)
         if node.get("version") == version:
+            if self._may_move_python(node):
+                return await self._move_python(node_id, version)
             return {"already": True}
         if "self-update" not in node.get("features", []):
             raise RuntimeError(
@@ -1953,6 +1962,9 @@ class LiveBackend:
             await asyncio.sleep(self.update_every)
             node = self.store.get("node", node_id) or {}
             if node.get("version") == version and node.get("state") == "healthy":
+                if self._may_move_python(node):
+                    # Updated by its earlier version's code, on that version's Python.
+                    return {"updated": True, **await self._move_python(node_id, version)}
                 return {"updated": True}
             told = node.get("update_result") or {}
             if told.get("version") == version and told.get("at", "") > before and not told["ok"]:
@@ -1971,6 +1983,44 @@ class LiveBackend:
                 version=version,
             )
         )
+
+    @staticmethod
+    def _may_move_python(node: dict[str, Any]) -> bool:
+        from opstend.updates import selfupdate
+
+        return selfupdate.RUNTIME_FEATURE in node.get("features", []) and selfupdate.should_move(
+            node.get("python")
+        )
+
+    async def _move_python(self, node_id: str, version: str) -> dict[str, Any]:
+        """Ask a node to install the version it runs again, on OpsTend's current Python.
+        Its old environment stays, so it goes back if the new one does not answer. Not
+        getting there leaves the node as it is, on the same version: that is said, but
+        the update of the fleet goes on.
+        """
+        from opstend.updates import selfupdate
+
+        node = self.store.get("node", node_id) or {}
+        was = str((node.get("python") or {}).get("version", "?"))
+        before = (node.get("update_result") or {}).get("at", "")
+        try:
+            started = await self.node_update(node_id, version)
+        except (httpx.HTTPError, OSError) as exc:
+            return {"python": was, "python_kept": str(exc)[:200]}
+        if started.get("code") != 0:
+            return {"python": was, "python_kept": str(started.get("output", ""))[-300:]}
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.update_patience
+        while loop.time() < deadline:
+            await asyncio.sleep(self.update_every)
+            node = self.store.get("node", node_id) or {}
+            now = (node.get("python") or {}).get("version")
+            if now == selfupdate.PYTHON and node.get("state") == "healthy":
+                return {"python": now}
+            told = node.get("update_result") or {}
+            if told.get("version") == version and told.get("at", "") > before and not told["ok"]:
+                return {"python": was, "python_kept": str(told.get("message", ""))[:300]}
+        return {"python": was, "python_kept": "the node did not report a new Python in time"}
 
     def _adapters(self) -> dict[str, Any]:
         from opstend.workloads.catalog import Adapter, load_builtin
@@ -2023,6 +2073,17 @@ class LiveBackend:
             if doc.get("has_data") and doc.get("host_id") == host_id:
                 if gone := await missing_data(wl, runner):
                     raise RuntimeError(data_is_gone(gone))
+            if p.get("fresh") and (
+                refusal := await manager.port_refusal(
+                    wl, host, runner, [x for x in peers.values() if x.id != wl.id]
+                )
+            ):
+                # A new installation: a port taken since the preview is refused as the
+                # preview would. (Copies of an application deploy next to it: not here.)
+                doc = i18n.with_text(doc, "message", refusal)
+                doc["state"] = "failed"
+                await self._save_workload(doc)
+                raise RuntimeError(refusal)
             doc.update(state="deploying", host_id=host_id)
             await self._save_workload(doc)
             # A first start that takes long (a model service downloads gigabytes first):
@@ -2072,6 +2133,9 @@ class LiveBackend:
             doc["state"] = "removed"
             if p.get("purge"):
                 doc["has_data"] = False
+                # Its data includes its backups on your machines, wherever they are.
+                await self._save_workload(doc)
+                return dict(await self.backup_ops().purge(wl))
         await self._save_workload(doc)
         return {}
 
@@ -2264,6 +2328,12 @@ class LiveBackend:
         if missing:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        from opstend.workloads import manager
+
+        if refusal := await manager.port_refusal(
+            moved, target_host, target.runner, [x for x in peers.values() if x.id != wl.id]
+        ):
+            raise RuntimeError(refusal)  # nothing is copied yet
         before = doc["state"]
         await self._save_workload({**doc, "state": "moving"})
         try:

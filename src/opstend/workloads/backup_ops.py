@@ -18,7 +18,7 @@ from opstend.core.store import Store
 from opstend.disaster import copies
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import backups, first_start, manager, outside
+from opstend.workloads import backups, first_start, manager, outside, transfer
 from opstend.workloads.backups import KIND, Backup, BackupKind, Format, RestoreTest
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
@@ -29,6 +29,10 @@ log = logging.getLogger("opstend.backups")
 # How often every machine is asked what it holds of each application besides its
 # recorded backups (`BackupOps.survey`); also once after OpsTend starts.
 SURVEY_EVERY = 86400.0
+# An application removed with its data whose backups some machines still hold, because
+# they were away: {"id": workload, "volumes": [...], "pending": [node ids]}. Each round
+# of `survey` tries those again; until then no new backup of the same name goes there.
+PURGE = "backup-purge"
 
 Write = Callable[[dict[str, Any]], Awaitable[Any]]
 
@@ -42,10 +46,13 @@ def storage_node(store: Store, w: Workload) -> Node | None:
     """
     nodes = [Node.model_validate(d) for d in store.list("node")]
     hosts = {d["id"]: d for d in store.list("host")}
+    # Still to be emptied of the backups of an earlier application of this name.
+    purging = set((store.get(PURGE, w.id) or {}).get("pending") or [])
     usable = [
         n
         for n in nodes
         if n.host_id
+        and n.id not in purging
         and n.state == NodeState.HEALTHY
         and hosts.get(n.host_id, {}).get("platform") == Platform.LINUX
     ]
@@ -330,6 +337,7 @@ class BackupOps:
         that cannot answer (away, or an older version) is asked again in the next round.
         Applications a job works on wait (`busy`).
         """
+        await self.finish_purges()
         nodes = [
             n
             for n in self.store.list("node")
@@ -368,6 +376,73 @@ class BackupOps:
                              workload_id, node["id"])  # fmt: skip
                 await self.tidy(w, storage, key, list(answer.get("orphans") or []))
                 last[(workload_id, node["id"])] = now
+
+    async def purge(self, w: Workload) -> dict[str, Any]:
+        """Delete every backup of an application removed with its data: on every machine
+        that can hold one (also where it only ran: what it remembers of sent copies),
+        their records and their password. A machine that is away is emptied when it is
+        back (`finish_purges`, in each round of `survey`). Copies outside the fleet stay.
+        """
+        hosts = {d["id"]: d for d in self.store.list("host")}
+        pending = sorted(
+            str(n["id"])
+            for n in self.store.list("node")
+            if n.get("host_id") and hosts.get(n["host_id"], {}).get("platform") == Platform.LINUX
+        )
+        mine = self.records(w.id)
+        volumes = set(backups.data_volumes(w))
+        volumes.update(v.volume for b in mine for v in b.volumes)
+        volumes.update(f"opstend-{w.id}-{v.name}" for s in w.services for v in s.volumes)
+        own = f"opstend-{w.id}-"
+        volumes = {v for v in volumes if v.startswith(own) and transfer.VOLUME.fullmatch(v)}
+        # First what is still to be done, so that a new leader finishes it.
+        doc = {"id": w.id, "volumes": sorted(volumes), "pending": pending}
+        await self.write({"op": "put", "kind": PURGE, "id": w.id, "data": doc})
+        for record in mine:
+            await self.write({"op": "delete", "kind": KIND, "id": record.id})
+        if self.store.get("secret", backups.key_id(w.id)) is not None:
+            await self.write({"op": "delete", "kind": "secret", "id": backups.key_id(w.id)})
+        await self.finish_purges(w.id)
+        left = (self.store.get(PURGE, w.id) or {}).get("pending") or []
+        return {"backups_deleted": len(mine), "machines_later": left}
+
+    async def finish_purges(self, only: str = "") -> None:
+        """Empty the machines that still hold backups of applications removed with their
+        data; one that is away, or cannot answer yet, is tried again in the next round.
+        """
+        for doc in self.store.list(PURGE):
+            if only and doc.get("id") != only:
+                continue
+            left = []
+            for node_id in doc.get("pending") or []:
+                node = self.store.get("node", node_id)
+                if node is None:
+                    continue  # removed from the fleet, and wiped with it
+                if node.get("state") != NodeState.HEALTHY or not node.get("host_id"):
+                    left.append(node_id)
+                    continue
+                try:
+                    runner = self.side(node["host_id"])[0].runner
+                    await backups.store_call(
+                        runner, "purge", "", workload=doc["id"], volumes=doc.get("volumes") or []
+                    )
+                except Exception as exc:
+                    log.info("%s keeps the backups of %s for now: %s", node_id, doc["id"], exc)
+                    left.append(node_id)
+                    continue
+                log.info("deleted the backups of %s on %s", doc["id"], node_id)
+            if left:
+                if left != doc.get("pending"):
+                    await self.write(
+                        {
+                            "op": "put",
+                            "kind": PURGE,
+                            "id": doc["id"],
+                            "data": {**doc, "pending": left},
+                        }
+                    )
+            else:
+                await self.write({"op": "delete", "kind": PURGE, "id": doc["id"]})
 
     async def prune(self, w: Workload) -> None:
         for old in backups.expired(self.records(w.id), w.backup.keep):

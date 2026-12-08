@@ -199,7 +199,11 @@ def test_copies_and_recovery_carry_every_key_in_use(tmp_path):
         data_key=new.key,
         more_keys=[old.key],
     )
-    rebuild.restore(tmp_path, payload, address="10.0.0.1", cluster_port=1, take_over="a")
+    from test_disaster import NOBODY
+
+    rebuild.restore(
+        tmp_path, payload, address="10.0.0.1", cluster_port=1, take_over="a", network=NOBODY
+    )
     main = tmp_path / "cluster" / "data.key"
     restored = rebuild.state_of(tmp_path)[0]
     assert Vault(restored, DataKey(main.read_bytes()), main).reveal("s") == "needs the older key"
