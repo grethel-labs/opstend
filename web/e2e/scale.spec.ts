@@ -27,13 +27,24 @@ for (const path of PAGES) {
   });
 }
 
-// Live events come in bursts while jobs run (the demo sends several a second). An open
-// page loads each of its data again at most once a second, never twice at once, and
-// still follows the changes.
+// Live events come in bursts while jobs run. An open page loads each of its data again
+// at most once a second, never twice at once, and still follows the changes. The events
+// are sent by the test, seven a second as a busy demo does: how many the demo itself
+// sends depends on which of its jobs still run.
+test.describe("live events", () => {
+  // A service worker would answer the stream instead of the test.
+  test.use({ serviceWorkers: "block" });
+
 // The start page is also checked: it shows what the navigation counts, from one request.
 // The window is longer than the 15 s after which the overview is looked at anyway.
 for (const [path, source] of [["/hosts/linux:srv-007", "/api/hosts/linux%3Asrv-007"], ["/", "/api/overview"]])
 test(`an open page loads its data at most once a second while events keep coming (${path})`, async ({ page }) => {
+  // Each answer carries one event and ends; the page connects again 140 ms later.
+  let events = 0;
+  await page.route("**/api/stream", (route) => {
+    events++;
+    return route.fulfill({ contentType: "text/event-stream", body: 'retry: 140\n\ndata: {"type":"tick"}\n\n' });
+  });
   await page.goto("/#" + path);
   await page.locator("main h1").first().waitFor();
   const starts = new Map<string, number[]>();
@@ -57,17 +68,9 @@ test(`an open page loads its data at most once a second while events keep coming
   page.on("requestfinished", finished);
   page.on("requestfailed", finished);
   const seconds = 17;
-  const events = await page.evaluate(
-    (ms) =>
-      new Promise<number>((resolve) => {
-        let n = 0;
-        const stream = new EventSource("/api/stream");
-        stream.onmessage = () => n++;
-        setTimeout(() => (stream.close(), resolve(n)), ms);
-      }),
-    seconds * 1000,
-  );
-  expect(events, "the demo sends live events").toBeGreaterThan(2 * seconds);
+  events = 0;
+  await page.waitForTimeout(seconds * 1000);
+  expect(events, "live events keep coming").toBeGreaterThan(2 * seconds);
   expect(most, "never two requests for the same data at once").toBe(1);
   const counts = Object.fromEntries([...starts].map(([k, v]) => [k, v.length]));
   // Requests per second for each data source, kept in the report.
@@ -78,4 +81,5 @@ test(`an open page loads its data at most once a second while events keep coming
   for (const [k, at] of starts)
     for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1], `${k}: ms between two requests`).toBeGreaterThan(800);
   for (const [k, n] of Object.entries(counts)) expect(n, `${k}: ${n} in ${seconds} s`).toBeLessThanOrEqual(seconds + 1);
+});
 });
