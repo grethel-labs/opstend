@@ -334,7 +334,7 @@ async def test_an_application_on_another_host_is_reached_through_one_way_out(mac
     await machine.publish("far", "far.test.example")
     code, body = machine.through_the_entry("far.test.example")
     assert code == 200 and "Directory listing" in body, body
-    way = f"ip daddr {FAR_ADDRESS} tcp dport {PORT} accept"
+    way = f"ct original ip daddr {FAR_ADDRESS} ct original proto-dst {PORT} accept"
     assert way in machine.firewall().split("chain forward")[1]
     # Exactly that port: the one next to it stays out of reach.
     assert sudo(*blocked, f"http://{FAR_ADDRESS}:{PORT}/", check_=False).stdout == "200"

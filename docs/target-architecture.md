@@ -35,7 +35,9 @@ fallback), run by OpsTend, or your own external one.
    unavailable.
 3. **Switching providers is a job** with a preview, a check and a way back.
 
-An adapter declares what it **provides** and **requires**, and whether it runs as
+An adapter declares what it **provides** and **requires**, which services of the fleet it
+**uses** (OpsTend gives it their address and a key of its own; see
+[Services an application uses](reference/interfaces.md#services-an-application-uses)), and whether it runs as
 containers or as a VM. An application that requires OIDC gets a client created at the
 provider, filled in, and removed with it. Identity groups map to roles, including
 OpsTend's own. A service kept in its own repository ships an adapter manifest and a few

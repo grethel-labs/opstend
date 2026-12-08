@@ -142,6 +142,20 @@ pas proposé.
 Un service que vous faites tourner sans OpsTend doit seulement répondre à l'API du même
 contrat : connectez-le comme le vôtre.
 
+### Applications qui utilisent le service
+
+Une application qui indique `uses: [{slot: vulnerability-data}]` dans son adaptateur
+reçoit le service sans que personne ne saisisse une adresse ou une clé : les variables
+`OPSTEND_VULNERABILITY_DATA_URL`, `OPSTEND_VULNERABILITY_DATA_TOKEN` et, pour un service
+avec sa propre autorité, `OPSTEND_VULNERABILITY_DATA_CA_FILE`. La clé est créée pour cette
+seule application, conservée scellée comme tout secret, jamais affichée ni journalisée, et
+désactivée quand l'application est supprimée. Le réseau de l'application reste fermé, sauf
+l'unique adresse et l'unique port du service. OpsTend maintient cela à jour quand le
+service se déplace ou que sa clé change. Cela fonctionne pour un service qu'OpsTend
+exécute et dont l'adaptateur a les actions `client-key-add` et `client-key-revoke` ; pour
+un autre, OpsTend le dit et ne transmet pas sa propre clé. Détails :
+[Services an application uses](../reference/interfaces.md#services-an-application-uses).
+
 ## Quand le service ne répond pas
 
 L'analyse le dit une fois, comme constat et comme incident : *Service de données de

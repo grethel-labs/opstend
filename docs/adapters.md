@@ -11,6 +11,14 @@ writes one – or you write it yourself (**Add any software → Write the adapte
 yourself**). Your own file follows the same rules, runs in sandboxes until its checks
 passed and an administrator approved it, and cannot replace a built-in or approved one.
 
+## Using the services of the fleet
+
+An adapter can say with `uses` that the software uses the advisories service
+(`vulnerability-data`) or the AI model service (`ai-model`). OpsTend then gives it the
+address, the certificate authority and a key of its own as environment variables, so that
+nobody types them, and keeps them right when a service moves or a key changes. Details:
+[Services an application uses](reference/interfaces.md#services-an-application-uses).
+
 ## How a build works
 
 Open **Applications → Add any software**, give the software's GitHub repository (or
