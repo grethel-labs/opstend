@@ -18,7 +18,14 @@ from opstend.core.store import Store
 from opstend.disaster import copies
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import backups, first_start, manager, outside, transfer
+from opstend.workloads import (
+    backups,
+    first_start,
+    manager,
+    outside,
+    requirements,
+    transfer,
+)
 from opstend.workloads.backups import KIND, Backup, BackupKind, Format, RestoreTest
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
@@ -843,6 +850,7 @@ class BackupOps:
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
         await self._state(current.id, WorkloadState.RESTORING)
         try:
+            await requirements.verify(target, host, side.runner)
             if target.address:
                 from opstend.workloads.move import _address
 

@@ -182,6 +182,8 @@ class HostDevice(Stored):
     product: str | None = None  # hex product id
     driver: str | None = None
     in_use_by: str | None = None
+    # Set while a plan is made: the one part of the application that gets this device.
+    only_for: str | None = None
 
 
 class Facts(Stored):
@@ -193,6 +195,8 @@ class Facts(Stored):
     podman: str | None = None  # its version; empty when it is not installed
     storage_free_gb: int | None = None  # free where Podman keeps its data
     labels: dict[str, str] | None = None  # of the OpsTend node that runs on it
+    # Names on the internet and whether the host reached them (see `opstend.reach`).
+    reach: dict[str, bool] | None = None
 
 
 class Host(Stored):

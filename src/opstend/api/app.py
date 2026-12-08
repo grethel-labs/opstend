@@ -942,6 +942,18 @@ def build_app(rt: Runtime) -> FastAPI:
         rt.audit.record(s.user, "host.update_mode", host_id, detail={"updates": body.updates})
         return dict(dump(host_mode.describe(rt.store, h)))
 
+    @app.post("/api/hosts/{host_id}/read")
+    async def read_again(host_id: str, s: Any = Depends(operator)) -> dict[str, Any]:
+        """Read what a Linux machine offers (processor, Podman, free space, devices, what
+        it reaches) now instead of at the next round. The node that reads the machine does
+        it within a few seconds; nothing on the machine is changed.
+        """
+        h = next((x for x in rt.fleet().hosts() if x.id == host_id), None)
+        if h is None or h.platform != Platform.LINUX:
+            raise HTTPException(404, tr("Only Linux machines are read like this."))
+        await rt.ask_to_read(host_id)
+        return {"asked": host_id}
+
     @app.get("/api/guests")
     async def guests(_: Session = Depends(viewer)) -> list[dict[str, Any]]:
         """All VMs and containers with the actions each one supports."""

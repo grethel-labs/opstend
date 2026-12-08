@@ -40,7 +40,6 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from opstend.core.models import NodeState
 from opstend.deploy.spec import EnvVar
 from opstend.entry.hostside import HostRules, Reach
 from opstend.i18n import tr
@@ -256,30 +255,9 @@ RESOLVERS = {Slot.VULNERABILITY_DATA.value: _vulnerability_data, Slot.AI_MODEL.v
 def old_nodes(rt: Runtime) -> list[str]:
     """Nodes that do not know this feature: an application wired now would lose its wiring
     where one of them rebuilds it. Empty in the demo."""
-    if rt.demo:
-        return []
-    return sorted(
-        n.name
-        for n in rt.fleet().nodes()
-        if NodeState(n.state) != NodeState.LEFT and FEATURE not in n.features
-    )
+    from opstend.workloads import holdback
 
-
-def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
-    """Nodes of an earlier version read a stored adapter strictly and would refuse one that
-    says which services it uses, which breaks everything that node does with adapters. So
-    such an adapter is not stored while one of them is in the fleet."""
-    data = command.get("data")
-    if command.get("kind") != "adapter" or command.get("op") != "put" or not isinstance(data, dict):
-        return
-    if data.get("uses") and (old := old_nodes(rt)):
-        raise RuntimeError(
-            tr(
-                "Update OpsTend on these nodes first: {names}. An older version would not keep "
-                "an application connected to the services it uses.",
-                names=", ".join(old),
-            )
-        )
+    return holdback.old_nodes(rt, FEATURE)
 
 
 def provided(rt: Runtime, slot: str) -> Provided:

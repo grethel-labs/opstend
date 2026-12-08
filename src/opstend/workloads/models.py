@@ -22,6 +22,8 @@ from typing import Any, Literal
 from pydantic import Field, field_validator, model_validator
 
 from opstend.core.models import Localized, Model, Stored, utcnow
+from opstend.deploy.needs import DeviceKind as DeviceKind
+from opstend.deploy.needs import DeviceRequest, Needs
 from opstend.deploy.spec import Exposure, ServiceSpec
 from opstend.i18n import tr
 
@@ -145,21 +147,6 @@ class WorkloadState(StrEnum):
     REMOVED = "removed"
 
 
-class DeviceKind(StrEnum):
-    GPU = "gpu"  # render node or NVIDIA via CDI
-    USB = "usb"  # a USB device by vendor:product
-    DISPLAY = "display"  # DRM card for HDMI/DP output
-    SERIAL = "serial"  # /dev/ttyUSB*, /dev/ttyACM*
-    AUDIO = "audio"
-
-
-class DeviceRequest(Stored):
-    kind: DeviceKind
-    selector: str = ""  # vendor:product for USB, "nvidia"/"intel"/"amd" for GPU, path otherwise
-    optional: bool = False
-    reason: str = ""
-
-
 class Egress(StrEnum):
     NONE = "none"
     ALLOWLIST = "allowlist"
@@ -260,6 +247,8 @@ class Workload(Localized):
     # by a repair or redeploy.
     has_data: bool = False
     devices: list[DeviceRequest] = Field(default_factory=list)
+    # What its adapter requires of a host, per part (see `workloads.requirements`).
+    needs: Needs | None = None
     network: NetworkPolicy = Field(default_factory=NetworkPolicy)
     connections: list[Connection] = Field(default_factory=list)
     # The services it uses, as its adapter says, and what it was given for them.

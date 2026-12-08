@@ -78,6 +78,33 @@ At installation a person may allow more network access or devices; the install v
 what that opens. Whatever an adapter says, every container runs in its own user namespace
 with all capabilities dropped, behind the host's workload firewall.
 
+## Requirements of a host
+
+What a service, and each part of it, needs from a host is data in the adapter. The same
+function judges a host at the preview, at installation, for a move, for a host failure
+and for an update of the adapter, and says per host which part lacks what. Before the
+first command the host itself is asked once more.
+
+```yaml
+requires:
+  os: {podman_min: "4.9"}
+  reach: {internet: [huggingface.co]}
+prefers:
+  apart_from: [{adapter: inference-engine}]
+services:
+  - name: engine
+    image: ghcr.io/example-vendor/engine:1.0
+    requires:
+      cpu_features: [avx2]
+      storage_gb: 40
+      devices:
+        - {kind: gpu, vendor: [amd, intel], api: vulkan, reason: Runs local models.}
+```
+
+`architectures`, `resources` and `devices` keep their meaning. An application that was
+installed keeps its requirements with it. While a node of an earlier version is in the
+fleet, an adapter that says any of this is not stored; update that node first.
+
 ## Fields
 
 ### The adapter
@@ -107,6 +134,8 @@ with all capabilities dropped, behind the host's workload firewall.
 | `notes` | list of string |  | Shown before installing, e.g. how to create the first account |
 | `first_start` | FirstStart |  | Leave out unless the first start takes long, e.g. because the software downloads much before its checks can pass. Then OpsTend waits for it on installation and when it tries an update or a restore on a copy: what it downloads at 1 MB/s plus half an hour, two hours without `download_gb`. |
 | `origin` | string |  | Set by OpsTend: where a draft came from |
+| `requires` | Requires |  | What a host **must** offer; applies to all parts, and each part may add to it. A host that does not meet it, or whose answer is not read yet, is never offered. See [Requirements](#requirements-of-a-host). |
+| `prefers` | Prefers |  | What is nicer: changes the order of the hosts that fit, excludes none |
 
 ### ConfigFile
 
@@ -134,6 +163,10 @@ with all capabilities dropped, behind the host's workload firewall.
 | `selector` | string |  | Which one: `vendor:product` for USB, `nvidia`/`intel`/`amd` for a GPU, otherwise a device path |
 | `optional` | boolean | `false` | The application also runs without it |
 | `reason` | string |  | Why the software wants it; shown to the person approving |
+| `vendor` | list of `amd` \\| `intel` \\| `nvidia` |  | GPU: only a card of one of these makers, `amd`, `intel` or `nvidia` (read from its PCI id) |
+| `api` | `vulkan` \\| `cuda` \\| `opengl` |  | GPU: the card must offer `vulkan`, `cuda` or `opengl` with its usual driver |
+| `memory_mb` | integer | `0` | GPU memory the software wants. OpsTend cannot read it yet, so it is said to the person and excludes no host. |
+| `service` | string |  | The part that gets the device; every part when empty. A device under `services[].requires` goes to that part. |
 
 ### EnvVar
 
@@ -166,6 +199,20 @@ with all capabilities dropped, behind the host's workload firewall.
 | `egress_hosts` | list of string |  | Host names the software needs, e.g. `api.example-service.com` or `*.cdn-vendor.net` |
 | `lan` | boolean | `false` | May reach devices in your local network, never the host itself. Not allowed in drafts; a person decides at installation. |
 
+### OsNeeds
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `podman_min` | string |  | Oldest Podman version, e.g. `4.9` |
+| `kernel_min` | string |  | Oldest Linux kernel, e.g. `6.1` |
+
+### Other
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `slot` | string |  | Applications that fill this slot, e.g. `ai-model` |
+| `adapter` | string |  | Applications of this adapter |
+
 ### PortSpec
 
 | Field | Type | Default | Meaning |
@@ -174,6 +221,33 @@ with all capabilities dropped, behind the host's workload firewall.
 | `protocol` | string | `"tcp"` | `tcp` or `udp` |
 | `exposure` | Exposure | `"internal"` | `internal`: only this application's services. `lan`: also your networks. `public`: meant for the internet. With a public entry (see [Publishing an application](../publishing.md)) and a `hostname` it is published when the application is installed, and its port is then open to the entry only; without an entry it is reachable from your networks only. Refused in drafts. |
 | `hostname` | string |  | Host name the public entry serves this port under, such as `media.example.org` |
+
+### Prefers
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `labels` | map to string |  | Node labels that are nicer to have. Dropped from a model's draft. |
+| `cpu_features` | list of string |  | Instruction sets that are nicer to have |
+| `apart_from` | list of Other |  | A host without these applications, when there is one that fits. Dropped from a model's draft. |
+| `with` | list of Other |  | A host that has these applications. Dropped from a model's draft. |
+
+### Reach
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `internet` | list of string |  | Host names; the application's `egress_hosts` when left out. Patterns such as `*.hf.co` cannot be tried and are skipped. |
+
+### Requires
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `arch` | list of string |  | Architectures, as hosts report them: `amd64`, `arm64`, `armhf`, `ppc64el`, `s390x`, `riscv64`, `i386` |
+| `cpu_features` | list of string |  | Instruction sets that must all be there: `sse4_2`, `avx`, `avx2`, `fma`, `f16c`, `avx512f`, `avx512vnni`, `aes`, `neon`, `dotprod`, `sve`, `i8mm`. Any other name is refused. |
+| `devices` | list of DeviceRequest |  | Devices, as in `devices`; a person approves them at installation |
+| `storage_gb` | integer | `0` | Free space where Podman keeps its data; the parts' values are added up |
+| `os` | OsNeeds |  | Versions the host must have |
+| `reach` | Reach |  | What the host itself must reach on the internet; tried from the host on port 443 |
+| `labels` | map to string |  | Labels of the OpsTend node, e.g. `gpu: "yes"` (set in the node's configuration). Only a person's adapter may use it; it is dropped from a model's draft. |
 
 ### Resources
 
@@ -202,6 +276,8 @@ with all capabilities dropped, behind the host's workload firewall.
 | `read_only` | boolean | `true` | The container's own files cannot be changed (volumes and `/tmp` can). Set `false` only if the software needs it. |
 | `depends_on` | list of string |  | Services that must be started first |
 | `capabilities` | list of `NET_BIND_SERVICE` |  | Capabilities beyond the few every container gets. Only `NET_BIND_SERVICE` is accepted: for images whose program is marked as binding ports below 1024 and does not start without. |
+| `requires` | Requires |  | What this part needs of a host beyond `cpus` and `memory_mb`. Parts run on one host, which has to meet all of them. |
+| `prefers` | Prefers |  | What would be nicer for this part |
 
 ### Setting
 

@@ -430,6 +430,27 @@ def _as_text(data: dict[str, Any]) -> None:
             setting["options"] = [text(v) for v in setting["options"]]
 
 
+def _narrow_only(data: dict[str, Any]) -> None:
+    """What a model's draft may require: things that narrow where it can run. Labels and
+    `with` / `apart_from` could pin it to a host or keep it from one, and are a person's
+    to say; the names a host is asked to reach are those the draft may reach itself."""
+    network = data.get("network")
+    allowed = network.get("egress_hosts") if isinstance(network, dict) else None
+    services = data.get("services")
+    for part in [data, *(services if isinstance(services, list) else [])]:
+        if not isinstance(part, dict):
+            continue
+        requires, prefers = part.get("requires"), part.get("prefers")
+        if isinstance(requires, dict):
+            requires.pop("labels", None)
+            reach = requires.get("reach")
+            if isinstance(reach, dict) and isinstance(reach.get("internet"), list):
+                reach["internet"] = [n for n in reach["internet"] if n in (allowed or [])]
+        if isinstance(prefers, dict):
+            for key in ("labels", "with", "apart_from"):
+                prefers.pop(key, None)
+
+
 def check(
     reply: str,
     material: str,
@@ -461,6 +482,8 @@ def check(
         _as_text(data)
         for key in ("status", "origin", "id", *(() if by_person else ("provides",))):
             data.pop(key, None)
+        if not by_person:
+            _narrow_only(data)
         adapter = Adapter.model_validate(
             {**data, "id": adapter_id, "status": AdapterStatus.DRAFT, "origin": origin}
         )
@@ -522,7 +545,8 @@ def check(
             )
         )
     res = adapter.resources
-    if not (
+    asked = [adapter.requires, *(s.requires for s in adapter.services)]
+    if sum(r.storage_gb for r in asked if r) > MAX_STORAGE_GB or not (
         0.05 <= res.cpus <= MAX_CPUS
         and 32 <= res.memory_mb <= MAX_MEMORY_MB
         and 1 <= res.storage_gb <= MAX_STORAGE_GB

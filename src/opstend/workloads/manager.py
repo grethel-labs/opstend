@@ -62,12 +62,30 @@ class InstallRequest(Model):
     address: str | None = None
 
 
+def as_declared(asked: list[DeviceRequest], declared: list[DeviceRequest]) -> list[DeviceRequest]:
+    """The devices a person approved. A request that names only the kind (the app sends
+    what was ticked) takes the maker, interface and part the adapter gave that kind."""
+    out: list[DeviceRequest] = []
+    for want in asked:
+        known = [d for d in declared if d.kind == want.kind]
+        if not known or want.vendor or want.api or want.service:
+            out.append(want)
+            continue
+        out += [
+            d.model_copy(
+                update={"selector": want.selector or d.selector, "optional": want.optional}
+            )
+            for d in known
+        ]
+    return out
+
+
 def build(req: InstallRequest, adapter: Adapter, secret_ids: dict[str, str]) -> Workload:
     w = adapter.instantiate(req.id, req.name, req.settings, secret_ids)
     if req.resources:
         w.resources = req.resources
     if req.devices is not None:
-        w.devices = req.devices
+        w.devices = as_declared(req.devices, w.devices)
     if req.network:
         w.network = req.network
     w.connections = req.connections

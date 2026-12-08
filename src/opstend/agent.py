@@ -45,6 +45,7 @@ OPSTEND_COMMANDS = (
     "router-apply",
     "entry-apply",
     "uses-apply",
+    "reach-probe",
     "entry-requests",
     "backup-delete",
     "backup-store",

@@ -23,6 +23,7 @@ from typing import Any, NamedTuple
 from opstend.core.models import Guest, Host, HostDevice, Platform
 from opstend.deploy.spec import Exposure, ServiceSpec
 from opstend.i18n import tr, trn
+from opstend.workloads import requirements
 from opstend.workloads.models import (
     ENTRY_LINK,
     SCOPES,
@@ -120,33 +121,48 @@ def parse_udev(text: str) -> list[HostDevice]:
     return out
 
 
-def match_devices(
+def choose_devices(
     requests: list[DeviceRequest], devices: list[HostDevice], workload_id: str
-) -> tuple[list[HostDevice], list[str]]:
-    """Devices for the requests, plus the reasons required ones cannot be met."""
+) -> tuple[list[HostDevice], list[tuple[DeviceRequest, str, Any]]]:
+    """Devices for the requests, plus the required ones that cannot be met, each with the
+    outcome (`unmet` or `unknown`) and the reason. A device chosen for one part
+    (`only_for`) may serve another part too: they run on the same host."""
     chosen: list[HostDevice] = []
-    missing: list[str] = []
+    missing: list[tuple[DeviceRequest, str, Any]] = []
     for req in requests:
         kind = DeviceKind(req.kind)
-        pool = [
+        taken = {d.id for d in chosen if d.only_for == req.service}
+        free = [
             d
             for d in devices
-            if d.kind == kind and d not in chosen and d.in_use_by in (None, workload_id)
+            if d.kind == kind and d.id not in taken and d.in_use_by in (None, workload_id)
         ]
         if req.selector:
             sel = req.selector.lower()
-            pool = [
+            free = [
                 d
-                for d in pool
+                for d in free
                 if sel in f"{d.vendor}:{d.product}".lower()
                 or sel in (d.path or "").lower()
                 or sel in d.name.lower()
             ]
+        pool = [d for d in free if requirements.serves(d, req)]
         if pool:
-            chosen.append(pool[0])
+            chosen.append(pool[0].model_copy(update={"only_for": req.service}))
         elif not req.optional:
-            missing.append(tr("no free {kind} device", kind=kind.value))
+            missing.append((req, *requirements.device_problem(req, free)))
     return chosen, missing
+
+
+def match_devices(
+    requests: list[DeviceRequest], devices: list[HostDevice], workload_id: str
+) -> tuple[list[HostDevice], list[str]]:
+    """Devices for the requests, plus the reasons required ones cannot be met."""
+    chosen, missing = choose_devices(requests, devices, workload_id)
+    return chosen, [
+        requirements.result(req.service or "", "devices", outcome, text)["text"]
+        for req, outcome, text in missing
+    ]
 
 
 # --- placement ------------------------------------------------------------------------------
@@ -162,6 +178,8 @@ class Candidate:
     free_memory_mb: int = 0
     devices: list[str] = field(default_factory=list)
     score: float = 0
+    # Everything that was judged: part, kind, outcome (see `requirements`) and text.
+    checks: list[dict[str, Any]] = field(default_factory=list)
 
 
 # What every managed host already listens on: SSH, OpsTend's web app and cluster port.
@@ -250,45 +268,69 @@ def candidates(
     what each host reports as listening (`workloads.ports`); a host not in it is not asked."""
     out: list[Candidate] = []
     for h in hosts:
-        reasons: list[str] = []
+        checks: list[dict[str, Any]] = []
+
+        def lacks(
+            kind: str, text: Any, outcome: str = "unmet", into: list[dict[str, Any]] = checks
+        ) -> None:
+            into.append({"part": "", "kind": kind, "outcome": outcome, "text": text})
+
         arch = next((t.split("=", 1)[1] for t in h.tags if t.startswith("arch=")), "amd64")
         held = reserved.get(h.id, Reserved())
         free_cpu = h.capacity.cpu_cores * CPU_SHARE - held.cpu
         free_mem = int(h.capacity.memory_mb * MEMORY_SHARE) - memory_committed(h, held)
         if Platform(h.platform) != Platform.LINUX:
-            reasons.append(tr("containers run on Linux hosts"))
+            lacks("platform", tr("containers run on Linux hosts"))
         if architectures and arch not in architectures:
-            reasons.append(tr("the images do not support {arch}", arch=arch))
+            lacks("arch", tr("the images do not support {arch}", arch=arch))
         if h.capacity.cpu_cores <= 0 or h.capacity.memory_mb <= 0:
             # Nothing is known about its size yet (the first reading is still to come).
-            reasons.append(tr("its resources have not been measured yet; try again in a moment"))
+            lacks(
+                "measured",
+                tr("its resources have not been measured yet; try again in a moment"),
+                "unknown",
+            )
         else:
             # The CPU of an application is a ceiling, not a share of its own: asking for more
             # than the machine has must not keep a small host from taking it.
             need_cpu = cpu_need(workload, h)
             if free_cpu < need_cpu:
-                reasons.append(
+                lacks(
+                    "cpu",
                     tr(
                         "only {free:.1f} CPU free, {needed:.1f} needed",
                         free=max(free_cpu, 0),
                         needed=need_cpu,
-                    )
+                    ),
                 )
             if free_mem < workload.resources.memory_mb:
-                reasons.append(
+                lacks(
+                    "memory",
                     tr(
                         "only {free} MB memory free, {needed} MB needed",
                         free=max(free_mem, 0),
                         needed=workload.resources.memory_mb,
-                    )
+                    ),
                 )
         if h.health in ("critical",):
-            reasons.append(tr("the host is not healthy"))
-        chosen, missing = match_devices(workload.devices, h.devices, workload.id)
-        reasons += missing
-        reasons += port_conflicts(workload, h, others or [], (listening or {}).get(h.id))
+            lacks("health", tr("the host is not healthy"))
+        # What its adapter requires. What already lies on its own host is not asked again.
+        staying = h.id == workload.host_id and workload.has_data
+        checks += requirements.check(workload, h, staying)
+        chosen, missing = choose_devices(workload.devices, h.devices, workload.id)
+        checks += [
+            requirements.result(d.service or "", "devices", outcome, text)
+            for d, outcome, text in missing
+        ]
+        checks += requirements.memory_advice(workload)
+        for text in port_conflicts(workload, h, others or [], (listening or {}).get(h.id)):
+            lacks("ports", text)
+        reasons = [c["text"] for c in checks if c["outcome"] in requirements.BLOCKING]
         fits = not reasons
-        score = (free_mem / max(workload.resources.memory_mb, 1)) + free_cpu + len(chosen) * 10
+        cards = len({d.id for d in chosen})
+        score = (free_mem / max(workload.resources.memory_mb, 1)) + free_cpu + cards * 10
+        # A preference weighs more than room: it decides among the hosts that fit.
+        score += 1000 * requirements.preference(workload, h, others or [])
         out.append(
             Candidate(
                 h.id,
@@ -297,11 +339,12 @@ def candidates(
                 reasons,
                 round(free_cpu, 1),
                 free_mem,
-                [d.name for d in chosen],
+                [d.name for d in {d.id: d for d in chosen}.values()],
                 score if fits else -1,
+                checks,
             )
         )
-    return sorted(out, key=lambda c: c.score, reverse=True)
+    return sorted(out, key=lambda c: (c.fits, c.score), reverse=True)
 
 
 class Reserved(NamedTuple):
@@ -415,7 +458,7 @@ def _squid_config(hosts: list[str], ways: list[tuple[str, int]] | None = None) -
 
 def _device_args(devices: list[HostDevice]) -> list[str]:
     args: list[str] = []
-    for d in devices:
+    for d in {d.id: d for d in devices}.values():  # once, however many asked for it
         if d.kind == "gpu" and d.path and d.path.startswith("nvidia"):
             args += ["--device", "nvidia.com/gpu=all"]
         elif d.path:
@@ -503,7 +546,7 @@ def service_args(
         for p in s.ports:
             if p.exposure in (Exposure.LAN, Exposure.PUBLIC):
                 args += ["--publish", f"{bind}:{p.container}:{p.container}/{p.protocol}"]
-    args += _device_args(devices)
+    args += _device_args([d for d in devices if d.only_for in (None, s.name)])
     # Health is checked from outside (a probe container in the workload network), so it
     # does not depend on tools inside the image.
     args.append(image_of(w, s) or f"localhost/opstend-{w.id}-{s.name}:latest")

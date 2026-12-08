@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import re
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SerializerFunctionWrapHandler, field_validator, model_serializer
 
 from opstend.core.models import Model
+from opstend.deploy.needs import Prefers, Requires
 from opstend.i18n import tr
 
 
@@ -70,6 +71,20 @@ class ServiceSpec(Model):
     # program bind ports below 1024 inside its own network: some images mark their
     # program as needing it and do not start without.
     capabilities: list[Literal["NET_BIND_SERVICE"]] = Field(default_factory=list)
+    # What this part needs of a host beyond `cpus` and `memory_mb` (see `deploy.needs`).
+    # In adapters only: an application keeps them in its `needs`.
+    requires: Requires | None = None
+    prefers: Prefers | None = None
+
+    @model_serializer(mode="wrap")
+    def _leave_out_what_is_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Nodes of an earlier version read services strictly: a service that requires
+        nothing is written as it always was."""
+        data: dict[str, Any] = handler(self)
+        for name in ("requires", "prefers"):
+            if data.get(name) is None:
+                data.pop(name, None)
+        return data
 
     @field_validator("name")
     @classmethod

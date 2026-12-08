@@ -1,0 +1,73 @@
+"""What is not stored yet because a node of an earlier version could not keep it.
+
+Nodes of an earlier version read a stored adapter strictly and would refuse one with a
+key they do not know, which breaks everything that node does with adapters; and they
+would not do what the key asks for. So such an adapter waits until every node knows it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+from opstend.core.models import NodeState
+from opstend.i18n import tr
+from opstend.workloads import requirements, uses
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+
+
+def _requires(data: dict[str, Any]) -> bool:
+    parts = [data, *(data.get("services") or [])]
+    if any(p.get("requires") or p.get("prefers") for p in parts):
+        return True
+    return any(
+        d.get("vendor") or d.get("api") or d.get("memory_mb") or d.get("service")
+        for d in data.get("devices") or []
+    )
+
+
+def _kept() -> list[tuple[Callable[[dict[str, Any]], bool], str, Callable[[str], Any]]]:
+    """(whether the adapter says it, the node feature it needs, why not yet)."""
+    return [
+        (
+            lambda data: bool(data.get("uses")),
+            uses.FEATURE,
+            lambda names: tr(
+                "Update OpsTend on these nodes first: {names}. An older version would not keep "
+                "an application connected to the services it uses.",
+                names=names,
+            ),
+        ),
+        (
+            _requires,
+            requirements.FEATURE,
+            lambda names: tr(
+                "Update OpsTend on these nodes first: {names}. An older version would not "
+                "check what this application requires of a host.",
+                names=names,
+            ),
+        ),
+    ]
+
+
+def old_nodes(rt: Runtime, feature: str) -> list[str]:
+    """Nodes that do not know `feature`. Empty in the demo."""
+    if rt.demo:
+        return []
+    return sorted(
+        n.name
+        for n in rt.fleet().nodes()
+        if NodeState(n.state) != NodeState.LEFT and feature not in n.features
+    )
+
+
+def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
+    """Refuse to store an adapter that a node of the fleet could not keep (`Runtime.write`)."""
+    data = command.get("data")
+    if command.get("kind") != "adapter" or command.get("op") != "put" or not isinstance(data, dict):
+        return
+    for says, feature, why in _kept():
+        if says(data) and (old := old_nodes(rt, feature)):
+            raise RuntimeError(why(", ".join(old)))

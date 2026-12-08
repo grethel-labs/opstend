@@ -474,6 +474,30 @@ ADAPTER_DOCS = {
     "DeviceRequest.selector": "Which one: `vendor:product` for USB, `nvidia`/`intel`/`amd` for a GPU, otherwise a device path",
     "DeviceRequest.optional": "The application also runs without it",
     "DeviceRequest.reason": "Why the software wants it; shown to the person approving",
+    "DeviceRequest.vendor": "GPU: only a card of one of these makers, `amd`, `intel` or `nvidia` (read from its PCI id)",
+    "DeviceRequest.api": "GPU: the card must offer `vulkan`, `cuda` or `opengl` with its usual driver",
+    "DeviceRequest.memory_mb": "GPU memory the software wants. OpsTend cannot read it yet, so it is said to the person and excludes no host.",
+    "DeviceRequest.service": "The part that gets the device; every part when empty. A device under `services[].requires` goes to that part.",
+    "Adapter.requires": "What a host **must** offer; applies to all parts, and each part may add to it. A host that does not meet it, or whose answer is not read yet, is never offered. See [Requirements](#requirements-of-a-host).",
+    "Adapter.prefers": "What is nicer: changes the order of the hosts that fit, excludes none",
+    "ServiceSpec.requires": "What this part needs of a host beyond `cpus` and `memory_mb`. Parts run on one host, which has to meet all of them.",
+    "ServiceSpec.prefers": "What would be nicer for this part",
+    "Requires.arch": "Architectures, as hosts report them: `amd64`, `arm64`, `armhf`, `ppc64el`, `s390x`, `riscv64`, `i386`",
+    "Requires.cpu_features": "Instruction sets that must all be there: `sse4_2`, `avx`, `avx2`, `fma`, `f16c`, `avx512f`, `avx512vnni`, `aes`, `neon`, `dotprod`, `sve`, `i8mm`. Any other name is refused.",
+    "Requires.devices": "Devices, as in `devices`; a person approves them at installation",
+    "Requires.storage_gb": "Free space where Podman keeps its data; the parts' values are added up",
+    "Requires.os": "Versions the host must have",
+    "Requires.reach": "What the host itself must reach on the internet; tried from the host on port 443",
+    "Requires.labels": "Labels of the OpsTend node, e.g. `gpu: \"yes\"` (set in the node's configuration). Only a person's adapter may use it; it is dropped from a model's draft.",
+    "OsNeeds.podman_min": "Oldest Podman version, e.g. `4.9`",
+    "OsNeeds.kernel_min": "Oldest Linux kernel, e.g. `6.1`",
+    "Reach.internet": "Host names; the application's `egress_hosts` when left out. Patterns such as `*.hf.co` cannot be tried and are skipped.",
+    "Prefers.labels": "Node labels that are nicer to have. Dropped from a model's draft.",
+    "Prefers.cpu_features": "Instruction sets that are nicer to have",
+    "Prefers.apart_from": "A host without these applications, when there is one that fits. Dropped from a model's draft.",
+    "Prefers.with": "A host that has these applications. Dropped from a model's draft.",
+    "Other.slot": "Applications that fill this slot, e.g. `ai-model`",
+    "Other.adapter": "Applications of this adapter",
     "NetworkPolicy.egress": "`none` (no internet), `allowlist` (only `egress_hosts`) or `internet`. Drafts may use only `none` or `allowlist`.",
     "NetworkPolicy.egress_hosts": "Host names the software needs, e.g. `api.example-service.com` or `*.cdn-vendor.net`",
     "NetworkPolicy.lan": "May reach devices in your local network, never the host itself. Not allowed in drafts; a person decides at installation.",
@@ -493,6 +517,34 @@ This is the template the app starts you with (**Applications → Add any softwar
 Write the adapter yourself**). It passes every check.
 
 ```yaml
+"""
+
+ADAPTER_REQUIREMENTS = """## Requirements of a host
+
+What a service, and each part of it, needs from a host is data in the adapter. The same
+function judges a host at the preview, at installation, for a move, for a host failure
+and for an update of the adapter, and says per host which part lacks what. Before the
+first command the host itself is asked once more.
+
+```yaml
+requires:
+  os: {podman_min: "4.9"}
+  reach: {internet: [huggingface.co]}
+prefers:
+  apart_from: [{adapter: inference-engine}]
+services:
+  - name: engine
+    image: ghcr.io/example-vendor/engine:1.0
+    requires:
+      cpu_features: [avx2]
+      storage_gb: 40
+      devices:
+        - {kind: gpu, vendor: [amd, intel], api: vulkan, reason: Runs local models.}
+```
+
+`architectures`, `resources` and `devices` keep their meaning. An application that was
+installed keeps its requirements with it. While a node of an earlier version is in the
+fleet, an adapter that says any of this is not stored; update that node first.
 """
 
 ADAPTER_RULES = """## What is refused
@@ -532,6 +584,7 @@ def adapter_page() -> str:
     schema = Adapter.model_json_schema()
     template = Path(draft.__file__).with_name("template.yaml").read_text()
     parts = [GENERATED, "# Adapter format", "", ADAPTER_INTRO + template + "```", "", ADAPTER_RULES]
+    parts += [ADAPTER_REQUIREMENTS]
     parts += ["## Fields", "", "### The adapter", "", fields_table(schema, ADAPTER_DOCS, "Adapter")]
     for name, definition in sorted(schema.get("$defs", {}).items()):
         if "properties" not in definition:

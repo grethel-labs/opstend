@@ -26,7 +26,7 @@ from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.i18n import tr, trn
 from opstend.network.sources import Action
-from opstend.workloads import closeoff
+from opstend.workloads import closeoff, requirements
 
 log = logging.getLogger("opstend.actions")
 
@@ -89,7 +89,7 @@ def adapter_of(store: Store, workload_id: str) -> Any:
     doc = store.get("workload", workload_id) or {}
     name = str(doc.get("adapter"))
     if drafted := store.get("adapter", name):
-        return Adapter.model_validate(drafted)
+        return Adapter.model_validate(drafted, extra="ignore")
     return load_builtin().get(name)
 
 
@@ -114,7 +114,12 @@ def adapter_offer(store: Store, workload_id: str) -> Any:
     if doc is None:
         return None
     digests = (store.get("app_update", workload_id) or {}).get("adapter_digests") or {}
-    return redefine.offer(Workload.model_validate(doc), adapter_of(store, workload_id), digests)
+    return redefine.offer(
+        Workload.model_validate(doc),
+        adapter_of(store, workload_id),
+        digests,
+        *redefine.fleet_of(store),
+    )
 
 
 def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
@@ -1194,9 +1199,13 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "workload.offsite_push": _backup_facts,
     "workload.offsite_fetch": lambda p, s: [p.get("snapshot"), s.get("node", p["node"]) and True],
     "workload.deploy": lambda p, s: {
-        k: v
-        for k, v in (s.get("workload", p["workload"]) or {}).items()
-        if k not in ("state", "message", "tests", "i18n")
+        **{
+            k: v
+            for k, v in (s.get("workload", p["workload"]) or {}).items()
+            if k not in ("state", "message", "tests", "i18n")
+        },
+        # What the chosen host offers, as far as the application requires something.
+        **requirements.deploy_facts(p, s),
     },
     "guest.power": lambda p, s: (s.get("guest", p["guest"]) or {}).get("state"),
     "guest.snapshot_rollback": lambda p, s: [
@@ -2061,7 +2070,9 @@ class LiveBackend:
     def _adapters(self) -> dict[str, Any]:
         from opstend.workloads.catalog import Adapter, load_builtin
 
-        drafted = {d["id"]: Adapter.model_validate(d) for d in self.store.list("adapter")}
+        drafted = {
+            d["id"]: Adapter.model_validate(d, extra="ignore") for d in self.store.list("adapter")
+        }
         return {**load_builtin(), **drafted}
 
     async def _save_workload(self, doc: dict[str, Any]) -> None:
@@ -2120,6 +2131,14 @@ class LiveBackend:
                 doc["state"] = "failed"
                 await self._save_workload(doc)
                 raise RuntimeError(refusal)
+            if p.get("fresh"):
+                try:
+                    await requirements.verify(wl, host, runner)
+                except RuntimeError as exc:
+                    doc = i18n.with_text(doc, "message", exc.args[0])
+                    doc["state"] = "failed"
+                    await self._save_workload(doc)
+                    raise
             wiring: dict[str, Any] = {}
             if wl.uses and self.uses is not None:
                 # The services it uses: their address and a key of its own. A required
@@ -2407,6 +2426,7 @@ class LiveBackend:
             moved, target_host, target.runner, [x for x in peers.values() if x.id != wl.id]
         ):
             raise RuntimeError(refusal)  # nothing is copied yet
+        await requirements.verify(moved, target_host, target.runner)  # nor is this
         before = doc["state"]
         await self._save_workload({**doc, "state": "moving"})
         try:

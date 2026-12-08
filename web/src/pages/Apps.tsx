@@ -8,6 +8,7 @@ import { AppVersions } from "../components/AppVersions";
 import { Backups } from "../components/Backups";
 import { Recovery } from "../components/Recovery";
 import { MoveDialog } from "../components/MoveDialog";
+import { ReadAgain } from "../components/ReadAgain";
 import { RoleLegend, RolePill, type Role } from "../components/ServiceRole";
 import { SystemServices } from "./SystemServices";
 import { AppPublicEntries } from "./PublicEntry";
@@ -27,7 +28,15 @@ type Adapter = {
   id: string; name: string; version: string; description: string; category: string; status: string; homepage: string | null;
   services: Svc[]; settings: Setting[]; resources: { cpus: number; memory_mb: number; storage_gb: number };
   devices: DeviceReq[]; network: Network; architectures: string[]; notes: string[]; installed?: boolean; provides?: string[]; origin: string | null; actions?: ActionSpec[];
+  requires?: { devices?: DeviceReq[] };
 };
+
+/** Every device an adapter names: its own, and what it or one of its parts requires. */
+function devicesOf(a: Adapter): DeviceReq[] {
+  const parts = a.services as { requires?: { devices?: DeviceReq[] } }[];
+  return [...a.devices, ...(a.requires?.devices ?? []), ...parts.flatMap((p) => p.requires?.devices ?? [])]
+    .map((d) => ({ kind: d.kind, selector: d.selector ?? "", optional: d.optional ?? false, reason: d.reason ?? "" }));
+}
 type Test = { name: string; ok?: boolean; detail?: string };
 type Workload = {
   closed_off?: Record<string, unknown> | null;
@@ -37,7 +46,7 @@ type Workload = {
   tests: Test[]; created_by: string; message: string; address: string | null; host_name?: string; isolation?: Line[]; host_down?: boolean; role?: Role;
 };
 type Line = { ok: boolean; text: string };
-type Candidate = { host_id: string; name: string; fits: boolean; reasons: string[]; free_cpu: number; free_memory_mb: number; devices: string[] };
+type Candidate = { host_id: string; name: string; fits: boolean; reasons: string[]; free_cpu: number; free_memory_mb: number; devices: string[]; checks?: { outcome: string }[] };
 type Preview = { workload: Workload; candidates: Candidate[]; host: string | null; isolation: Line[]; steps: string[]; problems: string[] };
 
 const STATE: Record<string, string> = { "backing-up": "verifying", restoring: "verifying", updating: "verifying", moving: "verifying", running: "ok", testing: "scheduled", deploying: "verifying", failed: "failed", stopped: "stopped", draft: "previewed", expired: "unknown" };
@@ -136,7 +145,7 @@ export function Apps() {
                   {a.status === "draft" && <span className="pill warn plain">{t("Draft: sandbox only")}</span>}
                   {a.status === "tested" && <span className="pill info plain">{t("Tested")}</span>}
                   {a.network.egress === "none" ? <span className="pill ok plain">{t("No internet")}</span> : <span className="pill plain">{a.network.egress === "internet" ? t("Internet") : t("Selected hosts")}</span>}
-                  {a.devices.length > 0 && <span className="pill plain">{a.devices.map((d) => d.kind.toUpperCase()).join(", ")}</span>}
+                  {devicesOf(a).length > 0 && <span className="pill plain">{[...new Set(devicesOf(a).map((d) => d.kind.toUpperCase()))].join(", ")}</span>}
                   {a.installed && <span className="pill ok">{t("Installed")}</span>}
                 </div>
                 {canAct && !a.provides?.includes("public-entry") && <a className="btn primary small" href={href(`/apps/install/${a.id}`)}>{a.status === "draft" || a.status === "tested" ? t("Try it in a sandbox") : t("Install")}</a>}
@@ -203,6 +212,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
   const [environment, setEnvironment] = useState<"sandbox" | "production">("sandbox");
   const [host, setHost] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [read, setRead] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const flow = useJobFlow();
 
@@ -210,7 +220,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
     if (!adapter) return;
     setName(adapter.name);
     setResources(adapter.resources);
-    setDevices(adapter.devices.filter((d) => !d.optional));
+    setDevices(devicesOf(adapter).filter((d) => !d.optional));
     setNetwork(adapter.network);
     setSettings(Object.fromEntries(adapter.settings.filter((s) => s.type !== "secret" && s.default != null).map((s) => [s.name, s.default])));
     if (!["curated", "approved"].includes(adapter.status)) setEnvironment("sandbox");
@@ -225,7 +235,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
       api.post<Preview>("/api/workloads/preview", { ...request, secrets: {} }).then((p) => { setPreview(p); setError(null); }, (e) => setError(String(e.message)));
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [request, step]);
+  }, [request, step, read]);
 
   if (!adapter) return <Loading />;
   const ready = ["curated", "approved"].includes(adapter.status);
@@ -284,7 +294,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
           <p className="muted small">{t("A device gives the application direct hardware access. Only add what it needs.")}</p>
           <div className="grid cols-2">
             {(["gpu", "usb", "display", "serial", "audio"] as const).map((kind) => {
-              const offered = adapter.devices.find((d) => d.kind === kind);
+              const offered = devicesOf(adapter).find((d) => d.kind === kind);
               const on = devices.some((d) => d.kind === kind);
               return (
                 <label key={kind} className="choice">
@@ -326,6 +336,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
                 {!c.fits && <span className="small muted">{c.reasons.join("; ")}</span>}
               </label>
             ))}
+            {preview && <ReadAgain candidates={preview.candidates} onRead={() => setRead((n) => n + 1)} />}
           </Card>
         </div>
       )}

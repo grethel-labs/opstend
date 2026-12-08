@@ -116,7 +116,15 @@ from opstend.vpn.manager import (
     rank_hubs,
     status_on,
 )
-from opstend.workloads import fence, outside, redefine, upstream, uses
+from opstend.workloads import (
+    fence,
+    holdback,
+    outside,
+    redefine,
+    requirements,
+    upstream,
+    uses,
+)
 from opstend.workloads import updates as app_versions
 from opstend.workloads.catalog import Adapter, AdapterStatus, load_builtin
 from opstend.workloads.models import Workload
@@ -138,6 +146,7 @@ FEATURES = [
     datakey.FEATURE,
     PSK_FEATURE,
     uses.FEATURE,
+    requirements.FEATURE,
     selfupdate.RUNTIME_FEATURE,
 ]
 if tlsgroups.hybrid_available():
@@ -230,6 +239,7 @@ class Runtime:
         self.data_dir = data
         # GitHub's and OSV's answers about applications, kept on this node (see upstream).
         self._notes_cache: upstream.Cache | None = None
+        self._read: dict[str, str] = {}  # machines read because a person asked
         self._uses_asked: dict[str, float] = {}  # when a service was asked about a key
         self._uses_refused: set[str] = set()  # applications whose key a service refused
         if not demo:
@@ -485,7 +495,7 @@ class Runtime:
         """Curated adapters plus those drafted or approved in this cluster."""
         out = dict(self.catalog)
         for doc in self.store.list("adapter"):
-            out[doc["id"]] = Adapter.model_validate(doc)
+            out[doc["id"]] = Adapter.model_validate(doc, extra="ignore")
         return out
 
     def fleet(self) -> Fleet:
@@ -647,7 +657,7 @@ class Runtime:
         if self.island.cut_off:  # cut off, also when it restarted as an island (see island)
             raise NotLeader(None)
         command = wire.plain(command)  # refused here if it could not reach the other nodes
-        uses.hold_back(self, command)
+        holdback.hold_back(self, command)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + patience
         while True:
@@ -756,6 +766,9 @@ class Runtime:
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(
                 asyncio.create_task(self._loop(self._collect_own, 60.0, leader_only=False))
+            )
+            self._tasks.append(
+                asyncio.create_task(self._loop(self._read_when_asked, 3.0, leader_only=False))
             )
             self._tasks.append(asyncio.create_task(self._loop(self._vpn_watch, 10.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._vpn_keys, 60.0)))
@@ -1520,7 +1533,9 @@ class Runtime:
         job that installs it (see `workloads.redefine`)."""
         found = self.adapters().get(w.adapter or "")
         doc = self.store.get("app_update", w.id) or {}
-        offered = redefine.offer(w, found, doc.get("adapter_digests") or {})
+        offered = redefine.offer(
+            w, found, doc.get("adapter_digests") or {}, *redefine.fleet_of(self.store)
+        )
         if offered is None:
             return None, []
         own = vulndata.adapter_update_steps(self, w.id)
@@ -2314,6 +2329,55 @@ class Runtime:
         return sorted(self.integrations.local) if running else []
 
     CONFIGURED = "inventory.configured."
+    ASKED = "inventory.asked"  # store meta: host id -> when a person wanted it read now
+
+    def _asked(self) -> dict[str, str]:
+        return {str(k): str(v) for k, v in json.loads(self.store.meta(self.ASKED) or "{}").items()}
+
+    async def ask_to_read(self, host_id: str) -> None:
+        """A person wants a machine read now (`POST /api/hosts/{id}/read`)."""
+        hour = datetime.now(UTC) - timedelta(hours=1)
+        kept = {k: v for k, v in self._asked().items() if datetime.fromisoformat(v) > hour}
+        value = {**kept, host_id: datetime.now(UTC).isoformat()}
+        await self.write(
+            {"op": "meta", "key": self.ASKED, "value": json.dumps(value, sort_keys=True)}
+        )
+
+    async def _read_when_asked(self) -> None:
+        """Every node: read a machine a person asked about, if it is this node that reads
+        it (its own, or as the leader one it manages from afar)."""
+        asked = self._asked()
+        own = set(self.own_hosts())
+        leader = self.raft.role == Role.LEADER
+        mine = {
+            host: when
+            for host, when in asked.items()
+            if self._read.get(host) != when
+            and host in self.integrations.linux
+            and (host in own or (leader and host not in self.integrations.local))
+        }
+        if not mine:
+            return
+        self._read.update(mine)
+        for host in mine:
+            self.integrations.linux[host].forget_reach()
+        if own & set(mine):
+            await self._collect_own()
+        if set(mine) - own:
+            await self._collect()
+
+    def _tell_reach(self) -> None:
+        """What hosts are asked to reach: what the catalog and the applications require."""
+        wanted = requirements.reach_names(
+            [
+                a
+                for a in self.adapters().values()
+                if a.status in (AdapterStatus.CURATED, AdapterStatus.APPROVED)
+            ],
+            [Workload.model_validate(d) for d in self.store.list("workload")],
+        )
+        for machine in self.integrations.linux.values():
+            machine.reach_names = wanted
 
     def configured_collectors(self) -> dict[str, str]:
         """Which node reads each Proxmox cluster that is set up in configuration files:
@@ -2352,6 +2416,7 @@ class Runtime:
         """Leader: read the shared integrations; machines reported by their nodes stay, and
         so do those of a Proxmox cluster another node reads or that did not answer."""
         self.refresh_integrations()
+        self._tell_reach()
         collectors = self.configured_collectors()
         elsewhere = {p for p, node in collectors.items() if node != self.config.node.id}
         snapshot = await self.integrations.collect(skip=elsewhere)
@@ -2371,6 +2436,7 @@ class Runtime:
         scope = self.own_hosts()
         if not scope:
             return
+        self._tell_reach()
         snapshot = await self.integrations.collect_own()
         me = self.store.get("node", self.config.node.id) or {}
         labels = me.get("labels", self.config.node.labels)

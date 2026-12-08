@@ -23,7 +23,7 @@ from typing import Any
 
 from opstend.builder import trial as trials
 from opstend.i18n import tr
-from opstend.workloads import backups, manager, redefine, updates
+from opstend.workloads import backups, manager, redefine, requirements, updates
 from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
 from opstend.workloads.catalog import Adapter, SettingType, secret_values
@@ -151,7 +151,7 @@ class UpdateOps(BackupOps):
             )
         known = self.known(current.id)
         digests = known.adapter_digests if known else {}
-        offered = redefine.offer(current, found, digests)
+        offered = redefine.offer(current, found, digests, *redefine.fleet_of(self.store))
         if offered is None or offered.blocked:
             raise RuntimeError(offered.blocked if offered else tr("Nothing would change."))
         if images is not None and offered.images != images:
@@ -172,6 +172,10 @@ class UpdateOps(BackupOps):
                 )
             )
         base = redefine.stored(current)
+        # What the new version requires is asked of the host itself before anything is made.
+        side, host = self.side(current.host_id or "")
+        wanted, _ = redefine.rebuilt(current, found, base, digests=digests, values=values)
+        await requirements.verify(wanted, host, side.runner, staying=True)
         made = await self._new_secrets(current, found, base, values or {})
         target, _notes = redefine.rebuilt(
             current, found, base, digests=digests, values=values, secret_ids=made

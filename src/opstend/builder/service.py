@@ -410,7 +410,11 @@ class Builder:
     def _choose_host(self, build: AdapterBuild, adapter: Adapter, w: Workload) -> Host | None:
         hosts = [h for h in self.hosts() if h.platform == Platform.LINUX]
         others = [Workload.model_validate(d) for d in self.store.list("workload")]
-        need = w.model_copy(update={"resources": adapter.resources, "devices": []})
+        # A trial is sealed: no devices, and nothing it must reach.
+        needs = w.needs.model_copy(deep=True) if w.needs else None
+        for part in needs.parts if needs else []:
+            part.requires.reach = None
+        need = w.model_copy(update={"resources": adapter.resources, "devices": [], "needs": needs})
         ranked = candidates(need, hosts, [], reservations(others), adapter.architectures)
         fitting = [c.host_id for c in ranked if c.fits and self.runner(c.host_id) is not None]
         if not fitting:

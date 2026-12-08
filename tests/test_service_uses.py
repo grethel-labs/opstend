@@ -31,7 +31,7 @@ from opstend.core.models import Model, Node, NodeState
 from opstend.deploy.spec import ServiceSpec
 from opstend.entry import hostside
 from opstend.runtime import FEATURES, Runtime
-from opstend.workloads import isolation, plan, redefine, uses
+from opstend.workloads import holdback, isolation, plan, redefine, uses
 from opstend.workloads.catalog import Adapter, ControlAction, load_builtin
 from opstend.workloads.models import (
     Egress,
@@ -399,13 +399,13 @@ async def test_an_adapter_that_uses_a_service_is_not_stored_while_an_older_node_
     said = Adapter.model_validate(adapter_with({"slot": AI})).model_dump(mode="json")
     plain = Adapter.model_validate(adapter_with()).model_dump(mode="json")
     put = {"op": "put", "kind": "adapter", "id": "guard"}
-    uses.hold_back(rt, {**put, "data": said})  # every node knows it: stored
+    holdback.hold_back(rt, {**put, "data": said})  # every node knows it: stored
     node = rt.store.get("node", "linux:app")
     rt.store.put("node", "linux:app", {**node, "name": "oldie", "features": []})
-    uses.hold_back(rt, {**put, "data": plain})
+    holdback.hold_back(rt, {**put, "data": plain})
     with pytest.raises(RuntimeError, match="Update OpsTend on these nodes first: oldie"):
-        uses.hold_back(rt, {**put, "data": said})
-    uses.hold_back(rt, {"op": "put", "kind": "workload", "id": "x", "data": {"uses": [1]}})
+        holdback.hold_back(rt, {**put, "data": said})
+    holdback.hold_back(rt, {"op": "put", "kind": "workload", "id": "x", "data": {"uses": [1]}})
 
 
 async def test_an_application_is_not_wired_while_an_older_node_is_there(world):
