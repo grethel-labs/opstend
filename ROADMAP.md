@@ -161,6 +161,9 @@ applications that belong together, changes through SNMP, OPNsense, OpenWrt and
 MikroTik (they read; see *Built*), release notes and advisories of applications,
 QDevice and ZFS replication, reading documentation on the web, acceptance on real hardware.
 
+Designed, not built: requirements per service and part, the AI engine as a service of its own, and an
+emergency path of the AI gateway ([design](docs/design-requirements.md)).
+
 ### Decided for after 1.0
 
 On 3 December 2026 OpsTend was compared with similar projects: Proxmox Datacenter

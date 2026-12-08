@@ -62,6 +62,7 @@ BACKUP_ACTIONS = (
     "workload.delete_backup",
     "workload.update",
     "workload.configure",
+    "workload.rewire",
     "workload.run_action",
     "workload.recover",
     "workload.offsite_push",
@@ -157,6 +158,7 @@ REBUILDS = frozenset(
         "workload.restore",
         "workload.recover",
         "workload.configure",
+        "workload.rewire",
     }
 )
 # What the public entry carries out (see opstend.entry.service).
@@ -213,6 +215,7 @@ OWN_ENDPOINT = frozenset(
         "workload.offsite_fetch",
         "workload.offsite_push",
         "workload.recover",
+        "workload.rewire",
         "workload.restore",
         "workload.run_action",
         "workload.update",
@@ -258,6 +261,18 @@ async def follow_vulnerability(slot: Any, action: str, p: dict[str, Any]) -> Non
         await slot("vulnerability_data.follow", {"workload": p["workload"]})
     except Exception as exc:  # the change itself succeeded
         log.warning("reading the connection of %s again failed: %s", p["workload"], exc)
+
+
+async def follow_uses(slot: Any, action: str, p: dict[str, Any]) -> None:
+    """After an application was built again, moved or removed: the host firewall holds
+    the ways its applications need to the services they use. A failure is logged; the
+    reconciler brings the hosts up to date again (`workloads.uses.stale_hosts`)."""
+    if action not in ENTRY_FOLLOWS or not p.get("workload") or slot is None:
+        return
+    try:
+        await slot("sync", {"workload": p["workload"]})
+    except Exception as exc:
+        log.warning("the ways of applications to their services were not updated: %s", exc)
 
 
 def own_secrets(store: Store, workload_id: str, secret_ids: dict[str, str]) -> None:
@@ -681,6 +696,21 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "workload.configure": (
             Category.DEPLOY,
             lambda p: _configure_effect(store, p),
+        ),
+        "workload.rewire": (
+            Category.DEPLOY,
+            lambda p: (
+                tr(
+                    "Give {workload} new keys for the services it uses (short interruption)",
+                    workload=w(p),
+                )
+                if p.get("rotate")
+                else tr(
+                    "Connect {workload} to the services it uses as they are now (short "
+                    "interruption). First tried on a copy of its data",
+                    workload=w(p),
+                )
+            ),
         ),
         "workload.recover": (
             Category.RESCHEDULE,
@@ -1130,6 +1160,10 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         k: (s.get("workload", p["workload"]) or {}).get(k)
         for k in ("services", "settings", "secrets", "host_id")
     },
+    "workload.rewire": lambda p, s: {
+        k: (s.get("workload", p["workload"]) or {}).get(k)
+        for k in ("services", "uses", "wiring", "host_id")
+    },
     # What is switched to HTTPS is the application as it runs and its adapter as it is.
     "vulnerability_data.https": lambda p, s: [
         {
@@ -1543,6 +1577,7 @@ class DemoBackend:
             return {}
         if action == "workload.power":
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
+            doc["keep_stopped"] = p["action"] == "stop"
             s.put("workload", doc["id"], doc)
             for g in s.list("guest"):
                 if f"opstend.workload={doc['id']}" in g.get("tags", []):
@@ -1687,6 +1722,7 @@ class LiveBackend:
         self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
+        self.uses: Any = None  # set by the runtime: (what, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
         self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
         self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
@@ -1756,6 +1792,7 @@ class LiveBackend:
             await self.entry("follow", action, p, result)
         await follow_vulnerability(self.vulnerability, action, p)
         await follow_model_service(self.model_service, action, p)
+        await follow_uses(self.uses, action, p)
         return result
 
     async def _call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
@@ -2084,6 +2121,14 @@ class LiveBackend:
                 doc["state"] = "failed"
                 await self._save_workload(doc)
                 raise RuntimeError(refusal)
+            wiring: dict[str, Any] = {}
+            if wl.uses and self.uses is not None:
+                # The services it uses: their address and a key of its own. A required
+                # one that is not there stops the start; the others are connected later.
+                wiring = await self.uses("wire", {"workload": wl.id, "host": host_id})
+                doc.update(wiring["fields"])
+                wl = Workload.model_validate(doc)
+                manager.restore_checks(wl, self._adapters())
             doc.update(state="deploying", host_id=host_id)
             await self._save_workload(doc)
             # A first start that takes long (a model service downloads gigabytes first):
@@ -2103,6 +2148,8 @@ class LiveBackend:
 
             doc["pins"] = {**wl.pins, **await updates.pins(wl, runner)}
             doc["has_data"] = any(s.volumes for s in wl.services)
+            if wiring:
+                await self.uses("done", wiring)
             failed = [t for t in doc["tests"] if not t["ok"]]
             if failed:
                 doc["state"] = "failed"
@@ -2122,15 +2169,19 @@ class LiveBackend:
             return {"later": True} if later else {}
         if action == "workload.move":
             return await self._move(wl, doc, p)
-        names = [wl.container(s.name) for s in wl.services]
         if action == "workload.power":
-            await runner.run(["podman", p["action"], *names], timeout=300)
+            await self._power(wl, runner, p["action"])
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
+            doc["keep_stopped"] = p["action"] == "stop"
         elif action == "workload.test":
             doc["tests"] = await manager.smoke_tests(wl, runner)
         elif action == "workload.remove":
             await manager.remove(wl, runner, bool(p.get("purge")))
             doc["state"] = "removed"
+            if wl.wiring and self.uses is not None:
+                # Its keys are switched off at the services and their secrets deleted,
+                # whether its data stays or not: a key is made again if it comes back.
+                doc.update(await self.uses("unwire", {"workload": wl.id}))
             if p.get("purge"):
                 doc["has_data"] = False
                 # Its data includes its backups on your machines, wherever they are.
@@ -2201,14 +2252,66 @@ class LiveBackend:
         manager.restore_checks(wl, self._adapters())
         return await self._start_app(wl)
 
+    async def _power(self, wl: Any, runner: Any, what: str) -> None:
+        """Start, stop or restart every container of an application: its outbound proxy
+        and its entries as well. A stop holds through a restart of the machine: the
+        containers lose the restart policy `always`, with which podman-restart.service
+        would start them at boot (also after a stop by hand); a start gives it back.
+        """
+        from opstend.workloads.move import start_all
+        from opstend.workloads.plan import container_names
+
+        names = container_names(wl)
+        if what == "stop":
+            await runner.run(["podman", "stop", *reversed(names)], timeout=300)
+            await self._restart_policy(wl, runner, names, "no")
+            return
+        await self._restart_policy(wl, runner, names, "always")
+        if what == "restart":
+            await runner.run(["podman", "restart", *names], timeout=300)
+        else:
+            await start_all(runner, names, wl.network_name)
+
+    async def _restart_policy(self, wl: Any, runner: Any, names: list[str], policy: str) -> None:
+        """Podman 5.1 and later change it in place. Before (Ubuntu 24.04, Debian 12), or
+        where the host's agent is older and refuses `podman update`, the containers are
+        created again from the application's definition, with the same volumes: stopped
+        ones only created, with `always` started."""
+        for name in names:
+            try:
+                changed = await runner.run(
+                    ["podman", "update", f"--restart={policy}", name], check=False, timeout=60
+                )
+                done = changed.code == 0
+            except PermissionError:
+                done = False
+            if not done:
+                await self._recreate(wl, runner, start=policy == "always", restart=policy)
+                return
+
+    async def _recreate(
+        self, wl: Any, runner: Any, start: bool = True, restart: str = "always"
+    ) -> None:
+        """Create an application's containers again from its stored definition."""
+        from opstend.core.models import Host
+        from opstend.workloads import manager
+        from opstend.workloads.models import Workload
+        from opstend.workloads.plan import match_devices, podman_plan
+
+        host = Host.model_validate(self.store.get("host", wl.host_id))
+        devices, missing = match_devices(wl.devices, host.devices, wl.id)
+        if missing:
+            raise RuntimeError("; ".join(missing))
+        peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        plan = podman_plan(wl, wl.bind(host.address), devices, peers, start, restart)
+        await manager.execute(plan, runner, self.vault)
+
     async def _start_app(self, wl: Any) -> bool:
         """Start an application again, or deploy it again where its containers are gone
         (its volumes stay). Then check it. Says whether it was deployed again."""
-        from opstend.core.models import Host
         from opstend.workloads import manager
         from opstend.workloads.backups import data_is_gone, missing_data
-        from opstend.workloads.models import Workload
-        from opstend.workloads.plan import container_names, match_devices, podman_plan
+        from opstend.workloads.plan import container_names
 
         if not wl.host_id or wl.host_id not in self.linux:
             raise RuntimeError(tr("No managed Linux host for this workload"))
@@ -2219,13 +2322,7 @@ class LiveBackend:
         if redeployed:
             if gone := await missing_data(wl, runner):
                 raise RuntimeError(data_is_gone(gone))
-            host = Host.model_validate(self.store.get("host", wl.host_id))
-            devices, missing = match_devices(wl.devices, host.devices, wl.id)
-            if missing:
-                raise RuntimeError("; ".join(missing))
-            peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
-            plan = podman_plan(wl, wl.bind(host.address), devices, peers)
-            await manager.execute(plan, runner, self.vault)
+            await self._recreate(wl, runner)
         failed = [t for t in await manager.smoke_tests(wl, runner) if not t["ok"]]
         if failed:
             raise RuntimeError(manager.checks_failed(failed))
@@ -2297,6 +2394,8 @@ class LiveBackend:
                 current, running_adapter(self.store, current.id), p["settings"], p["secrets"]
             )
             return dict(await ops.configure(current, target))
+        if action == "workload.rewire":
+            return await self._rewire(ops, p)
         if action == "workload.backup":
             record = await ops.backup(p["workload"], p.get("kind") or "manual")
             return {"backup": record.id, "bytes": record.bytes, "downtime_s": record.downtime_s}
@@ -2308,6 +2407,27 @@ class LiveBackend:
             return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"]))
         await ops.delete(p["backup"])
         return {}
+
+    async def _rewire(self, ops: Any, p: dict[str, Any]) -> dict[str, Any]:
+        """Give an application the services it uses as they are now (new address, new
+        authority, a service installed since, new keys), on the careful path of every
+        change of an application: tried on a copy of its data, then switched, or back."""
+        from opstend.workloads.models import Workload
+
+        if self.uses is None:
+            raise RuntimeError(tr("This system cannot connect applications to services."))
+        current = ops.running(p["workload"])
+        made = await self.uses(
+            "wire", {"workload": current.id, "rotate": bool(p.get("rotate")), "plan": True}
+        )
+        target = Workload.model_validate({**current.model_dump(mode="json"), **made["fields"]})
+        try:
+            result = dict(await ops.configure(current, target))
+        except Exception:
+            await self.uses("undo", made)
+            raise
+        await self.uses("done", made)
+        return {**result, "connected": len(target.wiring)}
 
     async def _move(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import move as moving

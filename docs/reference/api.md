@@ -196,6 +196,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/app-updates` | viewer | Newer versions of installed applications |
 | `GET /api/workloads/{workload_id}/updates` | viewer | Newer versions of one application, and when OpsTend last looked |
 | `POST /api/workloads/{workload_id}/check-updates` | operator | Look for newer versions now |
+| `POST /api/workloads/{workload_id}/rewire` | operator | Connect an application to the services it uses as they are now (the address, the certificate authority, a service installed since), or with `rotate` also give it new keys and switch the old ones off |
 | `PUT /api/workloads/{workload_id}/update-policy` | operator | `automatic` (fixes install themselves, newer versions ask), `ask` or `off` |
 | `PUT /api/workloads/{workload_id}/backup-policy` | operator | How often the application is backed up, how many are kept and how often one is test-restored |
 | `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images` (service to new image, as offered by `/updates`), or `command` with the id of one of the adapter's actions, or `recover` with `backup` and `host` when the application's host is gone |
@@ -1889,6 +1890,20 @@ Role: **viewer**.
 ### `POST /api/workloads/{workload_id}/check-updates`
 
 Look for newer versions now. Reads the image registries; changes nothing.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/rewire`
+
+Connect an application to the services it uses as they are now (the address, the
+certificate authority, a service installed since), or with `rotate` also give it
+new keys and switch the old ones off. OpsTend does this by itself when a service
+moves; this is for doing it on purpose. Returns a job; the change is first tried
+on a copy of the application's data. 409 when it uses no service.
 
 Role: **operator**.
 

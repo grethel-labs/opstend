@@ -22,7 +22,7 @@ Nada que configurar. El nodo que dirige necesita alcanzar `api.osv.dev`, `www.ci
 y `api.first.org`. Pregunta lo menos posible: una entrada de osv.dev se descarga una vez
 y se guarda hasta que osv.dev dice que ha cambiado, el catálogo KEV se obtiene con una
 petición condicional como mucho una vez por hora, y las puntuaciones EPSS se guardan un
-día. Estas copias están en `cache/vulnerabilities.json` en el directorio de datos del
+día. Estas copias están en `cache/vulnerabilities.db` en el directorio de datos del
 nodo; no se replican y se pueden borrar en cualquier momento. Cuando osv.dev responde
 «demasiadas peticiones», OpsTend espera lo que pida.
 
@@ -137,6 +137,20 @@ parte del contrato aparece con lo que le falta y no se ofrece.
 
 Un servicio que ejecutas sin OpsTend solo tiene que responder a la API del mismo
 contrato: conéctalo como tuyo.
+
+### Aplicaciones que usan el servicio
+
+Una aplicación que dice `uses: [{slot: vulnerability-data}]` en su adaptador recibe el
+servicio sin que nadie escriba una dirección ni una clave: las variables
+`OPSTEND_VULNERABILITY_DATA_URL`, `OPSTEND_VULNERABILITY_DATA_TOKEN` y, para un servicio
+con una autoridad propia, `OPSTEND_VULNERABILITY_DATA_CA_FILE`. La clave se crea solo para
+esa aplicación, se guarda sellada como todo secreto, no se muestra ni se registra nunca, y
+se desactiva cuando se elimina la aplicación. La red de la aplicación sigue cerrada salvo
+la única dirección y el único puerto del servicio. OpsTend lo mantiene correcto cuando el
+servicio se mueve o cambia su clave. Funciona con un servicio que OpsTend ejecuta y cuyo
+adaptador tiene las acciones `client-key-add` y `client-key-revoke`; con otro, OpsTend lo
+dice y no entrega su propia clave. Detalles:
+[Services an application uses](../reference/interfaces.md#services-an-application-uses).
 
 ## Cuando el servicio no responde
 

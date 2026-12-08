@@ -17,6 +17,7 @@ from opstend.core.models import Host, Node, NodeState, Platform, Trust, trust_of
 from opstend.core.policy import Category
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
+from opstend.workloads import uses
 from opstend.workloads.backups import Backup, data_volumes
 from opstend.workloads.models import (
     Environment,
@@ -93,6 +94,10 @@ def places(
         h for h in hosts if h.id in healthy and h.id != w.host_id and h.platform == Platform.LINUX
     ]
     others = [x for x in workloads if x.id != w.id]
+    if w.wiring:
+        # An older OpsTend would start it without what it was given for its services.
+        old = {n.host_id for n in nodes if uses.FEATURE not in n.features}
+        usable = [h for h in usable if h.id not in old]
     ranked = candidates(w, usable, [], reservations(others), architectures, others)
     # A stable sort: within each place the ranking by fit stays.
     return sorted((c.host_id for c in ranked if c.fits), key=lambda host: host in elsewhere)

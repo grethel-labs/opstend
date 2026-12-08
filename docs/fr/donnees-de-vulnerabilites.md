@@ -22,7 +22,7 @@ Rien à configurer. Le nœud qui dirige doit atteindre `api.osv.dev`, `www.cisa.
 `api.first.org`. Il demande aussi peu que possible : une entrée d'osv.dev est téléchargée
 une fois et gardée jusqu'à ce qu'osv.dev dise qu'elle a changé, le catalogue KEV est
 récupéré par une requête conditionnelle au plus une fois par heure, et les scores EPSS
-sont gardés un jour. Ces copies se trouvent dans `cache/vulnerabilities.json` dans le
+sont gardés un jour. Ces copies se trouvent dans `cache/vulnerabilities.db` dans le
 répertoire de données du nœud ; elles ne sont pas répliquées et peuvent être supprimées à
 tout moment. Quand osv.dev répond « trop de requêtes », OpsTend attend aussi longtemps
 qu'il le demande.
@@ -141,6 +141,20 @@ pas proposé.
 
 Un service que vous faites tourner sans OpsTend doit seulement répondre à l'API du même
 contrat : connectez-le comme le vôtre.
+
+### Applications qui utilisent le service
+
+Une application qui indique `uses: [{slot: vulnerability-data}]` dans son adaptateur
+reçoit le service sans que personne ne saisisse une adresse ou une clé : les variables
+`OPSTEND_VULNERABILITY_DATA_URL`, `OPSTEND_VULNERABILITY_DATA_TOKEN` et, pour un service
+avec sa propre autorité, `OPSTEND_VULNERABILITY_DATA_CA_FILE`. La clé est créée pour cette
+seule application, conservée scellée comme tout secret, jamais affichée ni journalisée, et
+désactivée quand l'application est supprimée. Le réseau de l'application reste fermé, sauf
+l'unique adresse et l'unique port du service. OpsTend maintient cela à jour quand le
+service se déplace ou que sa clé change. Cela fonctionne pour un service qu'OpsTend
+exécute et dont l'adaptateur a les actions `client-key-add` et `client-key-revoke` ; pour
+un autre, OpsTend le dit et ne transmet pas sa propre clé. Détails :
+[Services an application uses](../reference/interfaces.md#services-an-application-uses).
 
 ## Quand le service ne répond pas
 

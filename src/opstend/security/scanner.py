@@ -520,34 +520,41 @@ async def osv_scan(
                     more.append(k)
             waiting = more
     wanted = {vid: modified for _, _, vid, modified in hits}
-    entries: dict[str, dict[str, Any]] = {}
+    by_id: dict[str, list[int]] = {}
+    for n, (_, _, vid, _) in enumerate(hits):
+        by_id.setdefault(vid, []).append(n)
+    # Each entry is read, used for the packages it was found for, and let go: a fresh
+    # system matches thousands of entries, which are large, so they are never all held.
+    found: dict[int, Finding] = {}
+    unknown: set[tuple[str, str]] = set()
     limit = asyncio.Semaphore(OSV_PARALLEL)
+
+    def use(vid: str, entry: dict[str, Any]) -> None:
+        for n in by_id[vid]:
+            name, version, _, _ = hits[n]
+            if own is not None:
+                said = applies(entry, name, version, own)
+                if said is None:
+                    unknown.add((vid, name))
+                if not said:
+                    continue
+            found[n] = parse_osv_vuln(entry, target, name, version, ecosystem, own)
 
     async def fetch(vid: str, modified: str) -> None:
         kept = cache.vuln(vid, modified)
         if kept is not None:
-            entries[vid] = kept
-            return
+            return use(vid, kept)
         async with limit:
             detail = await _osv(client, "GET", f"{OSV_URL}/vulns/{vid}")
         if detail.status_code == 200:
-            entries[vid] = trimmed(detail.json())
-            cache.set_vuln(vid, modified, entries[vid])
+            entry = trimmed(detail.json())
+            cache.set_vuln(vid, modified, entry)
+            use(vid, entry)
         elif detail.status_code != 404:
             detail.raise_for_status()
 
     await asyncio.gather(*(fetch(vid, modified) for vid, modified in wanted.items()))
-    out, unknown = [], set()
-    for name, version, vid, _ in hits:
-        if vid not in entries:
-            continue
-        if own is not None:
-            said = applies(entries[vid], name, version, own)
-            if said is None:
-                unknown.add((vid, name))
-            if not said:
-                continue
-        out.append(parse_osv_vuln(entries[vid], target, name, version, ecosystem, own))
+    out = [found[n] for n in sorted(found)]
     return out + other_releases(target, len(unknown), system or ecosystem)
 
 
