@@ -53,9 +53,9 @@ person should decide.**
   named hosts, or on.
 - **Finds vulnerabilities.** Hosts and application images are scanned and the findings
   ranked by what is actively exploited (CISA KEV), how likely it is (EPSS) and whether the
-  service is reachable from outside. The data comes from public sources or from OpsTend's
-  own [advisories service](https://github.com/grethel-labs/advisories), which also works
-  without internet. A scan that could not run is a finding, never "all clear".
+  service is reachable from outside. The data comes from OpsTend's own
+  [advisories service](https://github.com/grethel-labs/advisories), which OpsTend sets up
+  by itself and which also works without internet. A scan that could not run is a finding, never "all clear".
 - **Sees the whole network.** UniFi, OPNsense, OpenWrt, MikroTik, SNMP switches and Linux
   routers – several at once, joined by MAC address, LLDP and address – together with
   Proxmox bridges, the network cards of VMs and containers, firewall rules and WireGuard.

@@ -1255,6 +1255,7 @@
    "required": [],
    "body": [
     "adapter",
+    "ecosystems",
     "host"
    ]
   },
@@ -1332,6 +1333,12 @@
    ]
   },
   "POST /api/workloads/{workload_id}/check-updates": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/rewire": {
    "required": [
     "path:workload_id"
    ],
@@ -1561,6 +1568,7 @@
     "path:user_id"
    ],
    "body": [
+    "emergency",
     "password",
     "remove_second_factor",
     "role",
@@ -1701,6 +1709,10 @@
   "adapter:SmokeTest.service",
   "adapter:Target.env",
   "adapter:Target.service",
+  "adapter:Use.required",
+  "adapter:Use.scope",
+  "adapter:Use.service",
+  "adapter:Use.slot",
   "adapter:VolumeSpec.backup",
   "adapter:VolumeSpec.name",
   "adapter:VolumeSpec.path",
@@ -1725,6 +1737,7 @@
   "adapter:status",
   "adapter:tests",
   "adapter:update",
+  "adapter:uses",
   "adapter:version",
   "apply:Admin.name",
   "apply:Admin.password",

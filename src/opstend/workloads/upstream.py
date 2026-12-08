@@ -11,9 +11,12 @@ published.
   version after the running one and up to the offered one (`between`). Drafts and
   pre-releases are left out.
 * **Advisories.** The published security advisories of the repository on GitHub and
-  OSV's entries for the repository at the tag of the running version. Matched only to
-  an exact running version: the label `org.opencontainers.image.version`, or a tag
-  with three numbers.
+  OSV's entries for the repository at the tag of the running version, both asked of
+  the vulnerability data service (opstend.vulndata), which asks GitHub and OSV and
+  keeps the answers: it is OpsTend's one source of vulnerability data. Without it the
+  advisories say since when and why they are unavailable, and the findings known
+  before stay. Matched only to an exact running version: the label
+  `org.opencontainers.image.version`, or a tag with three numbers.
 * **Untrusted text.** What is fetched is written by others. It is kept as plain text (the
   HTML of the Atom feed is turned into text), cut to `MAX_BODY` characters per release
   and `MAX_RELEASES` releases per offered version, never rendered as HTML, and never
@@ -48,6 +51,7 @@ from pydantic import Field
 
 from opstend.core.models import Finding, FindingKind, Severity, Stored, utcnow
 from opstend.i18n import tr
+from opstend.security import advisories as vulnerability_service
 from opstend.security.scanner import AGENT, osv_severity, update_advice
 from opstend.workloads.models import Workload
 from opstend.workloads.registry import Registry, RegistryError, image_parts, parse_version
@@ -58,7 +62,6 @@ log = logging.getLogger("opstend.updates")
 KIND = "app_notes"
 API = "https://api.github.com"
 GITHUB = "https://github.com"
-OSV_QUERY = "https://api.osv.dev/v1/query"
 TIMEOUT = 15.0
 MAX_ANSWER = 4 * 1024 * 1024  # bytes of one answer
 MAX_BODY = 3000  # characters kept of one release's notes
@@ -69,7 +72,7 @@ FRESH = 6 * 3600.0  # seconds an answer is used without asking again
 SOURCE = "org.opencontainers.image.source"
 VERSION = "org.opencontainers.image.version"
 
-# Set by tests: GitHub and OSV are then asked here.
+# Set by tests: GitHub is then asked here.
 transport: httpx.AsyncBaseTransport | None = None
 
 
@@ -194,6 +197,12 @@ def explain(problem: Problem) -> str:
         ),
         "advisories_unreachable": tr(
             "Security advisories could not be fetched: {reason}.", reason=problem.detail
+        ),
+        # The detail is since when (vulndata.gap); the slot's page says why.
+        "vulnerability_data_unavailable": tr(
+            "Vulnerability data unavailable since {since}: security advisories are not known. "
+            "Applications, System services, Vulnerability data says why.",
+            since=problem.detail.replace("T", " ")[:16] + " UTC",
         ),
     }
     return texts.get(problem.code, problem.detail or problem.code)
@@ -812,47 +821,49 @@ async def releases(client: httpx.AsyncClient, cache: Cache, repo: str) -> tuple[
 
 
 async def advisories(
-    client: httpx.AsyncClient,
-    cache: Cache,
+    service: vulnerability_service.Client | None,
     repo: str,
     running: tuple[int, ...],
     tag: str,
+    since: str = "",
 ) -> list[Advisory]:
     """Advisories the running version is in: GitHub's for the repository, and OSV's for
-    the repository at the tag `tag`. Raises `UpstreamError` when neither answered."""
+    the repository at the tag `tag`, both from the vulnerability data service. Raises
+    `UpstreamError` when neither answered."""
+    if service is None:
+        raise UpstreamError("vulnerability_data_unavailable", since[:40])
     found: list[list[Advisory]] = []
     problems: list[str] = []
     try:
-        data, limited = await _api(
-            client, cache, f"advisories:{repo}", f"{API}/repos/{repo}/security-advisories",
-            {"per_page": 100, "state": "published"},
-        )  # fmt: skip
-        if limited:
-            problems.append("GitHub's limit for questions is used up")
-        else:
-            found.append(parse_github_advisories(data, running))
-    except UpstreamError as exc:
-        problems.append(exc.detail or exc.code)
+        found.append(parse_github_advisories(await service.repository_advisories(repo), running))
+    except vulnerability_service.Unavailable as exc:
+        if exc.status in (404, 501):
+            # A service from before repositories: its answer about the ecosystem GIT
+            # would come from its own mirror alone, which may know nothing.
+            raise UpstreamError("advisories_unreachable", _why(exc)) from None
+        problems.append(_why(exc))
     if tag:
-        key = f"osv:{repo}@{tag}"
-        kept = cache.get(key)
+        query = {"package": {"ecosystem": "GIT", "name": f"{GITHUB}/{repo}"}, "version": tag}
         try:
-            if kept is not None and cache.fresh(kept):
-                answer = kept["data"]
-            else:
-                query = {"package": {"ecosystem": "GIT", "name": f"{GITHUB}/{repo}"},
-                         "version": tag}  # fmt: skip
-                response = await _get(client, "POST", OSV_QUERY, json=query)
-                if response.status_code != 200:
-                    raise UpstreamError("unreachable", f"OSV answered {response.status_code}")
-                answer = response.json()
-                cache.put(key, answer)
-            found.append(parse_osv(answer, running))
-        except (UpstreamError, ValueError) as exc:
-            problems.append(str(exc))
+            found.append(parse_osv(await service.osv_query(query), running))
+        except vulnerability_service.Unavailable as exc:
+            problems.append(_why(exc))
     if not found:
-        raise UpstreamError("advisories_unreachable", "; ".join(problems)[:300])
+        if since:
+            raise UpstreamError("vulnerability_data_unavailable", since[:40])
+        raise UpstreamError("advisories_unreachable", "; ".join(dict.fromkeys(problems))[:300])
     return merged(*found)
+
+
+def _why(exc: vulnerability_service.Unavailable) -> str:
+    if exc.status in (404, 501):
+        return str(
+            tr(
+                "the vulnerability data service does not answer questions about source "
+                "repositories; update its application"
+            )
+        )
+    return str(tr("the vulnerability data service: {reason}", reason=exc.reason))
 
 
 def _release_tag(version: str, found: list[Release]) -> str:
@@ -866,15 +877,36 @@ def _release_tag(version: str, found: list[Release]) -> str:
     return f"v{version}" if prefixed * 2 > len(found) else version
 
 
+def keep_known(new: AppNotes, old: AppNotes | None) -> AppNotes:
+    """Advisories that could not be asked for now stay as they were last known, for the
+    same running version: no data is not "no advisories"."""
+    if old is None:
+        return new
+    for source in new.sources:
+        if source.advisories_checked or source.advisory_problem is None:
+            continue
+        if source.advisory_problem.code not in ("vulnerability_data_unavailable",
+                                                "advisories_unreachable"):  # fmt: skip
+            continue
+        before = old.source_of(source.service)
+        if before is not None and before.version == source.version:
+            source.advisories = list(before.advisories)
+    return new
+
+
 async def lookup(
     w: Workload,
     news: AppUpdates,
     registry: Registry,
     adapter: Any = None,
     cache: Cache | None = None,
+    vulnerabilities: vulnerability_service.Client | None = None,
+    since: str = "",
 ) -> AppNotes:
     """Release notes for every version offered to `w`, and the advisories of the versions
-    it runs. Asks each repository once, whatever the number of services."""
+    it runs. Asks each repository once, whatever the number of services. `vulnerabilities`: the
+    vulnerability data service, None while there is none; `since`: since when there is
+    no usable vulnerability data ("" while there is)."""
     cache = cache or Cache()
     out = AppNotes(id=w.id)
     images = [s for s in w.services if s.image]
@@ -933,7 +965,7 @@ async def lookup(
             version = tag_version(source.version) or ()
             try:
                 source.advisories = await advisories(
-                    client, cache, repo, version, _release_tag(source.version, found)
+                    vulnerabilities, repo, version, _release_tag(source.version, found), since
                 )
                 source.advisories_checked = True
             except UpstreamError as exc:

@@ -3,6 +3,7 @@ import { api, ApiError, onLive, type Job } from "../api";
 import type { ModelAnswer } from "../demo/model/BrowserModel";
 import { go, href, useCan, useData, useRoute, useT, useTn } from "../lib";
 import { ONLINE_DEMO } from "../mode";
+import { Reloader } from "../reload";
 import { Diagram } from "./Diagram";
 import { GESTURES, type Gesture } from "./mascot/art";
 import { Mascot, useGaze } from "./mascot/Mascot";
@@ -256,11 +257,20 @@ function JobCard({ id, onState }: { id: string; onState: (gesture: Gesture) => v
   const [job, setJob] = useState<Job | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const reload = useCallback(() => api.get<{ job: Job }>(`/api/jobs/${id}`).then((r) => setJob(r.job), () => undefined), [id]);
+  const loader = useRef<Reloader | null>(null);
   useEffect(() => {
-    reload();
-    return onLive((e) => e.type === "job" && e.id === id && reload());
-  }, [id, reload]);
+    let alive = true;
+    const r = new Reloader((latest) => api.get<{ job: Job }>(`/api/jobs/${id}`).then((r) => alive && latest() && setJob(r.job), () => undefined));
+    loader.current = r;
+    r.now();
+    const off = onLive((e) => e.type === "job" && e.id === id && r.change());
+    return () => {
+      alive = false;
+      off();
+      r.stop();
+    };
+  }, [id]);
+  const reload = useCallback(() => loader.current?.now(), []);
   useEffect(() => {
     const gesture = job && JOB_GESTURES[job.state];
     if (gesture) onState(gesture);

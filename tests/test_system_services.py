@@ -5,12 +5,13 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from opstend import i18n, system_services
+from opstend import i18n, secretstore, system_services, vulndata
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.network import plantuml
 from opstend.runtime import Runtime
 from opstend.secrets import HELD_OUTSIDE
+from opstend.security import fleet
 from opstend.system_services import Slot
 
 
@@ -20,7 +21,9 @@ def test_every_slot_is_shown_with_its_provider_and_unbuilt_ones_say_so():
         web.get("/api/session")
         slots = {s["slot"]: s for s in web.get("/api/system-services").json()}
         assert set(slots) == set(Slot)
-        assert slots["secrets"]["provider"] == "builtin"
+        # OpenBao, run by OpsTend, holds the secrets: there is no built-in twin.
+        assert slots["secrets"]["provider"] == "managed"
+        assert slots["secrets"]["applications"][0]["id"] == "openbao"
         assert slots["storage"]["provider"] == "planned", "not built must not look built"
         assert slots["ai-model"]["provider"] == "none"
         push = slots["notifications"]
@@ -88,6 +91,9 @@ def in_use(found):
 
 
 def test_secrets_built_in(rt):
+    rt.store.set_meta(
+        secretstore.CONFIG, secretstore.Settings(provider="builtin").model_dump_json()
+    )
     found = slot(rt, "secrets")
     assert found["provider"] == "builtin" and "encrypted in the cluster" in found["detail"]
     assert found["link"] == "/settings?tab=secrets"
@@ -102,7 +108,7 @@ def test_secrets_in_openbao_run_by_opstend_name_its_host_and_the_way_in(rt):
     assert found["provider"] == "managed"
     assert "OpenBao" in found["detail"] and "nuc-c" in found["detail"]
     assert "built-in store" in found["detail"], "OpsTend's own way in stays built in"
-    assert in_use(found) == {"openbao-1": True}
+    assert in_use(found)["openbao-1"] is True
 
 
 def test_secrets_in_your_own_openbao_or_vault(rt):
@@ -113,14 +119,14 @@ def test_secrets_in_your_own_openbao_or_vault(rt):
     assert "built-in store" in found["detail"]
 
 
-def test_openbao_set_up_but_not_moved_into_is_not_what_holds_the_secrets(rt):
+def test_openbao_preparing_does_not_count_as_the_active_secrets_provider(rt):
     install(rt, "openbao", "openbao-1", host="linux:nuc-c")
     settings = {"provider": "managed", "address": "https://10.20.10.13:8200",
                 "workload": "openbao-1", "active": False}  # fmt: skip
     rt.store.set_meta("secrets.provider", json.dumps(settings))
     found = slot(rt, "secrets")
-    assert found["provider"] == "builtin" and "not moved" in found["detail"]
-    assert in_use(found) == {"openbao-1": False}
+    assert found["provider"] == "none" and "being set up" in found["detail"]
+    assert in_use(found)["openbao-1"] is False
 
 
 def test_secrets_half_moved_say_how_many_are_left(rt):
@@ -149,14 +155,14 @@ def test_identity_through_an_oidc_provider_keeps_own_accounts_for_emergencies(rt
 
 def test_identity_provider_that_opstend_runs_is_managed_and_listed(rt):
     # Any application OpsTend runs may be the provider; here one that publishes 8200.
-    install(rt, "openbao", "sso", host="linux:nuc-c")
-    oidc = {"enabled": True, "issuer": "https://10.20.10.13:8200/realms/home",
+    install(rt, "openbao", "sso", host="linux:pi-sensor")
+    oidc = {"enabled": True, "issuer": "https://10.20.30.21:8200/realms/home",
             "client_id": "opstend", "admins": ["ops"]}  # fmt: skip
     rt.store.set_meta("identity.oidc", json.dumps(oidc))
     found = slot(rt, "identity")
     assert found["provider"] == "managed" and in_use(found) == {"sso": True}
     # Another port on the same host is not that application.
-    oidc["issuer"] = "https://10.20.10.13:9443"
+    oidc["issuer"] = "https://10.20.30.21:9443"
     rt.store.set_meta("identity.oidc", json.dumps(oidc))
     assert slot(rt, "identity")["provider"] == "external"
 
@@ -280,7 +286,7 @@ def test_an_installed_model_service_zorec_does_not_use_is_listed_as_unused(rt):
 def test_vulnerability_data_run_by_opstend_lists_it_and_says_when_it_is_down(rt):
     install(rt, "advisories", "advisories", host="linux:nuc-c")
     settings = {"provider": "managed", "address": "https://10.20.10.13:8444",
-                "workload": "advisories", "fallback": False}  # fmt: skip
+                "workload": "advisories"}  # fmt: skip
     rt.store.set_meta("vulnerability-data.provider", json.dumps(settings))
     found = slot(rt, "vulnerability-data")
     assert found["provider"] == "managed" and in_use(found) == {"advisories": True}
@@ -291,12 +297,36 @@ def test_vulnerability_data_run_by_opstend_lists_it_and_says_when_it_is_down(rt)
     assert found["applications"][0]["state"] == "stopped"
 
 
-@pytest.mark.parametrize(("fallback", "words"), [(True, "osv.dev"), (False, "no new flaws")])
-def test_vulnerability_data_says_what_happens_when_the_service_is_silent(rt, fallback, words):
-    settings = {"provider": "external", "address": "https://advisories.example",
-                "fallback": fallback}  # fmt: skip
-    rt.store.set_meta("vulnerability-data.provider", json.dumps(settings))
-    assert words in slot(rt, "vulnerability-data")["detail"]
+def test_vulnerability_data_says_when_a_connected_service_stopped_answering(rt):
+    rt.store.set_meta(
+        vulndata.CONFIG,
+        vulndata.Settings(
+            provider="external", address="https://advisories.example"
+        ).model_dump_json(),
+    )
+    rt.store.set_meta(
+        fleet.STATE,
+        json.dumps({"unreachable_since": "2026-12-06T09:00:00+00:00", "problem": "No connection"}),
+    )
+    found = slot(rt, "vulnerability-data")
+    assert found["provider"] == "external"
+    assert (
+        "Vulnerability data unavailable since 2026-12-06 09:00 UTC: No connection"
+        in found["detail"]
+    )
+
+
+def test_installed_advisories_are_not_the_provider_until_connected(rt):
+    install(rt, "advisories", "advisories")
+    rt.store.set_meta(
+        vulndata.CONFIG,
+        vulndata.Settings(
+            provider="none", chosen=True, since="2026-12-06T09:00:00+00:00"
+        ).model_dump_json(),
+    )
+    found = slot(rt, "vulnerability-data")
+    assert found["provider"] == "none" and in_use(found)["advisories"] is False
+    assert "Unavailable since 2026-12-06 09:00 UTC" in found["detail"]
 
 
 def node(rt, nid, address, external=True):

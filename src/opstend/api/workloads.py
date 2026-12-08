@@ -24,7 +24,7 @@ from opstend.entry import service as entry_service
 from opstend.i18n import tr, translate
 from opstend.selfmanage import recovery
 from opstend.system_services import role_of
-from opstend.workloads import configure, first_start, manager, redefine, upstream
+from opstend.workloads import configure, first_start, manager, redefine, upstream, uses
 from opstend.workloads.address import lan_address
 from opstend.workloads.backup_ops import storage_node
 from opstend.workloads.backups import Backup, data_volumes
@@ -49,6 +49,7 @@ from opstend.workloads.models import (
     sandbox_from,
 )
 from opstend.workloads.plan import candidates, isolation_summary, reservations
+from opstend.workloads.ports import Listener, read_listeners
 from opstend.workloads.updates import AppUpdates
 
 if TYPE_CHECKING:
@@ -80,6 +81,10 @@ class WorkloadAction(BaseModel):
 class NewSettings(BaseModel):
     settings: dict[str, Any] = Field(default_factory=dict)
     secrets: dict[str, str] = Field(default_factory=dict)  # setting name -> value (write-only)
+
+
+class Rewire(BaseModel):
+    rotate: bool = False  # also give it new keys, and switch the old ones off
 
 
 class NewBackupPolicy(BackupPolicy):
@@ -157,6 +162,18 @@ def routes(
 
     def hosts() -> list[Host]:
         return rt.fleet().hosts()
+
+    async def listening(only: str | None = None) -> dict[str, list[Listener]]:
+        """What listens on each Linux host OpsTend manages, as the host itself says (a port
+        another program holds only the host knows). A host that cannot be asked is left
+        out: it is not called free, but not refused for it either.
+        """
+        wanted = [
+            h.id for h in hosts() if h.platform == Platform.LINUX and (only is None or h.id == only)
+        ]
+        runners = {i: r for i in wanted if (r := rt.host_runner(i)) is not None}
+        found = await asyncio.gather(*(read_listeners(r) for r in runners.values()))
+        return {i: seen for i, seen in zip(runners, found, strict=True) if seen is not None}
 
     def silent_hosts() -> set[str]:
         """Hosts whose nodes are all down."""
@@ -339,11 +356,17 @@ def routes(
         address = next((h.address for h in hosts() if h.id == w.host_id), None)
         return {
             "workload": shown,
-            "isolation": isolation_summary(w, address, published_names().get(w.id)),
+            "isolation": [
+                *isolation_summary(w, address, published_names().get(w.id)),
+                # A service it uses that it has not, or cannot reach as it is now.
+                *({"ok": False, "text": n} for n in dump(uses.notes(rt, w))),
+            ],
             "guests": dump(guests),
             "jobs": dump([j for j in rt.engine.list() if j.target == f"workload/{w.id}"][:10]),
             "adapter": localized(found.model_dump(mode="json")) if found else None,
             "host": dump(next((h for h in hosts() if h.id == w.host_id), None)),
+            # The services it uses: whether it is connected, and if not, why.
+            "uses": dump(uses.status(rt, w)),
         }
 
     def resolve(
@@ -382,17 +405,29 @@ def routes(
     async def preview(req: manager.InstallRequest, _: Any = Depends(operator)) -> dict[str, Any]:
         """What installing would do: chosen host, other candidates with reasons, isolation and
         every step. Nothing changes. A host given in `host` gets every check a host OpsTend
-        picks gets (ports, memory, devices, architecture); if it does not fit, `host` is null
+        picks gets (ports, also those a program on the host itself holds, memory, devices,
+        architecture); if it does not fit, `host` is null
         and `problems` says why and what to do, and installing is refused the same way.
         """
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
         w, adapter_def = resolve(req, manager.secret_placeholders(found))
-        result: dict[str, Any] = manager.preview(w, adapter_def, hosts(), workloads())
+        result: dict[str, Any] = manager.preview(
+            w, adapter_def, hosts(), workloads(), await listening(w.host_id)
+        )
         # What happens to ports meant for the public, with and without an entry.
         _, notes = await entry_service.steps_for(rt.entry_ctx(), w, "")
         result["isolation"] = [*result["isolation"], *({"ok": False, "text": n} for n in notes)]
+        # The services it uses: which it is connected to, and which stop its start.
+        blocked, said = uses.preview(rt, w)
+        if blocked:
+            result["problems"] = [*result["problems"], str(blocked)]
+        result["isolation"] = [
+            *result["isolation"],
+            *({"ok": True, "text": n} for n in said),
+            *({"ok": False, "text": n} for n in uses.warnings(w)),
+        ]
         return result
 
     @app.post("/api/workloads")
@@ -431,9 +466,12 @@ def routes(
         for service in w.services:
             if images and service.name in images:
                 service.image = images[service.name]
-        info = manager.preview(w, adapter_def, hosts(), workloads())
+        info = manager.preview(w, adapter_def, hosts(), workloads(), await listening(w.host_id))
         if info["host"] is None:
             raise HTTPException(409, info["problems"][0])
+        blocked, used = uses.preview(rt, w)
+        if blocked:
+            raise HTTPException(409, str(blocked))
         if host_settings is not None:
             extra = host_settings(rt.store.get("host", info["host"]) or {})
             if extra:
@@ -485,7 +523,7 @@ def routes(
             [
                 Step(
                     action="workload.deploy",
-                    params={**(deploy or {}), "workload": w.id, "host": w.host_id},
+                    params={**(deploy or {}), "workload": w.id, "host": w.host_id, "fresh": True},
                 ),
                 *(
                     [Step(action="workload.first_start", params=waiting(w.id, long))]
@@ -500,6 +538,8 @@ def routes(
                 [
                     sentences(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
                     *notes,
+                    *used,
+                    *uses.warnings(w),
                 ]
             ),
         )
@@ -564,7 +604,7 @@ def routes(
             )
         return out
 
-    def targets(w: Workload) -> list[dict[str, Any]]:
+    def targets(w: Workload, taken: dict[str, list[Listener]]) -> list[dict[str, Any]]:
         found = rt.adapters().get(w.adapter or "")
         managed = {n.host_id: n for n in rt.fleet().nodes() if n.host_id}
         others = [x for x in workloads() if x.id != w.id]
@@ -575,6 +615,7 @@ def routes(
             reservations(others),
             found.architectures if found else None,
             others,
+            taken,
         )
         out = []
         linux = {h.id for h in hosts() if h.platform == Platform.LINUX}
@@ -589,6 +630,10 @@ def routes(
                 reasons.append(tr("the host is not healthy"))
             elif trust_of(node.labels) == Trust.MANAGED:
                 reasons.append(tr("a managed host does not take over applications"))
+            elif w.wiring and uses.FEATURE not in node.features:
+                reasons.append(
+                    tr("its OpsTend is too old to keep the application connected to its services")
+                )
             out.append({**c.__dict__, "fits": not reasons, "reasons": reasons})
         return out
 
@@ -602,7 +647,7 @@ def routes(
             suggestion = f"{host.address.rsplit('.', 1)[0]}.x/24"
         return {
             "blockers": move_blockers(w),
-            "targets": targets(w),
+            "targets": targets(w, await listening()),
             "address": w.address,
             "address_hint": suggestion,
             "lan": w.exposure() != "internal",
@@ -874,6 +919,36 @@ def routes(
             raise HTTPException(409, str(exc)) from exc
         return versions_of(get(workload_id))
 
+    @app.post("/api/workloads/{workload_id}/rewire")
+    async def rewire(
+        workload_id: str, body: Rewire | None = None, s: Any = Depends(operator)
+    ) -> Any:
+        """Connect an application to the services it uses as they are now (the address, the
+        certificate authority, a service installed since), or with `rotate` also give it
+        new keys and switch the old ones off. OpsTend does this by itself when a service
+        moves; this is for doing it on purpose. Returns a job; the change is first tried
+        on a copy of the application's data. 409 when it uses no service.
+        """
+        w = get(workload_id)
+        if not w.uses and not w.wiring:
+            raise HTTPException(409, tr("This application uses no service of the fleet."))
+        if w.state != WorkloadState.RUNNING:
+            raise HTTPException(409, tr("Only a running application can be changed like this."))
+        return await job(
+            "",
+            f"workload/{w.id}",
+            [
+                Step(
+                    action="workload.rewire",
+                    params={"workload": w.id, "rotate": bool(body and body.rotate)},
+                )
+            ],
+            s.user,
+            reason=tr(
+                "A backup first; the change must work on a copy of the data before anything changes. If it fails afterwards, it goes back."
+            ),
+        )
+
     @app.put("/api/workloads/{workload_id}/update-policy")
     async def change_update_policy(
         workload_id: str, body: UpdateRule, s: Any = Depends(operator)
@@ -933,13 +1008,18 @@ def routes(
                 raise HTTPException(422, str(exc)) from exc
             # With a new fixed address the ports are its own.
             wanted_there = w.model_copy(update={"address": moved_to})
-            choice = next((t for t in targets(wanted_there) if t["host_id"] == body.host), None)
+            taken = await listening(body.host)
+            choice = next(
+                (t for t in targets(wanted_there, taken) if t["host_id"] == body.host), None
+            )
             if choice is None:
                 problems.append(tr("Choose another host."))
             elif not choice["fits"]:
                 there = next(h for h in hosts() if h.id == body.host)
                 others = [x for x in workloads() if x.id != w.id]
-                problems.append(manager.not_there(wanted_there, there, choice["reasons"], others))
+                problems.append(
+                    manager.not_there(wanted_there, there, choice["reasons"], others, taken)
+                )
             try:
                 address = lan_address(body.address) if body.address else ""
             except ValueError as exc:

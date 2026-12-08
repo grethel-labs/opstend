@@ -1,7 +1,9 @@
 """Telling security updates apart on Alpine, openSUSE and Arch Linux.
 
-Fixtures in tests/data/updates: `arch-tracker.json` is recorded from the Arch Linux
-security tracker. The others are written after the programs' own sources, since no
+Fixtures in tests/data/updates: `advisories-arch-report.json` is recorded from the
+vulnerability data service (grethel-labs/advisories), which mirrors the Arch Linux
+security tracker: its answer for the packages of the Arch machine of the live test. The
+others are written after the programs' own sources, since no
 machine of these kinds runs in CI: `apk-upgradable.txt` after apk-tools' app_list.c
 ("name-version arch {origin} (license) [upgradable from: name-version]", the same in
 apk-tools 2 and 3), `zypper-patch-dry-run.txt` after zypper's Summary.cc ("The following
@@ -21,7 +23,6 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import httpx
 import pytest
 
 from opstend.adapters.linux import (
@@ -34,12 +35,12 @@ from opstend.adapters.linux import (
 from opstend.adapters.runner import Result
 from opstend.core.models import Finding, Host, Update
 from opstend.core.store import Store
-from opstend.security import scanner
+from opstend.security import advisories, scanner
 from opstend.state import Fleet
 from opstend.updates import host_mode, host_security, versions
 
 DATA = Path(__file__).parent / "data" / "updates"
-TRACKER = json.loads((DATA / "arch-tracker.json").read_text())["groups"]
+ARCH_REPORT = json.loads((DATA / "advisories-arch-report.json").read_text())
 NOW = datetime(2026, 12, 5, 12, tzinfo=UTC)
 
 
@@ -136,33 +137,38 @@ def test_tumbleweed_is_asked_about_with_its_own_records():
     )
 
 
-def test_arch_the_tracker_decides_with_its_affected_and_fixed_versions():
-    installed = [("curl", "8.3.0-1"), ("glibc", "2.37-2"), ("sudo", "1.9.4.p2-2"),
-                 ("pam", "1.7.0-2"), ("openssl", "3.5.0-1"), ("bash", "5.2-1")]  # fmt: skip
-    found = scanner.parse_arch_tracker(TRACKER, installed, "linux:arch")
-    by_package = {f.package: f for f in found}
-    # curl is older than the fix; glibc has it already; sudo's group is "Not affected".
-    assert by_package["curl"].fixed == "8.4.0-1" and by_package["curl"].cve.startswith("CVE-")
-    assert "glibc" not in by_package and "sudo" not in by_package
-    # pam and openssl are vulnerable without a fix: findings, but no update fixes them.
-    assert by_package["pam"].fixed is None and by_package["openssl"].fixed is None
-    pending = updates("linux:arch", parse_checkupdates((DATA / "checkupdates.txt").read_text()))
-    marked = {u.id.split(":")[-1]: host_security.fixes("pacman", u, found) for u in pending}
-    assert marked == {"curl": True, "glibc": False, "sudo": False, "pam": False}
+def arch_pending() -> list[Update]:
+    """The updates of the Arch machine of the live test; its curl one release before the
+    fix of AVG-2845, as on that machine."""
+    found = parse_checkupdates((DATA / "checkupdates-arch.txt").read_text())
+    for u in found:
+        if u["name"] == "curl":
+            u["current"], u["available"] = "8.3.0-1", "8.4.0-1"
+    return updates("linux:arch", found)
 
 
-async def test_arch_the_tracker_is_asked_once_an_hour(monkeypatch):
-    asked = []
+def test_arch_the_service_decides_as_arch_audit_does():
+    """The vulnerability data service's answer from the real tracker classifies the
+    updates as `arch-audit -u` does: curl's update fixes a security issue, nano's does
+    not; openssl, pam and systemd are affected, but no update fixes them yet."""
+    found = advisories.findings(advisories.parse_report(ARCH_REPORT), "linux:arch")
+    by_package: dict[str, list[Finding]] = {}
+    for f in found:
+        by_package.setdefault(f.package or "", []).append(f)
+    # AVG-2845 is fixed by the pending update; AVG-2895 only by a later one.
+    assert {f.fixed for f in by_package["curl"]} == {"8.4.0-1", "8.14.1-1"}
+    assert "nano" not in by_package
+    assert all(f.fixed is None for p in ("openssl", "pam", "systemd") for f in by_package[p])
+    marked = {
+        u.id.split(":")[-1] for u in arch_pending() if host_security.fixes("pacman", u, found)
+    }
+    assert marked == {"curl"}
 
-    def answer(request):
-        asked.append(str(request.url))
-        return httpx.Response(200, json=TRACKER)
 
-    monkeypatch.setattr(scanner, "_tracker", {})
-    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
-        await scanner.arch_scan(client, [("curl", "8.3.0-1")], "linux:a")
-        found = await scanner.arch_scan(client, [("curl", "8.3.0-1")], "linux:b")
-    assert asked == [scanner.ARCH_TRACKER] and found[0].target == "linux:b"
+def test_arch_packages_go_to_the_service_under_their_own_name():
+    """Not an OSV ecosystem: the service mirrors the tracker as "Arch Linux"."""
+    assert scanner.osv_ecosystem("pacman", {"ID": "arch"}) == "Arch Linux"
+    assert {c.ecosystem for c in advisories.parse_report(ARCH_REPORT).coverage} == {"Arch Linux"}
 
 
 def test_leap_the_security_patches_name_their_packages():
@@ -339,3 +345,22 @@ def test_the_recorded_outputs_read_as_the_tools_meant_them():
     arch = parse_checkupdates((DATA / "checkupdates-arch.txt").read_text())
     assert len(arch) == 109
     assert {"name": "acl", "current": "2.3.2-2", "available": "2.4.0-1"}.items() <= arch[0].items()
+
+
+def test_arch_a_service_without_arch_data_leaves_the_scan_incomplete():
+    """Until the service mirrors the tracker (advisories 1.0.0 does not), it answers
+    "Arch Linux" with no data: unknown, never clean, and no update counts as one for
+    security."""
+    report = advisories.parse_report(
+        {
+            "findings": [],
+            "coverage": [{"ecosystem": "Arch Linux", "source": "none", "updated": None,
+                          "packages": 109}],
+        }
+    )  # fmt: skip
+    gaps = advisories.gaps(report, "linux:arch", "Arch Linux")
+    assert len(gaps) == 1
+    assert "has no data for Arch Linux" in gaps[0].detail and "109 packages" in gaps[0].detail
+    assert gaps[0].title == "Security scan incomplete"
+    found = advisories.findings(report, "linux:arch")
+    assert not any(host_security.fixes("pacman", u, found) for u in arch_pending())

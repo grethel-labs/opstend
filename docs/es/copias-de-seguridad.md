@@ -129,7 +129,7 @@ más reciente de cada aplicación a un almacenamiento en otro lugar, con
 - **Cifrada antes de salir.** Un repositorio nuevo recibe una contraseña creada por
   OpsTend y mostrada una vez; guárdala con tu [código de
   recuperación](recuperacion-ante-desastres.md). Con ella, restic lee las copias incluso
-  sin OpsTend. OpsTend la guarda como cualquier secreto.
+  sin OpsTend. OpsTend la guarda con sus propios datos de acceso, para poder restaurar también OpenBao desde allí.
 - **Solo se envía lo nuevo**, y los datos idénticos se guardan una sola vez.
 - **S3** (AWS y servicios compatibles como Garage; indica una región solo si tu proveedor
   la pide) o **SFTP**. Para SFTP introduces la clave de host del servidor

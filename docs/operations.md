@@ -27,6 +27,20 @@ place, also set up [storage outside the fleet](backups.md#outside-the-fleet): Op
 newest copy then goes there with the backups of your applications. See
 [disaster recovery](disaster-recovery.md).
 
+## Requirements
+
+Measured on a one-machine installation with 1 GB of memory:
+
+- **OpsTend** itself (web app, automation and the root agent) used about 250 MB: the
+  service about 180 MB, the agent about 75 MB. A controller of a larger fleet uses more
+  (about 350 MB were measured on one with several machines and applications).
+- **OpenBao**, the secrets service OpsTend runs, used about 25 MB once open and under
+  50 MB at its peak with hundreds of secrets; OpsTend reserves 128 MB for it
+  ([details](secrets.md#memory-and-small-installs)).
+- So **one machine with 1 GB** runs OpsTend and OpenBao. Plan the memory of your
+  applications on top; OpsTend places an application only on a host with room for it.
+- Disk: OpsTend needs a few hundred MB; OpenBao's data stays at a few MB.
+
 ## Install
 
 ```sh
@@ -56,6 +70,8 @@ fingerprint of the node's web certificate.
 Open the setup link. Choose what this machine should be:
 
 - **A new OpsTend** – create the administrator account. This machine starts the cluster.
+  OpsTend then runs its secrets service, OpenBao, by itself on a suitable host - nothing
+  to do; or tick **Use my own OpenBao or Vault instead** ([secrets](secrets.md)).
 - **Connect to my existing OpsTend** – paste a connection code from your OpsTend
   (**Cluster and roles → Connect a node**, valid once for 30 minutes). The machine
   restarts as a member; sign in with your existing account.
@@ -139,6 +155,26 @@ it points to it. The same choice exists in `opstend apply` (`vpn.type`).
 
 The hub can be **moved** under **Network → VPN** (tunnels stay up). If its node fails,
 the cluster moves it by itself. External nodes never vote in the cluster.
+
+## Where an application runs
+
+OpsTend picks the host with the most room unless you name one. A host takes an
+application when it has the memory, the CPU, the right processor architecture and the
+requested devices, and when the ports the application publishes are free. Before it
+offers a host, OpsTend asks the host what already listens there: a program such as `sshd`
+on every address of the host (`0.0.0.0`) blocks that port on every address, including an
+application's fixed address; a program on one address blocks only that address.
+
+- An application's CPU is a ceiling, not a share of its own. A small machine takes an
+  application that asks for as many CPUs as the machine has, as long as memory is free.
+- When no host fits, the message says what the application needs and what each host
+  lacks, for example *only 475 MB memory free, 1024 MB needed*. A host that has not been
+  measured yet says so instead of being called full.
+- When a port is taken, the message names the port and the program that holds it, and
+  what you can do: choose another host, give the application a fixed address (its ports
+  are then its own), or let the program use another port or only one address, for
+  example `ListenAddress` in `sshd_config`. Nothing is cut: an application is never
+  started on a port that is taken.
 
 ## Move applications
 

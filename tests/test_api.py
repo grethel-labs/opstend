@@ -244,6 +244,111 @@ def test_moving_to_a_host_whose_port_is_taken_says_what_to_do(client):
     assert "Choose another host" in problem and "fixed address" in problem
 
 
+class HostsListening:
+    """The `ss` of hosts: sshd on every address of one of them."""
+
+    SSHD = 'tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=801,fd=3))\n'
+
+    def __init__(self, busy: set[str], silent: bool = False):
+        self.busy, self.silent, self.asked = busy, silent, []
+
+    def runner(self, host_id):
+        from opstend.adapters.runner import Result
+
+        shown = self
+
+        class Host:
+            async def run(self, argv, **kw):
+                shown.asked.append((host_id, list(argv)))
+                if shown.silent:
+                    raise ConnectionError("no route to the host")
+                out = shown.SSHD if host_id in shown.busy else ""
+                return Result(argv, 0, out, "")
+
+        return Host()
+
+
+def with_listeners(client, monkeypatch, busy, silent=False):
+    seen = HostsListening(busy, silent)
+    monkeypatch.setattr(client.rt, "host_runner", seen.runner)
+    return seen
+
+
+GITEA = {
+    "adapter": "gitea",
+    "id": "git",
+    "name": "Gitea",
+    "address": "192.168.1.50/24",
+    "environment": "production",
+}
+
+
+def test_a_port_the_host_already_holds_is_refused_before_a_job_even_with_a_fixed_address(
+    client, monkeypatch
+):
+    """gitea wants 22 for ssh; the host's sshd listens on 0.0.0.0:22."""
+    seen = with_listeners(client, monkeypatch, {"linux:nuc-c"})
+    chosen = {**GITEA, "host": "linux:nuc-c"}
+    preview = client.post("/api/workloads/preview", json=chosen).json()
+    assert preview["host"] is None
+    problem = preview["problems"][0]
+    assert "port 22 is used by sshd" in problem and "nuc-c" in problem
+    assert "another port or one address only" in problem and "Choose another host" in problem
+    assert ("linux:nuc-c", ["ss", "-Htulnp"]) in seen.asked
+    assert {h for h, _ in seen.asked} == {"linux:nuc-c"}, "only the chosen host is asked"
+    jobs = len(client.get("/api/jobs").json())
+    r = client.post("/api/workloads", json=chosen)
+    assert r.status_code == 409 and r.json()["detail"] == problem
+    assert len(client.get("/api/jobs").json()) == jobs, "no job, nothing stored"
+    assert client.rt.store.get("workload", "git") is None
+
+
+def test_the_refusal_comes_in_the_readers_language(client, monkeypatch):
+    with_listeners(client, monkeypatch, {"linux:nuc-c"})
+    ask = {**GITEA, "host": "linux:nuc-c"}
+    english = client.post("/api/workloads", json=ask).json()["detail"]
+    assert client.put("/api/session/lang", json={"lang": "de"}).status_code == 200
+    r = client.post("/api/workloads", json=ask)
+    assert r.status_code == 409
+    problem = r.json()["detail"]
+    assert problem != english and "22" in problem and "sshd" in problem and "nuc-c" in problem
+    for word in ("cannot take", "listens on", "another port", "is used by", "Choose"):
+        assert word not in problem, word
+
+
+def test_automatic_choice_goes_to_a_host_where_the_port_is_free(client, monkeypatch):
+    with_listeners(client, monkeypatch, {"linux:nuc-c"})
+    preview = client.post("/api/workloads/preview", json=GITEA).json()
+    assert preview["host"] not in (None, "linux:nuc-c")
+    refused = next(c for c in preview["candidates"] if c["host_id"] == "linux:nuc-c")
+    assert not refused["fits"] and refused["reasons"] == ["port 22 is used by sshd"]
+
+
+def test_a_host_that_cannot_be_asked_is_not_refused_for_it(client, monkeypatch):
+    with_listeners(client, monkeypatch, set(), silent=True)
+    preview = client.post("/api/workloads/preview", json={**GITEA, "host": "linux:nuc-c"})
+    assert preview.json()["host"] == "linux:nuc-c"
+
+
+def test_moving_to_a_host_whose_port_is_held_by_a_program_says_what_to_do(client, monkeypatch):
+    """ntfy publishes port 80; a web server on nuc-c listens on every address."""
+    seen = with_listeners(client, monkeypatch, {"linux:nuc-c"})
+    seen.SSHD = 'tcp LISTEN 0 511 0.0.0.0:80 0.0.0.0:* users:(("nginx",pid=77,fd=6))\n'
+    listed = client.get("/api/workloads/push/move-targets").json()["targets"]
+    held = next(t for t in listed if t["host_id"] == "linux:nuc-c")
+    assert not held["fits"] and "port 80 is used by nginx" in held["reasons"]
+    r = client.post("/api/workloads/push/actions", json={"action": "move", "host": "linux:nuc-c"})
+    assert r.status_code == 409
+    problem = r.json()["detail"]
+    assert "port 80 is used by nginx" in problem and "nuc-c" in problem
+    assert "Choose another host" in problem and "another port or one address only" in problem
+    other = next(t for t in listed if t["host_id"] != "linux:nuc-c" and t["fits"])
+    free = client.post(
+        "/api/workloads/push/actions", json={"action": "move", "host": other["host_id"]}
+    )
+    assert free.status_code == 200, free.text
+
+
 def test_consoles_need_same_origin_and_screens_need_proxmox(client):
     import pytest
     from starlette.websockets import WebSocketDisconnect

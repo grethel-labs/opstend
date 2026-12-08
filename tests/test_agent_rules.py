@@ -106,6 +106,9 @@ OWN = [
     ["podman", "start", "kuma-app"],
     ["podman", "stop", "--time", "30", "kuma-app"],
     ["podman", "restart", "whoami-web"],
+    # A person's stop holds through a reboot; a start gives the policy back (#189).
+    ["podman", "update", "--restart=no", "kuma-app"],
+    ["podman", "update", "--restart=always", "kuma-app"],
     ["podman", "rm", "-f", "whoami-web"],
     ["podman", "logs", "--tail", "200", "kuma-app"],
     ["podman", "inspect", "--format", "{{json .Mounts}}", "kuma-app"],
@@ -117,6 +120,8 @@ OWN = [
     ["podman", "volume", "exists", "opstend-kuma-data"],
     ["podman", "volume", "rm", "-f", "opstend-kuma-data"],
     ["podman", "secret", "create", "--replace", "opstend-kuma-key", "-"],
+    ["podman", "secret", "create", "opstend-kuma-key", "-"],  # Podman 4.9.3 has no usable --replace
+    ["podman", "secret", "exists", "opstend-kuma-key"],
     ["podman", "secret", "rm", "opstend-kuma-key"],
     ["podman", "container", "clone", "tpl", "copy"],
     ["podman", "healthcheck", "run", "kuma-app"],
@@ -211,6 +216,8 @@ OWN = [
     ["opstend", "vpn-apply"],
     # the public entry: Caddy checks and loads its configuration, read from stdin
     ["opstend", "entry-apply"],
+    # the ways of applications to the services they use: rules on stdin, nothing else
+    ["opstend", "uses-apply"],
     ["opstend", "entry-requests"],
     ["podman", "exec", "-i", "entry-server", "caddy", "version"],
     # An image of one's own for the entry is checked sealed in, without a network.
@@ -248,6 +255,12 @@ OWN = [
 ]  # fmt: skip
 
 ESCAPES = [
+    # `podman update` changes the restart policy only: no devices, limits or hooks.
+    ["podman", "update", "--device", "/dev/sda", "kuma-app"],
+    ["podman", "update", "--restart=always", "--device=/dev/sda", "kuma-app"],
+    ["podman", "update", "--memory", "100g", "kuma-app"],
+    ["podman", "update", "--restart=on-failure:9999", "kuma-app"],
+    ["podman", "update", "--restart=no", "/etc/passwd"],
     # a program given by a path the service user could have written
     ["/tmp/x/podman", "ps"],
     ["./podman", "ps"],
@@ -405,6 +418,7 @@ ESCAPES = [
     ["podman", "exec", "--user", "0", "-i", "entry-server", "caddy", "validate", "--config", "-"],
     ["podman", "exec", "-i", "-l", "caddy", "validate", "--config", "-"],
     ["opstend", "entry-apply", "--file", "/etc/shadow"],
+    ["opstend", "uses-apply", "--file", "/etc/shadow"],
     ["podman", "container", "exec", "x", "sh"],
     ["podman", "--runtime", "/tmp/x", "ps"],
     ["podman", "--runtime=/tmp/x", "run", "img"],
@@ -461,6 +475,11 @@ ESCAPES = [
     ["podman", "create", "-v", "/:/h", "img"],
     ["podman", "container", "clone", "--volume", "/:/h", "tpl", "copy"],
     ["podman", "secret", "create", "s", "/etc/shadow"],
+    ["podman", "secret", "create", "s"],
+    ["podman", "secret", "create", "s", "-", "/etc/shadow"],
+    ["podman", "secret", "exists", "/etc/shadow"],
+    ["podman", "secret", "exists", "--driver", "shell", "s"],
+    ["podman", "secret", "inspect", "--showsecret", "s"],
     ["podman", "secret", "create", "--driver", "shell", "--driver-opts", "store=id", "s", "-"],
     ["podman", "volume", "create", "--opt", "device=/", "--opt", "o=bind", "v"],
     ["podman", "volume", "create", "-o", "type=none", "v"],

@@ -357,27 +357,31 @@ def parse_meminfo(text: str) -> tuple[int, int]:
     return total, total - available
 
 
-def parse_df(text: str, path: str = "/var/lib") -> tuple[int, int] | None:
-    """Size and used space in GB of the file system `path` is on, from plain `df` (1K
-    blocks; GNU and BusyBox print the same columns). BusyBox puts a long device name on a
-    line of its own, so its numbers continue on the next line.
+def df_row(text: str, path: str = "/var/lib") -> tuple[int, int, int] | None:
+    """Size, used and available space in 1K blocks of the file system `path` is on,
+    from plain `df` (GNU and BusyBox print the same columns). BusyBox puts a long device
+    name on a line of its own, so its numbers continue on the next line.
     """
-    best: tuple[int, int, int] | None = None  # length of mount point, size, used
+    best: tuple[int, int, int, int] | None = None  # length of mount point, size, used, free
     words: list[str] = []
     for line in text.splitlines()[1:]:
         words += line.split()
         if len(words) < 6:
             continue
-        size, used, mount = words[1], words[2], " ".join(words[5:])
+        size, used, free, mount = words[1], words[2], words[3], " ".join(words[5:])
         words = []
-        if not (size.isdigit() and used.isdigit()):
+        if not (size.isdigit() and used.isdigit() and free.isdigit()):
             continue
         inside = path == mount or path.startswith(mount.rstrip("/") + "/")
         if inside and (best is None or len(mount) > best[0]):
-            best = (len(mount), int(size), int(used))
-    if best is None:
-        return None
-    return best[1] // 1024**2, best[2] // 1024**2
+            best = (len(mount), int(size), int(used), int(free))
+    return best[1:] if best is not None else None
+
+
+def parse_df(text: str, path: str = "/var/lib") -> tuple[int, int] | None:
+    """Size and used space in GB of the file system `path` is on, from plain `df`."""
+    row = df_row(text, path)
+    return (row[0] // 1024**2, row[1] // 1024**2) if row is not None else None
 
 
 def parse_podman_ps(text: str, host_id: str) -> list[Guest]:

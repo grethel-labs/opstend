@@ -57,8 +57,16 @@
  "No draft passed within {count} attempts. The last results show what is missing.": [
   "No draft passed within {count} attempt. The last results show what is missing."
  ],
+ "No host can run the vulnerability data service: {problem} It needs {cpus} processors, {memory} MB of memory and {disk} GB of disk on a Linux host with Podman.": [
+  "No host can run the vulnerability data service: {problem} It needs {cpus} processor, {memory} MB of memory and {disk} GB of disk on a Linux host with Podman.",
+  "cpus"
+ ],
  "No vulnerability data exists for {count} system packages of {what} ({kind}): nothing is known about them.": [
   "No vulnerability data exists for {count} system package of {what} ({kind}): nothing is known about it."
+ ],
+ "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secrets move into it; each is read back before it leaves the built-in store, and the way back restores them.": [
+  "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secret moves into it; it is read back before it leaves the built-in store, and the way back restores it.",
+  "n"
  ],
  "Rebooting it now would leave {left} of {needed} needed controllers. Wait until the others are healthy.": [
   "Rebooting it now would leave {left} of {needed} needed controller. Wait until the others are healthy.",

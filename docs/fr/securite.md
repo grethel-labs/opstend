@@ -162,6 +162,28 @@ pour tout le parc ; les droits par site n'existent pas encore.
 - Une tâche déjà approuvée s'exécute quand même si la personne qui l'a approuvée est
   supprimée.
 
+**Le compte de secours.** Un administrateur local est le compte de secours : le premier
+administrateur créé à l'installation et, sur une installation plus ancienne, le plus ancien
+administrateur local (marqué automatiquement, une fois). **Paramètres → Comptes** le
+signale. Il se connecte avec un mot de passe enregistré ici ; il fonctionne donc quand un
+fournisseur d'identité est hors service, sur une machine isolée du cluster et après une
+restauration. Il ne peut être ni supprimé ni rétrogradé, pas même par un autre
+administrateur. Pour le remplacer, ouvrez **Modifier** sur un autre administrateur local et
+faites de ce compte le compte de secours ; il y en a toujours exactement un. D'autres
+comptes locaux restent possibles : seul celui-ci bénéficie de la protection supplémentaire.
+
+**Mot de passe de l'unique administrateur perdu ?** Exécutez `sudo opstend emergency-reset`
+dans un terminal sur une machine disposant d'une voix (`ssh -t` convient). Après que vous
+avez tapé `reset`, la commande définit un mot de passe aléatoire pour le compte de secours
+(`--user <name>` choisit un autre administrateur local), désactive son second facteur,
+met fin à ses sessions sur tous les nœuds et affiche le mot de passe une seule fois. Le mot
+de passe n'est ni journalisé ni écrit dans un fichier, et le journal d'audit indique « root
+on this machine » sans lui. La commande a besoin du service en marche et de la majorité du
+cluster : si l'un manque, elle le dit et ne change rien. Une machine d'un autre site la
+refuse. Qui est root sur une machine disposant d'une voix contrôle OpsTend de toute façon.
+Les jetons d'API du compte continuent de fonctionner ; révoquez-les sous **Paramètres →
+Accès API** s'ils faisaient partie de la perte.
+
 Les passkeys ne sont pas encore prises en charge.
 
 ### Se connecter avec votre fournisseur d'identité
@@ -226,33 +248,32 @@ tâche a installé ses mises à jour.
 D'où vient le savoir sur les failles est un service système, décrit dans
 [Données de vulnérabilités](donnees-de-vulnerabilites.md) :
 
-- **Intégré** (par défaut) : le leader interroge lui-même osv.dev, le catalogue KEV de la
-  CISA et l'API EPSS. Les noms et versions des paquets installés quittent pour cela votre
-  réseau. Les images sont analysées par Trivy, qui tourne comme conteneur d'un digest
-  fixe sur la machine même du leader ; ainsi aucun scanner n'est installé nulle part, et
-  chaque image est nommée par le digest qui tourne réellement. Sa base de données se
-  trouve dans le volume `opstend-trivy-cache`.
-- **Un service de données de vulnérabilités**, géré par OpsTend ou le vôtre : l'analyse
-  n'interroge que ce service. Pour les images, Trivy ne fait alors que lister le contenu
-  (un document CycloneDX) et ne télécharge aucune base. Rien de l'analyse ne quitte votre
-  réseau ; un parc sans internet peut être analysé tant que le service a ses données.
+- Le [service de données de vulnérabilités](https://github.com/grethel-labs/advisories),
+  géré par OpsTend comme service système (une nouvelle installation le met en place
+  d'elle-même) ou le vôtre ailleurs. L'analyse n'interroge que ce service ; OpsTend n'a
+  pas de recherche propre. Pour les images, Trivy tourne comme conteneur d'un digest
+  fixe, ainsi aucun scanner n'est installé nulle part, et ne fait que lister le contenu
+  (un document CycloneDX) du digest qui tourne réellement ; il ne télécharge aucune base.
+  Rien de l'analyse ne quitte votre réseau ; un parc sans internet peut être analysé tant
+  que le service a ses données.
 
 Ce qui ne peut pas être vérifié n'est jamais montré comme sain : une image qui ne peut
-pas être analysée, un hôte qui ne répond pas, une distribution pour laquelle la source
-n'a pas de données (Fedora et Arch Linux ARM n'en ont nulle part ; Arch Linux seulement
-par son propre suivi de sécurité, avec la recherche intégrée) apparaissent chacun comme
-*Analyse de sécurité incomplète* avec la raison et quoi faire. Quand le service ne répond
-pas, un constat et un incident disent depuis quand et pourquoi ; ce qui était connu
-reste, et l'analyse utilise entre-temps la recherche intégrée, sauf si vous l'avez
-désactivée.
+pas être analysée, un hôte qui ne répond pas, une distribution pour laquelle le service
+n'a pas de données (Fedora et Arch Linux ARM n'en ont nulle part ; Arch Linux seulement dans un service qui copie son propre suivi de sécurité) apparaissent chacun comme
+*Analyse de sécurité incomplète* avec la raison et quoi faire. Sans données de
+vulnérabilités (pas de service, chargement en cours, pas de réponse), un constat et un
+incident indiquent *Données de vulnérabilités indisponibles depuis …* et pourquoi ; ce
+qui était connu reste, le durcissement des hôtes est toujours vérifié, et les mesures de
+protection fondées sur des constats connus continuent. OpsTend répare et déplace un
+service qu'il gère comme toute application.
 
 En plus des failles des paquets d'une image, l'analyse signale les **avis de sécurité du
 logiciel de l'application lui-même** qui concernent sa version en service : les avis de
-GitHub sur son dépôt source et les entrées d'OSV le concernant, lus quand OpsTend recherche
-de nouvelles versions (voir
+GitHub sur son dépôt source et les entrées d'OSV le concernant, que le service de données de
+vulnérabilités récupère quand OpsTend recherche de nouvelles versions (voir
 [Mises à jour des applications](mises-a-jour-applications.md#notes-de-version-et-avis-de-securite)).
 Ce sont des constats du même type, classés de la même façon ; GitHub et OSV n'apprennent
-que le nom du dépôt et la version en service. Une version qui en corrige un est proposée de
+du service que le nom du dépôt et la version en service. Une version qui en corrige un est proposée de
 façon plus urgente, jamais installée d'elle-même là où elle demanderait sinon.
 
 Un constat garde le jour où il a été vu pour la première fois. Un constat qu'une analyse
@@ -333,8 +354,8 @@ mémoire. OpsTend compte les requêtes à partir du journal d'accès à la place
 
 ## Secrets
 
-Les secrets des applications peuvent se trouver dans OpenBao au lieu du stockage
-d'OpsTend ; voir [Secrets et OpenBao](secrets.md).
+OpenBao garde les secrets des applications et des services ; OpsTend ne garde intégrées
+que ses propres données d'accès. Voir [Secrets et OpenBao](secrets.md).
 
 Un secret qu'OpsTend a généré pour une application (le mot de passe de sa propre page,
 par exemple) n'est montré qu'à un administrateur connecté à l'application web, jamais

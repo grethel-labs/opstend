@@ -30,7 +30,8 @@ providers stay selectable. What stays built in is **core**, not a twin of a serv
 
 - the CA for the nodes' mutual TLS;
 - the bootstrap that opens and restores OpenBao: OpsTend's own access data, which it
-  needs to sign people in, reach and change hosts, notify, and open or restore OpenBao;
+  needs to sign people in, reach and change hosts, notify, restore backups, and open or
+  restore OpenBao;
 - one local emergency sign-in;
 - the host agent and its Podman repair path, with the backups of every application on
   another host.
@@ -75,7 +76,11 @@ An adapter declares what it **provides** (`provides: [<slot>]`), and each slot h
 contract that anything filling it must keep
 ([Interfaces → Slot contracts](reference/interfaces.md#slot-contracts)). Services kept in
 their own repositories (advisories, inference) ship their adapters and reach OpsTend as
-ordinary adapter updates. **Not built:** adapters that declare what they **require**; an
+ordinary adapter updates. Adapters also say which fleet services they **use**. OpsTend
+gives the application the service address and its own key
+([Services an application uses](reference/interfaces.md#services-an-application-uses)).
+
+**Not built:** adapters that declare what they **require**; an
 application that requires OIDC getting a client created at the provider, filled in and
 removed with it; identity groups mapped to the roles of applications (they map to
 OpsTend's own roles); VMs as a runtime for services.
@@ -95,6 +100,27 @@ permission to have something done:
 
 Each permission names who, where, what and for how long; writing may need approval; all of
 it is logged.
+
+## System services in OpsTend's own containers
+
+Decided on 6 December 2026: system services run as OpsTend's own containers wherever that
+is possible and sensible, and OpsTend uses them itself. There is no double upkeep: a slot
+that a container run by OpsTend fills gets no built-in twin. Providers elsewhere stay
+selectable.
+
+- **Vulnerability data** is the first slot built this way: the advisories service, which
+  a new installation sets up by itself, or your own elsewhere. OpsTend's direct lookup
+  (osv.dev, KEV and EPSS asked by the leader) is removed, together with its fallback.
+  Without the service there is no data, and OpsTend says since when and why; known
+  findings and the protective steps that rest on them stay. Repairing or moving the
+  service needs no vulnerability data, so rule 1 above holds. See
+  [Vulnerability data](vulnerability-data.md); the status is in the roadmap.
+- Self-management sets up and repairs such services in the policy area **Set up and
+  repair system services**; with *Careful* it waits for an approval, and the automation
+  settings offer it right there. A switch that changes how an existing installation works
+  (from the removed lookup to the service) always waits for one.
+- The other slots follow one at a time; until a slot is switched, its row in the table
+  above stays as it is.
 
 ## Installing the AI service without AI
 

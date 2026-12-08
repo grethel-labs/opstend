@@ -161,6 +161,28 @@ für die ganze Flotte; Rechte je Standort gibt es noch nicht.
 - Ein Auftrag, der schon freigegeben war, läuft weiter, wenn die Person, die ihn
   freigegeben hat, entfernt wird.
 
+**Das Notfallkonto.** Ein lokaler Administrator ist das Notfallkonto: der erste
+Administrator aus der Einrichtung, in einer früheren Installation der älteste lokale
+Administrator (einmal automatisch markiert). **Einstellungen → Konten** kennzeichnet es.
+Es meldet sich mit einem hier gespeicherten Passwort an und funktioniert deshalb, wenn ein
+Identitätsanbieter ausfällt, auf einem vom Cluster abgeschnittenen Rechner und nach einer
+Wiederherstellung. Es lässt sich nicht entfernen oder herabstufen, auch nicht von einem
+anderen Administrator. Um es abzulösen, öffne **Ändern** bei einem anderen lokalen
+Administrator und mach dieses Konto zum Notfallkonto; es gibt immer genau eines. Weitere
+lokale Konten bleiben möglich: Nur dieses eine hat den zusätzlichen Schutz.
+
+**Passwort des einzigen Administrators verloren?** Führe `sudo opstend emergency-reset` in
+einem Terminal auf einem Rechner mit Stimme aus (`ssh -t` genügt). Nachdem du `reset`
+getippt hast, setzt der Befehl ein zufälliges Passwort für das Notfallkonto (`--user <name>`
+wählt einen anderen lokalen Administrator), schaltet dessen zweiten Faktor aus, beendet
+seine Sitzungen auf allen Knoten und zeigt das Passwort einmal an. Das Passwort wird nicht
+protokolliert und in keine Datei geschrieben; das Audit-Log vermerkt „root on this
+machine“, ohne das Passwort. Der Befehl braucht den laufenden Dienst und die Mehrheit des
+Clusters: Fehlt eines davon, sagt er es und ändert nichts. Ein Rechner an einem anderen
+Standort lehnt ihn ab. Wer auf einem Rechner mit Stimme root hat, beherrscht OpsTend
+sowieso. API-Tokens des Kontos gelten weiter; widerrufe sie unter **Einstellungen →
+API-Zugang**, falls sie zum Verlust gehören.
+
 Passkeys werden noch nicht unterstützt.
 
 ### Anmelden mit deinem Identitätsanbieter
@@ -225,33 +247,30 @@ ein Auftrag seine Updates installiert hat.
 Woher das Wissen über Schwachstellen kommt, ist ein Systemdienst, beschrieben unter
 [Schwachstellendaten](schwachstellendaten.md):
 
-- **Eingebaut** (Standard): Der Leader fragt osv.dev, den KEV-Katalog der CISA und die
-  EPSS-API selbst. Die Namen und Versionen installierter Pakete verlassen dafür dein
-  Netz. Images scannt Trivy, das als Container mit festem Digest auf dem eigenen Rechner
-  des Leaders läuft; so wird nirgends ein Scanner installiert, und jedes Image wird mit
-  dem Digest benannt, der tatsächlich läuft. Seine Datenbank liegt im Volume
-  `opstend-trivy-cache`.
-- **Ein Schwachstellendienst**, von OpsTend betrieben oder dein eigener: Der Scan fragt
-  nur diesen Dienst. Für Images listet Trivy dann nur den Inhalt auf (ein
-  CycloneDX-Dokument) und lädt keine Datenbank herunter. Nichts aus dem Scan verlässt
-  dein Netz; eine Flotte ohne Internet lässt sich scannen, solange der Dienst seine Daten
-  hat.
+- Der [Schwachstellendienst](https://github.com/grethel-labs/advisories), von OpsTend als
+  Systemdienst betrieben (eine neue Installation richtet ihn selbst ein) oder dein
+  eigener anderswo. Der Scan fragt nur diesen Dienst; OpsTend hat keine eigene Abfrage.
+  Für Images läuft Trivy als Container mit festem Digest, so wird nirgends ein Scanner
+  installiert, und listet nur den Inhalt (ein CycloneDX-Dokument) des Digests auf, der
+  tatsächlich läuft; es lädt keine Datenbank herunter. Nichts aus dem Scan verlässt dein
+  Netz; eine Flotte ohne Internet lässt sich scannen, solange der Dienst seine Daten hat.
 
 Was sich nicht prüfen lässt, wird nie als sauber gezeigt: Ein Image, das sich nicht
-scannen lässt, ein Host, der nicht antwortet, eine Distribution, für die die Quelle keine
-Daten hat (für Fedora und Arch Linux ARM gibt es nirgends welche; für Arch Linux nur über
-seinen eigenen Security Tracker, mit der eingebauten Abfrage), erscheinen jeweils als
-*Sicherheitsscan unvollständig* mit dem Grund und dem, was zu tun ist. Antwortet der
-Dienst nicht, sagen ein Befund und eine Störung, seit wann und warum; was bekannt war,
-bleibt, und der Scan nutzt so lange die eingebaute Abfrage, außer du hast das
-abgeschaltet.
+scannen lässt, ein Host, der nicht antwortet, eine Distribution, für die der Dienst keine
+Daten hat (für Fedora und Arch Linux ARM gibt es nirgends welche; für Arch Linux nur in einem Dienst, der seinen eigenen Security Tracker spiegelt), erscheinen jeweils als
+*Sicherheitsscan unvollständig* mit dem Grund und dem, was zu tun ist. Ohne
+Schwachstellendaten (kein Dienst, lädt noch, antwortet nicht) sagen ein Befund und eine
+Störung *Schwachstellendaten nicht verfügbar seit …* und warum; was bekannt war, bleibt,
+die Hosts werden weiter auf Härtung geprüft, und schützende Schritte, die auf bekannten
+Befunden beruhen, gehen weiter. Einen Dienst, den OpsTend betreibt, repariert und
+verschiebt es wie jede Anwendung.
 
 Neben den Lücken in den Paketen eines Images meldet der Scan die **Sicherheitsmeldungen der
 Software der Anwendung selbst**, von denen ihre laufende Version betroffen ist: die
 Sicherheitsmeldungen von GitHub zu ihrem Quell-Repository und die Einträge von OSV dazu,
-gelesen, wenn OpsTend nach neuen Versionen sucht (siehe
+die der Schwachstellendienst holt, wenn OpsTend nach neuen Versionen sucht (siehe
 [Anwendungs-Updates](anwendungs-updates.md#versionshinweise-und-sicherheitsmeldungen)). Sie
-sind Befunde derselben Art und werden gleich sortiert; GitHub und OSV erfahren dafür den
+sind Befunde derselben Art und werden gleich sortiert; GitHub und OSV erfahren vom Dienst dafür den
 Namen des Repositorys und die laufende Version, sonst nichts. Eine Version, die eine behebt,
 wird dringender angeboten, nie von selbst installiert, wo sie sonst fragen würde.
 
@@ -332,8 +351,8 @@ Anfragen stattdessen aus dem Zugriffslog.
 
 ## Geheimnisse
 
-Die Geheimnisse von Anwendungen können in OpenBao statt in OpsTends eigenem Speicher
-liegen; siehe [Geheimnisse und OpenBao](geheimnisse.md).
+OpenBao hält die Geheimnisse von Anwendungen und Diensten; OpsTend behält nur seine
+eigenen Zugangsdaten fest eingebaut. Siehe [Geheimnisse und OpenBao](geheimnisse.md).
 
 Ein Geheimnis, das OpsTend für eine Anwendung erzeugt hat (zum Beispiel das Passwort
 ihrer eigenen Seite), wird nur einem Administrator gezeigt, der in der Web-App angemeldet

@@ -55,7 +55,7 @@ primero en un sandbox.
 | [Inference (GPU)](https://github.com/grethel-labs/inference) | Modelos de lenguaje en tu propio hardware tras una API compatible con OpenAI (llama.cpp). Se ejecuta en una GPU mediante Vulkan. |
 | [Jellyfin](https://jellyfin.org) | Servidor multimedia para películas, series, música y fotos. |
 | [Mosquitto MQTT](https://mosquitto.org) | Broker MQTT para sensores y domótica. |
-| [OpenBao](https://openbao.org) | Almacén de secretos (la bifurcación libre de Vault) para los secretos de tus aplicaciones. |
+| [OpenBao](https://openbao.org) | Almacén de secretos (la bifurcación libre de Vault) que guarda los secretos de tus aplicaciones y servicios. OpsTend lo ejecuta como servicio del sistema. |
 | [Paperless-ngx](https://docs.paperless-ngx.com) | Escanea, reconoce y archiva documentos. |
 | [Public entry (Caddy)](https://caddyserver.com) | La única puerta desde fuera. Sirve tus aplicaciones con sus nombres de host por HTTPS y obtiene sus certificados. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Supervisa sitios web y servicios y te avisa cuando fallan. |

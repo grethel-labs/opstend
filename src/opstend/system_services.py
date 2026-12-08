@@ -58,8 +58,6 @@ class Provider(StrEnum):
 # An application in one of these states does not serve its slot now.
 DOWN = {WorkloadState.STOPPED, WorkloadState.FAILED, WorkloadState.EXPIRED}
 DEFAULT_PORTS = {"https": 443, "http": 80, "smtp": 25}
-# How a slot's own settings name their provider.
-KINDS = {"builtin": Provider.BUILTIN, "managed": Provider.MANAGED, "external": Provider.EXTERNAL}
 
 
 def titles() -> dict[Slot, str]:
@@ -220,61 +218,32 @@ def _secrets(f: _Fleet) -> Filled:
     from opstend import secretstore
     from opstend.secrets import HELD_OUTSIDE
 
+    kind, description, link = secretstore.slot_state(f.rt)
+    provider = Provider(kind)
     settings = secretstore.load(f.rt)
-    link = "/settings?tab=secrets"
-    runs = f.workload(settings.workload) if settings.provider == "managed" else None
+    runs = f.workload(settings.workload) if provider == Provider.MANAGED else None
     using = [runs] if runs is not None else []
-    if settings.provider == "builtin":
-        return Filled(Provider.BUILTIN, [tr("Stored encrypted in the cluster.")], link)
-    if not settings.active:
-        # Set up, but the secrets of applications were not moved there (or moved back).
-        return Filled(
-            Provider.BUILTIN,
-            [
-                tr("Stored encrypted in the cluster."),
-                tr(
-                    "OpenBao on {host} is set up, but the secrets of applications are not "
-                    "moved into it.",
-                    host=f.host_name(runs) if runs else _server(settings.address),
-                )
-                if settings.provider == "managed"
-                else tr(
-                    "Your OpenBao or Vault at {server} is connected, but the secrets of "
-                    "applications are not moved into it.",
-                    server=_server(settings.address),
-                ),
-            ],
-            link,
+    sentences = [description]
+    if provider in (Provider.MANAGED, Provider.EXTERNAL):
+        if provider == Provider.EXTERNAL and settings.address:
+            sentences[0] = tr(
+                "Your own OpenBao or Vault at {server} holds the secrets of applications and "
+                "services.",
+                server=_server(settings.address),
+            )
+        sentences.append(
+            tr(
+                "OpsTend's own access to it stays in the built-in store, so restoring it "
+                "never depends on it."
+            )
         )
-    sentences = [
-        tr(
-            "OpenBao, run by OpsTend on {host}, holds the secrets of applications.",
-            host=f.host_name(runs) if runs else _server(settings.address),
-        )
-        if settings.provider == "managed"
-        else tr(
-            "Your own OpenBao or Vault at {server} holds the secrets of applications.",
-            server=_server(settings.address),
-        ),
-        tr(
-            "OpsTend's own access to it stays in the built-in store, so restoring it "
-            "never depends on it."
-        ),
-    ]
-    keep = secretstore.providers(f.rt)
-    docs = [
-        d
-        for d in f.rt.store.list("secret")
-        if str(d.get("owner", "")).startswith("workload/") and str(d.get("owner")) not in keep
-    ]
+    docs = secretstore.movable(f.rt)
     left = sum(1 for d in docs if d.get("held") != HELD_OUTSIDE)
-    if docs and left:
+    if left:
         sentences.append(
             tr("Still in the built-in store: {n} of {total}.", n=left, total=len(docs))
         )
-    sentences += f.down(using)
-    kind = KINDS.get(settings.provider, Provider.NONE)
-    return Filled(kind, sentences, link, using)
+    return Filled(provider, sentences + f.down(using), link, using)
 
 
 def _identity(f: _Fleet) -> Filled:
@@ -340,11 +309,10 @@ def _backups(f: _Fleet) -> Filled:
 def _vulnerability_data(f: _Fleet) -> Filled:
     from opstend import vulndata
 
+    kind, description = vulndata.describe(f.rt)
+    provider = Provider(kind)
     settings = vulndata.load(f.rt)
-    if settings.provider == "builtin":
-        _, sentence = vulndata.describe(f.rt)
-        return Filled(Provider.BUILTIN, [sentence], "/security")
-    runs = f.workload(settings.workload) if settings.provider == "managed" else None
+    runs = f.workload(settings.workload) if provider == Provider.MANAGED else None
     using = [runs] if runs is not None else []
     sentences = [
         tr(
@@ -353,17 +321,11 @@ def _vulnerability_data(f: _Fleet) -> Filled:
             address=settings.address,
         )
         if runs is not None
-        else vulndata.describe(f.rt)[1],
-        tr(
-            "If it does not answer, OpsTend asks osv.dev, the CISA KEV catalog and EPSS "
-            "directly meanwhile."
-        )
-        if settings.fallback
-        else tr("If it does not answer, no new flaws are found until it is back."),
-        *f.down(using),
+        else description
     ]
-    kind = KINDS.get(settings.provider, Provider.NONE)
-    return Filled(kind, sentences, "/security", using)
+    if provider != Provider.NONE and (gap := vulndata.gap_sentence(f.rt)):
+        sentences.append(gap)
+    return Filled(provider, sentences + f.down(using), "/security", using)
 
 
 def _notifications(f: _Fleet) -> Filled:
@@ -500,7 +462,11 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
         ]
         kind, detail = filled.provider, filled.detail
         # An application that fills a slot counts, even if nothing is pointed at it yet.
-        if apps and kind in (Provider.NONE, Provider.PLANNED):
+        if (
+            apps
+            and kind in (Provider.NONE, Provider.PLANNED)
+            and slot not in (Slot.SECRETS, Slot.VULNERABILITY_DATA)
+        ):
             kind = Provider.MANAGED
             detail = " ".join(
                 [tr("Installed; nothing uses it yet."), *([] if filled.idle else filled.sentences)]

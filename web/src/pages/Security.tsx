@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type Finding, type Insight } from "../api";
 import { Card, Empty, Kpi, Loading, Pill } from "../components/ui";
 import { href, useCan, useData, useLang, useT, when, useTn } from "../lib";
-import { type ScanSource, useSourceLine } from "./VulnerabilityData";
+import { type ScanSource, useSourceLine, useUnavailable } from "./VulnerabilityData";
 
 export function Security() {
   const t = useT();
@@ -10,6 +10,7 @@ export function Security() {
   const lang = useLang();
   const canScan = useCan("operator");
   const line = useSourceLine();
+  const unavailable = useUnavailable();
   const { data, reload } = useData<{ findings: Finding[]; network: Insight[]; resolved: Finding[]; source: ScanSource }>("/api/security");
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
@@ -46,7 +47,9 @@ export function Security() {
       <div className="stack" data-testid="scan-source">
         <p className="small"><b>{t("Vulnerability data")}:</b> {line(source)} <a href={href("/apps?tab=system")}>{t("Change the source")}</a></p>
         {source.incomplete > 0 && <p className="small muted">{tn("{count} host or application could not be checked completely; it is listed below as incomplete.", "{count} hosts or applications could not be checked completely; they are listed below as incomplete.", source.incomplete)}</p>}
-        {source.problem && <div className="banner warn small">{source.problem}</div>}
+        {source.unreachable_since
+          ? <div className="banner warn small" data-testid="vulnerability-unavailable">{unavailable(source.unreachable_since, source.problem)}</div>
+          : source.problem && <div className="banner warn small">{source.problem}</div>}
         {note && <div className="banner warn small">{note}</div>}
       </div>
       <div className="grid cols-4">
@@ -56,7 +59,7 @@ export function Security() {
         <Kpi label={t("Hardening")} value={by("hardening").length} hint={t("open items")} />
       </div>
       <Card title={t("Findings by urgency")} flush>
-        {f.length === 0 && <Empty>{t("No open findings.")}</Empty>}
+        {f.length === 0 && <Empty>{source.unreachable_since ? t("No open findings are known, but without vulnerability data new flaws are not found.") : t("No open findings.")}</Empty>}
         {f.map((x) => (
           <div key={x.id} className={`item sev-stripe ${x.severity}`} data-zorec={`finding-${x.id}`}>
             <div className="row between">

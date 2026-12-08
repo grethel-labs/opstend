@@ -13,7 +13,8 @@ the last section.
 | --- | --- |
 | Root on every machine | The agent on each machine (`opstend-agent`, root, Unix socket) |
 | Data of applications | Volumes on the machines, backups (local and outside the fleet) |
-| Secrets: passwords of applications, Proxmox accounts and network sources (UniFi, SNMP, OPNsense, OpenWrt, MikroTik), tokens, the data key | Encrypted in the replicated store; the data key in `/etc/opstend/secrets` |
+| Secrets of applications and services (passwords, keys of AI providers) | In OpenBao: its volume and its backups |
+| OpsTend's own access data: Proxmox accounts and network sources (UniFi, SNMP, OPNsense, OpenWrt, MikroTik), tokens, the way into OpenBao; the data key | Encrypted in the replicated store; the data key in `/etc/opstend/secrets` |
 | Control of the fleet | Accounts and sessions, API tokens, AI accesses, the cluster's certificates |
 | Integrity of OpsTend itself | Signed releases, the installation under `/opt/opstend` (root) |
 

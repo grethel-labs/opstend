@@ -1,3 +1,4 @@
+import { SystemApprovals } from "../components/SystemApprovals";
 import { Card, Loading, Pill } from "../components/ui";
 import { href, useData, useT } from "../lib";
 
@@ -19,6 +20,8 @@ export function SystemServices() {
   // What a person must know about an application next to its name.
   const down: Record<string, string> = { stopped: t("Stopped"), failed: t("Failed"), expired: t("Expired") };
   return (
+    <>
+    <SystemApprovals />
     <Card title={t("System services")} sub={t("What the system itself needs. Each place is filled by something built in, an application OpsTend runs, or somebody else's service.")} flush>
       <ul className="slots">
         {data.map((s) => (
@@ -40,5 +43,6 @@ export function SystemServices() {
         ))}
       </ul>
     </Card>
+    </>
   );
 }
