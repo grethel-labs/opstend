@@ -152,7 +152,7 @@ class Recorder:
             for may in ("true", "false"):
                 self.read(f"/api/cluster/nodes/{enc(node['id'])}/controller?may={may}")
         for i in ids(lists["/api/workloads"]):
-            for part in ("", "/backups", "/recovery", "/updates", "/move-targets", "/publications"):
+            for part in ("", "/backups", "/recovery", "/updates", "/move-targets", "/publications", "/emergency"):
                 self.read(f"/api/workloads/{i}{part}")
         # Every way the network map can be asked for.
         layers = ["access", "network", "physical"]
