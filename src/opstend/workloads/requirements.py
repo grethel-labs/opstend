@@ -107,10 +107,9 @@ def check(w: Workload, host: Host, staying: bool = False) -> list[dict[str, Any]
                     p.part,
                     "cpu_features",
                     "unmet" if missing else "met",
-                    tr(
-                        "its processor lacks {features}",
-                        features=", ".join(missing or needs.cpu_features),
-                    ),
+                    tr("its processor lacks {features}", features=", ".join(missing))
+                    if missing
+                    else tr("its processor has {features}", features=", ".join(needs.cpu_features)),
                 )
         if needs.os and needs.os.podman_min:
             wanted = needs.os.podman_min
@@ -168,19 +167,23 @@ def check(w: Workload, host: Host, staying: bool = False) -> list[dict[str, Any]
                     "unknown",
                     tr("whether it reaches {name} has not been checked yet", name=name),
                 )
+            elif seen:
+                add(p.part, "reach", "met", tr("it reaches {name}", name=name))
             else:
-                add(p.part, "reach", "met" if seen else "unmet",
-                    tr("it cannot reach {name}", name=name))  # fmt: skip
+                add(p.part, "reach", "unmet", tr("it cannot reach {name}", name=name))
         for key, value in needs.labels.items():
             label = f"{key}={value}"
             if facts.labels is None:
                 add(p.part, "labels", "unknown", tr("its node's labels have not been read yet"))
             else:
+                has = facts.labels.get(key) == value
                 add(
                     p.part,
                     "labels",
-                    "met" if facts.labels.get(key) == value else "unmet",
-                    tr("its node has no label {label}", label=label),
+                    "met" if has else "unmet",
+                    tr("its node has the label {label}", label=label)
+                    if has
+                    else tr("its node has no label {label}", label=label),
                 )
     asking = [p for p in w.needs.parts if p.requires.storage_gb]
     if asking and not staying:
@@ -190,13 +193,16 @@ def check(w: Workload, host: Host, staying: bool = False) -> list[dict[str, Any]
         if facts.storage_free_gb is None:
             add(part, "storage", "unknown", tr("its free space has not been read yet"))
         else:
+            free = facts.storage_free_gb
             add(
                 part,
                 "storage",
-                "met" if facts.storage_free_gb >= needed else "unmet",
-                tr(
+                "met" if free >= needed else "unmet",
+                tr("{free} GB free for containers, {needed} GB needed", free=free, needed=needed)
+                if free >= needed
+                else tr(
                     "only {free} GB free for containers, {needed} GB needed",
-                    free=facts.storage_free_gb,
+                    free=free,
                     needed=needed,
                 ),
             )

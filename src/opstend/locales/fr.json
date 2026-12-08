@@ -3503,5 +3503,9 @@
  "{host} has not answered for 10 minutes. {name} needs {needs}. There is no other host in the fleet. It starts again by itself when {host} is back.": "{host} ne répond plus depuis 10 minutes. {name} a besoin de {needs}. Il n'y a pas d'autre hôte dans le parc. Elle redémarre d'elle-même au retour de {host}.",
  "{host} is no longer part of the fleet. {name} needs {needs}. No other host qualifies: {hosts}.": "{host} ne fait plus partie du parc. {name} a besoin de {needs}. Aucun autre hôte ne convient : {hosts}.",
  "{host} is no longer part of the fleet. {name} needs {needs}. There is no other host in the fleet.": "{host} ne fait plus partie du parc. {name} a besoin de {needs}. Il n'y a pas d'autre hôte dans le parc.",
- "Podman is not installed on it yet: it is installed with the application, and its version must then be {needed} or newer": "Podman n'y est pas encore installé : il est installé avec l'application et doit alors être en version {needed} ou plus récente"
+ "Podman is not installed on it yet: it is installed with the application, and its version must then be {needed} or newer": "Podman n'y est pas encore installé : il est installé avec l'application et doit alors être en version {needed} ou plus récente",
+ "its processor has {features}": "son processeur a {features}",
+ "it reaches {name}": "il atteint {name}",
+ "its node has the label {label}": "son nœud a le libellé {label}",
+ "{free} GB free for containers, {needed} GB needed": "{free} Go libres pour les conteneurs, il en faut {needed} Go"
 }

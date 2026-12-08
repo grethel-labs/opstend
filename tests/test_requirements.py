@@ -259,6 +259,23 @@ def test_every_unmet_or_unknown_requirement_keeps_the_host_out_and_says_why(
             assert i18n.localize(check["text"], lang) != text, (lang, text)
 
 
+def test_a_requirement_that_is_met_is_not_worded_as_lacking():
+    """The API and the AI tools hand on every check, also the met ones."""
+    w = adapter(ENGINE + "").instantiate("engine", "Engine", {}, {})
+    w.needs.parts[0].requires.labels = {"tier": "test"}
+    found = judged(w, host(fact=facts(labels={"tier": "test"})))
+    assert found.fits, found.reasons
+    met = {c["kind"]: c["text"] for c in found.checks if c["outcome"] == "met"}
+    assert str(met["reach"]) == "it reaches huggingface.co"
+    assert str(met["cpu_features"]) == "engine: its processor has avx2"
+    assert str(met["storage"]) == "engine: 500 GB free for containers, 40 GB needed"
+    assert str(met["labels"]) == "its node has the label tier=test"
+    for lang in i18n.languages():
+        if lang != "en":
+            for kind in ("reach", "cpu_features", "storage", "labels"):
+                assert i18n.localize(met[kind], lang) != str(met[kind]), (lang, kind)
+
+
 def test_a_host_without_podman_is_offered_and_told_what_it_will_need():
     """Podman is installed with the first application of a host, so a host that has none
     yet must not be left out: no application with a Podman version could ever be the first."""
