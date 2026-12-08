@@ -198,6 +198,8 @@ OWN_ENDPOINT = frozenset(
         "adapter.build",
         "cluster.remove_node",
         "cluster.replace_node",
+        "emergency.grant",
+        "emergency.revoke",
         "model_service.connect",
         "model_service.forget",
         "model_service.start",
@@ -231,6 +233,7 @@ OWN_ENDPOINT = frozenset(
 ADMIN_ONLY = frozenset(
     {
         "cluster.remove_node",
+        "emergency.grant",
         "model_service.connect",
         "model_service.forget",
         "vpn.access",
@@ -857,6 +860,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 )
             ),
         ),
+        "emergency.grant": (Category.DEPLOY, lambda p: _emergency_effect(store, p)),
+        "emergency.revoke": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "{workload} may no longer use the emergency path of the AI gateway",
+                workload=w(p),
+            ),
+        ),
         "model_service.forget": (
             Category.DEPLOY,
             lambda p: tr(
@@ -1143,7 +1154,23 @@ def _ai_facts(s: Store) -> list[Any]:
     return [sorted(p.get("id", "") for p in ai.get("providers") or []), ai.get("active")]
 
 
+def _emergency_facts(p: dict[str, Any], s: Store) -> list[Any]:
+    """A grant approved for one key, one set of decisions and the switch as it was."""
+    app = s.get("workload", str(p.get("workload"))) or {}
+    return [app.get("wiring"), app.get("emergency"), s.meta("emergency.off") or ""]
+
+
+def _emergency_effect(store: Store, p: dict[str, Any]) -> str:
+    from opstend.workloads import emergency
+
+    try:
+        return str(emergency.describe_grant(store, p))
+    except emergency.Failed as exc:
+        raise JobError(exc.args[0]) from exc
+
+
 FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
+    "emergency.grant": _emergency_facts,
     "cluster.remove_node": _removal_facts,
     "adapter.build": _build_facts,
     "workload.restore": _backup_facts,
@@ -1731,6 +1758,7 @@ class LiveBackend:
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.uses: Any = None  # set by the runtime: (what, params) -> result
+        self.emergency: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
         self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
         self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
@@ -1817,6 +1845,8 @@ class LiveBackend:
             return dict(await self.entry("run", action, p, {}))
         if action.startswith("model_service."):
             return dict(await self.model_service(action, p))
+        if action.startswith("emergency."):
+            return dict(await self.emergency(action, p))
         if action.startswith("vulnerability_data."):
             return dict(await self.vulnerability(action, p))
         if action in ("router.block", "router.unblock"):

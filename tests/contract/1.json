@@ -355,6 +355,12 @@
    ],
    "body": []
   },
+  "GET /api/workloads/{workload_id}/emergency": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
   "GET /api/workloads/{workload_id}/move-targets": {
    "required": [
     "path:workload_id"
@@ -718,6 +724,14 @@
    "required": [],
    "body": [
     "your_password"
+   ]
+  },
+  "POST /api/emergency/switch": {
+   "required": [
+    "body:on"
+   ],
+   "body": [
+    "on"
    ]
   },
   "POST /api/guests/{guest_id}/jobs": {
@@ -1342,6 +1356,41 @@
     "path:workload_id"
    ],
    "body": []
+  },
+  "POST /api/workloads/{workload_id}/emergency": {
+   "required": [
+    "path:workload_id",
+    "body:alias",
+    "body:app",
+    "body:chain"
+   ],
+   "body": [
+    "alias",
+    "app",
+    "ask_first",
+    "chain",
+    "secrets"
+   ]
+  },
+  "POST /api/workloads/{workload_id}/emergency/approve": {
+   "required": [
+    "path:workload_id",
+    "body:app"
+   ],
+   "body": [
+    "alias",
+    "app"
+   ]
+  },
+  "POST /api/workloads/{workload_id}/emergency/remove": {
+   "required": [
+    "path:workload_id",
+    "body:app"
+   ],
+   "body": [
+    "alias",
+    "app"
+   ]
   },
   "POST /api/workloads/{workload_id}/rewire": {
    "required": [

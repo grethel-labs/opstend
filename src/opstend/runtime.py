@@ -117,6 +117,7 @@ from opstend.vpn.manager import (
     status_on,
 )
 from opstend.workloads import (
+    emergency,
     fence,
     holdback,
     outside,
@@ -147,6 +148,7 @@ FEATURES = [
     PSK_FEATURE,
     uses.FEATURE,
     requirements.FEATURE,
+    emergency.FEATURE,
     selfupdate.RUNTIME_FEATURE,
 ]
 if tlsgroups.hybrid_available():
@@ -331,6 +333,7 @@ class Runtime:
         if isinstance(self.backend, actions.LiveBackend):
             self.backend.node_update = self._node_update
             self.backend.uses = partial(uses.action, self)
+            self.backend.emergency = partial(emergency.action, self)
             self.backend.voters = lambda: list(self.raft.voters)
             self.backend.consensus = self.raft
             self.backend.pull = self.pull_volume
@@ -2088,6 +2091,8 @@ class Runtime:
                 )
             )
         found += self._uses_incidents()
+        if not self.demo:
+            found += await emergency.look(self)
         if (unreachable := self.vulnerability_data_incident()) is not None:
             found.append(unreachable)
         await self._publish_incidents(found)
