@@ -1286,7 +1286,14 @@ def routes(
                 tr("Take {name} into operation", name=prod.name),
                 f"workload/{prod.id}",
                 [
-                    Step(action="workload.deploy", params={"workload": prod.id, "host": w.host_id}),
+                    Step(
+                        action="workload.deploy",
+                        params={
+                            "workload": prod.id,
+                            "host": w.host_id,
+                            "from_sandbox": w.id,
+                        },
+                    ),
                     Step(action="workload.remove", params={"workload": w.id, "purge": True}),
                     *(Step(action="publication.publish", params=p) for p in publish),
                 ],

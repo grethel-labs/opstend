@@ -21,6 +21,7 @@ import httpx
 
 from opstend import hostpower, i18n
 from opstend.adapters.base import Compute, GuestAction
+from opstend.adapters.runner import Runner
 from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError
 from opstend.core.models import Guest, GuestKind, GuestState, Health
 from opstend.core.policy import Category
@@ -2249,6 +2250,8 @@ class LiveBackend:
         if action == "workload.first_start":
             return await self._first_start(wl, doc, runner, p)
         if action == "workload.deploy":
+            if p.get("from_sandbox"):
+                return await self._deploy_from_sandbox(wl, runner, p)
             host = Host.model_validate(self.store.get("host", host_id))
             devices, missing = match_devices(wl.devices, host.devices, wl.id)
             if missing:
@@ -2339,6 +2342,37 @@ class LiveBackend:
                 return dict(await self.backup_ops().purge(wl))
         await self._save_workload(doc)
         return {}
+
+    async def _deploy_from_sandbox(
+        self, workload: Any, runner: Runner, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Release the sandbox's ports for production and put it back if starting fails."""
+        from opstend.workloads import manager
+        from opstend.workloads.models import Environment, Workload, WorkloadState
+
+        sandbox_id = str(params["from_sandbox"])
+        doc = self.store.get("workload", sandbox_id)
+        if not doc:
+            raise RuntimeError(tr("The application no longer exists."))
+        sandbox = Workload.model_validate(doc)
+        if (
+            sandbox.environment != Environment.SANDBOX
+            or (sandbox.sandbox_of or sandbox.id.removesuffix("-sbx")) != workload.id
+            or sandbox.host_id != workload.host_id
+        ):
+            raise RuntimeError(tr("Only sandboxes can be taken into operation."))
+        start = {k: v for k, v in params.items() if k != "from_sandbox"}
+        if sandbox.state != WorkloadState.TESTING:
+            return await self._workload("workload.deploy", start)
+        await self._power(sandbox, runner, "stop")
+        try:
+            return await self._workload("workload.deploy", start)
+        except Exception:
+            # A failed check can leave the production containers running. Keep any
+            # volumes and remove its containers before putting the sandbox back.
+            await manager.remove(workload, runner, False)
+            await self._power(sandbox, runner, "start")
+            raise
 
     async def _first_start(
         self, wl: Any, doc: dict[str, Any], runner: Any, p: dict[str, Any]

@@ -171,6 +171,7 @@ def test_workload_sandbox_install_and_promotion(client):
     client.rt.store.put("workload", "safe-sbx", {**stored, "has_data": True})
     promo = client.post("/api/workloads/safe-sbx/actions", json={"action": "promote"}).json()
     assert not client.rt.store.get("workload", "safe")["has_data"]
+    assert promo["steps"][0]["params"]["from_sandbox"] == "safe-sbx"
     client.post(f"/api/jobs/{promo['id']}/approve", json={"fingerprint": promo["fingerprint"]})
     _wait_job(client, promo["id"])
     states = {w["id"]: w["state"] for w in client.get("/api/workloads").json()}
