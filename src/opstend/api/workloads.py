@@ -1268,8 +1268,10 @@ def routes(
                 raise HTTPException(409, tr("{id} is already in operation.", id=prod.id))
             during_removal(prod.id, original)
             if original:
-                prod.network = Workload.model_validate(original).network
-                prod.connections = Workload.model_validate(original).connections
+                previous = Workload.model_validate(original)
+                prod.network = previous.network
+                prod.connections = previous.connections
+                prod.has_data = previous.has_data
             prod.host_id = w.host_id
             await rt.write(
                 {

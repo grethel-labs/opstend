@@ -376,6 +376,7 @@ def promote(sandbox: Workload) -> Workload:
         id=sandbox.sandbox_of or sandbox.id.removesuffix("-sbx"),
         environment=Environment.PRODUCTION,
         state=WorkloadState.DRAFT,
+        has_data=False,
         expires_at=None,
         sandbox_of=None,
         name=sandbox.name.replace(" (Sandbox)", ""),
