@@ -166,7 +166,12 @@ def test_workload_sandbox_install_and_promotion(client):
     secret_id = wl["secrets"]["ADMIN_TOKEN"]
     assert client.rt.vault.reveal(secret_id) == "correct horse"
     assert "correct horse" not in str(client.rt.store.get("secret", secret_id))
+    # A running sandbox has its own data, which is not the production application's data.
+    stored = client.rt.store.get("workload", "safe-sbx")
+    client.rt.store.put("workload", "safe-sbx", {**stored, "has_data": True})
     promo = client.post("/api/workloads/safe-sbx/actions", json={"action": "promote"}).json()
+    assert not client.rt.store.get("workload", "safe")["has_data"]
+    assert promo["steps"][0]["params"]["from_sandbox"] == "safe-sbx"
     client.post(f"/api/jobs/{promo['id']}/approve", json={"fingerprint": promo["fingerprint"]})
     _wait_job(client, promo["id"])
     states = {w["id"]: w["state"] for w in client.get("/api/workloads").json()}

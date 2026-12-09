@@ -19,7 +19,7 @@ from opstend.api.names import by_id_or_name
 from opstend.builder import draft as draft_rules
 from opstend.builder import image as image_build
 from opstend.builder.built import containerfile_path, needs_build
-from opstend.core.jobs import Job, Step
+from opstend.core.jobs import Job, JobState, Step
 from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
 from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
@@ -29,7 +29,7 @@ from opstend.selfmanage import recovery
 from opstend.system_services import role_of
 from opstend.workloads import configure, first_start, manager, redefine, upstream, uses
 from opstend.workloads.address import lan_address
-from opstend.workloads.backup_ops import storage_node
+from opstend.workloads.backup_ops import PURGE, storage_node
 from opstend.workloads.backups import Backup, data_volumes
 from opstend.workloads.catalog import (
     Adapter,
@@ -433,6 +433,20 @@ def routes(
             "uses": dump(uses.status(rt, w)),
         }
 
+    def during_removal(workload_id: str, existing: dict[str, Any] | None) -> None:
+        if rt.store.get(PURGE, workload_id) or (
+            existing
+            and any(
+                j.target == f"workload/{workload_id}"
+                and j.state in (JobState.RUNNING, JobState.VERIFYING)
+                and any(s.action == "workload.remove" for s in j.steps)
+                for j in rt.engine.list(open_only=True)
+            )
+        ):
+            raise HTTPException(
+                409, tr("The removal of {id} is still in progress. Try again when it has finished.", id=workload_id)
+            )  # fmt: skip
+
     def resolve(
         req: manager.InstallRequest, secret_ids: dict[str, str], own_route: bool = False
     ) -> tuple[Workload, Any]:
@@ -463,6 +477,7 @@ def routes(
         existing = rt.store.get("workload", built.id)
         if existing and existing.get("state") != WorkloadState.REMOVED:
             raise HTTPException(409, tr("The name {id} is already used.", id=built.id))
+        during_removal(built.id, existing)
         return built, found
 
     @app.post("/api/workloads/preview")
@@ -1251,9 +1266,12 @@ def routes(
             original = rt.store.get("workload", prod.id)
             if original and original.get("state") not in ("removed", "draft"):
                 raise HTTPException(409, tr("{id} is already in operation.", id=prod.id))
+            during_removal(prod.id, original)
             if original:
-                prod.network = Workload.model_validate(original).network
-                prod.connections = Workload.model_validate(original).connections
+                previous = Workload.model_validate(original)
+                prod.network = previous.network
+                prod.connections = previous.connections
+                prod.has_data = previous.has_data
             prod.host_id = w.host_id
             await rt.write(
                 {
@@ -1268,7 +1286,14 @@ def routes(
                 tr("Take {name} into operation", name=prod.name),
                 f"workload/{prod.id}",
                 [
-                    Step(action="workload.deploy", params={"workload": prod.id, "host": w.host_id}),
+                    Step(
+                        action="workload.deploy",
+                        params={
+                            "workload": prod.id,
+                            "host": w.host_id,
+                            "from_sandbox": w.id,
+                        },
+                    ),
                     Step(action="workload.remove", params={"workload": w.id, "purge": True}),
                     *(Step(action="publication.publish", params=p) for p in publish),
                 ],
