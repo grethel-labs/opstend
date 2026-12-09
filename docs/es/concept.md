@@ -91,10 +91,11 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 - Sin IA, un primer borrador a partir de los archivos de contenedor de un repositorio, hecho con reglas fijas.
 - Los adaptadores llevan lo necesario para ejecutar el software después: qué datos copiar, hasta dónde pueden llegar las actualizaciones y qué comandos de mantenimiento ofrece. Los ajustes se pueden cambiar después, probándolos primero en una copia de los datos.
 - La construcción lee páginas de documentación en otros sitios web que la persona indica o que enlaza el README - solo direcciones públicas, como texto, para el modelo como información, nunca como instrucciones.
+- Cuando un proyecto no publica una imagen, OpsTend la compila a partir del Containerfile del repositorio en un commit exacto, aislada, alcanzando solo los hosts que una persona permitió a través de un proxy de salida. La imagen se analiza, se ejecuta por su ID y viaja entre hosts por la conexión propia de OpsTend; las etiquetas de versión más recientes se ofrecen como actualizaciones, se compilan y se prueban antes en una copia. Compilación, arranque en el sandbox y transferencia de la imagen probados en dos nodos Linux del laboratorio.
 
 **Todavía no**
 
-- Software que hay que compilar desde el código fuente; los adaptadores usan imágenes de contenedor publicadas.
+- Las imágenes compiladas desde el código fuente solo vienen de repositorios públicos de GitHub y sirven solo para la arquitectura de procesador del host que las compila.
 
 <a id="isolation"></a>
 

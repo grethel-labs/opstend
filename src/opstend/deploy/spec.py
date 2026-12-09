@@ -54,8 +54,18 @@ class HealthSpec(Model):
 class ServiceSpec(Model):
     name: str
     image: str | None = None
+    # Built from the project's source instead of a published image (see the adapter's
+    # `build`): the folder of the build and its Containerfile, relative to the repository.
     build_context: str | None = None
     dockerfile: str | None = None
+    build_target: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )  # a stage of a multi-stage Containerfile
+    # The built image's ID, the digest of its configuration ("sha256:…"). Set by OpsTend
+    # after building; containers run exactly this image.
+    image_id: str | None = Field(
+        default=None, pattern=r"^sha256:[0-9a-f]{64}$", exclude_if=lambda value: value is None
+    )
     command: list[str] | None = None
     ports: list[PortSpec] = Field(default_factory=list)
     volumes: list[VolumeSpec] = Field(default_factory=list)

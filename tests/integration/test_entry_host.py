@@ -28,6 +28,7 @@ import pytest
 
 from opstend.adapters.runner import Result, Runner
 from opstend.agent import check as allowed_by_the_agent
+from opstend.agent_rules import build_environment
 from opstend.core.models import Host, Platform
 from opstend.core.store import Store
 from opstend.deploy.spec import EnvVar
@@ -83,8 +84,10 @@ class Root(Runner):
             self.far.append((list(argv), input_data))
             return Result(list(argv), 0, "ok", "")
         real = [OPSTEND, *argv[1:]] if argv[0] == service.OPSTEND else list(argv)
+        env = build_environment(real)
+        command = ["env", *(f"{key}={value}" for key, value in env.items()), *real] if env else real
         done = await asyncio.to_thread(
-            subprocess.run, [SUDO, "-n", *real], input=input_data, capture_output=True,
+            subprocess.run, [SUDO, "-n", *command], input=input_data, capture_output=True,
             timeout=timeout or 300,
         )  # fmt: skip
         return Result(list(argv), done.returncode, done.stdout.decode(errors="replace"),

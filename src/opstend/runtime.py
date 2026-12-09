@@ -38,7 +38,7 @@ from opstend import (
     webpush,
 )
 from opstend.adapters.runner import Runner
-from opstend.builder import webdocs
+from opstend.builder import built, sources, webdocs
 from opstend.builder.service import MIN_CONTEXT, Builder
 from opstend.cluster import (
     certificates,
@@ -140,6 +140,7 @@ FEATURES = [
     PSK_FEATURE,
     uses.FEATURE,
     webdocs.FEATURE,
+    built.FEATURE,
     selfupdate.RUNTIME_FEATURE,
     secretstore.FEATURE,
 ]
@@ -308,8 +309,10 @@ class Runtime:
                 self.machines,  # type: ignore[arg-type]
             )
         actions.register(self.registry, self.store, self.backend)
+        self.images = self._images()
         self.builds = self._builder()
         self.backend.builds = self.builds
+        self.backend.images = self.images
         self.backend.remove_node = self.remove_node
         self.backend.secrets = self.secrets_action
         self.backend.entry = self.entry_action
@@ -438,6 +441,43 @@ class Runtime:
 
     # -- adapters built with AI --------------------------------------------
 
+    def _images(self) -> built.Images:
+        """Images built from source, and carrying them to the hosts that need them."""
+        from opstend.builder import image
+
+        async def build(
+            runner: Runner, request: image.Request, containerfile: str, host_id: str
+        ) -> image.Outcome:
+            return await image.build(
+                runner, request, containerfile, host_id, service=vulndata.client(self)
+            )
+
+        extra: dict[str, Any] = {"build": build}
+        if self.demo:
+            from opstend.demo.builder import demo_containerfile, demo_image_build
+
+            extra = {"build": demo_image_build, "fetch_file": demo_containerfile}
+
+        def runner(host_id: str) -> Runner | None:
+            if self.demo:
+                return self.demo_runner
+            return self.machines[host_id].runner if host_id in self.machines else None
+
+        def node_of(host_id: str) -> str | None:
+            found = next((n for n in self.store.list("node") if n.get("host_id") == host_id), None)
+            return str(found["id"]) if found else None
+
+        return built.Images(
+            store=self.store,
+            write=self.write,
+            runner=runner,
+            node_of=node_of,
+            pull=None if self.demo else self.pull_volume,
+            readiness=lambda: built.readiness(self),
+            hosts=None if self.demo else (lambda: self.fleet().hosts()),
+            **{"fetch_file": sources.fetch_file, **extra},
+        )
+
     def _builder(self) -> Builder:
         trial: dict[str, Any] = {}
         if self.demo:
@@ -461,6 +501,8 @@ class Runtime:
             is_leader=lambda: self.raft.role == Role.LEADER,
             stopped=lambda: self.policy.kill_switch,
             publish=self.publish,
+            images=self.images,
+            release=None if self.demo else sources.release,
             **trial,
         )
 
@@ -653,6 +695,7 @@ class Runtime:
             raise NotLeader(None)
         command = wire.plain(command)  # refused here if it could not reach the other nodes
         uses.hold_back(self, command)
+        built.hold_back(self, command)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + patience
         while True:
@@ -1521,6 +1564,15 @@ class Runtime:
             app_versions.AppUpdates.model_validate(previous) if previous else None,
             redefine.unpinned_images(newer) if newer else None,
         )
+        if running is not None and running.build is not None:
+            try:
+                tagged = await sources.tags(running.build.repository)
+            except (sources.SourceError, httpx.HTTPError) as exc:
+                found.error = "; ".join(x for x in (found.error, str(exc)[:200]) if x)
+            else:
+                found.items += app_versions.from_source(
+                    w, running.id, running.build.version, tagged, running.update
+                )
         data = found.model_dump(mode="json")
         await self.write({"op": "put", "kind": "app_update", "id": w.id, "data": data})
         await self._read_notes(w, found, adapter)

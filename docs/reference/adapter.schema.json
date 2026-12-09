@@ -343,6 +343,31 @@
           "default": null,
           "title": "Dockerfile"
         },
+        "build_target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Build Target"
+        },
+        "image_id": {
+          "anyOf": [
+            {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Image Id"
+        },
         "command": {
           "anyOf": [
             {
@@ -608,6 +633,49 @@
       "title": "SmokeTest",
       "type": "object"
     },
+    "SourceBuild": {
+      "additionalProperties": false,
+      "description": "Images OpsTend builds itself from the project's source, for software that publishes\nnone: from the repository's Containerfile at one exact commit, sealed in on one of\nthe fleet's hosts (see `opstend.builder.image`).",
+      "properties": {
+        "repository": {
+          "pattern": "^https://github\\.com/[\\w.-]+/[\\w.-]+$",
+          "title": "Repository",
+          "type": "string"
+        },
+        "commit": {
+          "pattern": "^[0-9a-f]{40}$",
+          "title": "Commit",
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
+        },
+        "egress_hosts": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Egress Hosts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "repository",
+        "commit"
+      ],
+      "title": "SourceBuild",
+      "type": "object"
+    },
     "Target": {
       "additionalProperties": false,
       "description": "A further variable that receives the same value, e.g. the database's own name for it.",
@@ -844,6 +912,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/FirstStart"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "build": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SourceBuild"
         },
         {
           "type": "null"

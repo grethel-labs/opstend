@@ -66,7 +66,9 @@ actions:                                         # commands a person can run
 
 The same rules apply whether a model or a person wrote the file:
 
-- an image without a version tag, with `latest`, from a private registry, or built from source,
+- an image without a version tag, with `latest`, or from a private registry,
+- a build from source without a public GitHub repository and exact commit, or with a
+  path that leaves the repository,
 - `exposure: public`, full internet access (`egress: internet`) or `lan: true`,
 - a secret with a value or a default,
 - a test that accepts an error page, or no test at all,
@@ -106,6 +108,7 @@ with all capabilities dropped, behind the host's workload firewall.
 | `architectures` | list of string |  | Processor architectures the images exist for; other hosts are not offered |
 | `notes` | list of string |  | Shown before installing, e.g. how to create the first account |
 | `first_start` | FirstStart |  | Leave out unless the first start takes long, e.g. because the software downloads much before its checks can pass. Then OpsTend waits for it on installation and when it tries an update or a restore on a copy: what it downloads at 1 MB/s plus half an hour, two hours without `download_gb`. |
+| `build` | SourceBuild |  | Where services with `build_context` are built from. Set by OpsTend for drafts; a person may write it in their own adapter. |
 | `origin` | string |  | Set by OpsTend: where a draft came from |
 
 ### ConfigFile
@@ -189,8 +192,10 @@ with all capabilities dropped, behind the host's workload firewall.
 | --- | --- | --- | --- |
 | `name` | string | **required** | Name of the service; other services reach it under this name. Lowercase letters, digits and dashes. |
 | `image` | string |  | A published image from a public registry, **with a version tag** (not `latest`). OpsTend pins its digest on deploy. |
-| `build_context` | string |  | Not allowed in adapters: OpsTend does not build from source |
-| `dockerfile` | string |  | Not allowed in adapters: OpsTend does not build from source |
+| `build_context` | string |  | Build this service from source instead of `image`: the folder in the repository that is the build context, e.g. `.`. Needs the adapter's `build`. See [building from source](../adapters.md#building-from-source). |
+| `dockerfile` | string |  | The Dockerfile or Containerfile in `build_context`; `Dockerfile` if left out |
+| `build_target` | string |  | The stage of a multi-stage Containerfile to build; the last stage if left out |
+| `image_id` | string |  | Set by OpsTend: the ID (config digest) of the image it built from source. Containers run exactly this image and never pull it. |
 | `command` | list of string |  | Replaces the image's start command (one list entry per argument) |
 | `ports` | list of PortSpec |  | Ports the service listens on |
 | `volumes` | list of VolumeSpec |  | Data that must survive restarts and updates |
@@ -230,6 +235,15 @@ with all capabilities dropped, behind the host's workload firewall.
 | `path` | string | `"/"` | An HTTP path such as `/health`, or `tcp` to only open the port |
 | `expect_status` | list of integer |  | HTTP status codes that count as success: 2xx, 3xx, 401 or 403. Error pages are refused. |
 | `expect_text` | string |  | Text the answer must contain |
+
+### SourceBuild
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `repository` | string | **required** | The public GitHub repository, `https://github.com/<owner>/<repo>` |
+| `commit` | string | **required** | The exact commit that is built (40 hex digits) |
+| `version` | string |  | The release tag of that commit, if it is one. Newer release tags are offered as updates. |
+| `egress_hosts` | list of string |  | Host names the build may download from through its outbound proxy (package mirrors, registries). A person approves them before the build runs. |
 
 ### Target
 

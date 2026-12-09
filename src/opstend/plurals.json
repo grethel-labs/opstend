@@ -83,6 +83,10 @@
  "Start the outbound proxy for {count} allowed hosts": [
   "Start the outbound proxy for {count} allowed host"
  ],
+ "The build stopped after {minutes} minutes.": [
+  "The build stopped after {minutes} minute.",
+  "minutes"
+ ],
  "The cluster has {n} votes (3 are needed).": [
   "The cluster has {n} vote (3 are needed).",
   "n"
