@@ -64,7 +64,14 @@ export function AddHost() {
   const t = useT();
   const route = useRoute();
   const isAdmin = useCan("admin");
-  const [where, setWhere] = useState<Where | null>((route.params.get("where") as Where) || null);
+  const whereParam = route.params.get("where");
+  const [where, setWhere] = useState<Where | null>(
+    whereParam === "lan" || whereParam === "external" || whereParam === "command" ? whereParam : null,
+  );
+  const hostname = route.params.get("hostname") ?? "";
+  const address = route.params.get("address") || hostname;
+  const sshUser = route.params.get("user") ?? "root";
+  const nodeName = route.params.get("name") ?? "";
   const [target, setTarget] = useState<Target | null>(null);
   const [identity, setIdentity] = useState<{ fingerprint: string; key?: string } | null>(null);
   const [confirmed, setConfirmed] = useState(false);
@@ -116,8 +123,8 @@ export function AddHost() {
       )}
 
       {where === "command" && <CommandCard onBack={() => setWhere(null)} />}
-      {where === "lan" && !target && <Search onPick={(c) => setTarget(c)} onBack={() => setWhere(null)} />}
-      {where === "external" && !target && <External onPick={(c) => setTarget(c)} onBack={() => setWhere(null)} />}
+      {where === "lan" && !target && <Search initialAddress={address} onPick={(c) => setTarget({ ...c, name: c.name || hostname || null })} onBack={() => setWhere(null)} />}
+      {where === "external" && !target && <External initialAddress={address} onPick={(c) => setTarget({ ...c, name: c.name || hostname || null })} onBack={() => setWhere(null)} />}
 
       {target && !confirmed && !taskId && (
         <Identity target={target} identity={identity} onIdentity={setIdentity} onConfirm={() => setConfirmed(true)} onBack={reset} />
@@ -127,7 +134,7 @@ export function AddHost() {
           ? <ConnectOpsTend target={target} identity={identity} onStart={setTaskId} onBack={reset} />
           : target.kind === "proxmox"
           ? <ProxmoxLogin target={target} identity={identity} onStart={setTaskId} onBack={reset} />
-          : <LinuxLogin target={target} identity={identity} external={where === "external"} onStart={setTaskId} onBack={reset} />
+          : <LinuxLogin initialUser={sshUser} initialName={nodeName} target={target} identity={identity} external={where === "external"} onStart={setTaskId} onBack={reset} />
       )}
       {taskId && (
         <Card title={task?.title ?? t("Adding the host")}>
@@ -146,13 +153,13 @@ export function AddHost() {
   );
 }
 
-function Search({ onPick, onBack }: { onPick: (t: Target) => void; onBack: () => void }) {
+function Search({ initialAddress, onPick, onBack }: { initialAddress: string; onPick: (t: Target) => void; onBack: () => void }) {
   const t = useT();
   const { data: overview } = useData<{ networks: string[] }>("/api/onboarding", []);
   const [networks, setNetworks] = useState("");
   const [taskId, setTaskId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [manual, setManual] = useState("");
+  const [manual, setManual] = useState(initialAddress);
   const [kind, setKind] = useState<"linux" | "proxmox">("linux");
   const task = useTask(taskId);
   const found = (task?.result.candidates ?? []) as Candidate[];
@@ -168,7 +175,7 @@ function Search({ onPick, onBack }: { onPick: (t: Target) => void; onBack: () =>
   }, []);
 
   useEffect(() => {
-    if (overview && !taskId) {
+    if (overview && !taskId && !initialAddress) {
       setNetworks(overview.networks.join(", "));
       start(overview.networks);
     }
@@ -185,7 +192,7 @@ function Search({ onPick, onBack }: { onPick: (t: Target) => void; onBack: () =>
       </form>
       {error && <div className="banner warn">{error}</div>}
       {task?.state === "failed" && <div className="banner warn">{task.error}</div>}
-      {(!task || task.state === "running") && !error && <p className="muted"><span className="spinner" /> {t("Searching …")}</p>}
+      {(task?.state === "running" || (!task && !initialAddress)) && !error && <p className="muted"><span className="spinner" /> {t("Searching …")}</p>}
       <div className="candidates" data-testid="candidates">
         {found.map((c) => {
           const waiting = c.kind === "opstend-node" && c.detail.state === "fresh";
@@ -202,7 +209,7 @@ function Search({ onPick, onBack }: { onPick: (t: Target) => void; onBack: () =>
         })}
         {task?.state === "done" && found.length === 0 && <p className="muted">{t("Nothing found. Check the network, or enter the address below.")}</p>}
       </div>
-      <details>
+      <details open={initialAddress ? true : undefined}>
         <summary className="small">{t("The host is not listed")}</summary>
         <form className="row" style={{ marginTop: 8 }} onSubmit={(e) => { e.preventDefault(); if (manual.trim()) onPick({ address: manual.trim(), kind, name: null }); }}>
           <label className="lbl" style={{ flex: 1 }}>{t("Address or name")}<input className="field" name="manual-address" value={manual} onChange={(e) => setManual(e.target.value)} /></label>
@@ -214,9 +221,9 @@ function Search({ onPick, onBack }: { onPick: (t: Target) => void; onBack: () =>
   );
 }
 
-function External({ onPick, onBack }: { onPick: (t: Target) => void; onBack: () => void }) {
+function External({ initialAddress, onPick, onBack }: { initialAddress: string; onPick: (t: Target) => void; onBack: () => void }) {
   const t = useT();
-  const [address, setAddress] = useState("");
+  const [address, setAddress] = useState(initialAddress);
   return (
     <Card title={t("External host")} sub={t("It gets a WireGuard connection to your network first; everything else, including OpsTend itself, goes through that tunnel.")}
       action={<button className="btn small ghost" onClick={onBack}>{t("Back")}</button>}>
@@ -261,11 +268,12 @@ function Identity({ target, identity, onIdentity, onConfirm, onBack }: {
   );
 }
 
-function LinuxLogin({ target, identity, external, onStart, onBack }: {
-  target: Target; identity: { fingerprint: string; key?: string }; external: boolean; onStart: (id: string) => void; onBack: () => void;
+function LinuxLogin({ target, identity, external, initialUser, initialName, onStart, onBack }: {
+  target: Target; identity: { fingerprint: string; key?: string }; external: boolean; initialUser: string; initialName: string; onStart: (id: string) => void; onBack: () => void;
 }) {
   const t = useT();
-  const [user, setUser] = useState("root");
+  const [user, setUser] = useState(initialUser);
+  const [name, setName] = useState(initialName);
   const [auth, setAuth] = useState<"password" | "key">("password");
   const [secret, setSecret] = useState("");
   const [direction, setDirection] = useState("auto");
@@ -280,11 +288,27 @@ function LinuxLogin({ target, identity, external, onStart, onBack }: {
   const [error, setError] = useState<string | null>(null);
   const { data: plan, error: planError } = useData<Plan>(external ? "/api/onboarding/vpn-plan" : null, []);
 
+  function loginBody(): Record<string, unknown> {
+    return {
+      address: target.address, host_key: identity.key, user,
+      [auth === "password" ? "password" : "private_key"]: secret,
+    };
+  }
+
+  async function suggestName() {
+    setError(null);
+    try {
+      const suggestion = await api.post<{ name: string }>("/api/onboarding/linux/name", loginBody());
+      setName(suggestion.name);
+    } catch (e) {
+      setError(String((e as Error).message));
+    }
+  }
+
   async function submit() {
     setError(null);
     try {
-      const body: Record<string, unknown> = { address: target.address, host_key: identity.key, user, external, ...(external ? { trust } : {}) };
-      body[auth === "password" ? "password" : "private_key"] = secret;
+      const body = { ...loginBody(), name: name.trim(), external, ...(external ? { trust } : {}) };
       if (external && via === "opstend") {
         Object.assign(body, { direction, endpoint: endpoint || null, hub_node: hub || null, vip: vip || null, access });
       } else if (external) {
@@ -306,15 +330,18 @@ function LinuxLogin({ target, identity, external, onStart, onBack }: {
       <Card title={t("Sign in once")} sub={t("Root, or a user with sudo. Used for this setup only.")} action={<button className="btn small ghost" onClick={onBack}>{t("Back")}</button>}>
         <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <label className="lbl">{t("User name")}<input className="field" name="ssh-user" value={user} onChange={(e) => setUser(e.target.value)} autoComplete="off" /></label>
+          <label className="lbl">{t("OpsTend node name")}<input className="field" name="opstend-node-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={39} pattern={"[A-Za-z0-9][A-Za-z0-9\\-]*"} placeholder={t("Use the host name")} /></label>
           <div className="seg" role="group" aria-label={t("Sign-in method")}>
             <button type="button" aria-pressed={auth === "password"} onClick={() => setAuth("password")}>{t("Password")}</button>
             <button type="button" aria-pressed={auth === "key"} onClick={() => setAuth("key")}>{t("Private key")}</button>
           </div>
           {auth === "password"
             ? <label className="lbl">{t("Password")}<input className="field" type="password" name="ssh-password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password" /></label>
-            : <label className="lbl">{t("Private key (unencrypted, for this setup only)")}<textarea className="field" rows={5} value={secret} onChange={(e) => setSecret(e.target.value)} /></label>}
+            : <label className="lbl">{t("Private key (unencrypted, for this setup only)")}<textarea className="field" data-zorec-private rows={5} value={secret} onChange={(e) => setSecret(e.target.value)} /></label>}
           {error && <div className="banner warn">{error}</div>}
-          <div className="row"><button className="btn primary" disabled={!secret || !user || (external && via === "wireguard" && !wgConfig.trim())} data-zorec="add-start"><Icon name="plus" size={14} />{t("Add the host")}</button></div>
+          <div className="row">
+            <button type="button" className="btn" disabled={!secret || !user} onClick={suggestName}>{t("Suggest a node name")}</button>
+            <button className="btn primary" disabled={!secret || !user || (external && via === "wireguard" && !wgConfig.trim())} data-zorec="add-start"><Icon name="plus" size={14} />{t("Add the host")}</button></div>
         </form>
       </Card>
       {external && (

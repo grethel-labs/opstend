@@ -162,6 +162,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/events` | viewer | The audit log, newest first (at most 500), optionally for one `target` |
 | `GET /api/stream` | viewer | Live events as server-sent events (`job`, `onboarding`, `event`, `tick`) |
 | `GET /api/cluster` | viewer | Cluster state: Raft, nodes, which node runs which role and why, and discovered systems |
+| `POST /api/cluster/host-changes` | operator | Prepare a typed add, edit or remove request |
 | `GET /api/cluster/nodes/{node_id}/controller` | admin | What allowing or excluding this node as a controller would mean |
 | `PUT /api/cluster/nodes/{node_id}/controller` | admin (web app only) | Allow or exclude a node as a controller |
 | `GET /api/cluster/nodes/{node_id}/removal` | admin | What stands in the way of removing a node, and what removing it would do |
@@ -223,7 +224,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/zorec/providers/test` | admin | Try a model provider before saving it |
 | `GET /api/zorec/selection` | admin | The state and recent results of the automatic model search |
 | `POST /api/zorec/selection` | admin | Start the automatic model search now |
-| `POST /api/zorec/agent` | viewer | Zorec as an agent for other AI programs (MCP `ask_zorec`, A2A) |
+| `POST /api/zorec/agent` | viewer | Ask Zorec as an AI access over MCP or A2A, or as a scoped REST host-management token |
 | `POST /api/zorec/console` | admin | `@zorec` in a console: explain the output and propose commands, which run only when you press Enter |
 | `POST /api/zorec/run` | admin | Run a command Zorec proposed in the chat, if the settings allow it |
 | `POST /api/policy/preset` | admin | Apply an automation preset: `careful`, `balanced` or `full` |
@@ -233,6 +234,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/onboarding/tasks/{task_id}` | admin | Progress and result of an onboarding task (scan, add, connect) |
 | `POST /api/onboarding/fingerprint` | admin | The identity of the host, for the person to compare before a password is sent |
 | `POST /api/onboarding/connect` | admin | Connect a freshly installed OpsTend to this cluster |
+| `POST /api/onboarding/bootstrap` | admin | Accept one-time SSH credentials for a scoped API or AI token |
+| `POST /api/onboarding/linux/name` | admin | Read the short hostname over SSH after pinning the verified key and suggest an available OpsTend node name |
 | `POST /api/onboarding/linux` | admin | Add a Linux host: install OpsTend over SSH with a one-time login and join it |
 | `POST /api/onboarding/proxmox` | admin | Add a Proxmox VE node or cluster with one root login; only a least-privilege API token is stored |
 | `POST /api/onboarding/command` | admin | A one-line install command with a one-time connection code, to run on a new Linux machine |
@@ -465,6 +468,7 @@ Body (`NewToken`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `host_grants` | list of opstend__onboarding__host_changes__Grant |  | Explicit host-management operations and exact node IDs or SSH targets. |
 | `name` | string | **required** |  |
 | `role` | Role | `"operator"` |  |
 | `days` | integer | `90` | 0: does not expire |
@@ -752,7 +756,7 @@ applications: `apps/<id>/`, or an area of your own under `opstend/`.
 
 Role: **admin (web app only)**.
 
-Body (`Grant`):
+Body (`opstend__api__secrets_api__Grant`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -1276,6 +1280,56 @@ Body (`ConnectNode`):
 | `port` | integer | `8443` | Web port of the new node |
 | `name` | string |  |  |
 
+### `POST /api/onboarding/bootstrap`
+
+Accept one-time SSH credentials for a scoped API or AI token. An administrator
+submits them to the leader over HTTPS with the independently verified SSH
+fingerprint. The credential reference expires in 30 minutes or at first use.
+
+Role: **admin**.
+
+Body (`Bootstrap`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `address` | string | **required** |  |
+| `fingerprint` | string | **required** |  |
+| `token_id` | string | **required** |  |
+| `user` | string | `"root"` |  |
+| `name` | string |  |  |
+| `port` | integer | `22` |  |
+| `password` | string |  |  |
+| `private_key` | string |  |  |
+
+### `POST /api/onboarding/linux/name`
+
+Read the short hostname over SSH after pinning the verified key and suggest
+an available OpsTend node name. No changes are made on the remote host.
+
+Role: **admin**.
+
+Body (`LinuxHost`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | string |  |  |
+| `address` | string | **required** |  |
+| `host_key` | string | **required** |  |
+| `user` | string | `"root"` |  |
+| `password` | string |  |  |
+| `private_key` | string |  |  |
+| `port` | integer | `22` |  |
+| `external` | boolean | `false` |  |
+| `trust` | string | `"managed"` | External hosts: `managed` only carries out; `member` may get a vote and take over applications. Choose it only for machines you trust like those at home. |
+| `direction` | string | `"auto"` |  |
+| `endpoint` | string |  |  |
+| `hub_node` | string |  |  |
+| `vip` | string |  |  |
+| `access` | string | `"cluster"` | External hosts: only OpsTend, or your whole network through the VPN |
+| `vpn` | string | `"opstend"` | External hosts: OpsTend's VPN, your own WireGuard server, or already connected |
+| `wireguard_config` | string |  | `wireguard`: the client configuration your server made for this host |
+| `vpn_address` | string |  | `connected`: the host's address in your VPN, if not `address` |
+
 ### `POST /api/onboarding/linux`
 
 Add a Linux host: install OpsTend over SSH with a one-time login and join it. `external`
@@ -1288,6 +1342,7 @@ Body (`LinuxHost`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `name` | string |  |  |
 | `address` | string | **required** |  |
 | `host_key` | string | **required** |  |
 | `user` | string | `"root"` |  |
@@ -1384,6 +1439,23 @@ Role: **operator**.
 Cluster state: Raft, nodes, which node runs which role and why, and discovered systems.
 
 Role: **viewer**.
+
+### `POST /api/cluster/host-changes`
+
+Prepare a typed add, edit or remove request. A scoped token under Full automation
+can run the request under policy. An SSH credential reference is needed for add.
+
+Role: **operator**.
+
+Body (`Request`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `operation` | `add` \\| `edit` \\| `remove` | **required** |  |
+| `target` | string | **required** |  |
+| `name` | string |  |  |
+| `controller` | boolean |  |  |
+| `credential` | string |  |  |
 
 ### `GET /api/cluster/nodes/{node_id}/controller`
 
@@ -2634,10 +2706,10 @@ Role: **admin**.
 
 ### `POST /api/zorec/agent`
 
-Zorec as an agent for other AI programs (MCP `ask_zorec`, A2A). Only an AI access
-reaches it. Answers what the access may see; with `prepare` and an access that may
-prepare changes, the jobs Zorec proposes are prepared and wait for a person's
-approval. At most 20 questions per access in 5 minutes.
+Ask Zorec as an AI access over MCP or A2A, or as a scoped REST host-management
+token. With `prepare`, Zorec can submit jobs within the caller's permissions.
+Host requests can run under server policy. Ordinary requests wait for approval.
+At most 20 questions per access in 5 minutes.
 
 Role: **viewer**.
 

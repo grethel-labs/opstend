@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Health, type Job } from "../api";
 import { go, href, useIsland, useT } from "../lib";
 
@@ -80,6 +80,7 @@ export function Loading() {
 
 export function Dialog({ open, onClose, title, children, footer }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -87,8 +88,8 @@ export function Dialog({ open, onClose, title, children, footer }: { open: boole
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} className="dlg" onClose={onClose} onCancel={onClose}>
-      <header><h2>{title}</h2></header>
+    <dialog ref={ref} className="dlg" aria-labelledby={titleId} onClose={onClose} onCancel={onClose}>
+      <header><h2 id={titleId}>{title}</h2></header>
       <div className="body">{children}</div>
       {footer && <footer>{footer}</footer>}
     </dialog>

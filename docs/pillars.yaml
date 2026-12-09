@@ -339,8 +339,8 @@ pillars:
       works:
         - Preview, approval (by you or your policy), execution, check and rollback for every change, with a tamper-evident log.
         - Automation rules with budgets, pauses, maintenance windows and a kill switch.
-        - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose. Models that can call tools look facts up themselves, through the same tools other AI programs get; every change is a button you press and then approve.
-        - Other AI programs connect over the Model Context Protocol, current and earlier versions, to look, ask Zorec and prepare jobs; they cannot approve one or see a secret.
+        - Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose. Models that can call tools look facts up themselves, through the same tools other AI programs get. Zorec guides administrators through adding, editing and removing hosts.
+        - Other AI programs connect over the Model Context Protocol, current and earlier versions, to look, ask Zorec and prepare jobs; they cannot approve one or see a secret. With Full automation and a grant for the exact operation and host, server policy can authorize host changes through HTTP or MCP.
         - Signing in can require a second factor from an authenticator app, with recovery codes.
         - Your phone hears about problems and waiting decisions - in the browser (Web Push), through ntfy, by e-mail or a webhook; a waiting change can be approved right from the message, once, through a signed link.
         - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.
@@ -352,11 +352,11 @@ pillars:
       works:
         - Vorschau, Freigabe (durch dich oder deine Richtlinie), Ausführung, Nachprüfung und Zurückrollen für jede Änderung, mit fälschungssicherem Protokoll.
         - Automatisierungsregeln mit Budgets, Pausen, Wartungsfenstern und Notaus.
-        - Zorec erklärt, zeigt, füllt aus und bereitet Aufträge vor, mit lokalen Modellen oder Cloud-Anbietern und mit Rechten, die du wählst. Modelle mit Toolcalling schlagen Fakten selbst nach, mit denselben Werkzeugen wie andere KI-Programme; jede Änderung ist ein Knopf, den du drückst und danach freigibst.
+        - Zorec erklärt, zeigt, füllt aus und bereitet Aufträge vor, mit lokalen Modellen oder Cloud-Anbietern und mit Rechten, die du wählst. Modelle mit Toolcalling schlagen Fakten selbst nach, mit denselben Werkzeugen wie andere KI-Programme. Zorec führt Administratoren durch das Hinzufügen, Bearbeiten und Entfernen von Hosts.
         - Die Anmeldung kann einen zweiten Faktor aus einer Authenticator-App verlangen, mit Wiederherstellungscodes.
         - Dein Handy erfährt von Störungen und offenen Entscheidungen - im Browser (Web Push), über ntfy, per E-Mail oder Webhook; eine wartende Änderung lässt sich direkt aus der Nachricht freigeben, einmal, über einen signierten Link.
         - Jede Person hat ein eigenes Konto (Betrachter, Bediener oder Administrator); Änderungen an einem Konto gelten sofort auf jedem Knoten.
-        - Andere KI-Programme verbinden sich über das Model Context Protocol, in der aktuellen und den früheren Versionen. Sie können lesen, Zorec fragen und Aufträge vorbereiten; freigeben oder Geheimnisse sehen können sie nicht.
+        - Andere KI-Programme verbinden sich über das Model Context Protocol, in der aktuellen und den früheren Versionen. Sie können lesen, Zorec fragen und Aufträge vorbereiten; freigeben oder Geheimnisse sehen können sie nicht. Bei Vollautomatisierung kann die Serverrichtlinie Host-Änderungen über HTTP oder MCP ausführen lassen, wenn der Zugang für genau diese Aktion und diesen Host berechtigt ist.
       missing:
         - Rechte je Standort - eine Rolle gilt für die ganze Flotte. Passkeys.
     fr:
@@ -365,8 +365,8 @@ pillars:
       works:
         - "Aperçu, approbation (par vous ou votre règle), exécution, vérification et annulation pour chaque modification, avec un journal infalsifiable."
         - "Règles d'automatisation avec budgets, pauses, fenêtres de maintenance et arrêt d'urgence."
-        - "Zorec explique, montre, remplit et prépare des tâches, avec des modèles locaux ou des fournisseurs cloud, et avec les autorisations que vous choisissez. Les modèles capables d'appeler des outils consultent eux-mêmes les faits, par les mêmes outils que les autres programmes d'IA ; chaque modification est un bouton sur lequel vous appuyez puis que vous approuvez."
-        - "D'autres programmes d'IA se connectent par le Model Context Protocol, versions actuelle et précédentes, pour consulter, interroger Zorec et préparer des tâches ; ils ne peuvent pas en approuver une ni voir un secret."
+        - "Zorec explique, montre, remplit et prépare des tâches, avec des modèles locaux ou des fournisseurs cloud, et avec les autorisations que vous choisissez. Les modèles capables d'appeler des outils consultent eux-mêmes les faits, par les mêmes outils que les autres programmes d'IA. Zorec guide les administrateurs pour ajouter, modifier et retirer des hôtes."
+        - "D'autres programmes d'IA se connectent par le Model Context Protocol, versions actuelle et précédentes, pour consulter, interroger Zorec et préparer des tâches ; ils ne peuvent pas en approuver une ni voir un secret. En automatisation complète, la politique du serveur peut autoriser des modifications d’hôte via HTTP ou MCP avec une autorisation pour l’opération et l’hôte concernés."
         - "La connexion peut exiger un second facteur d'une application d'authentification, avec des codes de récupération."
         - "Votre téléphone est averti des problèmes et des décisions en attente - dans le navigateur (Web Push), par ntfy, par e-mail ou par un webhook ; une modification en attente peut être approuvée directement depuis le message, une fois, par un lien signé."
         - "Chacun a son propre compte (lecteur, opérateur ou administrateur) ; les modifications d'un compte valent immédiatement sur chaque nœud."
@@ -378,8 +378,8 @@ pillars:
       works:
         - "Anteprima, approvazione (tua o della tua regola), esecuzione, verifica e annullamento per ogni modifica, con un registro a prova di manomissione."
         - "Regole di automazione con budget, pause, finestre di manutenzione e un interruttore di emergenza."
-        - "Zorec spiega, mostra, compila e prepara operazioni, con modelli locali o provider cloud, e con le autorizzazioni che scegli tu. I modelli che possono chiamare strumenti consultano da sé i fatti, tramite gli stessi strumenti che ricevono gli altri programmi di IA; ogni modifica è un pulsante che premi e poi approvi."
-        - "Altri programmi di IA si collegano tramite il Model Context Protocol, versione attuale e precedenti, per consultare, chiedere a Zorec e preparare operazioni; non possono approvarne una né vedere un segreto."
+        - "Zorec spiega, mostra, compila e prepara operazioni, con modelli locali o provider cloud, e con le autorizzazioni che scegli tu. I modelli che possono chiamare strumenti consultano da sé i fatti, tramite gli stessi strumenti che ricevono gli altri programmi di IA. Zorec aiuta gli amministratori ad aggiungere, modificare e rimuovere gli host."
+        - "Altri programmi di IA si collegano tramite il Model Context Protocol, versione attuale e precedenti, per consultare, chiedere a Zorec e preparare operazioni; non possono approvarne una né vedere un segreto. Con l’automazione completa, la politica del server può autorizzare modifiche agli host via HTTP o MCP con un’autorizzazione per l’operazione e l’host specifici."
         - "L'accesso può richiedere un secondo fattore da un'app di autenticazione, con codici di ripristino."
         - "Il tuo telefono viene avvisato di problemi e decisioni in sospeso - nel browser (Web Push), tramite ntfy, per e-mail o con un webhook; una modifica in attesa può essere approvata direttamente dal messaggio, una volta, tramite un link firmato."
         - "Ognuno ha il proprio account (osservatore, operatore o amministratore); le modifiche a un account valgono subito su ogni nodo."
@@ -391,8 +391,8 @@ pillars:
       works:
         - "Vista previa, aprobación (tuya o de tu política), ejecución, comprobación y reversión para cada cambio, con un registro a prueba de manipulaciones."
         - "Reglas de automatización con presupuestos, pausas, ventanas de mantenimiento y un interruptor de emergencia."
-        - "Zorec explica, muestra, rellena y prepara tareas, con modelos locales o proveedores en la nube, y con los permisos que elijas. Los modelos que pueden llamar a herramientas consultan los hechos por sí mismos, con las mismas herramientas que reciben otros programas de IA; cada cambio es un botón que pulsas y luego apruebas."
-        - "Otros programas de IA se conectan mediante el Model Context Protocol, versión actual y anteriores, para consultar, preguntar a Zorec y preparar tareas; no pueden aprobar ninguna ni ver un secreto."
+        - "Zorec explica, muestra, rellena y prepara tareas, con modelos locales o proveedores en la nube, y con los permisos que elijas. Los modelos que pueden llamar a herramientas consultan los hechos por sí mismos, con las mismas herramientas que reciben otros programas de IA. Zorec guía a los administradores al añadir, editar y quitar hosts."
+        - "Otros programas de IA se conectan mediante el Model Context Protocol, versión actual y anteriores, para consultar, preguntar a Zorec y preparar tareas; no pueden aprobar ninguna ni ver un secreto. Con la automatización completa, la política del servidor puede autorizar cambios mediante HTTP o MCP con un permiso para la operación y el host concretos."
         - "El inicio de sesión puede exigir un segundo factor de una aplicación de autenticación, con códigos de recuperación."
         - "Tu teléfono recibe avisos de problemas y decisiones pendientes: en el navegador (Web Push), por ntfy, por correo electrónico o con un webhook; un cambio pendiente se puede aprobar directamente desde el mensaje, una vez, mediante un enlace firmado."
         - "Cada persona tiene su propia cuenta (observador, operador o administrador); los cambios en una cuenta valen al momento en todos los nodos."

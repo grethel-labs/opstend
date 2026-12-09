@@ -4,8 +4,8 @@ Every tool is a route of the REST API, called with the rights of whoever the AI 
 for. So the same checks, previews and audit records apply as in the web app; there is
 no second way in. Two rules hold by construction:
 
-* **No tool approves anything.** A tool that changes something only prepares a job,
-  which waits for a person.
+* **No tool approves anything.** A changing tool submits a job. A person approves
+  ordinary requests, and server policy may authorize a scoped host change.
 * **No tool takes or returns a secret.** Installing applications and changing their
   settings stay in the web app, where a person types the passwords.
 
@@ -37,6 +37,7 @@ class Tool:
     items: str | None = None  # the list in the answer that `search` and `limit` narrow
     shown: int = 100  # how many of them, unless `limit` says otherwise
     fixed: dict[str, Any] = field(default_factory=dict)  # always sent in the body
+    host_access: bool = False  # an explicitly scoped host management token
 
     def input_schema(self) -> dict[str, Any]:
         properties = dict(self.params)
@@ -303,6 +304,28 @@ TOOLS: tuple[Tool, ...] = (
         required=("id",),
         role=Role.OPERATOR,
         changes=True,
+    ),
+    Tool(
+        "prepare_host_change",
+        "Request a host change",
+        "Add, edit or remove an OpsTend host. Requires a grant for the exact operation "
+        "and target. For add, target is the SSH address and credential is a staged "
+        "one-time credential reference. For edit or remove, target is the cluster node "
+        "ID. Edit accepts name and controller eligibility. Returns the actual job state. "
+        "The server policy determines whether the job needs human approval.",
+        "POST",
+        "/api/cluster/host-changes",
+        params={
+            "operation": _text("The requested change.", enum=["add", "edit", "remove"]),
+            "target": _text("The SSH address for add, or exact node ID for edit and remove."),
+            "credential": _text("The one-time credential reference for add."),
+            "name": _text("The new OpsTend node name for edit."),
+            "controller": {"type": "boolean", "description": "May the node be a controller?"},
+        },
+        required=("operation", "target"),
+        role=Role.OPERATOR,
+        changes=True,
+        host_access=True,
     ),
     # -- the assistant --------------------------------------------------------
     Tool(

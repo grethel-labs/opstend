@@ -128,6 +128,8 @@ class DemoSession:
         stdin: str | None = None,
     ) -> Output:
         await asyncio.sleep(self.delay)
+        if command == "hostname -s":
+            return Output(0, self.hostname, "")
         if 'echo "arch=' in command:
             return Output(
                 0,
