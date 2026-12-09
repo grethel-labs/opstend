@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import yaml
 from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,7 +17,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from opstend import vulndata
 from opstend.api.names import by_id_or_name
 from opstend.builder import draft as draft_rules
-from opstend.core.jobs import Job, Step
+from opstend.builder import image as image_build
+from opstend.builder.built import containerfile_path, needs_build
+from opstend.core.jobs import Job, JobState, Step
 from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
 from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
@@ -24,12 +27,14 @@ from opstend.entry import service as entry_service
 from opstend.i18n import tr, translate
 from opstend.selfmanage import recovery
 from opstend.system_services import role_of
-from opstend.workloads import configure, first_start, manager, redefine, upstream
+from opstend.workloads import configure, first_start, manager, redefine, upstream, uses
 from opstend.workloads.address import lan_address
-from opstend.workloads.backup_ops import storage_node
+from opstend.workloads.backup_ops import PURGE, storage_node
 from opstend.workloads.backups import Backup, data_volumes
 from opstend.workloads.catalog import (
+    Adapter,
     AdapterStatus,
+    SourceBuild,
     adapter_from_spec,
     fill,
     localized,
@@ -49,6 +54,7 @@ from opstend.workloads.models import (
     sandbox_from,
 )
 from opstend.workloads.plan import candidates, isolation_summary, reservations
+from opstend.workloads.ports import Listener, read_listeners
 from opstend.workloads.updates import AppUpdates
 
 if TYPE_CHECKING:
@@ -82,6 +88,10 @@ class NewSettings(BaseModel):
     secrets: dict[str, str] = Field(default_factory=dict)  # setting name -> value (write-only)
 
 
+class Rewire(BaseModel):
+    rotate: bool = False  # also give it new keys, and switch the old ones off
+
+
 class NewBackupPolicy(BackupPolicy):
     """As sent by a person: a mistyped field is an error, not silently a default."""
 
@@ -107,6 +117,11 @@ TEMPLATE = Path(draft_rules.__file__).with_name("template.yaml")
 class DraftAdapter(BaseModel):
     repo: str
     name: str | None = None
+
+
+class BuildHosts(BaseModel):
+    # Every host the build of the adapter's images may reach, replacing the list.
+    hosts: list[str] = Field(max_length=40)
 
 
 class ImportAdapter(BaseModel):
@@ -158,6 +173,18 @@ def routes(
     def hosts() -> list[Host]:
         return rt.fleet().hosts()
 
+    async def listening(only: str | None = None) -> dict[str, list[Listener]]:
+        """What listens on each Linux host OpsTend manages, as the host itself says (a port
+        another program holds only the host knows). A host that cannot be asked is left
+        out: it is not called free, but not refused for it either.
+        """
+        wanted = [
+            h.id for h in hosts() if h.platform == Platform.LINUX and (only is None or h.id == only)
+        ]
+        runners = {i: r for i in wanted if (r := rt.host_runner(i)) is not None}
+        found = await asyncio.gather(*(read_listeners(r) for r in runners.values()))
+        return {i: seen for i, seen in zip(runners, found, strict=True) if seen is not None}
+
     def silent_hosts() -> set[str]:
         """Hosts whose nodes are all down."""
         by_host: dict[str, list[str]] = {}
@@ -189,6 +216,29 @@ def routes(
             await rt.engine._save(created)
         return dump(created)
 
+    async def with_build_hosts(adapter: Adapter) -> tuple[Adapter, list[str]]:
+        """The hosts the build of a drafted adapter will probably reach, by the tools its
+        Containerfiles run, and the Containerfiles that are missing. A person approves
+        the hosts with the job that builds it."""
+        if adapter.build is None:
+            return adapter, []
+        hosts: list[str] = []
+        missing: list[str] = []
+        for service in adapter.services:
+            if not (service.build_context or service.dockerfile):
+                continue
+            path = containerfile_path(service.build_context, service.dockerfile)
+            try:
+                text = await rt.images.fetch_file(
+                    adapter.build.repository, adapter.build.commit, path
+                )
+            except (OSError, ValueError, httpx.HTTPError):
+                missing.append(tr("{path} is not in the repository.", path=path))
+                continue
+            hosts += [h for h in image_build.proposed_hosts(text) if h not in hosts]
+        adapter.build.egress_hosts = hosts
+        return adapter, missing
+
     # -- catalog -------------------------------------------------------------
 
     @app.get("/api/catalog")
@@ -207,7 +257,36 @@ def routes(
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
         data: dict[str, Any] = localized(found.model_dump(mode="json"))
+        data["built"] = [
+            dump(record)
+            for s in found.services
+            if s.image_id and (record := rt.images.get(s.image_id)) is not None
+        ]
         return data
+
+    @app.put("/api/catalog/{adapter_id}/build-hosts")
+    async def build_hosts(
+        adapter_id: str, body: BuildHosts, s: Any = Depends(admin)
+    ) -> dict[str, Any]:
+        """Set the hosts the build of an adapter's images from source may reach through its
+        outbound proxy (package mirrors, registries). A build that was refused a host it
+        needs says which; allow it here and build again. Administrators only.
+        """
+        doc = rt.store.get("adapter", adapter_id)
+        if doc is None or not doc.get("build"):
+            raise HTTPException(404, tr("This adapter builds nothing from source."))
+        try:
+            hosts = SourceBuild.model_validate(
+                {**doc["build"], "egress_hosts": body.hosts}
+            ).egress_hosts
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)[:300]) from exc
+        doc["build"]["egress_hosts"] = hosts
+        await rt.write({"op": "put", "kind": "adapter", "id": adapter_id, "data": doc})
+        rt.audit.record(
+            s.user, "adapter.build_hosts", f"adapter/{adapter_id}", detail={"hosts": hosts}
+        )
+        return dict(doc["build"])
 
     @app.post("/api/catalog/draft")
     async def draft_adapter(body: DraftAdapter, s: Any = Depends(operator)) -> dict[str, Any]:
@@ -219,12 +298,12 @@ def routes(
         spec = analyzer.analyze(files, name, body.repo, revision)
         if not spec.services:
             raise HTTPException(422, tr("No container definition found in this repository."))
-        draft = adapter_from_spec(spec, body.repo)
+        draft, missing = await with_build_hosts(adapter_from_spec(spec, body.repo))
         await rt.write(
             {"op": "put", "kind": "adapter", "id": draft.id, "data": draft.model_dump(mode="json")}
         )
         rt.audit.record(s.user, "adapter.draft", f"adapter/{draft.id}", detail={"repo": body.repo})
-        return {"adapter": draft.model_dump(mode="json"), "questions": spec.questions}
+        return {"adapter": draft.model_dump(mode="json"), "questions": [*missing, *spec.questions]}
 
     @app.get("/api/catalog-template")
     async def adapter_template(_: Any = Depends(viewer)) -> dict[str, str]:
@@ -272,6 +351,8 @@ def routes(
         )
         if checked.problems or checked.adapter is None:
             return {"saved": None, "problems": [str(p) for p in checked.problems]}
+        if checked.adapter.build and (reason := rt.images.readiness()):
+            raise HTTPException(409, reason)
         await rt.write(
             {
                 "op": "put",
@@ -339,12 +420,32 @@ def routes(
         address = next((h.address for h in hosts() if h.id == w.host_id), None)
         return {
             "workload": shown,
-            "isolation": isolation_summary(w, address, published_names().get(w.id)),
+            "isolation": [
+                *isolation_summary(w, address, published_names().get(w.id)),
+                # A service it uses that it has not, or cannot reach as it is now.
+                *({"ok": False, "text": n} for n in dump(uses.notes(rt, w))),
+            ],
             "guests": dump(guests),
             "jobs": dump([j for j in rt.engine.list() if j.target == f"workload/{w.id}"][:10]),
             "adapter": localized(found.model_dump(mode="json")) if found else None,
             "host": dump(next((h for h in hosts() if h.id == w.host_id), None)),
+            # The services it uses: whether it is connected, and if not, why.
+            "uses": dump(uses.status(rt, w)),
         }
+
+    def during_removal(workload_id: str, existing: dict[str, Any] | None) -> None:
+        if rt.store.get(PURGE, workload_id) or (
+            existing
+            and any(
+                j.target == f"workload/{workload_id}"
+                and j.state in (JobState.RUNNING, JobState.VERIFYING)
+                and any(s.action == "workload.remove" for s in j.steps)
+                for j in rt.engine.list(open_only=True)
+            )
+        ):
+            raise HTTPException(
+                409, tr("The removal of {id} is still in progress. Try again when it has finished.", id=workload_id)
+            )  # fmt: skip
 
     def resolve(
         req: manager.InstallRequest, secret_ids: dict[str, str], own_route: bool = False
@@ -376,23 +477,36 @@ def routes(
         existing = rt.store.get("workload", built.id)
         if existing and existing.get("state") != WorkloadState.REMOVED:
             raise HTTPException(409, tr("The name {id} is already used.", id=built.id))
+        during_removal(built.id, existing)
         return built, found
 
     @app.post("/api/workloads/preview")
     async def preview(req: manager.InstallRequest, _: Any = Depends(operator)) -> dict[str, Any]:
         """What installing would do: chosen host, other candidates with reasons, isolation and
         every step. Nothing changes. A host given in `host` gets every check a host OpsTend
-        picks gets (ports, memory, devices, architecture); if it does not fit, `host` is null
+        picks gets (ports, also those a program on the host itself holds, memory, devices,
+        architecture); if it does not fit, `host` is null
         and `problems` says why and what to do, and installing is refused the same way.
         """
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
         w, adapter_def = resolve(req, manager.secret_placeholders(found))
-        result: dict[str, Any] = manager.preview(w, adapter_def, hosts(), workloads())
+        result: dict[str, Any] = manager.preview(
+            w, adapter_def, hosts(), workloads(), await listening(w.host_id)
+        )
         # What happens to ports meant for the public, with and without an entry.
         _, notes = await entry_service.steps_for(rt.entry_ctx(), w, "")
         result["isolation"] = [*result["isolation"], *({"ok": False, "text": n} for n in notes)]
+        # The services it uses: which it is connected to, and which stop its start.
+        blocked, said = uses.preview(rt, w)
+        if blocked:
+            result["problems"] = [*result["problems"], str(blocked)]
+        result["isolation"] = [
+            *result["isolation"],
+            *({"ok": True, "text": n} for n in said),
+            *({"ok": False, "text": n} for n in uses.warnings(w)),
+        ]
         return result
 
     @app.post("/api/workloads")
@@ -431,9 +545,17 @@ def routes(
         for service in w.services:
             if images and service.name in images:
                 service.image = images[service.name]
-        info = manager.preview(w, adapter_def, hosts(), workloads())
+        if (unbuilt := needs_build(adapter_def)) and adapter_def.build is None:
+            raise HTTPException(
+                409, tr("{services}: needs a published image; there is no repository to build it from",
+                        services=", ".join(unbuilt)),
+            )  # fmt: skip
+        info = manager.preview(w, adapter_def, hosts(), workloads(), await listening(w.host_id))
         if info["host"] is None:
             raise HTTPException(409, info["problems"][0])
+        blocked, used = uses.preview(rt, w)
+        if blocked:
+            raise HTTPException(409, str(blocked))
         if host_settings is not None:
             extra = host_settings(rt.store.get("host", info["host"]) or {})
             if extra:
@@ -479,13 +601,26 @@ def routes(
         )
         if long is not None:
             deploy = {**(deploy or {}), "later": True}
+        # Images built from source are built first, on the host the application goes to.
+        build_first = (
+            [
+                Step(
+                    action="adapter.image",
+                    params={"adapter": adapter_def.id, "host": w.host_id, "workload": w.id,
+                            "services": unbuilt},
+                )
+            ]
+            if unbuilt
+            else []
+        )  # fmt: skip
         return await job(
             title,
             f"workload/{w.id}",
             [
+                *build_first,
                 Step(
                     action="workload.deploy",
-                    params={**(deploy or {}), "workload": w.id, "host": w.host_id},
+                    params={**(deploy or {}), "workload": w.id, "host": w.host_id, "fresh": True},
                 ),
                 *(
                     [Step(action="workload.first_start", params=waiting(w.id, long))]
@@ -500,6 +635,8 @@ def routes(
                 [
                     sentences(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
                     *notes,
+                    *used,
+                    *uses.warnings(w),
                 ]
             ),
         )
@@ -528,13 +665,17 @@ def routes(
         problems = [v for v in validate(body.spec, allow_public=body.public_ok) if v.blocking]
         if problems:
             raise HTTPException(422, "; ".join(f"{v.service}: {v.message}" for v in problems))
-        if unbuilt := [svc.name for svc in body.spec.services if not svc.image]:
+        draft, missing = await with_build_hosts(adapter_from_spec(body.spec, body.spec.source))
+        if (unbuilt := needs_build(draft)) and draft.build is None:
             raise HTTPException(
                 422,
-                tr("OpsTend runs published images; {services} would have to be built first.",
+                tr("{services} must be built from source, which needs the GitHub repository and its exact commit.",
                    services=", ".join(unbuilt)),
             )  # fmt: skip
-        draft = adapter_from_spec(body.spec, body.spec.source)
+        if missing:
+            raise HTTPException(422, " ".join(missing))
+        if draft.build and (reason := rt.images.readiness()):
+            raise HTTPException(409, reason)
         await rt.write(
             {"op": "put", "kind": "adapter", "id": draft.id, "data": draft.model_dump(mode="json")}
         )
@@ -564,7 +705,7 @@ def routes(
             )
         return out
 
-    def targets(w: Workload) -> list[dict[str, Any]]:
+    def targets(w: Workload, taken: dict[str, list[Listener]]) -> list[dict[str, Any]]:
         found = rt.adapters().get(w.adapter or "")
         managed = {n.host_id: n for n in rt.fleet().nodes() if n.host_id}
         others = [x for x in workloads() if x.id != w.id]
@@ -575,6 +716,7 @@ def routes(
             reservations(others),
             found.architectures if found else None,
             others,
+            taken,
         )
         out = []
         linux = {h.id for h in hosts() if h.platform == Platform.LINUX}
@@ -589,6 +731,10 @@ def routes(
                 reasons.append(tr("the host is not healthy"))
             elif trust_of(node.labels) == Trust.MANAGED:
                 reasons.append(tr("a managed host does not take over applications"))
+            elif w.wiring and uses.FEATURE not in node.features:
+                reasons.append(
+                    tr("its OpsTend is too old to keep the application connected to its services")
+                )
             out.append({**c.__dict__, "fits": not reasons, "reasons": reasons})
         return out
 
@@ -602,7 +748,7 @@ def routes(
             suggestion = f"{host.address.rsplit('.', 1)[0]}.x/24"
         return {
             "blockers": move_blockers(w),
-            "targets": targets(w),
+            "targets": targets(w, await listening()),
             "address": w.address,
             "address_hint": suggestion,
             "lan": w.exposure() != "internal",
@@ -874,6 +1020,36 @@ def routes(
             raise HTTPException(409, str(exc)) from exc
         return versions_of(get(workload_id))
 
+    @app.post("/api/workloads/{workload_id}/rewire")
+    async def rewire(
+        workload_id: str, body: Rewire | None = None, s: Any = Depends(operator)
+    ) -> Any:
+        """Connect an application to the services it uses as they are now (the address, the
+        certificate authority, a service installed since), or with `rotate` also give it
+        new keys and switch the old ones off. OpsTend does this by itself when a service
+        moves; this is for doing it on purpose. Returns a job; the change is first tried
+        on a copy of the application's data. 409 when it uses no service.
+        """
+        w = get(workload_id)
+        if not w.uses and not w.wiring:
+            raise HTTPException(409, tr("This application uses no service of the fleet."))
+        if w.state != WorkloadState.RUNNING:
+            raise HTTPException(409, tr("Only a running application can be changed like this."))
+        return await job(
+            "",
+            f"workload/{w.id}",
+            [
+                Step(
+                    action="workload.rewire",
+                    params={"workload": w.id, "rotate": bool(body and body.rotate)},
+                )
+            ],
+            s.user,
+            reason=tr(
+                "A backup first; the change must work on a copy of the data before anything changes. If it fails afterwards, it goes back."
+            ),
+        )
+
     @app.put("/api/workloads/{workload_id}/update-policy")
     async def change_update_policy(
         workload_id: str, body: UpdateRule, s: Any = Depends(operator)
@@ -933,13 +1109,18 @@ def routes(
                 raise HTTPException(422, str(exc)) from exc
             # With a new fixed address the ports are its own.
             wanted_there = w.model_copy(update={"address": moved_to})
-            choice = next((t for t in targets(wanted_there) if t["host_id"] == body.host), None)
+            taken = await listening(body.host)
+            choice = next(
+                (t for t in targets(wanted_there, taken) if t["host_id"] == body.host), None
+            )
             if choice is None:
                 problems.append(tr("Choose another host."))
             elif not choice["fits"]:
                 there = next(h for h in hosts() if h.id == body.host)
                 others = [x for x in workloads() if x.id != w.id]
-                problems.append(manager.not_there(wanted_there, there, choice["reasons"], others))
+                problems.append(
+                    manager.not_there(wanted_there, there, choice["reasons"], others, taken)
+                )
             try:
                 address = lan_address(body.address) if body.address else ""
             except ValueError as exc:
@@ -1085,6 +1266,7 @@ def routes(
             original = rt.store.get("workload", prod.id)
             if original and original.get("state") not in ("removed", "draft"):
                 raise HTTPException(409, tr("{id} is already in operation.", id=prod.id))
+            during_removal(prod.id, original)
             if original:
                 prod.network = Workload.model_validate(original).network
                 prod.connections = Workload.model_validate(original).connections

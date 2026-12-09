@@ -2,98 +2,112 @@
 
 [English](../vulnerability-data.md) · [Deutsch](../de/schwachstellendaten.md) · [Français](../fr/donnees-de-vulnerabilites.md) · [Italiano](../it/dati-di-vulnerabilita.md) · **Español**
 
-El análisis de seguridad necesita saber qué paquetes e imágenes tienen fallos conocidos.
-De dónde viene ese conocimiento es un servicio del sistema propio, **Datos de
-vulnerabilidades**, en **Aplicaciones → Servicios del sistema**. Tres cosas pueden
-llenarlo:
+El análisis de seguridad necesita saber qué paquetes e imágenes tienen fallos conocidos,
+y la tarjeta de versiones de una aplicación, qué avisos de seguridad tiene su propio
+software. De dónde viene ese conocimiento es un servicio del sistema propio, **Datos de
+vulnerabilidades**, en **Aplicaciones → Servicios del sistema**. Lo llena el
+[servicio de datos de vulnerabilidades](https://github.com/grethel-labs/advisories), y
+nada más:
 
 | | Qué responde | Qué sale de tu red |
 | --- | --- | --- |
-| **Integrado** (por defecto) | [osv.dev](https://osv.dev), el catálogo KEV de la CISA y la API de EPSS, consultados directamente por el nodo que dirige | los nombres y versiones de los paquetes instalados, a osv.dev; los números CVE encontrados, a api.first.org |
-| **Gestionado por OpsTend** | el [servicio de datos de vulnerabilidades](https://github.com/grethel-labs/advisories), funcionando como aplicación en uno de tus hosts | nada del análisis; el servicio descarga sus datos |
+| **Gestionado por OpsTend** (por defecto) | el servicio, funcionando como aplicación en uno de tus hosts | nada del análisis; el servicio descarga sus datos |
 | **El tuyo** | un servicio así que funciona en otro lugar, en una dirección que indicas | nada del análisis, si el servicio está dentro de tu red |
+
+OpsTend no tiene consulta propia: no pregunta él mismo a osv.dev, al catálogo KEV de la
+CISA, a EPSS ni a los avisos de GitHub. Sin el servicio no hay datos de
+vulnerabilidades, y OpsTend lo dice en todas partes (ver [Sin datos](#sin-datos)).
 
 Cambiarlo es cosa de los administradores. Cada cambio se escribe en el registro de
 auditoría.
 
-## Integrado
+## Una instalación nueva
 
-Nada que configurar. El nodo que dirige necesita alcanzar `api.osv.dev`, `www.cisa.gov`
-y `api.first.org`. Pregunta lo menos posible: una entrada de osv.dev se descarga una vez
-y se guarda hasta que osv.dev dice que ha cambiado, el catálogo KEV se obtiene con una
-petición condicional como mucho una vez por hora, y las puntuaciones EPSS se guardan un
-día. Estas copias están en `cache/vulnerabilities.json` en el directorio de datos del
-nodo; no se replican y se pueden borrar en cualquier momento. Cuando osv.dev responde
-«demasiadas peticiones», OpsTend espera lo que pida.
+OpsTend configura el servicio por sí mismo, como servicio del sistema: sin ningún paso
+para una persona. La tarea es la descrita en
+[Gestionado por OpsTend](#gestionado-por-opstend); la autogestión la crea en sus primeros
+minutos, en el área **Configurar y reparar servicios del sistema** (Ajustes →
+Automatización):
 
-Las imágenes de las aplicaciones las analiza Trivy, que se ejecuta como contenedor de un
-digest fijo en el nodo que dirige y descarga su propia base de datos de `ghcr.io` (o
-`mirror.gcr.io`).
+- con **Equilibrado** y **Automatización completa** se ejecuta enseguida;
+- con **Cuidado** espera una aprobación. La página Automatización y **Aplicaciones →
+  Servicios del sistema** la muestran con **Revisar y aprobar**.
 
-## Un servicio de datos de vulnerabilidades
+OpsTend elige el host: un host Linux con Podman y sitio para el servicio (ver
+[Recursos](#recursos)), uno en casa antes que uno fuera, nunca el host de la entrada
+pública, y entre ellos el que tiene más sitio. Si ningún host cabe, no se instala nada y
+la ranura dice por qué y qué necesita el servicio.
 
-El servicio tiene su propia copia de la base de datos OSV, del catálogo KEV y de las
-puntuaciones EPSS, y responde con una petición por host o imagen. OpsTend le envía:
+Hasta que termina la primera carga, la ranura dice *Datos de vulnerabilidades no
+disponibles desde …* con el motivo *Se está configurando el servicio de datos de
+vulnerabilidades*.
 
-- para un **host**: la lista de paquetes instalados con sus versiones y el nombre OSV de
-  la distribución (por ejemplo `Debian:12`);
-- para una **imagen**: la lista de su contenido como documento **CycloneDX**. Trivy
-  escribe esa lista (`trivy image --format cyclonedx`) sin analizar y sin descargar una
-  base de datos de vulnerabilidades.
+## Una instalación que usaba la consulta integrada
 
-No se envía nada más: ni nombres de host, ni direcciones, ni configuración. La clave que
-envía OpsTend se guarda cifrada en el almacén propio de OpsTend, sea lo que sea lo que
-llene la ranura de los secretos, y no aparece en ninguna tarea, registro ni respuesta de
-la API.
+Las versiones anteriores de OpsTend consultaban directamente osv.dev, el catálogo KEV de
+la CISA y EPSS cuando no había ningún servicio, y recurrían a ello mientras un servicio
+no respondía. Esa consulta se ha eliminado. Tras la actualización:
 
-Así se puede analizar una flota sin internet, siempre que el servicio tenga sus datos.
-La propia imagen de Trivy tiene que descargarse entonces una vez, o venir de tu espejo
-del registro.
+- los hallazgos encontrados con ella se mantienen; nada se da por corregido porque falte;
+- la ranura, la página Seguridad y Zorec dicen *Datos de vulnerabilidades no disponibles
+  desde …* (el momento de la actualización), *los hallazgos mostrados proceden de la
+  antigua consulta integrada de OpsTend* y qué pasa después;
+- OpsTend prepara la tarea **Pasar los datos de vulnerabilidades al servicio
+  advisories**. Siempre espera una aprobación, digan lo que digan los ajustes de
+  automatización: muestra cada paso antes de ejecutarlo, comprueba el servicio con una
+  pregunta real antes de que el análisis lo use y vuelve atrás si falla un paso.
+  **Detener y quitar el servicio** la deshace más tarde.
+- Si la tarea se rechaza, OpsTend no la vuelve a ofrecer por sí mismo; **Dejar que
+  OpsTend gestione el servicio** en la ranura la prepara de nuevo. Si falla, se vuelve a
+  ofrecer para aprobación, con el motivo en la tarea fallida.
 
-### Tu propio servicio
+Un servicio que tenías conectado (el tuyo o uno que gestionaba OpsTend) sigue en uso;
+solo desaparece la opción *Mientras el servicio no responda, consultar directamente los
+servicios públicos*.
 
-**Conectar tu propio servicio** pide la dirección, una clave y, si el certificado del
-servicio no viene de una autoridad pública, la autoridad en la que confiar (PEM).
+## Gestionado por OpsTend
 
-- La dirección empieza por `https://`. El `http://` simple solo se acepta para una
-  dirección dentro de tu propia red: la dirección de una máquina que gestiona OpsTend, o
-  una privada.
-- **Probar** pregunta al servicio por su estado y le hace una pregunta real (una versión
-  antigua de `openssl`). Informa de si el servicio responde y de la antigüedad de sus
-  datos, y no guarda nada.
-- **Probar y guardar** hace lo mismo y solo guarda un servicio que responde.
-- La clave guardada solo se envía a la dirección para la que se guardó: una dirección
-  cambiada necesita la clave de nuevo.
+**Dejar que OpsTend gestione el servicio** (o la autogestión, ver arriba) prepara una
+tarea:
 
-Para dejar de usarlo, **Volver a «Integrado»**: el análisis vuelve a consultar los
-servicios públicos y OpsTend olvida la clave.
+1. la aplicación *Advisories* se registra en el host elegido, con una clave que OpsTend
+   genera y sella al instante, y la dirección del host en su ajuste `names`;
+2. se despliega como cualquier aplicación: sellada, con copia de seguridad (sin sus
+   datos, ver abajo), actualizada según las reglas de su adaptador;
+3. OpsTend lee la dirección y la autoridad de certificación de la propia aplicación (su
+   acción `connection`, ejecutada a través del entorno de contenedores del host, no por
+   la red). Desde entonces solo confía en esa autoridad para el servicio;
+4. OpsTend espera a que el servicio haya cargado sus datos por primera vez; la tarea y la
+   tarjeta dicen cuánto lleva. Hasta entonces el análisis usa lo que usaba antes, o dice
+   que no tiene datos;
+5. OpsTend hace al servicio una pregunta real, y solo si la respuesta es correcta lo usa
+   el análisis.
 
-### Gestionado por OpsTend
+**Detener y quitar el servicio** también es una tarea: primero el análisis deja de
+usarlo, luego se quitan la aplicación y los datos que descargó. Desde entonces no hay
+datos de vulnerabilidades hasta que vuelvas a configurar el servicio o conectes el tuyo;
+OpsTend no lo vuelve a configurar por sí mismo después de que una persona lo haya quitado.
 
-**Dejar que OpsTend gestione el servicio** prepara una tarea:
+La aplicación puede llegar a `storage.googleapis.com` (los archivos de OSV),
+`www.cisa.gov`, `epss.empiricalsecurity.com` y, en un adaptador que responde a las
+preguntas sobre repositorios, para los avisos de las aplicaciones, `api.osv.dev` y
+`api.github.com`; a nada más. Sus datos se pueden volver a descargar, así
+que no forman parte de las copias de seguridad.
 
-1. la aplicación *Advisories* se instala en el host que elijas (o en uno con espacio
-   suficiente), con una clave que crea OpsTend y la dirección del host en su ajuste
-   `names`;
-2. OpsTend lee la dirección y la autoridad de certificación de la propia aplicación (su
-   acción `connection`, ejecutada a través del motor de contenedores del host, no por la
-   red). A partir de ahí solo confía en esa autoridad para el servicio;
-3. OpsTend espera a que el servicio haya cargado sus datos por primera vez. Son varios
-   gigabytes y puede tardar horas; la tarea y la tarjeta dicen por dónde va. Hasta
-   entonces el análisis sigue usando lo que usaba antes;
-4. OpsTend hace al servicio una pregunta real, y solo si la respuesta es correcta el
-   análisis lo usa.
+### Reparado y trasladado como cualquier aplicación
 
-**Volver a «Integrado» y eliminar el servicio** también es una sola tarea: primero cambia
-el análisis, y luego se eliminan la aplicación y los datos que descargó.
+El servicio es una aplicación como cualquier otra: OpsTend lo reinicia cuando falla y lo
+traslada a otro host cuando su host desaparece. Una recuperación no necesita datos de
+vulnerabilidades. Si tras un traslado el servicio responde en una dirección nueva, su
+certificado aún no nombra esa dirección: OpsTend ejecuta entonces por sí mismo
+**Conectar con el servicio de datos de vulnerabilidades en su nueva dirección** (área
+*Configurar y reparar servicios del sistema*), que escribe la nueva dirección en su
+certificado y vuelve a leer su conexión. Sus datos se vuelven a descargar en el nuevo
+host; hasta que termina, la ranura dice desde cuándo no hay datos.
 
-La aplicación puede alcanzar `storage.googleapis.com` (los archivos de OSV),
-`www.cisa.gov` y `epss.empiricalsecurity.com`, y nada más. Sus datos se pueden volver a
-descargar, así que no forman parte de las copias de seguridad.
+### HTTPS
 
-#### HTTPS
-
-El adaptador incluido (advisories 1.0.0) sirve **solo HTTPS**, en el puerto 8444; el
+El adaptador incluido (advisories 1.1.0) sirve **solo HTTPS**, en el puerto 8444; el
 HTTP simple no se publica. En su primer arranque, el servicio crea su propia autoridad de
 certificación y un certificado para los nombres de su ajuste `names`, y guarda ambos en
 su volumen. OpsTend solo envía la clave por TLS comprobado frente a esa autoridad, nunca
@@ -135,22 +149,86 @@ adaptador tuyo aprobado, por ejemplo con tu compilación del servicio o una imag
 espejo del registro. Cuando hay más de uno, la tarjeta pregunta cuál; uno al que le falta
 parte del contrato aparece con lo que le falta y no se ofrece.
 
-Un servicio que ejecutas sin OpsTend solo tiene que responder a la API del mismo
-contrato: conéctalo como tuyo.
+### Aplicaciones que usan el servicio
 
-## Cuando el servicio no responde
+Una aplicación que dice `uses: [{slot: vulnerability-data}]` en su adaptador recibe el
+servicio sin que nadie escriba una dirección ni una clave: las variables
+`OPSTEND_VULNERABILITY_DATA_URL`, `OPSTEND_VULNERABILITY_DATA_TOKEN` y, para un servicio
+con una autoridad propia, `OPSTEND_VULNERABILITY_DATA_CA_FILE`. La clave se crea solo para
+esa aplicación, se guarda sellada como todo secreto, no se muestra ni se registra nunca, y
+se desactiva cuando se elimina la aplicación. La red de la aplicación sigue cerrada salvo
+la única dirección y el único puerto del servicio. OpsTend lo mantiene correcto cuando el
+servicio se mueve o cambia su clave. Funciona con un servicio que OpsTend ejecuta y cuyo
+adaptador tiene las acciones `client-key-add` y `client-key-revoke`; con otro, OpsTend lo
+dice y no entrega su propia clave. Detalles:
+[Services an application uses](../reference/interfaces.md#services-an-application-uses).
 
-El análisis lo dice una vez, como hallazgo y como incidencia: *Servicio de datos de
-vulnerabilidades no accesible desde el …*, con el motivo (sin conexión, certificado no
-aceptado, clave rechazada, …) y qué hacer. Los hallazgos de antes se quedan como están.
-Después, según **Mientras el servicio no responda, consultar directamente los servicios
-públicos**:
+## Tu propio servicio
 
-- **activado** (por defecto): el análisis usa la consulta integrada hasta que el servicio
-  vuelva a responder. Los nombres y versiones de los paquetes van entonces a osv.dev.
-- **desactivado**: nada sale de tu red. La página muestra los hallazgos del último
-  análisis que funcionó, y los fallos nuevos no se encuentran hasta que el servicio vuelva
-  a responder.
+**Conectar tu propio servicio** pide la dirección, una clave y, si el certificado del
+servicio no viene de una autoridad pública, la autoridad en la que confiar (PEM).
+
+- La dirección empieza por `https://`. El `http://` simple solo se acepta para una
+  dirección dentro de tu propia red: la dirección de una máquina que gestiona OpsTend, o
+  una privada.
+- **Probar** pregunta al servicio por su estado y le hace una pregunta real (una versión
+  antigua de `openssl`). Informa de si el servicio responde y de la antigüedad de sus
+  datos, y no guarda nada.
+- **Probar y guardar** hace lo mismo y solo guarda un servicio que responde.
+- La clave guardada solo se envía a la dirección para la que se guardó: una dirección
+  cambiada necesita la clave de nuevo.
+
+Mientras OpsTend gestiona el servicio, detenlo primero y luego conecta el tuyo.
+**Desconectar** deja de usar tu servicio y olvida la clave; desde entonces no hay datos
+de vulnerabilidades hasta que vuelvas a conectar uno o dejes que OpsTend lo gestione.
+
+## Lo que envía OpsTend
+
+El servicio guarda su propia copia de la base de datos de OSV, del catálogo KEV y de las
+puntuaciones EPSS y responde con una petición por host o imagen. OpsTend le envía:
+
+- para un **host**: la lista de paquetes instalados con sus versiones y el nombre OSV de
+  la distribución (por ejemplo `Debian:12`);
+- para una **imagen**: la lista de su contenido como documento **CycloneDX**. Trivy
+  escribe esa lista (`trivy image --format cyclonedx`) sin analizar y sin descargar una
+  base de datos de vulnerabilidades; funciona como contenedor de un digest fijo donde
+  funciona la imagen;
+- para los **avisos de una aplicación** (la tarjeta de versiones, ver
+  [actualizaciones de aplicaciones](actualizaciones-aplicaciones.md#notas-de-la-version-y-avisos-de-seguridad)): el repositorio de
+  GitHub de su software y la etiqueta de la versión en marcha, y los números CVE de los
+  avisos encontrados, para su entrada KEV y su puntuación EPSS. El servicio pregunta por
+  ello a api.osv.dev y a GitHub y guarda cada respuesta seis horas. Un servicio que no
+  puede responder a estas preguntas (advisories 1.0.0 y anteriores) sigue sirviendo al análisis; la tarjeta de versiones dice que hay que
+  actualizar su aplicación.
+
+No se envía nada más: ni nombres de host, ni direcciones, ni configuración. La clave que
+envía OpsTend se guarda en OpenBao con los secretos de los demás servicios, solo OpsTend
+la lee, y no aparece en ninguna tarea, registro ni respuesta de la API.
+
+## Sin datos
+
+Cuando no hay datos de vulnerabilidades utilizables (ningún servicio, un servicio que aún
+carga, uno que no responde o uno al que OpsTend ya no llega tras un traslado), OpsTend
+nunca lo muestra como «ningún hallazgo»:
+
+- **Análisis de seguridad.** Un hallazgo y un incidente: *Datos de vulnerabilidades no
+  disponibles desde …*, con el motivo (ningún servicio configurado, en configuración,
+  esperando una aprobación, sin conexión, certificado no aceptado, clave rechazada, …) y
+  qué hacer. Las vulnerabilidades conocidas antes siguen abiertas, y ninguna se da por
+  corregida. Se sigue comprobando el endurecimiento de los hosts (SSH, cortafuegos,
+  puertos abiertos, actualizaciones automáticas), que no necesita datos. Nada sale de tu
+  red. OpsTend pregunta al servicio cada minuto si vuelve a responder, y analiza en
+  cuanto lo hace.
+- **Avisos de las aplicaciones.** La tarjeta de versiones dice *Datos de
+  vulnerabilidades no disponibles desde …: no se conocen los avisos de seguridad*. Los
+  avisos conocidos antes se mantienen, con sus hallazgos.
+- **Decisiones.** Lo que se sabe sigue sabiéndose, así que los pasos de protección que
+  dependen de ello siguen adelante: un parche urgente para un fallo explotado conocido,
+  desconectar un servicio expuesto, una actualización que corrige un aviso conocido. No
+  se decide nada porque un hallazgo parezca haber desaparecido. Cada propuesta que
+  depende de los datos dice desde cuándo faltan y por qué.
+- **Reparación.** OpsTend reinicia o traslada el servicio como cualquier aplicación; eso
+  no necesita datos de vulnerabilidades.
 
 Un servicio cuyos datos tienen más de siete días recibe un hallazgo propio. Aquello para
 lo que el servicio no tiene datos nunca se muestra como limpio: cada distribución así es
@@ -159,20 +237,86 @@ paquetes son desconocidos. El contenido de una imagen que no son paquetes del si
 que ningún dato de vulnerabilidades describe (un tipo de paquete para el que OSV no tiene
 datos) se nombra una vez por imagen como hallazgo bajo.
 
+## Sin internet
+
+El propio servicio necesita llegar a sus fuentes: `storage.googleapis.com`,
+`www.cisa.gov` y `epss.empiricalsecurity.com` para su copia, y `api.osv.dev` y
+`api.github.com` para los avisos de las aplicaciones. OpsTend y el análisis no envían
+nada a internet en ningún caso.
+
+- **Sin internet en absoluto.** El servicio que instala OpsTend no puede cargar sus
+  datos; la tarea espera en *Esperar a que … haya cargado por primera vez sus datos de
+  vulnerabilidades*, y la ranura dice desde cuándo no hay datos. Cárgalos desde una
+  copia: en una máquina con internet, `advisories bundle export` escribe los datos en un
+  archivo con un manifiesto; `advisories bundle import FILE --manifest-sha256 SHA256`
+  dentro de la aplicación los carga (ver la
+  [guía de operación](https://github.com/grethel-labs/advisories/blob/main/docs/operations.md)
+  del servicio). Repítelo para mantener los datos al día: pasados siete días, el análisis
+  dice que los datos son antiguos. O conecta un servicio tuyo que funcione donde haya
+  internet.
+- **El servicio no llega a api.osv.dev o a GitHub.** Los análisis funcionan; la tarjeta
+  de versiones dice que no se pudieron obtener los avisos de las aplicaciones, con el
+  motivo del servicio, y conserva lo que sabía. Una respuesta guardada se usa mientras no
+  se pueda llegar a la fuente.
+- **La imagen de Trivy** debe descargarse una vez, o venir de tu espejo del registro,
+  para listar el contenido de las imágenes.
+
+## Recursos
+
+Lo que usa el servicio, medido con advisories 1.0 (las
+[mediciones](https://github.com/grethel-labs/advisories/blob/main/docs/operations.md#measured)
+del propio servicio en una máquina grande, y los valores marcados *aquí* en una segunda
+máquina para esta página):
+
+| | Ecosistemas por defecto (16) | Solo Debian y Alpine |
+| --- | --- | --- |
+| Primera carga: descarga | 1,4 GB; 1,5 GB (*aquí*) | 0,1 GB (*aquí*) |
+| Primera carga: tiempo | 4 min 42 s; 5 min 46 s (*aquí*) | 19 s (*aquí*) |
+| Disco tras la primera carga | 1,9 GB, también *aquí* | 0,2 GB (*aquí*) |
+| Disco como máximo, durante la primera carga | 3,0 GB, también *aquí* | – |
+| Memoria como máximo, durante una actualización | 506 MB; 508 MB (*aquí*) | 374 MB (*aquí*) |
+| Memoria del servidor en reposo | 54 MB | – |
+| Memoria como máximo, por informe | 66–554 MB (554 MB: todos los kernels de una versión de Ubuntu sin parches a la vez) | – |
+
+advisories 1.1 añade Arch Linux al valor por defecto: unos 1 MB y 2 s más.
+
+El adaptador pide **2 procesadores, 1 GB de memoria y 8 GB de disco**, y OpsTend solo
+coloca el servicio en un host con ese sitio. En una instalación pequeña:
+
+- un host con 2 GB de memoria puede ejecutar el servicio junto a unas cuantas
+  aplicaciones; una actualización usa un núcleo durante unos minutos cada seis horas;
+- el servicio que instala OpsTend solo copia lo que la flota necesita: las
+  distribuciones de sus hosts, Debian y Alpine (la base de la mayoría de las imágenes de
+  contenedor) y los lenguajes de las aplicaciones; la vista previa de la tarea los
+  nombra. Antes de proponer el servicio, OpsTend pregunta a cada host qué distribución
+  usa; mientras uno no responde, propone todo el valor por defecto. Sin un host Ubuntu son como mucho unos 0,6 GB de descarga en lugar de 1,5 GB:
+  solo Ubuntu son dos tercios del valor por defecto. Si más tarde llega un host con otra
+  distribución, se añade sola (*Replicar también … en el servicio de datos de
+  vulnerabilidades*). Una distribución que solo ofrece una versión más reciente del
+  adaptador (Arch Linux desde advisories 1.1) se añade cuando hayas actualizado la
+  aplicación;
+- puedes cambiar el ajuste *Ecosistemas que copiar* de la aplicación (por ejemplo
+  `Debian,Alpine`). Un ecosistema que falta aparece como *Análisis de seguridad
+  incompleto* en los hosts e imágenes que lo necesitan, nunca como limpio;
+- justo antes de instalar, OpsTend pregunta al host cuánto disco hay libre en
+  `/var/lib`, donde Podman guarda los datos de las aplicaciones. Con menos de los 8 GB que
+  pide el adaptador, o si el host no puede decirlo, no se instala nada y la tarea dice
+  por qué;
+- si una Raspberry Pi o similar es el único host, dale al servicio un disco USB o deja
+  que otro host lo ejecute.
+
 ## Lo que ninguna fuente cubre
 
 Nadie publica datos comprobables paquete por paquete para **Fedora** y **Arch Linux ARM**:
-OSV no tiene esos datos, y Trivy no comprueba estos sistemas. OpsTend instala sus
-actualizaciones, pero no puede decir qué fallos conocidos tienen sus paquetes. Un host
-así muestra *Análisis de seguridad incompleto* con ese motivo, sea lo que sea lo que
-llene esta ranura.
+OSV no tiene esos datos. OpsTend instala sus actualizaciones, pero no puede decir qué
+fallos conocidos tienen sus paquetes. Un host así muestra *Análisis de seguridad
+incompleto* con ese motivo, sea lo que sea lo que llene esta ranura.
 
-**Arch Linux** tampoco está en OSV. Con la consulta integrada, OpsTend compara sus
-paquetes con el [rastreador de seguridad de Arch Linux](https://security.archlinux.org/)
-(`https://security.archlinux.org/issues/all.json`, descargado como mucho una vez por
-hora por el nodo que dirige). Un servicio de datos de vulnerabilidades no cubre Arch
-Linux; con uno en esta ranura, un host Arch Linux muestra *Análisis de seguridad
-incompleto*.
+**Arch Linux** tampoco está en OSV; la fuente es su propio
+[rastreador de seguridad](https://security.archlinux.org/). Un servicio de datos de
+vulnerabilidades que lo copia responde para los hosts Arch Linux como para cualquier otro;
+el adaptador que se entrega
+(advisories 1.1.0) lo copia. Uno anterior los deja en *Análisis de seguridad incompleto*. OpsTend no descarga el rastreador él mismo.
 
 Los mismos hallazgos dicen qué actualizaciones pendientes de Alpine, openSUSE Tumbleweed
 y Arch Linux corrigen un problema de seguridad (sus gestores de paquetes no lo dicen):
@@ -201,7 +345,7 @@ versión no dice, por tanto, nada de los paquetes de un host.
 ## Lo que muestra la página Seguridad
 
 - De dónde vinieron los datos del último análisis, cuándo se hizo el análisis y qué
-  antigüedad tenían los datos del servicio.
+  antigüedad tenían los datos del servicio; sin datos, desde cuándo y por qué.
 - **Analizar ahora** (operadores y administradores) inicia un análisis sin esperar al
   siguiente, como mucho una vez cada diez minutos.
 - **Corregidos en los últimos 30 días**: hallazgos que un análisis posterior ya no
@@ -215,6 +359,10 @@ la aplicación y sin un modelo de lenguaje.
 ## API
 
 `GET /api/vulnerability-data` (cualquier cuenta con sesión iniciada) muestra la ranura,
-nunca la clave. Las rutas que la cambian están en la
+nunca la clave: `provider` (`managed`, `external` o `none`), `unavailable` (desde cuándo
+y por qué no hay datos, o null) y `pending` (la tarea que configura el servicio mientras
+está abierta). Las rutas que la cambian están en la
 [referencia de la API HTTP](../reference/api.md#vulnerability-data). `GET /api/security`
-lleva `source` (lo que usó el último análisis) y `resolved`.
+lleva `source` (lo que usó el último análisis; `unreachable_since` y `problem` mientras
+no hay datos) y `resolved`. `PUT /api/vulnerability-data` y el campo `fallback` están
+[obsoletos](compatibilidad.md) y no cambian nada.

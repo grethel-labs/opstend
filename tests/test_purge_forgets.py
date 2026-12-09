@@ -83,6 +83,48 @@ async def test_removing_with_its_data_deletes_its_secrets_and_forgets_it(two):
     assert two.store.list(backup_ops.PURGE) == []
 
 
+async def test_survey_waits_for_the_rest_of_the_removal_job(two):
+    await two.backend.call("workload.remove", {"workload": "notes", "purge": True})
+    await two.backend.backup_ops().survey({"workload/notes"}, {}, 0.0)
+    assert two.store.get("workload", "notes")["state"] == "removed"
+    assert two.store.get("secret", "notes-token-0b0b0b0b") is not None
+    assert two.bao.deleted == []
+    await round_(two)
+    assert two.store.get("workload", "notes") is None
+
+
+async def test_a_node_that_left_the_fleet_no_longer_blocks_the_purge(two):
+    await two.backend.call("workload.remove", {"workload": "notes", "purge": True})
+    node = two.store.get("node", "node-c")
+    two.store.put("node", "node-c", {**node, "state": "left"})
+    purge = two.store.get(backup_ops.PURGE, "notes")
+    two.store.put(backup_ops.PURGE, "notes", {**purge, "pending": ["node-c"]})
+    await round_(two)
+    assert two.store.get("workload", "notes") is None
+
+
+async def test_purging_a_sandbox_keeps_a_secret_its_promotion_uses(two):
+    shared = "notes-sbx-password-0f0f0f0f"
+    secret(two, shared, "workload/notes-sbx", held_outside=True)
+    source = app(id="notes-sbx", name="Sandbox")
+    source.secrets = {"PASSWORD": shared}
+    two.store.put("workload", source.id, source)
+    prod = app()
+    prod.secrets = source.secrets
+    two.store.put("workload", prod.id, prod)
+
+    await two.backend.call("workload.remove", {"workload": source.id, "purge": True})
+    await round_(two)
+    assert two.store.get("workload", source.id) is None
+    assert shared in ids(two, "secret")
+    assert two.bao.deleted == []
+
+    await two.backend.call("workload.remove", {"workload": prod.id, "purge": True})
+    await round_(two)
+    assert shared not in ids(two, "secret")
+    assert outside_path(shared, "workload/notes-sbx") in two.bao.deleted
+
+
 async def test_a_secret_openbao_cannot_delete_yet_waits_and_so_does_the_record(two):
     await two.backend.call("workload.remove", {"workload": "notes", "purge": True})
     two.bao.away = True

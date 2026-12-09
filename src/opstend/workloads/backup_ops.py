@@ -142,6 +142,8 @@ class BackupOps:
         self.side = side
         self.restore_checks = restore_checks
         self.adapters = adapters or load_builtin
+        # Images built from source (opstend.builder.built.Images), set by the backend.
+        self.built: Any = None
         # Tells the job how far a long step is (a first start in a sandbox).
         self.say = say
         # Brings the access of nodes to secrets in OpenBao up to date at once: a sandbox's
@@ -337,7 +339,7 @@ class BackupOps:
         that cannot answer (away, or an older version) is asked again in the next round.
         Applications a job works on wait (`busy`).
         """
-        await self.finish_purges()
+        await self.finish_purges(busy=busy)
         nodes = [
             n
             for n in self.store.list("node")
@@ -396,10 +398,15 @@ class BackupOps:
         volumes.update(f"opstend-{w.id}-{v.name}" for s in w.services for v in s.volumes)
         own = f"opstend-{w.id}-"
         volumes = {v for v in volumes if v.startswith(own) and transfer.VOLUME.fullmatch(v)}
-        # Its own secrets, by id: an application installed again under the same name
-        # gets new ones, which stay.
+        # Snapshot IDs so a reinstalled application's keys stay. Promotion can carry
+        # a secret whose OpenBao path still belongs to the original sandbox.
+        sandbox_owner = f"workload/{w.id[:30]}-sbx"
+        used = set(w.secrets.values())
         secrets = sorted(
-            str(d["id"]) for d in self.store.list("secret") if d.get("owner") == f"workload/{w.id}"
+            str(d["id"])
+            for d in self.store.list("secret")
+            if d.get("owner") == f"workload/{w.id}"
+            or (d.get("owner") == sandbox_owner and d["id"] in used)
         )
         # First what is still to be done, so that a new leader finishes it. A leader of an
         # older version reads `pending` and `volumes` only and finishes the backups.
@@ -419,7 +426,9 @@ class BackupOps:
         left = (self.store.get(PURGE, w.id) or {}).get("pending") or []
         return {"backups_deleted": len(mine), "machines_later": left}
 
-    async def finish_purges(self, only: str = "") -> None:
+    async def finish_purges(
+        self, only: str = "", *, busy: set[str] | frozenset[str] = frozenset()
+    ) -> None:
         """Finish what applications removed with their data left: the machines that still
         hold backups (one that is away, or cannot answer yet, is tried again in the next
         round), then their own secrets, then their records. With `only` (inside the job
@@ -427,13 +436,13 @@ class BackupOps:
         secrets, the application's record - goes in the next round.
         """
         for doc in self.store.list(PURGE):
-            if only and doc.get("id") != only:
+            if (only and doc["id"] != only) or f"workload/{doc['id']}" in busy:
                 continue
             left = []
             for node_id in doc.get("pending") or []:
                 node = self.store.get("node", node_id)
-                if node is None:
-                    continue  # removed from the fleet, and wiped with it
+                if node is None or node.get("state") == NodeState.LEFT:
+                    continue  # this node no longer belongs to the fleet
                 if node.get("state") != NodeState.HEALTHY or not node.get("host_id"):
                     left.append(node_id)
                     continue
@@ -467,9 +476,16 @@ class BackupOps:
         """
         left = []
         failure = ""
+        owners = {f"workload/{workload_id}", f"workload/{workload_id[:30]}-sbx"}
+        in_use = {
+            secret_id
+            for other in self.store.list("workload")
+            if other["id"] != workload_id and not self.store.get(PURGE, other["id"])
+            for secret_id in (other.get("secrets") or {}).values()
+        }
         for secret_id in secret_ids:
             doc = self.store.get("secret", secret_id)
-            if doc is None or doc.get("owner") != f"workload/{workload_id}":
+            if doc is None or doc.get("owner") not in owners or secret_id in in_use:
                 continue
             try:
                 await asyncio.to_thread(self.vault.discard, secret_id)
@@ -500,6 +516,15 @@ class BackupOps:
         backups, secrets and records: the last removal of each, in the jobs, says so.
         They get the same treatment now (`purge`). One removed keeping its data stays.
         """
+        candidates = [
+            doc
+            for doc in self.store.list("workload")
+            if doc.get("state") == WorkloadState.REMOVED
+            and f"workload/{doc['id']}" not in busy
+            and self.store.get(PURGE, doc["id"]) is None
+        ]
+        if not candidates:
+            return []
         removals: dict[str, tuple[str, bool]] = {}
         for job in self.store.list("job"):
             for step in job.get("steps") or []:
@@ -512,14 +537,9 @@ class BackupOps:
                 if workload_id not in removals or removals[workload_id][0] <= when:
                     removals[workload_id] = (when, bool(params.get("purge")))
         adopted = []
-        for doc in self.store.list("workload"):
-            workload_id = str(doc.get("id", ""))
-            if (
-                doc.get("state") != WorkloadState.REMOVED
-                or f"workload/{workload_id}" in busy
-                or self.store.get(PURGE, workload_id) is not None
-                or not removals.get(workload_id, (None, False))[1]
-            ):
+        for doc in candidates:
+            workload_id = str(doc["id"])
+            if not removals.get(workload_id, ("", False))[1]:
                 continue
             try:
                 await self.purge(Workload.model_validate(doc))
@@ -1000,6 +1020,8 @@ class BackupOps:
         if missing:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        if self.built is not None:  # images built from source come along first
+            await self.built.ensure_workload(target, side.host_id)
         await manager.remove(current, side.runner, purge=False)
         plan = podman_plan(target, target.bind(host.address), devices, peers, start=False)
         await manager.execute(plan, side.runner, self.vault)

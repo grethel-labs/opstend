@@ -130,7 +130,7 @@ jeder Anwendung in Speicher anderswo, mit [restic](https://restic.net):
 - **Verschlüsselt, bevor es geht.** Ein neues Repository bekommt ein Passwort, das OpsTend
   erzeugt und einmal anzeigt; bewahre es bei deinem
   [Wiederherstellungscode](wiederherstellung.md) auf. Damit liest restic die Kopien auch
-  ohne OpsTend. OpsTend speichert es wie jedes Geheimnis.
+  ohne OpsTend. OpsTend behält es bei seinen eigenen Zugangsdaten, damit es auch OpenBao von dort wiederherstellen kann.
 - **Nur Neues wird gesendet**, und gleiche Daten werden einmal gespeichert.
 - **S3** (AWS und kompatible Dienste wie Garage; gib eine Region nur an, wenn dein Anbieter
   eine verlangt) oder **SFTP**. Für SFTP gibst du den Host-Schlüssel des Servers ein

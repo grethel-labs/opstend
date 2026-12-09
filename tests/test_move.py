@@ -305,3 +305,21 @@ async def test_checks_survive_a_deployment():
     kuma.tests = [{"name": "old", "ok": True, "detail": "200"}]
     manager.restore_checks(kuma, load_builtin())
     assert kuma.tests and "service" in kuma.tests[0]
+
+
+async def test_a_stopped_application_stays_stopped_on_its_new_host():
+    """Its containers there are created without `--restart=always`: a restart of the new
+    host must not start what a person stopped."""
+    log: list[str] = []
+
+    async def pull(target, volume, source, export, import_):
+        return {"manifest": {"started": 1, "files": {}}, "bytes": 10}
+
+    w = workload(state="stopped", keep_stopped=True)
+    moved = w.model_copy(update={"host_id": "linux:b"})
+    source = move.Side("linux:a", "node-a", "10.0.0.1", Host(log, "a"))
+    target = move.Side("linux:b", "node-b", "10.0.0.2", Host(log, "b"))
+    await move.move(w, moved, source, target, [], {}, None, pull, settle=0)
+    created = [line for line in log if line.startswith("b: podman create")]
+    assert created and all("--restart=no" in line for line in created)
+    assert not any(line.startswith("b: podman start") for line in log)

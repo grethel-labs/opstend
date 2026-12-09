@@ -9,6 +9,7 @@ import { Backups } from "../components/Backups";
 import { Recovery } from "../components/Recovery";
 import { MoveDialog } from "../components/MoveDialog";
 import { RoleLegend, RolePill, type Role } from "../components/ServiceRole";
+import { SourceBuildCard, type BuiltRecord, type SourceBuildSpec } from "../components/SourceBuild";
 import { SystemServices } from "./SystemServices";
 import { AppPublicEntries } from "./PublicEntry";
 import { VulnerabilityData } from "./VulnerabilityData";
@@ -27,6 +28,7 @@ type Adapter = {
   id: string; name: string; version: string; description: string; category: string; status: string; homepage: string | null;
   services: Svc[]; settings: Setting[]; resources: { cpus: number; memory_mb: number; storage_gb: number };
   devices: DeviceReq[]; network: Network; architectures: string[]; notes: string[]; installed?: boolean; provides?: string[]; origin: string | null; actions?: ActionSpec[];
+  build?: SourceBuildSpec | null; built?: BuiltRecord[];
 };
 type Test = { name: string; ok?: boolean; detail?: string };
 type Workload = {
@@ -189,7 +191,7 @@ function WorkloadTable({ rows, empty, lang }: { rows: Workload[]; empty: string;
 
 export function InstallWizard({ adapterId }: { adapterId: string }) {
   const t = useT();
-  const { data: adapter } = useData<Adapter>(`/api/catalog/${encodeURIComponent(adapterId)}`, []);
+  const { data: adapter, reload: reloadAdapter } = useData<Adapter>(`/api/catalog/${encodeURIComponent(adapterId)}`, []);
   const { data: existing } = useData<Workload[]>("/api/workloads", []);
   const [step, setStep] = useState(0);
   const [id, setId] = useState(adapterId);
@@ -259,7 +261,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
                 {s.help && <span className="help">{s.help}</span>}
                 {s.type === "secret" ? (
                   <><input className="field" type="password" autoComplete="new-password" value={secrets[s.name] ?? ""} onChange={(e) => setSecrets({ ...secrets, [s.name]: e.target.value })} />
-                    <span className="help">{s.generate ? t("Leave empty and OpsTend makes up a strong one. Stored encrypted.") : t("Stored encrypted; never shown again or written to jobs.")}</span></>
+                    <span className="help">{s.generate ? t("Leave empty and OpsTend makes up a strong one. Kept in OpenBao.") : t("Kept in OpenBao; never shown again or written to jobs.")}</span></>
                 ) : s.type === "boolean" ? (
                   <input type="checkbox" name={`setting-${s.name}`} checked={Boolean(settings[s.name])} onChange={(e) => setSettings({ ...settings, [s.name]: e.target.checked })} />
                 ) : s.type === "select" ? (
@@ -303,6 +305,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
       {step === 2 && (
         <NetworkEditor network={network} setNetwork={setNetwork} connections={connections} setConnections={setConnections} self={id} />
       )}
+      {step === 2 && adapter.build && <SourceBuildCard adapterId={adapter.id} build={adapter.build} built={adapter.built ?? []} onSaved={reloadAdapter} />}
 
       {step === 3 && (
         <div className="grid cols-2">

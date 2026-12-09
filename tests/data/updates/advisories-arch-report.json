@@ -1,0 +1,299 @@
+{
+ "_note": "RECORDED from advisories (branch feat/repository-advisories, tracker of 2026-12-06) for the packages of the Arch machine of the live test of #172, curl one release before the fix of AVG-2845",
+ "coverage": [
+  {
+   "ecosystem": "Arch Linux",
+   "newest": null,
+   "packages": 109,
+   "source": "mirror",
+   "updated": "2026-12-06T15:43:27Z"
+  }
+ ],
+ "feeds": [
+  {
+   "data_date": null,
+   "name": "kev",
+   "updated": null
+  },
+  {
+   "data_date": null,
+   "name": "epss",
+   "updated": null
+  }
+ ],
+ "findings": [
+  {
+   "aliases": [
+    "CVE-2025-5278"
+   ],
+   "cve": "CVE-2025-5278",
+   "epss": null,
+   "fixed": [],
+   "id": "AVG-2885",
+   "kev": {
+    "date_added": null,
+    "due_date": null,
+    "listed": false,
+    "ransomware": false
+   },
+   "modified": "2026-12-06T15:36:00Z",
+   "package": {
+    "ecosystem": "Arch Linux",
+    "name": "coreutils",
+    "purl": null,
+    "version": "9.10-1"
+   },
+   "published": null,
+   "references": [
+    "https://security.archlinux.org/AVG-2885"
+   ],
+   "severity": {
+    "level": "medium",
+    "score": null,
+    "source": "database",
+    "vector": null
+   },
+   "summary": "information disclosure in coreutils"
+  },
+  {
+   "aliases": [
+    "CVE-2023-38546",
+    "CVE-2023-38545"
+   ],
+   "cve": "CVE-2023-38546",
+   "epss": null,
+   "fixed": [
+    "8.4.0-1"
+   ],
+   "id": "AVG-2845",
+   "kev": {
+    "date_added": null,
+    "due_date": null,
+    "listed": false,
+    "ransomware": false
+   },
+   "modified": "2026-12-06T15:36:00Z",
+   "package": {
+    "ecosystem": "Arch Linux",
+    "name": "curl",
+    "purl": null,
+    "version": "8.3.0-1"
+   },
+   "published": null,
+   "references": [
+    "https://security.archlinux.org/AVG-2845"
+   ],
+   "severity": {
+    "level": "high",
+    "score": null,
+    "source": "database",
+    "vector": null
+   },
+   "summary": "multiple issues in libcurl-compat, libcurl-gnutls, curl"
+  },
+  {
+   "aliases": [
+    "CVE-2025-5399"
+   ],
+   "cve": "CVE-2025-5399",
+   "epss": null,
+   "fixed": [
+    "8.14.1-1"
+   ],
+   "id": "AVG-2895",
+   "kev": {
+    "date_added": null,
+    "due_date": null,
+    "listed": false,
+    "ransomware": false
+   },
+   "modified": "2026-12-06T15:36:00Z",
+   "package": {
+    "ecosystem": "Arch Linux",
+    "name": "curl",
+    "purl": null,
+    "version": "8.3.0-1"
+   },
+   "published": null,
+   "references": [
+    "https://security.archlinux.org/AVG-2895"
+   ],
+   "severity": {
+    "level": "low",
+    "score": null,
+    "source": "database",
+    "vector": null
+   },
+   "summary": "denial of service in curl"
+  },
+  {
+   "aliases": [
+    "CVE-2025-6170",
+    "CVE-2025-49796",
+    "CVE-2025-49795",
+    "CVE-2025-49794"
+   ],
+   "cve": "CVE-2025-6170",
+   "epss": null,
+   "fixed": [],
+   "id": "AVG-2898",
+   "kev": {
+    "date_added": null,
+    "due_date": null,
+    "listed": false,
+    "ransomware": false
+   },
+   "modified": "2026-12-06T15:36:00Z",
+   "package": {
+    "ecosystem": "Arch Linux",
+    "name": "libxml2",
+    "purl": null,
+    "version": "2.15.3-1"
+   },
+   "published": null,
+   "references": [
+    "https://security.archlinux.org/AVG-2898"
+   ],
+   "severity": {
+    "level": "high",
+    "score": null,
+    "source": "database",
+    "vector": null
+   },
+   "summary": "denial of service in libxml2"
+  },
+  {
+   "aliases": [
+    "CVE-2022-2068"
+   ],
+   "cve": "CVE-2022-2068",
+   "epss": null,
+   "fixed": [],
+   "id": "AVG-2765",
+   "kev": {
+    "date_added": null,
+    "due_date": null,
+    "listed": false,
+    "ransomware": false
+   },
+   "modified": "2026-12-06T15:36:00Z",
+   "package": {
+    "ecosystem": "Arch Linux",
+    "name": "openssl",
+    "purl": null,
+    "version": "3.6.2-1"
+   },
+   "published": null,
+   "references": [
+    "https://security.archlinux.org/AVG-2765"
+   ],
+   "severity": {
+    "level": "medium",
+    "score": null,
+    "source": "database",
+    "vector": null
+   },
+   "summary": "arbitrary command execution in openssl"
+  },
+  {
+   "aliases": [
+    "CVE-2025-4575"
+   ],
+   "cve": "CVE-2025-4575",
+   "epss": null,
+   "fixed": [],
+   "id": "AVG-2882",
+   "kev": {
+    "date_added": null,
+    "due_date": null,
+    "listed": false,
+    "ransomware": false
+   },
+   "modified": "2026-12-06T15:36:00Z",
+   "package": {
+    "ecosystem": "Arch Linux",
+    "name": "openssl",
+    "purl": null,
+    "version": "3.6.2-1"
+   },
+   "published": null,
+   "references": [
+    "https://security.archlinux.org/AVG-2882"
+   ],
+   "severity": {
+    "level": "low",
+    "score": null,
+    "source": "database",
+    "vector": null
+   },
+   "summary": "certificate verification bypass in openssl"
+  },
+  {
+   "aliases": [
+    "CVE-2025-6020"
+   ],
+   "cve": "CVE-2025-6020",
+   "epss": null,
+   "fixed": [],
+   "id": "AVG-2901",
+   "kev": {
+    "date_added": null,
+    "due_date": null,
+    "listed": false,
+    "ransomware": false
+   },
+   "modified": "2026-12-06T15:36:00Z",
+   "package": {
+    "ecosystem": "Arch Linux",
+    "name": "pam",
+    "purl": null,
+    "version": "1.7.2-2"
+   },
+   "published": null,
+   "references": [
+    "https://security.archlinux.org/AVG-2901"
+   ],
+   "severity": {
+    "level": "high",
+    "score": null,
+    "source": "database",
+    "vector": null
+   },
+   "summary": "arbitrary filesystem access in pam"
+  },
+  {
+   "aliases": [
+    "CVE-2025-4598"
+   ],
+   "cve": "CVE-2025-4598",
+   "epss": null,
+   "fixed": [],
+   "id": "AVG-2893",
+   "kev": {
+    "date_added": null,
+    "due_date": null,
+    "listed": false,
+    "ransomware": false
+   },
+   "modified": "2026-12-06T15:36:00Z",
+   "package": {
+    "ecosystem": "Arch Linux",
+    "name": "systemd",
+    "purl": null,
+    "version": "260.1-1"
+   },
+   "published": null,
+   "references": [
+    "https://security.archlinux.org/AVG-2893"
+   ],
+   "severity": {
+    "level": "medium",
+    "score": null,
+    "source": "database",
+    "vector": null
+   },
+   "summary": "information disclosure in systemd"
+  }
+ ],
+ "generated": "2026-12-06T15:43:28Z"
+}

@@ -2,25 +2,96 @@
 
 **English** · [Deutsch](de/geheimnisse.md) · [Français](fr/secrets.md) · [Italiano](it/segreti.md) · [Español](es/secretos.md)
 
-Applications need passwords and keys. By default OpsTend keeps them in its own store:
-encrypted with the cluster's data key (AES-256-GCM) in the replicated state, never in
-jobs, logs or answers of the API. You can keep them in **OpenBao** instead - run by
-OpsTend, or your own OpenBao or HashiCorp Vault. **Settings → Secrets.**
+**OpenBao holds the secrets of applications and services. OpsTend keeps only its own
+access data built in: what it needs to sign people in, reach and change hosts, notify, restore backups,
+and open or restore OpenBao.** There is one place for secrets, and repairing or
+restoring OpenBao never needs OpenBao. **Settings → Secrets.**
 
-## What stays in OpsTend's own store
+OpenBao is run by OpsTend as a system service, or it is your own OpenBao or HashiCorp
+Vault. Secrets never appear in jobs, logs, Zorec's context or answers of the API.
 
-The way into OpenBao (its address, the certificate to trust, OpsTend's AppRole), the
-unseal keys in automatic mode, OpsTend's own secrets (notification tokens, sign-in
-settings, the VPN) and the secrets of OpenBao itself. So nothing needed to reach or
-restore OpenBao is only inside it.
+## What lives where
 
-## OpenBao run by OpsTend
+| Secret | Where | Why |
+| --- | --- | --- |
+| Passwords and keys of applications (generated or entered) | OpenBao, `opstend/apps/<application>/` | the secrets of applications |
+| Keys of AI providers, of the model service OpsTend runs, of the vulnerability data service | OpenBao, `opstend/services/…` | the secrets of services; only OpsTend reads them |
+| OpsTend's way into OpenBao (AppRole), the unseal keys in automatic mode, OpenBao's own TLS key | built in | open and repair OpenBao |
+| Credentials and repository password of the storage outside the fleet | built in | restore OpenBao from its backup outside the fleet |
+| Passwords of the backup repositories of applications, OpenBao's among them | built in | restore an application or OpenBao from its backup, without OpenBao |
+| Proxmox tokens, the VPN hub's key, credentials of network sources | built in | reach and change hosts |
+| Notification tokens, the key of approval links, the Web Push key | built in | tell people that OpenBao is down and let them approve the repair |
+| The sign-in provider's client secret, second factors | built in | people can sign in |
 
-**Run OpenBao** prepares one job: OpenBao 2.7 starts on the host you choose, with a
-certificate of its own - not one from the cluster's authority, so its container can
-never pass for a node -, OpsTend sets it up (Raft storage, a KV version 2 mount
-`opstend`, an AppRole for itself), gives the root token up and moves the secrets of
-applications into it. The secrets live at `opstend/apps/<application>/<secret>`.
+The built-in part is encrypted with the cluster's data key (AES-256-GCM) in the
+replicated state ([replacing the data key](security.md#replacing-the-data-key)). The
+page lists it under **OpsTend's own access data**, with counts, never values.
+
+## A new OpsTend
+
+Right after the first account is created, OpsTend sets OpenBao up by itself - there is
+nothing to do. The setup screen says so; whoever has an OpenBao or Vault already ticks
+**Use my own OpenBao or Vault instead**, and nothing is installed.
+
+The job that does it is approved by that choice of the first account, so it also runs
+when the policy lets a person decide on deployments, and it is shown under jobs:
+
+1. OpenBao starts on a suitable host, chosen like any system service: with room for it,
+   its node healthy and a full member, at home before another site, a controller's
+   machine before others. Any Linux host of the fleet can run it; Podman is set up
+   with the first application.
+2. OpenBao gets a certificate of its own - not one from the cluster's authority, so its
+   container can never pass for a node. OpsTend trusts exactly that certificate, so
+   OpenBao keeps working when it moves to another address.
+3. OpsTend sets it up (Raft storage, a KV version 2 mount `opstend`, an AppRole for
+   itself), gives the root token up, and keeps the unseal key in its access data.
+
+OpenBao is an application like any other: sealed in, backed up every night to another
+host and, with storage outside the fleet, outside too. When its host is gone, OpsTend
+starts it on another host from its backup by itself.
+
+Until it is ready, installing an application that needs a secret says that OpenBao is
+being set up. If no host can run it, **System services** and **Settings → Secrets** say
+why; OpsTend tries again every 15 minutes.
+
+## An updated fleet
+
+A fleet updated from a version that kept the secrets of applications in the built-in
+store keeps working exactly as before. After the update OpsTend offers one job, as a
+decision for you: run OpenBao and move the secrets into it. Its preview names the host
+and how many secrets move.
+
+- Every value is written to OpenBao and **read back** before anything changes in
+  OpsTend's store; only then do all secrets switch over together.
+- If any step fails, OpsTend deletes what it wrote and the store stays as it was:
+  nothing is lost, and the fleet keeps working.
+- The job's check confirms that every secret is in OpenBao; a failed later step takes
+  the move back.
+- While OpsTend is being updated node by node, nothing moves: the offer waits until
+  every node that keeps the cluster's data runs the new version, because an older one
+  would not read the secrets in OpenBao. Until then the secrets stay where every node
+  reads them, and Settings, Secrets names the nodes still to update.
+
+Declined, the offer stays on **Settings → Secrets** (**Run OpenBao**, or **Use your own
+OpenBao or Vault**). A fleet that used OpenBao already gets a smaller job for what was
+still built in (keys of AI providers and of the vulnerability data service).
+
+## When OpenBao is down
+
+- **Management and repair keep working**: signing in, hosts, the network, notifications
+  and jobs use only OpsTend's own access data.
+- **Running applications keep running.**
+- Starting, moving, updating or changing an application that needs a secret **waits**
+  for OpenBao, up to 15 minutes, and says on its job why; then it stops without changing
+  anything.
+- OpsTend reports an incident and repairs OpenBao: it restarts the container; when the
+  host is gone, it starts OpenBao on another host from its newest backup and reaches it
+  at the new address. For your own OpenBao or Vault, the incident asks you to look.
+- **Stopping an application and starting it again** needs no OpenBao while its
+  containers are on its host: its secrets are there already. A stop holds through a
+  restart of the machine.
+- If a person stopped OpenBao in OpsTend, it stays stopped: the incident says so, and a
+  person starts it again.
 
 ## Unsealing
 
@@ -28,18 +99,14 @@ OpenBao is sealed after every restart. You choose who opens it:
 
 - **OpsTend, by itself** (default). Convenient. Whoever takes over a controller of
   OpsTend can then open OpenBao too.
-- **A person.** Safer. When OpenBao is set up, you get the unseal keys **once**
-  (for example 2 of 3 needed) - keep them apart. After a restart OpenBao shows up under
-  *needs you*, your phone hears about it, and on **Settings → Secrets** you paste the
-  keys, one after another, with the progress shown and the applications that wait.
-  OpsTend passes each key on and keeps nothing of it.
+- **A person.** Safer. You get the unseal keys **once** (for example 2 of 3 needed) -
+  keep them apart. After a restart OpenBao shows up under *needs you*, your phone hears
+  about it, and on **Settings → Secrets** you paste the keys, one after another, with the
+  progress shown and the applications that wait. OpsTend passes each key on and keeps
+  nothing of it.
 
 You can switch later: to manual mode (you get the keys once, OpsTend deletes its copy)
 or back to automatic (you give the keys).
-
-While OpenBao is sealed or cannot be reached, **running applications keep running**.
-What would take an application down and build it up again - an update, a change of
-settings, a move, closing it off - stops before it changes anything and says why.
 
 ## Access per node
 
@@ -56,7 +123,8 @@ method, bound to the node's id) and gets a policy of its own:
   change, with a reason. Nodes at another site are marked; whoever takes one over can
   read what it was granted;
 - taking a grant away counts at once. What the node read before may still be on it -
-  change those secrets if that matters.
+  change those secrets if that matters;
+- the secrets of services (`services/`) are read only by OpsTend.
 
 When an application is built up on a node, **that node reads its secrets itself**; the
 leading node only checks that they are there (from their metadata) and never sees the
@@ -80,8 +148,9 @@ the leading node passes the secrets on.
 
 ## Your own OpenBao or Vault
 
-**Use your own OpenBao or Vault**: the address, the CA certificate if it is not a public
-one, and an AppRole for OpsTend. It needs a KV version 2 mount `opstend` and this policy:
+Chosen on the setup screen, or under **Settings → Secrets** before OpenBao is in use:
+the address, the CA certificate if it is not a public one, and an AppRole for OpsTend.
+Nothing is installed. It needs a KV version 2 mount `opstend` and this policy:
 
 ```hcl
 path "opstend/data/*"     { capabilities = ["create", "read", "update", "delete"] }
@@ -89,16 +158,37 @@ path "opstend/metadata/*" { capabilities = ["read", "list", "delete"] }
 path "sys/seal-status"    { capabilities = ["read"] }
 ```
 
-OpsTend tries it before it saves it, then **Move them into OpenBao**. Unsealing your
-own OpenBao is your matter.
+OpsTend tries it before it saves it; secrets that are still built in move in a job you
+approve. Unsealing, backing up and restoring your own OpenBao is your matter. Until it
+is entered, installing an application that needs a secret says where to enter it.
 
-## Moving back
+## How applications get their secrets
 
-**Move them back into OpsTend's store** is a job, like the move into OpenBao; each can
-be rolled back. Afterwards **Stop using OpenBao** forgets the way in. An OpenBao run by
-OpsTend stays as an application until you remove it.
+OpsTend gives an application its secrets as Podman secrets, as environment variables or as
+files. When a secret changes, OpsTend removes the old Podman secret and creates it anew -
+the running container is not harmed by that. Podman rereads an environment secret when a
+container restarts, but not a mounted file, so restarting alone would leave the old value in
+the file. That does not happen here: OpsTend always replaces the container, and the new one
+starts with the new value in both ways.
+
+## Memory and small installs
+
+Measured with the image and configuration OpsTend uses (OpenBao 2.7, Raft storage, TLS,
+audit log), as the container's memory (cgroup):
+
+| State | Memory |
+| --- | --- |
+| started, sealed | about 16 MB |
+| set up and unsealed | about 25 MB |
+| 300 secrets written and read, idle | about 30-33 MB |
+| highest seen | under 50 MB |
+
+Its data took under 3 MB on disk. OpsTend reserves 128 MB for it and limits it to that,
+so one host with 1 GB of memory runs OpsTend and OpenBao; see the
+[requirements](operations.md#requirements).
 
 ## Standards
 
 The [OpenBao/Vault HTTP API](https://openbao.org/api-docs/): KV version 2, AppRole
-sign-in, Shamir unseal, over TLS with the server's certificate pinned.
+sign-in, certificate sign-in for nodes, Shamir unseal, over TLS with the server's
+certificate pinned.

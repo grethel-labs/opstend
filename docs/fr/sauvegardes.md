@@ -138,7 +138,7 @@ récente de chaque application vers un stockage ailleurs, avec [restic](https://
 - **Chiffrée avant de partir.** Un nouveau dépôt reçoit un mot de passe créé par OpsTend
   et affiché une fois ; gardez-le avec votre [code de
   récupération](reprise-apres-sinistre.md). Avec lui, restic lit les copies même sans
-  OpsTend. OpsTend l'enregistre comme tout secret.
+  OpsTend. OpsTend le garde avec ses propres données d'accès, pour pouvoir aussi restaurer OpenBao depuis là.
 - **Seul ce qui est nouveau est envoyé**, et les données identiques sont stockées une
   seule fois.
 - **S3** (AWS et services compatibles comme Garage ; n'indiquez une région que si votre

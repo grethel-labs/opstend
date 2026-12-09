@@ -5,7 +5,7 @@ import { Icon } from "./components/Icon";
 import { pickLang } from "./languages";
 import { Zorec } from "./components/Zorec";
 import type { FleetState } from "./components/mascot/status";
-import { useSession, applyTheme, go, href, IslandContext, LangContext, loadCatalog, type Catalog, type Island, SessionContext, storedTheme, useData, useRoute, useT, type Lang, type Theme } from "./lib";
+import { useSession, applyTheme, go, href, IslandContext, LangContext, loadCatalog, OverviewContext, type Catalog, type Island, SessionContext, storedTheme, useData, useRoute, useT, type Lang, type Theme } from "./lib";
 import { IslandBanner, IslandPage } from "./pages/Island";
 import { Cluster } from "./pages/Cluster";
 import { DeviceDetail, GuestDetail, HostDetail, ObjectRedirect } from "./pages/Details";
@@ -68,12 +68,12 @@ function Shell() {
   const route = useRoute();
   const [menu, setMenu] = useState(false);
   const [theme, setTheme] = useState<Theme>(storedTheme());
-  const { data: ov, reload: reloadOverview } = useData<Overview>("/api/overview");
+  const { data: ov, refresh: refreshOverview } = useData<Overview>("/api/overview");
   // Without a majority nothing is announced any more, so look again now and then.
   useEffect(() => {
-    const timer = window.setInterval(reloadOverview, 15_000);
+    const timer = window.setInterval(refreshOverview, 15_000);
     return () => window.clearInterval(timer);
-  }, [reloadOverview]);
+  }, [refreshOverview]);
   const [live, setLive] = useState(true);
 
   useEffect(() => setMenu(false), [route.path]);
@@ -141,6 +141,7 @@ function Shell() {
   const island = ov ? ov.cluster?.island ?? null : session.island ?? null;
   return (
     <IslandContext.Provider value={island}>
+    <OverviewContext.Provider value={ov}>
     <div className="shell">
       <nav className={`nav${menu ? " open" : ""}`} aria-label={t("Main navigation")}>
         <a className="brand" href={href("/")}>
@@ -204,6 +205,7 @@ function Shell() {
       </nav>
       <Zorec fleet={ov} />
     </div>
+    </OverviewContext.Provider>
     </IslandContext.Provider>
   );
 }

@@ -1,7 +1,12 @@
-"""Encrypted secrets in the replicated state.
+"""Secrets by id: in OpenBao, or sealed in the replicated state as OpsTend's own access data.
 
-Workload passwords, API keys for AI providers and similar values are stored as
-AES-256-GCM ciphertext under kind ``secret``. The data key exists only on cluster
+**OpenBao holds the secrets of applications and services.** OpsTend keeps only its own
+access data built in: what it needs to sign people in, reach and change hosts, notify, restore backups,
+and open or restore OpenBao (`bootstrap`, `ACCESS_DATA`). So repairing or restoring
+OpenBao never needs OpenBao, and there is one place for every other secret.
+
+OpsTend's own access data is stored as AES-256-GCM ciphertext under kind ``secret``
+(``sealed``). The data key exists only on cluster
 nodes that keep the cluster's data (``<data_dir>/cluster/data.key``, 0600). A joining
 node receives it encrypted to its own key pair, so a party that relays the join exchange
 learns nothing. With a node that can open it, the encryption is hybrid: ECDH P-256 and
@@ -15,10 +20,10 @@ long as something still needs them.
 Plain values never enter jobs, logs, the audit trail, Zorec context or API
 responses; jobs refer to secrets by id.
 
-When OpenBao fills the secrets slot (see `opstend.secretstore`), the secrets of
-applications live there instead: their document here keeps only where they are
-(``held``, ``path``). OpsTend's own secrets - among them the way into OpenBao - always
-stay here, so nothing needed to reach OpenBao is only inside it.
+Every other secret lives in OpenBao (see `opstend.secretstore`): its document here
+keeps only where it is (``held``, ``path``). A fleet updated from a version that sealed
+the secrets of applications here keeps them readable until the job that moves them into
+OpenBao has run; nothing new goes there once OpenBao fills the slot.
 """
 
 from __future__ import annotations
@@ -51,10 +56,45 @@ HELD_OUTSIDE = "openbao"
 
 log = logging.getLogger("opstend.secrets")
 
+# OpsTend's own access data, by owner (exact, or a prefix ending in "/"), and what OpsTend
+# needs it for while OpenBao is down. The secrets of the application that runs OpenBao
+# belong here too (`secretstore.providers`). Everything else lives in OpenBao.
+ACCESS_DATA: dict[str, str] = {
+    "secrets": "open OpenBao",  # its AppRole, the unseal key shares
+    "offsite": "restore OpenBao",  # storage outside the fleet with OpenBao's backups
+    "backups": "restore backups",  # the passwords of backup repositories, OpenBao's among them
+    "integration/": "reach hosts",  # Proxmox tokens
+    "vpn/": "reach hosts",  # the VPN hub's key
+    "network_source/": "reach hosts",  # routers and switches the network map reads
+    "notifications": "notify",  # tokens, the key of approval links, Web Push
+    "identity": "sign in",  # the sign-in provider's client secret
+    "user/": "sign in",  # second factors
+}
+
+
+def access_purpose(owner: str) -> str | None:
+    """What OpsTend needs this owner's secrets for while OpenBao is down, or None when
+    they live in OpenBao.
+    """
+    for key, purpose in ACCESS_DATA.items():
+        if owner == key or (key.endswith("/") and owner.startswith(key)):
+            return purpose
+    return None
+
+
+def bootstrap(owner: str) -> bool:
+    """Whether a secret of this owner is OpsTend's own access data."""
+    return access_purpose(owner) is not None
+
 
 def outside_path(secret_id: str, owner: str) -> str:
-    """Where a secret of an application lives in OpenBao."""
-    return f"apps/{owner.removeprefix('workload/')}/{secret_id}"
+    """Where a secret lives in OpenBao: an application's under ``apps/<id>/`` (nodes read
+    there, see `secretstore.automatic`), a service's under ``services/<owner>/``, which
+    only OpsTend reads.
+    """
+    if owner.startswith("workload/"):
+        return f"apps/{owner.removeprefix('workload/')}/{secret_id}"
+    return f"services/{owner}/{secret_id}"
 
 
 def sealed_here(store: Any) -> list[dict[str, Any]]:
@@ -75,6 +115,10 @@ def key_id(key: bytes) -> str:
 
 class MissingKey(RuntimeError):
     """This node does not (yet) have the key a secret was sealed with."""
+
+
+class NotReady(MissingKey):
+    """OpenBao, where the secret belongs, is not set up yet; the text says why."""
 
 
 def _b64(data: bytes) -> str:
@@ -304,9 +348,11 @@ class Vault:
 
     def __init__(self, store: Any, key: DataKey, main: Path | None = None) -> None:
         self.store = store
-        # Where the secrets of applications go instead, if anywhere: the runtime sets
-        # this to a function giving OpenBao's client for an owner, or None.
-        self.outside: Callable[[str], Any] | None = None
+        # Where a secret goes: the runtime sets this to a function giving OpenBao's
+        # client for an owner, None for OpsTend's own access data, or raising NotReady
+        # while OpenBao is not set up yet. `reading=True` asks for a secret held there
+        # already. Without it (tests) everything is sealed here.
+        self.outside: Callable[..., Any] | None = None
         self.reset(key, main)
 
     def reset(self, key: DataKey, main: Path | None = None) -> None:
@@ -364,8 +410,9 @@ class Vault:
             (self._folder / kid).unlink(missing_ok=True)
 
     def seal(self, secret_id: str, value: str, label: str, owner: str) -> dict[str, Any]:
-        """Build the replicated document; the caller writes it through Raft. A secret of
-        an application goes to OpenBao when it fills the secrets slot.
+        """Build the replicated document; the caller writes it through Raft. A secret goes
+        to OpenBao unless it is OpsTend's own access data; while OpenBao is not set up yet
+        this raises `NotReady`, which says why.
         """
         if not value:
             raise ValueError("empty secret")
@@ -384,7 +431,9 @@ class Vault:
         return self.inside(secret_id, value, label, owner)
 
     def inside(self, secret_id: str, value: str, label: str, owner: str) -> dict[str, Any]:
-        """Sealed with the data key, whatever fills the slot."""
+        """Sealed with the data key: OpsTend's own access data, and the way back of the
+        job that moved the secrets of an updated fleet into OpenBao.
+        """
         if not value:
             raise ValueError("empty secret")
         return {
@@ -413,12 +462,22 @@ class Vault:
         if doc is None:
             raise KeyError(f"secret {secret_id} not found")
         if doc.get("held") == HELD_OUTSIDE:
-            client = self.outside(doc["owner"]) if self.outside else None
+            client = self.outside(doc["owner"], reading=True) if self.outside else None
             if client is None:
                 raise MissingKey(
                     tr("This secret is in OpenBao, and OpsTend has no way into it right now.")
                 )
-            return str(client.read(doc["path"]))
+            try:
+                return str(client.read(doc["path"]))
+            except KeyError:
+                raise
+            except RuntimeError as exc:  # unreachable, sealed, refused
+                raise MissingKey(
+                    tr(
+                        "This secret is in OpenBao, which cannot give it now: {reason}",
+                        reason=str(exc),
+                    )
+                ) from exc
         return self.open(secret_id, doc["sealed"])
 
     def check(self, secret_id: str) -> None:
@@ -431,7 +490,7 @@ class Vault:
         if doc.get("held") != HELD_OUTSIDE:
             self.open(secret_id, doc["sealed"])
             return
-        client = self.outside(doc["owner"]) if self.outside else None
+        client = self.outside(doc["owner"], reading=True) if self.outside else None
         if client is None:
             raise MissingKey(
                 tr("This secret is in OpenBao, and OpsTend has no way into it right now.")

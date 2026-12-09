@@ -2,75 +2,146 @@
 
 [English](../secrets.md) · [Deutsch](../de/geheimnisse.md) · **Français** · [Italiano](../it/segreti.md) · [Español](../es/secretos.md)
 
-Les applications ont besoin de mots de passe et de clés. Par défaut, OpsTend les garde
-dans son propre stockage : chiffrés avec la clé de données du cluster (AES-256-GCM) dans
-l'état répliqué, jamais dans les tâches, les journaux ni les réponses de l'API. Vous
-pouvez les garder dans **OpenBao** à la place – géré par OpsTend, ou votre propre OpenBao
-ou HashiCorp Vault. **Paramètres → Secrets.**
+**OpenBao garde les secrets des applications et des services. OpsTend ne garde intégrées
+que ses propres données d'accès : ce dont il a besoin pour connecter les personnes,
+joindre et modifier les hôtes, notifier, restaurer les sauvegardes, et ouvrir ou restaurer OpenBao.** Il y a un seul
+endroit pour les secrets, et réparer ou restaurer OpenBao n'a jamais besoin d'OpenBao.
+**Paramètres → Secrets.**
 
-## Ce qui reste dans le stockage d'OpsTend
+OpenBao est géré par OpsTend comme service système, ou c'est votre propre OpenBao ou
+HashiCorp Vault. Les secrets n'apparaissent jamais dans les tâches, les journaux, le
+contexte de Zorec ou les réponses de l'API.
 
-Le chemin vers OpenBao (son adresse, le certificat auquel se fier, l'AppRole d'OpsTend),
-les clés de descellement en mode automatique, les secrets d'OpsTend lui-même (jetons des
-notifications, paramètres de connexion, le VPN) et les secrets d'OpenBao lui-même. Ainsi,
-rien de ce qui est nécessaire pour atteindre ou restaurer OpenBao ne se trouve
-uniquement à l'intérieur.
+## Ce qui se trouve où
 
-## OpenBao géré par OpsTend
+| Secret | Où | Pourquoi |
+| --- | --- | --- |
+| Mots de passe et clés des applications (générés ou saisis) | OpenBao, `opstend/apps/<application>/` | les secrets des applications |
+| Clés des fournisseurs d'IA, du service de modèle qu'OpsTend fait tourner, du service de données de vulnérabilités | OpenBao, `opstend/services/…` | les secrets des services ; seul OpsTend les lit |
+| L'accès d'OpsTend à OpenBao (AppRole), les clés de descellement en mode automatique, la clé TLS d'OpenBao | intégré | ouvrir et réparer OpenBao |
+| Identifiants et mot de passe du dépôt du stockage hors de la flotte | intégré | restaurer OpenBao depuis sa sauvegarde hors de la flotte |
+| Mots de passe des dépôts de sauvegarde des applications, celui d'OpenBao compris | intégré | restaurer une application ou OpenBao depuis sa sauvegarde, sans OpenBao |
+| Jetons Proxmox, la clé du hub VPN, identifiants des sources réseau | intégré | joindre et modifier les hôtes |
+| Jetons de notification, la clé des liens d'approbation, la clé Web Push | intégré | dire aux personnes qu'OpenBao est en panne et leur laisser approuver la réparation |
+| Le secret client du fournisseur de connexion, les seconds facteurs | intégré | les personnes peuvent se connecter |
 
-**Faire tourner OpenBao** prépare une tâche : OpenBao 2.7 démarre sur l'hôte que vous
-choisissez, avec un certificat qui lui est propre – pas un certificat de l'autorité du
-cluster, pour que son conteneur ne puisse jamais se faire passer pour un nœud –, OpsTend
-le configure (stockage Raft, un montage KV version 2 `opstend`, une AppRole pour
-lui-même), renonce au jeton root et y déplace les secrets des applications. Les secrets
-se trouvent sous `opstend/apps/<application>/<secret>`.
+La partie intégrée est chiffrée avec la clé de données du cluster (AES-256-GCM) dans
+l'état répliqué ([remplacer la clé de données](securite.md#remplacer-la-cle-de-donnees)).
+La page la montre sous **Données d'accès propres à OpsTend**, avec des nombres, jamais
+des valeurs.
 
-## Descellement
+## Un nouvel OpsTend
+
+Juste après la création du premier compte, OpsTend configure OpenBao de lui-même - vous
+n'avez rien à faire. L'écran de configuration le dit ; qui a déjà un OpenBao ou un Vault
+coche **Utiliser plutôt mon propre OpenBao ou Vault**, et rien n'est installé.
+
+La tâche qui s'en charge est approuvée par ce choix du premier compte : elle s'exécute
+donc aussi quand la politique laisse une personne décider des déploiements, et figure
+parmi les tâches :
+
+1. OpenBao démarre sur un hôte adapté, choisi comme tout service système : avec de la
+   place pour lui, son nœud en bonne santé et membre à part entière, chez vous avant un
+   autre site, la machine d'un contrôleur avant les autres. Tout hôte Linux de la flotte
+   peut le faire tourner ; Podman est installé avec la première application.
+2. OpenBao reçoit un certificat à lui - pas un de l'autorité du cluster, pour que son
+   conteneur ne puisse jamais se faire passer pour un nœud. OpsTend fait confiance à
+   exactement ce certificat, donc OpenBao continue de fonctionner quand il change
+   d'adresse.
+3. OpsTend le configure (stockage Raft, un montage KV version 2 `opstend`, un AppRole
+   pour lui-même), abandonne le jeton root et garde la clé de descellement dans ses
+   données d'accès.
+
+OpenBao est une application comme une autre : isolée, sauvegardée chaque nuit sur un
+autre hôte et, avec un stockage hors de la flotte, là aussi. Quand son hôte a disparu,
+OpsTend le démarre de lui-même sur un autre hôte depuis sa sauvegarde.
+
+Tant qu'il n'est pas prêt, installer une application qui a besoin d'un secret indique
+qu'OpenBao est en cours de configuration. Si aucun hôte ne peut le faire tourner,
+**Services système** et **Paramètres → Secrets** disent pourquoi ; OpsTend réessaie
+toutes les 15 minutes.
+
+## Une flotte mise à jour
+
+Une flotte mise à jour depuis une version qui gardait les secrets des applications dans
+le stockage intégré continue de fonctionner exactement comme avant. Après la mise à jour,
+OpsTend propose une tâche, comme décision pour vous : faire tourner OpenBao et y déplacer
+les secrets. Son aperçu nomme l'hôte et le nombre de secrets déplacés.
+
+- Chaque valeur est écrite dans OpenBao et **relue** avant que quoi que ce soit change
+  dans le stockage d'OpsTend ; ensuite seulement, tous les secrets basculent ensemble.
+- Si une étape échoue, OpsTend supprime ce qu'il a écrit et le stockage reste tel
+  quel : rien n'est perdu, et la flotte continue de fonctionner.
+- La vérification de la tâche confirme que chaque secret est dans OpenBao ; si une étape
+  suivante échoue, le déplacement est annulé.
+- Pendant qu'OpsTend est mis à jour nœud par nœud, rien ne bouge : l'offre attend que
+  chaque nœud qui garde les données du cluster ait la nouvelle version, car une plus
+  ancienne ne lirait pas les secrets dans OpenBao. D'ici là, les secrets restent là où
+  chaque nœud les lit, et Paramètres, Secrets nomme les nœuds encore à mettre à jour.
+
+Refusée, l'offre reste sur **Paramètres → Secrets** (**Faire tourner OpenBao**, ou
+**Utiliser votre propre OpenBao ou Vault**). Une flotte qui utilisait déjà OpenBao reçoit
+une tâche plus petite pour ce qui était encore intégré (clés des fournisseurs d'IA et du
+service de données de vulnérabilités).
+
+## Quand OpenBao est en panne
+
+- **La gestion et la réparation continuent de fonctionner** : connexion, hôtes, réseau,
+  notifications et tâches n'utilisent que les données d'accès propres à OpsTend.
+- **Les applications en cours continuent de tourner.**
+- Démarrer, déplacer, mettre à jour ou modifier une application qui a besoin d'un secret
+  **attend** OpenBao jusqu'à 15 minutes, et dit pourquoi dans sa tâche ; ensuite elle
+  s'arrête sans rien changer.
+- OpsTend signale un incident et répare OpenBao : il redémarre le conteneur ; quand
+  l'hôte a disparu, il démarre OpenBao sur un autre hôte depuis sa sauvegarde la plus
+  récente et le joint à la nouvelle adresse. Pour votre propre OpenBao ou Vault,
+  l'incident vous demande d'aller voir.
+- **Arrêter une application et la redémarrer** n'a pas besoin d'OpenBao tant que ses
+  conteneurs sont sur son hôte : ses secrets y sont déjà. Un arrêt tient aussi à travers
+  un redémarrage de la machine.
+- Si une personne a arrêté OpenBao dans OpsTend, il reste arrêté : l'incident le dit, et
+  une personne le redémarre.
+
+## Desceller
 
 OpenBao est scellé après chaque redémarrage. Vous choisissez qui l'ouvre :
 
 - **OpsTend, de lui-même** (par défaut). Pratique. Quiconque prend le contrôle d'un
   contrôleur d'OpsTend peut alors ouvrir OpenBao aussi.
-- **Une personne.** Plus sûr. Lors de la configuration d'OpenBao, vous recevez les clés
-  de descellement **une seule fois** (par exemple 2 sur 3 nécessaires) – gardez-les
-  séparément. Après un redémarrage, OpenBao apparaît sous *Nécessite votre
-  intervention*, votre téléphone en est averti, et dans **Paramètres → Secrets** vous
-  collez les clés l'une après l'autre, avec la progression et les applications qui
-  attendent. OpsTend transmet chaque clé et n'en garde rien.
+- **Une personne.** Plus sûr. Vous recevez les clés de descellement **une seule fois**
+  (par exemple 2 sur 3 nécessaires) – gardez-les séparément. Après un redémarrage,
+  OpenBao apparaît sous *Nécessite votre intervention*, votre téléphone en est informé,
+  et sur **Paramètres → Secrets** vous collez les clés l'une après l'autre, avec la
+  progression affichée et les applications qui attendent. OpsTend transmet chaque clé et
+  n'en garde rien.
 
 Vous pouvez changer plus tard : vers le mode manuel (vous recevez les clés une fois,
 OpsTend supprime sa copie) ou revenir au mode automatique (vous donnez les clés).
 
-Tant qu'OpenBao est scellé ou injoignable, **les applications en cours continuent de
-tourner**. Ce qui démonterait une application pour la reconstruire – une mise à jour, un
-changement de paramètres, un déplacement, une isolation – s'arrête avant de changer quoi
-que ce soit et dit pourquoi.
-
 ## Accès par nœud
 
 Chaque nœud se connecte à OpenBao avec son propre certificat de cluster (la méthode par
-certificat d'OpenBao, liée à l'identifiant du nœud) et reçoit une politique qui lui est
-propre :
+certificat d'OpenBao, liée à l'identifiant du nœud) et reçoit une politique à lui :
 
 - **de lui-même**, un nœud peut lire les secrets des applications sur sa machine ; quand
-  une application se déplace, l'accès à ses secrets la suit. Un nœud qui va démarrer une
-  application – la cible d'un déplacement ou d'une reprise, un bac à sable – peut lire ses
-  secrets dès que l'étape de sa tâche commence, et plus une fois l'étape terminée, sauf si
-  l'application y est restée ;
+  une application se déplace, l'accès à ses secrets la suit. Un nœud qui s'apprête à
+  démarrer une application – la cible d'un déplacement ou d'une reprise, un bac à sable –
+  peut lire les secrets de cette application dès le début de l'étape de sa tâche, et plus
+  une fois l'étape terminée, sauf si l'application y est restée ;
 - **davantage**, une personne l'accorde sous **Paramètres → Secrets → Accès par nœud** :
-  une zone (`apps/<application>/` ou une zone à vous sous `opstend/`), en lecture ou en
-  lecture et modification, avec un motif. Les nœuds d'un autre site sont signalés ;
+  une zone (`apps/<application>/` ou l'une des vôtres sous `opstend/`), en lecture ou en
+  lecture et modification, avec une raison. Les nœuds d'un autre site sont signalés ;
   quiconque en prend un peut lire ce qui lui a été accordé ;
-- retirer un accès compte immédiatement. Ce que le nœud a lu avant peut encore s'y
-  trouver – changez ces secrets si cela compte.
+- retirer un accord compte tout de suite. Ce que le nœud a lu avant peut encore s'y
+  trouver – changez ces secrets si cela compte ;
+- les secrets des services (`services/`) ne sont lus que par OpsTend.
 
-Quand une application est construite sur un nœud, **ce nœud lit lui-même ses secrets** ;
-le nœud qui dirige vérifie seulement qu'ils existent (d'après leurs métadonnées) et ne
-voit jamais les valeurs. Un nœud qui ne peut pas du tout atteindre OpenBao – sur un autre
-site, derrière le pare-feu du VPN – reçoit la valeur transmise par le nœud qui dirige,
-comme avant ; un nœud qu'OpenBao *refuse* ne la reçoit jamais. OpenBao inscrit chaque
-usage dans son journal d'audit (`/openbao/data/audit.log` dans son volume, valeurs
-hachées).
+Quand une application est construite sur un nœud, **ce nœud lit ses secrets lui-même** ;
+le nœud qui mène vérifie seulement qu'ils sont là (d'après leurs métadonnées) et ne voit
+jamais les valeurs. Un nœud qui ne peut pas joindre OpenBao du tout – sur un autre site,
+derrière le pare-feu du VPN – reçoit la valeur transmise par le nœud qui mène, comme
+avant ; un nœud qu'OpenBao *refuse*, jamais. OpenBao note chaque usage dans son journal
+d'audit (`/openbao/data/audit.log` dans son volume, valeurs hachées).
 
 Pour votre propre OpenBao, l'AppRole d'OpsTend a besoin en plus de :
 
@@ -82,14 +153,15 @@ path "sys/policies/acl/opstend-node-*" { capabilities = ["create", "read", "upda
 path "sys/policies/acl"               { capabilities = ["list"] }
 ```
 
-et de la méthode d'authentification par certificat activée sur `cert/`. Sans eux, les
-paramètres le disent, et le nœud qui dirige transmet les secrets.
+et de la méthode d'authentification par certificat activée sous `cert/`. Sans elles, les
+paramètres le disent, et le nœud qui mène transmet les secrets.
 
 ## Votre propre OpenBao ou Vault
 
-**Utiliser votre propre OpenBao ou Vault** : l'adresse, le certificat de l'autorité s'il
-n'est pas public, et une AppRole pour OpsTend. Il faut un montage KV version 2 `opstend`
-et cette politique :
+Choisi sur l'écran de configuration, ou sous **Paramètres → Secrets** avant qu'OpenBao
+soit utilisé : l'adresse, le certificat de la CA s'il n'est pas public, et un AppRole
+pour OpsTend. Rien n'est installé. Il faut un montage KV version 2 `opstend` et cette
+politique :
 
 ```hcl
 path "opstend/data/*"     { capabilities = ["create", "read", "update", "delete"] }
@@ -97,17 +169,39 @@ path "opstend/metadata/*" { capabilities = ["read", "list", "delete"] }
 path "sys/seal-status"    { capabilities = ["read"] }
 ```
 
-OpsTend l'essaie avant de l'enregistrer, puis **Les déplacer dans OpenBao**. Desceller
-votre propre OpenBao est votre affaire.
+OpsTend l'essaie avant de l'enregistrer ; les secrets encore intégrés y sont déplacés
+dans une tâche que vous approuvez. Desceller, sauvegarder et restaurer votre propre
+OpenBao vous revient. Tant qu'il n'est pas saisi, installer une application qui a besoin
+d'un secret dit où le saisir.
 
-## Revenir en arrière
+## Comment les applications reçoivent leurs secrets
 
-**Les replacer dans le stockage d'OpsTend** est une tâche, comme le déplacement dans
-OpenBao ; chacun peut être annulé. Ensuite, **Cesser d'utiliser OpenBao** oublie le
-chemin d'accès. Un OpenBao géré par OpsTend reste comme application jusqu'à ce que vous
-le supprimiez.
+OpsTend donne à une application ses secrets sous forme de secrets Podman, de variables
+d'environnement ou de fichiers. Quand un secret change, OpsTend supprime l'ancien secret
+Podman et le recrée ; le conteneur en cours d'exécution n'en souffre pas. Podman relit un
+secret donné en variable d'environnement au redémarrage d'un conteneur, mais pas un fichier
+monté ; un simple redémarrage laisserait l'ancienne valeur dans le fichier. Ce n'est pas le
+cas ici : OpsTend remplace toujours le conteneur, et le nouveau démarre avec la nouvelle
+valeur dans les deux cas.
 
-## Standards
+## Mémoire et petites installations
 
-L'[API HTTP d'OpenBao/Vault](https://openbao.org/api-docs/) : KV version 2, connexion par
-AppRole, descellement Shamir, sur TLS avec le certificat du serveur épinglé.
+Mesuré avec l'image et la configuration qu'utilise OpsTend (OpenBao 2.7, stockage Raft,
+TLS, journal d'audit), comme mémoire du conteneur (cgroup) :
+
+| État | Mémoire |
+| --- | --- |
+| démarré, scellé | environ 16 Mo |
+| configuré et descellé | environ 25 Mo |
+| 300 secrets écrits et lus, au repos | environ 30–33 Mo |
+| plus haut observé | moins de 50 Mo |
+
+Ses données occupaient moins de 3 Mo sur le disque. OpsTend lui réserve 128 Mo et le
+limite à cela, de sorte qu'un hôte avec 1 Go de mémoire fait tourner OpsTend et OpenBao ;
+voir les [prérequis](exploitation.md#prerequis).
+
+## Normes
+
+L'[API HTTP d'OpenBao/Vault](https://openbao.org/api-docs/) : KV version 2, connexion
+AppRole, connexion par certificat pour les nœuds, descellement Shamir, sur TLS avec le
+certificat du serveur épinglé.

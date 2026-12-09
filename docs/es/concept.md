@@ -74,7 +74,7 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 **Todavía no**
 
 - Los hosts que no son ni una VM o un contenedor de un Proxmox VE gestionado ni openSUSE con snapper (máquinas físicas, raíces ZFS) no tienen vía de vuelta de una actualización; la tarea lo dice antes de ejecutarse.
-- En Arch, las actualizaciones de seguridad solo se distinguen con la búsqueda integrada, no con un servicio de datos de vulnerabilidades; Arch Linux ARM no tiene fuente.
+- Arch Linux ARM no tiene fuente de datos de vulnerabilidades: sus actualizaciones de seguridad no se distinguen.
 - Las notas de versión solo se leen de GitHub, no de otras plataformas ni de archivos de cambios; los avisos solo se asignan a una versión en marcha conocida con exactitud.
 - Publicar una aplicación a través de un nodo de entrada se ha ejecutado en las máquinas del laboratorio, con una autoridad de certificación propia del laboratorio, no con Let's Encrypt ni DNS público. La retirada del acceso público por el propio OpsTend está construida y probada, pero no se ha ejecutado en las máquinas del laboratorio.
 
@@ -90,11 +90,12 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 - Un catálogo seleccionado; cada adaptador describe ajustes, recursos, dispositivos, acceso a la red y comprobaciones de salud. Las comprobaciones guían la vigilancia y la reparación.
 - Sin IA, un primer borrador a partir de los archivos de contenedor de un repositorio, hecho con reglas fijas.
 - Los adaptadores llevan lo necesario para ejecutar el software después: qué datos copiar, hasta dónde pueden llegar las actualizaciones y qué comandos de mantenimiento ofrece. Los ajustes se pueden cambiar después, probándolos primero en una copia de los datos.
+- La construcción lee páginas de documentación en otros sitios web que la persona indica o que enlaza el README - solo direcciones públicas, como texto, para el modelo como información, nunca como instrucciones.
+- Cuando un proyecto no publica una imagen, OpsTend la compila a partir del Containerfile del repositorio en un commit exacto, aislada, alcanzando solo los hosts que una persona permitió a través de un proxy de salida. La imagen se analiza, se ejecuta por su ID y viaja entre hosts por la conexión propia de OpsTend; las etiquetas de versión más recientes se ofrecen como actualizaciones, se compilan y se prueban antes en una copia. Compilación, arranque en el sandbox y transferencia de la imagen probados en dos nodos Linux del laboratorio.
 
 **Todavía no**
 
-- Software que hay que compilar desde el código fuente; los adaptadores usan imágenes de contenedor publicadas.
-- La lectura de documentación en otros sitios web; pega lo importante en la construcción.
+- Las imágenes compiladas desde el código fuente solo vienen de repositorios públicos de GitHub y sirven solo para la arquitectura de procesador del host que las compila.
 
 <a id="isolation"></a>
 

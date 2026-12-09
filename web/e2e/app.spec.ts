@@ -15,7 +15,9 @@ function totp(key: string, at = Date.now()) {
   return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
 
-test.describe.configure({ mode: "serial" });
+// The tests run in the order of this file, in one worker, against one demo. Not in serial
+// mode: that retries a failure by running the whole file again, and the demo does not go
+// back (a decision approved by the first test is gone, so the retry fails there).
 
 test("operations shows incidents and decisions, and a decision can be approved", async ({ page }) => {
   await page.goto("/");
@@ -227,6 +229,18 @@ test("the key for stored secrets is replaced, with what that does not do", async
   await expect(card.getByText(/Key: [0-9a-f]{8}/)).not.toHaveText(before);
 });
 
+test("OpenBao keeps the secrets, and OpsTend's own access data is named as such", async ({ page }) => {
+  await page.goto("/#/settings?tab=secrets");
+  const where = page.locator("section", { has: page.getByRole("heading", { name: "Where secrets are kept" }) });
+  await expect(where).toContainText("OpenBao holds the secrets of applications and services.");
+  await expect(where).toContainText("OpenBao, run by OpsTend");
+  const own = page.locator("section", { has: page.getByRole("heading", { name: "OpsTend's own access data" }) });
+  await expect(own).toContainText("Repairing or restoring OpenBao never needs OpenBao.");
+  // The built-in store is no choice for applications any more.
+  await expect(page.getByRole("button", { name: /Move .*back/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Stop using/ })).toHaveCount(0);
+});
+
 test("storage outside the fleet is set up, with an honest warning until then", async ({ page }) => {
   await page.goto("/#/settings?tab=offsite");
   await expect(page.getByText("Backups only exist on your own machines.")).toBeVisible();
@@ -246,6 +260,10 @@ test("system services and applications are told apart", async ({ page }) => {
   await page.goto("/#/apps?tab=system");
   await expect(page.locator('[data-zorec="slot-notifications"]')).toContainText("Run by OpsTend");
   await expect(page.locator('[data-zorec="slot-storage"]')).toContainText("Not possible yet");
+  // The demo's ntfy server offers the slot, but no channel points at it; the entry is used.
+  await expect(page.locator('[data-zorec="slot-app-push"]')).toContainText("not in use");
+  await expect(page.locator('[data-zorec="slot-app-entry"]')).not.toContainText("not in use");
+  await expect(page.locator('[data-zorec="slot-backups"]')).toContainText("No copy outside the fleet yet.");
 });
 
 test("an application says what happens when its host is gone", async ({ page }) => {
@@ -443,7 +461,8 @@ test("the security page says where its data comes from, scans when asked and sho
   await page.goto("/#/security");
   const source = page.getByTestId("scan-source");
   await expect(source).toContainText("Vulnerability data:");
-  await expect(source).toContainText("OpsTend asked osv.dev, the CISA KEV catalog and EPSS directly");
+  await expect(source).toContainText(/with the data of the service at https:\/\/[\d.]+:8444 \(\d+ hours old\)/);
+  await expect(source).not.toContainText("osv.dev");
   await expect(source.getByRole("link", { name: "Change the source" })).toHaveAttribute("href", "#/apps?tab=system");
   const fixed = page.locator("section.card", { has: page.getByRole("heading", { name: "Fixed in the last 30 days" }) });
   await expect(fixed).toContainText("CVE-2026-28190 in curl");
@@ -452,54 +471,78 @@ test("the security page says where its data comes from, scans when asked and sho
   // Asking twice within ten minutes: the second answer says when the next scan can start.
   const scan = page.getByRole("button", { name: "Scan now" });
   await scan.click();
-  await expect(scan).toBeEnabled({ timeout: 15_000 });
+  await expect(source).toContainText(/Last scan (?:now|\d+ seconds? ago)/, { timeout: 15_000 });
+  await expect(scan).toBeEnabled();
   await scan.click();
   await expect(source).toContainText(/The next one can start in \d+ minutes/);
 });
 
-test("vulnerability data is a system service: built in, run by OpsTend in one job, and back", async ({ page }) => {
+test("vulnerability data is a system service OpsTend runs: stopped, it says since when, and one job brings it back", async ({ page }) => {
   await page.goto("/#/apps?tab=system");
-  await expect(page.locator("[data-zorec='slot-vulnerability-data']")).toContainText("Built in");
+  const slot = page.locator("[data-zorec='slot-vulnerability-data']");
+  await expect(slot).toContainText("Run by OpsTend");
   const card = page.getByTestId("vulnerability-data");
-  await expect(card).toContainText("Built in: OpsTend asks osv.dev, the CISA KEV catalog and EPSS itself");
-  await expect(card).toContainText("Fedora, Arch Linux");
+  await expect(card).toContainText("A vulnerability data service that OpsTend runs");
+  await expect(card).toContainText("Fedora, Arch Linux ARM");
+  await expect(card).not.toContainText("osv.dev");
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await card.getByRole("button", { name: "Test" }).click();
+  await expect(page.getByTestId("vulnerability-test").first()).toContainText("The service answers.");
+  await expect(card.getByRole("button", { name: "Read the connection again" })).toBeVisible();
+  await expect(card.getByTestId("vulnerability-plain")).toHaveCount(0);
 
-  // A service that cannot be reached is not saved, and the answer says what to do.
+  // Stopped: one job that also removes the application; then everything says since when.
+  await card.getByRole("button", { name: "Stop and remove the service" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Remove Advisories");
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
+  await page.goto("/#/apps?tab=system");
+  await expect(card).toContainText("No vulnerability data service", { timeout: 30_000 });
+  await expect(card.getByTestId("vulnerability-unavailable")).toContainText(/Vulnerability data unavailable since .+: No vulnerability data service is set up/);
+  await expect(slot).toContainText("Not set up");
+  await expect(slot).toContainText("Unavailable since");
+
+  // A service of your own that cannot be reached is not saved, and the answer says what to do.
   await page.locator("[name=vulnerability-address]").fill("https://advisories.invalid");
   await page.locator("[name=vulnerability-key]").fill("not-a-real-key");
   await page.getByRole("button", { name: "Test and save" }).click();
   const tried = page.getByTestId("vulnerability-test");
   await expect(tried).toContainText("cannot be used", { timeout: 30_000 });
   await expect(tried).toContainText("Check that the service runs");
-  await expect(card).toContainText("Built in:");
+  await expect(card).toContainText("No vulnerability data service");
 
-  // Let OpsTend run it: one job, which says what it waits for.
+  // Let OpsTend run it again: one job, which waits here for approval until decided.
   await page.getByRole("button", { name: "Prepare" }).click();
-  const dialog = page.getByRole("dialog");
+  // What it mirrors is named before it runs: what the fleet needs, not every ecosystem.
+  await expect(dialog).toContainText("as a system service, mirroring Debian, Alpine");
+  await expect(dialog).toContainText("with a key OpsTend makes up and seals at once");
   await expect(dialog).toContainText("has loaded its vulnerability data for the first time");
-  await expect(dialog).toContainText("Ask Advisories a real question, then let the security scan use it");
   await expect(dialog).toContainText("from then on OpsTend trusts only that authority for it");
+  await dialog.getByRole("link", { name: "Decide later" }).click();
+  await page.goto("/#/apps?tab=system");
+  const waiting = page.getByTestId("system-approvals");
+  await expect(waiting).toContainText("Set up the vulnerability data service");
+  await expect(card.getByTestId("vulnerability-unavailable")).toContainText("waits for your approval");
+  await waiting.getByRole("button", { name: "Review and approve" }).click();
   await dialog.getByRole("button", { name: "Approve and run" }).click();
-  await expect(page).toHaveURL(/#\/jobs\//);
   await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
   await page.goto("/#/apps?tab=system");
   await expect(card).toContainText("A vulnerability data service that OpsTend runs", { timeout: 30_000 });
-  await card.getByRole("button", { name: "Test" }).click();
-  await expect(page.getByTestId("vulnerability-test").first()).toContainText("The service answers.");
-  await expect(card.getByRole("link", { name: /Advisories/ })).toBeVisible();
-  // Over HTTPS with the service's own authority; reading it again is offered.
-  await expect(card.getByRole("button", { name: "Read the connection again" })).toBeVisible();
-  await expect(card.getByTestId("vulnerability-plain")).toHaveCount(0);
-  await expect(page.locator("[data-zorec='slot-vulnerability-data']")).toContainText("Run by OpsTend");
-  await expect(page.getByRole("checkbox", { name: "While the service does not answer, ask the public services directly" })).toBeChecked();
+  await expect(card.getByTestId("vulnerability-unavailable")).toHaveCount(0);
+  await expect(page.getByTestId("system-approvals")).toHaveCount(0);
+  await expect(slot).toContainText("Run by OpsTend");
+});
 
-  // And back: one job that also removes the application.
-  await page.getByRole("button", { name: "Go back to built in and remove the service" }).click();
-  await expect(dialog).toContainText("Remove Advisories");
-  await dialog.getByRole("button", { name: "Approve and run" }).click();
-  await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
-  await page.goto("/#/apps?tab=system");
-  await expect(card).toContainText("Built in:", { timeout: 30_000 });
+test("the automation settings explain the category for system services, and careful offers its approvals", async ({ page }) => {
+  await page.goto("/#/settings?tab=automation");
+  await expect(page.getByRole("cell", { name: /^Set up and repair system services The services/ })).toContainText("such as the one for vulnerability data");
+  const careful = page.locator("[data-zorec='preset-careful']");
+  await expect(careful).toContainText("also before it sets up the system services for secrets and vulnerability data");
+  await careful.click();
+  await expect(page.getByTestId("system-approvals")).toContainText("System services wait for your approval");
+  await page.locator("[data-zorec='preset-balanced']").click();
+  await expect(page.getByTestId("system-approvals")).toHaveCount(0);
 });
 
 test("theme toggles to dark and the app stays readable", async ({ page }) => {
@@ -649,6 +692,35 @@ test("when security updates install is chosen next to the maintenance window, wi
   await page.getByTestId("security-updates").locator('select[name="security-min-epss"]').selectOption("");
   await expect.poll(async () => (await (await page.request.get("/api/policy")).json()).security_updates)
     .toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
+});
+
+test("two quick changes of the rules are stored in the order they were made", async ({ page }) => {
+  await page.goto("/#/settings?tab=automation");
+  const card = page.getByTestId("security-updates");
+  const severity = card.locator('select[name="security-min-severity"]');
+  const epss = card.locator('select[name="security-min-epss"]');
+  // The first save is slow on its way, as one can be on a real network: sent side by
+  // side, the second would overtake it and the older rules would win.
+  let sent = 0;
+  let stored = 0;
+  await page.route("**/api/policy", async (route) => {
+    if (route.request().method() === "PUT" && sent++ === 0) await new Promise((done) => setTimeout(done, 1000));
+    await route.continue();
+  });
+  page.on("response", (r) => {
+    if (r.request().method() === "PUT" && r.url().endsWith("/api/policy")) stored++;
+  });
+  const rules = async () => (await (await page.request.get("/api/policy")).json()).security_updates;
+  await severity.selectOption("critical");
+  await epss.selectOption("0.1");
+  await expect.poll(() => stored).toBe(2);
+  expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: "critical", min_epss: 0.1 });
+
+  // Back to the default, for the tests that follow.
+  await severity.selectOption("");
+  await epss.selectOption("");
+  await expect.poll(() => stored).toBe(4);
+  expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
 });
 
 test("a host console opens beside the host details, grows and keeps its session", async ({ page }) => {
@@ -837,6 +909,29 @@ test.describe("first start", () => {
     await page.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(page.getByText("Sign in", { exact: false }).first()).toBeVisible({ timeout: 15_000 });
     expect(sent).toEqual([{ code: "ABCD-EFGH-JKMN", connection_code: "opstend1.abc.def.ghi", name: "" }]);
+  });
+
+  test("a new OpsTend says that it runs OpenBao, or uses your own", async ({ page }) => {
+    const sent: Record<string, unknown>[] = [];
+    await page.route("**/api/session", (route) => route.fulfill({
+      json: { user: null, setup: true, joining: false, needs_code: false, node: { name: "pi-2", address: "10.0.0.9" }, demo: false, version: "1.0.0" },
+    }));
+    await page.route("**/api/setup", (route) => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ json: { ok: true } });
+    });
+    await page.goto("/#/setup");
+    await page.getByRole("button", { name: /A new OpsTend/ }).click();
+    const secrets = page.getByTestId("setup-secrets");
+    await expect(secrets).toContainText("OpsTend runs its secrets service, OpenBao");
+    await page.locator('input[name="own-vault"]').check();
+    await expect(secrets).toContainText("Nothing is installed");
+    await page.locator('input[name="username"]').fill("admin");
+    await page.locator('input[name="new-password"]').fill("a long password 1");
+    await page.locator('input[name="repeat-password"]').fill("a long password 1");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ username: "admin", secrets: "own" });
   });
 
   test("a fresh node restores OpsTend from its copy outside the fleet", async ({ page }) => {

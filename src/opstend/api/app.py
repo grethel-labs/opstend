@@ -18,7 +18,16 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.routing import Route
 
-from opstend import __version__, actions, i18n, system_services, webtls
+from opstend import (
+    __version__,
+    accounts,
+    actions,
+    i18n,
+    openbao,
+    secretstore,
+    system_services,
+    webtls,
+)
 from opstend import metrics as opstend_metrics
 from opstend import setup as first_start
 from opstend.adapters.base import Capability
@@ -60,7 +69,7 @@ from opstend.api.auth import (
     parse_api_token,
 )
 from opstend.api.names import by_id_or_name
-from opstend.builder import sources
+from opstend.builder import sources, webdocs
 from opstend.cluster import placement, rollout
 from opstend.cluster.consensus import NotLeader
 from opstend.cluster.enrollment import EnrollmentError
@@ -77,6 +86,7 @@ from opstend.network import graph as netgraph
 from opstend.network import modules as network_modules
 from opstend.network import plantuml
 from opstend.runtime import Runtime
+from opstend.secrets import NotReady
 from opstend.security import fleet as security_scan
 from opstend.updates import host_mode, host_way_back, releases
 from opstend.workloads.models import Workload
@@ -105,6 +115,11 @@ class Login(BaseModel):
 
 class FirstAdmin(Login):
     code: str = Field(default="", max_length=40, description="The setup code of this installation")
+    secrets: Literal["openbao", "own"] = Field(
+        default="openbao",
+        description="`openbao`: OpsTend runs OpenBao for the secrets by itself; `own`: your "
+        "own OpenBao or Vault, entered under Settings, Secrets (nothing is installed)",
+    )
 
 
 class NewToken(BaseModel):
@@ -261,8 +276,29 @@ volumes:
   pgdata: {}
 """,
         ".env.example": "API_TOKEN=\nDB_PASSWORD=\nTZ=Europe/Berlin\n",
+        "README.md": "# Weather station\n\nSee the [installation guide]"
+        "(https://docs.example.org/weather-station/install).\n",
     },
 }
+
+
+# A documentation page in the demo, which reads no other web site.
+DEMO_PAGES = {
+    "https://docs.example.org/weather-station/install": webdocs.Fetched(
+        url="https://docs.example.org/weather-station/install",
+        title="Weather station - installation",
+        text="# Installation\n\nThe web interface listens on port 8080 and answers /health.\n"
+        "Set API_TOKEN to the token of your weather service.",
+    )
+}
+
+
+async def demo_page(url: str) -> webdocs.Fetched:
+    """The demo reads no other web site: only its own example page."""
+    found = DEMO_PAGES.get(url.strip())
+    if found is None:
+        raise webdocs.PageError(tr("The demo reads no other web sites."))
+    return found
 
 
 async def fetch_repo(url: str) -> tuple[dict[str, str], str | None]:
@@ -297,6 +333,27 @@ def build_app(rt: Runtime) -> FastAPI:
         # Raised with a sentence written for people, e.g. for something not possible yet.
         reason = exc.args[0] if exc.args else ""
         return JSONResponse({"detail": i18n.localize(reason)}, status_code=409)
+
+    @app.exception_handler(NotReady)
+    async def secrets_not_ready(_request: Request, exc: NotReady) -> JSONResponse:
+        # A secret that belongs in OpenBao before OpenBao is set up: the text says why.
+        reason = exc.args[0] if exc.args else ""
+        return JSONResponse({"detail": i18n.localize(reason)}, status_code=409)
+
+    @app.exception_handler(openbao.Unavailable)
+    async def openbao_down(_request: Request, exc: openbao.Unavailable) -> JSONResponse:
+        return JSONResponse(
+            {
+                "detail": i18n.localize(
+                    tr(
+                        "OpenBao, which keeps the secrets, cannot take this now ({reason}). "
+                        "Nothing was changed; try again once it is back.",
+                        reason=str(exc),
+                    )
+                )
+            },
+            status_code=503,
+        )
 
     @app.exception_handler(StaleKey)
     async def key_replaced(_request: Request, _exc: StaleKey) -> JSONResponse:
@@ -637,7 +694,9 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.post("/api/setup")
     async def setup(body: FirstAdmin, request: Request, response: Response) -> dict[str, Any]:
-        """Create the first administrator on a fresh node. Needs the node's setup code."""
+        """Create the first administrator on a fresh node. Needs the node's setup code. OpsTend
+        then sets OpenBao up for the secrets by itself, unless `secrets` is `own`.
+        """
         claim(request, body.code)
         try:
             hashed = hash_password(body.password)
@@ -657,8 +716,18 @@ def build_app(rt: Runtime) -> FastAPI:
                     "password": hashed,
                     # The language the setup page was shown in, not always German.
                     "lang": lang,
+                    # The first administrator is the emergency account (see accounts).
+                    accounts.FLAG: True,
                 },
             }
+        )
+        # OpsTend runs OpenBao for the secrets by itself (secretstore.ensure), unless the
+        # person brings their own.
+        await secretstore.save(
+            rt,
+            secretstore.Settings(provider="managed", chosen_by=uid)
+            if body.secrets == "openbao"
+            else secretstore.Settings(provider="external", unseal="external"),
         )
         if not rt.demo:
             first_start.consume(rt.data_dir)
@@ -1186,7 +1255,8 @@ def build_app(rt: Runtime) -> FastAPI:
         """Findings (vulnerabilities and hardening), most severe and most likely exploited
         first. `resolved`: findings a later scan no longer found, kept for 30 days with
         `resolved_at`. `source`: where the vulnerability data of the last scan came from
-        and how old it was.
+        and how old it was; while there is none, since when (`unreachable_since`) and why
+        (`problem`).
         """
         f = rt.fleet()
         order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
@@ -1676,7 +1746,9 @@ def build_app(rt: Runtime) -> FastAPI:
         return await fetch_repo(url)
 
     workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files, interactive)
-    builds_api.routes(app, rt, viewer, operator, dump, repo_files)
+    builds_api.routes(
+        app, rt, viewer, operator, dump, repo_files, demo_page if rt.demo else webdocs.fetch
+    )
     notifications_api.routes(
         app, rt, admin, person, lambda key: sessions.allow_login(key, limit=30)
     )

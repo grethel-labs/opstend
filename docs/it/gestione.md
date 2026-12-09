@@ -28,6 +28,22 @@ flotta](backup.md#fuori-dalla-flotta): la copia più recente di OpsTend va allor
 insieme ai backup delle tue applicazioni. Vedi
 [ripristino dopo un disastro](ripristino-dopo-disastro.md).
 
+## Requisiti
+
+Misurato su un'installazione con una sola macchina e 1 GB di memoria:
+
+- **OpsTend** stesso (app web, automazione e agente root) usava circa 250 MB: il servizio
+  circa 180 MB, l'agente circa 75 MB. Un controller di una flotta più grande ne usa di più
+  (circa 350 MB misurati su uno con diverse macchine e applicazioni).
+- **OpenBao**, il servizio di segreti che OpsTend esegue, usava circa 25 MB una volta
+  aperto e meno di 50 MB al massimo con centinaia di segreti; OpsTend gli riserva 128 MB
+  ([dettagli](segreti.md#memoria-e-installazioni-piccole)).
+- **Una macchina con 1 GB** esegue quindi OpsTend e OpenBao. Prevedi in più la memoria
+  delle tue applicazioni; OpsTend mette un'applicazione solo su un host che ha spazio per
+  lei.
+- Disco: OpsTend ha bisogno di qualche centinaio di MB; i dati di OpenBao restano a pochi
+  MB.
+
 ## Installare
 
 ```sh
@@ -58,7 +74,9 @@ l'impronta del certificato web del nodo.
 Apri il link di configurazione. Scegli che cosa deve essere questa macchina:
 
 - **Un nuovo OpsTend** – crea l'account amministratore. Questa macchina avvia il
-  cluster.
+  cluster. OpsTend esegue poi da solo il suo servizio di segreti, OpenBao, su un host
+  adatto - non devi fare nulla; oppure spunta **Usa invece il mio OpenBao o Vault**
+  ([segreti](segreti.md)).
 - **Collega al mio OpsTend esistente** – incolla un codice di connessione dal tuo
   OpsTend (**Cluster e ruoli → Collega un nodo**, valido una volta per 30 minuti). La
   macchina si riavvia come membro; accedi con il tuo account esistente.
@@ -148,6 +166,28 @@ Tailscale, Headscale …), lo segnala. La stessa scelta esiste in `opstend apply
 
 L'hub può essere **spostato** in **Rete → VPN** (i tunnel restano attivi). Se il suo nodo
 si guasta, il cluster lo sposta da solo. I nodi esterni non votano mai nel cluster.
+
+## Dove gira un'applicazione
+
+OpsTend sceglie l'host con più margine, a meno che tu ne indichi uno. Un host accetta
+un'applicazione quando ha la memoria, la CPU, l'architettura di processore giusta e i
+dispositivi richiesti, e quando le porte pubblicate dall'applicazione sono libere. Prima
+di proporre un host, OpsTend gli chiede che cosa è già in ascolto: un programma come
+`sshd` su tutti gli indirizzi dell'host (`0.0.0.0`) blocca quella porta su ognuno, anche
+sull'indirizzo fisso di un'applicazione; un programma su un solo indirizzo blocca solo
+quello.
+
+- La CPU di un'applicazione è un tetto, non una quota propria. Una macchina piccola
+  accetta un'applicazione che chiede tante CPU quante ne ha la macchina, finché c'è
+  memoria libera.
+- Se nessun host va bene, il messaggio dice di che cosa ha bisogno l'applicazione e che
+  cosa manca a ciascun host, per esempio *solo 475 MB di memoria liberi, 1024 MB
+  necessari*. Un host non ancora misurato lo dice, invece di essere dichiarato pieno.
+- Se una porta è occupata, il messaggio indica la porta e il programma che la tiene, e che
+  cosa puoi fare: scegliere un altro host, dare all'applicazione un indirizzo fisso (le
+  sue porte sono allora solo sue) oppure far usare al programma un'altra porta o un solo
+  indirizzo, per esempio `ListenAddress` in `sshd_config`. Non si taglia nulla: un'applicazione
+  non parte mai su una porta occupata.
 
 ## Spostare applicazioni
 

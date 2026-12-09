@@ -228,3 +228,26 @@ def test_an_update_brings_the_boot_unit_of_the_new_release(tmp_path, monkeypatch
     selfupdate.install_units(tmp_path / "release", units)
     assert (units / "opstend-vpn.service").read_text().startswith("[Unit]\nDescription=new")
     assert ran == [["systemctl", "daemon-reload"]]
+
+
+PUBLISHED = {
+    "name": "opstend-wl-c-pub",
+    "network_interface": "podman3",
+    "labels": {"opstend.workload": "c", "opstend.published": "yes"},
+}
+
+
+def test_a_network_for_published_ports_takes_new_connections_only_through_a_port():
+    """It is not isolated by Podman, so that an application on the same host reaches the
+    service at its published address; the table closes it as Podman would, except that way."""
+    _, through = chains(isolation.rules(isolation.parse_networks([*NETWORKS, PUBLISHED])))
+    closed = (
+        'iifname { "podman1", "podman2" } oifname "podman3" ct state new ct status & dnat == 0 drop'
+    )
+    assert closed in through
+    lines = [line.strip() for line in through.splitlines()]
+    assert lines.index(closed) < min(i for i, line in enumerate(lines) if line.endswith("accept"))
+    # Its own way out is closed like that of every other network.
+    assert any('"podman3"' in line and "10.0.0.0/8" in line for line in lines)
+    only = isolation.rules(isolation.parse_networks([PUBLISHED]))
+    assert "ct status" not in only, "with no other network there is nothing to keep out"

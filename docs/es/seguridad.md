@@ -21,10 +21,12 @@ Quién podría atacar y qué queda: [modelo de amenazas](modelo-de-amenazas.md).
 | Mover datos | De nodo a nodo por el TLS mutuo del clúster; la importación del lado root nunca sigue enlaces simbólicos y no borra nada a partir de un flujo incompleto |
 | Direcciones fijas | Solo direcciones privadas; una dirección en uso en otro sitio no se toma, y solo se quitan las direcciones que añadió OpsTend |
 | Copia de una aplicación (actualización, ajustes, prueba de restauración) → red | Una sandbox aislada en el host de la aplicación: ningún puerto abierto, ningún dispositivo, ninguna dirección fija, ninguna ruta a otras aplicaciones. Recibe la misma salida que la aplicación en funcionamiento y nada más (ninguna, su lista permitida a través de un proxy de salida propio, o internet), nunca la red local ni el host, alcance lo que alcance allí la aplicación ([lo que puede alcanzar la copia](actualizaciones-aplicaciones.md#lo-que-puede-alcanzar-la-copia)). Sus cachés son una copia de las de la aplicación, que nunca vuelve atrás. Todo lo suyo se elimina después. Las sandboxes de los adaptadores que escribió un modelo no alcanzan nada |
+| Compilación de adaptador → imagen compilada desde el código fuente | Solo cuando el proyecto no publica una imagen o una persona elige compilar. Root descarga el código fuente de un commit desde GitHub en una carpeta propia y registra su SHA-256. `podman build` se ejecuta en un espacio de nombres de usuario propio, sin ninguna capacidad salvo cinco para desempaquetar archivos, con `--pull=never`, como máximo 2 CPU, 4 GB de memoria y una hora, en la red de una sandbox aislada: ningún host, ninguna red local, ninguna otra aplicación, Internet solo a través de un proxy de salida hacia los hosts que una persona permitió. Los argumentos de compilación solo llevan la dirección del proxy, nunca un secreto. El registro del proxy dice qué hosts alcanzó la compilación y cuáles se le rechazaron. Los contenedores arrancan la imagen por su ID y nunca la descargan; entre hosts viaja solo como archivo OCI por el TLS mutuo de los nodos con un ticket de un solo uso ([compilar desde el código fuente](../adapters.md#building-from-source)) |
 | Aplicación → host y red | Un cortafuegos del host (`opstend isolate`) cierra cada red de cargas de trabajo: hacia su propio host, solo DNS; ninguna red privada (LAN, VPN, otras aplicaciones) salvo que una persona le permita «Puede alcanzar dispositivos de tu red local», y aun entonces no su propio host. Se pone antes de que arranque el primer contenedor, se restaura al arrancar antes de que vuelvan los contenedores, se reconstruye cada vez que arranca el agente o el nodo (también tras una actualización a una versión nueva, cuyas reglas pueden ser otras) y lo reconstruye el agente si se quitó. Los contenedores además se ejecutan en su propio espacio de nombres de usuario, sin ninguna capacidad. |
 | Internet → aplicación publicada | Solo la entrada pública está abierta a internet (TCP 80 y 443). Su contenedor está aislado como una aplicación, con una capacidad adicional para ocupar esos puertos; alcanza exactamente la dirección y el puerto de cada servicio publicado y nada más en su host, tu red local o la VPN. Su interfaz de administración es un socket Unix dentro del contenedor. Una configuración se comprueba antes de cargarse, y un nombre que no responde se retira ([Publicar una aplicación](../publishing.md)) |
 | Notificación → aprobación | Desactivado por defecto. Un enlace está firmado con una clave del clúster (HMAC-SHA256), nombra una tarea tal como se vio en la vista previa y una cuenta, dura cuatro horas y funciona una vez (se recuerda en cada nodo); abrirlo no decide nada; el rol de la cuenta se comprueba al usarlo; los cambios que necesitan un administrador nunca se aprueban así; desactivar la función borra la clave. Los mensajes Web Push están cifrados para el navegador (RFC 8291); los servicios push tienen que ser direcciones HTTPS públicas |
 | Versiones → nodos | Firma de Sigstore de SHA256SUMS ligada a la identidad del flujo de publicación; suma de verificación del wheel; cada dependencia instalada en la versión con la que se probó la publicación (su `uv.lock` viaja en el wheel); ante la duda, cerrado; vuelta atrás automática cuando la versión nueva no está sana |
+| Compilación de adaptador → páginas web | Solo páginas `http(s)` que una persona nombra o a las que enlaza el README, cuatro por compilación; cada dirección a la que resuelve el nombre debe ser pública, la conexión va a la dirección comprobada, las redirecciones se comprueban de nuevo; límites de tamaño y de tiempo; solo texto, entregado al modelo como datos ([documentación en otros sitios web](../adapters.md#documentation-on-other-web-sites)) |
 | Modelo → acciones | La salida del modelo son datos; las acciones se comprueban frente al registro y necesitan la misma aprobación que cualquier tarea |
 | Otros programas de IA → OpsTend ([MCP](../mcp.md)) | Un acceso de IA aparte que solo funciona en `/mcp` y `/a2a`; como mucho el rol de operador; ninguna herramienta aprueba una tarea ni toca un secreto, y las rutas de aprobación rechazan las sesiones de IA; orígenes de navegador ajenos rechazados; cada llamada auditada |
 | Otros agentes → Zorec ([MCP `ask_zorec`, A2A](../agents.md)) | El mismo acceso de IA decide qué ve Zorec y si prepara tareas; una tarea preparada espera a una persona; Zorec no recibe shell, ni consola, ni aplicación para otro programa; su modelo y el permiso para enviar datos de la flota fuera son ajustes de OpsTend, nunca de quien llama; 20 preguntas por acceso en 5 minutos; cada pregunta auditada con acceso, protocolo y tareas; un interruptor lo apaga |
@@ -154,6 +156,27 @@ flota; los derechos por sede todavía no existen.
 - Siempre hay al menos un administrador, y nadie elimina su propia cuenta.
 - Una tarea ya aprobada sigue ejecutándose cuando se elimina a la persona que la aprobó.
 
+**La cuenta de emergencia.** Un administrador local es la cuenta de emergencia: el primer
+administrador creado en la configuración inicial y, en una instalación anterior, el
+administrador local más antiguo (marcado automáticamente, una vez). **Ajustes → Cuentas**
+la señala. Inicia sesión con una contraseña guardada aquí, así que funciona cuando un
+proveedor de identidad no responde, en una máquina aislada del clúster y después de una
+restauración. No se puede eliminar ni degradar, tampoco por otro administrador. Para
+sustituirla, abre **Cambiar** en otro administrador local y haz de esa cuenta la cuenta de
+emergencia; siempre hay exactamente una. Siguen siendo posibles más cuentas locales: solo
+esta tiene la protección adicional.
+
+**¿Has perdido la contraseña del único administrador?** Ejecuta `sudo opstend
+emergency-reset` en un terminal de una máquina con voto (`ssh -t` sirve). Cuando escribes
+`reset`, establece una contraseña aleatoria para la cuenta de emergencia (`--user <name>`
+elige otro administrador local), desactiva su segundo factor, cierra sus sesiones en todos
+los nodos y muestra la contraseña una sola vez. La contraseña no se registra ni se escribe
+en ningún archivo, y el registro de auditoría dice «root on this machine» sin ella. El
+comando necesita el servicio en marcha y la mayoría del clúster: si falta alguno, lo dice y
+no cambia nada. Una máquina de otra sede lo rechaza. Quien tiene root en una máquina con
+voto controla OpsTend de todos modos. Los tokens de API de la cuenta siguen funcionando;
+revócalos en **Ajustes → Acceso a la API** si formaban parte de la pérdida.
+
 Las passkeys todavía no se admiten.
 
 ### Iniciar sesión con tu proveedor de identidad
@@ -218,32 +241,31 @@ tarea ha instalado sus actualizaciones.
 De dónde viene el conocimiento sobre los fallos es un servicio del sistema, descrito en
 [Datos de vulnerabilidades](datos-de-vulnerabilidades.md):
 
-- **Integrado** (por defecto): el líder consulta él mismo osv.dev, el catálogo KEV de la
-  CISA y la API de EPSS. Los nombres y versiones de los paquetes instalados salen de tu
-  red para ello. Las imágenes las analiza Trivy, que se ejecuta como contenedor de un
-  digest fijo en la propia máquina del líder; así no se instala ningún escáner en ningún
-  sitio, y cada imagen se nombra por el digest que de verdad se ejecuta. Su base de datos
-  está en el volumen `opstend-trivy-cache`.
-- **Un servicio de datos de vulnerabilidades**, gestionado por OpsTend o tuyo: el
-  análisis solo consulta ese servicio. Para las imágenes, Trivy solo lista entonces el
-  contenido (un documento CycloneDX) y no descarga ninguna base de datos. Nada del
-  análisis sale de tu red; una flota sin internet se puede analizar mientras el servicio
-  tenga sus datos.
+- El [servicio de datos de vulnerabilidades](https://github.com/grethel-labs/advisories),
+  gestionado por OpsTend como servicio del sistema (una instalación nueva lo configura
+  sola) o tuyo en otro lugar. El análisis solo consulta ese servicio; OpsTend no tiene
+  consulta propia. Para las imágenes, Trivy se ejecuta como contenedor de un digest fijo,
+  así no se instala ningún escáner en ningún sitio, y solo lista el contenido (un
+  documento CycloneDX) del digest que de verdad se ejecuta; no descarga ninguna base de
+  datos. Nada del análisis sale de tu red; una flota sin internet se puede analizar
+  mientras el servicio tenga sus datos.
 
 Lo que no se puede comprobar nunca se muestra como limpio: una imagen que no se puede
-analizar, un host que no responde, una distribución para la que la fuente no tiene datos
-(Fedora y Arch Linux ARM no tienen en ninguna parte; Arch Linux solo
-mediante su propio rastreador de seguridad, con la consulta integrada) aparecen cada uno como *Análisis de
-seguridad incompleto* con el motivo y qué hacer. Cuando el servicio no responde, un
-hallazgo y una incidencia dicen desde cuándo y por qué; lo que se sabía se queda, y
-mientras tanto el análisis usa la consulta integrada, salvo que la hayas desactivado.
+analizar, un host que no responde, una distribución para la que el servicio no tiene
+datos (Fedora y Arch Linux ARM no tienen en ninguna parte; Arch Linux solo en un servicio que copia su propio rastreador de seguridad) aparecen cada uno como *Análisis
+de seguridad incompleto* con el motivo y qué hacer. Sin datos de vulnerabilidades (sin
+servicio, aún cargando, sin respuesta) un hallazgo y una incidencia dicen *Datos de
+vulnerabilidades no disponibles desde …* y por qué; lo que se sabía se queda, se sigue
+comprobando el endurecimiento de los hosts, y los pasos de protección que dependen de
+hallazgos conocidos siguen adelante. OpsTend repara y traslada un servicio que gestiona
+como cualquier aplicación.
 
 Además de los fallos en los paquetes de una imagen, el análisis informa de los **avisos de
 seguridad del propio software de la aplicación** que afectan a su versión en marcha: los
-avisos de GitHub de su repositorio de origen y las entradas de OSV sobre él, leídos cuando
-OpsTend busca versiones nuevas (ver
+avisos de GitHub de su repositorio de origen y las entradas de OSV sobre él, que obtiene el
+servicio de datos de vulnerabilidades cuando OpsTend busca versiones nuevas (ver
 [Actualizaciones de aplicaciones](actualizaciones-aplicaciones.md#notas-de-la-version-y-avisos-de-seguridad)).
-Son hallazgos del mismo tipo y se ordenan igual; GitHub y OSV solo reciben el nombre del
+Son hallazgos del mismo tipo y se ordenan igual; GitHub y OSV solo reciben del servicio el nombre del
 repositorio y la versión en marcha. Una versión que corrige uno se ofrece con más urgencia,
 nunca se instala sola donde de otro modo preguntaría.
 
@@ -324,8 +346,8 @@ OpsTend cuenta las peticiones a partir del registro de accesos en su lugar.
 
 ## Secretos
 
-Los secretos de las aplicaciones pueden estar en OpenBao en lugar de en el almacén propio
-de OpsTend; ver [Secretos y OpenBao](secretos.md).
+OpenBao guarda los secretos de aplicaciones y servicios; OpsTend guarda integrados solo
+sus propios datos de acceso. Ver [Secretos y OpenBao](secretos.md).
 
 Un secreto que OpsTend generó para una aplicación (la contraseña de su propia página, por
 ejemplo) solo se muestra a un administrador con sesión iniciada en la aplicación web,
