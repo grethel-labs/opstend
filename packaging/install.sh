@@ -10,7 +10,7 @@
 #      and init system (systemd or OpenRC),
 #   2. downloads the release wheel and SHA256SUMS from GitHub and verifies the checksum;
 #      with cosign installed it also verifies the Sigstore signature of SHA256SUMS,
-#   3. installs uv and a standalone Python 3.13 into /opt/opstend (nothing system-wide),
+#   3. installs uv and a standalone Python 3.15 into /opt/opstend (nothing system-wide),
 #   4. creates the unprivileged user `opstend`, the data and config directories,
 #   5. installs and starts the services: `opstend` (web app, API, automation; unprivileged)
 #      and `opstend-agent` (root, Unix socket only).
@@ -93,8 +93,8 @@ retry() {
 }
 REFRESHED=no
 refresh_packages() {
-  if need apt-get; then apt-get -o Acquire::Retries=3 update -q >/dev/null
-  elif need pacman; then pacman -Sy --noconfirm >/dev/null; fi
+  # pacman refreshes as it installs below: refreshing alone would leave a partial upgrade.
+  if need apt-get; then apt-get -o Acquire::Retries=3 update -q >/dev/null; fi
 }
 install_packages() {
   # A failed apt refresh can leave the index empty, so refresh again before each attempt.
@@ -103,7 +103,8 @@ install_packages() {
   elif need dnf; then dnf install -y -q "$@" >/dev/null
   elif need zypper; then zypper -n -q install "$@" >/dev/null
   elif need apk; then apk add -q --no-cache "$@" >/dev/null
-  elif need pacman; then pacman -S --noconfirm --needed "$@" >/dev/null
+  # Arch supports only complete upgrades, so installing a package upgrades the system too.
+  elif need pacman; then pacman -Syu --noconfirm --needed "$@" >/dev/null
   else die "no supported package manager to install $*"; fi
 }
 pkg_install() {
@@ -177,9 +178,13 @@ if [ ! -x "$PREFIX/bin/uv" ]; then
   install -m 0755 "$TMP/uv-$UVTRIPLE/uv" "$PREFIX/bin/uv"
 fi
 export UV_PYTHON_INSTALL_DIR="$PREFIX/python" UV_CACHE_DIR="$PREFIX/cache"
-PYTHON=3.13
+# A fixed Python (python-build-standalone 20261110). The uv above knows each build of it
+# with its SHA-256 and refuses a download that does not match. 3.15 lets OpsTend choose
+# the TLS key exchange per connection (opstend.tlsgroups). Keep in step with
+# updates/selfupdate.py (PYTHON); older Pythons in $PREFIX/python stay for rollbacks.
+PYTHON=3.15.2
 SYSTEM_PYTHON=no
-if ! retry "$PREFIX/bin/uv" python install -q 3.13; then
+if ! retry "$PREFIX/bin/uv" python install -q "$PYTHON"; then
   # Not every platform has a standalone Python (32-bit x86 has none): use the distribution's.
   say "no standalone Python for this platform; using the distribution's"
   need python3 || pkg_install python3
@@ -211,7 +216,22 @@ REL="$PREFIX/releases/$VERSION"
 if [ ! -x "$REL/bin/opstend" ] || [ -n "$WHEEL_FILE" ]; then
   [ -x "$REL/bin/python" ] || "$PREFIX/bin/uv" venv -q --python "$PYTHON" "$REL"
   EXTRA_INDEX=""
-  [ "$ARCH" = "armv7" ] && EXTRA_INDEX="--extra-index-url https://www.piwheels.org/simple"
+  # piwheels builds for armv7 only for the Pythons of Raspberry Pi OS (3.13 and older so
+  # far). For a newer Python, PyPI has armv7 wheels for nearly everything, and the rest
+  # (cffi, PyYAML) builds here with the tools above.
+  if [ "$ARCH" = "armv7" ] && "$REL/bin/python" -I -c 'import sys; sys.exit(sys.version_info >= (3, 14))'; then
+    EXTRA_INDEX="--extra-index-url https://www.piwheels.org/simple"
+  elif [ "$ARCH" = "armv7" ]; then
+    # This Python was built with clang, and its build flags hold two that GCC does not
+    # know on 32-bit ARM (-mno-thumb is GCC's default with -marm; the other only keeps
+    # leaf frame pointers). Builds from 20261123 on leave them out. Until then, the
+    # compiler call goes without them.
+    printf '%s\n' '#!/bin/sh' \
+      'for a do shift; case "$a" in -mno-omit-leaf-frame-pointer|-mno-thumb) ;; *) set -- "$@" "$a" ;; esac; done' \
+      'exec cc "$@"' > "$TMP/cc"
+    chmod 0755 "$TMP/cc"
+    export CC="$TMP/cc"
+  fi
   # Every dependency at the version this release was tested with (its uv.lock travels in
   # the package); a package that came out an hour ago never reaches a node.
   CONSTRAINTS=""
@@ -269,8 +289,12 @@ if [ "$SERVICE" = "no" ]; then
 fi
 
 if ! id opstend >/dev/null 2>&1; then
-  if need useradd; then useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin opstend
+  if need useradd; then useradd --system --user-group --home-dir "$DATA" --shell /usr/sbin/nologin opstend
   else adduser -S -D -H -h "$DATA" -s /sbin/nologin opstend; addgroup -S opstend 2>/dev/null || true; fi
+fi
+# A user left by an earlier attempt may lack its group (openSUSE made none per user).
+if need groupadd && ! getent group opstend >/dev/null 2>&1; then
+  groupadd --system opstend && usermod -g opstend opstend
 fi
 install -d -m 0750 -o opstend -g opstend "$DATA"
 install -d -m 0750 -o root -g opstend "$CONF" "$CONF/secrets"
@@ -311,6 +335,13 @@ if [ -n "$JOIN" ]; then
   chown opstend "$CONF/secrets/join-token"
 fi
 
+# firewalld (on by default on openSUSE, Fedora and RHEL relatives) would refuse the web app
+# and the cluster port (mutual TLS): the node would join and never be heard of.
+if need firewall-cmd && firewall-cmd -q --state 2>/dev/null; then
+  firewall-cmd -q --permanent --add-port=8443/tcp --add-port=47471/tcp && firewall-cmd -q --reload
+  say "firewalld: opened ports 8443 (web app) and 47471 (cluster)"
+fi
+
 # Service definitions ship inside the package, so offline installs need no download.
 SRC="$("$REL/bin/python" -c 'import opstend, pathlib; print(pathlib.Path(opstend.__file__).parent / "service")')"
 if [ "$INIT" = "systemd" ]; then
@@ -331,7 +362,8 @@ fi
 
 ok=no
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-  if curl -fsk -o /dev/null https://127.0.0.1:8443/api/session; then ok=yes; break; fi
+  # Bounded: a port that drops packets or a service that hangs must not hold this up.
+  if curl -fsk --connect-timeout 3 --max-time 5 -o /dev/null https://127.0.0.1:8443/api/session; then ok=yes; break; fi
   sleep 2
 done
 if [ "$ok" != "yes" ]; then

@@ -17,8 +17,8 @@ from typing import Any
 
 from opstend.adapters.runner import Runner
 from opstend.deploy.spec import Exposure
-from opstend.i18n import tr
-from opstend.workloads import manager
+from opstend.i18n import tr, trn
+from opstend.workloads import manager, uses
 from opstend.workloads.catalog import Adapter, SettingType, secret_values
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
 from opstend.workloads.plan import container_names, podman_plan
@@ -67,6 +67,7 @@ def seal(w: Workload, way_out: NetworkPolicy | None = None) -> Workload:
     the copy gets the same way out (`same_way_out`), never the local network, the host
     or other applications.
     """
+    w = uses.strip(w)  # no key and no way to a service: a copy gets throwaway secrets only
     w.environment = Environment.SANDBOX
     w.expires_at = datetime.now(UTC) + timedelta(hours=2)
     w.devices = []
@@ -171,8 +172,10 @@ async def observe(
             containers=", ".join(n.removeprefix(f"{w.id}-") for n in failing),
         )
     elif not passed:
-        outcome.error = tr(
-            "{count} check(s) failed", count=sum(not c["ok"] for c in outcome.checks)
+        outcome.error = trn(
+            "{count} check failed",
+            "{count} checks failed",
+            count=sum(not c["ok"] for c in outcome.checks),
         )
     outcome.logs = await _logs(w, runner, hidden)
     return outcome

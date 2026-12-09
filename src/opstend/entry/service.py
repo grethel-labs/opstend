@@ -38,7 +38,7 @@ from opstend.deploy.spec import Exposure
 from opstend.entry import caddy, preflight
 from opstend.entry import image as own_image
 from opstend.entry.hostside import Guard, HostRules, Reach
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.system_services import Slot
 from opstend.workloads.isolation import PRIVATE_4
 from opstend.workloads.models import ENTRY_LINK as LINK_REASON
@@ -1404,13 +1404,22 @@ def slot_state(store: Store, adapters: dict[str, Any]) -> tuple[Any, str, str]:
         names = ", ".join(hosts[e.host_id].name if e.host_id in hosts else e.id for e in found)
         return (
             Provider.MANAGED,
-            tr("Caddy on {nodes}; {count} application(s) published.", nodes=names, count=count),
+            trn(
+                "Caddy on {nodes}; {count} application published.",
+                "Caddy on {nodes}; {count} applications published.",
+                nodes=names,
+                count=count,
+            ),
             link,
         )
     if provider(store, adapters) == "external":
         return (
             Provider.EXTERNAL,
-            tr("Your own reverse proxy; OpsTend lists {count} route(s) for it.", count=count),
+            trn(
+                "Your own reverse proxy; OpsTend lists {count} route for it.",
+                "Your own reverse proxy; OpsTend lists {count} routes for it.",
+                count=count,
+            ),
             link,
         )
     return (

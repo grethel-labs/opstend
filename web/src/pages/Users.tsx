@@ -2,11 +2,11 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card, Dialog, Loading, Pill } from "../components/ui";
 import { Icon } from "../components/Icon";
-import { useCan, useData, useSession, useT } from "../lib";
+import { useCan, useData, useSession, useT, useTn } from "../lib";
 
 type Role = "viewer" | "operator" | "admin";
-type User = { id: string; name: string; role: Role; second_factor: boolean; created_at: string | null; source?: "local" | "oidc" };
-type Edit = { user: User | null; username: string; password: string; role: Role; removeFactor: boolean; remove: boolean };
+type User = { id: string; name: string; role: Role; second_factor: boolean; created_at: string | null; source?: "local" | "oidc"; emergency?: boolean };
+type Edit = { user: User | null; username: string; password: string; role: Role; removeFactor: boolean; remove: boolean; makeEmergency: boolean };
 
 export function useRoleWords() {
   const t = useT();
@@ -32,7 +32,7 @@ export function Users() {
   const open = (user: User | null, remove = false) => {
     setError(null);
     setMine("");
-    setEdit({ user, username: "", password: "", role: user?.role ?? "viewer", removeFactor: false, remove });
+    setEdit({ user, username: "", password: "", role: user?.role ?? "viewer", removeFactor: false, remove, makeEmergency: false });
   };
 
   async function submit() {
@@ -42,7 +42,7 @@ export function Users() {
     try {
       if (!edit.user) await api.post("/api/users", { ...confirmed, username: edit.username, password: edit.password, role: edit.role });
       else if (edit.remove) await api.post(`/api/users/${edit.user.id}/remove`, confirmed);
-      else await api.put(`/api/users/${edit.user.id}`, { ...confirmed, role: edit.role, password: edit.password || null, remove_second_factor: edit.removeFactor });
+      else await api.put(`/api/users/${edit.user.id}`, { ...confirmed, role: edit.role, password: edit.password || null, remove_second_factor: edit.removeFactor, emergency: edit.makeEmergency || undefined });
       setEdit(null);
       reload();
     } catch (e) {
@@ -58,14 +58,15 @@ export function Users() {
         {data.map((u) => (
           <div key={u.id} className="item">
             <div className="row between">
-              <span><b>{u.name}</b> <span className="muted small">· {words[u.role].name}</span> {u.second_factor && <Pill state="ok">{t("Second factor")}</Pill>} {u.source === "oidc" && <Pill state="info">{t("Identity provider")}</Pill>}</span>
+              <span><b>{u.name}</b> <span className="muted small">· {words[u.role].name}</span> {u.second_factor && <Pill state="ok">{t("Second factor")}</Pill>} {u.emergency && <Pill state="info">{t("Emergency account")}</Pill>} {u.source === "oidc" && <Pill state="info">{t("Identity provider")}</Pill>}</span>
               <span className="row">
                 {u.source !== "oidc" && <button className="btn small" onClick={() => open(u)}>{t("Change")}</button>}
-                {u.id !== session.user && <button className="btn small ghost" onClick={() => open(u, true)}>{t("Remove")}</button>}
+                {u.id !== session.user && !u.emergency && <button className="btn small ghost" onClick={() => open(u, true)}>{t("Remove")}</button>}
               </span>
             </div>
           </div>
         ))}
+        {data.some((u) => u.emergency) && <div className="item"><p className="small muted" data-testid="emergency-note">{t("The emergency account is the way back in when everything else fails. It signs in with a password stored here, also when an identity provider is down or this machine is cut off, and it cannot be removed or demoted. Password lost? On a machine with a vote: sudo opstend emergency-reset")}</p></div>}
       </Card>
       {edit && (
         <Dialog open onClose={() => setEdit(null)} title={title}
@@ -81,9 +82,11 @@ export function Users() {
                   <span className="help">{t("At least 12 characters. They can change it themselves under Sign-in security.")}</span>
                   <input className="field" type="password" name="new-user-password" autoComplete="new-password" value={edit.password} onChange={(e) => setEdit({ ...edit, password: e.target.value })} /></label>
                 <label className="lbl">{t("May")}
-                  <select className="field" name="new-user-role" value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value as Role })}>
+                  {edit.user?.emergency && <span className="help">{t("The emergency account stays an administrator. To change that, make another account the emergency account first.")}</span>}
+                  <select className="field" name="new-user-role" disabled={!!edit.user?.emergency} value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value as Role })}>
                     {(["viewer", "operator", "admin"] as const).map((r) => <option key={r} value={r}>{words[r].name}: {words[r].help}</option>)}
                   </select></label>
+                {edit.user && !edit.user.emergency && edit.user.source !== "oidc" && edit.role === "admin" && <label className="chk"><input type="checkbox" name="make-emergency" checked={edit.makeEmergency} onChange={(e) => setEdit({ ...edit, makeEmergency: e.target.checked })} />{t("Make this the emergency account (the current one becomes an ordinary account)")}</label>}
                 {edit.user?.second_factor && <label className="chk"><input type="checkbox" checked={edit.removeFactor} onChange={(e) => setEdit({ ...edit, removeFactor: e.target.checked })} />{t("Remove their second factor (phone lost)")}</label>}
               </>
             )}
@@ -110,6 +113,7 @@ const list = (text: string) => text.split(/[,\n]/).map((x) => x.trim()).filter(B
 /** Signing in with an identity provider (OpenID Connect). */
 function OidcSettings() {
   const t = useT();
+  const tn = useTn();
   const { data, reload } = useData<Oidc>("/api/identity/oidc", []);
   const [form, setForm] = useState<Oidc | null>(null);
   const [secret, setSecret] = useState("");
@@ -122,7 +126,7 @@ function OidcSettings() {
   async function test() {
     setNote(null);
     const r = await api.post<{ ok: boolean; error?: string; keys?: number; pkce?: boolean }>("/api/identity/oidc/test", settings());
-    setNote(r.ok ? { ok: true, text: t("The provider answers: {keys} signing keys, PKCE {pkce}.", { keys: r.keys ?? 0, pkce: r.pkce ? t("yes") : t("no") }) } : { ok: false, text: r.error ?? "" });
+    setNote(r.ok ? { ok: true, text: tn("The provider answers: {keys} signing key, PKCE {pkce}.", "The provider answers: {keys} signing keys, PKCE {pkce}.", r.keys ?? 0, { keys: r.keys ?? 0, pkce: r.pkce ? t("yes") : t("no") }) } : { ok: false, text: r.error ?? "" });
   }
   async function save() {
     setNote(null);

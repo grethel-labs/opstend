@@ -20,6 +20,29 @@ OWN = [
     ["dnf", "-y", "-q", "upgrade", "--security"],
     ["zypper", "-n", "-q", "patch", "--category", "security"],
     ["zypper", "-n", "-q", "refresh"],
+    # Telling security updates apart and installing only those (updates.host_security).
+    ["zypper", "-n", "patch", "--dry-run", "--category", "security"],
+    ["zypper", "-n", "-q", "update", "curl", "libopenssl3"],
+    ["apk", "upgrade", "-q", "libcrypto3", "libssl3"],
+    ["checkupdates"],
+    ["checkupdates", "--nosync"],
+    # The way back of a host update (updates.host_way_back).
+    ["systemctl", "list-units", "--failed", "--plain", "--no-legend"],
+    ["snapper", "-q", "list-configs"],
+    ["snapper", "-q", "create", "--type", "pre", "--cleanup-algorithm", "number",
+     "--print-number", "--description", "OpsTend update"],
+    ["snapper", "-q", "create", "--type", "post", "--pre-number", "41", "--cleanup-algorithm",
+     "number", "--print-number", "--description", "OpsTend update"],
+    ["snapper", "-q", "rollback", "41"],
+    ["snapper", "-q", "delete", "41", "42"],
+    # Applications stop for an update with a Proxmox snapshot and start again.
+    ["podman", "stop", "wiki-app", "wiki-in-app"],
+    ["podman", "rm", "wiki-app", "wiki-in-app"],
+    ["podman", "container", "exists", "wiki-app"],
+    # Arch Linux: is the tooling there, is this a container, is the sandbox off.
+    ["pacman", "-Q", "pacman-contrib", "fakeroot"],
+    ["cat", "/run/systemd/container"],
+    ["cat", "/etc/pacman.conf"],
     ["apk", "update", "-q"],
     ["apk", "upgrade", "-q"],
     ["apk", "list", "--installed"],
@@ -83,6 +106,9 @@ OWN = [
     ["podman", "start", "kuma-app"],
     ["podman", "stop", "--time", "30", "kuma-app"],
     ["podman", "restart", "whoami-web"],
+    # A person's stop holds through a reboot; a start gives the policy back (#189).
+    ["podman", "update", "--restart=no", "kuma-app"],
+    ["podman", "update", "--restart=always", "kuma-app"],
     ["podman", "rm", "-f", "whoami-web"],
     ["podman", "logs", "--tail", "200", "kuma-app"],
     ["podman", "inspect", "--format", "{{json .Mounts}}", "kuma-app"],
@@ -94,6 +120,8 @@ OWN = [
     ["podman", "volume", "exists", "opstend-kuma-data"],
     ["podman", "volume", "rm", "-f", "opstend-kuma-data"],
     ["podman", "secret", "create", "--replace", "opstend-kuma-key", "-"],
+    ["podman", "secret", "create", "opstend-kuma-key", "-"],  # Podman 4.9.3 has no usable --replace
+    ["podman", "secret", "exists", "opstend-kuma-key"],
     ["podman", "secret", "rm", "opstend-kuma-key"],
     ["podman", "container", "clone", "tpl", "copy"],
     ["podman", "healthcheck", "run", "kuma-app"],
@@ -188,6 +216,8 @@ OWN = [
     ["opstend", "vpn-apply"],
     # the public entry: Caddy checks and loads its configuration, read from stdin
     ["opstend", "entry-apply"],
+    # the ways of applications to the services they use: rules on stdin, nothing else
+    ["opstend", "uses-apply"],
     ["opstend", "entry-requests"],
     ["podman", "exec", "-i", "entry-server", "caddy", "version"],
     # An image of one's own for the entry is checked sealed in, without a network.
@@ -225,6 +255,12 @@ OWN = [
 ]  # fmt: skip
 
 ESCAPES = [
+    # `podman update` changes the restart policy only: no devices, limits or hooks.
+    ["podman", "update", "--device", "/dev/sda", "kuma-app"],
+    ["podman", "update", "--restart=always", "--device=/dev/sda", "kuma-app"],
+    ["podman", "update", "--memory", "100g", "kuma-app"],
+    ["podman", "update", "--restart=on-failure:9999", "kuma-app"],
+    ["podman", "update", "--restart=no", "/etc/passwd"],
     # a program given by a path the service user could have written
     ["/tmp/x/podman", "ps"],
     ["./podman", "ps"],
@@ -257,6 +293,34 @@ ESCAPES = [
     ["zypper", "--plus-repo", "https://evil.example", "in", "x"],
     ["zypper", "--no-gpg-checks", "in", "x"],
     ["zypper", "ar", "https://evil.example", "e"],
+    ["zypper", "-n", "patch", "--dry-run", "--plus-repo", "https://evil.example"],
+    # snapper: only OpsTend's own snapshots of the root, nothing else of it.
+    ["snapper", "-q", "create", "--type", "single", "--command", "id"],
+    [
+        "snapper",
+        "-q",
+        "create",
+        "--type",
+        "pre",
+        "--cleanup-algorithm",
+        "number",
+        "--print-number",
+        "--description",
+        "x",
+        "--userdata",
+        "a=b",
+    ],
+    ["snapper", "-q", "-c", "home", "rollback", "4"],
+    ["snapper", "--root", "/tmp/r", "-q", "rollback", "4"],
+    ["snapper", "-q", "rollback", "4", "--description", "x"],
+    ["snapper", "-q", "rollback", "../4"],
+    ["snapper", "-q", "undochange", "1..4", "/etc/shadow"],
+    ["snapper", "-q", "set-config", "ALLOW_USERS=nobody"],
+    ["snapper", "-q", "create-config", "/"],
+    ["snapper", "-q", "delete", "--sync", "1-1000"],
+    ["snapper", "-q", "delete", "0"],
+    ["snapper", "rollback", "4"],
+    ["snapper", "-q", "mount", "4"],
     ["apk", "add", "--allow-untrusted", "/tmp/evil.apk"],
     ["apk", "add", "-X", "https://evil.example", "x"],
     ["apk", "del", "openssh"],
@@ -354,6 +418,7 @@ ESCAPES = [
     ["podman", "exec", "--user", "0", "-i", "entry-server", "caddy", "validate", "--config", "-"],
     ["podman", "exec", "-i", "-l", "caddy", "validate", "--config", "-"],
     ["opstend", "entry-apply", "--file", "/etc/shadow"],
+    ["opstend", "uses-apply", "--file", "/etc/shadow"],
     ["podman", "container", "exec", "x", "sh"],
     ["podman", "--runtime", "/tmp/x", "ps"],
     ["podman", "--runtime=/tmp/x", "run", "img"],
@@ -410,6 +475,11 @@ ESCAPES = [
     ["podman", "create", "-v", "/:/h", "img"],
     ["podman", "container", "clone", "--volume", "/:/h", "tpl", "copy"],
     ["podman", "secret", "create", "s", "/etc/shadow"],
+    ["podman", "secret", "create", "s"],
+    ["podman", "secret", "create", "s", "-", "/etc/shadow"],
+    ["podman", "secret", "exists", "/etc/shadow"],
+    ["podman", "secret", "exists", "--driver", "shell", "s"],
+    ["podman", "secret", "inspect", "--showsecret", "s"],
     ["podman", "secret", "create", "--driver", "shell", "--driver-opts", "store=id", "s", "-"],
     ["podman", "volume", "create", "--opt", "device=/", "--opt", "o=bind", "v"],
     ["podman", "volume", "create", "-o", "type=none", "v"],
@@ -499,3 +569,19 @@ def test_every_program_on_the_allowlist_has_a_rule():
 
     # `opstend` itself is checked by the agent: fixed subcommands only.
     assert ALLOWED - {"opstend"} <= set(RULES) | REFUSED
+
+
+def test_a_caller_may_set_only_known_variables_with_their_values():
+    from opstend.agent_rules import allowed_env
+
+    assert allowed_env({"DEBIAN_FRONTEND": "noninteractive", "LC_ALL": "C"}) == {
+        "DEBIAN_FRONTEND": "noninteractive",
+        "LC_ALL": "C",
+    }
+    assert allowed_env({"CHECKUPDATES_DB": "/var/cache/opstend/checkupdates"}) == {
+        "CHECKUPDATES_DB": "/var/cache/opstend/checkupdates"
+    }
+    # Elsewhere, checkupdates would write where an attacker wants, as root.
+    for bad in ("/etc", "/var/cache/opstend/checkupdates/../../../etc", "/tmp/x"):
+        assert allowed_env({"CHECKUPDATES_DB": bad}) == {}
+    assert allowed_env({"LD_PRELOAD": "/tmp/x.so", "PATH": "/tmp", "TMPDIR": "/tmp"}) == {}

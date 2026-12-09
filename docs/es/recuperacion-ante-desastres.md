@@ -33,7 +33,7 @@ página y guárdala con el código.
 | Cuentas, segundos factores, claves de los tokens de API | Los datos de tus aplicaciones (ver [copias de seguridad](copias-de-seguridad.md)) |
 | Ajustes, política, integraciones, notificaciones | Mediciones e inventario más antiguos que la copia (se vuelven a leer) |
 | Aplicaciones y sus adaptadores, registro de copias de seguridad | Lo que se decidió después de hacer la copia |
-| Secretos guardados, la clave que los abre, la autoridad de certificación del clúster | |
+| Los datos de acceso propios de OpsTend (entre ellos el acceso a OpenBao y al almacenamiento fuera de la flota), la clave que los abre, la autoridad de certificación del clúster | Los secretos de aplicaciones y servicios: los guarda OpenBao, con copia de seguridad como una aplicación |
 
 Quien abre una copia controla la flota. Por eso solo se guarda cifrada: un par de claves
 nuevo por cada código de recuperación (X25519), AES-256-GCM para el contenido. El
@@ -76,23 +76,64 @@ traen los datos de vuelta.
 
 ## No queda ningún controlador
 
-Necesitas una copia y el código de recuperación. Toma el archivo `.opr` más reciente de
-la carpeta `recovery` de cualquier nodo que haya sobrevivido, usa el que descargaste, o
-tráelo del almacenamiento fuera de la flota con [restic](https://restic.net)
-(`apt install restic`, o el paquete de tu distribución) – la contraseña del repositorio
-es la que OpsTend mostró al configurarlo:
+Necesitas una copia y el código de recuperación. Instala OpsTend en una máquina nueva
+como siempre y **no lo configures** como un OpsTend nuevo. Luego toma uno de estos
+caminos.
+
+### Desde el almacenamiento fuera de la flota, en la app
+
+Con un [almacenamiento fuera de la flota](copias-de-seguridad.md#fuera-de-la-flota)
+configurado, la copia más reciente está allí. Necesitas lo que introdujiste en
+**Ajustes → Fuera de las instalaciones** (S3: dirección del servidor, bucket, carpeta,
+clave de acceso y clave secreta; SFTP: servidor, puerto, usuario, carpeta, clave del host
+y clave privada), la contraseña del repositorio que OpsTend mostró entonces y el código
+de recuperación.
+
+1. Abre el enlace que imprimió el instalador. En la primera pantalla elige **Restaurar mi
+   OpsTend**.
+2. Introduce el almacenamiento y la contraseña del repositorio, y luego **Buscar copias**.
+   OpsTend lista las copias que hay allí con fecha y tamaño; la más reciente está
+   elegida.
+3. Introduce el código de recuperación. Para ocupar el lugar de un controlador perdido
+   concreto, abre **Ocupar el lugar de otro controlador perdido** e introduce su nombre;
+   vacío significa el primer controlador de la copia. Elige **Restaurar**.
+4. La máquina se reinicia con el estado restaurado. Inicia sesión con tu cuenta como
+   antes.
+
+El código de configuración protege esta pantalla como cualquier otro primer paso. Los
+datos del almacenamiento, su contraseña y el código de recuperación solo se usan para
+esta restauración: OpsTend no los guarda, no los registra y no los muestra. La copia se
+comprueba como un archivo dado a `opstend recovery restore`: su tamaño está limitado y
+tiene que abrirse con el código de recuperación. Hasta entonces nada cambia en la
+máquina.
+
+### Desde el almacenamiento fuera de la flota, en la línea de comandos
+
+Sin navegador, `opstend recovery fetch` lista las copias que hay allí y guarda una (la
+más reciente, o la indicada con `--copy`). Usa el restic que instala OpsTend. La
+contraseña del repositorio viene de `--password-file` o `RESTIC_PASSWORD`, las claves S3
+de `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY`; lo que falta, lo pregunta.
 
 ```sh
-# S3: also AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY; SFTP: -r sftp:user@host:/path
-export RESTIC_REPOSITORY=s3:https://s3.example.com/bucket/prefix RESTIC_PASSWORD=…
-restic restore latest --tag opstend-state --target /root/opstend-copy
-find /root/opstend-copy -name 'opstend-state-*.opr'
+# S3
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder --list
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder
+# SFTP
+sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
+  --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
 ```
 
-1. Instala OpsTend en una máquina nueva como siempre. **No lo configures** en el
-   navegador.
-2. Mira qué es la copia, sin código: `opstend recovery show opstend-state-….opr`
-3. Restáurala. Nombra uno de los controladores perdidos; la máquina nueva ocupa su
+Guarda `opstend-state-….opr` en la carpeta actual (`--to` indica otra, que se crea si
+no existe) y nunca sobrescribe un archivo; si la misma copia ya está allí, lo dice.
+Luego restáurala como se indica abajo.
+
+### Desde un archivo
+
+Toma el archivo `.opr` más reciente de la carpeta `recovery` de cualquier nodo que haya
+sobrevivido, el que descargaste o el que guardó `opstend recovery fetch`.
+
+1. Ver qué es la copia, sin código: `opstend recovery show opstend-state-….opr`
+2. Restáurala. Nombra uno de los controladores perdidos; la nueva máquina ocupa su
    lugar, para que las máquinas supervivientes la reconozcan:
 
    ```sh
@@ -101,8 +142,59 @@ find /root/opstend-copy -name 'opstend-state-*.opr'
    sudo systemctl start opstend
    ```
 
-   Pide el código de recuperación. `--code-file` lo lee en cambio de un archivo.
-4. Inicia sesión con tu cuenta como antes.
+   Pide el código de recuperación. `--code-file` lo lee de un archivo en su lugar.
+3. Inicia sesión con tu cuenta como antes.
+
+### Dos máquinas nunca son el mismo controlador
+
+Dos máquinas con el nombre de un mismo controlador reclamarían ambas su voto. Antes de
+escribir nada, la restauración comprueba si otra máquina ya es el controlador que has
+indicado. Para ello usa los certificados del clúster que contiene la copia: solo cuentan
+las máquinas de este clúster.
+
+**Mientras el clúster funciona, no se restaura nada.** Primero la restauración pregunta a
+los demás nodos de la copia, primero a sus controladores. Si uno de ellos sigue a un líder
+al que sigue una mayoría, se detiene: *«El clúster todavía funciona: a lo dirige con 2 de
+3 controladores. No restaures desde una copia: desharía lo que el clúster ha decidido
+desde que se hizo la copia. Para sustituir b, abre Clúster y roles, elige Eliminar junto a
+él y apruébalo; después añade la máquina nueva con Conectar un nodo.»* Una copia empezaría
+una historia nueva y tiraría lo decidido desde entonces. Sustituye en cambio el
+controlador en el clúster en marcha: abre **Clúster y roles**, elige **Eliminar** junto al
+controlador perdido y luego **Crear vista previa** y **Aprobar y ejecutar**. Añade la
+máquina nueva con **Conectar un nodo**; OpsTend le da el voto por sí solo. Esto va
+primero, también cuando el controlador antiguo todavía funciona.
+
+Cuando el clúster no funciona, la restauración busca el controlador por sí misma:
+
+1. **Su última dirección.** Si el controlador todavía responde allí con su propio
+   certificado, la restauración se detiene: *«b todavía responde en 192.0.2.12 como este
+   controlador. Restáuralo solo cuando esa máquina esté apagada para siempre: detén
+   OpsTend allí o apágala y vuelve a intentarlo.»* Cada dirección tiene tres segundos;
+   una que no responde, o en la que responde otra cosa, se puede sustituir.
+2. **Los demás nodos de la copia.** Primero sus controladores, después hasta 32 nodos
+   más que conoce, primero los vistos más recientemente. Una copia hecha justo después de
+   una restauración o de `recovery quorum` solo nombra a este controlador, mientras que
+   los demás quizá ya vuelvan a hacer funcionar el clúster. Cada nodo que responde en
+   cinco segundos dice lo que sabe:
+   - tuvo noticias de ese controlador en los últimos 90 segundos: otra máquina todavía
+     funciona como él. Apaga esa máquina, espera dos minutos y vuelve a intentarlo.
+   - una máquina se restauró como él, o se unió al clúster como él, **después de hacerse
+     la copia**: ahora el controlador es esa máquina. Si ya no existe, restaura desde una
+     copia más reciente; el nodo que respondió las guarda en
+     `/var/lib/opstend/recovery/`. Para ello el clúster anota en su estado cada
+     restauración y cada incorporación.
+
+Cuando pudo comprobarlo todo, dice con quién: *«Comprobado con a, c: ninguna otra máquina
+es b.»* Cuando no pudo preguntar a nadie - la dirección antigua y los demás nodos callan,
+como tras un desastre real -, la restauración continúa y dice que no pudo comprobarlo.
+Entonces te toca a ti asegurarte de que la máquina antigua siga apagada.
+
+No hay ninguna opción para restaurar a pesar de un rechazo. Cada rechazo se basa en lo que
+dijo una máquina del clúster, y cada uno tiene una salida que no la necesita: sustituir el
+controlador en el clúster que funciona, apagar la otra máquina o usar una copia más
+reciente. Saltárselo solo crearía dos máquinas con una misma identidad. La misma
+comprobación se hace en la primera pantalla de una instalación nueva (**Restaurar mi
+OpsTend**); allí un rechazo aparece en tu idioma.
 
 Qué esperar:
 

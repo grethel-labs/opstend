@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import ssl
 from collections.abc import Callable
-from dataclasses import asdict, fields
+from dataclasses import fields, is_dataclass
 from pathlib import Path
 from typing import Any
 
 import httpx
 
+from opstend import tlsgroups
 from opstend.cluster.consensus import (
     AppendRequest,
     AppendResponse,
@@ -30,12 +31,21 @@ def client_context(ca: Path, cert: Path, key: Path) -> ssl.SSLContext:
     ctx = ssl.create_default_context(cafile=str(ca))
     ctx.load_cert_chain(str(cert), str(key))
     ctx.check_hostname = False  # peers are identified by the certificate's node id
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-    return ctx
+    return tlsgroups.cluster(ctx)
+
+
+def _fields(obj: Any) -> Any:
+    """A message as a dict, without copying what it carries (`asdict` would copy a whole
+    snapshot, and fails on values that cannot be copied)."""
+    if is_dataclass(obj) and not isinstance(obj, type):
+        return {f.name: _fields(getattr(obj, f.name)) for f in fields(obj)}
+    if isinstance(obj, list):
+        return [_fields(v) for v in obj]
+    return obj
 
 
 def encode(obj: Any) -> dict[str, Any]:
-    data = asdict(obj)
+    data: dict[str, Any] = _fields(obj)
     # A cluster that never needed recovery sends what older versions understand, so
     # that nodes can be updated one after the other.
     if data.get("history") == 0:

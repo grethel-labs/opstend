@@ -7,10 +7,15 @@ appear on a command line; the answer is JSON on standard output.
 
 Every value that reaches restic or ssh is checked against a strict pattern first. A
 repository is an S3 bucket or a directory reached over SFTP with a pinned host key.
+
+On a fresh machine the same command finds OpsTend's own copies there and brings one
+back (`states`, `state-fetch`): what comes back is untrusted, so its size is bounded
+and only a file with the name of a copy is read.
 """
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import json
 import os
@@ -21,19 +26,22 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator
-from pathlib import Path
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
 
+from opstend.disaster import archive
 from opstend.workloads import hostprep, transfer
 
-OPERATIONS = ("check", "push", "list", "fetch", "forget", "state")
+OPERATIONS = ("check", "push", "list", "fetch", "forget", "state", "states", "state-fetch")
 HOST_TAG = "opstend"  # restic's "host": the same everywhere, so any node continues
 AGENT = "agent.sock"
 RECORD = "opstend-backup.json"  # the backup's record, travelling with its files
 STATE_TAG = "opstend-state"  # OpsTend's own encrypted state, next to the applications
 STATE_KEEP = 7
 STATE_NAME = re.compile(r"opstend-state-\d{8}T\d{6}Z\.opr")
+STATES_SHOWN = 20  # the newest ones; OpsTend keeps STATE_KEEP
 CONFIG = "/etc/opstend/opstend.yaml"
 TIMEOUT = 6 * 3600
 LOCK_WAIT = "30m"
@@ -51,7 +59,17 @@ _SNAPSHOT = re.compile(r"[0-9a-f]{8,64}")
 
 
 class OffsiteError(RuntimeError):
-    pass
+    """`kind` names a refusal the caller explains in its own words: "password" (the
+    repository password is wrong), "missing" (no repository there), "large" (the copy is
+    larger than the caller takes), "gone" (no such copy of the state)."""
+
+    def __init__(self, message: str, kind: str = "") -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+def _last_lines(text: str) -> str:
+    return " ".join(text.strip().splitlines()[-3:])[:600]
 
 
 def _need(pattern: re.Pattern[str], value: Any, what: str) -> str:
@@ -204,8 +222,22 @@ class Restic:
         )
         if check and done.returncode != 0:
             # restic names the cause in its last lines; it never prints the password.
-            raise OffsiteError(" ".join(done.stderr.strip().splitlines()[-3:])[:600])
+            raise OffsiteError(_last_lines(done.stderr))
         return done
+
+    def open(self) -> None:
+        """A repository that is there and opens with this password. Never creates one."""
+        found = self("cat", "config", check=False)
+        if found.returncode == 0:
+            return
+        # Exit codes since restic 0.17: 10 no repository, 12 wrong password.
+        if found.returncode == 12 or "wrong password" in found.stderr:
+            raise OffsiteError("the repository password is wrong", kind="password")
+        if found.returncode == 10 or "does not exist" in found.stderr:
+            raise OffsiteError(
+                f"there is no repository here: {_last_lines(found.stderr)}", kind="missing"
+            )
+        raise OffsiteError(_last_lines(found.stderr))
 
     def open_or_create(self) -> bool:
         """Whether the repository had to be created. Any other trouble is reported."""
@@ -216,7 +248,7 @@ class Restic:
         if found.returncode == 10 or "does not exist" in found.stderr:
             self("init")
             return True
-        raise OffsiteError(" ".join(found.stderr.strip().splitlines()[-3:])[:600])
+        raise OffsiteError(_last_lines(found.stderr))
 
     def snapshots(self, *tags: str) -> list[dict[str, Any]]:
         args = ["snapshots", "--json", "--host", HOST_TAG]
@@ -233,6 +265,9 @@ class Restic:
                         "time": item["time"],
                         "workload": marks["app"],
                         "backup": marks["backup"],
+                        # The folder it was taken of: the backup's own one, or the working
+                        # copy of the application's backups (see `backup_store`).
+                        "path": (item.get("paths") or [""])[0],
                     }
                 )
         return out
@@ -240,17 +275,24 @@ class Restic:
 
 def push(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     workload, backup = str(request.get("workload")), str(request.get("backup"))
-    directory = Path(transfer.backup_directory(workload, backup))
-    if not directory.is_dir():
+    found = transfer.backup_source(workload, backup)
+    if found is None:
         raise OffsiteError("this backup is not on this machine")
+    directory = Path(found)
+    # The working copy is the same folder every time, so restic reads only what changed.
+    working = directory.name == transfer.MIRROR
     record = directory / RECORD
     record.write_text(json.dumps(request.get("record") or {}))
     record.chmod(0o600)
-    restic.open_or_create()
-    # Removes only locks that no running restic holds any more (a node that died).
-    restic("unlock", check=False)
-    tags = f"opstend,app={workload},backup={backup}"
-    done = restic("backup", "--json", "--host", HOST_TAG, "--tag", tags, str(directory))
+    try:
+        restic.open_or_create()
+        # Removes only locks that no running restic holds any more (a node that died).
+        restic("unlock", check=False)
+        tags = f"opstend,app={workload},backup={backup}"
+        done = restic("backup", "--json", "--host", HOST_TAG, "--tag", tags, str(directory))
+    finally:
+        if working:  # the record belongs to this copy, not to the next backup
+            record.unlink(missing_ok=True)
     summary: dict[str, Any] = {}
     for line in done.stdout.splitlines():
         if line.startswith("{") and '"summary"' in line:
@@ -265,26 +307,33 @@ def push(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
 
 
 def fetch(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
-    """Bring a copy back into this machine's backup folder; returns its record."""
+    """Bring a copy back into this machine's backup folder; returns its record. With
+    `as`, the copy becomes the backup of that id, beside the one it was made of.
+    """
     snapshot = _need(_SNAPSHOT, request.get("snapshot"), "the copy")
     found = [s for s in restic.snapshots() if s["snapshot"].startswith(snapshot)]
     if len(found) != 1:
         raise OffsiteError("there is no such copy")
     item = found[0]
-    directory = Path(transfer.backup_directory(item["workload"], item["backup"]))
+    stored_as = str(request.get("as") or item["backup"])
+    directory = Path(transfer.backup_directory(item["workload"], stored_as))
+    original = transfer.backup_directory(item["workload"], item["backup"])
     if directory.exists():
         raise OffsiteError("this backup is on this machine already")
     os.makedirs(transfer.BACKUP_ROOT, mode=0o700, exist_ok=True)
     os.chmod(transfer.BACKUP_ROOT, 0o700)
     directory.mkdir(parents=True, mode=0o700)
     try:
-        source = f"{item['snapshot']}:{directory}"
+        taken = str(item.get("path") or "")
+        if not taken.startswith(transfer.BACKUP_ROOT + "/") or ".." in taken:
+            taken = original  # copies of version 1.0 name the backup's own folder
+        source = f"{item['snapshot']}:{taken}"
         restic("restore", source, "--target", str(directory))
         record = json.loads((directory / RECORD).read_text())
     except BaseException:
         shutil.rmtree(directory, ignore_errors=True)
         raise
-    return {**item, "record": record}
+    return {**item, "record": record, "stored_as": stored_as}
 
 
 def forget(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
@@ -335,22 +384,186 @@ def push_state(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     return {"snapshot": summary["snapshot_id"], "name": name}
 
 
+def _when(item: dict[str, Any]) -> datetime:
+    try:
+        return datetime.fromisoformat(str(item.get("time"))).astimezone(UTC)
+    except ValueError:
+        return datetime.min.replace(tzinfo=UTC)
+
+
+def _state_file(restic: Restic, snapshot: str) -> dict[str, Any] | None:
+    """The one copy of the state in a snapshot: its name, path and size."""
+    found = []
+    for line in restic("ls", "--json", snapshot).stdout.splitlines():
+        try:
+            node = json.loads(line)
+        except ValueError:
+            continue
+        if (
+            isinstance(node, dict)
+            and node.get("type") == "file"
+            and STATE_NAME.fullmatch(str(node.get("name", "")))
+        ):
+            found.append(node)
+    if len(found) != 1:
+        return None
+    path = PurePosixPath(str(found[0].get("path", "")))
+    if not path.is_absolute() or ".." in path.parts or path.name != found[0]["name"]:
+        return None
+    return {"name": path.name, "path": str(path), "bytes": int(found[0].get("size") or 0)}
+
+
+def list_states(restic: Restic) -> dict[str, Any]:
+    """OpsTend's own copies in this repository, newest first."""
+    restic.open()
+    listed = restic("snapshots", "--json", "--host", HOST_TAG, "--tag", STATE_TAG).stdout
+    items = [i for i in json.loads(listed or "[]") or [] if isinstance(i, dict)]
+    items.sort(key=_when, reverse=True)
+    out = []
+    for item in items[:STATES_SHOWN]:
+        snapshot = _need(_SNAPSHOT, item.get("id"), "the copy")
+        found = _state_file(restic, snapshot)
+        if found is not None:
+            out.append(
+                {
+                    "snapshot": snapshot,
+                    "time": _when(item).isoformat(),
+                    "name": found["name"],
+                    "bytes": found["bytes"],
+                }
+            )
+    return {"copies": out}
+
+
+DELIVERED = "outside-copy.opr"  # in the join staging folder, for the service to read
+CHUNK = 1024 * 1024
+
+
+def _too_large(limit: int) -> OffsiteError:
+    return OffsiteError(f"the copy is larger than {limit} bytes", kind="large")
+
+
+def _staging_folder() -> int:
+    """The join staging folder in OpsTend's data directory, opened without following a
+    link, and the service's (the owner of the data directory). The service may have made
+    it already; root never writes through a name the service could have replaced."""
+    from opstend.config import Config
+    from opstend.setup import STAGING
+
+    data = os.open(Config.load(CONFIG).data_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        owner = os.fstat(data)
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(STAGING, 0o700, dir_fd=data)
+        folder = os.open(STAGING, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=data)
+    finally:
+        os.close(data)
+    os.fchown(folder, owner.st_uid, owner.st_gid)
+    os.fchmod(folder, 0o700)
+    return folder
+
+
+def _deliver(source: Any, limit: int) -> int:
+    """Copy the restored file into the staging folder, readable by the service only."""
+    folder = _staging_folder()
+    try:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(DELIVERED, dir_fd=folder)  # never follows a link
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        fd = os.open(DELIVERED, flags, 0o600, dir_fd=folder)
+        owner = os.fstat(folder)
+        os.fchown(fd, owner.st_uid, owner.st_gid)
+        written = 0
+        with os.fdopen(fd, "wb") as out:
+            while chunk := source.read(CHUNK):
+                written += len(chunk)
+                if written > limit:
+                    break
+                out.write(chunk)
+        if written > limit:
+            os.unlink(DELIVERED, dir_fd=folder)
+            raise _too_large(limit)
+        return written
+    finally:
+        os.close(folder)
+
+
+def fetch_state(restic: Restic, request: dict[str, Any], folder: Path) -> dict[str, Any]:
+    """Bring one copy of OpsTend's state back. It is checked the way `opstend recovery
+    restore` checks a file before it is opened, and bounded in size. With `deliver` it
+    goes into the join staging folder for the service (`DELIVERED`); otherwise it is
+    base64 in the answer (the command line, which runs as root itself)."""
+    wanted = _need(_SNAPSHOT, request.get("snapshot"), "the copy")
+    limit = min(int(request.get("limit") or archive.MAX_ARCHIVE), archive.MAX_ARCHIVE)
+    restic.open()
+    listed = restic("snapshots", "--json", "--host", HOST_TAG, "--tag", STATE_TAG).stdout
+    ids = [str(i.get("id", "")) for i in json.loads(listed or "[]") or [] if isinstance(i, dict)]
+    matches = [i for i in ids if i.startswith(wanted)]
+    if len(matches) != 1:
+        raise OffsiteError("there is no such copy of OpsTend's state", kind="gone")
+    snapshot = _need(_SNAPSHOT, matches[0], "the copy")
+    found = _state_file(restic, snapshot)
+    if found is None:
+        raise OffsiteError("this snapshot holds no copy of OpsTend's state", kind="gone")
+    if found["bytes"] > limit:
+        raise _too_large(limit)
+    target = folder / "copy"
+    target.mkdir(mode=0o700)
+    restic("restore", snapshot, "--target", str(target), "--include", found["path"])
+    relative = found["path"].lstrip("/")
+    restored = target / relative
+    # Only the file restic wrote below the private folder; never through a link.
+    if os.path.realpath(restored) != os.path.join(os.path.realpath(target), relative):
+        raise OffsiteError("the copy came back in an unexpected place")
+    fd = os.open(restored, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as handle:
+        try:
+            archive.facts(handle.read(64 * 1024))  # its first line says what it is
+        except archive.ArchiveError as exc:
+            raise OffsiteError(str(exc)) from exc
+        handle.seek(0)
+        answer: dict[str, Any] = {"snapshot": snapshot, "name": found["name"]}
+        if request.get("deliver"):
+            return {**answer, "bytes": _deliver(handle, limit), "delivered": DELIVERED}
+        blob = handle.read(limit + 1)
+    if len(blob) > limit:
+        raise _too_large(limit)
+    return {**answer, "bytes": len(blob), "copy": base64.b64encode(blob).decode()}
+
+
 def handle(
     request: dict[str, Any],
     run: Callable[..., Any] = subprocess.run,
     agent: Callable[[Path, str], contextlib.AbstractContextManager[None]] = login_agent,
 ) -> dict[str, Any]:
+    """One request as the service sends it: the secrets travel inside it."""
+    rest = {k: v for k, v in request.items() if k not in ("target", "secrets")}
+    target = dict(request.get("target") or {})
+    secrets = dict(request.get("secrets") or {})
+    return perform(target, secrets, rest, run, agent)
+
+
+def perform(
+    target: dict[str, Any],
+    secrets: dict[str, str],
+    request: dict[str, Any],
+    run: Callable[..., Any] = subprocess.run,
+    agent: Callable[[Path, str], contextlib.AbstractContextManager[None]] = login_agent,
+) -> dict[str, Any]:
+    """Run one operation (`request["op"]`). The secrets are kept apart from everything
+    that is written to a file."""
     operation = request.get("op")
     if operation not in OPERATIONS:
         raise OffsiteError("unknown operation")
     with tempfile.TemporaryDirectory(prefix="opstend-offsite-") as folder:
-        target = dict(request.get("target") or {})
-        secrets = dict(request.get("secrets") or {})
         repo, env, options = repository(target, secrets, Path(folder))
         sftp = target.get("kind") == "sftp"
         key = str(secrets.get("ssh_key", ""))
         with agent(Path(folder), key) if sftp else contextlib.nullcontext():
-            return _operate(Restic(repo, env, options, run), operation, request)
+            restic = Restic(repo, env, options, run)
+            if operation == "state-fetch":
+                return fetch_state(restic, request, Path(folder))
+            return _operate(restic, str(operation), request)
 
 
 def _operate(restic: Restic, operation: str, request: dict[str, Any]) -> dict[str, Any]:
@@ -365,6 +578,8 @@ def _operate(restic: Restic, operation: str, request: dict[str, Any]) -> dict[st
         return fetch(restic, request)
     if operation == "state":
         return push_state(restic, request)
+    if operation == "states":
+        return list_states(restic)
     return forget(restic, request)
 
 
@@ -376,6 +591,8 @@ def cli() -> int:
         answer = handle(request)
     except (OffsiteError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         print(str(exc)[:600], file=sys.stderr)
+        if kind := getattr(exc, "kind", ""):
+            print(json.dumps({"refused": kind}))
         return 1
     print(json.dumps(answer))
     return 0

@@ -25,6 +25,7 @@ import uvicorn
 
 from opstend import (
     __version__,
+    accounts,
     actions,
     approval_links,
     i18n,
@@ -32,12 +33,22 @@ from opstend import (
     notify,
     secretstore,
     setup,
+    tlsgroups,
     vulndata,
     webpush,
 )
 from opstend.adapters.runner import Runner
 from opstend.builder.service import MIN_CONTEXT, Builder
-from opstend.cluster import certificates, datakey, discovery, placement, retire, views
+from opstend.cluster import (
+    certificates,
+    datakey,
+    discovery,
+    lent_votes,
+    placement,
+    retire,
+    views,
+    wire,
+)
 from opstend.cluster.consensus import (
     NotLeader,
     RaftConfig,
@@ -55,6 +66,8 @@ from opstend.config import Config, read_secret
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, Step, StepState
 from opstend.core.models import (
+    DOWN_AFTER,
+    SUSPECT_AFTER,
     Node,
     NodeState,
     Platform,
@@ -64,22 +77,35 @@ from opstend.core.models import (
     Usage,
     trust_of,
 )
-from opstend.core.policy import DISRUPTIVE, Autonomy, Category, Governor, Policy, Verdict
+from opstend.core.policy import (
+    APART,
+    DISRUPTIVE,
+    ISLAND_BACKUPS,
+    SECURITY_UPDATES,
+    Autonomy,
+    Category,
+    Governor,
+    Policy,
+    Verdict,
+)
+from opstend.core.policy import stored as stored_policy
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import copies as state_copies
 from opstend.entry import service as entry_service
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
-from opstend.secrets import DataKey, Vault
+from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
+from opstend.selfmanage import island as island_mode
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
 from opstend.state import Fleet
-from opstend.updates import host_mode, releases, selfupdate
+from opstend.updates import host_mode, host_way_back, releases, selfupdate
 from opstend.vpn.manager import DOC as VPN_DOC
 from opstend.vpn.manager import (
+    PSK_FEATURE,
     SiteVpn,
     Vpn,
     free_address,
@@ -90,10 +116,10 @@ from opstend.vpn.manager import (
     rank_hubs,
     status_on,
 )
-from opstend.workloads import fence, outside, redefine
+from opstend.workloads import fence, outside, redefine, upstream, uses
 from opstend.workloads import updates as app_versions
 from opstend.workloads.catalog import Adapter, AdapterStatus, load_builtin
-from opstend.workloads.models import Workload
+from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.registry import Registry
 from opstend.zorec import selection
 from opstend.zorec.assistant import Zorec
@@ -105,7 +131,18 @@ log = logging.getLogger("opstend")
 
 UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 # What this version does that the rest of the cluster relies on.
-FEATURES = ["fence", releases.FEATURE, views.FEATURE, datakey.FEATURE]
+FEATURES = [
+    "fence",
+    releases.FEATURE,
+    views.FEATURE,
+    datakey.FEATURE,
+    PSK_FEATURE,
+    uses.FEATURE,
+    selfupdate.RUNTIME_FEATURE,
+    secretstore.FEATURE,
+]
+if tlsgroups.hybrid_available():
+    FEATURES.append(tlsgroups.FEATURE)
 RELEASE_CHECK = timedelta(hours=6)
 SOON_SECONDS = 2.0  # when a background task could not run yet
 VIEW_TIMEOUT = 5.0  # for a view to arrive, plus time for its size
@@ -130,7 +167,13 @@ def _data_key(data: Path) -> DataKey:
 
 def _template(meta: dict[str, Any] | None, text: str) -> dict[str, Any]:
     """The template and parameters of a stored text, for `I18nStr`."""
-    return {"template": (meta or {}).get("t", text), "params": (meta or {}).get("p", {})}
+    meta = meta or {}
+    return {
+        "template": meta.get("t", text),
+        "params": meta.get("p", {}),
+        "one": meta.get("one"),
+        "by": meta.get("by"),
+    }
 
 
 def local_resources() -> tuple[Resources, Usage]:
@@ -158,6 +201,26 @@ class _QuietServer(uvicorn.Server):
         yield
 
 
+# How bad a node's state is, for judging it no better than it was.
+_RANK = {
+    NodeState.HEALTHY: 0,
+    NodeState.JOINING: 0,
+    NodeState.SUSPECT: 1,
+    NodeState.DOWN: 2,
+    NodeState.DRAINING: 0,
+    NodeState.LEFT: 0,
+}
+
+
+def _judged(silent: timedelta) -> NodeState:
+    """A node's state from how long nothing was heard of it."""
+    if silent > DOWN_AFTER:
+        return NodeState.DOWN
+    if silent > SUSPECT_AFTER:
+        return NodeState.SUSPECT
+    return NodeState.HEALTHY
+
+
 class Runtime:
     def __init__(
         self, config: Config, *, demo: bool = False, demo_delay: float = 0.6, scale: int = 0
@@ -166,12 +229,18 @@ class Runtime:
         self.demo = demo
         data = Path(config.data_dir)
         self.data_dir = data
+        # GitHub's and OSV's answers about applications, kept on this node (see upstream).
+        self._notes_cache: upstream.Cache | None = None
+        self._uses_asked: dict[str, float] = {}  # when a service was asked about a key
+        self._uses_refused: set[str] = set()  # applications whose key a service refused
         if not demo:
             data.mkdir(parents=True, exist_ok=True)
             setup.apply_pending_join(data)
             setup.apply_node_name(data, config)
         self.store = Store(":memory:" if demo else data / "state.db")
-        self.identity: Identity | None = None if demo else Identity(data)
+        self.identity: Identity | None = (
+            None if demo else Identity(data, config.cluster.post_quantum == "required")
+        )
         main = None if demo else data / "cluster" / "data.key"
         self.vault = Vault(self.store, DataKey.generate() if demo else _data_key(data), main)
         self.vault.outside = secretstore.router(self)
@@ -252,13 +321,15 @@ class Runtime:
             self.backend.vpn = self.vpn
         if isinstance(self.backend, actions.LiveBackend):
             self.backend.node_update = self._node_update
+            self.backend.uses = partial(uses.action, self)
             self.backend.voters = lambda: list(self.raft.voters)
+            self.backend.consensus = self.raft
             self.backend.pull = self.pull_volume
             self.backend.write = self.write
             self.backend.vault = self.vault
             self.backend.vpn = self.vpn
             self.backend.progress = self.engine.progress
-        self._policy_raw: str | None = None
+        self._policy_raw: tuple[str | None, str | None, str | None] | None = None
         self.governor = Governor(Policy())
         self.reconciler = Reconciler(self.governor, self.engine)
         self.probes: dict[str, list[ProbeResult]] = {}
@@ -274,6 +345,11 @@ class Runtime:
         self._restarts: dict[str, dict[str, int]] = {}  # workload -> container restart counts
         # job id -> (lane, what it touches, task)
         self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
+        # The term this node leads in, and when it first saw that (see _membership).
+        self._leading: tuple[int, datetime] | None = None
+        # When each machine was last asked what it keeps of each application
+        # (`BackupOps.survey`); empty after a start, so that all are asked at once.
+        self._surveyed: dict[tuple[str, str], float] = {}
         self._vpn_down_since: float | None = None
         self._vpn_enforced = 0.0
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
@@ -284,7 +360,10 @@ class Runtime:
         self.engine.on_change(
             lambda job: self.publish({"type": "job", "id": job.id, "state": job.state})
         )
+        self.engine.on_change(self._secrets_follow_job)
         self.audit.subscribe(lambda e: self.publish({"type": "event", "entry": e}))
+        # Cut off from every leader, this node looks after its own machine only.
+        self.island = island_mode.for_runtime(self)
         self._config_provider: tuple[ProviderConfig, str | None] | None = None
         if config.zorec.provider != "none":
             try:
@@ -391,10 +470,13 @@ class Runtime:
         if provider is None:
             return None, tr("No language model is available. Set one up under AI settings.")
         if provider.config.context_tokens < MIN_CONTEXT:
-            return None, tr(
+            return None, trn(
+                "The model's window of {tokens} token is too small to write adapters; {minimum} "
+                "are needed.",
                 "The model's window of {tokens} tokens is too small to write adapters; {minimum} are needed.",
                 tokens=provider.config.context_tokens,
                 minimum=MIN_CONTEXT,
+                by="tokens",
             )
         return provider, ""
 
@@ -441,6 +523,8 @@ class Runtime:
                 key = self.vault.reveal(cfg.secret_id)
             except KeyError as exc:
                 raise ProviderError("the API key is missing") from exc
+            except MissingKey as exc:  # in OpenBao, which cannot be reached now
+                raise ProviderError(str(exc)) from exc
         elif self._config_provider and cfg.id == self._config_provider[0].id:
             key = self._config_provider[1]
         provider = build_provider(cfg, key)
@@ -536,19 +620,37 @@ class Runtime:
     @property
     def policy(self) -> Policy:
         """The replicated policy; followers see changes as soon as they are committed."""
-        raw = self.store.meta("policy")
+        raw = self._stored_policy()
         if raw != self._policy_raw:
             self._policy_raw = raw
-            self.governor.policy = Policy.model_validate_json(raw) if raw else Policy()
+            self.governor.policy = stored_policy(*raw)
         return self.governor.policy
 
+    def _stored_policy(self) -> tuple[str | None, str | None, str | None]:
+        return (
+            self.store.meta("policy"),
+            self.store.meta(SECURITY_UPDATES),
+            self.store.meta(ISLAND_BACKUPS),
+        )
+
     async def save_policy(self, policy: Policy) -> None:
-        await self.write({"op": "meta", "key": "policy", "value": policy.model_dump_json()})
+        # Newer settings are kept apart (`APART`): a node of an earlier version, during a
+        # rollout, still reads the policy it knows.
+        kept = policy.model_dump_json(exclude=set(APART))
+        await self.write({"op": "meta", "key": "policy", "value": kept})
+        timing = policy.security_updates.model_dump_json()
+        await self.write({"op": "meta", "key": SECURITY_UPDATES, "value": timing})
+        backups = "true" if policy.island_backups else "false"
+        await self.write({"op": "meta", "key": ISLAND_BACKUPS, "value": backups})
         self.governor.policy = policy
-        self._policy_raw = self.store.meta("policy")
+        self._policy_raw = self._stored_policy()
 
     async def write(self, command: dict[str, Any], patience: float = 10.0) -> Any:
         """Replicate a command. During a leader change, wait and retry for up to `patience` s."""
+        if self.island.cut_off:  # cut off, also when it restarted as an island (see island)
+            raise NotLeader(None)
+        command = wire.plain(command)  # refused here if it could not reach the other nodes
+        uses.hold_back(self, command)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + patience
         while True:
@@ -618,6 +720,9 @@ class Runtime:
             self._tasks.append(
                 asyncio.create_task(self._loop(self._certificates, 10.0, leader_only=False))
             )
+            self._tasks.append(
+                asyncio.create_task(self._loop(self._tls_policy, 10.0, leader_only=False))
+            )
         self._tasks.append(asyncio.create_task(self.raft.run()))
         self._tasks.append(asyncio.create_task(self._loop(self.dispatch, 1.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._reconcile, 20.0)))
@@ -642,19 +747,25 @@ class Runtime:
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._notify, 30.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._recover_backups, 60.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self._survey_backups, 600.0)))
         if not self.demo:
             self._tasks.append(
-                asyncio.create_task(self._loop(self._local_requests, 5.0, leader_only=False))
+                asyncio.create_task(
+                    self._loop(self._local_requests, 5.0, leader_only=False, without_leader=True)
+                )
             )
+            self._tasks.append(asyncio.create_task(self._loop(self._keep_emergency, 30.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._check_app_updates, 120.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(
                 asyncio.create_task(self._loop(self._collect_own, 60.0, leader_only=False))
             )
             self._tasks.append(asyncio.create_task(self._loop(self._vpn_watch, 10.0)))
+            self._tasks.append(asyncio.create_task(self._loop(self._vpn_keys, 60.0)))
             self._tasks.append(
                 asyncio.create_task(self._loop(self._watch_workloads, 30.0, leader_only=False))
             )
+            self._tasks.append(asyncio.create_task(self.island.run()))
             self._tasks.append(asyncio.create_task(self._firewall_at_start()))
             self._tasks.append(
                 asyncio.create_task(self._loop(self._fence, 15.0, leader_only=False))
@@ -666,6 +777,8 @@ class Runtime:
             with contextlib.suppress(OSError):
                 self._beacons = await discovery.listen_beacons(self._on_beacon)
         self._tasks.append(asyncio.create_task(self._loop(self._scan_when_asked, 2.0)))
+        if not self.demo:
+            self._tasks.append(asyncio.create_task(self._loop(self._recheck_service, 60.0)))
         if self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._demo_tick, 5.0)))
         for _ in range(40):
@@ -695,6 +808,7 @@ class Runtime:
                 self.identity.bootstrap(cfg.cluster.name, cfg.node.id, [cfg.node.address])
                 log.info("created a new cluster %s", cfg.cluster.name)
         peers = {**json.loads(self.store.meta("peers") or "{}"), **cfg.cluster.peers}
+        self.identity.post_quantum = self._post_quantum_between_nodes()
         self._client_tls = self.identity.client_context()
         self.raft.transport = HttpTransport(peers, self._client_tls, refused=self._refused)
         host, _, port = cfg.listen.cluster.rpartition(":")
@@ -713,6 +827,9 @@ class Runtime:
                 ssl_cert_reqs=ssl.CERT_REQUIRED,
             )
         )
+        # OpsTend's own context: TLS 1.3 and the key exchange groups (see tlsgroups).
+        tlsgroups.load_cluster(config, self.identity.server_context())
+        log.info("%s", tlsgroups.describe(self.identity.post_quantum, self._without_hybrid()))
         self._cluster_server = server
         self._cluster_config = config
         self._tasks.append(asyncio.create_task(server.serve()))
@@ -744,6 +861,7 @@ class Runtime:
                             "usage": local_resources()[1].model_dump(),
                             "host_id": next(iter(self.own_hosts()), None),
                             "features": FEATURES,
+                            "python": selfupdate.runtime(),
                             "update_result": selfupdate.read_result(),
                             "data_keys": sorted(self.vault.ring),
                             "recovery_copy": next(
@@ -949,6 +1067,13 @@ class Runtime:
             raise ConnectionError(f"{node_id} does not manage its machine")
         return self.machines[node["host_id"]].runner
 
+    def host_runner(self, host_id: str) -> Runner | None:
+        """The runner of a managed Linux host, or None where nothing real runs (the demo)
+        or OpsTend does not manage the machine."""
+        if self.demo or host_id not in self.machines:
+            return None
+        return self.machines[host_id].runner
+
     def load_vpn(self) -> Vpn | None:
         doc = self.store.get("vpn", VPN_DOC)
         return Vpn.model_validate(doc) if doc else None
@@ -967,6 +1092,8 @@ class Runtime:
             self.runner_for,
             lambda: self.fleet().nodes(),
             verify_seconds=3 if self.demo else 45,
+            psk_verify_seconds=3 if self.demo else 150,
+            psk_pause=0.1 if self.demo else 5,
         )
 
     async def vpn_defaults(self, ping_used: bool = True) -> dict[str, Any]:
@@ -1028,9 +1155,14 @@ class Runtime:
 
     async def _watch_workloads(self) -> None:
         """Check the applications on this node's own machine (see selfmanage.workloads)."""
+        if self.island.cut_off:
+            return  # the island checks them and keeps the results on this machine
         mine = set(self.own_hosts())
         wanted = set()
         for doc in self.store.list("workload"):
+            if doc.get("host_id") in mine and doc.get("state") == WorkloadState.STOPPED:
+                await self._stopped_but_running(doc)
+                continue
             if doc.get("host_id") not in mine or doc.get("state") not in app_health.WATCHED:
                 continue
             w = Workload.model_validate(doc)
@@ -1052,6 +1184,28 @@ class Runtime:
             # Stopped, removed or moved away: no stale alarms from this node.
             if old.get("workload_id") and old.get("host_id") in mine and old["id"] not in wanted:
                 await self.write({"op": "delete", "kind": "service", "id": old["id"]})
+
+    async def _stopped_but_running(self, doc: dict[str, Any]) -> None:
+        """An application stored as stopped whose containers run: record the truth. It is
+        never stopped from here; for a system service the reconciler offers a job. Not
+        while a job works on it: a host update stores it as stopped before it stops it."""
+        w = Workload.model_validate(doc)
+        working = (JobState.RUNNING, JobState.VERIFYING)
+        jobs = [j for j in self.engine.list(open_only=True) if j.state in working]
+        if any(f"workload/{w.id}" in self._touches(j) for j in jobs):
+            return
+        try:
+            if not await app_health.runs_anyway(w, self.machines[w.host_id or ""].runner):
+                return
+        except Exception as exc:  # the next round looks again
+            log.warning("checking %s failed: %s", w.id, exc)
+            return
+        said = tr(
+            "It was stopped, and its containers run again: started outside OpsTend or by a "
+            "restart of its machine."
+        )
+        found = i18n.with_text({**doc, "state": WorkloadState.RUNNING}, "message", said)
+        await self.write({"op": "put", "kind": "workload", "id": w.id, "data": found})
 
     async def _firewall_at_start(
         self, every: float = FIREWALL_RETRY, tries: int = FIREWALL_TRIES
@@ -1144,6 +1298,56 @@ class Runtime:
         if fixed:
             self.audit.record("opstend", "vpn.enforce", "vpn/site", detail={"nodes": fixed})
 
+    def _post_quantum_between_nodes(self) -> bool:
+        """Refuse classical key exchange between nodes only while every node can do the
+        hybrid one (see tlsgroups); otherwise a node would lose contact.
+        """
+        features = [
+            list(n.get("features") or [])
+            for n in self.store.list("node")
+            if n.get("state") != NodeState.LEFT
+        ]
+        return tlsgroups.strict_between(features, self.config.cluster.post_quantum == "required")
+
+    def _without_hybrid(self) -> list[str]:
+        """Names of the nodes that keep the cluster port from requiring the hybrid group,
+        where it is configured to.
+        """
+        if self.config.cluster.post_quantum != "required":
+            return []
+        return [
+            # One printable line in the log, whatever a node was called.
+            "".join(c for c in str(n.get("name") or n.get("id")) if c.isprintable())[:40]
+            for n in self.store.list("node")
+            if n.get("state") != NodeState.LEFT
+            and tlsgroups.FEATURE not in (n.get("features") or [])
+        ]
+
+    async def _tls_policy(self) -> None:
+        """Follow the nodes' abilities: strict once all can, relaxed when one cannot."""
+        if self.identity is None or getattr(self, "_cluster_config", None) is None:
+            return
+        strict = self._post_quantum_between_nodes()
+        if strict == self.identity.post_quantum:
+            return
+        self.identity.post_quantum = strict
+        for ctx in (getattr(self, "_client_tls", None), self._cluster_config.ssl):
+            if ctx is not None:
+                tlsgroups.cluster(ctx, strict)
+        log.info("%s", tlsgroups.describe(strict, self._without_hybrid()))
+
+    async def _vpn_keys(self) -> None:
+        """Preshared keys of the site VPN: new ones, daily ones, after a node left."""
+        if self.load_vpn() is None:
+            return
+        try:
+            done = await self.vpn().keep_keys()
+        except Exception as exc:  # tried again later with the same key
+            log.warning("VPN preshared key: %s", exc)
+            return
+        if done is not None:
+            self.audit.record("opstend", "vpn.psk", "vpn/site", detail=done)
+
     async def stop(self) -> None:
         beacons = getattr(self, "_beacons", None)
         if beacons is not None:
@@ -1171,20 +1375,33 @@ class Runtime:
             await asyncio.wait_for(asyncio.gather(*building, return_exceptions=True), 30)
 
     async def _loop(
-        self, fn: Callable[[], Awaitable[None]], every: float, leader_only: bool = True
+        self,
+        fn: Callable[[], Awaitable[None]],
+        every: float,
+        leader_only: bool = True,
+        without_leader: bool = False,
     ) -> None:
+        """Run `fn` every `every` seconds: on the leader, or (not `leader_only`) on any node
+        that knows a leader; `without_leader` also while no leader is known (a cut-off
+        node), for work that has to answer there too.
+        """
         # Background work renders texts in English; stored templates translate on read.
         i18n.current.set(i18n.DEFAULT)
         while True:
             ran = False
             try:
-                if self.raft.role == Role.LEADER or (
-                    not leader_only and (self.raft.leader_id or self.identity is None)
+                if (
+                    self.raft.role == Role.LEADER
+                    or without_leader
+                    or (not leader_only and (self.raft.leader_id or self.identity is None))
                 ):
                     ran = True
                     await fn()
             except NotLeader:  # nothing can be saved just now; the next round tries again
-                log.warning("background task %s could not save: no majority", fn.__name__)
+                # A node cut off from the cluster said so once already (selfmanage.island);
+                # saying it again every round would bury what it does meanwhile.
+                say = log.debug if self.island.cut_off else log.warning
+                say("background task %s could not save: no majority", fn.__name__)
             except Exception:
                 log.exception("background task %s failed", fn.__name__)
             # Without a leader (or the lead) nothing ran: look again soon, so that the
@@ -1197,6 +1414,8 @@ class Runtime:
         for step in job.steps:
             if workload := step.params.get("workload"):
                 found.add(f"workload/{workload}")
+            for other in step.params.get("workloads") or []:  # a host update stops them
+                found.add(f"workload/{other}")
             if service := step.params.get("service"):
                 doc = self.store.get("service", str(service)) or {}
                 if doc.get("workload_id"):  # repairing a service of an application
@@ -1212,8 +1431,8 @@ class Runtime:
         What a person approved runs at once. Automatic jobs run one after another.
         Copying data takes long and holds up nothing, so backups run beside the rest.
         """
-        if self.raft.role != Role.LEADER:
-            return
+        if self.raft.role != Role.LEADER or self.island.active:
+            return  # a leader without its majority for this long starts nothing
         await self._follow_policy()
         for job in reversed(self.engine.due()):  # the oldest first
             if self.policy.kill_switch and job.approved_by == "policy":
@@ -1302,7 +1521,37 @@ class Runtime:
         )
         data = found.model_dump(mode="json")
         await self.write({"op": "put", "kind": "app_update", "id": w.id, "data": data})
+        await self._read_notes(w, found, adapter)
         return data
+
+    async def _read_notes(self, w: Workload, found: app_versions.AppUpdates, adapter: Any) -> None:
+        """Release notes of the offered versions and advisories of the running ones (see
+        `workloads.upstream`). A failure here never stops looking for new versions."""
+        if self._notes_cache is None:
+            self._notes_cache = upstream.Cache(
+                None if self.demo else self.data_dir / "cache" / "upstream.json"
+            )
+        try:
+            missing = vulndata.gap(self)
+            notes = await upstream.lookup(
+                w, found, Registry(), adapter, self._notes_cache,
+                vulnerabilities=vulndata.client(self), since=missing["since"] if missing else "",
+            )  # fmt: skip
+            kept = self.store.get(upstream.KIND, w.id)
+            notes = upstream.keep_known(
+                notes, upstream.AppNotes.model_validate(kept) if kept else None
+            )
+        except Exception as exc:
+            log.exception("could not read the release notes of %s", w.id)
+            # What was read before stays; the card says why the offered versions have none.
+            kept = self.store.get(upstream.KIND, w.id)
+            notes = upstream.AppNotes.model_validate(kept) if kept else upstream.AppNotes(id=w.id)
+            notes.problem = upstream.Problem(
+                code="unreachable", detail=(str(exc) or type(exc).__name__)[:200]
+            )
+        await self.write(
+            {"op": "put", "kind": upstream.KIND, "id": w.id, "data": notes.model_dump(mode="json")}
+        )
 
     def adapter_update(self, w: Workload) -> tuple[redefine.AdapterUpdate | None, list[Step]]:
         """The adapter update the catalog offers for an application, and the steps of the
@@ -1364,6 +1613,8 @@ class Runtime:
         if vpn is not None and not self.demo:
             for peer in [p for p in vpn.peers if p.node_id == node_id]:
                 await self.vpn().remove_peer(peer.name)
+            # The node may know the preshared keys of the others: replace them.
+            await self.vpn().renew_psks()
         result = await retire.forget(self.store, self.write, node_id)
         if isinstance(self.raft.transport, HttpTransport):
             self.raft.transport.peers.pop(node_id, None)
@@ -1401,15 +1652,26 @@ class Runtime:
 
     async def _fence(self) -> None:
         """On every node: stop old copies of applications that now run elsewhere."""
-        if self.removed or not self.raft.leader_id:
+        if self.removed or not self.raft.leader_id or self.island.active:
             return  # without the cluster's current word nothing is removed
-        for host_id in self.own_hosts():
-            if host_id in self.machines:
-                await fence.fence(self.store, self.write, host_id, self.machines[host_id].runner)
+        # After an island action that is still under way, so that it cannot start again
+        # what is stopped here.
+        async with self.island.lock:
+            for host_id in self.own_hosts():
+                if host_id in self.machines:
+                    runner = self.machines[host_id].runner
+                    await fence.fence(self.store, self.write, host_id, runner)
+
+    async def _keep_emergency(self) -> None:
+        """Exactly one local administrator is the emergency account (see accounts)."""
+        if not self.island.cut_off:
+            await accounts.ensure(self, settle=2.0)
 
     async def _local_requests(self) -> None:
         from opstend.api import account
 
+        # Also on a node that is cut off: a request is answered there (it says why it
+        # cannot be carried out) instead of waiting for nobody.
         await account.apply_local_requests(self)
 
     @property
@@ -1544,8 +1806,8 @@ class Runtime:
 
     async def _send_views(self) -> None:
         """Tell the nodes that only carry out what they may know."""
-        if not isinstance(self.raft.transport, HttpTransport):
-            return
+        if not isinstance(self.raft.transport, HttpTransport) or self.island.active:
+            return  # without its majority this leader's word is not the cluster's
         voters = list(self.raft.voters)
         sending = []
         for node in self.store.list("node"):
@@ -1640,6 +1902,18 @@ class Runtime:
             return await secretstore.initialize(self, planned)
         if action == "secrets.move":
             return await secretstore.move(self, p["to"])
+        if action == "secrets.follow":
+            changed = secretstore.follow(self, p["workload"])
+            if changed is not None:
+                await secretstore.save(self, secretstore.Settings.model_validate(changed))
+                self.audit.record("opstend", "secrets.address", secretstore.TARGET,
+                                  detail={"address": changed["address"]})  # fmt: skip
+            return {"address": (changed or {}).get("address", "")}
+        if action == "undo:secrets.initialize":
+            await secretstore.undo_initialize(self, p)
+            return {}
+        if action == "verify:secrets.follow":
+            return True
         if action == "verify:secrets.initialize":
             bao = secretstore.client(self)
             if bao is None:
@@ -1701,9 +1975,23 @@ class Runtime:
         if self.store.list("publication"):
             await entry_service.observe(self.entry_ctx())
 
+    async def _secrets_follow_job(self, job: Job) -> None:
+        """A node that starts an application gets to read its secrets as the step begins,
+        and loses that as it ends (see `secretstore.follow_job`). Only the leader writes
+        OpenBao's policies; a failure here is the job's own to find, never a reason to
+        stop saving it.
+        """
+        if self.raft.role != Role.LEADER:
+            return
+        try:
+            await secretstore.follow_job(self, job)
+        except Exception:
+            log.warning("the access of nodes to secrets could not follow a job", exc_info=True)
+
     async def _watch_secrets(self) -> None:
         await asyncio.to_thread(secretstore.watch_sync, self)
         await secretstore.keep_nodes(self)
+        await secretstore.ensure(self)
 
     async def _advance_data_key(self) -> None:
         await datakey.advance(self)
@@ -1724,9 +2012,55 @@ class Runtime:
         if isinstance(self.backend, actions.LiveBackend):
             await self.backend.backup_ops().recover(self._busy())
 
+    async def _survey_backups(self) -> None:
+        """Find backups machines keep without a record there, also where no backup is
+        made any more; each machine once a day, and all of them after a start."""
+        if isinstance(self.backend, actions.LiveBackend):
+            await self.backend.backup_ops().survey(self._busy(), self._surveyed, time.monotonic())
+
+    async def _service_uses(self) -> list[dict[str, Any]]:
+        """Keep applications wired to the services they use: old keys switched off, the
+        hosts holding the ways their applications need, keys that a service refuses found.
+        Returns the applications that have to be connected again."""
+        if self.demo:
+            return []
+        try:
+            await uses.settle(self)
+            self._uses_refused = await uses.check_keys(self, self._uses_asked)
+            if uses.stale_hosts(self) and not uses.old_nodes(self):
+                await uses.sync_hosts(self)
+        except Exception:
+            log.warning(
+                "the services that applications use could not be looked after", exc_info=True
+            )
+        return uses.due(self, self._uses_refused)
+
+    def _uses_incidents(self) -> list[Incident]:
+        """Running applications that do without a service they use, said once and plainly."""
+        if self.demo:
+            return []
+        return [
+            Incident(
+                f"uses:{w.id}:{use.slot}",
+                f"workload/{w.id}",
+                tr("{name} runs without a service it uses", name=w.name)
+                if not use.required
+                else tr("{name} lacks a service it needs", name=w.name),
+                exc.text,
+                Severity.MEDIUM if use.required else Severity.LOW,
+                "needs_operator",
+            )
+            for w, use, exc in uses.waiting(self)
+        ]
+
     async def _reconcile(self) -> None:
         _ = self.policy  # pick up policy changes committed by other nodes
+        if self.island.active:
+            return  # nothing it decides could be saved; the island acts for its machine
+        await vulndata.settle(self)
+        await vulndata.learn(self)
         fleet = self.fleet()
+        rewires = await self._service_uses()
         obs = Observations(
             services=fleet.services(),
             probes={
@@ -1748,14 +2082,23 @@ class Runtime:
             workloads=self.store.list("workload"),
             backups=self.store.list("backup"),
             app_updates=self.store.list("app_update"),
+            app_notes=self.store.list(upstream.KIND),
             adapter_updates=self.adapter_updates(),
             hosts=fleet.hosts(),
+            rewires=rewires,
             update_modes={
                 h.id: host_mode.effective(self.store, h)
                 for h in fleet.hosts()
                 if h.platform == Platform.LINUX
             },
+            way_backs={
+                h.id: host_way_back.find(self.store, h.id)
+                for h in fleet.hosts()
+                if h.platform == Platform.LINUX
+            },
             roles=json.loads(self.store.meta("placement") or "{}").get("assignments"),
+            system_services=vulndata.wanted(self),
+            vulnerability_gap=str(vulndata.gap_sentence(self)),
             names={
                 **{h.id: h.name for h in fleet.hosts()},
                 **{s.id: s.name for s in fleet.services()},
@@ -1770,7 +2113,10 @@ class Runtime:
                     "openbao-sealed",
                     "secrets/openbao",
                     tr("OpenBao is sealed"),
-                    tr(
+                    trn(
+                        "Until a person unseals it under Settings, Secrets, {count} application "
+                        "cannot be installed, changed or moved; if it runs, it keeps running: "
+                        "{names}.",
                         "Until a person unseals it under Settings, Secrets, {count} applications "
                         "cannot be installed, changed or moved; running ones keep running: "
                         "{names}.",
@@ -1781,6 +2127,38 @@ class Runtime:
                     "needs_operator",
                 )
             )
+        if (down := await asyncio.to_thread(secretstore.trouble, self)) is not None:
+            reason, who = down
+            texts = {
+                "opstend": tr(
+                    "{reason}. Running applications keep running; starting or moving one "
+                    "that needs a secret waits. OpsTend restarts OpenBao, or starts it on "
+                    "another host from its backup.",
+                    reason=reason,
+                ),
+                "stopped": tr(
+                    "{reason}. OpenBao was stopped in OpsTend and stays stopped until a person "
+                    "starts it again. Running applications keep running; starting or moving "
+                    "one that needs a secret waits until then.",
+                    reason=reason,
+                ),
+                "yours": tr(
+                    "{reason}. Running applications keep running; starting or moving one "
+                    "that needs a secret waits until your OpenBao or Vault answers again.",
+                    reason=reason,
+                ),
+            }
+            found.append(
+                Incident(
+                    "openbao-down",
+                    secretstore.TARGET,
+                    tr("OpenBao cannot serve the secrets"),
+                    texts[who],
+                    Severity.HIGH,
+                    "handling" if who == "opstend" else "needs_operator",
+                )
+            )
+        found += self._uses_incidents()
         if (unreachable := self.vulnerability_data_incident()) is not None:
             found.append(unreachable)
         await self._publish_incidents(found)
@@ -1819,27 +2197,30 @@ class Runtime:
     async def _membership(self) -> None:
         """Mark silent nodes suspect or down and re-plan roles when membership changes."""
         now = datetime.now(UTC)
+        if self._leading is None or self._leading[0] != self.raft.term:
+            self._leading = (self.raft.term, now)
+        leading = self._leading[1]
         nodes = self.fleet().nodes()
         for node in nodes:
             if node.id == self.config.node.id:
                 node.last_seen, node.version = now, __version__
                 node.features = FEATURES
+                node.python = selfupdate.runtime()
                 node.update_result = selfupdate.read_result()
                 node.data_keys = sorted(self.vault.ring)
                 node.capacity, node.usage = local_resources()
                 if self.identity is not None:
                     node.cert_expires = certificates.expires(self.identity)
-            age = now - node.last_seen
             state = NodeState(node.state)
             new = state
             if state not in (NodeState.DRAINING, NodeState.LEFT):
-                new = (
-                    NodeState.DOWN
-                    if age > timedelta(seconds=90)
-                    else NodeState.SUSPECT
-                    if age > timedelta(seconds=30)
-                    else NodeState.HEALTHY
-                )
+                new = _judged(now - node.last_seen)
+                if _RANK[new] > _RANK[state]:
+                    # Silence from before this leader took over may be the cluster's own:
+                    # without a majority nobody could record a report. A node is judged
+                    # worse only on what this leader could have heard itself.
+                    heard = _judged(now - max(node.last_seen, leading))
+                    new = max(state, heard, key=_RANK.__getitem__)
             if new != state or node.id == self.config.node.id:
                 if node.id == self.config.node.id and not self.demo:
                     node.host_id = next(iter(self.own_hosts()), None)
@@ -1869,6 +2250,7 @@ class Runtime:
                 # From the first record on: an update asked for right after setup
                 # otherwise found a node that seemed too old to update itself.
                 features=FEATURES,
+                python=selfupdate.runtime(),
             )
             await self.write(
                 {"op": "put", "kind": "node", "id": me.id, "data": me.model_dump(mode="json")}
@@ -1883,15 +2265,25 @@ class Runtime:
         stored = json.loads(self.store.meta("placement") or "{}")
         current = stored.get("assignments", {})
         members = self.fleet().nodes()
-        basis = placement.inputs(members, self.raft.leader_id or "")
+        # Controllers whose machine is updated with a way back lend their vote meanwhile
+        # (see cluster.lent_votes).
+        lent, away = lent_votes.state(self.store)
+        basis = placement.inputs(members, self.raft.leader_id or "", lent, away)
         # Compared with what the last plan was made from, not with what this round saw
         # change: a heartbeat may have changed a node before this round looked.
         if not current or stored.get("basis") != basis:
-            plan = placement.Planner().plan(members, current, self.raft.leader_id or "")
+            plan = placement.Planner().plan(
+                members, current, self.raft.leader_id or "", lent=lent, away=away
+            )
             value = json.dumps({**plan.as_dict(), "basis": basis})
             await self.write({"op": "meta", "key": "placement", "value": value})
-            current = plan.assignments
-        await self._adjust_voters(current.get("controller", []))
+        else:
+            plan = placement.Placement(
+                assignments=current, stand_ins=list(stored.get("stand_ins") or [])
+            )
+        await self._adjust_voters(lent_votes.voters(plan, away))
+        for node_id in lent_votes.ended(self.store, list(self.raft.voters)):
+            await self.write({"op": "delete", "kind": lent_votes.KIND, "id": node_id})
 
     async def _adjust_voters(self, desired: list[str]) -> None:
         """Move the Raft voter set toward the planned controllers, one member per step."""
@@ -1928,13 +2320,23 @@ class Runtime:
         if not since or notice is None:
             return None
         texts = notice.get("i18n") or {}
+        # While the job that sets the service up runs, OpsTend is handling it.
+        job = vulndata.pending_job(self)
+        state = (
+            "needs_operator"
+            if job is None
+            else "waiting"
+            if job["state"] == "awaiting_approval"
+            else "handling"
+        )
         return Incident(
             "vulnerability-data-unreachable",
             vulndata.TARGET,
             i18n.I18nStr(notice["title"], **_template(texts.get("title"), notice["title"])),
             i18n.I18nStr(notice["detail"], **_template(texts.get("detail"), notice["detail"])),
             Severity(notice.get("severity", "medium")),
-            "needs_operator",
+            state,
+            job_id=job["id"] if job else None,
             since=datetime.fromisoformat(since),
         )
 
@@ -1943,6 +2345,7 @@ class Runtime:
         prioritised by threat data and exposure (see security.fleet).
         """
         async with self._scan_lock:
+            await vulndata.settle(self)
             await vulndata.tidy(self)
             await security_scan.run(self)
         self.publish({"type": "tick"})
@@ -1951,6 +2354,10 @@ class Runtime:
         """A person asked for a scan (`POST /api/security/scan`): the leader runs it."""
         if security_scan.requested(self.store) and not self._scan_lock.locked():
             await self._scan()
+
+    async def _recheck_service(self) -> None:
+        """While the vulnerability data service did not answer: scan as soon as it does."""
+        await vulndata.recheck(self)
 
     async def _scan_hosts(self, hosts: set[str]) -> None:
         """Look at these hosts again, so that what an update fixed does not stay on the

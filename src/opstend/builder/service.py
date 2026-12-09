@@ -29,7 +29,7 @@ from opstend.builder.sources import fit
 from opstend.core.audit import AuditLog
 from opstend.core.models import Host, Localized, Platform, utcnow
 from opstend.core.store import Store
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.workloads import manager
 from opstend.workloads.catalog import Adapter, AdapterStatus
 from opstend.workloads.models import Workload
@@ -395,7 +395,8 @@ class Builder:
         await self._end(
             build,
             BuildState.FAILED,
-            tr(
+            trn(
+                "No draft passed within {count} attempt. The last results show what is missing.",
                 "No draft passed within {count} attempts. The last results show what is missing.",
                 count=build.max_attempts,
             ),

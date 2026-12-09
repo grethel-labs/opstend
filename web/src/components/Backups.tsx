@@ -2,18 +2,21 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card, Empty, Pill } from "./ui";
 import { Icon } from "./Icon";
-import { useData, useLang, useT, when } from "../lib";
+import { useData, useLang, useT, when, useTn } from "../lib";
 
 type Policy = { enabled: boolean; every_hours: number; keep: number; test_every_days: number };
 type Backup = {
-  id: string; kind: "manual" | "scheduled" | "before-update" | "before-restore"; state: "running" | "complete" | "failed";
+  id: string; kind: "manual" | "scheduled" | "before-update" | "before-restore" | "fetched" | "found"; state: "running" | "complete" | "failed" | "found";
   created_at: string; bytes: number; stored_name: string; same_host: boolean; downtime_s: number; error: string;
+  /** What the backup added to the application's repository on the keeping host; null for a full copy. */
+  added_bytes?: number | null;
   restore_test: { at: string; ok: boolean; detail: string } | null; versions: Record<string, string | null>;
  outside?: { state: string; error?: string } | null;
 };
 type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; backups: Backup[] };
 
 function size(bytes: number) {
+  if (bytes <= 0) return "0 kB";
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
   if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(0)} MB`;
   return `${Math.max(1, Math.round(bytes / 1e3))} kB`;
@@ -22,6 +25,7 @@ function size(bytes: number) {
 /** Backups of one application: when, where, whether they restore, and going back. */
 export function Backups({ workload, canAct, onAction }: { workload: string; canAct: boolean; onAction: (action: string, extra?: Record<string, unknown>) => void }) {
   const t = useT();
+  const tn = useTn();
   const lang = useLang();
   const { data, reload } = useData<Data>(`/api/workloads/${workload}/backups`);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +41,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
       setError(String((e as Error).message));
     }
   }
-  const kinds = { manual: t("By hand"), scheduled: t("Scheduled"), "before-update": t("Before an update"), "before-restore": t("Before a restore") };
+  const kinds = { manual: t("By hand"), scheduled: t("Scheduled"), "before-update": t("Before an update"), "before-restore": t("Before a restore"), fetched: t("Brought back from outside"), found: t("Found without a record") };
 
   return (
     <Card title={t("Backups")} sub={t("Of {volumes}. The application stops for a moment, so the copy is consistent.", { volumes: data.volumes.join(", ") })}
@@ -50,7 +54,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
           <label className="row">{t("How often")}
             <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.every_hours} onChange={(e) => change({ ...p, every_hours: Number(e.target.value) })}>
               <option value={6}>{t("every 6 hours")}</option><option value={24}>{t("every night")}</option><option value={168}>{t("every week")}</option>
-              {![6, 24, 168].includes(p.every_hours) && <option value={p.every_hours}>{t("every {hours} hours", { hours: p.every_hours })}</option>}
+              {![6, 24, 168].includes(p.every_hours) && <option value={p.every_hours}>{tn("every {hours} hour", "every {hours} hours", p.every_hours, { hours: p.every_hours })}</option>}
             </select></label>
           <label className="row">{t("Keep")}
             <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.keep} onChange={(e) => change({ ...p, keep: Number(e.target.value) })}>
@@ -59,7 +63,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
           <label className="row">{t("Restore test")}
             <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.test_every_days} onChange={(e) => change({ ...p, test_every_days: Number(e.target.value) })}>
               <option value={1}>{t("every day")}</option><option value={7}>{t("every week")}</option><option value={30}>{t("every month")}</option><option value={0}>{t("never")}</option>
-              {![0, 1, 7, 30].includes(p.test_every_days) && <option value={p.test_every_days}>{t("every {days} days", { days: p.test_every_days })}</option>}
+              {![0, 1, 7, 30].includes(p.test_every_days) && <option value={p.test_every_days}>{tn("every {days} day", "every {days} days", p.test_every_days, { days: p.test_every_days })}</option>}
             </select></label>
         </div>
       )}
@@ -69,11 +73,14 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
             <div key={b.id} className="item small">
               <div className="row between">
                 <span><b>{new Date(b.created_at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}</b> <span className="muted">· {kinds[b.kind]} · {when(b.created_at, lang)}</span></span>
-                {b.state !== "complete" ? <Pill state={b.state === "running" ? "verifying" : "failed"}>{b.state === "running" ? t("Copying") : t("failed")}</Pill>
+                {b.state === "found" ? <span className="pill plain">{t("Kept until you delete it")}</span>
+                  : b.state !== "complete" ? <Pill state={b.state === "running" ? "verifying" : "failed"}>{b.state === "running" ? t("Copying") : t("failed")}</Pill>
                   : b.restore_test ? <Pill state={b.restore_test.ok ? "ok" : "failed"}>{b.restore_test.ok ? t("Restore tested") : t("Restore failed")}</Pill>
                   : <span className="pill plain">{t("Not tested yet")}</span>}
               </div>
-              <span className="muted">{b.state === "complete" ? t("{size} on {host}", { size: size(b.bytes), host: b.stored_name }) : b.error}{b.same_host ? ` · ${t("same machine")}` : ""}{b.state === "complete" && b.downtime_s ? ` · ${t("stopped for {seconds} s", { seconds: b.downtime_s })}` : ""}</span>
+              <span className="muted">{b.state !== "complete" ? b.error
+                : b.added_bytes != null ? t("{size} on {host}, {added} of it stored for the first time", { size: size(b.bytes), host: b.stored_name, added: size(b.added_bytes) })
+                : t("{size} on {host}", { size: size(b.bytes), host: b.stored_name })}{b.same_host ? ` · ${t("same machine")}` : ""}{b.state === "complete" && b.downtime_s ? ` · ${t("stopped for {seconds} s", { seconds: b.downtime_s })}` : ""}</span>
               {b.outside?.state === "copied" && <span className="muted">{t("Also outside the fleet")}</span>}
               {b.outside?.state === "failed" && <span>{t("Not outside the fleet: {error}", { error: b.outside.error ?? "" })}</span>}
               {b.restore_test && !b.restore_test.ok && <span>{b.restore_test.detail}</span>}

@@ -31,7 +31,7 @@ and keep it with the code.
 | Accounts, second factors, API token keys | The data of your applications (see [backups](backups.md)) |
 | Settings, policy, integrations, notifications | Measurements and inventory older than the copy (they are read again) |
 | Applications and their adapters, backup records | What was decided after the copy was made |
-| Stored secrets, the key that opens them, the cluster's certificate authority | |
+| OpsTend's own access data (among it the way into OpenBao and to the storage outside the fleet), the key that opens it, the cluster's certificate authority | The secrets of applications and services: OpenBao keeps them, backed up like an application |
 
 Whoever opens a copy controls the fleet. That is why it is only ever stored encrypted:
 a new key pair per recovery code (X25519), AES-256-GCM for the content. The cluster
@@ -71,22 +71,58 @@ fleet](backups.md#outside-the-fleet) bring the data back.
 
 ## No controller is left
 
-You need a copy and the recovery code. Take the newest `.opr` file from the folder
-`recovery` of any node that survived, use the one you downloaded, or fetch it from the
-storage outside the fleet with [restic](https://restic.net) (`apt install restic`, or
-your distribution's package) - the repository's password is the one OpsTend showed when
-you set it up:
+You need a copy and the recovery code. Install OpsTend on a fresh machine as usual and
+**do not set it up** as a new OpsTend. Then take one of these ways.
+
+### From the storage outside the fleet, in the app
+
+With [storage outside the fleet](backups.md#outside-the-fleet) set up, the newest copy is
+there. You need what you entered in **Settings → Off-site** (S3: server address, bucket,
+folder, access and secret key; SFTP: server, port, user, folder, host key and private
+key), the repository password OpsTend showed then, and the recovery code.
+
+1. Open the link the installer printed. On the first screen choose **Restore my
+   OpsTend**.
+2. Enter the storage and the repository password, then **Look for copies**. OpsTend
+   lists the copies there with time and size; the newest is chosen.
+3. Enter the recovery code. To take the place of a certain lost controller, open **Take
+   the place of another lost controller** and enter its name; empty means the first
+   controller in the copy. Choose **Restore**.
+4. The machine restarts with the restored state. Sign in with your account as before.
+
+The setup code guards this screen like every other first step. The storage's details,
+its password and the recovery code are used for this one restore: OpsTend does not keep,
+log or show them. The copy is checked like a file given to `opstend recovery restore`:
+its size is bounded, and it has to open with the recovery code. Nothing on the machine
+changes until it does.
+
+### From the storage outside the fleet, on the command line
+
+Without a browser, `opstend recovery fetch` lists the copies there and saves one (the
+newest, or the one named with `--copy`). It uses the restic OpsTend installs. The
+repository password comes from `--password-file` or `RESTIC_PASSWORD`, S3 keys from
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`; what is missing, it asks for.
 
 ```sh
-# S3: also AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY; SFTP: -r sftp:user@host:/path
-export RESTIC_REPOSITORY=s3:https://s3.example.com/bucket/prefix RESTIC_PASSWORD=…
-restic restore latest --tag opstend-state --target /root/opstend-copy
-find /root/opstend-copy -name 'opstend-state-*.opr'
+# S3
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder --list
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder
+# SFTP
+sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
+  --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
 ```
 
-1. Install OpsTend on a fresh machine as usual. **Do not set it up** in the browser.
-2. See what the copy is, without a code: `opstend recovery show opstend-state-….opr`
-3. Restore it. Name one of the lost controllers; the new machine takes its place, so
+It saves `opstend-state-….opr` into the current folder (`--to` names another one, made
+if it is not there) and never overwrites a file; if the same copy is there already, it
+says so. Then restore it as below.
+
+### From a file
+
+Take the newest `.opr` file from the folder `recovery` of any node that survived, the one
+you downloaded, or the one `opstend recovery fetch` saved.
+
+1. See what the copy is, without a code: `opstend recovery show opstend-state-….opr`
+2. Restore it. Name one of the lost controllers; the new machine takes its place, so
    that surviving machines recognise it:
 
    ```sh
@@ -96,7 +132,54 @@ find /root/opstend-copy -name 'opstend-state-*.opr'
    ```
 
    It asks for the recovery code. `--code-file` reads it from a file instead.
-4. Sign in with your account as before.
+3. Sign in with your account as before.
+
+### Two machines are never the same controller
+
+Two machines with the name of one controller would both claim its vote. Before anything
+is written, the restore looks whether another machine already is the controller you
+named. It uses the cluster's certificates from the copy, so only machines of this cluster
+count.
+
+**While the cluster still works, nothing is restored.** First the restore asks the other
+nodes of the copy, its controllers first. If one of them follows a leader that a majority
+follows, it stops: *"The cluster still works: a leads it with 2 of 3 controllers. Do not
+restore from a copy: it would undo what the cluster decided since the copy was made. To
+replace b, open Cluster and roles, choose Remove next to it and approve, then add the new
+machine with Connect a node."* A copy would start a new history and throw away what was
+decided since. Replace the controller in the running cluster instead: open **Cluster and
+roles**, choose **Remove** next to the lost controller, then **Create preview** and
+**Approve and run**. Add the new machine with **Connect a node**; OpsTend gives it the
+vote by itself. This comes first, also when the old controller still runs.
+
+When the cluster does not work, the restore looks for the controller itself:
+
+1. **Its last address.** If the controller still answers there with its own certificate,
+   the restore stops: *"b still answers at 192.0.2.12 as this controller. Restore it only
+   when that machine is switched off for good: stop OpsTend there or switch it off, then
+   try again."* Each address gets three seconds; one that does not answer, or where
+   something else answers, is fine to replace.
+2. **The other nodes of the copy.** First its controllers, then up to 32 other nodes it
+   knows, those seen last first. A copy made right after a restore or `recovery quorum`
+   names this controller as the only one, while the others may run the cluster again by
+   now. Each node that answers within five seconds says what it knows:
+   - it heard from that controller in the last 90 seconds: another machine still runs
+     as it. Switch that machine off, wait two minutes, and try again.
+   - a machine was restored as it, or joined as it, **after the copy was made**: that
+     machine is the controller now. If it is gone for good, restore from a newer copy;
+     the node that answered keeps them in `/var/lib/opstend/recovery/`. Every
+     restore and every join is recorded in the cluster's state for this.
+
+When everything was checked, it says with whom: *"Checked with a, c: no other machine is
+b."* When nobody could be asked - the old address and the other nodes are silent,
+as after a real disaster - the restore goes on and says that it could not check. Then it
+is up to you that the old machine stays switched off.
+
+There is no option to restore past a refusal. Each one rests on something a machine of the
+cluster said, and each has a way out that needs none: replace the controller in the
+working cluster, switch the other machine off, or take a newer copy. Going past it would
+only make two machines with one identity. The same check runs on the first screen of a
+fresh installation (**Restore my OpsTend**); there a refusal is shown in your language.
 
 What to expect:
 

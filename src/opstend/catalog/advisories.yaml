@@ -1,11 +1,11 @@
-# Vendored unchanged from https://github.com/grethel-labs/advisories, release 1.0.0 (image 1.0.0),
-# integration/opstend/adapter.yaml at commit e0bcbaa643ab8323411e35d60d12ecfe96a4c1c9.
+# Vendored unchanged from https://github.com/grethel-labs/advisories, release 1.1.0 (image 1.1.0),
+# integration/opstend/adapter.yaml at commit 9bc789e41f70a68dcfb9543ecd818cb6967eee51.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # OpsTend adapter for advisories. See README.md in this directory.
 # Source: https://github.com/grethel-labs/advisories (integration/opstend/adapter.yaml)
 id: advisories
 name: Advisories
-version: "1.0.0"
+version: "1.1.0"
 description: >-
   Answers which known vulnerabilities affect a list of packages, from a local
   mirror of OSV, CISA KEV and FIRST EPSS data.
@@ -15,7 +15,7 @@ provides: [vulnerability-data]
 
 services:
   - name: server
-    image: ghcr.io/grethel-labs/advisories:1.0.0@sha256:6cd47d4d63f567f293ece858f5a3b9642261a9e279e1d3352d7e30c4af44805b
+    image: ghcr.io/grethel-labs/advisories:1.1.0@sha256:0c65a2a3866e4fe42239d1d605bbad94313a837512f505c9b9f505033633cfca
     # HTTPS only: the service makes its own authority and certificate at the first
     # start and keeps them in the volume. Plain HTTP is not published.
     # 8444, not 8443: OpsTend itself listens on 8443 on the hosts it runs on.
@@ -58,10 +58,12 @@ settings:
   - name: ecosystems
     label: Ecosystems to mirror
     type: string
-    default: "Debian,Ubuntu,Alpine,Rocky Linux,AlmaLinux,Red Hat,SUSE,openSUSE,PyPI,npm,Go,crates.io,Maven,RubyGems,NuGet,Packagist"
+    default: "Debian,Ubuntu,Alpine,Rocky Linux,AlmaLinux,Red Hat,SUSE,openSUSE,PyPI,npm,Go,crates.io,Maven,RubyGems,NuGet,Packagist,Arch Linux"
     env: ADVISORIES_ECOSYSTEMS
     service: server
-    help: OSV ecosystem names, separated by commas. Fewer ecosystems need less disk and time.
+    help: >-
+      OSV ecosystem names, and Arch Linux (from its security tracker), separated by
+      commas. Fewer ecosystems need less disk and time.
   - name: refresh_interval
     label: Time between refreshes
     type: string
@@ -78,6 +80,11 @@ network:
     - storage.googleapis.com
     - www.cisa.gov
     - epss.empiricalsecurity.com
+    # The ecosystem Arch Linux: the Arch Linux security tracker.
+    - security.archlinux.org
+    # Questions about source repositories (setting "repositories" of the service).
+    - api.osv.dev
+    - api.github.com
 
 tests:
   # OpsTend's tests speak plain HTTP or open a TCP connection; the port speaks HTTPS only.
@@ -109,6 +116,24 @@ actions:
     help: Shows names, scopes and state. Keys themselves are stored as hashes and cannot be shown.
     service: server
     command: [advisories, key, list]
+  # The next two are run by OpsTend for an application that uses this service
+  # ("uses" in the application's adapter), with the application's name appended
+  # as the last argument; nobody runs them by hand. "--" ends the options, so
+  # the name can never be taken as one.
+  - id: client-key-add
+    label: Make a read-only key for a client
+    help: >-
+      Makes a key with the scope read for the client named by the last argument and
+      prints it on the first line, once. Only its hash is kept.
+    service: server
+    command: [advisories, key, add, --scope, read, --]
+  - id: client-key-revoke
+    label: Switch off the key of a client
+    help: >-
+      Switches off the read key of the client named by the last argument, without a
+      restart. Repeating it, or naming no key, is not an error. Keys with another scope stay.
+    service: server
+    command: [advisories, key, revoke, --scope, read, --if-exists, --]
 
 backup_paths: []
 update: minor
@@ -123,5 +148,10 @@ notes:
     until that is done /readyz answers 503 and queries answer 503.
   - >-
     Its data can be downloaded again, so it is not part of the backups. Keys
-    made by hand with "advisories key add NAME" are stored in the same volume
-    and are lost with it.
+    made by hand with "advisories key add NAME" or for an application by the
+    actions "client-key-add" and "client-key-revoke" are stored in the same
+    volume and are lost with it.
+  - >-
+    The actions "client-key-add" and "client-key-revoke" need the image of
+    1.1.0 or later: that of 1.0.0 has no "--scope" and no "--if-exists" for
+    "key revoke".

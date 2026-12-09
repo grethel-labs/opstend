@@ -8,14 +8,20 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import logging
 import os
+import re
 import socket
+import subprocess
 import sys
 from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
 
 from opstend.cluster.enrollment import EnrollmentError
 from opstend.config import Config
-from opstend.disaster import archive, rebuild
+from opstend.disaster import archive, outside, rebuild
+from opstend.workloads import offsite
 
 
 def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -35,6 +41,23 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         "--as", dest="take_over", default="", help="take this lost controller's name"
     )
     restore.add_argument("--code-file", help="read the recovery code from this file")
+    fetch = actions.add_parser(
+        "fetch",
+        help="fetch a copy of the state from the storage outside the fleet (restic, S3 or SFTP)",
+    )
+    where = fetch.add_mutually_exclusive_group(required=True)
+    where.add_argument("--s3", metavar="URL", help="https://server[:port]/bucket[/folder]")
+    where.add_argument("--sftp", metavar="USER@HOST:/FOLDER")
+    fetch.add_argument("--region", default="", help="S3: only if your provider asks for one")
+    fetch.add_argument("--port", type=int, default=22, help="SFTP: the server's port")
+    fetch.add_argument("--host-key", default="", help="SFTP: the server's host key, ssh-ed25519 …")
+    fetch.add_argument("--ssh-key-file", help="SFTP: the private key that logs in")
+    fetch.add_argument(
+        "--password-file", help="read the repository password from this file (or RESTIC_PASSWORD)"
+    )
+    fetch.add_argument("--list", action="store_true", help="only list the copies there")
+    fetch.add_argument("--copy", default="", help="this copy (from --list); default: the newest")
+    fetch.add_argument("--to", default=".", help="the folder to save it in")
     quorum = actions.add_parser(
         "quorum", help="carry on with this voter alone; the others are gone for good"
     )
@@ -89,14 +112,142 @@ def _give_back(data: Path, owner: os.stat_result) -> None:
 
 
 def run(args: argparse.Namespace) -> int:
+    # Each question to the other controllers would show as an httpx INFO line.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
         return _run(args)
-    except (archive.ArchiveError, rebuild.RebuildError, EnrollmentError, OSError) as exc:
+    except (
+        archive.ArchiveError,
+        rebuild.RebuildError,
+        EnrollmentError,
+        offsite.OffsiteError,
+        subprocess.TimeoutExpired,
+        OSError,
+    ) as exc:
         print(f"opstend recovery: {exc}", file=sys.stderr)
         return 1
 
 
+def _secret(variable: str, path: str | None, prompt: str) -> str:
+    if path:
+        return Path(path).read_text().strip()
+    return os.environ.get(variable) or getpass.getpass(prompt)
+
+
+def _target(args: argparse.Namespace) -> dict[str, Any]:
+    """The storage as OpsTend's off-site settings describe it."""
+    if args.s3:
+        url = urlsplit(args.s3)
+        bucket, _, prefix = url.path.strip("/").partition("/")
+        return {
+            "kind": "s3",
+            "endpoint": f"{url.scheme}://{url.netloc}",
+            "bucket": bucket,
+            "prefix": prefix,
+            "region": args.region,
+        }
+    found = re.fullmatch(r"([^@]+)@(\[[^\]]+\]|[^:]+):(.+)", args.sftp)
+    if not found:
+        raise offsite.OffsiteError("--sftp looks like user@server:/folder")
+    if not args.host_key or not args.ssh_key_file:
+        raise offsite.OffsiteError("SFTP needs --host-key and --ssh-key-file")
+    return {
+        "kind": "sftp",
+        "host": found[2].strip("[]"),
+        "port": args.port,
+        "user": found[1],
+        "path": found[3],
+        "host_key": args.host_key,
+    }
+
+
+def _secrets(args: argparse.Namespace) -> dict[str, str]:
+    """Kept in memory for this command only, apart from the storage's settings."""
+    secrets = {"password": _secret("RESTIC_PASSWORD", args.password_file, "Repository password: ")}
+    if args.s3:
+        secrets["access_key"] = _secret("AWS_ACCESS_KEY_ID", None, "Access key: ")
+        secrets["secret_key"] = _secret("AWS_SECRET_ACCESS_KEY", None, "Secret key: ")
+    else:
+        secrets["ssh_key"] = Path(args.ssh_key_file).read_text()
+    return secrets
+
+
+def _size(count: int) -> str:
+    return f"{max(1, round(count / 1024))} KiB" if count < 1048576 else f"{count / 1048576:.1f} MiB"
+
+
+def _next_steps(path: Path) -> None:
+    print("Restore it on this fresh machine, with the recovery code:")
+    print("  sudo systemctl stop opstend")
+    print(f"  sudo opstend recovery restore {path} --as <name of a lost controller>")
+    print("  sudo systemctl start opstend")
+
+
+def _holds(path: Path, blob: bytes) -> bool:
+    """Whether the file at `path` (never through a link) holds exactly `blob`."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    with os.fdopen(fd, "rb") as handle:
+        if os.fstat(handle.fileno()).st_size != len(blob):
+            return False
+        return handle.read(len(blob) + 1) == blob
+
+
+def _fetch(args: argparse.Namespace) -> int:
+    """List OpsTend's copies outside the fleet, or save one: `recovery restore` opens it."""
+    target = _target(args)
+    secrets = _secrets(args)
+    offsite.ensure_restic()
+    found = outside.listed(offsite.perform(target, secrets, {"op": "states"}))
+    if not found:
+        print(
+            "There is no copy of OpsTend there. Check the folder: it is the one in "
+            "OpsTend's off-site settings.",
+            file=sys.stderr,
+        )
+        return 1
+    if args.list:
+        for item in found:
+            when = item["time"][:19].replace("T", " ")
+            print(f"{item['snapshot'][:12]}  {when}  {_size(item['bytes'])}")
+        return 0
+    chosen = [c for c in found if c["snapshot"].startswith(args.copy)] if args.copy else found[:1]
+    if len(chosen) != 1:
+        print(
+            f"No single copy there starts with {args.copy!r}; --list shows them.", file=sys.stderr
+        )
+        return 1
+    folder = Path(args.to)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    request = {"op": "state-fetch", "snapshot": chosen[0]["snapshot"], "limit": archive.MAX_ARCHIVE}
+    blob = outside.decoded(offsite.perform(target, secrets, request), archive.MAX_ARCHIVE)
+    facts = archive.facts(blob)
+    path = folder / chosen[0]["name"]
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        if _holds(path, blob):
+            print(f"This copy is saved already: {path} (cluster {facts['cluster']}).")
+            _next_steps(path)
+            return 0
+        print(
+            f"{path} exists and holds something else. Move it away, or name another folder "
+            "with --to.",
+            file=sys.stderr,
+        )
+        return 1
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(blob)
+    print(f"Saved {path}: cluster {facts['cluster']}, saved {facts['created']}.")
+    _next_steps(path)
+    return 0
+
+
 def _run(args: argparse.Namespace) -> int:
+    if args.recovery_action == "fetch":
+        return _fetch(args)
     if args.recovery_action == "show":
         blob = Path(args.file).read_bytes()
         found = archive.facts(blob)
@@ -133,6 +284,7 @@ def _run(args: argparse.Namespace) -> int:
             take_over=args.take_over,
         )
         _give_back(data, owner)
+        print(done["checked"])
         print(f"Restored. This machine is now the controller '{done['node']}'.")
     else:
         if not args.force:

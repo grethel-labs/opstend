@@ -155,6 +155,27 @@ flota; los derechos por sede todavía no existen.
 - Siempre hay al menos un administrador, y nadie elimina su propia cuenta.
 - Una tarea ya aprobada sigue ejecutándose cuando se elimina a la persona que la aprobó.
 
+**La cuenta de emergencia.** Un administrador local es la cuenta de emergencia: el primer
+administrador creado en la configuración inicial y, en una instalación anterior, el
+administrador local más antiguo (marcado automáticamente, una vez). **Ajustes → Cuentas**
+la señala. Inicia sesión con una contraseña guardada aquí, así que funciona cuando un
+proveedor de identidad no responde, en una máquina aislada del clúster y después de una
+restauración. No se puede eliminar ni degradar, tampoco por otro administrador. Para
+sustituirla, abre **Cambiar** en otro administrador local y haz de esa cuenta la cuenta de
+emergencia; siempre hay exactamente una. Siguen siendo posibles más cuentas locales: solo
+esta tiene la protección adicional.
+
+**¿Has perdido la contraseña del único administrador?** Ejecuta `sudo opstend
+emergency-reset` en un terminal de una máquina con voto (`ssh -t` sirve). Cuando escribes
+`reset`, establece una contraseña aleatoria para la cuenta de emergencia (`--user <name>`
+elige otro administrador local), desactiva su segundo factor, cierra sus sesiones en todos
+los nodos y muestra la contraseña una sola vez. La contraseña no se registra ni se escribe
+en ningún archivo, y el registro de auditoría dice «root on this machine» sin ella. El
+comando necesita el servicio en marcha y la mayoría del clúster: si falta alguno, lo dice y
+no cambia nada. Una máquina de otra sede lo rechaza. Quien tiene root en una máquina con
+voto controla OpsTend de todos modos. Los tokens de API de la cuenta siguen funcionando;
+revócalos en **Ajustes → Acceso a la API** si formaban parte de la pérdida.
+
 Las passkeys todavía no se admiten.
 
 ### Iniciar sesión con tu proveedor de identidad
@@ -219,24 +240,33 @@ tarea ha instalado sus actualizaciones.
 De dónde viene el conocimiento sobre los fallos es un servicio del sistema, descrito en
 [Datos de vulnerabilidades](datos-de-vulnerabilidades.md):
 
-- **Integrado** (por defecto): el líder consulta él mismo osv.dev, el catálogo KEV de la
-  CISA y la API de EPSS. Los nombres y versiones de los paquetes instalados salen de tu
-  red para ello. Las imágenes las analiza Trivy, que se ejecuta como contenedor de un
-  digest fijo en la propia máquina del líder; así no se instala ningún escáner en ningún
-  sitio, y cada imagen se nombra por el digest que de verdad se ejecuta. Su base de datos
-  está en el volumen `opstend-trivy-cache`.
-- **Un servicio de datos de vulnerabilidades**, gestionado por OpsTend o tuyo: el
-  análisis solo consulta ese servicio. Para las imágenes, Trivy solo lista entonces el
-  contenido (un documento CycloneDX) y no descarga ninguna base de datos. Nada del
-  análisis sale de tu red; una flota sin internet se puede analizar mientras el servicio
-  tenga sus datos.
+- El [servicio de datos de vulnerabilidades](https://github.com/grethel-labs/advisories),
+  gestionado por OpsTend como servicio del sistema (una instalación nueva lo configura
+  sola) o tuyo en otro lugar. El análisis solo consulta ese servicio; OpsTend no tiene
+  consulta propia. Para las imágenes, Trivy se ejecuta como contenedor de un digest fijo,
+  así no se instala ningún escáner en ningún sitio, y solo lista el contenido (un
+  documento CycloneDX) del digest que de verdad se ejecuta; no descarga ninguna base de
+  datos. Nada del análisis sale de tu red; una flota sin internet se puede analizar
+  mientras el servicio tenga sus datos.
 
 Lo que no se puede comprobar nunca se muestra como limpio: una imagen que no se puede
-analizar, un host que no responde, una distribución para la que la fuente no tiene datos
-(Fedora y Arch Linux no tienen en ninguna parte) aparecen cada uno como *Análisis de
-seguridad incompleto* con el motivo y qué hacer. Cuando el servicio no responde, un
-hallazgo y una incidencia dicen desde cuándo y por qué; lo que se sabía se queda, y
-mientras tanto el análisis usa la consulta integrada, salvo que la hayas desactivado.
+analizar, un host que no responde, una distribución para la que el servicio no tiene
+datos (Fedora y Arch Linux ARM no tienen en ninguna parte; Arch Linux solo en un servicio que copia su propio rastreador de seguridad) aparecen cada uno como *Análisis
+de seguridad incompleto* con el motivo y qué hacer. Sin datos de vulnerabilidades (sin
+servicio, aún cargando, sin respuesta) un hallazgo y una incidencia dicen *Datos de
+vulnerabilidades no disponibles desde …* y por qué; lo que se sabía se queda, se sigue
+comprobando el endurecimiento de los hosts, y los pasos de protección que dependen de
+hallazgos conocidos siguen adelante. OpsTend repara y traslada un servicio que gestiona
+como cualquier aplicación.
+
+Además de los fallos en los paquetes de una imagen, el análisis informa de los **avisos de
+seguridad del propio software de la aplicación** que afectan a su versión en marcha: los
+avisos de GitHub de su repositorio de origen y las entradas de OSV sobre él, que obtiene el
+servicio de datos de vulnerabilidades cuando OpsTend busca versiones nuevas (ver
+[Actualizaciones de aplicaciones](actualizaciones-aplicaciones.md#notas-de-la-version-y-avisos-de-seguridad)).
+Son hallazgos del mismo tipo y se ordenan igual; GitHub y OSV solo reciben del servicio el nombre del
+repositorio y la versión en marcha. Una versión que corrige uno se ofrece con más urgencia,
+nunca se instala sola donde de otro modo preguntaría.
 
 Un hallazgo conserva el día en que se vio por primera vez. Uno que un análisis posterior
 ya no encuentra se muestra como corregido durante 30 días.
@@ -315,8 +345,8 @@ OpsTend cuenta las peticiones a partir del registro de accesos en su lugar.
 
 ## Secretos
 
-Los secretos de las aplicaciones pueden estar en OpenBao en lugar de en el almacén propio
-de OpsTend; ver [Secretos y OpenBao](secretos.md).
+OpenBao guarda los secretos de aplicaciones y servicios; OpsTend guarda integrados solo
+sus propios datos de acceso. Ver [Secretos y OpenBao](secretos.md).
 
 Un secreto que OpsTend generó para una aplicación (la contraseña de su propia página, por
 ejemplo) solo se muestra a un administrador con sesión iniciada en la aplicación web,
@@ -356,7 +386,10 @@ leído, por ejemplo de un disco robado. Cambia esas contraseñas.
 ## Límites de la automatización
 
 El trabajo que causa interrupciones espera a la ventana de mantenimiento, salvo que un
-problema con explotación conocida sea accesible desde fuera. Cada objetivo tiene un
+problema con explotación conocida sea accesible desde fuera. Cuándo se instalan las
+actualizaciones de seguridad (enseguida, las explotadas de forma conocida enseguida, o
+todas en la ventana, con un umbral opcional por gravedad o EPSS) es un ajuste aparte
+([operación](operacion.md#cuando-se-instalan-las-actualizaciones-de-seguridad)). Cada objetivo tiene un
 presupuesto de reintentos y un tiempo de espera; cuando se agotan, OpsTend se detiene y
 pregunta. El interruptor de emergencia pausa todos los cambios automáticos.
 
@@ -418,6 +451,22 @@ Cualquier miembro actual, también un nodo sin voto, puede reenviar escrituras a
 porque su aplicación web permite trabajar desde él. Una máquina en la que alguien entró
 podría usarlo para cambiar datos del clúster, entre ellos las tareas. Trata cada nodo
 como infraestructura de confianza, y elimina uno enseguida si sospechas de él.
+
+## Intercambio de claves y ordenadores cuánticos
+
+Quien grabe hoy tráfico cifrado podría abrirlo más tarde con un ordenador cuántico.
+Esto es lo que usa cada conexión de OpsTend:
+
+| Conexión | Intercambio de claves |
+| --- | --- |
+| Nodo ↔ nodo (puerto del clúster, TLS 1.3 mutuo) | `X25519MLKEM768`, X25519 combinado con ML-KEM-768. Donde el Python del nodo puede elegir los grupos TLS (desde 3.15), el puerto del clúster no acepta nada más, mientras cada nodo sepa usar este grupo; mientras uno no pueda (un nodo de una versión anterior durante una actualización, o uno con un OpenSSL más antiguo), los demás aceptan también grupos clásicos, para que siga accesible. Con un Python anterior, OpenSSL 3.5 pone este grupo en primer lugar, así que los nodos se ponen de acuerdo en él, pero un cliente que solo ofrece grupos clásicos no se rechaza. `cluster.post_quantum: preferred` acepta también grupos clásicos, para un nodo cuyo OpenSSL no conoce el híbrido |
+| Navegadores y otros clientes ↔ puerto web | Primero `X25519MLKEM768`; X25519 y las curvas NIST se siguen aceptando, para que los clientes más antiguos sigan funcionando. Los clientes que solo hablan TLS 1.2 obtienen un grupo clásico |
+| Claves que recibe un nodo (la clave de datos al unirse, las claves de datos y la clave de la CA por el puerto del clúster) | ECDH P-256 y ML-KEM-768 juntos: ambos secretos compartidos entran en un único HKDF-SHA256, como en X-Wing. Un nodo de una versión anterior no ofrece clave ML-KEM y recibe solo ECDH P-256 |
+| WireGuard entre el hub VPN y los nodos de OpsTend en otros sitios | Curve25519 y una clave precompartida aleatoria para cada par, guardada cifrada en el clúster, sustituida cada día y después de retirar un nodo. Los túneles existentes reciben una por sí solos en cuanto cada nodo tiene una versión que la conserva. Una VPN que gestionas tú usa lo que diga su configuración |
+| SSH a los hosts | La elección de OpenSSH, con las versiones actuales `mlkem768x25519-sha256` |
+
+No cubierto: las firmas de los certificados (ECDSA, Ed25519), Web Push (P-256, fijado
+por su estándar) y el cifrado de las copias de estado del propio OpsTend.
 
 ## Lo que el aislamiento no cubre
 

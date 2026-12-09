@@ -132,7 +132,8 @@ def puller(log, fail_on=0):
             log.append("copy is the second pass")
         if count[0] == fail_on:
             raise RuntimeError("the connection broke")
-        return {"manifest": {"files": {".": [], "a": []}}, "bytes": 10, "files": 1}
+        files = {".": [0o40755, 4096, 0, 0, 0, 0], "a": [0o100644, 10, 0, 0, 0, 0]}
+        return {"manifest": {"files": files}, "bytes": 10, "files": 1}
 
     return pull
 
@@ -168,7 +169,9 @@ async def test_a_backup_copies_while_running_and_stops_only_for_the_rest(monkeyp
     w = app()
     record = await backups.create(w, new_record(w), source, storage, puller(log))
     assert record.state == "complete" and [v.name for v in record.volumes] == ["db"]
-    assert record.volumes[0].files == 2 and record.bytes == 20
+    # The size of the data, not what the two passes sent together.
+    assert record.volumes[0].files == 2 and record.bytes == 10 and record.volumes[0].sent == 20
+    assert record.format == "tree" and record.added_bytes is None, "no key: a full copy"
     first = at(log, "copy opstend-notes-db")
     assert f"into backup:notes/{BID}/opstend-notes-db []" in log[first]
     assert first < at(log, "podman stop --time 30 notes-web") < at(log, "second pass")
@@ -453,6 +456,38 @@ async def test_an_interrupted_backup_is_cleaned_up_and_the_application_started()
     assert "a: podman start notes-web" in log
 
 
+async def test_a_sandbox_on_a_lost_host_is_one_quiet_line_and_tried_again(caplog):
+    """Seen in the lab right after a restore: the host of a sandbox is lost, and every
+    round logged a whole traceback."""
+    log = []
+    store, _record = lab()
+    sandbox = app().model_copy(update={"id": "sbx-notes", "host_id": "linux:gone"})
+    doc = {"id": sandbox.id, "workload": "notes", "sandbox": sandbox.model_dump(mode="json")}
+    store.put(backups.SANDBOX, sandbox.id, doc)
+    source, storage = sides(log)
+    ops = operations(log, store, source, storage, puller(log))
+    found = ops.side
+
+    def lost(host):
+        if host == "linux:gone":
+            raise RuntimeError("This needs hosts that run OpsTend themselves (add them as hosts).")
+        return found(host)
+
+    ops.side = lost
+    with caplog.at_level("WARNING", logger="opstend.backups"):
+        for _ in range(3):
+            await ops.recover(set())
+    said = [r for r in caplog.records if "sbx-notes" in r.getMessage()]
+    assert len(said) == 1 and said[0].exc_info is None, "one line, no traceback"
+    assert "stays until its host can be reached" in said[0].getMessage()
+    assert store.list(backups.SANDBOX), "kept, to be tried again"
+    ops.side = found
+    sandbox.host_id = "linux:a"
+    store.put(backups.SANDBOX, sandbox.id, {**doc, "sandbox": sandbox.model_dump(mode="json")})
+    await ops.recover(set())
+    assert not store.list(backups.SANDBOX), "removed once its host is back"
+
+
 # --- through the API (demo) ----------------------------------------------------------------
 
 
@@ -623,6 +658,80 @@ async def test_the_restore_test_is_not_held_back_by_the_backup_that_just_ran():
     later = NIGHT + timedelta(seconds=20)
     then = await reconciler.act(reconciler.propose(seen, later), later)
     assert [i.state for i in then] == ["handling"], then
+
+
+def _night_scenarios():
+    """Every backup proposal that can come up at night, with a fixed clock."""
+    fresh = made("scheduled", 0)
+    fresh.created_at = NIGHT - timedelta(hours=1)
+    due = made("scheduled", 0)
+    due.created_at = NIGHT - timedelta(hours=23, minutes=40)
+    copied = made("scheduled", 0)
+    copied.created_at = NIGHT - timedelta(hours=1)
+    copied.restore_test = RestoreTest(ok=True, at=copied.created_at)
+    not_copied = made("scheduled", 0)
+    not_copied.created_at = NIGHT - timedelta(hours=1)
+    not_copied.restore_test = RestoreTest(ok=True, at=not_copied.created_at)
+    not_copied.outside = {"to": "far", "state": "failed", "at": NIGHT.isoformat(), "error": "boom"}
+    bad_test = made("scheduled", 0, tested=False)
+    bad_test.restore_test.detail = ""
+    bad_test.created_at = bad_test.restore_test.at = NIGHT - timedelta(hours=1)
+    return {
+        "no backup yet": ([], None),
+        "last backup": ([due], None),
+        "a restore test is due": ([fresh], None),
+        "copy outside": ([copied], ("far", {"node-b"})),
+        "the copy outside failed": ([not_copied], ("far", {"node-b"})),
+        "the restore test failed": ([bad_test], None),
+    }
+
+
+@pytest.mark.parametrize("scenario", list(_night_scenarios()))
+async def test_every_backup_proposal_of_the_night_is_told_in_every_language(scenario):
+    """Regression (found in CI at night): the overview of the German web app said "no backup
+    yet" in English, because the incident of a job already under way took the reason from the
+    stored job as plain text and lost its template. The clock is fixed inside the night."""
+    from opstend import i18n
+    from opstend.core.audit import AuditLog
+    from opstend.core.jobs import ActionRegistry, Engine, FunctionAction
+    from opstend.core.policy import Governor, Policy
+    from opstend.selfmanage.reconciler import Reconciler
+
+    records, outside = _night_scenarios()[scenario]
+    proposals = planner.propose(
+        [app().model_dump(mode="json")],
+        [r.model_dump(mode="json") for r in records],
+        NIGHT,
+        "Europe/Berlin",
+        str,
+        outside,
+    )
+    assert proposals, scenario
+
+    async def done(params, ctx):
+        return {}
+
+    registry = ActionRegistry()
+    for name in ("workload.backup", "workload.verify_backup", "workload.offsite_push"):
+        registry.register(FunctionAction(name, "backup", describe=lambda p: "x", execute=done))
+    engine = Engine(Store(), AuditLog(), registry)
+    reconciler = Reconciler(Governor(Policy()), engine)
+    # Asked twice: the second time the job exists, and the incident reads its stored reason.
+    first = await reconciler.act(proposals, NIGHT)
+    second = await reconciler.act(proposals, NIGHT)
+    assert any(i.state == "handling" for i in second) or not any(p.steps for p in proposals)
+    for incident in [*first, *second]:
+        meta = i18n.capture({"title": incident.title, "detail": incident.detail})
+        assert "title" in meta, (scenario, incident.state, str(incident.title))
+        assert "detail" in meta, (scenario, incident.state, str(incident.detail))
+        for field in meta:
+            english = i18n.render(meta[field], "en")
+            for lang in ("de", "es", "fr", "it"):
+                assert i18n.render(meta[field], lang) != english, (lang, scenario, english)
+        # What the web app gets: the text of the reader's language, whatever the node's.
+        for lang in ("de", "es", "fr", "it"):
+            shown = i18n.localize({"detail": str(incident.detail), "i18n": meta}, lang)
+            assert shown["detail"] == i18n.render(meta["detail"], lang), (lang, scenario)
 
 
 # --- restore tests and updates never overlap ------------------------------------------------

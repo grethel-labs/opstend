@@ -27,6 +27,7 @@ from typing import Any, Protocol
 
 from pydantic import Field
 
+from opstend import i18n
 from opstend.core.audit import AuditLog
 from opstend.core.models import Localized, utcnow
 from opstend.core.store import Store
@@ -47,11 +48,21 @@ class JobState(StrEnum):
 
 
 # Steps that may be run again after the node running them stopped: each first looks
-# at what is already so. Updating OpsTend ends with the leader restarting itself.
+# at what is already so. Updating OpsTend ends with the leader restarting itself; the
+# update of a machine with a way back may begin with its controller handing over its
+# vote, and the lead with it (see `cluster.lent_votes`).
 RESUMABLE = frozenset(
     {
         "opstend.self_update",
         "host.reboot",
+        "host.update_vote",
+        "host.update_apps_stop",
+        "host.update_snapshot",
+        "host.patch",
+        "host.update_check",
+        "host.update_keep",
+        "host.update_apps_start",
+        "host.update_vote_back",
         "model_service.start",
         "model_service.connect",
         "vulnerability_data.load",
@@ -119,6 +130,12 @@ class Job(Localized):
 
 class JobError(RuntimeError):
     pass
+
+
+class Kept(Exception):
+    """Raised by a rollback: what this step changed stays, on purpose. Its update proved
+    good already, or there is no way back; the step is left done, like one that cannot
+    be taken back."""
 
 
 @dataclass
@@ -313,6 +330,22 @@ class Engine:
         self.audit.record("opstend", "job.ask", job.target, job_id=job.id)
         return job
 
+    async def reconsider(
+        self, job_id: str, *, urgent: bool, reason: str, not_before: datetime | None
+    ) -> Job:
+        """A job that has not started, judged again by the rules that made it: whether it
+        is urgent, why, and (when the policy approved it) when it may start. What it does,
+        and so its fingerprint, stays."""
+        job = self.get(job_id)
+        if job.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED):
+            return job
+        job.urgent, job.reason = urgent, reason
+        if job.state == JobState.SCHEDULED and job.approved_by == "policy":
+            job.not_before = not_before
+        await self._save(job)
+        self.audit.record("opstend", "job.reconsider", job.target, job_id=job.id)
+        return job
+
     async def retime(self, job_id: str, not_before: datetime | None, message: str = "") -> Job:
         """When a waiting job may start, and why it waits."""
         job = self.get(job_id)
@@ -382,6 +415,9 @@ class Engine:
         ctx = Context(job=job, store=self.store, log=lambda m: None)
         for step in job.steps:
             if step.state == StepState.DONE:  # carried on after a change of leader
+                # What an earlier leader did is taken back like the rest if a later
+                # step fails.
+                completed.append((step, step.output or {}))
                 continue
             if self._term() != job.term or not self._is_leader():
                 await self._abandoned(job)
@@ -392,6 +428,8 @@ class Engine:
             await self._save(job)
             try:
                 result = await action.run(step.params, ctx)
+                if self._deposed(job):
+                    return job
                 step.output = result
                 if isinstance(result, dict) and result.get(SKIP):
                     # Nothing was done, so there is nothing to read back or take back.
@@ -423,8 +461,13 @@ class Engine:
                     detail={"effect": step.effect},
                 )
             except Exception as exc:
+                if self._deposed(job):
+                    return job
                 step.state = StepState.FAILED
                 step.error = str(exc)
+                # The reason in the reader's language, where the step gave a text of ours.
+                said = exc.args[0] if len(exc.args) == 1 else None
+                step.i18n.update(i18n.capture({"error": said}))
                 step.finished_at = datetime.now(UTC)
                 self.audit.record(
                     "opstend", step.action, job.target, "failed", job.id, {"error": str(exc)}
@@ -439,6 +482,13 @@ class Engine:
         self.audit.record("opstend", "job.succeeded", job.target, job_id=job.id)
         return job
 
+    def _deposed(self, job: Job) -> bool:
+        """This node no longer leads in the term the job runs in. It saves nothing more
+        of the job: the new leader carries it on where that is safe, and says so where
+        it is not (`adopt`). Two nodes never write one job at the same time.
+        """
+        return self._term() != job.term or not self._is_leader()
+
     async def _rollback(
         self, job: Job, completed: builtins.list[tuple[Step, dict[str, Any]]], ctx: Context
     ) -> None:
@@ -451,6 +501,8 @@ class Engine:
                     continue
                 await action.rollback(step.params, ctx, result)
                 step.state = StepState.ROLLED_BACK
+            except Kept:
+                kept = True
             except Exception as exc:
                 rolled = False
                 step.error = f"rollback failed: {exc}"

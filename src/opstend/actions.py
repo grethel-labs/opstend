@@ -12,19 +12,20 @@ import asyncio
 import json
 import logging
 import shlex
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
 import httpx
 
-from opstend import hostpower
+from opstend import hostpower, i18n
 from opstend.adapters.base import Compute, GuestAction
 from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError
 from opstend.core.models import Guest, GuestKind, GuestState, Health
 from opstend.core.policy import Category
 from opstend.core.store import Store
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.network.sources import Action
 from opstend.workloads import closeoff
 
@@ -62,6 +63,7 @@ BACKUP_ACTIONS = (
     "workload.delete_backup",
     "workload.update",
     "workload.configure",
+    "workload.rewire",
     "workload.run_action",
     "workload.recover",
     "workload.offsite_push",
@@ -129,6 +131,14 @@ def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
 WITH_JOB = frozenset(
     {
         "host.reboot",
+        "host.update_vote",
+        "host.update_vote_back",
+        "host.update_apps_stop",
+        "host.update_apps_start",
+        "host.update_snapshot",
+        "host.patch",
+        "host.update_check",
+        "host.update_keep",
         "model_service.start",
         "vulnerability_data.load",
         "workload.first_start",
@@ -149,6 +159,7 @@ REBUILDS = frozenset(
         "workload.restore",
         "workload.recover",
         "workload.configure",
+        "workload.rewire",
     }
 )
 # What the public entry carries out (see opstend.entry.service).
@@ -194,6 +205,7 @@ OWN_ENDPOINT = frozenset(
         "vpn.move",
         "vulnerability_data.connect",
         "vulnerability_data.https",
+        "vulnerability_data.install",
         "vulnerability_data.load",
         "vulnerability_data.use",
         "workload.backup",
@@ -205,6 +217,7 @@ OWN_ENDPOINT = frozenset(
         "workload.offsite_fetch",
         "workload.offsite_push",
         "workload.recover",
+        "workload.rewire",
         "workload.restore",
         "workload.run_action",
         "workload.update",
@@ -221,6 +234,7 @@ ADMIN_ONLY = frozenset(
         "vpn.move",
         "vulnerability_data.connect",
         "vulnerability_data.https",
+        "vulnerability_data.install",
         "vulnerability_data.load",
         "vulnerability_data.use",
     }
@@ -239,6 +253,19 @@ async def follow_model_service(slot: Any, action: str, p: dict[str, Any]) -> Non
         log.warning("reading the model service %s again failed: %s", p["workload"], exc)
 
 
+async def follow_secrets(slot: Any, action: str, p: dict[str, Any]) -> None:
+    """After an application was built again: if it runs OpenBao, OpsTend reaches it at
+    the address of its host now (a move, a recovery on another host). A failure is
+    logged; the slot then says that OpenBao cannot be reached.
+    """
+    if action not in VULNERABILITY_FOLLOWS or not p.get("workload") or slot is None:
+        return
+    try:
+        await slot("secrets.follow", {"workload": p["workload"]})
+    except Exception as exc:
+        log.warning("following OpenBao to %s failed: %s", p["workload"], exc)
+
+
 async def follow_vulnerability(slot: Any, action: str, p: dict[str, Any]) -> None:
     """After an application was built again: the vulnerability data slot reads its
     connection again if it is the service the scan uses. A failure is logged and left
@@ -250,6 +277,18 @@ async def follow_vulnerability(slot: Any, action: str, p: dict[str, Any]) -> Non
         await slot("vulnerability_data.follow", {"workload": p["workload"]})
     except Exception as exc:  # the change itself succeeded
         log.warning("reading the connection of %s again failed: %s", p["workload"], exc)
+
+
+async def follow_uses(slot: Any, action: str, p: dict[str, Any]) -> None:
+    """After an application was built again, moved or removed: the host firewall holds
+    the ways its applications need to the services they use. A failure is logged; the
+    reconciler brings the hosts up to date again (`workloads.uses.stale_hosts`)."""
+    if action not in ENTRY_FOLLOWS or not p.get("workload") or slot is None:
+        return
+    try:
+        await slot("sync", {"workload": p["workload"]})
+    except Exception as exc:
+        log.warning("the ways of applications to their services were not updated: %s", exc)
 
 
 def own_secrets(store: Store, workload_id: str, secret_ids: dict[str, str]) -> None:
@@ -344,8 +383,85 @@ def _minutes(p: dict[str, Any]) -> str:
     """The time a step waits at most, from its `minutes`."""
     minutes = int(p.get("minutes") or 0)
     if minutes < 120:
-        return tr("{minutes} minutes", minutes=minutes)
-    return tr("{hours} hours", hours=-(-minutes // 60))
+        return trn("{minutes} minute", "{minutes} minutes", minutes=minutes, by="minutes")
+    return trn("{hours} hour", "{hours} hours", hours=-(-minutes // 60), by="hours")
+
+
+def _patch_effect(store: Store, p: dict[str, Any], host: str) -> str:
+    """What installing the updates does, and what happens when it fails."""
+    from opstend.updates import host_security, host_way_back
+
+    doc = store.get("host", p["host"]) or {}
+    if not p.get("security_only"):
+        text = tr("Install updates on {host}", host=host)
+    elif host_security.manager_of(doc) == "pacman":
+        text = tr(
+            "Install all updates on {host} if one of them fixes a security issue: Arch Linux "
+            "supports only complete upgrades",
+            host=host,
+        )
+    else:
+        text = tr("Install security updates on {host}", host=host)
+    if p.get("way_back"):
+        return tr(
+            "{text}. If the package manager or the check after it fails, OpsTend goes back "
+            "to the snapshot",
+            text=text,
+        )
+    reason = host_way_back.find(store, p["host"]).reason if "way_back" in p else ""
+    return tr(
+        "{text}. No way back on this host: {reason}. If the update fails, the machine stays "
+        "as the update left it",
+        text=text,
+        reason=reason or tr("this job takes no snapshot first"),
+    )
+
+
+def _apps(store: Store, p: dict[str, Any]) -> str:
+    return ", ".join(_name(store, "workload", w) for w in p.get("workloads") or [])
+
+
+# How long the applications of a machine are stopped for its update, until OpsTend has
+# measured it on that machine.
+APPS_STOP_GUESS = 10
+
+
+def _apps_stop_effect(store: Store, p: dict[str, Any], host: str) -> str:
+    """Which applications stop, why, and for about how long."""
+    from opstend.updates import host_way_back
+
+    last = host_way_back.record(store, p["host"]).get("apps_minutes")
+    text = tr(
+        "Stop the applications on {host} ({apps}) and remove their containers; their data "
+        "stays. Going back to the snapshot then loses nothing they wrote",
+        host=host,
+        apps=_apps(store, p),
+    )
+    if last == 1:
+        return tr(
+            "{text}. They start again after the check; at the last update of this machine "
+            "they were stopped for a minute at most",
+            text=text,
+        )
+    if last:
+        return trn(
+            "{text}. They start again after the check; at the last update of this machine they "
+            "were stopped for {minutes} minute",
+            "{text}. They start again after the check; at the last update of this machine "
+            "they were stopped for {minutes} minutes",
+            text=text,
+            minutes=last,
+            by="minutes",
+        )
+    return trn(
+        "{text}. They start again after the check, expected after about {minutes} minute; longer "
+        "if the machine has to reboot",
+        "{text}. They start again after the check, expected after about {minutes} minutes; "
+        "longer if the machine has to reboot",
+        text=text,
+        minutes=APPS_STOP_GUESS,
+        by="minutes",
+    )
 
 
 def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]], str]]]:
@@ -403,12 +519,70 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             Category.RESTART,
             lambda p: tr("Restart {s_p} and check its health", s_p=s(p)),
         ),
-        "host.patch": (
+        "host.patch": (Category.PATCH, lambda p: _patch_effect(store, p, h(p))),
+        "host.update_snapshot": (
             Category.PATCH,
             lambda p: (
-                tr("Install security updates on {host}", host=h(p))
-                if p.get("security_only")
-                else tr("Install updates on {host}", host=h(p))
+                tr(
+                    "Take a Proxmox snapshot of {guest} as the way back for the update of {host}",
+                    guest=g(p),
+                    host=h(p),
+                )
+                if p.get("way") == "proxmox"
+                else tr(
+                    "Take a snapper snapshot of the root file system of {host} as the way "
+                    "back for its update",
+                    host=h(p),
+                )
+            ),
+        ),
+        "host.update_check": (
+            Category.PATCH,
+            lambda p: trn(
+                "Check {host} after the update: reboot it if the update asks for it, wait up to "
+                "{minutes} minute for its agent and its OpsTend node, and compare its failed "
+                "services with before. If the check fails, go back to the snapshot",
+                "Check {host} after the update: reboot it if the update asks for it, wait up "
+                "to {minutes} minutes for its agent and its OpsTend node, and compare its "
+                "failed services with before. If the check fails, go back to the snapshot",
+                host=h(p),
+                minutes=round(hostpower.PATIENCE / 60),
+                by="minutes",
+            ),
+        ),
+        "host.update_keep": (
+            Category.PATCH,
+            lambda p: tr(
+                "Keep the update of {host}: remove the snapshots of earlier updates; this "
+                "one stays as the way back until the next update proved good",
+                host=h(p),
+            ),
+        ),
+        "host.update_vote": (
+            Category.PATCH,
+            lambda p: tr(
+                "Take the vote of {node} away until the update of {host} proved good, so that "
+                "going back to the snapshot cannot make the cluster forget what it decided. "
+                "Another node votes in its place where one may; if {node} leads the cluster, "
+                "another controller takes over the lead and carries this job on",
+                node=_name(store, "node", p.get("node")),
+                host=h(p),
+            ),
+        ),
+        "host.update_vote_back": (
+            Category.PATCH,
+            lambda p: tr(
+                "Give {node} its vote back once it is healthy",
+                node=_name(store, "node", p.get("node")),
+            ),
+        ),
+        "host.update_apps_stop": (Category.PATCH, lambda p: _apps_stop_effect(store, p, h(p))),
+        "host.update_apps_start": (
+            Category.PATCH,
+            lambda p: tr(
+                "Start the applications on {host} again ({apps}) and check them",
+                host=h(p),
+                apps=_apps(store, p),
             ),
         ),
         "host.reboot": (Category.POWER, lambda p: hostpower.describe(store, p["host"], h(p))),
@@ -539,6 +713,21 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             Category.DEPLOY,
             lambda p: _configure_effect(store, p),
         ),
+        "workload.rewire": (
+            Category.DEPLOY,
+            lambda p: (
+                tr(
+                    "Give {workload} new keys for the services it uses (short interruption)",
+                    workload=w(p),
+                )
+                if p.get("rotate")
+                else tr(
+                    "Connect {workload} to the services it uses as they are now (short "
+                    "interruption). First tried on a copy of its data",
+                    workload=w(p),
+                )
+            ),
+        ),
         "workload.recover": (
             Category.RESCHEDULE,
             lambda p: (
@@ -589,20 +778,26 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "secrets.initialize": (
             Category.DEPLOY,
-            lambda p: tr(
+            lambda p: trn(
+                "Set up OpenBao: {shares} unseal key share, {threshold} needed; OpsTend gets an "
+                "AppRole of its own and gives the root token up",
                 "Set up OpenBao: {shares} unseal key shares, {threshold} needed; OpsTend gets "
                 "an AppRole of its own and gives the root token up",
                 shares=p.get("shares", 1),
                 threshold=p.get("threshold", 1),
+                by="shares",
             ),
         ),
         "secrets.move": (
             Category.DEPLOY,
-            lambda p: (
-                tr("Move the secrets of applications into OpenBao")
-                if p["to"] == "openbao"
-                else tr("Move the secrets of applications back into OpsTend's own store")
+            lambda p: tr(
+                "Move every secret of applications and services into OpenBao; each is read "
+                "back before its copy in the built-in store goes"
             ),
+        ),
+        "secrets.follow": (
+            Category.DEPLOY,
+            lambda p: tr("Reach OpenBao at its new address"),
         ),
         "model_service.start": (
             Category.DEPLOY,
@@ -615,7 +810,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     time=_minutes(p),
                 )
                 if not p.get("size")
-                else tr(
+                else trn(
+                    "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
+                    "{minutes} minute; the job shows how far the download is. Then run its checks",
                     "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
                     "{minutes} minutes; the job shows how far the download is. Then run its "
                     "checks",
@@ -623,15 +820,19 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     model=p.get("name") or p["model"],
                     size=p.get("size") or "?",
                     minutes=p.get("minutes") or 0,
+                    by="minutes",
                 )
                 if int(p.get("minutes") or 0) < 120
-                else tr(
+                else trn(
+                    "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
+                    "{hours} hour; the job shows how far the download is. Then run its checks",
                     "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
                     "{hours} hours; the job shows how far the download is. Then run its checks",
                     workload=w(p),
                     model=p.get("name") or p["model"],
                     size=p.get("size") or "?",
                     hours=-(-int(p.get("minutes") or 0) // 60),
+                    by="hours",
                 )
             ),
         ),
@@ -693,12 +894,32 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 workload=w(p),
             ),
         ),
+        "vulnerability_data.install": (
+            Category.SYSTEM,
+            lambda p: (
+                tr(
+                    "Install {adapter} on {host} as a system service, mirroring {ecosystems}, with "
+                    "a key OpsTend makes up and seals at once; backed up, updated and sealed like "
+                    "every application",
+                    adapter=p.get("adapter") or "advisories",
+                    host=_name(store, "host", p["host"]),
+                    ecosystems=str(p["ecosystems"]).replace(",", ", "),
+                )
+                if p.get("ecosystems")
+                else tr(
+                    "Install {adapter} on {host} as a system service, with a key OpsTend makes up "
+                    "and seals at once; backed up, updated and sealed like every application",
+                    adapter=p.get("adapter") or "advisories",
+                    host=_name(store, "host", p["host"]),
+                )
+            ),
+        ),
         "vulnerability_data.load": (
             Category.DEPLOY,
             lambda p: tr(
                 "Wait until {workload} has loaded its vulnerability data for the first time "
-                "(several gigabytes, this can take long); the security scan keeps using what "
-                "it uses now",
+                "(up to 1.5 GB to download, less without Ubuntu; this can take an hour); until "
+                "then the security scan keeps using what it uses now",
                 workload=w(p),
             ),
         ),
@@ -711,8 +932,8 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 )
                 if p["settings"].get("provider") == "managed"
                 else tr(
-                    "Let the security scan ask osv.dev, the CISA KEV catalog and EPSS "
-                    "directly again"
+                    "Stop using a vulnerability data service: from then on the scan finds "
+                    "no new flaws and says so"
                 )
             ),
         ),
@@ -775,7 +996,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     time=_minutes(p),
                 )
                 if not p.get("size")
-                else tr(
+                else trn(
+                    "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
+                    "{minutes} minute; the job shows how far the download is. Then run its checks",
                     "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
                     "{minutes} minutes; the job shows how far the download is. Then run its "
                     "checks",
@@ -783,15 +1006,19 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     model=p.get("name") or p.get("model") or "?",
                     size=p.get("size") or "?",
                     minutes=p.get("minutes") or 0,
+                    by="minutes",
                 )
                 if int(p.get("minutes") or 0) < 120
-                else tr(
+                else trn(
+                    "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
+                    "{hours} hour; the job shows how far the download is. Then run its checks",
                     "Wait until {workload} has downloaded {model} ({size}) and answers, up to "
                     "{hours} hours; the job shows how far the download is. Then run its checks",
                     workload=w(p),
                     model=p.get("name") or p.get("model") or "?",
                     size=p.get("size") or "?",
                     hours=-(-int(p.get("minutes") or 0) // 60),
+                    by="hours",
                 )
             ),
         ),
@@ -814,7 +1041,10 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "workload.remove": (
             Category.DEPLOY,
             lambda p: (
-                tr("Remove {workload} and delete its data", workload=w(p))
+                tr(
+                    "Remove {workload} and delete its data and its backups on your machines",
+                    workload=w(p),
+                )
                 if p.get("purge")
                 else tr("Remove {workload}; keep its data", workload=w(p))
             ),
@@ -864,7 +1094,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "adapter.build": (
             Category.DEPLOY,
-            lambda p: tr(
+            lambda p: trn(
+                "Let {model} write an adapter for {name} and test it in sealed sandboxes, up to "
+                "{count} attempt",
                 "Let {model} write an adapter for {name} and test it in sealed sandboxes, up to {count} attempts",
                 model=(store.get("adapter_build", p["build"]) or {}).get("model"),
                 name=_name(store, "adapter_build", p["build"]),
@@ -967,6 +1199,10 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         k: (s.get("workload", p["workload"]) or {}).get(k)
         for k in ("services", "settings", "secrets", "host_id")
     },
+    "workload.rewire": lambda p, s: {
+        k: (s.get("workload", p["workload"]) or {}).get(k)
+        for k in ("services", "uses", "wiring", "host_id")
+    },
     # What is switched to HTTPS is the application as it runs and its adapter as it is.
     "vulnerability_data.https": lambda p, s: [
         {
@@ -996,6 +1232,11 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "model_service.forget": lambda p, s: _ai_facts(s),
     "workload.offsite_push": _backup_facts,
     "workload.offsite_fetch": lambda p, s: [p.get("snapshot"), s.get("node", p["node"]) and True],
+    # Where the service goes, and that the name is still free.
+    "vulnerability_data.install": lambda p, s: [
+        (s.get("host", p["host"]) or {}).get("address"),
+        (s.get("workload", p["workload"]) or {}).get("state"),
+    ],
     "workload.deploy": lambda p, s: {
         k: v
         for k, v in (s.get("workload", p["workload"]) or {}).items()
@@ -1023,7 +1264,17 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "host.patch": lambda p, s: sorted(
         u["id"] for u in s.list("update") if u["target"] == p["host"]
     ),
+    # Another way back since the preview (a guest moved, snapper went away, another node
+    # or other applications on the machine): ask again.
+    "host.update_snapshot": lambda p, s: _way_facts(p, s),
 }
+
+
+def _way_facts(p: dict[str, Any], s: Store) -> Any:
+    from opstend.updates import host_way_back
+
+    found = host_way_back.find(s, p["host"])
+    return [found.way, found.guest, found.node, found.lend, found.apps]
 
 
 def not_live_because(action: str) -> str:
@@ -1120,7 +1371,7 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
             describe: Callable[[dict[str, Any]], str] = describe,
         ) -> FunctionAction:
             async def execute(params: dict[str, Any], ctx: Context) -> dict[str, Any]:
-                if real in WITH_JOB:  # it says on its job how far it is
+                if real in WITH_JOB or real in REBUILDS:  # it says on its job how far it is
                     params = {**params, "job": ctx.job.id}
                 return await backend.call(real, params)
 
@@ -1264,6 +1515,11 @@ class DemoBackend:
             svc["health"] = Health.OK
             s.put("service", p["service"], svc)
             return {}
+        if action in ("host.update_snapshot", "host.update_check", "host.update_keep",
+                      "host.update_vote", "host.update_vote_back", "host.update_apps_stop",
+                      "host.update_apps_start"):  # fmt: skip
+            await self._wait()
+            return {}
         if action == "host.patch":
             await self._wait(3)
             done = [
@@ -1365,6 +1621,7 @@ class DemoBackend:
             return {}
         if action == "workload.power":
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
+            doc["keep_stopped"] = p["action"] == "stop"
             s.put("workload", doc["id"], doc)
             for g in s.list("guest"):
                 if f"opstend.workload={doc['id']}" in g.get("tags", []):
@@ -1409,6 +1666,10 @@ class DemoBackend:
             for g in s.list("guest"):
                 if f"opstend.workload={doc['id']}" in g.get("tags", []):
                     s.delete("guest", g["id"])
+            if p.get("purge"):  # its backups go with its data
+                for b in s.list("backup"):
+                    if b.get("workload_id") == doc["id"]:
+                        s.delete("backup", b["id"])
             doc["state"] = "removed"
             s.put("workload", doc["id"], doc)
         return {}
@@ -1505,29 +1766,51 @@ class LiveBackend:
         self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
+        self.uses: Any = None  # set by the runtime: (what, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
         self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
+        self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
 
-    async def _secrets_first(self, workload_id: str) -> None:
+    # How long a job waits for OpenBao before it gives up (OpsTend restarts OpenBao, or
+    # starts it on another host from its backup, meanwhile).
+    secrets_patience = 900.0
+    secrets_poll = 15.0
+
+    async def _secrets_first(self, workload_id: str, job_id: str | None = None) -> None:
         """Read every secret an application needs before anything of it is taken down:
         when its secrets are in OpenBao and OpenBao cannot be reached or is sealed, the
-        job stops here, and the application keeps running as it was.
+        job waits here and says why on the job; the application keeps running as it was.
+        If OpenBao does not come back in time, the job stops without changing anything.
         """
         doc = self.store.get("workload", workload_id) or {}
-        for secret_id in set((doc.get("secrets") or {}).values()):
+        until = time.monotonic() + self.secrets_patience
+        while True:
             try:
-                await asyncio.to_thread(self.vault.check, str(secret_id))
-            except KeyError:
-                continue  # removed with the application; its own step says so
+                for secret_id in set((doc.get("secrets") or {}).values()):
+                    try:
+                        await asyncio.to_thread(self.vault.check, str(secret_id))
+                    except KeyError:
+                        continue  # removed with the application; its own step says so
+                return
             except RuntimeError as exc:  # OpenBao unreachable or sealed, a key missing
-                raise RuntimeError(
-                    tr(
-                        "The secrets of this application cannot be read, so nothing was "
-                        "changed and it keeps running: {reason}",
-                        reason=str(exc),
+                if time.monotonic() >= until:
+                    raise RuntimeError(
+                        tr(
+                            "The secrets of this application cannot be read, so nothing was "
+                            "changed and it keeps running: {reason}",
+                            reason=str(exc),
+                        )
+                    ) from exc
+                if job_id and self.progress is not None:
+                    await self.progress(
+                        job_id,
+                        tr(
+                            "Waiting for OpenBao, which keeps the secrets of this "
+                            "application; it keeps running meanwhile: {reason}",
+                            reason=str(exc),
+                        ),
                     )
-                ) from exc
-        self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
+                await asyncio.sleep(self.secrets_poll)
 
     async def _router_rules(self, host_id: str) -> None:
         """Show a router's rules as they are now, not only after the next inventory."""
@@ -1569,16 +1852,18 @@ class LiveBackend:
 
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         result = await self._call(action, p)
+        await follow_secrets(self.secrets, action, p)
         if action in ENTRY_FOLLOWS and p.get("workload") and self.entry is not None:
             # The public entry follows an application that was built again or moved.
             await self.entry("follow", action, p, result)
         await follow_vulnerability(self.vulnerability, action, p)
         await follow_model_service(self.model_service, action, p)
+        await follow_uses(self.uses, action, p)
         return result
 
     async def _call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         if action in REBUILDS and p.get("workload"):
-            await self._secrets_first(p["workload"])
+            await self._secrets_first(p["workload"], p.get("job"))
             if self.secret_access is not None:
                 # The node the application goes to may read its secrets before it starts.
                 await self.secret_access()
@@ -1667,14 +1952,30 @@ class LiveBackend:
         if action == "host.reboot":
             return await self._reboot(p)
         if action == "host.patch":
-            host = self.linux[p["host"]]
-            await host.detect()
-            await host.upgrade(security_only=bool(p.get("security_only")))
-            return {"reboot": await host.reboot_required()}
+            return await self.host_updates().patch(p)
+        if action == "host.update_snapshot":
+            return await self.host_updates().take(p)
+        if action == "host.update_check":
+            return await self.host_updates().check(p)
+        if action == "host.update_keep":
+            return await self.host_updates().keep(p)
+        if action == "host.update_vote":
+            return await self.host_updates().lend(p)
+        if action == "host.update_vote_back":
+            return await self.host_updates().give_back(p)
+        if action == "host.update_apps_stop":
+            return await self.host_updates().stop_apps(p)
+        if action == "host.update_apps_start":
+            return await self.host_updates().start_apps(p)
         if action.startswith("network.") and action not in NOT_YET_LIVE:
             source, target = self.source_for(action, p)
             return await source.act(Action(action.removeprefix("network.")), target, p)
         raise RuntimeError(tr("{action} is not available on live systems yet", action=action))
+
+    def host_updates(self) -> Any:
+        from opstend.updates.host_update_ops import HostUpdates
+
+        return HostUpdates(self)
 
     def source_for(self, action: str, p: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
         """The network source that makes this change, and the stored device or client it
@@ -1722,6 +2023,8 @@ class LiveBackend:
             raise RuntimeError(tr("This node is not part of the cluster any more."))
         name = node.get("name", node_id)
         if node.get("version") == version:
+            if self._may_move_python(node):
+                return await self._move_python(node_id, version)
             return {"already": True}
         if "self-update" not in node.get("features", []):
             raise RuntimeError(
@@ -1762,6 +2065,9 @@ class LiveBackend:
             await asyncio.sleep(self.update_every)
             node = self.store.get("node", node_id) or {}
             if node.get("version") == version and node.get("state") == "healthy":
+                if self._may_move_python(node):
+                    # Updated by its earlier version's code, on that version's Python.
+                    return {"updated": True, **await self._move_python(node_id, version)}
                 return {"updated": True}
             told = node.get("update_result") or {}
             if told.get("version") == version and told.get("at", "") > before and not told["ok"]:
@@ -1780,6 +2086,44 @@ class LiveBackend:
                 version=version,
             )
         )
+
+    @staticmethod
+    def _may_move_python(node: dict[str, Any]) -> bool:
+        from opstend.updates import selfupdate
+
+        return selfupdate.RUNTIME_FEATURE in node.get("features", []) and selfupdate.should_move(
+            node.get("python")
+        )
+
+    async def _move_python(self, node_id: str, version: str) -> dict[str, Any]:
+        """Ask a node to install the version it runs again, on OpsTend's current Python.
+        Its old environment stays, so it goes back if the new one does not answer. Not
+        getting there leaves the node as it is, on the same version: that is said, but
+        the update of the fleet goes on.
+        """
+        from opstend.updates import selfupdate
+
+        node = self.store.get("node", node_id) or {}
+        was = str((node.get("python") or {}).get("version", "?"))
+        before = (node.get("update_result") or {}).get("at", "")
+        try:
+            started = await self.node_update(node_id, version)
+        except (httpx.HTTPError, OSError) as exc:
+            return {"python": was, "python_kept": str(exc)[:200]}
+        if started.get("code") != 0:
+            return {"python": was, "python_kept": str(started.get("output", ""))[-300:]}
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.update_patience
+        while loop.time() < deadline:
+            await asyncio.sleep(self.update_every)
+            node = self.store.get("node", node_id) or {}
+            now = (node.get("python") or {}).get("version")
+            if now == selfupdate.PYTHON and node.get("state") == "healthy":
+                return {"python": now}
+            told = node.get("update_result") or {}
+            if told.get("version") == version and told.get("at", "") > before and not told["ok"]:
+                return {"python": was, "python_kept": str(told.get("message", ""))[:300]}
+        return {"python": was, "python_kept": "the node did not report a new Python in time"}
 
     def _adapters(self) -> dict[str, Any]:
         from opstend.workloads.catalog import Adapter, load_builtin
@@ -1832,6 +2176,25 @@ class LiveBackend:
             if doc.get("has_data") and doc.get("host_id") == host_id:
                 if gone := await missing_data(wl, runner):
                     raise RuntimeError(data_is_gone(gone))
+            if p.get("fresh") and (
+                refusal := await manager.port_refusal(
+                    wl, host, runner, [x for x in peers.values() if x.id != wl.id]
+                )
+            ):
+                # A new installation: a port taken since the preview is refused as the
+                # preview would. (Copies of an application deploy next to it: not here.)
+                doc = i18n.with_text(doc, "message", refusal)
+                doc["state"] = "failed"
+                await self._save_workload(doc)
+                raise RuntimeError(refusal)
+            wiring: dict[str, Any] = {}
+            if wl.uses and self.uses is not None:
+                # The services it uses: their address and a key of its own. A required
+                # one that is not there stops the start; the others are connected later.
+                wiring = await self.uses("wire", {"workload": wl.id, "host": host_id})
+                doc.update(wiring["fields"])
+                wl = Workload.model_validate(doc)
+                manager.restore_checks(wl, self._adapters())
             doc.update(state="deploying", host_id=host_id)
             await self._save_workload(doc)
             # A first start that takes long (a model service downloads gigabytes first):
@@ -1851,14 +2214,18 @@ class LiveBackend:
 
             doc["pins"] = {**wl.pins, **await updates.pins(wl, runner)}
             doc["has_data"] = any(s.volumes for s in wl.services)
+            if wiring:
+                await self.uses("done", wiring)
             failed = [t for t in doc["tests"] if not t["ok"]]
             if failed:
                 doc["state"] = "failed"
             elif later:
                 doc["state"] = "deploying"  # not watched until its own checks pass
                 doc["tests"] = wl.tests
-                doc["message"] = tr(
-                    "Started. Its first start takes long; its job shows how far it is."
+                doc = i18n.with_text(
+                    doc,
+                    "message",
+                    tr("Started. Its first start takes long; its job shows how far it is."),
                 )
             else:
                 doc["state"] = "testing" if wl.environment == "sandbox" else "running"
@@ -1868,17 +2235,24 @@ class LiveBackend:
             return {"later": True} if later else {}
         if action == "workload.move":
             return await self._move(wl, doc, p)
-        names = [wl.container(s.name) for s in wl.services]
         if action == "workload.power":
-            await runner.run(["podman", p["action"], *names], timeout=300)
+            await self._power(wl, runner, p["action"])
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
+            doc["keep_stopped"] = p["action"] == "stop"
         elif action == "workload.test":
             doc["tests"] = await manager.smoke_tests(wl, runner)
         elif action == "workload.remove":
             await manager.remove(wl, runner, bool(p.get("purge")))
             doc["state"] = "removed"
+            if wl.wiring and self.uses is not None:
+                # Its keys are switched off at the services and their secrets deleted,
+                # whether its data stays or not: a key is made again if it comes back.
+                doc.update(await self.uses("unwire", {"workload": wl.id}))
             if p.get("purge"):
                 doc["has_data"] = False
+                # Its data includes its backups on your machines, wherever they are.
+                await self._save_workload(doc)
+                return dict(await self.backup_ops().purge(wl))
         await self._save_workload(doc)
         return {}
 
@@ -1915,22 +2289,119 @@ class LiveBackend:
         doc["state"] = "failed" if failed else "running"
         await self._save_workload(doc)
         if failed:
-            raise RuntimeError(tr("{count} check(s) failed", count=len(failed)))
+            raise RuntimeError(
+                trn("{count} check failed", "{count} checks failed", count=len(failed))
+            )
         return {"seconds": seconds}
 
     async def _repair_workload(self, svc: dict[str, Any]) -> dict[str, Any]:
         """Restart an application; deploy it again if containers are gone. Then check it."""
-        from opstend.core.models import Host
-        from opstend.workloads import manager
-        from opstend.workloads.backups import data_is_gone, missing_data
-        from opstend.workloads.models import Workload
-        from opstend.workloads.plan import container_names, match_devices, podman_plan
+        redeployed = await self.repair(svc["workload_id"])
+        # Judge the repaired application by new checks, not by the old failures.
+        await self.write(
+            {"op": "put", "kind": "service", "id": svc["id"], "data": {**svc, "checks": []}}
+        )
+        return {"redeployed": redeployed}
 
-        doc = self.store.get("workload", svc["workload_id"])
+    async def repair(self, workload_id: str) -> bool:
+        """Restart an application on its host, or deploy it again from its stored
+        definition if containers are gone, then run its checks. Whether it was deployed
+        again. Writes nothing to the cluster's data (also used while cut off, see island).
+        """
+        from opstend.workloads import manager
+        from opstend.workloads.models import Workload
+
+        doc = self.store.get("workload", workload_id)
         if doc is None:
             raise RuntimeError(tr("The application no longer exists."))
         wl = Workload.model_validate(doc)
         manager.restore_checks(wl, self._adapters())
+        return await self._start_app(wl)
+
+    async def _power(self, wl: Any, runner: Any, what: str) -> None:
+        """Start, stop or restart every container of an application: its outbound proxy
+        and its entries as well. A stop holds through a restart of the machine: the
+        containers lose the restart policy `always`, with which podman-restart.service
+        would start them at boot (also after a stop by hand); a start gives it back.
+        """
+        from opstend.workloads.move import start_all
+        from opstend.workloads.plan import container_names
+
+        names = container_names(wl)
+        if what == "stop":
+            await runner.run(["podman", "stop", *reversed(names)], timeout=300)
+            await self._restart_policy(wl, runner, names, "no")
+            return
+        await self._restart_policy(wl, runner, names, "always")
+        if what == "restart":
+            await runner.run(["podman", "restart", *names], timeout=300)
+        else:
+            await start_all(runner, names, wl.network_name)
+
+    async def _restart_policy(self, wl: Any, runner: Any, names: list[str], policy: str) -> None:
+        """Podman 5.1 and later change it in place. Before (Ubuntu 24.04, Debian 12), or
+        where the host's agent is older and refuses `podman update`, the containers are
+        created again from the application's definition, with the same volumes: stopped
+        ones only created, with `always` started."""
+        for name in names:
+            try:
+                changed = await runner.run(
+                    ["podman", "update", f"--restart={policy}", name], check=False, timeout=60
+                )
+                done = changed.code == 0
+            except PermissionError:
+                done = False
+            if not done:
+                await self._recreate(
+                    wl, runner, start=policy == "always", restart=policy, keep_secrets=True
+                )
+                return
+
+    async def _recreate(
+        self,
+        wl: Any,
+        runner: Any,
+        start: bool = True,
+        restart: str = "always",
+        keep_secrets: bool = False,
+    ) -> None:
+        """Create an application's containers again from its stored definition.
+
+        `keep_secrets`: only the restart policy changes, so the application's secrets that
+        are on the host already stay as they are. A stop or start then never needs OpenBao,
+        which may be down meanwhile.
+        """
+        from opstend.core.models import Host
+        from opstend.workloads import manager
+        from opstend.workloads.models import Workload
+        from opstend.workloads.plan import match_devices, podman_plan
+
+        host = Host.model_validate(self.store.get("host", wl.host_id))
+        devices, missing = match_devices(wl.devices, host.devices, wl.id)
+        if missing:
+            raise RuntimeError("; ".join(missing))
+        peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        plan = podman_plan(wl, wl.bind(host.address), devices, peers, start, restart)
+        if keep_secrets:
+            kept = []
+            for cmd in plan:
+                if cmd.stdin_secret and cmd.secret:
+                    there = await runner.run(
+                        ["podman", "secret", "exists", cmd.secret], check=False
+                    )
+                    if there.code == 0:
+                        continue
+                kept.append(cmd)
+            plan = kept
+        await manager.execute(plan, runner, self.vault)
+
+    async def _start_app(self, wl: Any) -> bool:
+        """Start an application again, or deploy it again where its containers are gone
+        (its volumes stay). Then check it. Says whether it was deployed again."""
+        from opstend.workloads import manager
+        from opstend.workloads.backups import data_is_gone, missing_data
+        from opstend.workloads.plan import container_names
+
         if not wl.host_id or wl.host_id not in self.linux:
             raise RuntimeError(tr("No managed Linux host for this workload"))
         runner = self.linux[wl.host_id].runner
@@ -1940,21 +2411,11 @@ class LiveBackend:
         if redeployed:
             if gone := await missing_data(wl, runner):
                 raise RuntimeError(data_is_gone(gone))
-            host = Host.model_validate(self.store.get("host", wl.host_id))
-            devices, missing = match_devices(wl.devices, host.devices, wl.id)
-            if missing:
-                raise RuntimeError("; ".join(missing))
-            peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
-            plan = podman_plan(wl, wl.bind(host.address), devices, peers)
-            await manager.execute(plan, runner, self.vault)
+            await self._recreate(wl, runner)
         failed = [t for t in await manager.smoke_tests(wl, runner) if not t["ok"]]
         if failed:
             raise RuntimeError(manager.checks_failed(failed))
-        # Judge the repaired application by new checks, not by the old failures.
-        await self.write(
-            {"op": "put", "kind": "service", "id": svc["id"], "data": {**svc, "checks": []}}
-        )
-        return {"redeployed": redeployed}
+        return redeployed
 
     def _side(self, host_id: str) -> tuple[Any, Any]:
         """A host that runs OpsTend itself: where data can be copied from and to."""
@@ -1988,6 +2449,7 @@ class LiveBackend:
             restore_checks=lambda w: manager.restore_checks(w, self._adapters()),
             adapters=self._adapters,
             say=say,
+            secret_access=self.secret_access,
         )
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
@@ -2021,6 +2483,8 @@ class LiveBackend:
                 current, running_adapter(self.store, current.id), p["settings"], p["secrets"]
             )
             return dict(await ops.configure(current, target))
+        if action == "workload.rewire":
+            return await self._rewire(ops, p)
         if action == "workload.backup":
             record = await ops.backup(p["workload"], p.get("kind") or "manual")
             return {"backup": record.id, "bytes": record.bytes, "downtime_s": record.downtime_s}
@@ -2032,6 +2496,27 @@ class LiveBackend:
             return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"]))
         await ops.delete(p["backup"])
         return {}
+
+    async def _rewire(self, ops: Any, p: dict[str, Any]) -> dict[str, Any]:
+        """Give an application the services it uses as they are now (new address, new
+        authority, a service installed since, new keys), on the careful path of every
+        change of an application: tried on a copy of its data, then switched, or back."""
+        from opstend.workloads.models import Workload
+
+        if self.uses is None:
+            raise RuntimeError(tr("This system cannot connect applications to services."))
+        current = ops.running(p["workload"])
+        made = await self.uses(
+            "wire", {"workload": current.id, "rotate": bool(p.get("rotate")), "plan": True}
+        )
+        target = Workload.model_validate({**current.model_dump(mode="json"), **made["fields"]})
+        try:
+            result = dict(await ops.configure(current, target))
+        except Exception:
+            await self.uses("undo", made)
+            raise
+        await self.uses("done", made)
+        return {**result, "connected": len(target.wiring)}
 
     async def _move(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import move as moving
@@ -2052,6 +2537,12 @@ class LiveBackend:
         if missing:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        from opstend.workloads import manager
+
+        if refusal := await manager.port_refusal(
+            moved, target_host, target.runner, [x for x in peers.values() if x.id != wl.id]
+        ):
+            raise RuntimeError(refusal)  # nothing is copied yet
         before = doc["state"]
         await self._save_workload({**doc, "state": "moving"})
         try:
@@ -2146,6 +2637,9 @@ class LiveBackend:
         )
 
     reboot_patience = hostpower.PATIENCE
+    vote_patience = 180.0  # how long a controller may take to hand over its vote
+    poll = 1.0
+    consensus: Any = None  # set by the runtime: the node's Raft (who stored what)
 
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
         if action == "host.reboot":
@@ -2191,12 +2685,24 @@ class LiveBackend:
 
     reversible = frozenset(
         {"adapter.build", "vpn.access", "network.port_profile", "workload.close", "secrets.move",
+         "secrets.initialize",
          "router.block", "router.unblock", "model_service.connect", "model_service.forget",
          "vulnerability_data.connect", "vulnerability_data.https", "vulnerability_data.use",
+         "host.update_snapshot", "host.patch", "host.update_vote", "host.update_apps_stop",
          *ENTRY_REVERSIBLE}
     )  # fmt: skip
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
+        if action in ("host.update_snapshot", "host.patch"):
+            # Both go back to the snapshot of their job, once; without one the update stays.
+            await self.host_updates().go_back(p["host"], result.get("job"))
+            return
+        if action == "host.update_apps_stop":  # after going back, or if nothing changed
+            await self.host_updates().start_apps({**p, "job": result.get("job")})
+            return
+        if action == "host.update_vote":
+            await self.host_updates().give_back({**p, "job": result.get("job")}, wait=False)
+            return
         if action in ("model_service.connect", "model_service.forget") and "before" in result:
             await self.model_service("undo:" + action, result)
             return
@@ -2208,8 +2714,11 @@ class LiveBackend:
             await self.vulnerability("undo:" + action, result)
             return
         if action == "secrets.move":
-            back = "builtin" if p["to"] == "openbao" else "openbao"
-            await self.secrets("secrets.move", {"to": back})
+            # The way back of moving an updated fleet's secrets: as they were before.
+            await self.secrets("secrets.move", {"to": "builtin"})
+            return
+        if action == "secrets.initialize":
+            await self.secrets("undo:secrets.initialize", result)
             return
         if action in (
             "entry.image", "publication.publish", "publication.withdraw", "publication.remove"

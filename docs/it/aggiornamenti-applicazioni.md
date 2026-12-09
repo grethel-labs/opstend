@@ -35,6 +35,95 @@ l'aggiornamento si ferma prima che cambi qualcosa e lo dice. Un'immagine indicat
 digest (quella di ogni servizio di sistema) resta indicata così dopo l'aggiornamento;
 una indicata dal solo tag mantiene il suo tag ed esegue il digest approvato.
 
+## Note di rilascio e avvisi di sicurezza
+
+In **Versioni**, nella pagina di un'applicazione, ogni versione offerta (tranne una
+ricostruzione) ha le sue **note di rilascio**: le release del repository sorgente
+dell'applicazione dopo la versione in esecuzione e fino a quella offerta, chiuse, le più
+recenti per prime. Sopra, gli **avvisi di sicurezza** del software dell'applicazione stessa
+che riguardano la versione in esecuzione.
+
+**Da dove viene la sorgente.** Dall'etichetta o dall'annotazione
+`org.opencontainers.image.source` dell'immagine in esecuzione, letta dal suo registry. Senza
+di essa, da `origin` o `homepage` dell'adattatore quando indicano un repository GitHub, e
+solo per il software proprio dell'adattatore: l'adattatore ha un solo servizio, oppure
+l'immagine ha il nome del repository (un database accanto no). Un'etichetta che indica un
+repository che si limita a impacchettare il software non è la sua sorgente: quelle delle
+immagini ufficiali di Docker (`docker.io/library/…`, costruite in `docker-library/…` e
+repository simili), `bitnami/containers`
+e `linuxserver/docker-…`. Allora si chiede all'adattatore come sopra; altrimenti la scheda
+dice che l'etichetta indica un repository di pacchettizzazione.
+
+Ogni versione offerta (tranne una ricostruzione) mostra o le sue note di rilascio o perché
+non ce ne sono: nessuna sorgente, un repository di pacchettizzazione, una sorgente fuori da
+GitHub, un repository senza release per queste versioni, non ancora lette per questa
+versione, o il motivo per cui l'ultima ricerca non è riuscita.
+
+**Quali release appartengono a una versione.** Il tag di una release indica una versione
+(`v1.2.3`, `1.2.3`, `release-1.2.3`, `app@1.2.3`); le pre-release, le bozze e i tag che non
+sono versioni restano fuori. Una versione viene confrontata fin dove il tag dell'immagine la
+indica: dopo il tag `1` viene `2.0.0`, fino al tag `2` arriva ogni `2.x`. Con più di otto
+release in mezzo, si mostrano le sette più recenti e la prima dopo la versione in
+esecuzione, e le altre vengono contate.
+
+**Come vengono lette.** Il nodo guida le legge quando cerca nuove versioni, tramite l'API di
+GitHub (le 100 release più recenti). Senza account GitHub risponde a 60 richieste all'ora
+per indirizzo; quando sono esaurite, legge invece il feed Atom delle release, che elenca le
+dieci più recenti, e lo dice. Le risposte vengono conservate sei ore in
+`cache/upstream.json` nella sua cartella dei dati (al massimo 400) e richieste di nuovo con
+il loro ETag. Ogni richiesta ha un tempo limite di 15 secondi e al massimo 4 MB.
+
+**Solo testo semplice.** Le note di rilascio sono testi scritti da altri. OpsTend le
+conserva come testo semplice (l'HTML del feed diventa testo), al massimo 3.000 caratteri per
+release con un link al resto, e non le dà mai a un modello. L'app non le mostra mai come
+HTML: mostra una piccola parte del loro Markdown con elementi propri (titoli, elenchi,
+citazioni e riquadri di GitHub con un'etichetta semplice, codice, e link solo a indirizzi
+https, che mostrano dove portano), e tutto il resto come testo.
+
+**Righe evidenziate.** Le righe vengono evidenziate da regole fisse di parole chiave, senza
+modello; il riepilogo delle note chiuse dice che cosa menzionano:
+
+| Evidenziazione | Una riga menziona (maiuscole o minuscole) |
+| --- | --- |
+| Modifica incompatibile | *breaking*, *backward(s) incompatible*, *incompatible*, *no longer supported*, *removed support*, *drop(ped/s) support*, *action required* |
+| Migrazione | *migrate(s/d)*, *migration(s)*, *migrating*, *upgrade guide/notes/steps/instructions*, *schema change*, *manual step(s)/action/intervention*, *before upgrading* |
+| Sicurezza | *security*, un identificativo CVE o GHSA, *vulnerab…*, *XSS*, *CSRF*, *SSRF*, *RCE*, *injection*, *exploit…* |
+
+**Avvisi.** Per la versione in esecuzione, OpsTend chiede al
+[servizio di dati sulle vulnerabilità](dati-di-vulnerabilita.md) gli avvisi di sicurezza
+pubblicati del repository su GitHub e le voci di OSV per il repository al tag della
+versione, e conta una falla una volta sola. Il servizio interroga GitHub e api.osv.dev e
+conserva ogni risposta per sei ore; OpsTend non interroga nessuno dei due da sé. Ognuno dice quale versione lo corregge e se lo fa quella offerta.
+Vengono associati solo a una versione **esatta**: l'etichetta
+`org.opencontainers.image.version` dell'immagine quando concorda con il tag, oppure un tag
+con tre numeri. Un tag come `1`, che si sposta a ogni release, non è esatto; la scheda lo
+dice.
+
+Ogni avviso diventa un **rilievo** dell'applicazione, dello stesso tipo di quelli della
+scansione delle immagini, alla prossima [scansione di sicurezza](sicurezza.md): ordinato
+con gli altri secondo il catalogo KEV, l'EPSS e se internet raggiunge l'applicazione. Quando
+gli avvisi non si sono potuti leggere, restano i rilievi noti prima.
+
+**Che cosa cambia per gli aggiornamenti.** Un avviso non installa mai nulla che non si
+installerebbe comunque:
+
+- Un aggiornamento offerto che ne corregge uno lo dice nel suo motivo (*Corregge gli avvisi
+  di sicurezza …*). È un aggiornamento di sicurezza: se aspetta la finestra di
+  manutenzione segue
+  l'[impostazione per gli aggiornamenti di sicurezza](gestione.md#quando-si-installano-gli-aggiornamenti-di-sicurezza);
+  per impostazione predefinita una falla notoriamente sfruttata non aspetta. Se si installa
+  da solo o chiede resta come descritto sopra.
+- Una versione più recente o principale che sceglie solo una persona, e che corregge un
+  avviso che nessun'altra offerta corregge, viene proposta come operazione **che aspetta
+  sempre la tua approvazione**, con ciò che corregge e il consiglio di leggere prima le sue
+  note di rilascio. La stessa impostazione può renderla urgente; non si installa
+  comunque mai da sola. *Non proporre da solo* disattiva questo.
+
+**Senza internet.** Nient'altro ne dipende: la ricerca di nuove versioni funziona come
+prima, e la scheda dice perché non ci sono note né avvisi (*Non è stato possibile
+recuperare le note di rilascio: …*, *GitHub non ha nessun repository …*, *Le note di
+rilascio vengono lette solo da GitHub; questa immagine proviene da …*).
+
 ## Aggiornamenti dell'adattatore
 
 Un'applicazione conserva la definizione dell'[adattatore](../adapters.md) con cui è stata
@@ -192,9 +281,11 @@ Postgres 17; i container in esecuzione non sono mai stati toccati.
 - L'applicazione non è disponibile tra il passo 3 e la fine del passo 4.
 - Decidono i controlli. Una nuova versione che risponde ma si comporta male non viene
   notata.
-- I passi che un produttore vuole fatti a mano tra una versione e l'altra non sono noti a
-  OpsTend: leggi le note di rilascio prima delle versioni più recenti e principali.
-- Le note di rilascio e gli avvisi di sicurezza delle applicazioni non vengono ancora
-  letti.
+- I passi che un produttore vuole fatti a mano tra una versione e l'altra non li esegue
+  OpsTend: leggi le note di rilascio in **Versioni** prima delle versioni più recenti e
+  principali.
+- Le note di rilascio vengono lette solo da GitHub, non da altre piattaforme (GitLab,
+  Codeberg) né da file di modifiche di un repository; gli avvisi solo per una versione in
+  esecuzione nota con esattezza.
 - Le immagini si trovano tramite i tag del loro registry; un software senza tag di
   versione riceve solo ricostruzioni.

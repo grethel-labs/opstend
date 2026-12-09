@@ -59,7 +59,11 @@ def test_the_machine_s_mode_decides_what_is_proposed():
          update("linux:debian", True), update("linux:arch", True)],
     )  # fmt: skip
     assert set(found) == {"linux:alpine", "linux:debian"}
-    assert found["linux:alpine"].steps[0].params == {"host": "linux:alpine", "security_only": False}
+    assert found["linux:alpine"].steps[0].params == {
+        "host": "linux:alpine",
+        "security_only": False,
+        "way_back": "",
+    }
     assert found["linux:debian"].steps[0].params["security_only"] is True
     assert found["linux:alpine"].category == "patch"  # it runs in the maintenance window
 

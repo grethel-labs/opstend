@@ -55,8 +55,8 @@ dich nur, wenn ein Mensch entscheiden soll.**
   benannte Hosts beschränkt oder an.
 - **Findet Schwachstellen.** Rechner und Images der Anwendungen werden gescannt und die Befunde
   danach geordnet, was aktiv ausgenutzt wird (CISA KEV), wie wahrscheinlich es ist (EPSS) und ob
-  der Dienst von außen erreichbar ist. Die Daten kommen aus öffentlichen Quellen oder von
-  OpsTends eigenem [Advisories-Dienst](https://github.com/grethel-labs/advisories), der auch ohne
+  der Dienst von außen erreichbar ist. Die Daten kommen von OpsTends
+  eigenem [Advisories-Dienst](https://github.com/grethel-labs/advisories), den OpsTend selbst einrichtet und der auch ohne
   Internet arbeitet. Ein Scan, der nicht laufen konnte, ist ein Befund, nie „alles in Ordnung“.
 - **Sieht das ganze Netz.** UniFi, OPNsense, OpenWrt, MikroTik, SNMP-Switches und Linux-Router –
   mehrere zugleich, verbunden über MAC-Adresse, LLDP und Adresse – zusammen mit Proxmox-Bridges,

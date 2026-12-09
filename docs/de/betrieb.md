@@ -27,6 +27,22 @@ Rechner an einem Ort, richte auch [Speicher außerhalb der Flotte](backups.md#au
 ein: OpsTends neueste Kopie geht dann mit den Backups deiner Anwendungen dorthin. Siehe
 [Wiederherstellung nach einem Ausfall](wiederherstellung.md).
 
+## Voraussetzungen
+
+Gemessen auf einer Installation mit einem Rechner und 1 GB Arbeitsspeicher:
+
+- **OpsTend** selbst (Web-App, Automatik und der Root-Agent) brauchte etwa 250 MB: der
+  Dienst etwa 180 MB, der Agent etwa 75 MB. Ein Controller einer größeren Flotte braucht
+  mehr (gemessen wurden etwa 350 MB auf einem mit mehreren Rechnern und Anwendungen).
+- **OpenBao**, der Geheimnisdienst, den OpsTend betreibt, brauchte geöffnet etwa 25 MB
+  und mit Hunderten Geheimnissen in der Spitze unter 50 MB; OpsTend reserviert 128 MB
+  dafür ([Einzelheiten](geheimnisse.md#arbeitsspeicher-und-kleine-installationen)).
+- **Ein Rechner mit 1 GB** betreibt also OpsTend und OpenBao. Plane den Speicher deiner
+  Anwendungen obendrauf; OpsTend stellt eine Anwendung nur auf einen Host, der Platz für
+  sie hat.
+- Festplatte: OpsTend braucht einige hundert MB; die Daten von OpenBao bleiben bei
+  wenigen MB.
+
 ## Installieren
 
 ```sh
@@ -42,6 +58,13 @@ und behält die vorige Version zum Zurückgehen. Optionen: `--version X`, `--joi
 `--apply <file>`, `--name`, `--address`, `--demo`, `--wheel <file>` (ohne Internet),
 `--no-service`.
 
+Werkzeuge, die er braucht und nicht findet (etwa `curl`, oder `checkupdates` und
+`fakeroot` unter Arch Linux), holt er über den Paketmanager der Distribution. Arch Linux
+unterstützt nur vollständige Upgrades, deshalb aktualisiert er dort das ganze System
+(`pacman -Syu`). Wo firewalld läuft (standardmäßig unter openSUSE, Fedora und deren
+Verwandten), öffnet der Installer Port 8443 (Web-App) und Port 47471 (Cluster) dauerhaft;
+ohne sie würde man von einem verbundenen Rechner nie etwas hören.
+
 Am Ende gibt er einen **Link zur Einrichtung** mit dem einmaligen Einrichtungscode aus,
 dazu den Fingerabdruck des Web-Zertifikats des Knotens.
 
@@ -50,7 +73,9 @@ dazu den Fingerabdruck des Web-Zertifikats des Knotens.
 Öffne den Link zur Einrichtung. Wähle, was dieser Rechner sein soll:
 
 - **Ein neues OpsTend** – lege das Administratorkonto an. Dieser Rechner beginnt den
-  Cluster.
+  Cluster. OpsTend betreibt danach seinen Geheimnisdienst OpenBao von selbst auf einem
+  passenden Host - du musst nichts tun; oder kreuze **Stattdessen mein eigenes OpenBao
+  oder Vault nutzen** an ([Geheimnisse](geheimnisse.md)).
 - **Mit meinem bestehenden OpsTend verbinden** – füge einen Verbindungscode aus deinem
   OpsTend ein (**Cluster und Rollen → Knoten verbinden**, einmal und 30 Minuten gültig).
   Der Rechner startet als Mitglied neu; melde dich mit deinem bestehenden Konto an.
@@ -144,6 +169,27 @@ Der Hub lässt sich unter **Netzwerk → VPN** **umziehen** (die Tunnel bleiben 
 Fällt sein Knoten aus, zieht der Cluster ihn von selbst um. Externe Knoten stimmen im
 Cluster nie mit ab.
 
+## Wo eine Anwendung läuft
+
+OpsTend wählt den Host mit dem meisten Platz, wenn du keinen nennst. Ein Host nimmt eine
+Anwendung auf, wenn er Arbeitsspeicher, CPU, die passende Prozessorarchitektur und die
+gewünschten Geräte hat und die Ports, die die Anwendung veröffentlicht, frei sind. Bevor
+OpsTend einen Host anbietet, fragt es ihn, was dort schon lauscht: Ein Programm wie
+`sshd` auf allen Adressen des Hosts (`0.0.0.0`) sperrt diesen Port auf jeder Adresse, auch
+auf der festen Adresse einer Anwendung; ein Programm auf einer Adresse sperrt nur diese.
+
+- Die CPU einer Anwendung ist eine Obergrenze, kein eigener Anteil. Eine kleine Maschine
+  nimmt eine Anwendung auf, die so viele CPUs verlangt, wie die Maschine hat, solange
+  Arbeitsspeicher frei ist.
+- Passt kein Host, sagt die Meldung, was die Anwendung braucht und was jedem Host fehlt,
+  zum Beispiel *nur 475 MB Arbeitsspeicher frei, 1024 MB nötig*. Ein Host, der noch nicht
+  gemessen wurde, sagt das, statt voll genannt zu werden.
+- Ist ein Port belegt, nennt die Meldung den Port und das Programm, das ihn hält, und was
+  du tun kannst: einen anderen Host wählen, der Anwendung eine feste Adresse geben (ihre
+  Ports gehören dann ihr allein) oder das Programm einen anderen Port oder nur eine
+  Adresse benutzen lassen, zum Beispiel `ListenAddress` in `sshd_config`. Nichts wird
+  gekappt: Eine Anwendung wird nie auf einem belegten Port gestartet.
+
 ## Anwendungen umziehen
 
 Wähle auf der Seite einer Anwendung **Auf anderen Host umziehen**. OpsTend bereitet den
@@ -215,39 +261,164 @@ ersten Starts oder `--name`).
 
 ## Updates
 
-Sicherheits-Patches für Hosts werden im Wartungsfenster installiert. Alles andere
-(OpsTend, Proxmox, Firmware) läuft als ein abgestimmter Rollout, den du unter **Updates**
-startest.
+Sicherheits-Patches für Hosts werden im Wartungsfenster installiert, oder sofort, wie es
+die Einstellung für Sicherheitsupdates sagt (siehe unten). Alles andere (OpsTend, Proxmox,
+Firmware) läuft als ein abgestimmter Rollout, den du unter **Updates** startest.
 
 ### Updates von Linux-Rechnern
 
-Jeder Knoten holt alle sechs Stunden die Paketlisten seines Rechners (nach einem Fehler
-jede Stunde) und sieht dann nach, welche Updates warten. Kann er es nicht sagen, weil die
+OpsTend holt alle sechs Stunden die Paketlisten jedes Rechners (nach einem Fehler jede
+Stunde), auch auf Rechnern, die es nur über SSH erreicht, und sieht dann nach, welche
+Updates warten. Kann er es nicht sagen, weil die
 Listen seit einem Tag nicht angekommen sind, der Paketmanager fehlschlägt oder ein nötiges
 Programm fehlt, sagen **Systeme** und **Updates** das, statt „keine Updates“ zu zeigen.
 
+Auf Arch hält OpsTend seine Kopie der Paketlisten in `/var/cache/opstend/checkupdates`,
+wo ein Neustart sie nicht leert, und führt nie `pacman -Sy` aus, das ein halb
+aktualisiertes System hinterlassen würde. Bis die erste Kopie da ist, sagt die Seite des
+Rechners, dass die Listen geholt werden. In einem unprivilegierten Container funktioniert
+die Download-Sandbox von pacman nicht: Die Seite des Rechners bittet, die Zeile
+`DisableSandbox` in `/etc/pacman.conf` einzutragen. Ein fehlendes `fakeroot` wird
+genauso gesagt.
+
 | Distribution | Updates gefunden und installiert | Sicherheitsupdates unterschieden | Installiert von selbst (Standard) |
 | --- | --- | --- | --- |
-| Debian, Ubuntu | ja | ja | Sicherheitsupdates |
-| AlmaLinux und andere RHEL-Verwandte, Fedora | ja | ja | Sicherheitsupdates |
-| openSUSE | ja | nein | alle Updates |
-| Alpine | ja | nein | alle Updates |
-| Arch (braucht `pacman-contrib` und `fakeroot`; der Installer bringt sie mit) | ja | nein | nichts; starte Updates unter **Updates** |
+| Debian, Ubuntu | ja | ja, von apt gekennzeichnet | Sicherheitsupdates |
+| AlmaLinux und andere RHEL-Verwandte, Fedora | ja | ja, von dnf gekennzeichnet | Sicherheitsupdates |
+| openSUSE Leap, SUSE Linux Enterprise | ja | ja, über Sicherheitspatches (`zypper patch --category security`) | Sicherheitsupdates |
+| openSUSE Tumbleweed | ja | ja, aus den Schwachstellendaten von OpsTend | Sicherheitsupdates; alle Updates, solange diese Daten fehlen |
+| Alpine | ja | ja, aus den Schwachstellendaten von OpsTend | Sicherheitsupdates; alle Updates, solange diese Daten fehlen |
+| Arch (braucht `pacman-contrib` und `fakeroot`; der Installer bringt sie mit) | ja | ja, aus dem Arch Linux Security Tracker | nichts; starte Updates unter **Updates** |
+| Arch Linux ARM | ja | nein | nichts; starte Updates unter **Updates** |
 
 Jeder Rechner lässt sich auf seiner Seite anders einstellen (**Systeme → der Rechner →
 Updates**): *automatisch* (der Standard oben), *Sicherheitsupdates*, *alle Updates* oder
-*nur wenn ich sie starte*. Distributionen, die Sicherheitsupdates nicht kennzeichnen,
-bieten kein *Sicherheitsupdates* an: Dort ist alles zu installieren der Weg, bekannte
-Lücken zu schließen, und nichts zu tun die Alternative. Was ein Rechner von selbst
-installiert, läuft im Wartungsfenster und folgt den Regeln der Automatisierung
-(Notschalter, Budgets).
+*nur wenn ich sie starte*. Was ein Rechner von selbst installiert, läuft im
+Wartungsfenster und folgt den Regeln der Automatisierung (Notschalter, Budgets).
 
-Welche **bekannten Schwachstellen** die installierten Pakete haben, ist eine eigene
-Frage, die der Sicherheits-Scan beantwortet (siehe
-[Schwachstellendaten](schwachstellendaten.md)): für Debian, Ubuntu, Alpine, AlmaLinux,
-Rocky Linux, Red Hat Enterprise Linux, SUSE und openSUSE. Für **Fedora** und **Arch
-Linux** veröffentlicht niemand Daten, die sich Paket für Paket prüfen lassen; diese
-Rechner bekommen ihre Updates, und die Seite Sicherheit zeigt sie als nicht geprüft.
+**Wo der Paketmanager Sicherheitsupdates nicht kennzeichnet** (Alpine, openSUSE
+Tumbleweed, Arch), vergleicht OpsTend jedes wartende Update mit den Befunden seines
+Sicherheits-Scans: Ein Update behebt eine Sicherheitslücke, wenn eine bekannte
+Schwachstelle der installierten Version in der Version behoben ist, die das Update
+bringt. Die Meldungen von Alpine nennen das Quellpaket (`openssl` für `libssl3`), also
+zählen auch die daraus gebauten Pakete. Im Modus *Sicherheitsupdates* installiert
+OpsTend genau diese Pakete (`apk upgrade <packages>`, `zypper update <packages>`).
+**Arch** kennt nur vollständige Upgrades: Behebt ein wartendes Update eine
+Sicherheitslücke, aktualisiert OpsTend alles (`pacman -Syu`), sonst wartet es; der
+Auftrag sagt das, bevor er läuft.
+
+Wenn dieser Vergleich nicht möglich ist – die Pakete wurden nie verglichen, der letzte
+Scan des Rechners wurde nicht fertig, sein Ergebnis ist älter als ein Tag oder die
+Schwachstellendaten waren nicht erreichbar –, sagt die Seite des Rechners warum, und
+nichts wird als Sicherheitsupdate installiert. Auf *automatisch* installieren Alpine und
+openSUSE Tumbleweed dann alle Updates, wie bevor OpsTend Sicherheitsupdates unterscheiden
+konnte; bewusst gewählt, installiert *Sicherheitsupdates* nichts, bis die Daten wieder
+da sind.
+
+Unter openSUSE und Alpine hieß *automatisch* bis OpsTend 1.0.0 alle Updates; jetzt heißt
+es **Sicherheitsupdates**, wo OpsTend sie unterscheiden kann. Rechner, deren Modus auf
+ihrer Seite gewählt wurde, behalten ihn. Wer weiter alles installieren will, wählt *alle
+Updates* auf der Seite des Rechners. Arch bleibt auf *automatisch* bei *nur wenn ich sie
+starte*, weil ein Sicherheitsupdate dort weiterhin jedes andere Update mitbringt.
+
+Welche **bekannten Schwachstellen** die installierten Pakete haben, beantwortet der
+Sicherheits-Scan (siehe [Schwachstellendaten](schwachstellendaten.md)): für Debian,
+Ubuntu, Alpine, AlmaLinux, Rocky Linux, Red Hat Enterprise Linux, SUSE, openSUSE und,
+über seinen eigenen Tracker, Arch Linux. Für **Fedora** und **Arch Linux ARM**
+veröffentlicht niemand Daten, die sich Paket für Paket prüfen lassen; diese Rechner
+bekommen ihre Updates, und die Seite Sicherheit zeigt sie als nicht geprüft.
+
+### Der Weg zurück eines Updates
+
+Bevor OpsTend die Updates eines Rechners installiert, legt es einen Weg zurück an, wo es
+einen gibt, und die Vorschau des Auftrags zeigt ihn:
+
+| Der Rechner | Weg zurück | Zurückgehen |
+| --- | --- | --- |
+| eine VM oder ein Container auf einem Proxmox VE, das OpsTend verwaltet (erkannt an seinen Netzwerkkarten) | ein Proxmox-Snapshot des Gasts, `opstend-update-<job>` | setzt den Gast auf den Snapshot zurück und startet ihn |
+| openSUSE oder SUSE Linux Enterprise mit einem von snapper verwalteten btrfs-Root (ihr Standard) | ein snapper-Snapshot vorher und nachher, beschrieben als „OpsTend update“ | `snapper rollback` und ein Neustart |
+| alles andere (Bare Metal ohne snapper, ZFS- oder andere Roots) | keiner | keins: Die Vorschau sagt „Kein Weg zurück auf diesem Host: …“, bevor jemand freigibt |
+
+Auf das Update folgt eine Prüfung: Verlangt das Update einen Neustart, startet der
+Rechner neu (außer dann blieben zu wenige Controller übrig, oder das Update lief sofort
+außerhalb des Wartungsfensters und die [Einstellung](#wann-sicherheitsupdates-installiert-werden)
+ist nicht *Sofort installieren*; dann wird der Neustart später vorgeschlagen); sein Agent muss antworten und sein OpsTend-Knoten, falls vorhanden,
+innerhalb von 15 Minuten wieder gesund sein; und kein Dienst darf fehlgeschlagen sein,
+der vorher nicht fehlschlug (auf Rechnern mit systemd). Schlägt der Paketmanager oder die
+Prüfung fehl, geht OpsTend zurück. Hat sich das Update bewährt, werden die Snapshots
+früherer Updates entfernt; der neueste bleibt als Weg zurück, bis sich das nächste
+Update bewährt hat.
+
+Läuft ein OpsTend-Knoten auf einem Proxmox-Gast, würde das Zurückgehen zu seinem Snapshot
+auch seine Kopie dessen zurückdrehen, was der Cluster entschieden hat. Deshalb vor dem
+Snapshot:
+
+- **Seine Stimme wird verliehen.** Der Knoten stimmt nicht mehr ab; ein anderer Knoten,
+  der abstimmen darf, nimmt seinen Platz ein, wo es einen gibt, sonst entscheiden die
+  anderen Controller allein, bis er zurück ist. Führt er den Cluster, übernimmt ein
+  anderer Controller die Führung und führt den Auftrag weiter. Der Snapshot wird erst
+  angelegt, wenn der Knoten die Entscheidung hält, dass er nicht mehr abstimmt. Nach dem
+  Zurückgehen holt er von den anderen auf wie jeder Knoten ohne Stimme und bekommt seine
+  Stimme zurück, sobald er gesund ist. Ein Cluster mit einem einzigen Controller gibt
+  dessen Stimme und die Führung an einen anderen Knoten, der abstimmen darf; ohne einen
+  solchen hat der Rechner keinen Weg zurück, und die Vorschau sagt warum.
+- **Seine Anwendungen halten an.** OpsTend hält die Anwendungen auf dem Rechner an und
+  entfernt ihre Container (ihre Daten bleiben), damit das Zurückgehen nichts verliert,
+  was sie geschrieben haben. Sie starten nach der Prüfung wieder oder nach dem
+  Zurückgehen. Die Vorschau nennt sie und die erwartete Haltezeit: so lange wie beim
+  letzten Update des Rechners oder etwa zehn Minuten, länger, wenn der Rechner neu
+  starten muss. Laufen dort andere Anwendungen als beim Vorbereiten des Updates, wird
+  nichts verändert.
+
+Der Snapshot, der bleibt, sagt in seiner Beschreibung, den Knoten in OpsTend als
+Controller auszuschließen, bevor man von Hand zu ihm zurückgeht. snapper lässt `/var`
+und damit die Daten von OpsTend in Ruhe; dort wird nichts verliehen oder angehalten.
+Können Proxmox oder snapper keinen Snapshot
+anlegen (etwa auf Speicher ohne Snapshots), wird nichts verändert, der Auftrag sagt
+warum, und eine Woche lang laufen die nächsten Updates des Rechners ohne Weg zurück, wie
+ihre Vorschau sagt. ZFS-Roots bleiben außen vor: Ein laufendes Root-Dateisystem lässt
+sich nicht sicher von innen zurücksetzen.
+
+Kommt ein Rechner nach dem Zurückgehen auf seinen snapper-Snapshot nicht wieder, wähle
+diesen Snapshot in seinem Bootmenü. Innerhalb eines Rollouts behält ein Rechner, dessen
+Update sich bewährt hat, es, wenn ein späterer Rechner fehlschlägt; der Auftrag sagt,
+dass das dort Installierte bleibt.
+
+### Wann Sicherheitsupdates installiert werden
+
+Unter **Einstellungen → Automatisierung → Sicherheitsupdates** wählst du, wann
+Sicherheitsupdates installiert werden: die von Linux-Rechnern und Updates von
+Anwendungen, die eine Sicherheitsmeldung beheben
+([Anwendungs-Updates](anwendungs-updates.md#versionshinweise-und-sicherheitsmeldungen)).
+
+| Einstellung | Läuft sofort | Wartet auf das Wartungsfenster |
+| --- | --- | --- |
+| *Sofort installieren* | jedes Sicherheitsupdate | nichts |
+| *Nachweislich ausgenutzte sofort, der Rest im Fenster* (Standard) | Korrekturen von Schwachstellen auf der Liste nachweislich ausgenutzter Schwachstellen (KEV) und die ab der Schwelle | der Rest |
+| *Alle im Fenster* | nichts | jedes Sicherheitsupdate, auch Korrekturen nachweislich ausgenutzter Schwachstellen |
+
+Die **Schwelle** gehört zum Standard und ist aus, bis du sie setzt: Sofort laufen dann
+auch Updates, die eine Schwachstelle von mindestens *kritischem* (oder *hohem*)
+Schweregrad beheben oder deren EPSS-Wahrscheinlichkeit, bald ausgenutzt zu werden,
+mindestens den gewählten Wert erreicht (zum Beispiel 10 %). Auf einem Rechner zählen nur
+Schwachstellen, für die eine Korrektur veröffentlicht ist. Eine Richtlinie, die gespeichert
+wurde, bevor es die Einstellung gab, behält den Standard.
+
+*Alle im Fenster* lässt eine Schwachstelle, die Angreifer schon nutzen, bis zum Fenster
+offen, bei einem wöchentlichen Fenster bis zu sieben Tage; die App sagt das dort, wo du es
+wählst, und der Auftrag in seinem Grund. Schutz berührt es nicht: Eine Anwendung, die das
+Internet erreicht und eine nachweislich ausgenutzte Schwachstelle hat, verliert ihren
+öffentlichen Zugang trotzdem sofort oder wird sofort abgeschottet.
+
+Die Einstellung ändert nur, **wann** ein Update läuft, nie **ob**. Die Stufe der
+Automatisierung für den Bereich gilt weiter (bei *Vorschlagen* gibt eine Person frei;
+Auftrag und Nachricht sagen, dass es dringend ist und warum), ebenso Budgets,
+Abkühlzeiten und der Notschalter. Eine neuere Hauptversion einer Anwendung installiert sich
+nie von selbst. Jeder Auftrag nennt die Regel in seinem Grund, zum Beispiel *Läuft jetzt:
+behebt CVE-… (wird nachweislich ausgenutzt)*, *Läuft jetzt: behebt eine kritische
+Schwachstelle, CVE-… (deine Einstellung)* oder *Wartet auf das Fenster am So. 03:00 (deine
+Einstellung: alle im Fenster)*. Ein Auftrag, der schon wartet, folgt einer geänderten
+Einstellung bei der nächsten Runde der Selbstverwaltung.
 
 ### Einen Rechner neu starten
 
@@ -259,9 +430,17 @@ OpsTend lehnt schon in der Vorschau einen Neustart ab, nach dem zu wenige Contro
 Entscheiden übrig wären. Ein Controller darf sich selbst neu starten: Ein anderer führt
 den Auftrag weiter und wartet, ohne ihn zweimal neu zu starten.
 
-Ein Paket-Update wird nicht zurückgenommen. Schlägt ein späterer Schritt desselben
-Rollouts fehl, sagt der Auftrag, dass das Installierte bleibt. Unter Ubuntu und Debian
-sagt OpsTend `needrestart`, es nicht mitten in einem Update neu zu starten
+Ohne Weg zurück startet ein Update den Rechner nie selbst neu; der Neustart ist ein
+eigener Auftrag und wartet auf das Wartungsfenster. Mit einem Weg zurück startet die
+Prüfung nach dem Update den Rechner neu, wenn das Update im Fenster läuft oder eine Person
+es gestartet hat. Ein Update, das sofort außerhalb des Fensters läuft (siehe
+[wann Sicherheitsupdates installiert werden](#wann-sicherheitsupdates-installiert-werden)),
+startet den Rechner nur bei *Sofort installieren* gleich neu, und nur, wenn genug
+Controller zum Entscheiden bleiben: in seiner Prüfung oder, nach einem Update ohne Weg
+zurück, als eigener Neustart. Sonst wartet der Neustart auf das Fenster, und der Grund
+sagt das. Die Vorschau eines Sicherheitsupdates sagt, was davon gilt.
+
+Unter Ubuntu und Debian sagt OpsTend `needrestart`, es nicht mitten in einem Update neu zu starten
 (`/etc/needrestart/conf.d/opstend.conf`); aktualisierte Systembibliotheken erreichen
 OpsTend bei seinem nächsten Neustart.
 

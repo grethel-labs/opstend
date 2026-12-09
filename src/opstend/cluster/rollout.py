@@ -23,7 +23,7 @@ from typing import Protocol
 from pydantic import Field
 
 from opstend.core.models import Model, utcnow
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 
 
 class TargetKind(StrEnum):
@@ -211,11 +211,13 @@ def plan(targets: list[Target], constraints: Constraints) -> list[Wave]:
         if core_in_wave:
             reason = tr("network core alone: {names}", names=names)
         elif any(by_id[t].voter for t in wave):
-            reason = tr(
+            reason = trn(
+                "keeps quorum ({quorum} of {total} voter up): {names}",
                 "keeps quorum ({quorum} of {total} voters up): {names}",
                 quorum=quorum,
                 total=constraints.voters_total,
                 names=names,
+                by="total",
             )
         else:
             reason = tr("independent targets: {names}", names=names)

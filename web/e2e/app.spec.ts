@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 /** The code an authenticator app would show (RFC 6238). */
@@ -14,7 +15,9 @@ function totp(key: string, at = Date.now()) {
   return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
 
-test.describe.configure({ mode: "serial" });
+// The tests run in the order of this file, in one worker, against one demo. Not in serial
+// mode: that retries a failure by running the whole file again, and the demo does not go
+// back (a decision approved by the first test is gone, so the retry fails there).
 
 test("operations shows incidents and decisions, and a decision can be approved", async ({ page }) => {
   await page.goto("/");
@@ -226,6 +229,18 @@ test("the key for stored secrets is replaced, with what that does not do", async
   await expect(card.getByText(/Key: [0-9a-f]{8}/)).not.toHaveText(before);
 });
 
+test("OpenBao keeps the secrets, and OpsTend's own access data is named as such", async ({ page }) => {
+  await page.goto("/#/settings?tab=secrets");
+  const where = page.locator("section", { has: page.getByRole("heading", { name: "Where secrets are kept" }) });
+  await expect(where).toContainText("OpenBao holds the secrets of applications and services.");
+  await expect(where).toContainText("OpenBao, run by OpsTend");
+  const own = page.locator("section", { has: page.getByRole("heading", { name: "OpsTend's own access data" }) });
+  await expect(own).toContainText("Repairing or restoring OpenBao never needs OpenBao.");
+  // The built-in store is no choice for applications any more.
+  await expect(page.getByRole("button", { name: /Move .*back/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Stop using/ })).toHaveCount(0);
+});
+
 test("storage outside the fleet is set up, with an honest warning until then", async ({ page }) => {
   await page.goto("/#/settings?tab=offsite");
   await expect(page.getByText("Backups only exist on your own machines.")).toBeVisible();
@@ -245,6 +260,10 @@ test("system services and applications are told apart", async ({ page }) => {
   await page.goto("/#/apps?tab=system");
   await expect(page.locator('[data-zorec="slot-notifications"]')).toContainText("Run by OpsTend");
   await expect(page.locator('[data-zorec="slot-storage"]')).toContainText("Not possible yet");
+  // The demo's ntfy server offers the slot, but no channel points at it; the entry is used.
+  await expect(page.locator('[data-zorec="slot-app-push"]')).toContainText("not in use");
+  await expect(page.locator('[data-zorec="slot-app-entry"]')).not.toContainText("not in use");
+  await expect(page.locator('[data-zorec="slot-backups"]')).toContainText("No copy outside the fleet yet.");
 });
 
 test("an application says what happens when its host is gone", async ({ page }) => {
@@ -316,6 +335,92 @@ test("a newer application version is offered and installed as a job", async ({ p
   await page.getByRole("button", { name: "Cancel" }).click();
 });
 
+test("an offered version shows its release notes as text and the advisory it fixes", async ({ page }) => {
+  await page.goto("/#/apps/kuma");
+  const advisories = page.getByTestId("advisories");
+  await expect(advisories).toContainText("app 1.23.16 is affected by GHSA-demo-0001-kuma.");
+  await expect(advisories).toContainText("The offered version 2 fixes it.");
+  await expect(advisories.getByRole("link", { name: "Read the advisory" })).toHaveAttribute("href", "https://github.com/louislam/uptime-kuma/security/advisories");
+  await expect(page.getByText("Fixes a security advisory").first()).toBeVisible();
+  const notes = page.getByTestId("release-notes");
+  // Collapsed: what it mentions is visible, the text only when opened.
+  await expect(notes.locator("summary")).toContainText("Release notes (2)");
+  await expect(notes.locator("summary")).toContainText("Breaking change");
+  await expect(notes.locator("summary")).toContainText("Migration");
+  await expect(notes.getByText("Node.js 18 is no longer supported.")).toBeHidden();
+  await notes.locator("summary").click();
+  const line = notes.locator(".marked", { hasText: "Node.js 18 is no longer supported." });
+  await expect(line).toBeVisible();
+  await expect(line.locator(".mark")).toHaveText("Breaking change");
+  await expect(notes.locator(".marked", { hasText: "migrated to a new database layout" }).locator(".mark")).toHaveText("Migration");
+  // A small part of Markdown is shown as structure: headings, items, alerts, code and links.
+  await expect(notes.locator(".heading b", { hasText: "Breaking changes" })).toHaveText("Breaking changes");
+  await expect(notes.getByText("### Breaking changes")).toHaveCount(0);
+  await expect(line).toHaveJSProperty("tagName", "LI");
+  const alert = notes.locator("blockquote.alert.important");
+  await expect(alert.locator(".alert-label")).toHaveText("Important");
+  await expect(alert).not.toContainText("[!IMPORTANT]");
+  await expect(alert.locator("code")).toHaveText("/app/data");
+  const list = notes.getByRole("link", { name: "list" });
+  await expect(list).toHaveAttribute("href", "https://github.com/louislam/uptime-kuma/releases");
+  await expect(list).toHaveAttribute("title", "https://github.com/louislam/uptime-kuma/releases");
+  await expect(list).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(notes.locator(".link-host")).toHaveText(" (github.com)");
+  await expect(notes.getByRole("link", { name: "On GitHub" }).first()).toHaveAttribute("href", "https://github.com/louislam/uptime-kuma/releases/tag/2.0.1");
+  await expect(notes.getByRole("link", { name: "Source repository" })).toHaveAttribute("href", "https://github.com/louislam/uptime-kuma");
+  // The proposal to install the version that fixes it waits for a person.
+  // Only the hash changes here, so the application page can still be on screen for a
+  // moment (its jobs also name Uptime Kuma): wait for the Updates page first.
+  await page.goto("/#/updates");
+  await expect(page.getByRole("heading", { name: "Coordinated rollout" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Uptime Kuma/ })).toContainText("Fixes a security advisory");
+});
+
+test.describe("release notes from an answer", () => {
+  // The answer is changed on its way, so the offline cache must not answer instead.
+  test.use({ serviceWorkers: "block" });
+
+  test("release notes written by others never become markup or a link that runs something", async ({ page }) => {
+    const hostile = [
+      "<script>window.__ran = true</script>",
+      '<img src=x onerror="window.__ran = true">',
+      "<b>not bold</b>",
+      "[click me](javascript:window.__ran=true)",
+      "- [item](JavaScript:alert(1)) and javascript:alert(1)",
+      "> [!CAUTION]",
+      "> <iframe src=https://example.org></iframe>",
+    ];
+    await page.route(/\/api\/workloads\/[^/]+\/updates$/, async (route) => {
+      const data = await (await route.fetch()).json();
+      const notes = data.items.find((i: { notes?: unknown }) => i.notes)?.notes;
+      if (!notes) return route.fulfill({ json: data });
+      notes.releases[0].lines = hostile.map((text) => ({ text, marks: [] }));
+      notes.more = 19;
+      notes.problem = "A reason shown as text.";
+      await route.fulfill({ json: data });
+    });
+    await page.goto("/#/apps/kuma");
+    const notes = page.getByTestId("release-notes");
+    await notes.locator("summary").click();
+    const text = notes.getByTestId("release-text").first();
+    await expect(text).toContainText("<script>window.__ran = true</script>");
+    await expect(text).toContainText("<b>not bold</b>");
+    await expect(text).toContainText("[click me](javascript:window.__ran=true)");
+    await expect(text.locator("script, img, iframe, b:not(.alert-label)")).toHaveCount(0);
+    await expect(text.locator("a")).toHaveCount(1);
+    await expect(text.locator("a")).toHaveAttribute("href", "https://example.org/");
+    await expect(text.locator("blockquote.caution .alert-label")).toHaveText("Caution");
+    expect(await page.evaluate(() => (window as unknown as { __ran?: boolean }).__ran)).toBeUndefined();
+    // The lines under the releases are apart from each other.
+    const more = notes.getByText("Releases in between that are not shown: 19.");
+    const source = notes.getByRole("link", { name: "Source repository" });
+    const reason = notes.getByText("A reason shown as text.");
+    const [a, b, c] = [await more.boundingBox(), await reason.boundingBox(), await source.boundingBox()];
+    expect(b!.y).toBeGreaterThanOrEqual(a!.y + a!.height - 1);
+    expect(c!.y).toBeGreaterThanOrEqual(b!.y + b!.height - 1);
+  });
+});
+
 test("an application is backed up and shows that its backup restores", async ({ page }) => {
   await page.goto("/#/apps/kuma");
   const card = page.locator(".card", { has: page.getByRole("button", { name: "Back up now" }) }).first();
@@ -327,6 +432,8 @@ test("an application is backed up and shows that its backup restores", async ({ 
   await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
   await page.goto("/#/apps/kuma");
   await expect(page.getByText("By hand").first()).toBeVisible();
+  // Each backup says how big its data is and how much of it took new room.
+  await expect(card.getByText(/ of it stored for the first time/).first()).toBeVisible();
 });
 
 test("an application is installed into a sandbox with isolation preview", async ({ page }) => {
@@ -354,7 +461,8 @@ test("the security page says where its data comes from, scans when asked and sho
   await page.goto("/#/security");
   const source = page.getByTestId("scan-source");
   await expect(source).toContainText("Vulnerability data:");
-  await expect(source).toContainText("OpsTend asked osv.dev, the CISA KEV catalog and EPSS directly");
+  await expect(source).toContainText(/with the data of the service at https:\/\/[\d.]+:8444 \(\d+ hours old\)/);
+  await expect(source).not.toContainText("osv.dev");
   await expect(source.getByRole("link", { name: "Change the source" })).toHaveAttribute("href", "#/apps?tab=system");
   const fixed = page.locator("section.card", { has: page.getByRole("heading", { name: "Fixed in the last 30 days" }) });
   await expect(fixed).toContainText("CVE-2026-28190 in curl");
@@ -363,54 +471,78 @@ test("the security page says where its data comes from, scans when asked and sho
   // Asking twice within ten minutes: the second answer says when the next scan can start.
   const scan = page.getByRole("button", { name: "Scan now" });
   await scan.click();
-  await expect(scan).toBeEnabled({ timeout: 15_000 });
+  await expect(source).toContainText(/Last scan (?:now|\d+ seconds? ago)/, { timeout: 15_000 });
+  await expect(scan).toBeEnabled();
   await scan.click();
   await expect(source).toContainText(/The next one can start in \d+ minutes/);
 });
 
-test("vulnerability data is a system service: built in, run by OpsTend in one job, and back", async ({ page }) => {
+test("vulnerability data is a system service OpsTend runs: stopped, it says since when, and one job brings it back", async ({ page }) => {
   await page.goto("/#/apps?tab=system");
-  await expect(page.locator("[data-zorec='slot-vulnerability-data']")).toContainText("Built in");
+  const slot = page.locator("[data-zorec='slot-vulnerability-data']");
+  await expect(slot).toContainText("Run by OpsTend");
   const card = page.getByTestId("vulnerability-data");
-  await expect(card).toContainText("Built in: OpsTend asks osv.dev, the CISA KEV catalog and EPSS itself");
-  await expect(card).toContainText("Fedora, Arch Linux");
+  await expect(card).toContainText("A vulnerability data service that OpsTend runs");
+  await expect(card).toContainText("Fedora, Arch Linux ARM");
+  await expect(card).not.toContainText("osv.dev");
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await card.getByRole("button", { name: "Test" }).click();
+  await expect(page.getByTestId("vulnerability-test").first()).toContainText("The service answers.");
+  await expect(card.getByRole("button", { name: "Read the connection again" })).toBeVisible();
+  await expect(card.getByTestId("vulnerability-plain")).toHaveCount(0);
 
-  // A service that cannot be reached is not saved, and the answer says what to do.
+  // Stopped: one job that also removes the application; then everything says since when.
+  await card.getByRole("button", { name: "Stop and remove the service" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Remove Advisories");
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
+  await page.goto("/#/apps?tab=system");
+  await expect(card).toContainText("No vulnerability data service", { timeout: 30_000 });
+  await expect(card.getByTestId("vulnerability-unavailable")).toContainText(/Vulnerability data unavailable since .+: No vulnerability data service is set up/);
+  await expect(slot).toContainText("Not set up");
+  await expect(slot).toContainText("Unavailable since");
+
+  // A service of your own that cannot be reached is not saved, and the answer says what to do.
   await page.locator("[name=vulnerability-address]").fill("https://advisories.invalid");
   await page.locator("[name=vulnerability-key]").fill("not-a-real-key");
   await page.getByRole("button", { name: "Test and save" }).click();
   const tried = page.getByTestId("vulnerability-test");
   await expect(tried).toContainText("cannot be used", { timeout: 30_000 });
   await expect(tried).toContainText("Check that the service runs");
-  await expect(card).toContainText("Built in:");
+  await expect(card).toContainText("No vulnerability data service");
 
-  // Let OpsTend run it: one job, which says what it waits for.
+  // Let OpsTend run it again: one job, which waits here for approval until decided.
   await page.getByRole("button", { name: "Prepare" }).click();
-  const dialog = page.getByRole("dialog");
+  // What it mirrors is named before it runs: what the fleet needs, not every ecosystem.
+  await expect(dialog).toContainText("as a system service, mirroring Debian, Alpine");
+  await expect(dialog).toContainText("with a key OpsTend makes up and seals at once");
   await expect(dialog).toContainText("has loaded its vulnerability data for the first time");
-  await expect(dialog).toContainText("Ask Advisories a real question, then let the security scan use it");
   await expect(dialog).toContainText("from then on OpsTend trusts only that authority for it");
+  await dialog.getByRole("link", { name: "Decide later" }).click();
+  await page.goto("/#/apps?tab=system");
+  const waiting = page.getByTestId("system-approvals");
+  await expect(waiting).toContainText("Set up the vulnerability data service");
+  await expect(card.getByTestId("vulnerability-unavailable")).toContainText("waits for your approval");
+  await waiting.getByRole("button", { name: "Review and approve" }).click();
   await dialog.getByRole("button", { name: "Approve and run" }).click();
-  await expect(page).toHaveURL(/#\/jobs\//);
   await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
   await page.goto("/#/apps?tab=system");
   await expect(card).toContainText("A vulnerability data service that OpsTend runs", { timeout: 30_000 });
-  await card.getByRole("button", { name: "Test" }).click();
-  await expect(page.getByTestId("vulnerability-test").first()).toContainText("The service answers.");
-  await expect(card.getByRole("link", { name: /Advisories/ })).toBeVisible();
-  // Over HTTPS with the service's own authority; reading it again is offered.
-  await expect(card.getByRole("button", { name: "Read the connection again" })).toBeVisible();
-  await expect(card.getByTestId("vulnerability-plain")).toHaveCount(0);
-  await expect(page.locator("[data-zorec='slot-vulnerability-data']")).toContainText("Run by OpsTend");
-  await expect(page.getByRole("checkbox", { name: "While the service does not answer, ask the public services directly" })).toBeChecked();
+  await expect(card.getByTestId("vulnerability-unavailable")).toHaveCount(0);
+  await expect(page.getByTestId("system-approvals")).toHaveCount(0);
+  await expect(slot).toContainText("Run by OpsTend");
+});
 
-  // And back: one job that also removes the application.
-  await page.getByRole("button", { name: "Go back to built in and remove the service" }).click();
-  await expect(dialog).toContainText("Remove Advisories");
-  await dialog.getByRole("button", { name: "Approve and run" }).click();
-  await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
-  await page.goto("/#/apps?tab=system");
-  await expect(card).toContainText("Built in:", { timeout: 30_000 });
+test("the automation settings explain the category for system services, and careful offers its approvals", async ({ page }) => {
+  await page.goto("/#/settings?tab=automation");
+  await expect(page.getByRole("cell", { name: /^Set up and repair system services The services/ })).toContainText("such as the one for vulnerability data");
+  const careful = page.locator("[data-zorec='preset-careful']");
+  await expect(careful).toContainText("also before it sets up the system services for secrets and vulnerability data");
+  await careful.click();
+  await expect(page.getByTestId("system-approvals")).toContainText("System services wait for your approval");
+  await page.locator("[data-zorec='preset-balanced']").click();
+  await expect(page.getByTestId("system-approvals")).toHaveCount(0);
 });
 
 test("theme toggles to dark and the app stays readable", async ({ page }) => {
@@ -520,6 +652,75 @@ test("full automation is one click and can be taken back", async ({ page }) => {
   await expect(page.getByRole("button", { name: /Full automation/ })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: /Balanced/ }).click();
   await expect(page.getByRole("button", { name: /Balanced/ })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("when security updates install is chosen next to the maintenance window, with its risk said plainly", async ({ page }) => {
+  await page.goto("/#/settings?tab=automation");
+  const card = page.getByTestId("security-updates");
+  const modes = card.getByRole("radiogroup", { name: "When security updates install" });
+  // The default: known exploited at once, the rest in the window; the threshold is off.
+  await expect(modes.getByRole("radio", { name: /Known exploited at once, the rest in the window/ })).toBeChecked();
+  const severity = card.locator('select[name="security-min-severity"]');
+  const epss = card.locator('select[name="security-min-epss"]');
+  await expect(severity).toHaveValue("");
+  await expect(epss).toHaveValue("");
+  await severity.selectOption("critical");
+  await epss.selectOption("0.1");
+  await expect(epss.locator("option:checked")).toHaveText("10% chance of being exploited soon");
+  await expect(card).toContainText("A reboot that a security update needs is proposed for the maintenance window.");
+
+  await modes.getByRole("radio", { name: /All in the window/ }).check();
+  const risk = card.getByRole("note");
+  await expect(risk).toContainText("a flaw that attackers already use stays open until the next maintenance window");
+  await expect(risk).toContainText("that is protection, not an update");
+  await expect(severity).toHaveCount(0); // the threshold belongs to the default
+  const axe = await new AxeBuilder({ page }).include('[data-testid="security-updates"]')
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(axe.violations.map((v) => v.id)).toEqual([]);
+  await expect.poll(async () => (await (await page.request.get("/api/policy")).json()).security_updates)
+    .toEqual({ timing: "in_window", min_severity: "critical", min_epss: 0.1 });
+
+  await modes.getByRole("radio", { name: /Install at once/ }).check();
+  await expect(risk).toHaveCount(0);
+  await expect(card).toContainText("unless it would leave too few controllers to decide");
+  await page.reload();
+  await expect(page.getByTestId("security-updates").getByRole("radio", { name: /Install at once/ })).toBeChecked();
+
+  // Back to the default, for the tests that follow.
+  await page.getByTestId("security-updates").getByRole("radio", { name: /Known exploited at once/ }).check();
+  await page.getByTestId("security-updates").locator('select[name="security-min-severity"]').selectOption("");
+  await page.getByTestId("security-updates").locator('select[name="security-min-epss"]').selectOption("");
+  await expect.poll(async () => (await (await page.request.get("/api/policy")).json()).security_updates)
+    .toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
+});
+
+test("two quick changes of the rules are stored in the order they were made", async ({ page }) => {
+  await page.goto("/#/settings?tab=automation");
+  const card = page.getByTestId("security-updates");
+  const severity = card.locator('select[name="security-min-severity"]');
+  const epss = card.locator('select[name="security-min-epss"]');
+  // The first save is slow on its way, as one can be on a real network: sent side by
+  // side, the second would overtake it and the older rules would win.
+  let sent = 0;
+  let stored = 0;
+  await page.route("**/api/policy", async (route) => {
+    if (route.request().method() === "PUT" && sent++ === 0) await new Promise((done) => setTimeout(done, 1000));
+    await route.continue();
+  });
+  page.on("response", (r) => {
+    if (r.request().method() === "PUT" && r.url().endsWith("/api/policy")) stored++;
+  });
+  const rules = async () => (await (await page.request.get("/api/policy")).json()).security_updates;
+  await severity.selectOption("critical");
+  await epss.selectOption("0.1");
+  await expect.poll(() => stored).toBe(2);
+  expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: "critical", min_epss: 0.1 });
+
+  // Back to the default, for the tests that follow.
+  await severity.selectOption("");
+  await epss.selectOption("");
+  await expect.poll(() => stored).toBe(4);
+  expect(await rules()).toEqual({ timing: "exploited_at_once", min_severity: null, min_epss: null });
 });
 
 test("a host console opens beside the host details, grows and keeps its session", async ({ page }) => {
@@ -708,6 +909,85 @@ test.describe("first start", () => {
     await page.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(page.getByText("Sign in", { exact: false }).first()).toBeVisible({ timeout: 15_000 });
     expect(sent).toEqual([{ code: "ABCD-EFGH-JKMN", connection_code: "opstend1.abc.def.ghi", name: "" }]);
+  });
+
+  test("a new OpsTend says that it runs OpenBao, or uses your own", async ({ page }) => {
+    const sent: Record<string, unknown>[] = [];
+    await page.route("**/api/session", (route) => route.fulfill({
+      json: { user: null, setup: true, joining: false, needs_code: false, node: { name: "pi-2", address: "10.0.0.9" }, demo: false, version: "1.0.0" },
+    }));
+    await page.route("**/api/setup", (route) => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ json: { ok: true } });
+    });
+    await page.goto("/#/setup");
+    await page.getByRole("button", { name: /A new OpsTend/ }).click();
+    const secrets = page.getByTestId("setup-secrets");
+    await expect(secrets).toContainText("OpsTend runs its secrets service, OpenBao");
+    await page.locator('input[name="own-vault"]').check();
+    await expect(secrets).toContainText("Nothing is installed");
+    await page.locator('input[name="username"]').fill("admin");
+    await page.locator('input[name="new-password"]').fill("a long password 1");
+    await page.locator('input[name="repeat-password"]').fill("a long password 1");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ username: "admin", secrets: "own" });
+  });
+
+  test("a fresh node restores OpsTend from its copy outside the fleet", async ({ page }) => {
+    let restored = false;
+    const looked: Record<string, unknown>[] = [];
+    const sent: Record<string, unknown>[] = [];
+    await page.route("**/api/session", (route) => route.fulfill({
+      json: restored
+        ? { user: null, setup: false, joining: false, demo: false, version: "1.0.0" }
+        : { user: null, setup: true, joining: false, needs_code: true, node: { name: "new-1", address: "10.0.0.9" }, demo: false, version: "1.0.0" },
+    }));
+    await page.route("**/api/setup/outside/copies", (route) => {
+      const body = route.request().postDataJSON();
+      looked.push(body);
+      if (body.password !== "repo-pass") return route.fulfill({ status: 422, json: { detail: "The repository password is wrong. Use the one OpsTend showed when the storage was set up." } });
+      return route.fulfill({ json: [
+        { snapshot: "bb22".repeat(16), time: "2026-12-04T02:00:00+00:00", name: "opstend-state-20261204T020000Z.opr", bytes: 52_000 },
+        { snapshot: "aa11".repeat(16), time: "2026-12-01T02:00:00+00:00", name: "opstend-state-20261201T020000Z.opr", bytes: 2_400_000 },
+      ] });
+    });
+    await page.route("**/api/setup/outside", (route) => {
+      const body = route.request().postDataJSON();
+      sent.push(body);
+      if (body.recovery_code !== "RIGHT-CODE") return route.fulfill({ status: 422, json: { detail: "The recovery code does not open this copy. Check it; a copy needs the code that was current when it was made." } });
+      restored = true;
+      return route.fulfill({ json: { restarting: true, node: "a", created: "2026-12-04T02:00:00+00:00", cancelled_jobs: 0 } });
+    });
+    await page.goto("/#/setup?code=ABCD-EFGH-JKMN");
+    await page.getByRole("button", { name: /Restore my OpsTend/ }).click();
+    await page.locator('input[name="offsite-endpoint"]').fill("https://s3.example.com");
+    await page.locator('input[name="offsite-bucket"]').fill("copies");
+    await page.locator('input[name="offsite-access_key"]').fill("AKEY");
+    await page.locator('input[name="offsite-secret_key"]').fill("SKEY");
+    const look = page.getByRole("button", { name: "Look for copies" });
+    await expect(look).toBeDisabled();
+    await page.locator('input[name="offsite-password"]').fill("wrong");
+    await look.click();
+    await expect(page.getByText("The repository password is wrong")).toBeVisible();
+    await page.locator('input[name="offsite-password"]').fill("repo-pass");
+    await look.click();
+    const copies = page.getByTestId("restore-copies");
+    await expect(copies.getByRole("radio")).toHaveCount(2);
+    await expect(copies.getByRole("radio").first()).toBeChecked();
+    await expect(copies).toContainText("51 KiB");
+    await expect(copies).toContainText("2.3 MiB");
+    const restore = page.getByRole("button", { name: "Restore", exact: true });
+    await expect(restore).toBeDisabled();
+    await page.locator('input[name="recovery-code"]').fill("WRONG-CODE");
+    await restore.click();
+    await expect(page.getByText("The recovery code does not open this copy")).toBeVisible();
+    await page.locator('input[name="recovery-code"]').fill("RIGHT-CODE");
+    await restore.click();
+    await expect(page.getByText("Restoring …")).toBeVisible();
+    await expect(page.getByText("Sign in", { exact: false }).first()).toBeVisible({ timeout: 15_000 });
+    expect(looked.at(-1)).toMatchObject({ code: "ABCD-EFGH-JKMN", password: "repo-pass", access_key: "AKEY", secret_key: "SKEY", target: { kind: "s3", endpoint: "https://s3.example.com", bucket: "copies", prefix: "opstend" } });
+    expect(sent.at(-1)).toMatchObject({ code: "ABCD-EFGH-JKMN", password: "repo-pass", snapshot: "bb22".repeat(16), recovery_code: "RIGHT-CODE", take_over: "" });
   });
 });
 

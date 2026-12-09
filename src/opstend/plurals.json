@@ -1,0 +1,256 @@
+{
+ "A scan was asked for a moment ago. The next one can start in {minutes} minutes.": [
+  "A scan was asked for a moment ago. The next one can start in {minutes} minute.",
+  "minutes"
+ ],
+ "A security update that was installed at once takes effect only after a reboot. Rebooting now would leave {left} of {needed} needed controllers, so the reboot waits for the maintenance window": [
+  "A security update that was installed at once takes effect only after a reboot. Rebooting now would leave {left} of {needed} needed controller, so the reboot waits for the maintenance window",
+  "needed"
+ ],
+ "An adapter has 1 to {max} services.": [
+  "An adapter has 1 service.",
+  "max"
+ ],
+ "At most {max} actions.": [
+  "At most {max} action.",
+  "max"
+ ],
+ "Caddy on {nodes}; {count} applications published.": [
+  "Caddy on {nodes}; {count} application published."
+ ],
+ "Check {host} after the update: reboot it if the update asks for it, wait up to {minutes} minutes for its agent and its OpsTend node, and compare its failed services with before. If the check fails, go back to the snapshot": [
+  "Check {host} after the update: reboot it if the update asks for it, wait up to {minutes} minute for its agent and its OpsTend node, and compare its failed services with before. If the check fails, go back to the snapshot",
+  "minutes"
+ ],
+ "Coordinated update of {len_steps} systems": [
+  "Coordinated update of {len_steps} system",
+  "len_steps"
+ ],
+ "Downloading {model} ({minutes} minutes so far)": [
+  "Downloading {model} ({minutes} minute so far)",
+  "minutes"
+ ],
+ "Give {count} unseal key shares.": [
+  "Give {count} unseal key share."
+ ],
+ "Install {count} updates on {name}": [
+  "Install {count} update on {name}"
+ ],
+ "Install {len_ups} security updates on {obs_name_target}": [
+  "Install {len_ups} security update on {obs_name_target}",
+  "len_ups"
+ ],
+ "It publishes {count} ports to your network; OpsTend cannot tell which one is the API.": [
+  "It publishes {count} port to your network; OpsTend cannot tell whether it is the API."
+ ],
+ "Join {n} nodes into the cluster {name}": [
+  "Join {n} node into the cluster {name}",
+  "n"
+ ],
+ "Let {model} write an adapter for {name} and test it in sealed sandboxes, up to {count} attempts": [
+  "Let {model} write an adapter for {name} and test it in sealed sandboxes, up to {count} attempt"
+ ],
+ "Loading vulnerability data ({minutes} minutes so far)": [
+  "Loading vulnerability data ({minutes} minute so far)",
+  "minutes"
+ ],
+ "No draft passed within {count} attempts. The last results show what is missing.": [
+  "No draft passed within {count} attempt. The last results show what is missing."
+ ],
+ "No host can run the vulnerability data service: {problem} It needs {cpus} processors, {memory} MB of memory and {disk} GB of disk on a Linux host with Podman.": [
+  "No host can run the vulnerability data service: {problem} It needs {cpus} processor, {memory} MB of memory and {disk} GB of disk on a Linux host with Podman.",
+  "cpus"
+ ],
+ "No vulnerability data exists for {count} system packages of {what} ({kind}): nothing is known about them.": [
+  "No vulnerability data exists for {count} system package of {what} ({kind}): nothing is known about it."
+ ],
+ "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secrets move into it; each is read back before it leaves the built-in store, and the way back restores them.": [
+  "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secret moves into it; it is read back before it leaves the built-in store, and the way back restores it.",
+  "n"
+ ],
+ "Rebooting it now would leave {left} of {needed} needed controllers. Wait until the others are healthy.": [
+  "Rebooting it now would leave {left} of {needed} needed controller. Wait until the others are healthy.",
+  "needed"
+ ],
+ "Resources: {cpus} CPUs, {memory} MB memory, {storage} GB storage": [
+  "Resources: {cpus} CPU, {memory} MB memory, {storage} GB storage",
+  "cpus"
+ ],
+ "Set up OpenBao: {shares} unseal key shares, {threshold} needed; OpsTend gets an AppRole of its own and gives the root token up": [
+  "Set up OpenBao: {shares} unseal key share, {threshold} needed; OpsTend gets an AppRole of its own and gives the root token up",
+  "shares"
+ ],
+ "Start the outbound proxy for {count} allowed hosts": [
+  "Start the outbound proxy for {count} allowed host"
+ ],
+ "The cluster has {n} votes (3 are needed).": [
+  "The cluster has {n} vote (3 are needed).",
+  "n"
+ ],
+ "The download of {model} has not moved for {minutes} minutes. Check that the host reaches huggingface.co; the application stays installed, and its next start goes on from what is there.": [
+  "The download of {model} has not moved for {minutes} minute. Check that the host reaches huggingface.co; the application stays installed, and its next start goes on from what is there.",
+  "minutes"
+ ],
+ "The last scan finished {when:%Y-%m-%d %H:%M} UTC. The service last refreshed its data {hours} hours ago.": [
+  "The last scan finished {when:%Y-%m-%d %H:%M} UTC. The service last refreshed its data {hours} hour ago.",
+  "hours"
+ ],
+ "The machine did not come back within {minutes} minutes after the reboot.": [
+  "The machine did not come back within {minutes} minute after the reboot.",
+  "minutes"
+ ],
+ "The machine's agent or OpsTend node did not answer within {minutes} minutes after the update.": [
+  "The machine's agent or OpsTend node did not answer within {minutes} minute after the update.",
+  "minutes"
+ ],
+ "The model's window of {tokens} tokens is too small to write adapters; {minimum} are needed.": [
+  "The model's window of {tokens} token is too small to write adapters; {minimum} are needed.",
+  "tokens"
+ ],
+ "The newest advisory for {ecosystem} is from {date}. Its {count} packages in {what} are probably no longer fixed, and new flaws in them are not recorded, so few findings do not mean they are safe.": [
+  "The newest advisory for {ecosystem} is from {date}. Its {count} package in {what} is probably no longer fixed, and new flaws in it are not recorded, so few findings do not mean it is safe."
+ ],
+ "The service did not finish loading its data within {hours} hours. It stays installed; look at its logs, then connect it under System services.": [
+  "The service did not finish loading its data within {hours} hour. It stays installed; look at its logs, then connect it under System services.",
+  "hours"
+ ],
+ "The vulnerability data service has no data for {ecosystem}: nothing is known about {count} packages of {what}.": [
+  "The vulnerability data service has no data for {ecosystem}: nothing is known about {count} package of {what}."
+ ],
+ "Until a person unseals it under Settings, Secrets, {count} applications cannot be installed, changed or moved; running ones keep running: {names}.": [
+  "Until a person unseals it under Settings, Secrets, {count} application cannot be installed, changed or moved; if it runs, it keeps running: {names}."
+ ],
+ "Vulnerability data is {days} days old": [
+  "Vulnerability data is {days} day old",
+  "days"
+ ],
+ "Wait until {workload} has downloaded {model} ({size}) and answers, up to {hours} hours; the job shows how far the download is. Then run its checks": [
+  "Wait until {workload} has downloaded {model} ({size}) and answers, up to {hours} hour; the job shows how far the download is. Then run its checks",
+  "hours"
+ ],
+ "Wait until {workload} has downloaded {model} ({size}) and answers, up to {minutes} minutes; the job shows how far the download is. Then run its checks": [
+  "Wait until {workload} has downloaded {model} ({size}) and answers, up to {minutes} minute; the job shows how far the download is. Then run its checks",
+  "minutes"
+ ],
+ "Waiting for the model service to start ({minutes} minutes so far)": [
+  "Waiting for the model service to start ({minutes} minute so far)",
+  "minutes"
+ ],
+ "Waiting for {workload} to answer on port {port} ({minutes} minutes so far)": [
+  "Waiting for {workload} to answer on port {port} ({minutes} minute so far)",
+  "minutes"
+ ],
+ "Your own reverse proxy; OpsTend lists {count} routes for it.": [
+  "Your own reverse proxy; OpsTend lists {count} route for it."
+ ],
+ "cluster {name} with {n} nodes": [
+  "cluster {name} with {n} node",
+  "n"
+ ],
+ "keeps quorum ({quorum} of {total} voters up): {names}": [
+  "keeps quorum ({quorum} of {total} voter up): {names}",
+  "total"
+ ],
+ "{count} advisories matched packages of {system} by name but are about other releases. The distribution fixes flaws in its own builds without raising the upstream version, so their versions say nothing about this system: they are not counted as flaws.": [
+  "{count} advisory matched packages of {system} by name but is about another release. The distribution fixes flaws in its own builds without raising the upstream version, so its versions say nothing about this system: it is not counted as a flaw."
+ ],
+ "{count} backups kept on it are lost to the fleet.": [
+  "{count} backup kept on it is lost to the fleet."
+ ],
+ "{count} checks failed": [
+  "{count} check failed"
+ ],
+ "{count} entries of {what} cannot be looked up: there is no vulnerability data for contents of this kind ({kind}).": [
+  "{count} entry of {what} cannot be looked up: there is no vulnerability data for contents of this kind ({kind})."
+ ],
+ "{count} network devices have new firmware.": [
+  "{count} network device has new firmware."
+ ],
+ "{count} questions": [
+  "{count} question"
+ ],
+ "{count} security updates": [
+  "{count} security update"
+ ],
+ "{count} stored secrets cannot be read on this node, so the key stays.": [
+  "{count} stored secret cannot be read on this node, so the key stays."
+ ],
+ "{count} updates": [
+  "{count} update"
+ ],
+ "{d_name} port {index} has {errors} transmission errors": [
+  "{d_name} port {index} has {errors} transmission error",
+  "errors"
+ ],
+ "{failures} health checks in a row failed": [
+  "{failures} health check failed",
+  "failures"
+ ],
+ "{guests} VMs and containers": [
+  "{guests} VM or container",
+  "guests"
+ ],
+ "{hosts} hosts": [
+  "{hosts} host",
+  "hosts"
+ ],
+ "{hours} hours": [
+  "{hours} hour",
+  "hours"
+ ],
+ "{ip} is used by {len_ids} systems": [
+  "{ip} is used by {len_ids} system",
+  "len_ids"
+ ],
+ "{len_waiting} decisions wait for you: ": [
+  "{len_waiting} decision waits for you: ",
+  "len_waiting"
+ ],
+ "{mem} GB memory and {cpu} cores free": [
+  "{mem} GB memory and {cpu} core free",
+  "cpu"
+ ],
+ "{minutes} minutes": [
+  "{minutes} minute",
+  "minutes"
+ ],
+ "{model} takes at most {limit} tokens.": [
+  "{model} takes at most {limit} token.",
+  "limit"
+ ],
+ "{name} failed its check {count} times in a row: {detail}": [
+  "{name} failed its check: {detail}"
+ ],
+ "{node} did not hand over its vote within {minutes} minutes. Nothing was changed on the machine.": [
+  "{node} did not hand over its vote within {minutes} minute. Nothing was changed on the machine.",
+  "minutes"
+ ],
+ "{n} checks passed": [
+  "{n} check passed",
+  "n"
+ ],
+ "{n} nodes behind one connection: {summary}": [
+  "{n} node behind one connection: {summary}",
+  "n"
+ ],
+ "{n} systems found": [
+  "{n} system found",
+  "n"
+ ],
+ "{peer} heard from {name} at {address} {seconds} seconds ago: another machine still runs as this controller. Restore it only when that machine is switched off for good: stop OpsTend there or switch it off, wait two minutes, then try again.": [
+  "{peer} heard from {name} at {address} {seconds} second ago: another machine still runs as this controller. Restore it only when that machine is switched off for good: stop OpsTend there or switch it off, wait two minutes, then try again.",
+  "seconds"
+ ],
+ "{service}: at most {cpus} CPUs and {memory} MB memory": [
+  "{service}: at most {cpus} CPU and {memory} MB memory",
+  "cpus"
+ ],
+ "{text}. They start again after the check, expected after about {minutes} minutes; longer if the machine has to reboot": [
+  "{text}. They start again after the check, expected after about {minutes} minute; longer if the machine has to reboot",
+  "minutes"
+ ],
+ "{text}. They start again after the check; at the last update of this machine they were stopped for {minutes} minutes": [
+  "{text}. They start again after the check; at the last update of this machine they were stopped for {minutes} minute",
+  "minutes"
+ ]
+}

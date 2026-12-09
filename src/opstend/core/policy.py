@@ -9,9 +9,9 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import Field, SkipValidation
+from pydantic import Field, SkipValidation, field_validator
 
 from opstend.core.models import Model
 from opstend.core.windows import Window
@@ -35,6 +35,8 @@ class Category(StrEnum):
     BACKUP = "backup"  # run backups and restore tests
     POWER = "power"  # start/stop/reboot guests and hosts
     SANDBOX = "sandbox"  # remove expired sandboxes
+    # Install and repair OpsTend's own system services (the vulnerability data service).
+    SYSTEM = "system"
 
 
 DISRUPTIVE = {Category.PATCH, Category.UPGRADE, Category.POWER, Category.NETWORK}
@@ -44,6 +46,52 @@ class Budget(Model):
     max_actions: int = 3
     per_minutes: int = 60
     cooldown_minutes: int = 10
+
+
+# Where the replicated store keeps the setting below, apart from the policy.
+SECURITY_UPDATES = "security_updates"
+# Apart for the same reason: whether a node cut off from the cluster backs up.
+ISLAND_BACKUPS = "island_backups"
+# Settings kept apart from the stored policy: a node of an earlier version reads the
+# policy strictly and, during a rollout, must still read the one it knows.
+APART = frozenset({SECURITY_UPDATES, ISLAND_BACKUPS})
+
+
+class SecurityTiming(StrEnum):
+    """When security updates (of hosts, and of applications that fix a security finding or
+    advisory) install."""
+
+    AT_ONCE = "at_once"  # every security update when it is found
+    EXPLOITED_AT_ONCE = "exploited_at_once"  # known exploited at once, the rest in the window
+    IN_WINDOW = "in_window"  # all in the window, even known exploited ones
+
+
+class SecurityUpdates(Model):
+    """When security updates run. It changes only *when* an update runs that the autonomy
+    level allows, never *whether*; budgets, cooldowns and the kill switch still apply.
+    Withdrawing or closing off an exposed application with a known exploited flaw is
+    protection, not an update, and does not depend on it."""
+
+    timing: SecurityTiming = Field(
+        default=SecurityTiming.EXPLOITED_AT_ONCE,
+        description="`at_once`: every security update runs when it is found. "
+        "`exploited_at_once` (default): those that fix a known exploited flaw run at once, "
+        "the rest in the maintenance window. `in_window`: all wait for the maintenance "
+        "window, even fixes of known exploited flaws.",
+    )
+    min_severity: Literal["high", "critical"] | None = Field(
+        default=None,
+        description="With `exploited_at_once`, also at once: updates that fix a flaw of at "
+        "least this severity (`critical` or `high`). Empty: off.",
+    )
+    min_epss: float | None = Field(
+        default=None,
+        gt=0,
+        le=1,
+        description="With `exploited_at_once`, also at once: updates that fix a flaw whose "
+        "EPSS probability of being exploited soon is at least this (0 to 1, for example "
+        "0.1). Empty: off.",
+    )
 
 
 class Policy(Model):
@@ -59,12 +107,50 @@ class Policy(Model):
             Category.BACKUP: Autonomy.AUTO,
             Category.POWER: Autonomy.PROPOSE,
             Category.SANDBOX: Autonomy.AUTO,
+            Category.SYSTEM: Autonomy.AUTO,
         }
     )
     budget: Budget = Field(default_factory=Budget)
     window: Window = Field(default_factory=Window)
     kill_switch: bool = False
+
+    @field_validator("autonomy", mode="after")
+    @classmethod
+    def _system_like_recovery(cls, autonomy: dict[str, Autonomy]) -> dict[str, Autonomy]:
+        """A policy stored before the category `system` existed: OpsTend's own system
+        services are set up and repaired as freely as applications are recovered."""
+        if Category.SYSTEM.value not in autonomy and autonomy:
+            autonomy = {
+                **autonomy,
+                Category.SYSTEM.value: autonomy.get(Category.RESCHEDULE.value, Autonomy.PROPOSE),
+            }
+        return autonomy
+
     require_backup_before_disruptive: bool = True
+    # While a node is cut off from the cluster, back up its applications to the same
+    # machine at their usual schedule (see selfmanage.island). Off by default: such a
+    # copy does not survive the loss of the machine, and it takes room on it.
+    island_backups: bool = False
+    # Absent in policies saved before it existed: today's rule (known exploited at once).
+    security_updates: SecurityUpdates = Field(
+        default_factory=SecurityUpdates,
+        description="When security updates install: at once, known exploited at once and "
+        "the rest in the maintenance window (default), or all in the window.",
+    )
+
+
+def stored(
+    policy: str | None, security_updates: str | None, island_backups: str | None = None
+) -> Policy:
+    """The policy as the replicated store keeps it: the policy, and apart from it the
+    settings for security updates (`SECURITY_UPDATES`) and for backups while cut off
+    (`ISLAND_BACKUPS`). Missing parts are the defaults."""
+    found = Policy.model_validate_json(policy) if policy else Policy()
+    if security_updates:
+        found.security_updates = SecurityUpdates.model_validate_json(security_updates)
+    if island_backups:
+        found.island_backups = island_backups == "true"
+    return found
 
 
 class Verdict(StrEnum):

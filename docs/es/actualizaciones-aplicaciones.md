@@ -36,6 +36,94 @@ Una imagen nombrada por su digest (la de cada servicio del sistema) sigue nombra
 después de la actualización; una nombrada solo por su etiqueta conserva su etiqueta y
 ejecuta el digest aprobado.
 
+## Notas de la versión y avisos de seguridad
+
+En **Versiones**, en la página de una aplicación, cada versión ofrecida (salvo una
+reconstrucción) tiene sus **notas de la versión**: las publicaciones del repositorio de
+origen de la aplicación después de la versión en marcha y hasta la ofrecida, plegadas, las
+más recientes primero. Encima, los **avisos de seguridad** del propio software de la
+aplicación que afectan a la versión en marcha.
+
+**De dónde sale el origen.** De la etiqueta o anotación
+`org.opencontainers.image.source` de la imagen en marcha, leída de su registro. Sin ella, de
+`origin` o `homepage` del adaptador cuando nombran un repositorio de GitHub, y solo para el
+software propio del adaptador: el adaptador tiene un solo servicio, o la imagen se llama
+como el repositorio (una base de datos al lado, no). Una etiqueta que nombra un repositorio
+que solo empaqueta el software no es su origen: las de las imágenes oficiales de Docker
+(`docker.io/library/…`, construidas en `docker-library/…` y repositorios parecidos), `bitnami/containers`
+y `linuxserver/docker-…`. Entonces se pregunta al adaptador como arriba; si no, la tarjeta
+dice que la etiqueta nombra un repositorio de empaquetado.
+
+Cada versión ofrecida (salvo una reconstrucción) muestra sus notas de la versión o por qué
+no las hay: sin origen, un repositorio de empaquetado, un origen fuera de GitHub, un
+repositorio sin publicaciones para estas versiones, todavía no leídas para esta versión, o
+el motivo por el que falló la última búsqueda.
+
+**Qué publicaciones pertenecen a una versión.** La etiqueta de una publicación nombra una
+versión (`v1.2.3`, `1.2.3`, `release-1.2.3`, `app@1.2.3`); las versiones preliminares, los
+borradores y las etiquetas que no son versiones quedan fuera. Una versión se compara hasta
+donde la nombra la etiqueta de la imagen: después de la etiqueta `1` viene `2.0.0`, hasta
+la etiqueta `2` llega cada `2.x`. Con más de ocho publicaciones en medio, se muestran las
+siete más recientes y la primera después de la versión en marcha, y las demás se cuentan.
+
+**Cómo se leen.** El nodo líder las lee cuando busca versiones nuevas, mediante la API de
+GitHub (las 100 publicaciones más recientes). Sin cuenta, GitHub responde a 60 consultas
+por hora y dirección; cuando se agotan, lee en su lugar el feed Atom de las publicaciones,
+que lista las diez más recientes, y lo dice. Las respuestas se guardan seis horas en
+`cache/upstream.json` en su directorio de datos (400 como máximo) y se vuelven a pedir con
+su ETag. Cada consulta tiene un tiempo límite de 15 segundos y 4 MB como máximo.
+
+**Solo texto plano.** Las notas de la versión son textos escritos por otros. OpsTend las
+guarda como texto plano (el HTML del feed se convierte en texto), 3.000 caracteres como
+máximo por publicación con un enlace al resto, y nunca se las da a un modelo. La app nunca
+las muestra como HTML: muestra una pequeña parte de su Markdown con elementos propios
+(títulos, listas, citas y avisos de GitHub con una etiqueta simple, código, y enlaces solo a
+direcciones https, que muestran adónde llevan), y todo lo demás como texto.
+
+**Líneas marcadas.** Las líneas se marcan con reglas fijas de palabras clave, sin modelo; el
+resumen de las notas plegadas dice qué mencionan:
+
+| Marca | Una línea menciona (sin distinguir mayúsculas) |
+| --- | --- |
+| Cambio incompatible | *breaking*, *backward(s) incompatible*, *incompatible*, *no longer supported*, *removed support*, *drop(ped/s) support*, *action required* |
+| Migración | *migrate(s/d)*, *migration(s)*, *migrating*, *upgrade guide/notes/steps/instructions*, *schema change*, *manual step(s)/action/intervention*, *before upgrading* |
+| Seguridad | *security*, un identificador CVE o GHSA, *vulnerab…*, *XSS*, *CSRF*, *SSRF*, *RCE*, *injection*, *exploit…* |
+
+**Avisos.** Para la versión en marcha, OpsTend pide al
+[servicio de datos de vulnerabilidades](datos-de-vulnerabilidades.md) los avisos de
+seguridad publicados del repositorio en GitHub y las entradas de OSV para el repositorio en
+la etiqueta de la versión, y cuenta un fallo una sola vez. El servicio consulta GitHub y
+api.osv.dev y guarda cada respuesta seis horas; OpsTend no consulta a ninguno de los dos. Cada uno dice qué versión lo corrige y si lo hace
+la ofrecida. Solo se asignan a una versión **exacta**: la etiqueta
+`org.opencontainers.image.version` de la imagen cuando coincide con la etiqueta de versión,
+o una etiqueta con tres números. Una etiqueta como `1`, que avanza con cada publicación, no
+es exacta; la tarjeta lo dice.
+
+Cada aviso se convierte en un **hallazgo** de la aplicación, del mismo tipo que los del
+análisis de imágenes, en el siguiente [análisis de seguridad](seguridad.md): ordenado con
+los demás según el catálogo KEV, el EPSS y si internet alcanza la aplicación. Cuando los
+avisos no se pudieron leer, se quedan los hallazgos conocidos antes.
+
+**Qué cambia en las actualizaciones.** Un aviso nunca instala nada que no se instalaría de
+todos modos:
+
+- Una actualización ofrecida que corrige uno lo dice en su motivo (*Corrige los avisos de
+  seguridad …*). Es una actualización de seguridad: si espera a la ventana de
+  mantenimiento sigue el
+  [ajuste de las actualizaciones de seguridad](operacion.md#cuando-se-instalan-las-actualizaciones-de-seguridad);
+  por defecto, un fallo que se sabe que se explota no espera. Si se instala sola o pregunta
+  sigue como se describe arriba.
+- Una versión más reciente o principal que solo elige una persona, y que corrige un aviso
+  que ninguna otra oferta corrige, se propone como una tarea **que siempre espera tu
+  aprobación**, con lo que corrige y el consejo de leer primero sus notas de la versión.
+  El mismo ajuste puede hacerla urgente; aun así nunca se instala sola.
+  *No ofrecer por sí solo* lo desactiva.
+
+**Sin internet.** Nada más depende de ello: la búsqueda de versiones nuevas funciona como
+antes, y la tarjeta dice por qué no hay notas ni avisos (*No se pudieron obtener las notas
+de la versión: …*, *GitHub no tiene ningún repositorio …*, *Las notas de la versión solo se
+leen de GitHub; esta imagen procede de …*).
+
 ## Actualizaciones del adaptador
 
 Una aplicación conserva la definición del [adaptador](../adapters.md) con la que se
@@ -193,10 +281,11 @@ Postgres 17; los contenedores en marcha nunca se tocaron.
 - La aplicación no está disponible entre el paso 3 y el final del paso 4.
 - Deciden las comprobaciones. Una versión nueva que responde pero se comporta mal no se
   detecta.
-- OpsTend no conoce los pasos que un fabricante quiere que se hagan a mano entre
-  versiones: lee las notas de la versión antes de las versiones más recientes y las
+- OpsTend no hace los pasos que un fabricante quiere que se hagan a mano entre versiones:
+  lee las notas de la versión en **Versiones** antes de las versiones más recientes y las
   principales.
-- Las notas de las versiones y los avisos de seguridad de las aplicaciones todavía no se
-  leen.
+- Las notas de la versión solo se leen de GitHub, no de otras plataformas (GitLab,
+  Codeberg) ni de archivos de cambios de un repositorio; los avisos solo para una versión en
+  marcha conocida con exactitud.
 - Las imágenes se encuentran por las etiquetas de su registro; el software sin etiquetas
   de versión solo recibe reconstrucciones.

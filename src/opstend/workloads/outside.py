@@ -88,10 +88,24 @@ def reveal(vault: Vault, stored: dict[str, Any]) -> dict[str, str]:
     return {name: vault.reveal(sid) for name, sid in stored.get("secrets", {}).items()}
 
 
-async def call(runner: Any, body: bytes) -> dict[str, Any]:
+class Refused(RuntimeError):
+    """The storage said no for a reason the caller explains (see `offsite.OffsiteError`)."""
+
+    def __init__(self, message: str, kind: str) -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+async def call(runner: Any, body: bytes, timeout: float = TIMEOUT) -> dict[str, Any]:
     """Run one operation through the agent of the machine `runner` reaches."""
-    result = await runner.run([OPSTEND, "offsite"], input_data=body, check=False, timeout=TIMEOUT)
+    result = await runner.run([OPSTEND, "offsite"], input_data=body, check=False, timeout=timeout)
     if result.code != 0:
+        try:
+            kind = str(json.loads(result.stdout.strip().splitlines()[-1])["refused"])
+        except (ValueError, IndexError, KeyError, TypeError):
+            kind = ""
+        if kind:
+            raise Refused(result.stderr.strip()[-500:], kind)
         raise RuntimeError(
             tr(
                 "The storage outside could not be used: {reason}",

@@ -28,7 +28,10 @@ from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
 
 log = logging.getLogger("opstend.agent")
 
-SOCKET = Path("/run/opstend/agent.sock")
+LISTEN = Path("/run/opstend/agent.sock")  # where the agent listens, always
+# Where the service finds the agent. The cluster tests point it at a stand-in agent that
+# answers like Podman; the agent itself never reads it.
+SOCKET = Path(os.environ.get("OPSTEND_AGENT_SOCKET") or LISTEN)
 MAX_REQUEST = 1024 * 1024
 MAX_ANSWER = 64 * 1024 * 1024
 # Fixed `opstend` subcommands that run as root; their input is validated there.
@@ -41,8 +44,10 @@ OPSTEND_COMMANDS = (
     "isolate",
     "router-apply",
     "entry-apply",
+    "uses-apply",
     "entry-requests",
     "backup-delete",
+    "backup-store",
     "offsite",
 )
 
@@ -107,7 +112,7 @@ def peer_uid(sock: socket.socket) -> int:
 @dataclass
 class Agent:
     user: str = "opstend"
-    path: Path = SOCKET
+    path: Path = LISTEN
     runner: Runner | None = None
     # Interactive root consoles for administrators. Set `agent: {consoles: false}` in
     # /etc/opstend/opstend.yaml (owned by root) to forbid them on this host.
@@ -155,11 +160,7 @@ class Agent:
                 return
             argv = req["argv"]
             check(argv)
-            env = {
-                k: v
-                for k, v in (req.get("env") or {}).items()
-                if k in ("DEBIAN_FRONTEND", "LC_ALL", "LANG")
-            }
+            env = agent_rules.allowed_env(req.get("env") or {})
             runner = self.runner or Runner()
             stdin = base64.b64decode(req["stdin"]) if req.get("stdin") else None
             result = await runner.run(

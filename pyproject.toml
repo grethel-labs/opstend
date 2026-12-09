@@ -8,7 +8,7 @@ requires-python = ">=3.12"
 authors = [{ name = "Grethel Labs" }]
 dependencies = [
     "asyncssh>=2.18",
-    "cryptography>=44",
+    "cryptography>=48",  # ML-KEM (join handover), see opstend.secrets
     "fastapi>=0.115",
     "httpx>=0.28",
     "mcp>=2.3,<3",
@@ -77,10 +77,11 @@ artifacts = ["src/opstend/api/static/**"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-q -n auto -m \"not cluster and not entry\""
+addopts = "-q -n auto -m \"not cluster and not entry and not restic\""
 markers = [
     "cluster: multi-process cluster test (slow)",
     "entry: the public entry against real Caddy and a real ACME authority (needs the binaries)",
+    "restic: application backups in a real restic repository (needs RESTIC, the binary)",
 ]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

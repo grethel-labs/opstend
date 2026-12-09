@@ -46,7 +46,7 @@ import httpx
 from pydantic import BaseModel
 
 from opstend import i18n
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.workloads import first_start
 from opstend.workloads.catalog import (
     CATALOG_DIR,
@@ -219,7 +219,9 @@ def contract(found: Adapter) -> Fit:
         missing.append(tr("No service publishes a TCP port to your network for the API."))
     elif len(lan) > 1:
         missing.append(
-            tr(
+            trn(
+                "It publishes {count} port to your network; OpsTend cannot tell whether it is "
+                "the API.",
                 "It publishes {count} ports to your network; OpsTend cannot tell which one is "
                 "the API.",
                 count=len(lan),
@@ -724,12 +726,23 @@ def progress_text(seen: Start, model: str, minutes: int) -> Any:
             progress=seen.share,
         )
     if seen.phase == "downloading":
-        return tr("Downloading {model} ({minutes} minutes so far)", model=model, minutes=minutes)
+        return trn(
+            "Downloading {model} ({minutes} minute so far)",
+            "Downloading {model} ({minutes} minutes so far)",
+            model=model,
+            minutes=minutes,
+            by="minutes",
+        )
     if seen.phase == "loading":
         return tr(
             "{model} is downloaded; the service loads it and answers a first question", model=model
         )
-    return tr("Waiting for the model service to start ({minutes} minutes so far)", minutes=minutes)
+    return trn(
+        "Waiting for the model service to start ({minutes} minute so far)",
+        "Waiting for the model service to start ({minutes} minutes so far)",
+        minutes=minutes,
+        by="minutes",
+    )
 
 
 def parse_connection(output: str) -> dict[str, Any]:
@@ -954,8 +967,9 @@ async def wait_for_start(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
             else:
                 await _progress(rt, job_id, waiting_text(doc.get("name", ""), port, 0), None)
             await asyncio.sleep(rt.demo_delay)
-        doc = {**doc, "state": "running", "message": "",
-               "tests": [{**t, "ok": True, "detail": ""} for t in doc.get("tests") or []]}  # fmt: skip
+        doc = i18n.with_text({**doc, "state": "running",
+               "tests": [{**t, "ok": True, "detail": ""} for t in doc.get("tests") or []]},
+               "message", "")  # fmt: skip
         await rt.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
         await _done_starting(rt)
         return {"seconds": 0}
@@ -984,7 +998,7 @@ async def wait_for_start(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
         )  # fmt: skip
         tests = await manager.smoke_tests(w, runner)
         doc = _workload(rt, p["workload"])
-        doc = {**doc, "tests": tests, "message": ""}
+        doc = i18n.with_text({**doc, "tests": tests}, "message", "")
         failed = [t for t in tests if not t["ok"]]
         doc["state"] = "failed" if failed else "running"
         await rt.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
@@ -1128,8 +1142,8 @@ async def connect(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     )
     checked = {"demo": True} if rt.demo else await check(cfg, key, fit.connection is not None)
     wanted = cfg.model or wanted
-    sealed = rt.vault.inside(cfg.secret_id or "", key, label=f"Zorec: {cfg.label}",
-                             owner=f"zorec/{pid}")  # fmt: skip
+    sealed = await asyncio.to_thread(rt.vault.seal, cfg.secret_id or "", key,
+                                     label=f"Zorec: {cfg.label}", owner=f"zorec/{pid}")  # fmt: skip
     await rt.write({"op": "put", "kind": "secret", "id": cfg.secret_id, "data": sealed})
     new = ai.model_copy(deep=True)
     new.providers = [*(x for x in new.providers if x.id != pid), cfg]
@@ -1270,8 +1284,9 @@ async def _restore(rt: Runtime, result: dict[str, Any], key_from: str = "") -> N
         for x in before.providers:
             if x.preset == PRESET and x.secret_id and rt.store.get("secret", x.secret_id) is None:
                 key = workload_key(rt, key_from)
-                sealed = rt.vault.inside(x.secret_id, key, label=f"Zorec: {x.label}",
-                                         owner=f"zorec/{x.id}")  # fmt: skip
+                sealed = await asyncio.to_thread(rt.vault.seal, x.secret_id, key,
+                                                 label=f"Zorec: {x.label}",
+                                                 owner=f"zorec/{x.id}")  # fmt: skip
                 await rt.write({"op": "put", "kind": "secret", "id": x.secret_id, "data": sealed})
     await rt.save_ai(before)
     previous = result.get("managed")

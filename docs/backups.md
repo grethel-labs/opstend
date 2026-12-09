@@ -21,12 +21,54 @@ automatic by default); the kill switch stops them.
 
 ## How a backup is made
 
-1. The data is copied while the application runs.
+1. What changed since the previous backup is copied while the application runs.
 2. The application stops, only what changed since step 1 is copied, and it starts again.
+3. The host that keeps the backups stores them with [restic](https://restic.net), in a
+   repository of the application's own. The application already runs again meanwhile.
 
 So the copy is consistent, also for databases, and the stop is short: 0.8 seconds for a
 Postgres database of 67 MB in the lab. The time grows with how much changes during the
 first copy and with the number of files.
+
+**Each backup adds only what changed.** Only what changed crosses the network, and restic
+stores data that is already in the repository once. Seven nightly backups of a volume of
+1.3 GB in which little changes need about 1.3 GB in the repository (less, as restic
+compresses) and 1.3 GB for the newest backup as plain files (see below), plus what
+changed - not seven times 1.3 GB. Next to every backup the application shows the size of
+its data and how much of it was stored for the first time. The first backup of an
+application on a host sends and stores everything; so does the first one after the
+application moved to another host.
+
+restic is installed from the host's packages when it is missing. A keeping host where it
+cannot be had, or one that runs an older OpsTend, keeps full copies as plain files as
+before.
+
+**Encrypted.** The repository is encrypted with a password that OpsTend makes with the
+application's first backup and keeps sealed like every secret, in its own store also when
+[OpenBao](secrets.md) keeps the application's secrets. The keeping host gets it for one
+operation at a time and never stores it, so a backup that is not the newest cannot be
+read from that host's disk alone.
+
+**Kept sound.** Once a week restic checks the repository after a backup; a damaged one
+fails the backup, which then shows under **Operations → needs you**. Deleting a backup,
+by hand or because it is older than what is kept, removes its snapshot and the data no
+other backup uses. The restore test reads the backup's data itself.
+
+**Nothing is left unseen.** With every backup the keeping host says which backups of the
+application it holds that no record there names. Every machine is also asked once a day,
+and right after OpsTend starts: also one that keeps no new backups any more, for example
+after the application moved. One whose record lives on another machine is a leftover and
+is removed. Anything else - for example after OpsTend's own state was restored from an
+older copy - is listed as *Found without a record* and kept until you delete it; it cannot
+be restored, as its version is not known. Once a machine holds nothing of the application
+any more, the newest backup it kept as plain files (`.current/`) is removed too.
+
+**Removing an application.** When you keep its data, its backups stay too. When you remove
+it with its data, its backups on your machines go as well: on every machine that holds
+one, also where the application only ran, together with their records and their password.
+A machine that is away at the time is emptied when it is back, and until then no new
+backup of an application of the same name is kept there. Copies outside the fleet stay;
+delete them there if you no longer need them.
 
 ## The restore test
 
@@ -75,7 +117,7 @@ somewhere else, with [restic](https://restic.net):
 
 - **Encrypted before it leaves.** A new repository gets a password made by OpsTend and
   shown once; keep it with your [recovery code](disaster-recovery.md). With it, restic
-  reads the copies even without OpsTend. OpsTend stores it like every secret.
+  reads the copies even without OpsTend. OpsTend keeps it with its own access data, so it can restore OpenBao from there too.
 - **Only what is new is sent**, and identical data is stored once.
 - **S3** (AWS and compatible services such as Garage; give a region only if your provider
   asks for one) or **SFTP**. For SFTP you enter the server's host key
@@ -93,7 +135,8 @@ one is retried after six hours and shown under **Operations**.
 **Bring data back:** **Settings → Off-site → What is there → Look** lists every copy,
 also those OpsTend no longer lists. **Bring back** puts one on one of your machines;
 then **Restore** it on the application's page. If an application is gone, install it
-again first.
+again first. A copy brought back is a backup of its own (*Brought back from outside*),
+beside the backup it was made of if that is still kept, which stays as it is.
 
 **Safest setup:** give OpsTend a key that may write but not delete, and turn on object
 lock for the bucket. Then even somebody who takes over one of your machines cannot
@@ -102,17 +145,30 @@ expire old objects instead.
 
 ## Where the files are
 
-On the host that keeps them, under `/var/lib/opstend-backups/<application>/<backup>/`,
-one folder per data volume, readable by root only. Files carry the user IDs from inside
-the container, so a backup can be restored on any host.
+On the host that keeps them, under `/var/lib/opstend-backups/<application>/`, readable
+by root only:
+
+- `.repository/` - the restic repository with every backup of the application.
+- `.current/` - the newest backup as plain files, one folder per data volume. The next
+  backup sends only what changed since, and the newest backup is restored and tested from
+  here without unpacking it.
+- `<backup>/` - an older backup, unpacked from the repository while it is restored, tested
+  or copied outside the fleet, and removed afterwards. Backups made by OpsTend 1.0, and
+  copies brought back from outside, are such folders too, one full copy each; they are
+  restored as they are, and go when they are deleted or older than what is kept.
+
+Files carry the user IDs from inside the container, so a backup can be restored on any
+host. The application's host keeps, under `.sent/`, the list of files (names, sizes,
+times; no content) it last sent, to know what changed for the next backup.
 
 ## Limits today
 
-- On your own machines a backup is **not encrypted at rest**: whoever has root on the
-  keeping host can read it. Copies outside the fleet are encrypted.
-- On your machines every backup is a full copy: three backups of 10 GB need 30 GB (only
-  the copies outside are incremental). OpsTend does not yet check the free space before
-  it starts; a backup that runs out fails and is removed.
+- The newest backup is also kept as plain files (`.current/`): whoever has root on the
+  keeping host can read it, and it needs its size once more beside the repository.
+  Older backups are encrypted there; copies outside the fleet are encrypted.
+- Restoring or testing an older backup unpacks it on the keeping host first, which needs
+  its size in free space for that time. OpsTend does not check the free space before it
+  starts; a backup or restore that runs out fails, and a failed backup is removed.
 - With a single host, backups stay on that host and do not survive its loss unless
   they are copied outside.
 - Only data volumes the adapter marks are covered. Virtual machines and containers you

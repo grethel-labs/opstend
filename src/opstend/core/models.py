@@ -8,7 +8,7 @@ every platform.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -50,9 +50,21 @@ class Localized(Stored):
                 data = {**data, "i18n": {**data.get("i18n", {}), **found}}
         return data
 
+    def stored_text(self, field: str) -> str:
+        """A text of this object as `tr` made it, to build another text from it: unlike
+        the plain field, it can still be told in each reader's language."""
+        return i18n.stored(getattr(self, field), self.i18n.get(field))
+
     def remember_texts(self, *fields: str) -> None:
-        """Keep templates of texts assigned after construction."""
-        self.i18n.update(i18n.capture({f: getattr(self, f) for f in fields}))
+        """Keep templates of texts assigned after construction. A field that now holds
+        other plain text (cleared, or written by a person) drops its old template, which
+        would otherwise still be shown. A text as it was loaded keeps its template."""
+        for field in fields:
+            value = getattr(self, field)
+            if isinstance(value, i18n.I18nStr):
+                self.i18n[field] = value.meta()
+            elif field in self.i18n and not i18n.renders(self.i18n[field], value):
+                del self.i18n[field]
 
 
 class Health(StrEnum):
@@ -100,6 +112,13 @@ class NodeState(StrEnum):
     LEFT = "left"
 
 
+# How long a node may be silent before the cluster calls it suspect, and then down. A
+# node that has heard from no leader for DOWN_AFTER acts for its own machine only
+# (see selfmanage.island).
+SUSPECT_AFTER = timedelta(seconds=30)
+DOWN_AFTER = timedelta(seconds=90)
+
+
 class Trust(StrEnum):
     """How far a node is trusted, independent of where it is."""
 
@@ -139,6 +158,8 @@ class Node(Stored):
     data_keys: list[str] = Field(default_factory=list)
     # What this node's version can do that others rely on, e.g. "fence".
     features: list[str] = Field(default_factory=list)
+    # The Python it runs on: {"version": "3.15.2", "own": True} where OpsTend brought it.
+    python: dict[str, Any] | None = None
 
 
 # --- Compute ---------------------------------------------------------------
@@ -182,10 +203,15 @@ class Host(Stored):
     tags: list[str] = Field(default_factory=list)
     devices: list[HostDevice] = Field(default_factory=list)
     # Why the list of updates may be incomplete: "tools" (a program for looking is not
-    # installed), "refresh" (the package lists cannot be fetched) or "list" (the package
-    # manager failed). Empty when the list can be trusted.
+    # installed), "refresh" (the package lists cannot be fetched), "list" (the package
+    # manager failed), "sandbox" (pacman's download sandbox cannot work in this
+    # container) or "fetching" (the lists were never fetched yet). Empty when the list
+    # can be trusted.
     update_problem: str = ""
     needs_reboot: bool = False  # an installed update takes effect only after a reboot
+    # The MAC addresses of its network cards: a VM or container that has one of them is
+    # this machine (the way back of its updates, updates.host_way_back).
+    macs: list[str] = Field(default_factory=list)
 
 
 class GuestKind(StrEnum):
@@ -486,3 +512,6 @@ class Update(Stored):
     security: bool = False
     reboot: bool = False
     notes: str = ""
+    # The source package it was built from, where the distribution's advisories name
+    # that one (Alpine): libssl3 is fixed as openssl.
+    source: str = ""

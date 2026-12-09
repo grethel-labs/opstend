@@ -391,3 +391,50 @@ async def test_a_fresh_node_says_at_once_that_it_can_update_itself(monkeypatch, 
     await rt._membership()
     me = rt.store.get("node", rt.config.node.id)
     assert me is not None and set(FEATURES) <= set(me["features"])
+
+
+async def test_a_new_leader_judges_nodes_only_on_what_it_could_hear(monkeypatch):
+    """After the controllers were all away, every report is old when one of them leads
+    again. The nodes stay as they were until the new leader could have heard from them;
+    otherwise the votes would move to whoever happened to report first.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    from opstend import runtime
+    from opstend.config import Config
+    from opstend.core.models import Node, NodeState, Resources, Usage
+    from opstend.runtime import Runtime
+
+    free = (Resources(cpu_cores=4, memory_mb=8000), Usage(cpu_pct=5, memory_mb=1000))
+    monkeypatch.setattr(runtime, "local_resources", lambda: free)
+    rt = Runtime(Config(), demo=True)
+
+    async def write(command, patience=10.0):
+        return rt.store.apply(command)
+
+    rt.write = write
+    for node in rt.store.list("node"):
+        rt.store.delete("node", node["id"])
+    long_ago = datetime.now(UTC) - timedelta(minutes=10)
+    for name, state in (("a", NodeState.HEALTHY), ("b", NodeState.HEALTHY), ("c", NodeState.DOWN)):
+        node_id = rt.config.node.id if name == "a" else f"node-{name}"
+        node = Node(id=node_id, name=name, address="x", state=state, last_seen=long_ago)
+        node.capacity.cpu_cores, node.capacity.memory_mb = 4, 8000
+        rt.store.put("node", node.id, node)
+
+    def state(node_id):
+        return rt.store.get("node", node_id)["state"]
+
+    await rt._membership()
+    assert state("node-b") == NodeState.HEALTHY, "not judged on silence it could not hear"
+    assert state("node-c") == NodeState.DOWN, "a node that was down is not made healthy"
+    # Leading for longer than 90 s now, and node-b still said nothing.
+    term, since = rt._leading
+    rt._leading = (term, since - timedelta(seconds=91))
+    await rt._membership()
+    assert state("node-b") == NodeState.DOWN
+    # A new term starts the wait again.
+    rt.store.put("node", "node-b", rt.store.get("node", "node-b") | {"state": "healthy"})
+    rt.raft.term += 1
+    await rt._membership()
+    assert state("node-b") == NodeState.HEALTHY

@@ -27,6 +27,20 @@ place, also set up [storage outside the fleet](backups.md#outside-the-fleet): Op
 newest copy then goes there with the backups of your applications. See
 [disaster recovery](disaster-recovery.md).
 
+## Requirements
+
+Measured on a one-machine installation with 1 GB of memory:
+
+- **OpsTend** itself (web app, automation and the root agent) used about 250 MB: the
+  service about 180 MB, the agent about 75 MB. A controller of a larger fleet uses more
+  (about 350 MB were measured on one with several machines and applications).
+- **OpenBao**, the secrets service OpsTend runs, used about 25 MB once open and under
+  50 MB at its peak with hundreds of secrets; OpsTend reserves 128 MB for it
+  ([details](secrets.md#memory-and-small-installs)).
+- So **one machine with 1 GB** runs OpsTend and OpenBao. Plan the memory of your
+  applications on top; OpsTend places an application only on a host with room for it.
+- Disk: OpsTend needs a few hundred MB; OpenBao's data stays at a few MB.
+
 ## Install
 
 ```sh
@@ -41,6 +55,13 @@ starts `opstend` and `opstend-agent`. Re-running it upgrades and keeps the previ
 version for rollback. Options: `--version X`, `--join <code>`, `--apply <file>`,
 `--name`, `--address`, `--demo`, `--wheel <file>` (air-gapped), `--no-service`.
 
+Tools it needs and does not find (such as `curl`, or `checkupdates` and `fakeroot` on
+Arch Linux) come from the distribution's package manager. Arch Linux supports only
+complete upgrades, so there this upgrades the whole system (`pacman -Syu`). Where
+firewalld runs (by default on openSUSE, Fedora and their relatives), the installer opens
+port 8443 (web app) and port 47471 (cluster) for good; without them a connected machine
+would never be heard of.
+
 At the end it prints a **setup link** with the one-time setup code, and the
 fingerprint of the node's web certificate.
 
@@ -49,6 +70,8 @@ fingerprint of the node's web certificate.
 Open the setup link. Choose what this machine should be:
 
 - **A new OpsTend** – create the administrator account. This machine starts the cluster.
+  OpsTend then runs its secrets service, OpenBao, by itself on a suitable host - nothing
+  to do; or tick **Use my own OpenBao or Vault instead** ([secrets](secrets.md)).
 - **Connect to my existing OpsTend** – paste a connection code from your OpsTend
   (**Cluster and roles → Connect a node**, valid once for 30 minutes). The machine
   restarts as a member; sign in with your existing account.
@@ -133,6 +156,26 @@ it points to it. The same choice exists in `opstend apply` (`vpn.type`).
 The hub can be **moved** under **Network → VPN** (tunnels stay up). If its node fails,
 the cluster moves it by itself. External nodes never vote in the cluster.
 
+## Where an application runs
+
+OpsTend picks the host with the most room unless you name one. A host takes an
+application when it has the memory, the CPU, the right processor architecture and the
+requested devices, and when the ports the application publishes are free. Before it
+offers a host, OpsTend asks the host what already listens there: a program such as `sshd`
+on every address of the host (`0.0.0.0`) blocks that port on every address, including an
+application's fixed address; a program on one address blocks only that address.
+
+- An application's CPU is a ceiling, not a share of its own. A small machine takes an
+  application that asks for as many CPUs as the machine has, as long as memory is free.
+- When no host fits, the message says what the application needs and what each host
+  lacks, for example *only 475 MB memory free, 1024 MB needed*. A host that has not been
+  measured yet says so instead of being called full.
+- When a port is taken, the message names the port and the program that holds it, and
+  what you can do: choose another host, give the application a fixed address (its ports
+  are then its own), or let the program use another port or only one address, for
+  example `ListenAddress` in `sshd_config`. Nothing is cut: an application is never
+  started on a port that is taken.
+
 ## Move applications
 
 On an application's page choose **Move to another host**. OpsTend prepares the new host
@@ -195,37 +238,150 @@ the other one (use another name on the first-start screen or `--name`).
 
 ## Updates
 
-Security patches for hosts install in the maintenance window. Everything else (OpsTend,
-Proxmox, firmware) runs as one coordinated rollout that you start under **Updates**.
+Security patches for hosts install in the maintenance window, or at once as the setting
+for security updates says (see below). Everything else (OpsTend, Proxmox, firmware) runs
+as one coordinated rollout that you start under **Updates**.
 
 ### Updates of Linux machines
 
-Each node fetches its machine's package lists every six hours (after a failure, every
-hour), then looks which updates wait. When it cannot tell, because the lists have not
+OpsTend fetches each machine's package lists every six hours (after a failure, every
+hour), also on machines it reaches only over SSH, then looks which updates wait. When it cannot tell, because the lists have not
 arrived for a day, the package manager fails or a needed program is missing, **Systems**
 and **Updates** say so instead of showing "no updates".
 
+On Arch, OpsTend keeps its copy of the package lists in `/var/cache/opstend/checkupdates`,
+where a reboot does not empty it, and never runs `pacman -Sy`, which would leave a
+partly upgraded system. Until the first copy is there, the machine's page says the lists
+are being fetched. In an unprivileged container, pacman's download sandbox does not
+work: the machine's page asks to add the line `DisableSandbox` to `/etc/pacman.conf`.
+A missing `fakeroot` is said the same way.
+
 | Distribution | Updates found and installed | Security updates told apart | Installs by itself (default) |
 | --- | --- | --- | --- |
-| Debian, Ubuntu | yes | yes | security updates |
-| AlmaLinux and other RHEL relatives, Fedora | yes | yes | security updates |
-| openSUSE | yes | no | all updates |
-| Alpine | yes | no | all updates |
-| Arch (needs `pacman-contrib` and `fakeroot`; the installer brings them) | yes | no | nothing; start updates under **Updates** |
+| Debian, Ubuntu | yes | yes, marked by apt | security updates |
+| AlmaLinux and other RHEL relatives, Fedora | yes | yes, marked by dnf | security updates |
+| openSUSE Leap, SUSE Linux Enterprise | yes | yes, through security patches (`zypper patch --category security`) | security updates |
+| openSUSE Tumbleweed | yes | yes, from OpsTend's vulnerability data | security updates; all updates while that data is missing |
+| Alpine | yes | yes, from OpsTend's vulnerability data | security updates; all updates while that data is missing |
+| Arch (needs `pacman-contrib` and `fakeroot`; the installer brings them) | yes | yes, from the Arch Linux security tracker | nothing; start updates under **Updates** |
+| Arch Linux ARM | yes | no | nothing; start updates under **Updates** |
 
 Each machine can be set otherwise on its page (**Systems → the machine → Updates**):
 *automatic* (the default above), *security updates*, *all updates* or *only when I start
-them*. Distributions that do not mark security updates offer no *security updates*: there,
-installing everything is the way to close known holes, and doing nothing the alternative.
-Whatever a machine installs by itself runs in the maintenance window and follows the
-automation rules (kill switch, budgets).
+them*. Whatever a machine installs by itself runs in the maintenance window and follows
+the automation rules (kill switch, budgets).
 
-Which **known flaws** the installed packages have is a separate question, answered by
-the security scan (see [Vulnerability data](vulnerability-data.md)): for Debian, Ubuntu,
-Alpine, AlmaLinux, Rocky Linux, Red Hat Enterprise Linux, SUSE and openSUSE. For
-**Fedora** and **Arch Linux** nobody publishes data that can be checked package by
-package; these machines get their updates, and the Security page shows them as not
-checked.
+**Where the package manager does not mark security updates** (Alpine, openSUSE
+Tumbleweed, Arch), OpsTend compares each waiting update with the findings of its
+security scan: an update fixes a security issue when a known flaw of the installed
+version is fixed in the version the update brings. Alpine's advisories name the source
+package (`openssl` for `libssl3`), so the packages built from it count too. In the mode
+*security updates* OpsTend installs exactly those packages (`apk upgrade <packages>`,
+`zypper update <packages>`). **Arch** supports only complete upgrades: when one waiting
+update fixes a security issue, OpsTend upgrades everything (`pacman -Syu`), and without
+one it waits; the job says so before it runs.
+
+When that comparison is not possible - the packages were never compared, the last scan
+of the machine did not complete, its result is older than a day, or the vulnerability
+data could not be reached - the machine's page says why, and nothing is installed as a
+security update. On *automatic*, Alpine and openSUSE Tumbleweed then install all updates,
+as they did before OpsTend could tell security updates apart; chosen on purpose,
+*security updates* installs nothing until the data is there again.
+
+On openSUSE and Alpine, *automatic* meant all updates up to OpsTend 1.0.0; it now means
+**security updates** where OpsTend can tell them apart. Machines whose mode was chosen on
+their page keep it. To keep installing everything, choose *all updates* on the machine's
+page. Arch stays at *only when I start them* on *automatic*, because a security update
+there still brings every other update.
+
+Which **known flaws** the installed packages have is answered by the security scan (see
+[Vulnerability data](vulnerability-data.md)): for Debian, Ubuntu, Alpine, AlmaLinux,
+Rocky Linux, Red Hat Enterprise Linux, SUSE, openSUSE and, through its own tracker,
+Arch Linux. For **Fedora** and **Arch Linux ARM** nobody publishes data that can be
+checked package by package; these machines get their updates, and the Security page
+shows them as not checked.
+
+### The way back of an update
+
+Before OpsTend installs the updates of a machine, it takes a way back where one exists,
+and the job's preview shows it:
+
+| The machine | Way back | Going back |
+| --- | --- | --- |
+| a VM or container on a Proxmox VE that OpsTend manages (recognised by its network cards) | a Proxmox snapshot of the guest, `opstend-update-<job>` | rolls the guest back to the snapshot and starts it |
+| openSUSE or SUSE Linux Enterprise with a btrfs root managed by snapper (their default) | a snapper pre and post snapshot, described "OpsTend update" | `snapper rollback` and a reboot |
+| anything else (bare metal without snapper, ZFS or other roots) | none | none: the preview says "No way back on this host: …" before anyone approves |
+
+The update is followed by a check: if the update asks for a reboot, the machine reboots
+(unless that would leave too few controllers, or the update ran at once outside the
+maintenance window and the [setting](#when-security-updates-install) is not *Install at
+once*; then the reboot is proposed later); its
+agent must answer and its OpsTend node, if any, be healthy again within 15 minutes; and
+no service may have failed that did not fail before (on systemd machines). If the
+package manager fails or the check fails, OpsTend goes back. Once the update proved
+good, the snapshots of earlier updates are removed; the newest stays as the way back
+until the next update proved good.
+
+When an OpsTend node runs on a Proxmox guest, going back to its snapshot would also turn
+back its copy of what the cluster decided. So before the snapshot:
+
+- **Its vote is lent.** The node stops voting; another node that may vote takes its
+  place where there is one, otherwise the other controllers decide alone until it is
+  back. If it leads the cluster, another controller takes over the lead and carries the
+  job on. The snapshot is taken only once the node holds the decision that it no longer
+  votes. After going back it catches up from the others like any node without a vote,
+  and it gets its vote back once it is healthy. A cluster with a single controller hands
+  its vote and the lead to another node that may vote; without one, the machine has no
+  way back, and the preview says why.
+- **Its applications stop.** OpsTend stops the applications on the machine and removes
+  their containers (their data stays), so that going back loses nothing they wrote. They
+  start again after the check, or after going back. The preview names them and the
+  expected stop time: as long as at the last update of the machine, or about ten
+  minutes, longer when the machine has to reboot. If other applications run there than
+  when the update was prepared, nothing is changed.
+
+The snapshot that stays says in its description to exclude the node as a controller in
+OpsTend before going back to it by hand. snapper leaves `/var`, and so OpsTend's data,
+alone; nothing is lent or stopped there. When Proxmox or snapper cannot take a snapshot (for example on storage without
+snapshots), nothing is changed, the job says why, and for a week the next updates of the
+machine run without a way back, as their preview says. ZFS roots are left out: a running
+root file system cannot be rolled back safely from inside.
+
+If a machine does not come back after going back to its snapper snapshot, choose that
+snapshot in its boot menu. Within one rollout, a machine whose update proved good keeps
+it when a later machine fails; the job says that what was installed there stays.
+
+### When security updates install
+
+Under **Settings → Automation → Security updates** you choose when security updates
+install: those of Linux machines, and updates of applications that fix a security
+advisory ([application updates](app-updates.md#release-notes-and-security-advisories)).
+
+| Setting | Runs at once | Waits for the maintenance window |
+| --- | --- | --- |
+| *Install at once* | every security update | nothing |
+| *Known exploited at once, the rest in the window* (default) | fixes of flaws on the list of known exploited vulnerabilities (KEV), and those at or above the threshold | the rest |
+| *All in the window* | nothing | every security update, even fixes of known exploited flaws |
+
+The **threshold** belongs to the default and is off until you set it: also at once are
+updates that fix a flaw of at least *critical* (or *high*) severity, or whose EPSS
+probability of being exploited soon is at least the value you choose (for example 10 %).
+On a machine, only flaws for which a fix is released count. A policy saved before the
+setting existed keeps the default.
+
+*All in the window* leaves a flaw that attackers already use open until the window, with
+a weekly window up to seven days; the app says so where you choose it, and the job says
+so in its reason. It does not touch protection: an application the internet reaches
+that has a known exploited flaw still loses its public access, or is closed off, at once.
+
+The setting changes only **when** an update runs, never **whether**. The automation
+level of the area still applies (with *Propose*, a person approves; the job and the
+message say that it is urgent and why), and so do budgets, cooldowns and the kill switch.
+A newer major version of an application is never installed by itself. Each job names the
+rule in its reason, for example *Runs now: fixes CVE-… (known exploited)*, *Runs now:
+fixes a critical flaw, CVE-… (your setting)* or *Waits for the window on Sun 03:00 (your
+setting: all in the window)*. A job that waits already follows a changed setting at the
+next round of self-management.
 
 ### Rebooting a machine
 
@@ -236,8 +392,17 @@ and its OpsTend node has reported again since. OpsTend refuses, already in the p
 a reboot that would leave too few controllers to decide. A controller may reboot itself:
 another one carries the job on and waits, without rebooting it twice.
 
-A package update is not rolled back. If a later step of the same rollout fails, the job
-says that what was installed stays. On Ubuntu and Debian, OpsTend tells `needrestart`
+Without a way back, installing an update never reboots the machine; the reboot is a job
+of its own and waits for the maintenance window. With a way back, the check after the
+update reboots the machine when the update runs in the window or a person started it.
+An update that runs at once outside the window (see
+[when security updates install](#when-security-updates-install)) reboots right away only
+with *Install at once*, and only when that leaves enough controllers to decide: within its
+check, or as a reboot of its own after an update without a way back. Otherwise the reboot
+waits for the window, and the reason says so. The preview of a security update says which
+applies.
+
+On Ubuntu and Debian, OpsTend tells `needrestart`
 not to restart it in the middle of an update
 (`/etc/needrestart/conf.d/opstend.conf`); updated system libraries reach OpsTend at its
 next restart.

@@ -14,6 +14,7 @@ from opstend.workloads.backups import (
     KIND,
     Backup,
     BackupKind,
+    Format,
     RestoreTest,
     VolumeCopy,
     data_volumes,
@@ -36,6 +37,9 @@ def make(store: Store, w: Workload, kind: str, age: timedelta = timedelta(0)) ->
     ]
     if not volumes:
         raise RuntimeError(tr("This application has no data to back up."))
+    # The first backup of an application stores everything, each later one what changed.
+    earlier = any(d.get("workload_id") == w.id for d in store.list(KIND))
+    size = sum(v.bytes for v in volumes)
     record = Backup(
         id=uuid.uuid4().hex[:12],
         workload_id=w.id,
@@ -49,6 +53,9 @@ def make(store: Store, w: Workload, kind: str, age: timedelta = timedelta(0)) ->
         volumes=volumes,
         workload=w.model_dump(mode="json"),
         downtime_s=1.4,
+        format=Format.RESTIC,
+        repo_snapshot=uuid.uuid4().hex,
+        added_bytes=size // 40 if earlier else size // 2,
     )
     store.put(KIND, record.id, record.model_dump(mode="json"))
     return record
@@ -111,6 +118,8 @@ def carry_out(store: Store, action: str, p: dict[str, Any]) -> dict[str, Any]:
         return {"output": "Demo: the command is not run.\ndone"}
     if action == "workload.configure":
         return _configure(store, w, p)
+    if action == "workload.rewire":
+        return {}
     if action == "workload.recover":
         old = w.host_id or ""
         w.host_id, w.state = p["host"], WorkloadState.RUNNING

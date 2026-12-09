@@ -134,7 +134,7 @@ async def test_an_update_is_tried_with_the_applications_allowlist_and_cleaned_up
     assert store.get("workload", "notes")["services"][1]["image"] == NEW
     commands = sandbox_commands(log, "vfy-")
     sandbox = re.search(r"vfy-[0-9a-f]{12}", " ".join(commands)).group(0)  # type: ignore[union-attr]
-    assert f"a: podman secret create --replace opstend-{sandbox}-egress-config -" in commands
+    assert f"a: podman secret create opstend-{sandbox}-egress-config -" in commands
     assert any(f"--name {sandbox}-egress" in c for c in commands), "its own outbound proxy"
     assert any(c.endswith(f"opstend-wl-{sandbox}-out") and "isolate=true" in c for c in commands)
     # The proxy answers before the application starts: it downloads at its start.
@@ -201,7 +201,7 @@ async def test_an_application_without_backed_up_data_is_tried_with_its_way_out(m
     log, copied, _said, _store, ops = updating(monkeypatch, w)
     await ops.update("notes", {"web": NEW})
     commands = sandbox_commands(log, "upd-notes")
-    assert "a: podman secret create --replace opstend-upd-notes-egress-config -" in commands
+    assert "a: podman secret create opstend-upd-notes-egress-config -" in commands
     assert [c[3]["into"] for c in copied] == ["opstend-upd-notes-cache"]
     assert "a: podman rm -f upd-notes-egress" in log
     assert "a: podman volume rm -f opstend-upd-notes-cache" in log
@@ -247,7 +247,7 @@ async def test_a_restore_test_reaches_what_the_application_reaches(monkeypatch):
     test = await ops.verify(record.id)
     assert test.ok
     assert f"opstend-notes-cache -> opstend-vfy-{BID}-cache" in copied
-    assert f"a: podman secret create --replace opstend-vfy-{BID}-egress-config -" in log
+    assert f"a: podman secret create opstend-vfy-{BID}-egress-config -" in log
     assert f"a: podman rm -f vfy-{BID}-egress" in log
     assert store.get("backup", record.id)["sandbox"] is None
 
@@ -469,6 +469,7 @@ def test_a_plain_install_of_the_model_service_waits_for_its_first_start(web):
         "environment": "production",
     }
     job = web.post("/api/workloads", json=ask).json()
+    assert "steps" in job, job
     assert [s["action"] for s in job["steps"]][:2] == ["workload.deploy", "workload.first_start"]
     assert job["steps"][0]["params"]["later"] is True
     wait = job["steps"][1]

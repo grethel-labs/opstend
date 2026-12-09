@@ -16,7 +16,14 @@ from typing import Any
 import httpx
 
 from opstend.core.models import Node, Update
-from opstend.updates.selfupdate import Layout, SelfUpdater, newer
+from opstend.updates.selfupdate import (
+    PYTHON,
+    RUNTIME_FEATURE,
+    Layout,
+    SelfUpdater,
+    newer,
+    should_move,
+)
 
 META = "releases"  # {"latest": "1.2.3" | "", "checked_at": iso, "error": str, "channel": str}
 # From this feature on, a node can be updated from the web app.
@@ -48,7 +55,8 @@ def behind(version: str, latest: str) -> bool:
 
 def offers(meta: str | None, nodes: Iterable[Node]) -> list[Update]:
     latest = str(known(meta).get("latest", ""))
-    return [
+    nodes = list(nodes)
+    found = [
         Update(
             id=f"opstend:{node.id}",
             target=node.id,
@@ -59,3 +67,26 @@ def offers(meta: str | None, nodes: Iterable[Node]) -> list[Update]:
         for node in nodes
         if behind(node.version, latest)
     ]
+    # A node updated by an earlier version's code arrives on that version's Python, and
+    # a leader that is not yet on the new version does not even hear of it. Nobody asks
+    # such a node again by itself, so the rollout offers the same version once more:
+    # the node then moves onto OpsTend's current Python (see `Backend._self_update`).
+    for node in nodes:
+        if (
+            latest
+            and node.version == latest
+            and RUNTIME_FEATURE in node.features
+            and should_move(node.python)
+        ):
+            was = str((node.python or {}).get("version", "?"))
+            found.append(
+                Update(
+                    id=f"opstend:{node.id}",
+                    target=node.id,
+                    kind="opstend",
+                    current=node.version,
+                    available=latest,
+                    notes=f"Python {was} -> {PYTHON}",
+                )
+            )
+    return found

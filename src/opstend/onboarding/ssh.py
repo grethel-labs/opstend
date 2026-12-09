@@ -19,10 +19,23 @@ class SSHError(RuntimeError):
     pass
 
 
+# The host key to show and pin, strongest first: Ed25519 where the server has one. Its
+# fingerprint is the one people know (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`).
+HOST_KEY_ORDER = [
+    "ssh-ed25519",
+    "ecdsa-sha2-nistp521",
+    "ecdsa-sha2-nistp384",
+    "ecdsa-sha2-nistp256",
+    "rsa-sha2-512",
+    "rsa-sha2-256",
+    "ssh-rsa",  # old servers that sign only this way
+]
+
+
 async def host_key(address: str, port: int = 22) -> dict[str, str]:
     """The server's host key and fingerprint, without sending any credentials."""
     try:
-        key = await asyncssh.get_server_host_key(address, port)
+        key = await asyncssh.get_server_host_key(address, port, server_host_key_algs=HOST_KEY_ORDER)
     except (OSError, asyncssh.Error) as exc:
         raise SSHError(f"no SSH server answers on {address}:{port} ({exc})") from exc
     if key is None:

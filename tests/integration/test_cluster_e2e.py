@@ -9,6 +9,7 @@ import ipaddress
 import itertools
 import json
 import os
+import shutil
 import signal
 import socket
 import sqlite3
@@ -83,7 +84,15 @@ def tls(dir: Path) -> tuple[str, str]:
 
 
 class Node:
-    def __init__(self, root: Path, name: str, token: str | None = None, labels: dict | None = None):
+    def __init__(
+        self,
+        root: Path,
+        name: str,
+        token: str | None = None,
+        labels: dict | None = None,
+        env: dict | None = None,
+    ):
+        self.env = env or {}
         self.dir = root / name
         self.dir.mkdir()
         self.web, self.cluster_port = free_port(), free_port()
@@ -135,7 +144,7 @@ class Node:
             ],
             stdout=open(self.dir / "log", "a"),
             stderr=subprocess.STDOUT,
-            env=os.environ.copy(),
+            env={**os.environ, **self.env},
         )
 
     def restart_like_systemd(self, timeout=30):
@@ -506,7 +515,9 @@ def test_a_node_at_another_site_keeps_no_copy_of_the_cluster(tmp_path):
 
         kinds, meta = until(held, 30)
         assert kinds <= {"node", "host", "workload", "adapter", "service"}, kinds
-        assert meta <= {"peers", "revoked_nodes", "site.name", "disaster.latest"}, meta
+        # The automation policy goes along (see selfmanage.island); nothing in it is secret.
+        allowed = {"peers", "revoked_nodes", "site.name", "disaster.latest", "policy"}
+        assert meta <= allowed, meta
         assert not (data / "cluster" / "data.key").exists()
         assert not (data / "cluster" / "ca.key").exists()
         with sqlite3.connect(f"file:{a.dir / 'data' / 'state.db'}?mode=ro", uri=True) as db:
@@ -628,6 +639,317 @@ def test_the_data_key_is_replaced_while_a_controller_is_away(tmp_path):
             },
         )
         assert answer.status_code == 200, answer.text
+    finally:
+        for n in nodes:
+            n.stop()
+
+
+def test_a_controller_without_its_vote_comes_back_from_a_snapshot_and_catches_up(tmp_path):
+    """What going back to a Proxmox snapshot does to a node that gave its vote away first
+    (`cluster.lent_votes`): its data is as old as the snapshot, the cluster decided more
+    meanwhile. It must catch up, not vote, and leave the cluster healthy.
+    """
+    a = Node(tmp_path, "a")
+    nodes = [a]
+    try:
+        a.wait()
+        a.login()
+        until(lambda: a.cluster()["raft"]["role"] == "leader", 20)
+        for name in ("b", "c", "d"):
+            token = a.client.post("/api/cluster/tokens").json()["token"]
+            nodes.append(Node(tmp_path, name, token))
+        for n in nodes[1:]:
+            n.wait()
+        until(lambda: len(a.cluster()["raft"]["voters"]) == 3, 120)
+        voters = a.cluster()["raft"]["voters"]
+        target = next(n for n in nodes[1:] if f"node-{n.dir.name}" in voters)
+        node_id = f"node-{target.dir.name}"
+        # Its vote goes away the same way a loan takes it: the cluster changes who votes.
+        put = a.client.put(f"/api/cluster/nodes/{node_id}/controller", json={"may": False})
+        assert put.status_code == 200, put.text
+        until(lambda: node_id not in a.cluster()["raft"]["voters"], 60)
+        until(lambda: len(a.cluster()["raft"]["voters"]) == 3, 60)  # another one stands in
+        target.login()
+        # The snapshot is taken only once the node's own copy says that it does not vote.
+        until(lambda: node_id not in target.cluster()["raft"]["voters"], 30)
+        target.proc.send_signal(signal.SIGSTOP)
+        snapshot = tmp_path / "snapshot"
+        try:
+            shutil.copytree(target.dir / "data", snapshot)
+        finally:
+            target.proc.send_signal(signal.SIGCONT)
+        # The update runs; the cluster decides more meanwhile.
+        policy = a.client.get("/api/policy").json()
+        policy["kill_switch"] = True
+        assert a.client.put("/api/policy", json=policy).status_code == 200
+        before = a.cluster()["raft"]
+        index = before["commit_index"]
+        # The update failed: the machine goes back to its snapshot and starts again.
+        target.proc.kill()
+        target.proc.wait(10)
+        shutil.rmtree(target.dir / "data")
+        shutil.copytree(snapshot, target.dir / "data")
+        log_start = (target.dir / "log").stat().st_size
+        target.start()
+        target.client.cookies.clear()
+        target.client.headers.pop("x-csrf-token", None)
+        target.wait()
+        target.login()
+        until(lambda: target.client.get("/api/policy").json()["kill_switch"] is True, 60)
+        raft = target.cluster()["raft"]
+        assert raft["commit_index"] >= index and node_id not in raft["voters"]
+        now = a.cluster()["raft"]
+        # Its return started no election: same term, same leader, and it follows.
+        assert (now["term"], now["leader"]) == (before["term"], before["leader"]), (before, now)
+        assert now["quorum"] and node_id not in now["voters"] and now["leader"] != node_id
+        assert raft["role"] == "follower" and raft["leader"] == now["leader"]
+        # Decisions made after its return reach it too.
+        policy["kill_switch"] = False
+        assert a.client.put("/api/policy", json=policy).status_code == 200
+        until(lambda: target.client.get("/api/policy").json()["kill_switch"] is False, 30)
+        after = (target.dir / "log").read_text()[log_start:]
+        assert "Traceback" not in after, after[-3000:]
+    finally:
+        for n in nodes:
+            n.stop()
+
+
+def test_a_node_cut_off_looks_after_its_own_machine_and_reports_back(tmp_path):
+    """Island mode with three real processes: a node at another site loses every
+    controller, repairs its own application within the automation policy, and hands
+    its journal to the cluster's history once the controllers are back.
+    """
+    agent_dir = tmp_path / "agent"
+    agent_dir.mkdir()
+    socket_path, app_port = tmp_path / "agent.sock", free_port()
+    agent = subprocess.Popen(
+        [
+            sys.executable,
+            str(Path(__file__).with_name("fake_agent.py")),
+            str(socket_path),
+            str(app_port),
+            str(agent_dir),
+        ],
+        stdout=open(tmp_path / "agent.log", "a"),
+        stderr=subprocess.STDOUT,
+    )
+    until(socket_path.exists, 20, 0.2)
+    a = Node(tmp_path, "a")
+    nodes = [a]
+    try:
+        a.wait()
+        a.login()
+        until(lambda: a.cluster()["raft"]["role"] == "leader", 20)
+        token = a.client.post("/api/cluster/tokens").json()["token"]
+        b = Node(tmp_path, "b", token)
+        nodes.append(b)
+        b.wait()
+        token = a.client.post("/api/cluster/tokens").json()["token"]
+        far = Node(
+            tmp_path,
+            "far",
+            token,
+            labels={"external": "yes"},
+            env={"OPSTEND_AGENT_SOCKET": str(socket_path)},
+        )
+        nodes.append(far)
+        far.wait()
+
+        def far_machine():
+            node = {n["id"]: n for n in a.cluster()["nodes"]}.get("node-far", {})
+            return node.get("state") == "healthy" and node.get("host_id") == "linux:far"
+
+        until(far_machine, 90)
+        # An application of the far machine, as an installation would have stored it.
+        shop = {
+            "id": "shop",
+            "name": "Shop",
+            "state": "running",
+            "host_id": "linux:far",
+            "services": [{"name": "app", "image": "example.org/shop:1"}],
+            "tests": [{"service": "app", "port": app_port, "path": "/"}],
+        }
+        identity = a.dir / "data" / "cluster"
+        put = {"op": "put", "kind": "workload", "id": "shop", "data": shop}
+        leader_url = f"https://127.0.0.1:{a.cluster_port}"
+        assert as_node(identity, leader_url, "/cluster/propose", put).status_code == 200
+
+        def healthy():
+            services = {s["id"]: s for s in a.client.get("/api/services").json()}
+            return services.get("wl-shop", {}).get("health") == "ok"
+
+        until(healthy, 120, 2)
+
+        # Every controller goes away: the far node is cut off.
+        for n in (a, b):
+            n.stop()
+            nodes.remove(n)
+        cut_off = until(lambda: far.client.get("/api/session").json().get("island"), 150, 2)
+        assert cut_off["since"] and cut_off["state_from"]
+        # The application hangs: it still runs but fails its check.
+        (agent_dir / "broken").touch()
+        until(lambda: (agent_dir / "restarts").exists(), 150, 2)
+        assert (agent_dir / "restarts").read_text().split() == ["shop-app"]
+        journal = json.loads((far.dir / "data" / "island.json").read_text())
+        kinds = [e["kind"] for e in journal["entries"]]
+        assert kinds[0] == "entered" and "check_failed" in kinds and "restart" in kinds, kinds
+        assert stat_mode(far.dir / "data" / "island.json") == 0o600
+
+        # The far node restarts while still cut off: the same island goes on, with the
+        # same time and no word of having reached the cluster.
+        far.stop()
+        far.start()
+        far.wait(60)
+        for _ in range(10):
+            banner = far.client.get("/api/session").json().get("island")
+            assert banner and banner["since"] == cut_off["since"], banner
+            time.sleep(1)
+        journal = json.loads((far.dir / "data" / "island.json").read_text())
+        assert journal["since"] == cut_off["since"] and not journal["until"], journal
+        assert "left" not in [e["kind"] for e in journal["entries"]], journal["entries"]
+
+        # The controllers come back: the island ends and hands its journal back.
+        for n in (a, b):
+            n.start()
+            n.client.cookies.clear()
+            n.client.headers.pop("x-csrf-token", None)
+            nodes.append(n)
+        a.wait(60)
+        until(lambda: far.client.get("/api/session").json().get("island") is None, 120, 2)
+        a.login()
+
+        def recorded():
+            history = a.client.get("/api/island").json()["history"]
+            return [e for e in history if e["node"] == "node-far" and e["kind"] == "restart"]
+
+        restart = until(recorded, 120, 2)[0]
+        assert restart["workload"] == "shop" and restart["text"]
+        until(lambda: not json.loads((far.dir / "data" / "island.json").read_text())["entries"])
+        # The leader that took the journal wrote it into its log, once.
+        b.wait(60)
+        b.login()
+        events = [e for n in (a, b) for e in n.client.get("/api/events?limit=500").json()]
+        restarts = [e for e in events if e["action"] == "island.restart"]
+        assert len(restarts) == 1 and restarts[0]["target"] == "workload/shop", restarts
+        assert "far" in restarts[0]["detail"]["title"]
+        # Health reports are written again.
+        until(healthy, 120, 2)
+    finally:
+        for n in nodes:
+            n.stop()
+        agent.terminate()
+        agent.wait(10)
+
+
+def stat_mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777
+
+
+def test_no_second_machine_is_restored_as_a_controller_that_still_runs(tmp_path):
+    """The guard on the real path: `opstend recovery restore` on a fresh machine, with a
+    real copy, against real controllers. While the cluster works nothing is restored;
+    without a leader, a controller that answers, or that another one heard from just
+    now, is not restored a second time; with nobody left it goes on and says so.
+    """
+    a = Node(tmp_path, "a")
+    nodes = [a]
+    try:
+        a.wait()
+        a.login()
+        until(lambda: a.cluster()["raft"]["role"] == "leader", 20)
+        for name in ("b", "c"):
+            token = a.client.post("/api/cluster/tokens").json()["token"]
+            nodes.append(Node(tmp_path, name, token))
+        b, c = nodes[1:]
+        until(lambda: len(a.cluster()["raft"]["voters"]) == 3)
+        kit = a.client.post("/api/disaster/kit", json={"your_password": "correct horse battery"})
+        assert kit.status_code == 200, kit.text
+        (tmp_path / "code").write_text(kit.json()["code"])
+        copy = until(lambda: (r := a.client.get("/api/disaster/copy")).status_code == 200 and r)
+        (tmp_path / "copy.opr").write_bytes(copy.content)
+        fresh = tmp_path / "fresh"
+        (fresh / "data").mkdir(parents=True)
+        (fresh / "opstend.yaml").write_text(
+            json.dumps(
+                {
+                    "node": {"id": "node-fresh", "name": "fresh", "address": "127.0.0.1"},
+                    "data_dir": str(fresh / "data"),
+                    "listen": {
+                        "web": f"127.0.0.1:{free_port()}",
+                        "cluster": f"127.0.0.1:{free_port()}",
+                    },
+                }
+            )
+        )
+
+        def restore_as_b():
+            return subprocess.run(
+                [sys.executable, "-m", "opstend", "recovery", "restore", str(tmp_path / "copy.opr"),
+                 "--as", "b", "--code-file", str(tmp_path / "code"),
+                 "--config", str(fresh / "opstend.yaml"), "--yes"],
+                capture_output=True, text=True, timeout=60,
+            )  # fmt: skip
+
+        def refused(words):
+            done = restore_as_b()
+            assert done.returncode == 1 and words in done.stderr, done.stdout + done.stderr
+            assert not (fresh / "data" / "cluster").exists(), "nothing was written"
+
+        refused("The cluster still works: a leads it with 3 of 3 controllers.")
+        # Two of three gone: a is left without a majority, and heard from b just now.
+        c.stop()
+        b.stop()
+        nodes.remove(b)
+        nodes.remove(c)
+        until(lambda: a.cluster()["raft"]["quorum"] is False, 60)
+        refused(" heard from b at 127.0.0.1 ")
+        # b is back, alone, and a is gone: b answers as itself.
+        b.start()
+        nodes.append(b)
+        a.stop()
+        nodes.remove(a)
+        b.wait()
+        refused("b still answers at 127.0.0.1 as this controller")
+        # Nobody is left: it goes on, and says that it could not check.
+        b.stop()
+        nodes.remove(b)
+        done = restore_as_b()
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "Could not check whether another machine already is b" in done.stdout
+        assert "This machine is now the controller 'b'" in done.stdout
+    finally:
+        for n in nodes:
+            n.stop()
+
+
+def test_a_lost_controller_is_replaced_in_the_working_cluster(tmp_path):
+    """What the refusal above tells a person to do: remove the lost controller under
+    Cluster and roles, connect a new machine, and it gets the vote by itself.
+    """
+    a = Node(tmp_path, "a")
+    nodes = [a]
+    try:
+        a.wait()
+        a.login()
+        until(lambda: a.cluster()["raft"]["role"] == "leader", 20)
+        for name in ("b", "c"):
+            token = a.client.post("/api/cluster/tokens").json()["token"]
+            nodes.append(Node(tmp_path, name, token))
+        b = nodes[1]
+        until(lambda: len(a.cluster()["raft"]["voters"]) == 3)
+        b.stop()
+        nodes.remove(b)
+        found = a.client.get("/api/cluster/nodes/node-b/removal").json()
+        assert not found["blockers"], found
+        job = a.client.post("/api/cluster/nodes/node-b/remove").json()
+        approved = a.client.post(
+            f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]}
+        )
+        assert approved.status_code == 200, approved.text
+        until(lambda: "node-b" not in [n["id"] for n in a.cluster()["nodes"]], 60)
+        token = a.client.post("/api/cluster/tokens").json()["token"]
+        nodes.append(Node(tmp_path, "d", token))
+        until(lambda: sorted(a.cluster()["raft"]["voters"]) == ["node-a", "node-c", "node-d"], 150)
     finally:
         for n in nodes:
             n.stop()

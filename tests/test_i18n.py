@@ -6,6 +6,8 @@ import re
 import string
 from pathlib import Path
 
+import pytest
+
 from opstend import i18n
 from opstend.core.jobs import Job, Step
 from opstend.i18n import tr
@@ -18,18 +20,51 @@ def placeholders(text: str) -> set[str]:
     return {f for _, f, _, _ in string.Formatter().parse(text) if f}
 
 
-def server_templates() -> set[str]:
-    found = set()
+def server_calls(name: str) -> list[list[str]]:
+    """The leading text arguments of every call of `name` (tr, trn) in the server code."""
+    found = []
     for path in (ROOT / "src/opstend").rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
             if (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Name)
-                and node.func.id == "tr"
-                and node.args
-                and isinstance(node.args[0], ast.Constant)
+                and node.func.id == name
             ):
-                found.add(node.args[0].value)
+                texts = []
+                for arg in node.args:
+                    if not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)):
+                        break
+                    texts.append(arg.value)
+                if texts:
+                    found.append(texts)
+    return found
+
+
+def server_plurals() -> list[tuple[str, str]]:
+    """(one, other) of every trn() call."""
+    return [(c[0], c[1]) for c in server_calls("trn")]
+
+
+WEB_TEXT = r'"(?:[^"\\]|\\.)*"'
+
+
+def web_sources() -> list[str]:
+    return [p.read_text() for ext in ("*.tsx", "*.ts") for p in (ROOT / "web/src").rglob(ext)]
+
+
+def web_plurals() -> list[tuple[str, str]]:
+    """(one, other) of every tn() call in the web app."""
+    pattern = re.compile(rf"\btn\(\s*({WEB_TEXT}),\s*({WEB_TEXT})")
+    return [
+        (json.loads(m.group(1)), json.loads(m.group(2)))
+        for text in web_sources()
+        for m in pattern.finditer(text)
+    ]
+
+
+def server_templates() -> set[str]:
+    found = {c[0] for c in server_calls("tr")}
+    found.update(t for pair in server_plurals() for t in pair)
     # Texts of the curated application catalog are translated through the same catalogs.
     import yaml
 
@@ -41,14 +76,9 @@ def server_templates() -> set[str]:
 
 
 def web_templates() -> set[str]:
-    found = set()
-    pattern = re.compile(r"""\bt\(\s*("(?:[^"\\]|\\.)*")""")
-    for path in (ROOT / "web/src").rglob("*.tsx"):
-        for m in pattern.finditer(path.read_text()):
-            found.add(json.loads(m.group(1)))
-    for path in (ROOT / "web/src").rglob("*.ts"):
-        for m in pattern.finditer(path.read_text()):
-            found.add(json.loads(m.group(1)))
+    pattern = re.compile(rf"\bt\(\s*({WEB_TEXT})")
+    found = {json.loads(m.group(1)) for text in web_sources() for m in pattern.finditer(text)}
+    found.update(t for pair in web_plurals() for t in pair)
     return found
 
 
@@ -102,9 +132,21 @@ async def test_incident_reasons_are_translated_as_a_whole():
     assert "health" not in german and "policy" not in german, german
 
 
-def test_the_german_web_app_gets_no_english_texts():
-    """Every API text of the demo that has a German translation must arrive translated."""
+@pytest.mark.parametrize("hour", [12, 2], ids=["by day", "at night"])
+def test_the_german_web_app_gets_no_english_texts(hour, monkeypatch):
+    """Every API text of the demo that has a German translation must arrive translated,
+    whatever time the node thinks it is: the backups of the night make their own texts."""
     import time
+    from datetime import UTC, datetime
+
+    from opstend.selfmanage import reconciler
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 11, 30, hour, 0, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(reconciler, "datetime", Clock)
 
     from fastapi.testclient import TestClient
 
@@ -209,3 +251,37 @@ def test_a_text_built_again_from_a_stored_one_keeps_its_times():
     )
     again = i18n.I18nStr(str(stored), stored.template, stored.meta()["p"])
     assert i18n.render(again.meta(), "en") == "down since 2026-12-04 07:06 UTC"
+
+
+def test_a_translated_text_can_be_copied():
+    """Seen in the lab: the cluster copies every message it sends (`dataclasses.asdict`),
+    and a translated text could not be copied, so nothing reached the followers."""
+    import copy
+
+    said = i18n.tr("{count} minutes", count=3)
+    for again in (copy.copy(said), copy.deepcopy(said), copy.deepcopy({"m": [said]})["m"][0]):
+        assert again == said and isinstance(again, i18n.I18nStr)
+        assert again.meta() == said.meta()
+
+
+def test_a_text_cleared_after_storing_is_not_shown_from_its_old_template():
+    """Seen in the lab: after the kill switch went off, a waiting job still said "Paused:
+    the kill switch is on." in every language, because its message was cleared to plain
+    text while the template of the old message stayed in the job's `i18n` map."""
+    job = Job(title=tr("Paused: the kill switch is on."), category="patch", target="t")
+    job.message = tr("Paused: the kill switch is on.")
+    job.remember_texts("title", "message")
+    stored = Job.model_validate(json.loads(json.dumps(job.model_dump(mode="json"))))
+    for lang in i18n.languages():
+        stored.remember_texts("title", "message")  # saved again as loaded: nothing lost
+        shown = i18n.localize(stored.model_dump(mode="json"), lang)
+        assert shown["message"] == shown["title"] == i18n.render(job.i18n["title"], lang)
+    stored.message = ""
+    stored.remember_texts("title", "message")
+    for lang in i18n.languages():
+        shown = i18n.localize(stored.model_dump(mode="json"), lang)
+        assert shown["message"] == ""
+        assert shown["title"] == i18n.render(job.i18n["title"], lang)
+    stored.message = "Something a person wrote"
+    stored.remember_texts("message")
+    assert i18n.localize(stored.model_dump(mode="json"), "de")["message"] == stored.message

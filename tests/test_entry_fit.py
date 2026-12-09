@@ -159,7 +159,11 @@ def test_the_way_out_also_leads_to_the_entrys_own_host_and_nowhere_else_there():
     way = 'iifname "podman4" ip daddr 192.168.1.30 tcp dport 9000 accept'
     closed = 'iifname { "podman4", "podman5" } drop'
     assert way in to_host and to_host.index(way) < to_host.index(closed)
-    assert way in through and through.index(way) < through.index("10.0.0.0/8")
+    onward = (
+        'iifname "podman4" meta l4proto tcp ct original ip daddr 192.168.1.30 '
+        "ct original proto-dst 9000 accept"
+    )
+    assert onward in through and through.index(onward) < through.index("10.0.0.0/8")
     # One address and one port for the entry's network; everything else stays closed.
     assert text.count("accept") - isolation.rules(networks).count("accept") == 2
     assert "podman5" not in way and '"podman5" ip daddr' not in text

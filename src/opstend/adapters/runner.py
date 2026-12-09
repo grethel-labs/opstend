@@ -36,6 +36,7 @@ ALLOWED = {
     "pacman",
     "needs-restarting",
     "checkupdates",
+    "snapper",  # the way back of a host update on openSUSE (updates.host_way_back)
     # services and init
     "systemctl",
     "reboot",

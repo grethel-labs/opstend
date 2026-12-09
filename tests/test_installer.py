@@ -33,7 +33,7 @@ def test_reading_os_release_keeps_version(tmp_path):
 def test_platforms_without_a_standalone_python_use_the_distributions():
     """Regression: the install on 32-bit x86 failed on every release."""
     text = INSTALLER.read_text()
-    fallback = text.split('if ! retry "$PREFIX/bin/uv" python install -q 3.13; then')[1]
+    fallback = text.split('if ! retry "$PREFIX/bin/uv" python install -q "$PYTHON"; then')[1]
     assert "sys.version_info < (3, 12)" in fallback.split("\nfi\n")[0]
     assert 'venv -q --python "$PYTHON"' in text and "python3-dev" in text
 
@@ -46,3 +46,46 @@ def test_releases_do_not_wait_for_the_slow_architecture_tests():
     release = yaml.safe_load((workflows / "release.yml").read_text())["jobs"]
     assert not any("qemu" in str(job).lower() for job in release.values())
     assert "gh workflow run architectures.yml" in str(release["architectures"])
+
+
+def test_arch_is_never_left_partly_upgraded():
+    """Seen in the lab: the installer ran `pacman -Sy` and then installed single packages,
+    a partial upgrade that Arch does not support and that can break the system."""
+    calls = re.findall(r"pacman (-[A-Za-z]+)", INSTALLER.read_text())
+    assert calls, "the installer installs on Arch"
+    for flags in calls:
+        if "y" in flags:
+            assert "u" in flags, f"pacman {flags} refreshes without upgrading"
+
+
+def test_the_service_user_gets_its_own_group_everywhere():
+    """Seen in the lab: openSUSE does not make a group per user by default
+    (USERGROUPS_ENAB no), and the install failed with "invalid group 'opstend'"."""
+    line = next(x for x in INSTALLER.read_text().splitlines() if "useradd --system" in x)
+    assert "--user-group" in line
+
+
+def test_a_service_user_without_its_group_from_an_earlier_attempt_gets_one():
+    text = INSTALLER.read_text()
+    assert "! getent group opstend" in text and "usermod -g opstend opstend" in text
+
+
+def test_a_running_firewalld_lets_the_cluster_and_the_web_app_in():
+    """Seen in the lab: openSUSE runs firewalld, which refused the cluster port, so the
+    new node joined but was never heard of ("the new host did not report")."""
+    text = INSTALLER.read_text()
+    block = text.split("firewall-cmd -q --state")[1].split("\nfi\n")[0]
+    assert "--add-port=8443/tcp" in block and "--add-port=47471/tcp" in block
+    assert "--permanent" in block and "--reload" in block
+
+
+def test_the_installer_gives_up_on_a_new_release_that_does_not_answer_in_time():
+    """Regression (lab): with the web port silent, each health check waited for TCP to
+    give up, about two minutes, ten times over, before going back to the old release.
+    """
+    import re
+
+    text = INSTALLER.read_text()
+    loop = text.split("ok=no\n", 1)[1].split("\ndone\n", 1)[0]
+    check = re.search(r"curl [^;]*https://127\.0\.0\.1:8443/api/session", loop).group(0)
+    assert "--max-time" in check or re.search(r"(^| )-m ", check), check

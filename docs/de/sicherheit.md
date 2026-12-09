@@ -162,6 +162,28 @@ für die ganze Flotte; Rechte je Standort gibt es noch nicht.
 - Ein Auftrag, der schon freigegeben war, läuft weiter, wenn die Person, die ihn
   freigegeben hat, entfernt wird.
 
+**Das Notfallkonto.** Ein lokaler Administrator ist das Notfallkonto: der erste
+Administrator aus der Einrichtung, in einer früheren Installation der älteste lokale
+Administrator (einmal automatisch markiert). **Einstellungen → Konten** kennzeichnet es.
+Es meldet sich mit einem hier gespeicherten Passwort an und funktioniert deshalb, wenn ein
+Identitätsanbieter ausfällt, auf einem vom Cluster abgeschnittenen Rechner und nach einer
+Wiederherstellung. Es lässt sich nicht entfernen oder herabstufen, auch nicht von einem
+anderen Administrator. Um es abzulösen, öffne **Ändern** bei einem anderen lokalen
+Administrator und mach dieses Konto zum Notfallkonto; es gibt immer genau eines. Weitere
+lokale Konten bleiben möglich: Nur dieses eine hat den zusätzlichen Schutz.
+
+**Passwort des einzigen Administrators verloren?** Führe `sudo opstend emergency-reset` in
+einem Terminal auf einem Rechner mit Stimme aus (`ssh -t` genügt). Nachdem du `reset`
+getippt hast, setzt der Befehl ein zufälliges Passwort für das Notfallkonto (`--user <name>`
+wählt einen anderen lokalen Administrator), schaltet dessen zweiten Faktor aus, beendet
+seine Sitzungen auf allen Knoten und zeigt das Passwort einmal an. Das Passwort wird nicht
+protokolliert und in keine Datei geschrieben; das Audit-Log vermerkt „root on this
+machine“, ohne das Passwort. Der Befehl braucht den laufenden Dienst und die Mehrheit des
+Clusters: Fehlt eines davon, sagt er es und ändert nichts. Ein Rechner an einem anderen
+Standort lehnt ihn ab. Wer auf einem Rechner mit Stimme root hat, beherrscht OpsTend
+sowieso. API-Tokens des Kontos gelten weiter; widerrufe sie unter **Einstellungen →
+API-Zugang**, falls sie zum Verlust gehören.
+
 Passkeys werden noch nicht unterstützt.
 
 ### Anmelden mit deinem Identitätsanbieter
@@ -226,25 +248,32 @@ ein Auftrag seine Updates installiert hat.
 Woher das Wissen über Schwachstellen kommt, ist ein Systemdienst, beschrieben unter
 [Schwachstellendaten](schwachstellendaten.md):
 
-- **Eingebaut** (Standard): Der Leader fragt osv.dev, den KEV-Katalog der CISA und die
-  EPSS-API selbst. Die Namen und Versionen installierter Pakete verlassen dafür dein
-  Netz. Images scannt Trivy, das als Container mit festem Digest auf dem eigenen Rechner
-  des Leaders läuft; so wird nirgends ein Scanner installiert, und jedes Image wird mit
-  dem Digest benannt, der tatsächlich läuft. Seine Datenbank liegt im Volume
-  `opstend-trivy-cache`.
-- **Ein Schwachstellendienst**, von OpsTend betrieben oder dein eigener: Der Scan fragt
-  nur diesen Dienst. Für Images listet Trivy dann nur den Inhalt auf (ein
-  CycloneDX-Dokument) und lädt keine Datenbank herunter. Nichts aus dem Scan verlässt
-  dein Netz; eine Flotte ohne Internet lässt sich scannen, solange der Dienst seine Daten
-  hat.
+- Der [Schwachstellendienst](https://github.com/grethel-labs/advisories), von OpsTend als
+  Systemdienst betrieben (eine neue Installation richtet ihn selbst ein) oder dein
+  eigener anderswo. Der Scan fragt nur diesen Dienst; OpsTend hat keine eigene Abfrage.
+  Für Images läuft Trivy als Container mit festem Digest, so wird nirgends ein Scanner
+  installiert, und listet nur den Inhalt (ein CycloneDX-Dokument) des Digests auf, der
+  tatsächlich läuft; es lädt keine Datenbank herunter. Nichts aus dem Scan verlässt dein
+  Netz; eine Flotte ohne Internet lässt sich scannen, solange der Dienst seine Daten hat.
 
 Was sich nicht prüfen lässt, wird nie als sauber gezeigt: Ein Image, das sich nicht
-scannen lässt, ein Host, der nicht antwortet, eine Distribution, für die die Quelle keine
-Daten hat (für Fedora und Arch Linux gibt es nirgends welche), erscheinen jeweils als
-*Sicherheitsscan unvollständig* mit dem Grund und dem, was zu tun ist. Antwortet der
-Dienst nicht, sagen ein Befund und eine Störung, seit wann und warum; was bekannt war,
-bleibt, und der Scan nutzt so lange die eingebaute Abfrage, außer du hast das
-abgeschaltet.
+scannen lässt, ein Host, der nicht antwortet, eine Distribution, für die der Dienst keine
+Daten hat (für Fedora und Arch Linux ARM gibt es nirgends welche; für Arch Linux nur in einem Dienst, der seinen eigenen Security Tracker spiegelt), erscheinen jeweils als
+*Sicherheitsscan unvollständig* mit dem Grund und dem, was zu tun ist. Ohne
+Schwachstellendaten (kein Dienst, lädt noch, antwortet nicht) sagen ein Befund und eine
+Störung *Schwachstellendaten nicht verfügbar seit …* und warum; was bekannt war, bleibt,
+die Hosts werden weiter auf Härtung geprüft, und schützende Schritte, die auf bekannten
+Befunden beruhen, gehen weiter. Einen Dienst, den OpsTend betreibt, repariert und
+verschiebt es wie jede Anwendung.
+
+Neben den Lücken in den Paketen eines Images meldet der Scan die **Sicherheitsmeldungen der
+Software der Anwendung selbst**, von denen ihre laufende Version betroffen ist: die
+Sicherheitsmeldungen von GitHub zu ihrem Quell-Repository und die Einträge von OSV dazu,
+die der Schwachstellendienst holt, wenn OpsTend nach neuen Versionen sucht (siehe
+[Anwendungs-Updates](anwendungs-updates.md#versionshinweise-und-sicherheitsmeldungen)). Sie
+sind Befunde derselben Art und werden gleich sortiert; GitHub und OSV erfahren vom Dienst dafür den
+Namen des Repositorys und die laufende Version, sonst nichts. Eine Version, die eine behebt,
+wird dringender angeboten, nie von selbst installiert, wo sie sonst fragen würde.
 
 Ein Befund behält den Tag, an dem er zuerst gesehen wurde. Einer, den ein späterer Scan
 nicht mehr findet, wird 30 Tage lang als behoben gezeigt.
@@ -323,8 +352,8 @@ Anfragen stattdessen aus dem Zugriffslog.
 
 ## Geheimnisse
 
-Die Geheimnisse von Anwendungen können in OpenBao statt in OpsTends eigenem Speicher
-liegen; siehe [Geheimnisse und OpenBao](geheimnisse.md).
+OpenBao hält die Geheimnisse von Anwendungen und Diensten; OpsTend behält nur seine
+eigenen Zugangsdaten fest eingebaut. Siehe [Geheimnisse und OpenBao](geheimnisse.md).
 
 Ein Geheimnis, das OpsTend für eine Anwendung erzeugt hat (zum Beispiel das Passwort
 ihrer eigenen Seite), wird nur einem Administrator gezeigt, der in der Web-App angemeldet
@@ -366,7 +395,10 @@ selbst.
 ## Grenzen der Automatisierung
 
 Störende Arbeit wartet auf das Wartungsfenster, außer ein bekannt ausgenutztes Problem
-ist von außen erreichbar. Jedes Ziel hat ein Budget für Wiederholungen und eine
+ist von außen erreichbar. Wann Sicherheitsupdates installiert werden (sofort, nachweislich
+ausgenutzte sofort oder alle im Fenster, mit einer Schwelle nach Schweregrad oder EPSS,
+wenn du willst), ist eine eigene Einstellung
+([Betrieb](betrieb.md#wann-sicherheitsupdates-installiert-werden)). Jedes Ziel hat ein Budget für Wiederholungen und eine
 Abkühlzeit; sind sie aufgebraucht, hält OpsTend an und fragt. Der Notschalter pausiert
 alle automatischen Änderungen.
 
@@ -431,6 +463,23 @@ weiterleiten, weil man über seine Web-App arbeiten kann. Ein Rechner, in den ei
 wurde, könnte das nutzen, um Daten des Clusters zu ändern, und dazu gehören Aufträge.
 Behandle jeden Knoten als vertrauenswürdige Infrastruktur, und entferne einen sofort, wenn
 du ihm misstraust.
+
+## Schlüsselaustausch und Quantencomputer
+
+Wer heute verschlüsselten Verkehr aufzeichnet, könnte ihn später mit einem
+Quantencomputer öffnen. Das verwendet jede Verbindung von OpsTend:
+
+| Verbindung | Schlüsselaustausch |
+| --- | --- |
+| Knoten ↔ Knoten (Cluster-Port, gegenseitiges TLS 1.3) | `X25519MLKEM768`, X25519 kombiniert mit ML-KEM-768. Wo das Python des Knotens TLS-Gruppen wählen kann (ab 3.15), nimmt der Cluster-Port nichts anderes an, solange jeder Knoten diese Gruppe kann; solange einer sie nicht kann (ein Knoten einer früheren Version während eines Updates oder einer mit älterem OpenSSL), nehmen die anderen auch klassische Gruppen an, damit er erreichbar bleibt. Mit einem älteren Python stellt OpenSSL 3.5 diese Gruppe an die erste Stelle, sodass sich die Knoten darauf einigen; ein Client, der nur klassische Gruppen anbietet, wird aber nicht abgewiesen. `cluster.post_quantum: preferred` nimmt auch klassische Gruppen an, für einen Knoten, dessen OpenSSL die hybride Gruppe nicht kennt |
+| Browser und andere Clients ↔ Web-Port | `X25519MLKEM768` zuerst; X25519 und die NIST-Kurven werden weiter angenommen, damit ältere Clients funktionieren. Clients, die nur TLS 1.2 sprechen, bekommen eine klassische Gruppe |
+| Schlüssel, die ein Knoten bekommt (der Datenschlüssel beim Beitritt, Datenschlüssel und der CA-Schlüssel über den Cluster-Port) | ECDH P-256 und ML-KEM-768 zusammen: Beide gemeinsamen Geheimnisse gehen in ein HKDF-SHA256, wie bei X-Wing. Ein Knoten einer früheren Version bietet keinen ML-KEM-Schlüssel an und bekommt ECDH P-256 allein |
+| WireGuard zwischen dem VPN-Hub und OpsTends Knoten an anderen Standorten | Curve25519 und ein zufälliger Preshared Key für jedes Paar, verschlüsselt im Cluster abgelegt, jeden Tag ersetzt und nachdem ein Knoten entfernt wurde. Bestehende Tunnel bekommen ihn von selbst, sobald jeder Knoten eine Version hat, die ihn behält. Ein VPN, das du selbst betreibst, verwendet, was in seiner Konfiguration steht |
+| SSH zu Hosts | Die Wahl von OpenSSH, bei aktuellen Versionen `mlkem768x25519-sha256` |
+
+Nicht abgedeckt: die Signaturen von Zertifikaten (ECDSA, Ed25519), Web Push (P-256,
+von seinem Standard festgelegt) und die Verschlüsselung von OpsTends eigenen
+Zustandskopien.
 
 ## Was die Abkapselung nicht abdeckt
 

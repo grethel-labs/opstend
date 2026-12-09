@@ -34,7 +34,28 @@ READABLE = {
     "/var/run/reboot-required",
     "/run/reboot-required",
     "/var/lib/misc/dnsmasq.leases",  # the clients of a router (network.router)
+    "/run/systemd/container",  # which container this machine is, if any
+    "/etc/pacman.conf",  # whether pacman's download sandbox is turned off (Arch Linux)
 }
+# Variables a caller may set for a command, with the values they may have (None: any).
+ENVIRONMENT: dict[str, frozenset[str] | None] = {
+    "DEBIAN_FRONTEND": None,
+    "LC_ALL": None,
+    "LANG": None,
+    # checkupdates keeps its copy of the lists here; nowhere else.
+    "CHECKUPDATES_DB": frozenset({"/var/cache/opstend/checkupdates"}),
+}
+
+
+def allowed_env(env: dict[str, str]) -> dict[str, str]:
+    """The variables of a request that may reach the command; the others are dropped."""
+    return {
+        k: v
+        for k, v in env.items()
+        if k in ENVIRONMENT and (ENVIRONMENT[k] is None or v in (ENVIRONMENT[k] or ()))
+    }
+
+
 NET_FACT = re.compile(r"/sys/class/net/[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,31}/[a-z_]{1,32}")
 
 # Names of packages, services, containers, volumes: never a path or an address.
@@ -272,10 +293,17 @@ RESTIC_OPTIONS = {
 }  # fmt: skip
 
 
+def _restic_value(name: str, given: str) -> None:
+    # The repositories of application backups are opened by `opstend backup-store` only,
+    # which checks every value itself; through the agent nothing reaches into them.
+    if name in ("-r", "--repo") and "opstend-backups" in given:
+        raise refuse("the backups of applications are kept by `opstend backup-store` only")
+
+
 def _restic(args: list[str]) -> None:
     # Repositories and backed-up folders are paths; reading them back is not possible
     # through the agent (no dump, restore, mount or init), nor any other password.
-    plain = _parse(args, "restic", RESTIC_OPTIONS, names=False, paths=RESTIC_PATHS)
+    plain = _parse(args, "restic", RESTIC_OPTIONS, _restic_value, names=False, paths=RESTIC_PATHS)
     if not plain or plain[0] not in RESTIC:
         raise refuse("restic may only back up and list through the agent")
     for a in plain[1:]:
@@ -308,7 +336,7 @@ PODMAN = {
     "run": None, "create": None, "start": set(), "stop": set(), "restart": set(),
     "kill": set(), "pause": set(), "unpause": set(), "rm": set(), "ps": set(),
     "inspect": set(), "logs": set(), "pull": set(), "port": set(), "stats": set(),
-    "top": set(), "version": set(), "info": set(), "wait": set(),
+    "top": set(), "version": set(), "info": set(), "wait": set(), "update": set(),
     "healthcheck": {"run"},
     "image": {"inspect", "exists", "ls", "list", "rm", "prune"},
     "images": set(),
@@ -500,10 +528,16 @@ PODMAN_OPTIONS: dict[str, dict[str, bool]] = {
     "network disconnect": FLAGS(["-f", "--force"], False),
     "volume create": {"--label": True, "-l": True, "--ignore": False},
     "secret create": {"--replace": False, "--label": True, "-l": True},
+    # Only the restart policy: whether a container a person stopped starts at boot.
+    "update": {"--restart": True},
 }  # fmt: skip
+
+RESTART_POLICIES = {"no", "always"}
 
 
 def _podman_value(name: str, value: str) -> None:
+    if name == "--restart" and value not in RESTART_POLICIES:
+        raise refuse(f"the restart policy {value[:40]} is not allowed through the agent")
     if name in ("-d", "--driver") and value not in ("bridge", "macvlan", "ipvlan"):
         raise refuse(f"the network driver {value[:40]} is not allowed through the agent")
 
@@ -512,7 +546,7 @@ DNF_OPTIONS = {**FLAGS(["-q", "-y", "--refresh", "--security", "--assumeyes", "-
                         "--cacheonly"], False)}  # fmt: skip
 DNF_VERBS = {"makecache", "check-update", "upgrade", "update", "install", "updateinfo",
              "list", "info", "needs-restarting"}  # fmt: skip
-ZYPPER_OPTIONS = {**FLAGS(["-n", "-q", "--non-interactive", "--quiet"], False),
+ZYPPER_OPTIONS = {**FLAGS(["-n", "-q", "--non-interactive", "--quiet", "--dry-run"], False),
                   "--category": True}  # fmt: skip
 ZYPPER_VERBS = {"refresh", "update", "up", "patch", "install", "in", "list-updates", "lu",
                 "list-patches", "lp", "needs-rebooting", "patch-check"}  # fmt: skip
@@ -522,6 +556,34 @@ APK_OPTIONS = FLAGS(
 APK_VERBS = {"update", "upgrade", "add", "info", "list", "version"}
 FACTS = FLAGS(["-a", "-n", "-m", "-r", "-s", "-v", "-p", "-i", "-o", "-J", "-b", "-d", "-h",
                "-l", "-e", "-x", "--json", "--bytes", "--human"], False)  # fmt: skip
+
+SNAPSHOT_NUMBER = re.compile(r"[1-9][0-9]{0,8}")
+
+
+def _snapper(args: list[str]) -> None:
+    """The way back of a host update: OpsTend's own pre and post snapshots of the root
+    configuration, going back to one, and removing them. Nothing else: no other
+    configuration, no changes of settings, no files restored one by one."""
+    number = SNAPSHOT_NUMBER.fullmatch
+    rest = args[1:] if args[:1] == ["-q"] else []
+    common = ["--cleanup-algorithm", "number", "--print-number", "--description",
+              "OpsTend update"]  # fmt: skip
+    if rest == ["list-configs"]:
+        return
+    if rest[:3] == ["create", "--type", "pre"] and rest[3:] == common:
+        return
+    if (
+        rest[:5] == ["create", "--type", "post", "--pre-number", rest[4] if len(rest) > 4 else ""]
+        and number(rest[4])
+        and rest[5:] == common
+    ):
+        return
+    if len(rest) == 2 and rest[0] == "rollback" and number(rest[1]):
+        return
+    if 2 <= len(rest) <= 3 and rest[0] == "delete" and all(number(n) for n in rest[1:]):
+        return
+    raise refuse("snapper is allowed only for OpsTend's own snapshots of updates")
+
 
 RULES: dict[str, Rule] = {
     "cat": _cat,
@@ -537,6 +599,7 @@ RULES: dict[str, Rule] = {
     "apk": _rule("apk", APK_OPTIONS, APK_VERBS),
     "pacman": _pacman,
     "checkupdates": _rule("checkupdates", FLAGS(["--nosync"], False)),
+    "snapper": _snapper,
     "rpm": _rpm,
     "systemctl": _rule("systemctl", SYSTEMCTL_OPTIONS, SYSTEMCTL),
     "rc-service": _rule("rc-service", {}),

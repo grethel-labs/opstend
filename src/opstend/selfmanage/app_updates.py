@@ -4,6 +4,13 @@ Fixes (a rebuilt image or a patch release) follow the automation rule for securi
 patches and wait for the maintenance window; newer versions follow the rule for
 upgrades, which asks by default. Every update is first tried on a copy of the data.
 Something that did not work is not tried again by itself.
+
+A security advisory of the application's own software (see workloads.upstream) makes an
+offer stronger, never automatic beyond the rules above: an update that fixes one says
+so and is a security update, which runs at once or waits for the maintenance window as
+the setting for security updates says (selfmanage.security_timing; by default at once
+when the flaw is known to be exploited); a newer or major version that fixes one, which
+is otherwise only shown, is proposed for a person to approve.
 """
 
 from __future__ import annotations
@@ -13,12 +20,14 @@ from collections.abc import Callable
 from typing import Any
 
 from opstend.core.jobs import Step
+from opstend.core.models import Finding
 from opstend.core.policy import Category
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads.models import Environment, UpdatePolicy, Workload, WorkloadState
 from opstend.workloads.redefine import AdapterUpdate, covered, failed_key
-from opstend.workloads.updates import FIXES, AppUpdates, UpdateKind, reference
+from opstend.workloads.updates import FIXES, AppUpdates, ImageUpdate, UpdateKind, reference
+from opstend.workloads.upstream import AppNotes, finding_id
 
 
 def _list(images: dict[str, str]) -> str:
@@ -78,14 +87,42 @@ def propose_adapter(
     ]  # fmt: skip
 
 
+def _fixed(notes: AppNotes | None, items: list[ImageUpdate]) -> list[str]:
+    """The advisories of the running version that these offered versions fix."""
+    found: list[str] = []
+    for i in items:
+        offered = notes.notes_for(i.service, i.candidate) if notes else None
+        found += [a for a in (offered.fixes if offered else []) if a not in found]
+    return found
+
+
+def _fixing(
+    notes: AppNotes | None, advisories: list[str], findings: dict[str, Finding]
+) -> list[Finding]:
+    """The security findings of these advisories, as the scan ranked them (KEV, EPSS)."""
+    if notes is None:
+        return []
+    target = f"workload/{notes.id}"
+    return [
+        f
+        for s in notes.sources
+        for a in s.advisories
+        if a.id in advisories and (f := findings.get(finding_id(target, a, s.repository)))
+    ]
+
+
 def propose(
     workloads: list[dict[str, Any]],
     found: list[dict[str, Any]],
     name: Callable[[str], str],
     adapter_updates: list[dict[str, Any]] | None = None,
+    notes: list[dict[str, Any]] | None = None,
+    findings: list[Finding] | None = None,
 ) -> list[Proposal]:
     out: list[Proposal] = []
     apps = {w["id"]: Workload.model_validate(w) for w in workloads}
+    notes_of = {doc.get("id"): AppNotes.model_validate(doc) for doc in notes or []}
+    by_id = {f.id: f for f in findings or []}
     news_of = {doc.get("id"): AppUpdates.model_validate(doc) for doc in found}
     redefined: dict[str, dict[str, Any]] = {}
     for item in adapter_updates or []:
@@ -107,6 +144,8 @@ def propose(
                           bool(pending and pending["curated"]))  # fmt: skip
         stale = [i for i in news.items if current.get(i.service) != i.current or i not in offered]
         due = [i for i in news.due() if i not in stale]
+        known = notes_of.get(w.id)
+        fixed = _fixed(known, due)
         if due:
             images = {i.service: i.candidate for i in due}
             only_fixes = all(i.kind in FIXES for i in due)
@@ -119,13 +158,55 @@ def propose(
                     category,
                     f"workload/{w.id}",
                     tr("Update {name}", name=name(w.id)),
-                    tr("Newer: {versions}", versions=_list(images)),
+                    tr("Newer: {versions}. Fixes the security advisories {advisories}.",
+                       versions=_list(images), advisories=", ".join(fixed))
+                    if fixed
+                    else tr("Newer: {versions}", versions=_list(images)),
                     [Step(action="workload.update", params={"workload": w.id, "images": images})],
                     key=f"app-update:{w.id}:{key}",
                     budget=f"app-update:{w.id}",
                     ask=w.updates == UpdatePolicy.ASK,
+                    # Whether it waits for the maintenance window: the setting for
+                    # security updates decides.
+                    security=bool(fixed),
+                    fixes=_fixing(known, fixed, by_id),
                 )
-            )
+            )  # fmt: skip
+        # A version only a person chooses (a major one, or newer than the adapter lets in)
+        # is proposed for approval when it fixes an advisory nothing else fixes.
+        beyond = [
+            i
+            for i in news.items
+            if i.kind == UpdateKind.MAJOR
+            and i not in stale
+            and f"{i.service} {i.candidate}" not in news.failed
+        ]
+        for i in beyond:
+            more = [a for a in _fixed(known, [i]) if a not in fixed]
+            if not more:
+                continue
+            fixed += more
+            version = reference(i.candidate)[1]
+            key = hashlib.sha256(f"{w.id} {i.service} {i.candidate}".encode()).hexdigest()[:12]
+            out.append(
+                Proposal(
+                    Category.UPGRADE,
+                    f"workload/{w.id}",
+                    tr("Update {name} to {version}: it fixes security advisories",
+                       name=name(w.id), version=version),
+                    tr("The running version is affected by {advisories}; {version} fixes them. "
+                       "A newer version may change how data is stored: read its release "
+                       "notes under Versions first.",
+                       advisories=", ".join(more), version=version),
+                    [Step(action="workload.update",
+                          params={"workload": w.id, "images": {i.service: i.candidate}})],
+                    key=f"app-update-advisory:{w.id}:{key}",
+                    budget=f"app-update:{w.id}",
+                    ask=True,  # never installed by itself
+                    security=True,
+                    fixes=_fixing(known, more, by_id),
+                )
+            )  # fmt: skip
         # A major version is only ever tried by a person, who saw that it did not work.
         failed = [
             i

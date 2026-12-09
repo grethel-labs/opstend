@@ -8,7 +8,10 @@ Every cycle the reconciler turns observations into proposals:
 * a known exploited vulnerability is reachable from outside -> withdraw the
   exposure (quarantine) and patch urgently,
 * security updates are pending -> patch in the next maintenance window,
-* an application's backup is due or untested -> run it (see selfmanage.backups).
+* an application's backup is due or untested -> run it (see selfmanage.backups),
+* a system service OpsTend needs is missing or moved -> set it up or reconnect it
+  (see selfmanage.system_services); while there is no vulnerability data, what is
+  known stays known and the decisions that rest on it say since when data is missing.
 
 The governor decides per proposal whether it runs now, waits for the window,
 waits for approval or is only recorded. Each outcome is visible as an incident
@@ -18,17 +21,35 @@ or decision in the UI, with the reason in plain words.
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from opstend.core.jobs import Engine, Job, JobError, JobState, Step
-from opstend.core.models import Finding, Host, Node, NodeState, Service, Severity, Update
-from opstend.core.policy import Category, Governor, Verdict
-from opstend.i18n import tr
-from opstend.selfmanage import app_updates, backups, recovery
+from opstend.core.models import (
+    Finding,
+    FindingKind,
+    Host,
+    Node,
+    NodeState,
+    Service,
+    Severity,
+    Update,
+)
+from opstend.core.policy import Category, Decision, Governor, SecurityTiming, Verdict
+from opstend.i18n import tr, trn
+from opstend.selfmanage import (
+    app_updates,
+    backups,
+    recovery,
+    security_timing,
+    service_uses,
+    system_services,
+)
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
+from opstend.updates.host_way_back import Way
+from opstend.updates.host_way_back import steps as update_steps
 
 # Renewal starts at least 30 days before the end; this late something is wrong.
 CERT_WARNING = timedelta(days=14)
@@ -57,9 +78,13 @@ class Observations:
     updates: list[Update] = field(default_factory=list)
     backups: list[dict[str, Any]] = field(default_factory=list)
     app_updates: list[dict[str, Any]] = field(default_factory=list)
+    # Release notes and advisories of applications (see workloads.upstream).
+    app_notes: list[dict[str, Any]] = field(default_factory=list)
     # Newer adapter versions: {"workload", "offer" (AdapterUpdate), "steps", "curated"}.
     adapter_updates: list[dict[str, Any]] = field(default_factory=list)
     hosts: list[Host] = field(default_factory=list)
+    # Applications to connect to the services they use again: {"workload", "reason"}.
+    rewires: list[dict[str, Any]] = field(default_factory=list)
     # role -> nodes it is assigned to; None when no placement is known
     roles: dict[str, list[str]] | None = None
     publications: dict[str, str] = field(default_factory=dict)  # service id -> publication id
@@ -71,6 +96,13 @@ class Observations:
     workloads: list[dict[str, Any]] = field(default_factory=list)
     # Linux machine -> which updates OpsTend installs by itself (see updates.host_mode).
     update_modes: dict[str, str] = field(default_factory=dict)
+    # Linux machine -> the way back of its updates (see updates.host_way_back).
+    way_backs: dict[str, Way] = field(default_factory=dict)
+    # What OpsTend's own system services need (see selfmanage.system_services).
+    system_services: list[dict[str, Any]] = field(default_factory=list)
+    # While there is no usable vulnerability data: since when and why, in one sentence
+    # (vulndata.gap_sentence). Decisions that rest on the data say it.
+    vulnerability_gap: str = ""
 
     def name(self, oid: str) -> str:
         return self.names.get(oid, oid.split(":")[-1].split("/")[-1])
@@ -94,6 +126,17 @@ def _incident(
     )
 
 
+def _fixes(obs: Observations, target: str) -> list[Finding]:
+    """The flaws of a machine that its updates close: those known to be exploited (as
+    ever), and the others for which a fix is released."""
+    return [
+        f
+        for f in obs.findings
+        if f.target == target
+        and (f.kev or (f.fixed and FindingKind(f.kind) == FindingKind.VULNERABILITY))
+    ]
+
+
 def _holds_roles(obs: Observations, node_id: str) -> bool:
     """Whether a role that can move is still assigned to the node. A vote stays until
     a healthy node can take it over, so that the cluster keeps its majority.
@@ -112,7 +155,12 @@ class Reconciler:
     def _why(self, target: str) -> str:
         """Failed checks, and what the last repair said when it failed: that is what a
         person needs ("its data is not on its host any more ... restore it")."""
-        failed = tr("{failures} health checks in a row failed", failures=self.failures)
+        failed = trn(
+            "{failures} health check failed",
+            "{failures} health checks in a row failed",
+            failures=self.failures,
+            by="failures",
+        )
         try:
             last = next((j for j in self.engine.list() if j.target == target), None)
         except Exception:  # only an addition to the text
@@ -121,6 +169,86 @@ class Reconciler:
         if not error or last is None or last.state != JobState.FAILED:
             return failed
         return tr("{failed}. The last repair: {error}", failed=failed, error=str(error).rstrip("."))
+
+    def _at_once(self) -> bool:
+        timing = self.governor.policy.security_updates.timing
+        return SecurityTiming(timing) is SecurityTiming.AT_ONCE
+
+    def _reboot_note(self, way: Way) -> str:
+        """What happens with a reboot a host's security update needs. Without a way back
+        the update never reboots; the reboot is a job of its own. With one, the check
+        after the update reboots, unless the update ran at once outside the window and
+        the setting is not "install at once" (security_timing.reboot_waits)."""
+        if way.way and self._at_once():
+            return tr(
+                "A reboot it needs follows within this job, also outside the maintenance "
+                "window, unless it would leave too few controllers to decide; then it is "
+                "proposed for the window"
+            )
+        if way.way:
+            return tr(
+                "A reboot it needs follows within this job in the maintenance window; when "
+                "the job runs at once outside the window, the reboot is proposed for the window"
+            )
+        if self._at_once():
+            return tr(
+                "A reboot it needs is proposed at once as well, unless it would leave too few "
+                "controllers to decide; then it waits for the maintenance window"
+            )
+        return tr("A reboot it needs is proposed for the maintenance window")
+
+    def _patched_at_once(self, host_id: str) -> bool:
+        """Whether the last update installed on the machine ran at once (urgent)."""
+        try:
+            done = [
+                j
+                for j in self.engine.list()
+                if j.target == host_id
+                and j.state == JobState.SUCCEEDED
+                and any(s.action == "host.patch" for s in j.steps)
+            ]
+        except Exception:  # without the jobs, the reboot waits as before
+            return False
+        return bool(done) and done[0].urgent
+
+    def _reboot(self, h: Host, obs: Observations) -> Proposal:
+        """A machine waits for a reboot. Only with "install at once", after a security
+        update that ran at once, the reboot does not wait for the window either, and only
+        when it leaves enough controllers to decide; the reboot job checks that again
+        before it starts (hostpower)."""
+        why, urgent = tr("An installed update takes effect only after a reboot"), False
+        if self._at_once() and self._patched_at_once(h.id):
+            short = security_timing.controllers_short(obs.nodes, h.id)
+            if short is None:
+                why, urgent = (
+                    tr(
+                        "A security update that was installed at once takes effect only after a "
+                        "reboot; your setting installs security updates at once, so the reboot "
+                        "does not wait for the window either"
+                    ),
+                    True,
+                )
+            else:
+                why = trn(
+                    "A security update that was installed at once takes effect only after a "
+                    "reboot. Rebooting now would leave {left} of {needed} needed controller, so "
+                    "the reboot waits for the maintenance window",
+                    "A security update that was installed at once takes effect only after a "
+                    "reboot. Rebooting now would leave {left} of {needed} needed controllers, "
+                    "so the reboot waits for the maintenance window",
+                    left=short[0],
+                    needed=short[1],
+                    by="needed",
+                )
+        return Proposal(
+            Category.POWER,
+            h.id,
+            tr("Reboot {name}", name=h.name),
+            why,
+            [Step(action="host.reboot", params={"host": h.id})],
+            urgent=urgent,
+            key=f"reboot:{h.id}",
+        )
 
     def propose(self, obs: Observations, now: datetime | None = None) -> list[Proposal]:
         now = now or datetime.now(UTC)
@@ -256,16 +384,7 @@ class Reconciler:
             )
         for h in obs.hosts:
             if h.needs_reboot and h.platform == "linux":
-                out.append(
-                    Proposal(
-                        Category.POWER,
-                        h.id,
-                        tr("Reboot {name}", name=h.name),
-                        tr("An installed update takes effect only after a reboot"),
-                        [Step(action="host.reboot", params={"host": h.id})],
-                        key=f"reboot:{h.id}",
-                    )
-                )
+                out.append(self._reboot(h, obs))
         security_by_target: dict[str, list[Update]] = defaultdict(list)
         all_by_target: dict[str, list[Update]] = defaultdict(list)
         for u in obs.updates:
@@ -281,34 +400,38 @@ class Reconciler:
                 Proposal(
                     Category.PATCH,
                     target,
-                    tr(
+                    trn(
+                        "Install {count} update on {name}",
                         "Install {count} updates on {name}",
                         count=len(ups),
                         name=obs.name(target),
                     ),
                     tr("This machine installs all updates by itself"),
-                    [Step(action="host.patch", params={"host": target, "security_only": False})],
-                    urgent=any(f.kev and f.target == target for f in obs.findings),
+                    update_steps(target, False, obs.way_backs.get(target, Way())),
                     key=f"patch:{target}",
+                    security=any(u.security for u in ups) or bool(_fixes(obs, target)),
+                    fixes=_fixes(obs, target),
+                    note=self._reboot_note(obs.way_backs.get(target, Way())),
                 )
             )
         for target, ups in security_by_target.items():
-            urgent = any(f.kev and f.target == target for f in obs.findings)
             out.append(
                 Proposal(
                     Category.PATCH,
                     target,
-                    tr(
+                    trn(
+                        "Install {len_ups} security update on {obs_name_target}",
                         "Install {len_ups} security updates on {obs_name_target}",
                         len_ups=len(ups),
                         obs_name_target=obs.name(target),
+                        by="len_ups",
                     ),
-                    tr("Security updates are available and fix a known exploited issue")
-                    if urgent
-                    else tr("Security updates are available"),
-                    [Step(action="host.patch", params={"host": target, "security_only": True})],
-                    urgent=urgent,
+                    tr("Security updates are available"),
+                    update_steps(target, True, obs.way_backs.get(target, Way())),
                     key=f"patch:{target}",
+                    security=True,
+                    fixes=_fixes(obs, target),
+                    note=self._reboot_note(obs.way_backs.get(target, Way())),
                 )
             )
         for wl in obs.workloads:
@@ -337,6 +460,35 @@ class Reconciler:
                         key=f"sandbox:{wl['id']}",
                     )
                 )
+        for wl in obs.workloads:
+            # A system service a person stopped that runs anyway (see
+            # Runtime._stopped_but_running): only ever with a person's approval.
+            if not (
+                wl.get("keep_stopped")
+                and wl.get("state") == "running"
+                and (wl.get("definition") or {}).get("provides")
+            ):
+                continue
+            out.append(
+                Proposal(
+                    Category.POWER,
+                    f"workload/{wl['id']}",
+                    tr("Stop {name} again", name=wl["name"]),
+                    tr(
+                        "A person stopped this system service, and it runs again: started "
+                        "outside OpsTend or by a restart of its machine. Start it in OpsTend "
+                        "to keep it running"
+                    ),
+                    [
+                        Step(
+                            action="workload.power",
+                            params={"workload": wl["id"], "action": "stop"},
+                        )
+                    ],
+                    key=f"keep-stopped:{wl['id']}",
+                    ask=True,
+                )
+            )
         for node in obs.nodes:
             end = node.cert_expires
             if end is not None and end - now < CERT_WARNING:
@@ -355,7 +507,13 @@ class Reconciler:
                     )
                 )
         out += recovery.propose(obs.workloads, obs.backups, obs.nodes, obs.hosts, now, obs.name)
-        out += app_updates.propose(obs.workloads, obs.app_updates, obs.name, obs.adapter_updates)
+        out += app_updates.propose(
+            obs.workloads, obs.app_updates, obs.name, obs.adapter_updates,
+            obs.app_notes, obs.findings,
+        )  # fmt: skip
+        # The setting for security updates decides which of them run at once.
+        out += service_uses.propose(obs.rewires, obs.name)
+        security_timing.apply(out, self.governor.policy.security_updates)
         out += backups.propose(
             obs.workloads,
             obs.backups,
@@ -364,7 +522,25 @@ class Reconciler:
             obs.name,
             obs.copy_to_outside,
         )
+        out += system_services.propose(obs.system_services)
+        if obs.vulnerability_gap:
+            out = self._without_data(out, obs.vulnerability_gap)
         return out
+
+    @staticmethod
+    def _without_data(proposals: list[Proposal], gap: str) -> list[Proposal]:
+        """While there is no usable vulnerability data. What is known stays known: the
+        scan resolves no finding and the advisories of applications are kept, so the
+        protective steps that rest on them (withdrawing exposure, an urgent patch, an
+        update that fixes a known advisory) go ahead, and nothing is decided because a
+        finding seems to be gone. Every decision that rests on the data says since when
+        it is missing and why."""
+        for p in proposals:
+            if p.category in (Category.PATCH, Category.QUARANTINE) or p.key.startswith(
+                ("app-update:", "app-update-advisory:", "adapter-update:")
+            ):
+                p.reason = both(p.reason, gap)
+        return proposals
 
     async def act(self, proposals: list[Proposal], now: datetime | None = None) -> list[Incident]:
         """Turn proposals into jobs; one that cannot be previewed is left to a person."""
@@ -386,7 +562,9 @@ class Reconciler:
         wanted = {p.key for p in proposals if p.key}
         for job in self.engine.list(open_only=True):
             if not job.idempotency_key or job.idempotency_key in wanted:
-                continue  # only jobs of this reconciler carry a key
+                continue
+            if job.requested_by != "system":
+                continue  # a person prepared it (with the key, so that it is not made twice)
             waiting = job.state == JobState.AWAITING_APPROVAL or (
                 job.state == JobState.SCHEDULED
                 and job.not_before is not None
@@ -395,43 +573,126 @@ class Reconciler:
             if waiting:
                 await self.engine.withdraw(job.id, tr("No longer needed."))
 
+    def _explained(self, p: Proposal, verdict: Verdict, now: datetime) -> tuple[str, bool]:
+        """The reason of a proposal with the rule that decided when it runs. True when that
+        rule also says what happens now (runs now, waits for the window)."""
+        rule, text = None, None
+        if p.timing is not None:
+            start = None
+            if verdict == Verdict.WAIT_WINDOW:
+                start = self.governor.policy.window.next_open(now)[0]
+            rule = security_timing.says(p.timing, verdict, start)
+            text = rule or (security_timing.urgency(p.timing) if p.urgent else None)
+        reason = both(p.reason, text) if text else p.reason
+        if p.note:
+            reason = both(reason, p.note)
+        return reason, rule is not None
+
+    def _open(self, p: Proposal) -> list[Job]:
+        """The open jobs made earlier for the same thing."""
+        if not p.key:
+            return []
+        return [job for job in self.engine.list(open_only=True) if job.idempotency_key == p.key]
+
+    def _asked(self, p: Proposal) -> bool:
+        """Whether a job for the same thing already waits for a person's approval."""
+        return any(job.state == JobState.AWAITING_APPROVAL for job in self._open(p))
+
+    def _under_way(self, p: Proposal, now: datetime) -> Job | None:
+        """A job for the same thing that runs, or that the rules started and that only
+        waits for its turn."""
+        for job in self._open(p):
+            if job.state in (JobState.RUNNING, JobState.VERIFYING):
+                return job
+            due = job.not_before is None or job.not_before <= now
+            if job.state == JobState.SCHEDULED and job.approved_by == "policy" and due:
+                return job
+        return None
+
+    async def _follow(
+        self, job: Job, p: Proposal, reason: str, verdict: Verdict, now: datetime
+    ) -> Job:
+        """A job made earlier for the same thing, which has not started, follows how it is
+        judged now: the setting for security updates, a newly known exploited flaw or the
+        controllers may have changed since."""
+        if job.urgent == p.urgent and (p.timing is None or str(job.reason) == str(reason)):
+            return job
+        not_before = job.not_before
+        if verdict == Verdict.RUN:
+            not_before = None
+        elif verdict == Verdict.WAIT_WINDOW:
+            not_before = self.governor.policy.window.next_open(now)[0]
+        return await self.engine.reconsider(
+            job.id, urgent=p.urgent, reason=reason, not_before=not_before
+        )
+
     async def _act_on(self, p: Proposal, now: datetime) -> Incident:
         if not p.steps:  # something only a person can sort out
             return _incident(p, p.key or p.target, tr("Needs you."), "needs_operator")
         budget = p.budget or p.target
+        under_way = self._under_way(p, now)
+        if under_way is not None:
+            # Started already: the rules said their part then. Asked again, the cooldown
+            # of that start would call it blocked and send "needs you" while it runs.
+            return Incident(
+                id=p.key or under_way.id,
+                target=p.target,
+                title=p.title,
+                detail=under_way.stored_text("reason"),
+                severity=Severity.HIGH if p.urgent else Severity.MEDIUM,
+                state="handling",
+                job_id=under_way.id,
+            )
         decision = self.governor.decide(p.category, budget, urgent=p.urgent, now=now)
         verdict = Verdict(decision.verdict)
         if p.ask and verdict in (Verdict.RUN, Verdict.WAIT_WINDOW):
             verdict = Verdict.WAIT_APPROVAL
+        if verdict in (Verdict.RUN, Verdict.WAIT_WINDOW) and self._asked(p):
+            # It waits for a person already: the rules neither start it nor spend for it.
+            verdict = Verdict.WAIT_APPROVAL
+            decision = Decision(verdict=verdict, reason=tr("Policy: needs approval."))
+        reason, told = self._explained(p, verdict, now)
         if verdict == Verdict.BLOCKED:
-            return _incident(p, p.key or p.target, decision.reason, "needs_operator")
+            return _incident(
+                replace(p, reason=reason), p.key or p.target, decision.reason, "needs_operator"
+            )
         if verdict not in (Verdict.RUN, Verdict.WAIT_WINDOW, Verdict.WAIT_APPROVAL):
-            return _incident(p, p.key or p.target, decision.reason, "waiting", urgent_only=True)
-        job = Job(
+            return _incident(
+                replace(p, reason=reason), p.key or p.target, decision.reason, "waiting",
+                urgent_only=True,
+            )  # fmt: skip
+        made = Job(
             title=p.title,
             category=p.category,
             target=p.target,
-            reason=p.reason,
+            reason=reason,
             steps=p.steps,
             idempotency_key=p.key or None,
             urgent=p.urgent,
         )
         state = "waiting"
         if verdict == Verdict.RUN:
-            job = await self.engine.preview(job, auto_approve=True)
-            self.governor.spend(p.category, budget, now)
+            job = await self.engine.preview(made, auto_approve=True)
             state = "handling"
         elif verdict == Verdict.WAIT_WINDOW:
-            job.not_before = self.governor.policy.window.next_open(now)[0]
-            job = await self.engine.preview(job, auto_approve=True)
+            made.not_before = self.governor.policy.window.next_open(now)[0]
+            job = await self.engine.preview(made, auto_approve=True)
         else:
-            job = await self.engine.preview(job)
+            job = await self.engine.preview(made)
+        started = job.id == made.id
+        if not started:
+            waited = job.not_before is not None
+            job = await self._follow(job, p, reason, verdict, now)
+            started = waited and job.not_before is None  # moved forward just now
+        if verdict == Verdict.RUN and started:
+            # Spent once, when the rules start it; not again each round until it runs.
+            self.governor.spend(p.category, budget, now)
         severity = Severity.HIGH if p.urgent else Severity.MEDIUM
         return Incident(
             id=p.key or job.id,
             target=p.target,
             title=p.title,
-            detail=both(p.reason, decision.reason),
+            detail=reason if told else both(reason, decision.reason),
             severity=severity,
             state=state,
             job_id=job.id,

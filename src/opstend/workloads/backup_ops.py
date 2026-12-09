@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
+import uuid
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Any
 
 from opstend.builder import trial as trials
@@ -15,14 +18,21 @@ from opstend.core.store import Store
 from opstend.disaster import copies
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import backups, first_start, manager, outside
-from opstend.workloads.backups import KIND, Backup, BackupKind, RestoreTest
+from opstend.workloads import backups, first_start, manager, outside, transfer
+from opstend.workloads.backups import KIND, Backup, BackupKind, Format, RestoreTest
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side
 from opstend.workloads.plan import container_names, match_devices, podman_plan
 
 log = logging.getLogger("opstend.backups")
+# How often every machine is asked what it holds of each application besides its
+# recorded backups (`BackupOps.survey`); also once after OpsTend starts.
+SURVEY_EVERY = 86400.0
+# An application removed with its data whose backups some machines still hold, because
+# they were away: {"id": workload, "volumes": [...], "pending": [node ids]}. Each round
+# of `survey` tries those again; until then no new backup of the same name goes there.
+PURGE = "backup-purge"
 
 Write = Callable[[dict[str, Any]], Awaitable[Any]]
 
@@ -36,10 +46,13 @@ def storage_node(store: Store, w: Workload) -> Node | None:
     """
     nodes = [Node.model_validate(d) for d in store.list("node")]
     hosts = {d["id"]: d for d in store.list("host")}
+    # Still to be emptied of the backups of an earlier application of this name.
+    purging = set((store.get(PURGE, w.id) or {}).get("pending") or [])
     usable = [
         n
         for n in nodes
         if n.host_id
+        and n.id not in purging
         and n.state == NodeState.HEALTHY
         and hosts.get(n.host_id, {}).get("platform") == Platform.LINUX
     ]
@@ -96,6 +109,18 @@ def explain(outcome: trials.Outcome) -> str:
     return outcome.error
 
 
+# Sandboxes that could not be removed yet, and why: said once, tried again every round
+# (their host may be lost, as right after a restore, until it is back or replaced).
+_LEFT: dict[str, str] = {}
+
+
+def _stays(sandbox: str, exc: Exception) -> None:
+    why = " ".join(str(exc).split())[:200] or type(exc).__name__
+    if _LEFT.get(sandbox) != why:
+        _LEFT[sandbox] = why
+        log.warning("the sandbox %s stays until its host can be reached: %s", sandbox, why)
+
+
 class BackupOps:
     def __init__(
         self,
@@ -108,6 +133,7 @@ class BackupOps:
         restore_checks: Callable[[Workload], None],
         adapters: Callable[[], dict[str, Adapter]] | None = None,
         say: first_start.Say | None = None,
+        secret_access: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.store = store
         self.write = write
@@ -118,6 +144,14 @@ class BackupOps:
         self.adapters = adapters or load_builtin
         # Tells the job how far a long step is (a first start in a sandbox).
         self.say = say
+        # Brings the access of nodes to secrets in OpenBao up to date at once: a sandbox's
+        # host may read the application's secrets while the sandbox is recorded, and no
+        # longer afterwards (`secretstore.starting`).
+        self.secret_access = secret_access
+
+    async def follow_secrets(self) -> None:
+        if self.secret_access is not None:
+            await self.secret_access()
 
     def watch_start(self, w: Workload) -> first_start.Watch | None:
         """How a first start of `w` that takes long is followed, or None."""
@@ -166,6 +200,25 @@ class BackupOps:
             {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
         )
 
+    async def key(self, workload_id: str, create: bool = False) -> str:
+        """The password of the application's backup repositories, made with its first
+        backup. It is sealed with the data key and stays in OpsTend's own store, also when
+        OpenBao keeps the application's secrets: restoring must not depend on an
+        application. Keeping hosts get it only for an operation, never to keep.
+        """
+        sid = backups.key_id(workload_id)
+        if self.store.get("secret", sid) is None:
+            if not create:
+                return ""
+            value = backups.new_key()
+            doc = self.vault.inside(
+                sid, value, label=f"backups of {workload_id}: repository password",
+                owner="backups",
+            )  # fmt: skip
+            await self.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+            return value
+        return await asyncio.to_thread(self.vault.reveal, sid)
+
     def storage(self, record: Backup) -> Side:
         """The node keeping a backup; it must be reachable to read or delete it."""
         node = self.store.get("node", record.node_id)
@@ -200,8 +253,14 @@ class BackupOps:
         before = WorkloadState(w.state)
         # While it is stopped for the copy, the health watch must not "repair" it.
         await self._state(w.id, WorkloadState.BACKING_UP, w.message)
+        # The backups recorded on that machine; it says what it holds besides them.
+        known = [b.id for b in self.records(w.id) if b.node_id == storage.node_id]
+        found: list[dict[str, Any]] = []
         try:
-            await backups.create(w, record, source, storage, self.pull, leave_stopped)
+            key = await self.key(w.id, create=True)
+            await backups.create(
+                w, record, source, storage, self.pull, leave_stopped, key, known, found
+            )
         except BaseException as exc:
             record.state = "failed"
             record.error = _reason(exc)
@@ -210,8 +269,180 @@ class BackupOps:
         finally:
             await self._state(w.id, before, w.message)
         await self.save(record)
+        await self.tidy(w, storage, key, found)
         await self.prune(w)
         return record
+
+    async def tidy(self, w: Workload, storage: Side, key: str, found: list[dict[str, Any]]) -> None:
+        """Deal with backups a keeping host holds without a record there. One whose record
+        lives on another machine is a leftover (a copy brought back from outside once took
+        over the record) and is removed. One without any record is shown as found and kept
+        until a person deletes it: it may be data nobody else has, for example after
+        OpsTend's own state was restored from an older copy.
+        """
+        for item in found:
+            backup_id = str(item.get("backup", ""))
+            elsewhere = self.store.get(KIND, backup_id)
+            if elsewhere is not None:
+                if elsewhere.get("node_id") == storage.node_id:
+                    continue  # recorded here after all: nothing to do
+                leftover = Backup(
+                    id=backup_id,
+                    workload_id=w.id,
+                    name=w.name,
+                    host_id="",
+                    stored_on=storage.host_id,
+                    node_id=storage.node_id,
+                    format=Format.RESTIC if item.get("snapshot") else Format.TREE,
+                )
+                try:
+                    # Without a password yet (only backups of 1.0) it is a folder only.
+                    await backups.delete(leftover, storage.runner, key)
+                    log.info("removed leftover backup %s on %s", backup_id, storage.node_id)
+                except Exception as exc:  # tried again in the next round
+                    log.warning("leftover backup %s stays for now: %s", backup_id, exc)
+                continue
+            # restic gives nanoseconds; Python reads at most microseconds.
+            stamp = re.sub(r"(\.\d{6})\d+", r"\1", str(item.get("time", "")))
+            try:
+                when = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+            except ValueError:
+                when = utcnow()
+            stray = Backup(
+                id=backup_id,
+                workload_id=w.id,
+                name=w.name,
+                kind=BackupKind.FOUND,
+                state="found",
+                created_at=when,
+                host_id="",
+                stored_on=storage.host_id,
+                node_id=storage.node_id,
+                format=Format.RESTIC if item.get("snapshot") else Format.TREE,
+                error=tr(
+                    "Found on this machine without a record, for example after OpsTend was "
+                    "restored from an older copy. It is kept until you delete it."
+                ),
+            )
+            await self.save(stray)
+
+    async def survey(self, busy: set[str], last: dict[tuple[str, str], float], now: float) -> None:
+        """Ask every machine what it holds of each application besides the backups
+        recorded there, and decide as after a backup (`tidy`). A backup is only checked
+        this way where it is made; an application that moved, or whose backups are kept
+        elsewhere now, would leave a leftover on its old machine unseen.
+
+        `last` says when each (application, node) was last asked; each is asked once per
+        `SURVEY_EVERY`, and at once after OpsTend started (`last` is empty then). A machine
+        that cannot answer (away, or an older version) is asked again in the next round.
+        Applications a job works on wait (`busy`).
+        """
+        await self.finish_purges()
+        nodes = [
+            n
+            for n in self.store.list("node")
+            if n.get("state") == NodeState.HEALTHY and n.get("host_id")
+        ]
+        for doc in self.store.list("workload"):
+            workload_id = str(doc.get("id", ""))
+            if f"workload/{workload_id}" in busy:
+                continue
+            key = await self.key(workload_id)
+            if not key and not self.records(workload_id):
+                continue  # never backed up
+            w = Workload.model_validate(doc)
+            for node in nodes:
+                asked = last.get((workload_id, node["id"]))
+                if asked is not None and now - asked < SURVEY_EVERY:
+                    continue
+                try:
+                    storage = self.side(node["host_id"])[0]
+                except RuntimeError as exc:  # not a host that runs OpsTend itself
+                    log.debug("%s keeps no backups: %s", node["id"], exc)
+                    continue
+                known = sorted(
+                    b.id for b in self.records(workload_id) if b.node_id == storage.node_id
+                )
+                try:
+                    answer = await backups.store_call(
+                        storage.runner, "survey", key, workload=workload_id, known=known
+                    )
+                except Exception as exc:
+                    log.info("%s could not say what it keeps of %s: %s",
+                             node["id"], workload_id, exc)  # fmt: skip
+                    continue
+                if answer.get("cleared"):
+                    log.info("removed the unused working copy of %s on %s",
+                             workload_id, node["id"])  # fmt: skip
+                await self.tidy(w, storage, key, list(answer.get("orphans") or []))
+                last[(workload_id, node["id"])] = now
+
+    async def purge(self, w: Workload) -> dict[str, Any]:
+        """Delete every backup of an application removed with its data: on every machine
+        that can hold one (also where it only ran: what it remembers of sent copies),
+        their records and their password. A machine that is away is emptied when it is
+        back (`finish_purges`, in each round of `survey`). Copies outside the fleet stay.
+        """
+        hosts = {d["id"]: d for d in self.store.list("host")}
+        pending = sorted(
+            str(n["id"])
+            for n in self.store.list("node")
+            if n.get("host_id") and hosts.get(n["host_id"], {}).get("platform") == Platform.LINUX
+        )
+        mine = self.records(w.id)
+        volumes = set(backups.data_volumes(w))
+        volumes.update(v.volume for b in mine for v in b.volumes)
+        volumes.update(f"opstend-{w.id}-{v.name}" for s in w.services for v in s.volumes)
+        own = f"opstend-{w.id}-"
+        volumes = {v for v in volumes if v.startswith(own) and transfer.VOLUME.fullmatch(v)}
+        # First what is still to be done, so that a new leader finishes it.
+        doc = {"id": w.id, "volumes": sorted(volumes), "pending": pending}
+        await self.write({"op": "put", "kind": PURGE, "id": w.id, "data": doc})
+        for record in mine:
+            await self.write({"op": "delete", "kind": KIND, "id": record.id})
+        if self.store.get("secret", backups.key_id(w.id)) is not None:
+            await self.write({"op": "delete", "kind": "secret", "id": backups.key_id(w.id)})
+        await self.finish_purges(w.id)
+        left = (self.store.get(PURGE, w.id) or {}).get("pending") or []
+        return {"backups_deleted": len(mine), "machines_later": left}
+
+    async def finish_purges(self, only: str = "") -> None:
+        """Empty the machines that still hold backups of applications removed with their
+        data; one that is away, or cannot answer yet, is tried again in the next round.
+        """
+        for doc in self.store.list(PURGE):
+            if only and doc.get("id") != only:
+                continue
+            left = []
+            for node_id in doc.get("pending") or []:
+                node = self.store.get("node", node_id)
+                if node is None:
+                    continue  # removed from the fleet, and wiped with it
+                if node.get("state") != NodeState.HEALTHY or not node.get("host_id"):
+                    left.append(node_id)
+                    continue
+                try:
+                    runner = self.side(node["host_id"])[0].runner
+                    await backups.store_call(
+                        runner, "purge", "", workload=doc["id"], volumes=doc.get("volumes") or []
+                    )
+                except Exception as exc:
+                    log.info("%s keeps the backups of %s for now: %s", node_id, doc["id"], exc)
+                    left.append(node_id)
+                    continue
+                log.info("deleted the backups of %s on %s", doc["id"], node_id)
+            if left:
+                if left != doc.get("pending"):
+                    await self.write(
+                        {
+                            "op": "put",
+                            "kind": PURGE,
+                            "id": doc["id"],
+                            "data": {**doc, "pending": left},
+                        }
+                    )
+            else:
+                await self.write({"op": "delete", "kind": PURGE, "id": doc["id"]})
 
     async def prune(self, w: Workload) -> None:
         for old in backups.expired(self.records(w.id), w.backup.keep):
@@ -223,7 +454,8 @@ class BackupOps:
     async def delete(self, backup_id: str) -> None:
         record = self.record(backup_id)
         if record.state != "failed":
-            await backups.delete(record, self.storage(record).runner)
+            key = await self.key(record.workload_id)
+            await backups.delete(record, self.storage(record).runner, key)
         await self.write({"op": "delete", "kind": KIND, "id": record.id})
 
     async def rehearse(
@@ -242,12 +474,15 @@ class BackupOps:
         sandbox = backups.rehearsal(record, snapshot, side.host_id, way_out)
         record.sandbox = sandbox.model_dump(mode="json")
         await self.save(record)
+        await self.follow_secrets()
         outcome = await backups.rehearse(
             record, snapshot, side, storage, self.pull, self.vault, production=production,
             seen_by=self.watch_start(snapshot), say=self.say, way_out=way_out,
+            key=await self.key(record.workload_id),
         )  # fmt: skip
         record.sandbox = None
         await self.save(record)
+        await self.follow_secrets()
         if not outcome.ok:
             log.warning(
                 "sandbox from backup %s failed: %s\n%s",
@@ -352,7 +587,11 @@ class BackupOps:
             record=record.model_dump(mode="json", exclude={"sandbox", "outside"}),
         )
         try:
-            done = await outside.call(runner, body)
+            # A backup in the repository that is not the newest is unpacked meanwhile.
+            async with backups.opened(
+                record, self.storage(record), await self.key(record.workload_id)
+            ):
+                done = await outside.call(runner, body)
         except Exception as exc:
             record.outside = {
                 "state": "failed",
@@ -410,18 +649,44 @@ class BackupOps:
         if node is None or not node.host_id or not outside.may_copy(node):
             raise RuntimeError(tr("Choose one of your own machines to bring the copy to."))
         side = self.side(node.host_id)[0]
+        # The copy becomes a backup of its own: the one it was made of, if still kept,
+        # stays as it is, with its files where they are.
+        new_id = uuid.uuid4().hex[:12]
         found = await outside.call(
-            side.runner, outside.request("fetch", stored["target"], values, snapshot=snapshot)
+            side.runner,
+            outside.request("fetch", stored["target"], values, snapshot=snapshot, **{"as": new_id}),
         )
         if found.get("workload") != workload_id:
             raise RuntimeError(tr("This copy belongs to another application."))
-        known = self.store.get(KIND, str(found.get("backup")))
+        original = str(found.get("backup"))
+        known = self.store.get(KIND, original)
         # What the cluster remembers wins over what travelled with the files.
         record = Backup.model_validate(known or found.get("record") or {})
-        if record.id != found.get("backup") or record.workload_id != workload_id:
+        if record.id != original or record.workload_id != workload_id:
             raise RuntimeError(tr("The record that came with this copy does not match it."))
-        record.state, record.node_id, record.stored_on = "complete", node.id, node.host_id
-        record.sandbox = record.restore_test = None
+        stored_as = str(found.get("stored_as") or original)
+        if stored_as != new_id and known is not None:
+            # A machine of an older version put it under the original's id; its next
+            # backup there removes that folder (see `tidy`).
+            raise RuntimeError(tr("This backup is still kept in the fleet. Restore it from there."))
+        record = record.model_copy(
+            update={
+                "id": stored_as,
+                "kind": BackupKind.FETCHED,
+                "fetched_from": original,
+                "state": "complete",
+                "node_id": node.id,
+                "stored_on": node.host_id,
+                "sandbox": None,
+                "restore_test": None,
+                # It is plain files on that machine.
+                "format": Format.TREE,
+                "repo_snapshot": "",
+                "added_bytes": None,
+                "error": "",
+            }
+        )
+        record.i18n.pop("error", None)
         record.outside = {
             "state": "copied",
             "at": utcnow().isoformat(),
@@ -501,9 +766,10 @@ class BackupOps:
                 sandbox = Workload.model_validate(doc["sandbox"])
                 runner = self.side(sandbox.host_id or "")[0].runner
                 await manager.remove(sandbox, runner, purge=True)
-            except Exception:
-                log.warning("could not remove the sandbox %s", doc.get("id"), exc_info=True)
+            except Exception as exc:
+                _stays(str(doc.get("id")), exc)
                 continue
+            _LEFT.pop(str(doc.get("id")), None)
             await self.write({"op": "delete", "kind": backups.SANDBOX, "id": doc["id"]})
         for doc in self.store.list(KIND):
             if doc.get("sandbox") and f"workload/{doc['workload_id']}" not in busy:
@@ -512,9 +778,10 @@ class BackupOps:
                 try:
                     runner = self.side(sandbox.host_id or "")[0].runner
                     await manager.remove(sandbox, runner, purge=True)
-                except Exception:
-                    log.warning("could not remove the sandbox of %s", record.id, exc_info=True)
+                except Exception as exc:
+                    _stays(f"of backup {record.id}", exc)
                     continue
+                _LEFT.pop(f"of backup {record.id}", None)
                 record.sandbox = None
                 await self.save(record)
         for doc in self.store.list(KIND):
@@ -524,7 +791,8 @@ class BackupOps:
             record.state = "failed"
             record.error = tr("The backup was interrupted.")
             try:
-                await backups.delete(record, self.storage(record).runner)
+                key = await self.key(record.workload_id)
+                await backups.delete(record, self.storage(record).runner, key)
             except Exception:
                 log.warning("could not remove the partial backup %s", record.id, exc_info=True)
             await self.save(record)
@@ -587,7 +855,8 @@ class BackupOps:
             if record is not None and storage is not None:
                 if target.address:
                     await _address(side.runner, "add", target.address)
-                await backups.restore(record, target, side, storage, self.pull)
+                key = await self.key(record.workload_id)
+                await backups.restore(record, target, side, storage, self.pull, key=key)
             else:
                 outcome = await trials.observe(target, side.runner, [])
                 if not outcome.ok:
@@ -653,7 +922,8 @@ class BackupOps:
             from opstend.workloads.move import _address
 
             await _address(side.runner, "add", target.address)
-        await backups.restore(record, target, side, storage, self.pull)
+        key = await self.key(record.workload_id)
+        await backups.restore(record, target, side, storage, self.pull, key=key)
 
 
 def restored(current: Workload, record: Backup) -> Workload:

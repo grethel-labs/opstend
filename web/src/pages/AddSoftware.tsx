@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type Job } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading, Pill, useJobFlow } from "../components/ui";
-import { go, href, useCan, useData, useLang, useRoute, useT, when } from "../lib";
+import { go, href, useCan, useData, useLang, useRoute, useT, when, useTn } from "../lib";
 
 type BuildState = "proposed" | "running" | "needs-input" | "passed" | "failed" | "cancelled" | "interrupted";
 type WriterModel = { available: boolean; label: string; local: boolean; reason: string };
@@ -43,6 +43,7 @@ function useWords() {
 /** Add any software: a model writes the adapter, or fixed rules draft it. */
 export function AddSoftware() {
   const t = useT();
+  const tn = useTn();
   const lang = useLang();
   const words = useWords();
   const canAct = useCan("operator");
@@ -140,7 +141,7 @@ export function AddSoftware() {
         {data.builds.length === 0 ? <Empty>{t("No adapter has been built yet.")}</Empty> : data.builds.map((b) => (
           <a key={b.id} className="item" href={href(`/apps/builds/${b.id}`)} style={{ color: "inherit" }}>
             <div className="row between"><b>{b.name}</b><Pill state={BUILD_PILL[b.state]}>{words.state(b.state)}</Pill></div>
-            <span className="small muted">{t("{count} attempts", { count: b.attempts })} · {when(b.updated_at, lang)}{b.adapter_status === "approved" ? ` · ${t("approved")}` : ""}</span>
+            <span className="small muted">{tn("{count} attempt", "{count} attempts", b.attempts)} · {when(b.updated_at, lang)}{b.adapter_status === "approved" ? ` · ${t("approved")}` : ""}</span>
           </a>
         ))}
       </Card>
@@ -151,6 +152,7 @@ export function AddSoftware() {
 
 function AttemptCard({ attempt, open }: { attempt: Attempt; open: boolean }) {
   const t = useT();
+  const tn = useTn();
   const words = useWords();
   const bad = attempt.containers.filter((c) => c.status !== "running" || c.restarts > 0 || c.oom);
   return (
@@ -160,7 +162,7 @@ function AttemptCard({ attempt, open }: { attempt: Attempt; open: boolean }) {
       {attempt.problems.length > 0 && <ul className="small">{attempt.problems.map((p, i) => <li key={i}>{p.text}</li>)}</ul>}
       {attempt.error && <div className="banner warn small">{attempt.error}</div>}
       {attempt.checks.map((c, i) => <div key={i} className="row between small"><span>{c.name}{c.detail ? <span className="muted"> · {c.detail}</span> : null}</span><Pill state={c.ok ? "ok" : "failed"}>{c.ok ? t("passed") : t("failed")}</Pill></div>)}
-      {bad.map((c) => <div key={c.name} className="small muted">{c.name}: {t(c.status)}, {t("exit code {code}, {count} restarts", { code: c.exit, count: c.restarts })}{c.oom ? ` · ${t("out of memory")}` : ""}</div>)}
+      {bad.map((c) => <div key={c.name} className="small muted">{c.name}: {t(c.status)}, {tn("exit code {code}, {count} restart", "exit code {code}, {count} restarts", c.restarts, { code: c.exit, count: c.restarts })}{c.oom ? ` · ${t("out of memory")}` : ""}</div>)}
       {Object.keys(attempt.logs).length > 0 && (
         <details><summary className="small">{t("Last log lines")}</summary>{Object.entries(attempt.logs).map(([service, text]) => <div key={service}><span className="small muted">{service}</span><pre className="cmdout">{text}</pre></div>)}</details>
       )}

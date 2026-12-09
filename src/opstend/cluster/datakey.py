@@ -31,8 +31,8 @@ import httpx
 from opstend.cluster import certificates, views
 from opstend.cluster.consensus import Role
 from opstend.core.models import Node, NodeState, Trust, trust_of, utcnow
-from opstend.i18n import tr
-from opstend.secrets import META, DataKey, MissingKey, open_sealed, sealed_here
+from opstend.i18n import tr, trn
+from opstend.secrets import META, DataKey, MissingKey, offer, open_sealed, sealed_here
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -132,7 +132,8 @@ async def start(rt: Runtime, by: str) -> None:
             unreadable.append(doc["id"])
     if unreadable:
         raise RuntimeError(
-            tr(
+            trn(
+                "{count} stored secret cannot be read on this node, so the key stays.",
                 "{count} stored secrets cannot be read on this node, so the key stays.",
                 count=len(unreadable),
             )
@@ -217,16 +218,18 @@ async def fetch(rt: Runtime) -> None:
     async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=10) as client:
         for kid in missing:
             for source in sources:
+                sealing, kem_key = offer()
                 try:
                     answer = await client.post(
-                        f"{peers[source]}/cluster/certificate/data-key", json={"kid": kid}
+                        f"{peers[source]}/cluster/certificate/data-key",
+                        json={"kid": kid, "sealing": sealing},
                     )
                 except httpx.HTTPError:
                     continue
                 if answer.status_code != 200:
                     continue
                 sealed = answer.json()["sealed"]
-                key = DataKey(open_sealed(certificates.private_key(rt.identity), sealed))
+                key = DataKey(open_sealed(certificates.private_key(rt.identity), sealed, kem_key))
                 if key.id != kid:
                     log.error("%s sent another key than asked for", source)
                     continue

@@ -57,6 +57,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/session` |  | Sign in with user name and password, and a `code` when a second factor is set up (then a first request without it answers 401 with `second_factor: true`) |
 | `DELETE /api/session` |  | End the session |
 | `POST /api/setup/join` |  | Make this fresh node a member of an existing OpsTend, then restart it |
+| `POST /api/setup/outside/copies` |  | On a fresh machine, with its setup code: the copies of OpsTend's state in the storage outside the fleet, newest first (`snapshot`, `time`, `name`, `bytes`) |
+| `POST /api/setup/outside` |  | On a fresh machine, with its setup code: fetch a copy of OpsTend's state from the storage outside the fleet, open it with the recovery code and restore it |
 | `POST /api/setup` |  | Create the first administrator on a fresh node |
 | `PUT /api/session/lang` | viewer | Change the language of this session and of the account (`de` or `en`): the next sign-in, every node and the notifications to this person use it too |
 | `GET /api/account/security` | signed-in person (web app only) | Whether signing in asks for a second factor, and how many recovery codes are left |
@@ -81,10 +83,10 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/offsite/copies` | admin | Every copy in the storage outside, newest first, asked there right now |
 | `POST /api/offsite/fetch` | operator | Bring a copy back to one of your machines, so it can be restored |
 | `GET /api/secrets` | admin | Where the secrets of applications live, and how OpenBao is (never a value) |
-| `POST /api/secrets/openbao` | admin (web app only) | Run OpenBao on a host and move the secrets of applications into it: one job with a preview |
-| `DELETE /api/secrets/openbao` | admin (web app only) | Stop using OpenBao, once no secret of an application is in it any more (move them back first) |
-| `PUT /api/secrets/external` | admin (web app only) | Use your own OpenBao or Vault |
-| `POST /api/secrets/move` | admin | Move the secrets of applications into OpenBao or back, as a job |
+| `POST /api/secrets/openbao` | admin (web app only) | Run OpenBao as a system service and move every secret that belongs there into it: one job with a preview |
+| `DELETE /api/secrets/openbao` | admin (web app only) | Refused since OpenBao holds the secrets of applications and services: there is no built-in store for them to go back to |
+| `PUT /api/secrets/external` | admin (web app only) | Use your own OpenBao or Vault instead of one OpsTend runs; nothing is installed |
+| `POST /api/secrets/move` | admin | Move what is still in the built-in store (an updated fleet) into OpenBao, as a job with a preview, a check and a way back |
 | `POST /api/secrets/unseal` | admin (web app only) | Pass one unseal key share on to OpenBao |
 | `POST /api/secrets/shares` | admin (web app only) | The unseal key shares of manual mode, once |
 | `PUT /api/secrets/unseal-mode` | admin (web app only) | Automatic: OpsTend keeps the shares you give and unseals by itself |
@@ -110,18 +112,21 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/model-service` | admin | Stop running the model service: one job with a preview |
 | `GET /api/model-service/choices` | admin | For one host: every adapter that provides an AI model, whether it meets the contract for a model service OpsTend runs (`missing`: what it lacks, in plain words), and the models of each one that does: whether each fits (memory the model needs, or the adapter reserves, against the memory free there; a GPU render node for a GPU image), why not, how long its first start may take, and which is chosen first |
 | `POST /api/model-service/connect` | admin | Connect the model service OpsTend runs to Zorec again, for example after its model source was removed in the AI settings: one job that fetches the connection data, asks the service a real question and adds it |
-| `GET /api/vulnerability-data` | viewer | Where the security scan gets its vulnerability data: built in (osv.dev, CISA KEV and EPSS asked directly), a service OpsTend runs, or your own; and what the last scan used and how old that data was |
-| `PUT /api/vulnerability-data` | admin | Choose whether the scan asks the public services directly while the service does not answer |
+| `GET /api/vulnerability-data` | viewer | Where the security scan gets its vulnerability data: the service OpsTend runs, your own, or none (`provider`); what the last scan used and how old that data was; while there is no usable data, since when and why (`unavailable`); and the job that sets the service up while it is open (`pending`) |
+| `PUT /api/vulnerability-data` | admin | Deprecated: chose whether the scan asked osv.dev, KEV and EPSS directly while the service did not answer |
 | `POST /api/vulnerability-data/test` | admin | Ask a service for its status and send it one real query |
 | `PUT /api/vulnerability-data/external` | admin | Use a vulnerability data service that runs elsewhere |
-| `DELETE /api/vulnerability-data/external` | admin | Stop using your own service: the scan asks osv.dev, CISA KEV and EPSS directly again, and OpsTend forgets the key |
-| `POST /api/vulnerability-data/managed` | admin | Run the vulnerability data service on a host: one job with a preview |
-| `DELETE /api/vulnerability-data/managed` | admin | Go back to the built-in lookup and remove the service OpsTend runs, with the data it downloaded: one job with a preview |
+| `DELETE /api/vulnerability-data/external` | admin | Stop using your own service, and OpsTend forgets the key |
+| `POST /api/vulnerability-data/managed` | admin | Run the vulnerability data service on a host: one job with a preview, the same that self-management makes for a fleet without it |
+| `DELETE /api/vulnerability-data/managed` | admin | Stop using the service OpsTend runs and remove it, with the data it downloaded: one job with a preview |
 | `POST /api/vulnerability-data/managed/connection` | admin | Read the address and the certificate authority of the service OpsTend runs again, and let the scan use them: one job with a preview |
 | `POST /api/security/scan` | operator | Ask for a security scan now instead of waiting for the next one (every six hours) |
 | `GET /api/identity/oidc` | admin | How signing in with an identity provider is set up, without the client secret, and the callback addresses to register there |
 | `PUT /api/identity/oidc` | admin (web app only) | Change how people sign in with an identity provider |
 | `POST /api/identity/oidc/test` | admin | Read the provider's discovery document and keys with these settings |
+| `GET /api/island` | viewer | Whether this node is cut off from the cluster (`active`, since when, how old its data is), what its automation rules let it do for its own machine meanwhile, its applications, and its journal (newest first) |
+| `POST /api/island/apps/{workload_id}/restart` | operator | While cut off: restart an application of this machine, or deploy it again from its stored definition if parts are missing, then check it |
+| `POST /api/island/apps/{workload_id}/backup` | operator | While cut off, if the automation rules allow backups while cut off: back up an application of this machine to this same machine now |
 | `GET /api/web-certificate` | viewer | This node's web certificate (it is public), and whether a program using the address of this request will accept its names |
 | `GET /api/tokens` | admin | The API tokens, without their secrets |
 | `POST /api/tokens` | admin (web app only) | Create an API token |
@@ -162,7 +167,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/cluster/nodes/{node_id}/removal` | admin | What stands in the way of removing a node, and what removing it would do |
 | `POST /api/cluster/nodes/{node_id}/remove` | admin | Previews removing a node from the cluster |
 | `POST /api/cluster/tokens` | admin | A one-time connection code for a new node, valid for 30 minutes |
-| `GET /api/policy` | viewer | The automation policy: autonomy per category, budgets, maintenance window and kill switch |
+| `GET /api/policy` | viewer | The automation policy: autonomy per category, budgets, maintenance window, kill switch, and when security updates install (`security_updates`: `timing` is `at_once`, `exploited_at_once` (default) or `in_window`; with `exploited_at_once`, `min_severity` (`high`, `critical`) and `min_epss` (0 to 1) also count as at once, both empty by default) |
 | `PUT /api/policy` | admin | Replace the automation policy |
 | `POST /api/zorec` | viewer | Ask Zorec |
 | `POST /api/zorec/prepare` | operator | The person pressed a button Zorec offered: prepare that tool's job, as the person |
@@ -191,6 +196,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/app-updates` | viewer | Newer versions of installed applications |
 | `GET /api/workloads/{workload_id}/updates` | viewer | Newer versions of one application, and when OpsTend last looked |
 | `POST /api/workloads/{workload_id}/check-updates` | operator | Look for newer versions now |
+| `POST /api/workloads/{workload_id}/rewire` | operator | Connect an application to the services it uses as they are now (the address, the certificate authority, a service installed since), or with `rotate` also give it new keys and switch the old ones off |
 | `PUT /api/workloads/{workload_id}/update-policy` | operator | `automatic` (fixes install themselves, newer versions ask), `ask` or `off` |
 | `PUT /api/workloads/{workload_id}/backup-policy` | operator | How often the application is backed up, how many are kept and how often one is test-restored |
 | `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images` (service to new image, as offered by `/updates`), or `command` with the id of one of the adapter's actions, or `recover` with `backup` and `host` when the application's host is gone |
@@ -285,9 +291,49 @@ Body (`JoinExisting`):
 | `connection_code` | string | **required** | A connection code created on the existing OpsTend |
 | `name` | string |  | Optional other name for this node |
 
+### `POST /api/setup/outside/copies`
+
+On a fresh machine, with its setup code: the copies of OpsTend's state in the
+storage outside the fleet, newest first (`snapshot`, `time`, `name`, `bytes`).
+The storage's details and password are used for this answer only.
+
+Body (`Storage`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `code` | string |  | The setup code of this installation |
+| `target` | Target | **required** | Where the copies are, as in the off-site settings |
+| `password` | string |  | The repository password |
+| `access_key` | string |  | S3 only |
+| `secret_key` | string |  | S3 only |
+| `ssh_key` | string |  | SFTP only: the private key |
+
+### `POST /api/setup/outside`
+
+On a fresh machine, with its setup code: fetch a copy of OpsTend's state from
+the storage outside the fleet, open it with the recovery code and restore it. The
+machine then restarts as the controller it replaces (`take_over`, or the first
+one); sign in with your account as before. Nothing given here is stored: the
+storage's settings come back with the state.
+
+Body (`FromOutside`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `code` | string |  | The setup code of this installation |
+| `target` | Target | **required** | Where the copies are, as in the off-site settings |
+| `password` | string |  | The repository password |
+| `access_key` | string |  | S3 only |
+| `secret_key` | string |  | S3 only |
+| `ssh_key` | string |  | SFTP only: the private key |
+| `snapshot` | string | **required** | The copy, from the list |
+| `recovery_code` | string | **required** | The recovery code of the copy |
+| `take_over` | string |  | The lost controller this machine replaces |
+
 ### `POST /api/setup`
 
-Create the first administrator on a fresh node. Needs the node's setup code.
+Create the first administrator on a fresh node. Needs the node's setup code. OpsTend
+then sets OpenBao up for the secrets by itself, unless `secrets` is `own`.
 
 Body (`FirstAdmin`):
 
@@ -296,6 +342,7 @@ Body (`FirstAdmin`):
 | `username` | string | **required** |  |
 | `password` | string | **required** |  |
 | `code` | string |  | The setup code of this installation |
+| `secrets` | `openbao` \\| `own` | `"openbao"` | `openbao`: OpsTend runs OpenBao for the secrets by itself; `own`: your own OpenBao or Vault, entered under Settings, Secrets (nothing is installed) |
 
 ### `PUT /api/session/lang`
 
@@ -482,6 +529,7 @@ Body (`ChangeUser`):
 | `role` | Role |  |  |
 | `password` | string |  |  |
 | `remove_second_factor` | boolean | `false` |  |
+| `emergency` | boolean |  |  |
 
 ### `POST /api/users/{user_id}/remove`
 
@@ -601,9 +649,11 @@ Role: **admin**.
 
 ### `POST /api/secrets/openbao`
 
-Run OpenBao on a host and move the secrets of applications into it: one job
-with a preview. In automatic mode OpsTend keeps the unseal key shares and unseals
-after a restart; in manual mode they are shown once, and a person unseals.
+Run OpenBao as a system service and move every secret that belongs there into
+it: one job with a preview. Without `host`, OpsTend picks one like for any system
+service. In automatic mode OpsTend keeps the unseal key shares and unseals after a
+restart; in manual mode they are shown once, and a person unseals. A new OpsTend
+does this by itself; this is for an updated fleet and for trying again.
 
 Role: **admin (web app only)**.
 
@@ -611,24 +661,24 @@ Body (`opstend__api__secrets_api__Managed`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `host` | string | **required** |  |
+| `host` | string |  | empty: OpsTend picks a host |
 | `unseal` | `auto` \\| `manual` | `"auto"` |  |
 | `shares` | integer | `1` |  |
 | `threshold` | integer | `1` |  |
 
 ### `DELETE /api/secrets/openbao`
 
-Stop using OpenBao, once no secret of an application is in it any more (move
-them back first). OpsTend forgets its way in and any unseal keys it kept. An
-OpenBao OpsTend runs stays as an application; remove it on its page.
+Refused since OpenBao holds the secrets of applications and services: there is
+no built-in store for them to go back to. Kept so that 1.x callers get the reason.
 
 Role: **admin (web app only)**.
 
 ### `PUT /api/secrets/external`
 
-Use your own OpenBao or Vault. OpsTend needs an AppRole that may create, read
-and delete under the KV version 2 mount `opstend/`. It is tried at once; then
-move the secrets with `/api/secrets/move`.
+Use your own OpenBao or Vault instead of one OpsTend runs; nothing is installed.
+OpsTend needs an AppRole that may create, read and delete under the KV version 2
+mount `opstend/`. It is tried at once. Secrets already stored in the built-in store
+(an updated fleet) move in a job for you to approve.
 
 Role: **admin (web app only)**.
 
@@ -643,7 +693,8 @@ Body (`opstend__api__secrets_api__External`):
 
 ### `POST /api/secrets/move`
 
-Move the secrets of applications into OpenBao or back, as a job.
+Move what is still in the built-in store (an updated fleet) into OpenBao, as a
+job with a preview, a check and a way back. `to: builtin` is refused.
 
 Role: **admin**.
 
@@ -651,7 +702,7 @@ Body (`Move`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `to` | `openbao` \\| `builtin` | **required** |  |
+| `to` | `openbao` \\| `builtin` | `"openbao"` |  |
 
 ### `POST /api/secrets/unseal`
 
@@ -971,16 +1022,18 @@ Body (`Connect`):
 
 ### `GET /api/vulnerability-data`
 
-Where the security scan gets its vulnerability data: built in (osv.dev, CISA KEV
-and EPSS asked directly), a service OpsTend runs, or your own; and what the last
-scan used and how old that data was. Never the key.
+Where the security scan gets its vulnerability data: the service OpsTend runs,
+your own, or none (`provider`); what the last scan used and how old that data was;
+while there is no usable data, since when and why (`unavailable`); and the job
+that sets the service up while it is open (`pending`). Never the key.
 
 Role: **viewer**.
 
 ### `PUT /api/vulnerability-data`
 
-Choose whether the scan asks the public services directly while the service
-does not answer.
+Deprecated: chose whether the scan asked osv.dev, KEV and EPSS directly while
+the service did not answer. OpsTend no longer has that lookup; the option is
+accepted and changes nothing.
 
 Role: **admin**.
 
@@ -988,7 +1041,7 @@ Body (`Options`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `fallback` | boolean | **required** | When the service does not answer: ask osv.dev, KEV and EPSS directly until it does |
+| `fallback` | boolean | **required** | Ignored: OpsTend no longer has a lookup of its own to fall back to |
 
 ### `POST /api/vulnerability-data/test`
 
@@ -1022,21 +1075,25 @@ Body (`opstend__api__vulnerability_api__External`):
 | `address` | string | **required** | https://host[:port]; plain http:// only inside your own network |
 | `key` | string |  | The key OpsTend sends. Left empty, the stored key stays |
 | `ca_pem` | string |  | Certificate authority to trust for this service (PEM), if not a public one. Left out while a service of yours is connected, the stored one stays |
-| `fallback` | boolean | `true` |  |
+| `fallback` | boolean | `false` | Ignored: OpsTend no longer has a lookup of its own to fall back to |
 
 ### `DELETE /api/vulnerability-data/external`
 
-Stop using your own service: the scan asks osv.dev, CISA KEV and EPSS directly
-again, and OpsTend forgets the key.
+Stop using your own service, and OpsTend forgets the key. From then on there is
+no vulnerability data, and the scan and the advisories of applications say so,
+until OpsTend runs the service (`POST /api/vulnerability-data/managed`) or you
+connect one again.
 
 Role: **admin**.
 
 ### `POST /api/vulnerability-data/managed`
 
-Run the vulnerability data service on a host: one job with a preview. It
-installs the application with a key OpsTend makes up, waits until its first load
-is complete (several gigabytes; the job says how far it is), asks it a real
-question and only then lets the scan use it. Until then nothing changes.
+Run the vulnerability data service on a host: one job with a preview, the same
+that self-management makes for a fleet without it. It installs the application
+with a key OpsTend makes up and seals at once, waits until its first load is
+complete (up to 1.5 GB, less without Ubuntu; the job says how far it is), asks it a real question and
+only then lets the scan use it. Until then nothing changes. Replaces your own
+service only at its last step.
 
 Role: **admin**.
 
@@ -1046,11 +1103,13 @@ Body (`opstend__api__vulnerability_api__Managed`):
 | --- | --- | --- | --- |
 | `host` | string |  | The host that runs the service. Left out, OpsTend chooses one with enough room |
 | `adapter` | string |  | The adapter to run it from: any that offers vulnerability data and meets the slot's contract. Left out, the curated one (advisories) |
+| `ecosystems` | list of string |  | What the service mirrors: names its adapter offers. Left out, what the fleet runs (the distributions of its hosts, Debian and Alpine for the images of applications, and the languages) |
 
 ### `DELETE /api/vulnerability-data/managed`
 
-Go back to the built-in lookup and remove the service OpsTend runs, with the
-data it downloaded: one job with a preview.
+Stop using the service OpsTend runs and remove it, with the data it downloaded:
+one job with a preview. From then on there is no vulnerability data, and the scan
+and the advisories of applications say so, until you set one up again.
 
 Role: **admin**.
 
@@ -1287,6 +1346,37 @@ Role: **admin**.
 | `integration_id` | path | string | yes |
 
 ## Cluster
+
+### `GET /api/island`
+
+Whether this node is cut off from the cluster (`active`, since when, how old its
+data is), what its automation rules let it do for its own machine meanwhile, its
+applications, and its journal (newest first). `history` is what nodes did while
+they were cut off, as recorded by the cluster.
+
+Role: **viewer**.
+
+### `POST /api/island/apps/{workload_id}/restart`
+
+While cut off: restart an application of this machine, or deploy it again from
+its stored definition if parts are missing, then check it. Recorded in the journal.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `POST /api/island/apps/{workload_id}/backup`
+
+While cut off, if the automation rules allow backups while cut off: back up an
+application of this machine to this same machine now. Recorded in the journal.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
 
 ### `GET /api/cluster`
 
@@ -1667,7 +1757,8 @@ Role: **viewer**.
 
 What installing would do: chosen host, other candidates with reasons, isolation and
 every step. Nothing changes. A host given in `host` gets every check a host OpsTend
-picks gets (ports, memory, devices, architecture); if it does not fit, `host` is null
+picks gets (ports, also those a program on the host itself holds, memory, devices,
+architecture); if it does not fit, `host` is null
 and `problems` says why and what to do, and installing is refused the same way.
 
 Role: **operator**.
@@ -1796,7 +1887,12 @@ Role: **viewer**.
 
 ### `GET /api/workloads/{workload_id}/updates`
 
-Newer versions of one application, and when OpsTend last looked.
+Newer versions of one application, and when OpsTend last looked. Each offered
+version has `notes`: the releases in between from the application's source
+repository, as plain-text `lines` with `marks` (breaking, migration, security), or a
+`problem` saying why there are none. `advisories` are the security advisories the
+running version is in, with the offered version that fixes each (`fixed_by`).
+The texts are written by others: show them as text, never as HTML.
 
 Role: **viewer**.
 
@@ -1807,6 +1903,20 @@ Role: **viewer**.
 ### `POST /api/workloads/{workload_id}/check-updates`
 
 Look for newer versions now. Reads the image registries; changes nothing.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/rewire`
+
+Connect an application to the services it uses as they are now (the address, the
+certificate authority, a service installed since), or with `rotate` also give it
+new keys and switch the old ones off. OpsTend does this by itself when a service
+moves; this is for doing it on purpose. Returns a job; the change is first tried
+on a copy of the application's data. 409 when it uses no service.
 
 Role: **operator**.
 
@@ -2254,8 +2364,11 @@ Body (`Reject`):
 
 ### `GET /api/policy`
 
-The automation policy: autonomy per category, budgets, maintenance window and kill
-switch.
+The automation policy: autonomy per category, budgets, maintenance window, kill
+switch, and when security updates install (`security_updates`: `timing` is
+`at_once`, `exploited_at_once` (default) or `in_window`; with `exploited_at_once`,
+`min_severity` (`high`, `critical`) and `min_epss` (0 to 1) also count as at once,
+both empty by default). A policy without `security_updates` keeps the default.
 
 Role: **viewer**.
 
@@ -2274,6 +2387,8 @@ Body (`Policy`):
 | `window` | Window |  |  |
 | `kill_switch` | boolean | `false` |  |
 | `require_backup_before_disruptive` | boolean | `true` |  |
+| `island_backups` | boolean | `false` |  |
+| `security_updates` | SecurityUpdates |  | When security updates install: at once, known exploited at once and the rest in the maintenance window (default), or all in the window. |
 
 ### `POST /api/policy/preset`
 
@@ -2409,7 +2524,8 @@ Role: **operator**.
 Findings (vulnerabilities and hardening), most severe and most likely exploited
 first. `resolved`: findings a later scan no longer found, kept for 30 days with
 `resolved_at`. `source`: where the vulnerability data of the last scan came from
-and how old it was.
+and how old it was; while there is none, since when (`unreachable_since`) and why
+(`problem`).
 
 Role: **viewer**.
 

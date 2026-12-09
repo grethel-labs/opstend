@@ -1,26 +1,31 @@
-"""The vulnerability data slot: where the security scan gets its knowledge from.
+"""The vulnerability data slot: where the security scan, the advisories of applications
+and the decisions that rest on them get their knowledge from.
 
-- **builtin** (default): OpsTend asks osv.dev, the CISA KEV catalog and the EPSS API
-  itself. Needs internet on the leading node; what leaves the network are the names and
-  versions of installed packages.
-- **managed**: OpsTend runs the vulnerability data service
-  (https://github.com/grethel-labs/advisories) as an application from its curated
-  adapter. The service keeps a local copy of the data; the scan asks only it. An
-  adapter with the action `connection` serves HTTPS only, with a certificate authority
-  of its own: OpsTend puts the address it reaches the service at into the setting
-  `names` (the certificate's names), reads the authority with that action (through the
-  container runtime, not over the network) and trusts only it. Once an authority is
-  known for the application, OpsTend never talks to it over plain HTTP again.
-- **external**: a service of that kind which runs somewhere else: its address, a key,
-  and optionally the certificate authority to trust.
+There is one source: the vulnerability data service
+(https://github.com/grethel-labs/advisories), and OpsTend has no lookup of its own.
 
-The key is OpsTend's own secret: it stays in the built-in store, whatever fills the
-secrets slot. The address and the authority are settings and replicate with the
+- **managed** (the default): OpsTend runs the service as a system service from its
+  curated adapter. A new fleet installs it by itself (`wanted`: a job of the policy
+  category `system`); a fleet that used OpsTend's former built-in lookup is offered
+  the same job, with a preview, once. The service keeps a local copy of the data; the
+  scan asks only it. An adapter with the action `connection` serves HTTPS only, with
+  a certificate authority of its own: OpsTend puts the address it reaches the service
+  at into the setting `names` (the certificate's names), reads the authority with that
+  action (through the container runtime, not over the network) and trusts only it.
+  Once an authority is known for the application, OpsTend never talks to it over plain
+  HTTP again.
+- **external**: your own service of that kind elsewhere: its address, a key, and
+  optionally the certificate authority to trust.
+- **none**: no service, until the job has run, or because a person chose so. Then
+  nothing is known: the scan and every decision that rests on the data say since when
+  and why (`gap`), and what was found before stays.
+
+The key is a secret of a service: like every secret that is not OpsTend's own access
+data, it lives in OpenBao (see `opstend.secrets`). The address and the authority are settings and replicate with the
 cluster's data.
 
 When the service does not answer, the scan says so (a finding and an incident, with
-what to do) and, unless turned off, falls back to the built-in lookup. See
-`opstend.security.fleet` for the scan itself.
+what to do) and keeps what it knew. See `opstend.security.fleet` for the scan itself.
 """
 
 from __future__ import annotations
@@ -33,15 +38,16 @@ import logging
 import re
 import ssl
 import time
+import weakref
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from opstend import i18n
-from opstend.i18n import tr
+from opstend import i18n, secretstore
+from opstend.i18n import tr, trn
 from opstend.security import advisories
 
 if TYPE_CHECKING:
@@ -53,11 +59,23 @@ log = logging.getLogger("opstend.security")
 SLOT = "vulnerability-data"
 CONFIG = "vulnerability-data.provider"  # store meta
 LOADING = "vulnerability-data.loading"  # store meta: how far a first load is
-KEY = "vulnerability-data-key"  # OpsTend's own secret: the key it sends
+KEY = "vulnerability-data-key"  # the key OpsTend sends; in OpenBao
 ADAPTER = "advisories"  # the default; any adapter that meets the contract below may run
-SLOT = "vulnerability-data"
 KEY_SETTING = "api_key"  # the adapter's setting that takes the first key
 NAMES_SETTING = "names"  # the adapter's setting for the names in its TLS certificate
+ECOSYSTEMS_SETTING = "ecosystems"  # the adapter's setting for what the service mirrors
+# The names of distributions in that setting; every other name is a language's.
+SYSTEMS = frozenset({"Debian", "Ubuntu", "Alpine", "Rocky Linux", "AlmaLinux", "Red Hat",
+                     "SUSE", "openSUSE", "Arch Linux"})  # fmt: skip
+# Most container images are built on these; their data is small (about 0.1 GB together),
+# so the images of applications are checked whatever the hosts run.
+IMAGE_BASES = ("Debian", "Alpine")
+# Where Podman keeps the data of applications (rootful), as the inventory measures it.
+DATA_PATH = "/var/lib"
+# A host that did not say which distribution it runs is asked again after this long.
+ASK_AGAIN_S = 600.0
+ASK_TIMEOUT_S = 20.0
+_asked: weakref.WeakKeyDictionary[Any, float] = weakref.WeakKeyDictionary()
 CONNECTION_ACTION = "connection"  # the adapter's action that prints address and authority
 CONNECTION = "vulnerability-data.connection"  # store meta: what that action said, per app
 TARGET = "system/vulnerability-data"
@@ -72,12 +90,28 @@ transport: httpx.AsyncBaseTransport | None = None
 
 
 class Settings(BaseModel):
-    provider: Literal["builtin", "managed", "external"] = "builtin"
+    provider: Literal["none", "managed", "external"] = "none"
     address: str = Field(default="", max_length=300)
     ca_pem: str = Field(default="", max_length=20000)
     workload: str = ""  # managed: the application that runs the service
-    # When the service does not answer: ask the public services directly meanwhile.
-    fallback: bool = True
+    # Since when the slot has no service (provider none), as RFC 3339.
+    since: str = ""
+    # This fleet scanned with OpsTend's former built-in lookup: the findings shown come
+    # from it until the switch to the service has run.
+    legacy: bool = False
+    # A person chose to have no service: OpsTend does not install one by itself.
+    chosen: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _former(cls, data: Any) -> Any:
+        """Settings stored by an OpsTend with the built-in lookup: that lookup is gone,
+        so the slot has no service until the switch has run."""
+        if isinstance(data, dict):
+            data = {k: v for k, v in data.items() if k != "fallback"}
+            if data.get("provider") == "builtin":
+                data = {**data, "provider": "none", "legacy": True}
+        return data
 
 
 def load(rt: Runtime) -> Settings:
@@ -85,21 +119,51 @@ def load(rt: Runtime) -> Settings:
     return Settings.model_validate_json(raw) if raw else Settings()
 
 
+def without_service(legacy: bool = False, chosen: bool = False) -> Settings:
+    """The slot without a service, from now on."""
+    return Settings(since=datetime.now(UTC).isoformat(), legacy=legacy, chosen=chosen)
+
+
+async def settle(rt: Runtime) -> Settings:
+    """On the leader: what the slot is, written down once. A fleet without settings is
+    new, unless it scanned before: then it used the former built-in lookup. Settings an
+    older OpsTend stored are written in today's form, with the moment of the change."""
+    from opstend.security import fleet
+
+    raw = rt.store.meta(CONFIG)
+    if raw:
+        stored = json.loads(raw)
+        settings = Settings.model_validate(stored)
+        if settings.provider == "none" and not settings.since:
+            settings.since = datetime.now(UTC).isoformat()
+        if settings.model_dump(mode="json") != stored:
+            await save(rt, settings)
+        return settings
+    settings = without_service(legacy=bool(fleet.state(rt.store).get("finished")))
+    await save(rt, settings)
+    return settings
+
+
 async def save(rt: Runtime, settings: Settings) -> None:
     await rt.write({"op": "meta", "key": CONFIG, "value": settings.model_dump_json()})
 
 
 def _key(rt: Runtime) -> str:
+    """The key, or "" when there is none or OpenBao cannot give it now: the service then
+    refuses, and the scan says so.
+    """
+    from opstend.secrets import MissingKey
+
     try:
         return str(rt.vault.reveal(KEY))
-    except KeyError:
+    except (KeyError, MissingKey):
         return ""
 
 
 def client(rt: Runtime, settings: Settings | None = None) -> advisories.Client | None:
-    """The service, as OpsTend asks it; None while the slot is built in."""
+    """The service, as OpsTend asks it; None while the slot has none."""
     settings = settings or load(rt)
-    if settings.provider == "builtin" or not settings.address:
+    if settings.provider == "none" or not settings.address:
         return None
     if settings.provider == "managed" and settings.workload:
         # Where the application runs now, with the authority read from it.
@@ -215,7 +279,7 @@ def not_installable(rt: Runtime, adapter_id: str | None = None) -> str:
             name=found.name,
             problems=" ".join(problems),
         )
-    return ""
+    return "" if rt.demo else secretstore.not_ready(rt)
 
 
 def port(found: Adapter) -> int:
@@ -380,15 +444,7 @@ async def read_connection(rt: Runtime, workload_id: str) -> dict[str, Any]:
     output = await live.backup_ops().run_command(doc["id"], action.command, action.service)
     data = checked_connection(parse_connection(output), served)
     if data["names"] and address not in data["names"]:
-        raise RuntimeError(
-            tr(
-                "The certificate of {workload} does not name {address}, where OpsTend reaches "
-                "it. Read its connection again under System services, Vulnerability data: "
-                "that puts the address into its setting names first.",
-                workload=workload_id,
-                address=address,
-            )
-        )
+        raise RuntimeError(_not_named(workload_id, address))
     return data
 
 
@@ -397,8 +453,30 @@ async def remember_connection(rt: Runtime, workload_id: str, data: dict[str, Any
     every = json.loads(rt.store.meta(CONNECTION) or "{}")
     before = every.get(workload_id) or {}
     every[workload_id] = {"url": data["url"], "ca_pem": data["ca_pem"], "at": time.time()}
+    if data.get("names"):  # what its certificate names: a move can leave them behind
+        every[workload_id]["names"] = data["names"]
     await rt.write({"op": "meta", "key": CONNECTION, "value": json.dumps(every)})
     return bool(before) and before.get("ca_pem") != data["ca_pem"]
+
+
+def unnamed_address(rt: Runtime, workload_id: str) -> Any:
+    """Why a client cannot connect although the service runs: its certificate does not
+    name the address it is reached at now. Empty when it does, or nothing is known."""
+    names = (known_connection(rt, workload_id) or {}).get("names")
+    address = reach(rt, workload_id)[0]
+    if not names or address in names:
+        return ""
+    return _not_named(workload_id, address)
+
+
+def _not_named(workload_id: str, address: str) -> Any:
+    return tr(
+        "The certificate of {workload} does not name {address}, where OpsTend reaches "
+        "it. Read its connection again under System services, Vulnerability data: "
+        "that puts the address into its setting names first.",
+        workload=workload_id,
+        address=address,
+    )
 
 
 async def forget_connection(rt: Runtime, workload_id: str) -> None:
@@ -415,12 +493,143 @@ def names_value(rt: Runtime, workload_id: str, host_doc: dict[str, Any] | None =
     return reach(rt, workload_id)[0]
 
 
-def install_settings(found: Adapter, host_doc: dict[str, Any]) -> dict[str, Any]:
-    """The settings OpsTend gives a new application of the slot on this host."""
+def install_settings(
+    found: Adapter, host_doc: dict[str, Any], ecosystems: str = ""
+) -> dict[str, Any]:
+    """The settings OpsTend gives a new application of the slot on this host: the names
+    in its certificate, and what it mirrors when the job named it."""
+    out: dict[str, Any] = {}
+    if ecosystems and any(s.name == ECOSYSTEMS_SETTING for s in found.settings):
+        out[ECOSYSTEMS_SETTING] = ecosystems
     names = next((s for s in found.settings if s.name == NAMES_SETTING), None)
     if connection_action(found) is None or names is None or not host_doc.get("address"):
-        return {}
-    return {NAMES_SETTING: str(host_doc["address"])}
+        return out
+    return {**out, NAMES_SETTING: str(host_doc["address"])}
+
+
+def offered(found: Adapter) -> list[str]:
+    """The ecosystems this version of the adapter mirrors by default: the names its
+    service knows."""
+    setting = next((s for s in found.settings if s.name == ECOSYSTEMS_SETTING), None)
+    if setting is None or not isinstance(setting.default, str):
+        return []
+    return [e.strip() for e in setting.default.split(",") if e.strip()]
+
+
+def _systems(rt: Runtime) -> tuple[set[str], bool]:
+    """The distributions the hosts of the fleet run, as names of the service, and whether
+    every host has said which one it runs."""
+    from opstend.adapters.linux import ECOSYSTEM
+    from opstend.security import scanner
+
+    systems: set[str] = set()
+    known = True
+    for machine in rt.machines.values():
+        facts = getattr(machine, "facts", None)
+        os_release = getattr(facts, "os", None) or {}
+        if not os_release:
+            known = False
+            continue
+        name = scanner.osv_ecosystem(ECOSYSTEM.get(getattr(facts, "manager", ""), ""), os_release)
+        if name:
+            systems.add(name.split(":")[0])
+    return systems, known
+
+
+async def learn(rt: Runtime) -> None:
+    """Ask the hosts OpsTend has not asked yet which distribution they run. A node that
+    just became leader knows only its own machine; without this, what the service
+    mirrors would rest on a guess. A host that does not answer is asked again after
+    ASK_AGAIN_S, not in every cycle of self-management."""
+    if load(rt).provider == "external":
+        return
+    now = time.monotonic()
+    waiting = [
+        m
+        for m in rt.machines.values()
+        if not (getattr(getattr(m, "facts", None), "os", None) or {})
+        and hasattr(m, "detect")
+        and now - _asked.get(m, -ASK_AGAIN_S) >= ASK_AGAIN_S
+    ]
+
+    async def ask(machine: Any) -> None:
+        _asked[machine] = now
+        try:
+            await asyncio.wait_for(machine.detect(), ASK_TIMEOUT_S)
+        except Exception as exc:  # one host must not stop the others
+            log.info("vulnerability data: %s did not say what it runs: %s",
+                     getattr(machine, "host_id", "?"), exc)  # fmt: skip
+
+    await asyncio.gather(*(ask(m) for m in waiting))
+
+
+def needed(rt: Runtime, found: Adapter) -> list[str]:
+    """What the service should mirror for this fleet, in the adapter's order: the
+    distributions its hosts run, Debian and Alpine for the images of applications, and
+    the languages. Everything the adapter offers while a host's distribution is not
+    known (it did not answer `learn`). Empty when the adapter has no such setting.
+
+    The default of advisories 1.0 (sixteen ecosystems; 1.1 adds Arch Linux, about 1 MB)
+    downloads about 1.5 GB at the first load and
+    needs up to 3 GB of disk; Ubuntu alone is two thirds of it."""
+    names = offered(found)
+    systems, known = _systems(rt)
+    if not known:
+        return names
+    systems |= set(IMAGE_BASES)
+    return [e for e in names if e in systems or e not in SYSTEMS]
+
+
+def first_load_mb(ecosystems: list[str]) -> int:
+    """About how much the first load downloads at most (measured with advisories 1.0:
+    1,447 MB for the sixteen default ecosystems, 919 MB of it Ubuntu)."""
+    return 1500 if "Ubuntu" in ecosystems else 600
+
+
+def parse_df_free(text: str) -> int | None:
+    """The free GB of the file system DATA_PATH is on, from plain `df`: the agent of a
+    node takes no path."""
+    from opstend.adapters.linux import df_row
+
+    row = df_row(text, DATA_PATH)
+    return row[2] // 1024**2 if row is not None else None
+
+
+async def disk_problem(rt: Runtime, host: str, need: int) -> str:
+    """Why `host` has no room for the first load of the service, asked right now: the
+    inventory can be hours old. "" when it has."""
+    from opstend.adapters.runner import CommandError
+
+    if rt.demo or need <= 0:
+        return ""
+    name = str((rt.store.get("host", host) or {}).get("name") or host)
+    machine = rt.machines.get(host)
+    error = ""
+    free = None
+    if machine is None:
+        error = str(tr("OpsTend's agent does not answer there"))
+    else:
+        try:
+            done = await machine.runner.run(["df"], check=False, timeout=15)
+            free = parse_df_free(done.stdout) if done.code == 0 else None
+            error = done.stderr.strip()[:200] or f"df: {done.code}"
+        except (CommandError, OSError) as exc:
+            error = str(exc)[:200]
+    if free is None:
+        return tr(
+            "OpsTend could not find out how much disk {host} has free ({error}). The "
+            "vulnerability data service needs {need} GB there at its peak, during its first "
+            "load, so it is not installed.",
+            host=name, error=error, need=need,
+        )  # fmt: skip
+    if free < need:
+        return tr(
+            "{host} has {free} GB of free disk under {path}; the vulnerability data service "
+            "needs {need} GB there at its peak, during its first load. Free some space there "
+            "or let OpsTend choose another host.",
+            host=name, free=free, path=DATA_PATH, need=need,
+        )  # fmt: skip
+    return ""
 
 
 def _workload_key(rt: Runtime, workload_id: str) -> str:
@@ -439,7 +648,7 @@ def _workload_key(rt: Runtime, workload_id: str) -> str:
 
 def overview(rt: Runtime) -> dict[str, Any]:
     """The slot as the app shows it. Never the key, never the certificate."""
-    from opstend.security import fleet
+    from opstend.security import fleet, scanner
 
     settings = load(rt)
     app = None
@@ -454,11 +663,19 @@ def overview(rt: Runtime) -> dict[str, Any]:
                 "host_name": host.get("name"),
             }
     loading = json.loads(rt.store.meta(LOADING) or "null")
+    missing = gap(rt)
     return {
         "provider": settings.provider,
         "address": settings.address,
         "workload": settings.workload,
-        "fallback": settings.fallback,
+        # Kept for clients of 1.0: there is nothing to fall back to any more.
+        "fallback": False,
+        "legacy": settings.legacy,
+        "chosen": settings.chosen,
+        # Since when there is no usable data and why, or None.
+        "unavailable": missing,
+        # The job that installs or switches to the service, while it is open.
+        "pending": pending_job(rt),
         "has_key": rt.store.get("secret", KEY) is not None,
         "has_ca": bool(settings.ca_pem),
         # Managed: whether the service is reached over HTTPS, and whether OpsTend can
@@ -480,8 +697,9 @@ def overview(rt: Runtime) -> dict[str, Any]:
         ],
         "loading": i18n.localize(loading) if loading else None,
         "scan": fleet.shown(rt.store),
-        # Stated plainly, wherever the data comes from (checked 3 December 2026).
-        "no_source": ["Fedora", "Arch Linux"],
+        # Stated plainly, wherever the data comes from (checked 3 December 2026). Arch
+        # Linux has its security tracker, which the service mirrors.
+        "no_source": list(scanner.NO_SOURCE.values()),
     }
 
 
@@ -492,7 +710,13 @@ def describe(rt: Runtime) -> tuple[str, str]:
         return "managed", tr("The service OpsTend runs at {address}.", address=settings.address)
     if settings.provider == "external":
         return "external", tr("Your service at {address}.", address=settings.address)
-    return "builtin", tr("OpsTend asks osv.dev, the CISA KEV catalog and EPSS itself.")
+    missing = gap(rt)
+    return "none", (
+        tr("Unavailable since {since:%Y-%m-%d %H:%M} UTC: {reason}", since=_moment(missing["since"]),
+           reason=missing["reason"])
+        if missing
+        else tr("No vulnerability data service is set up.")
+    )  # fmt: skip
 
 
 # -- trying a service ------------------------------------------------------------------
@@ -580,6 +804,446 @@ def age(updated: str | None) -> float | None:
     return round(max(0.0, (datetime.now(UTC) - at).total_seconds()) / 3600, 1)
 
 
+# -- without data ----------------------------------------------------------------------
+
+INSTALL_KEY = "system:vulnerability-data"  # the job that installs or switches to the service
+
+
+def _moment(value: str | None) -> datetime:
+    return advisories.moment(value) or datetime.now(UTC)
+
+
+def pending_job(rt: Runtime) -> dict[str, Any] | None:
+    """The open job that installs the service or switches to it: {id, state, title}."""
+    for job in rt.engine.list(open_only=True):
+        if job.idempotency_key == INSTALL_KEY or any(
+            s.action in ("vulnerability_data.install", "vulnerability_data.use") for s in job.steps
+        ):
+            return {"id": job.id, "state": str(job.state), "title": str(job.title)}
+    return None
+
+
+def last_job(rt: Runtime) -> dict[str, Any] | None:
+    """The latest job self-management made to set the service up: {id, state}."""
+    job = next((j for j in rt.engine.list() if j.idempotency_key == INSTALL_KEY), None)
+    return {"id": job.id, "state": str(job.state)} if job else None
+
+
+def gap(rt: Runtime) -> dict[str, Any] | None:
+    """Since when there is no usable vulnerability data, and why, in one sentence each;
+    None while the service answers. The scan, the decisions that rest on the data and
+    the advisories of applications all say this."""
+    from opstend.security import fleet
+
+    settings = load(rt)
+    if settings.provider != "none":
+        last = fleet.state(rt.store)
+        if last.get("unreachable_since"):
+            return {"since": last["unreachable_since"],
+                    "reason": i18n.localize(last).get("problem") or ""}  # fmt: skip
+        return None
+    job = pending_job(rt)
+    if job is not None and job["state"] == "awaiting_approval":
+        then = tr("The job that sets up the vulnerability data service waits for your approval.")
+    elif job is not None:
+        then = tr(
+            "The vulnerability data service is being set up; its first load can take an hour."
+        )
+    elif settings.chosen:
+        then = tr(
+            "No vulnerability data service is set up. Under Applications, System services, let "
+            "OpsTend run one or connect your own."
+        )
+    elif (made := last_job(rt)) is not None and made["state"] == "rejected":
+        then = tr(
+            "The job that sets up the vulnerability data service was declined. Under "
+            "Applications, System services, let OpsTend run it or connect your own."
+        )
+    elif made is not None and made["state"] in ("failed", "rolled_back"):
+        then = tr(
+            "Setting up the vulnerability data service failed; the job says why. OpsTend "
+            "offers it again for your approval."
+        )
+    else:
+        then = place_problem(rt) or tr("OpsTend sets up the vulnerability data service shortly.")
+    if settings.legacy:
+        reason = tr(
+            "The findings shown come from OpsTend's former built-in lookup, which asked osv.dev, "
+            "the CISA KEV catalog and EPSS directly and is removed. {then}",
+            then=then,
+        )
+    else:
+        reason = then
+    return {"since": settings.since or datetime.now(UTC).isoformat(), "reason": reason}
+
+
+async def recheck(rt: Runtime) -> bool:
+    """While the last scan could not use the service: ask it whether it answers again
+    (`/readyz`, nothing else), and when it does, ask for a scan. True when it asked.
+    What the pages say about the data comes from the last scan, which runs only every
+    six hours by itself."""
+    from opstend.security import fleet
+
+    last = fleet.state(rt.store)
+    if not last.get("unreachable_since") or fleet.running(last) or fleet.requested(rt.store):
+        return False
+    service = client(rt)
+    if service is None:
+        return False
+    try:
+        if not await service.ready():
+            return False
+    except advisories.Unavailable:
+        return False
+    await scan_soon(rt)
+    return True
+
+
+def gap_sentence(rt: Runtime) -> str:
+    """`gap` as one sentence for a decision, or ""."""
+    missing = gap(rt)
+    if missing is None:
+        return ""
+    return tr(
+        "Vulnerability data unavailable since {since:%Y-%m-%d %H:%M} UTC: {reason}",
+        since=_moment(missing["since"]),
+        reason=missing["reason"],
+    )
+
+
+# -- where OpsTend runs it ---------------------------------------------------------------
+
+
+def _elsewhere(rt: Runtime) -> set[str]:
+    return {
+        str(n.get("host_id"))
+        for n in rt.store.list("node")
+        if (n.get("labels") or {}).get("external") == "yes"
+    }
+
+
+def place(rt: Runtime, found: Adapter, workload_id: str) -> tuple[str, str]:
+    """(host, "") where OpsTend runs the service, or ("", why not). A Linux host with
+    room for it (processors, memory, and disk for the mirror when the host reports it),
+    at home before elsewhere, and not the host of the public entry; among those the
+    one with the most room."""
+    from opstend.entry import service as entry_service
+    from opstend.workloads import manager
+    from opstend.workloads.models import Workload
+
+    w = found.instantiate(workload_id, found.name, {}, manager.secret_placeholders(found))
+    hosts = rt.fleet().hosts()
+    others = [
+        Workload.model_validate(d)
+        for d in rt.store.list("workload")
+        if d.get("state") not in ("removed", "draft") and d.get("id") != workload_id
+    ]
+    shown = manager.preview(w, found, hosts, others)
+    by_id = {h.id: h for h in hosts}
+    entry_hosts = {e.host_id for e in entry_service.entries(rt.store, dict(rt.adapters()))}
+    elsewhere = _elsewhere(rt)
+    need = w.resources.storage_gb
+    usable = []
+    for c in shown["candidates"]:
+        host = by_id.get(c["host_id"])
+        if not c["fits"] or host is None or not host.address:
+            continue
+        free = (host.capacity.disk_gb - host.usage.disk_gb
+                if host.capacity.disk_gb and host.usage.disk_gb is not None else None)  # fmt: skip
+        if free is not None and free < need:
+            continue
+        usable.append((c["host_id"] in elsewhere, c["host_id"] in entry_hosts,
+                       -(free or 0), -c["score"], c["host_id"]))  # fmt: skip
+    if usable:
+        return min(usable)[-1], ""
+    problems = shown["problems"] or [
+        tr("No host has enough free resources and the requested devices.")
+    ]
+    return "", trn(
+        "No host can run the vulnerability data service: {problem} It needs {cpus} processor, "
+        "{memory} MB of memory and {disk} GB of disk on a Linux host with Podman.",
+        "No host can run the vulnerability data service: {problem} It needs {cpus} processors, "
+        "{memory} MB of memory and {disk} GB of disk on a Linux host with Podman.",
+        by="cpus",
+        problem=str(problems[0]).rstrip(".") + ".",
+        cpus=w.resources.cpus,
+        memory=w.resources.memory_mb,
+        disk=need,
+    )
+
+
+def fits(rt: Runtime, found: Adapter, workload_id: str, host: str) -> str:
+    """Why the service cannot run on `host`, or "" when it can."""
+    from opstend.workloads import manager
+    from opstend.workloads.models import Workload
+
+    w = found.instantiate(workload_id, found.name, {}, manager.secret_placeholders(found))
+    w.host_id = host
+    others = [
+        Workload.model_validate(d)
+        for d in rt.store.list("workload")
+        if d.get("state") not in ("removed", "draft") and d.get("id") != workload_id
+    ]
+    checked = manager.preview(w, found, rt.fleet().hosts(), others)
+    if checked["host"] == host:
+        return ""
+    return str((checked["problems"] or [tr("Host not found")])[0])
+
+
+def place_problem(rt: Runtime) -> str:
+    found = adapter(rt)
+    if found is None or not_installable(rt):
+        return not_installable(rt)
+    return place(rt, found, free_id(rt, found.id))[1]
+
+
+def free_id(rt: Runtime, base: str) -> str:
+    taken = {d["id"] for d in rt.store.list("workload") if d.get("state") != "removed"}
+    return next(f"{base}-{n}" if n else base for n in range(100)
+                if (f"{base}-{n}" if n else base) not in taken)  # fmt: skip
+
+
+def _existing(rt: Runtime) -> dict[str, Any] | None:
+    """An application of the slot that OpsTend runs already and nothing uses: one that
+    an earlier job installed before a later step failed."""
+    for doc in rt.store.list("workload"):
+        found = rt.adapters().get(doc.get("adapter") or "")
+        if (
+            found is not None
+            and SLOT in (found.provides or [])
+            and doc.get("environment", "production") == "production"
+            and doc.get("state") not in ("removed", "expired")
+        ):
+            return doc
+    return None
+
+
+def setup_steps(
+    rt: Runtime, found: Adapter, workload_id: str, host: str, ecosystems: list[str] | None = None
+) -> list[Any]:
+    """The steps that install the service on `host` and let the scan use it, mirroring
+    `ecosystems` (the adapter's default when not given)."""
+    from opstend.core.jobs import Step
+
+    tls = connection_action(found) is not None
+    scheme = "https" if tls else "http"
+    address = rt.store.get("host", host) or {}
+    url = f"{scheme}://{_host(str(address.get('address') or ''))}:{port(found)}"
+    settings = Settings(provider="managed", address=url, workload=workload_id)
+    return [
+        Step(action="vulnerability_data.install",
+             params={"workload": workload_id, "adapter": found.id, "host": host,
+                     **({"ecosystems": ",".join(ecosystems)} if ecosystems else {})}),
+        Step(action="workload.deploy", params={"workload": workload_id, "host": host}),
+        *([Step(action="vulnerability_data.connect", params={"workload": workload_id})] if tls else []),
+        Step(action="vulnerability_data.load", params={"workload": workload_id, "address": url}),
+        Step(action="vulnerability_data.use", params={"settings": settings.model_dump(mode="json")}),
+    ]  # fmt: skip
+
+
+def use_steps(rt: Runtime, doc: dict[str, Any]) -> list[Any]:
+    """The steps that let the scan use an application of the slot that runs already."""
+    from opstend.core.jobs import Step
+
+    wid = doc["id"]
+    found = rt.adapters().get(doc.get("adapter") or "")
+    address, _served = reach(rt, wid)
+    tls = connection_action(found) is not None
+    url = f"{'https' if tls else 'http'}://{_host(address)}:{_served}"
+    settings = Settings(provider="managed", address=url, workload=wid)
+    return [
+        *([Step(action="vulnerability_data.connect", params={"workload": wid})] if tls else []),
+        Step(action="vulnerability_data.load", params={"workload": wid, "address": url}),
+        Step(action="vulnerability_data.use", params={"settings": settings.model_dump(mode="json")}),
+    ]  # fmt: skip
+
+
+def more_ecosystems(rt: Runtime) -> dict[str, Any] | None:
+    """The service OpsTend runs does not mirror a distribution a host of the fleet runs
+    now (a new host): add it to the setting, on the careful path of every change of
+    settings. Only names its adapter offers, and only while the service runs the version
+    of the adapter the catalog carries; for others the scan says that the service has no
+    data."""
+    from opstend.core.jobs import Step
+
+    settings = load(rt)
+    if settings.provider != "managed" or not settings.workload:
+        return None
+    doc = rt.store.get("workload", settings.workload) or {}
+    found = rt.adapters().get(doc.get("adapter") or "")
+    held = (doc.get("settings") or {}).get(ECOSYSTEMS_SETTING)
+    if doc.get("state") != "running" or found is None or not isinstance(held, str):
+        return None
+    if doc.get("adapter_version") != found.version:
+        # The service runs an older version than the catalog carries, which may not know
+        # a name the newer one offers. Its update is a person's decision; after it the
+        # name is asked for.
+        return None
+    have = [e.strip() for e in held.split(",") if e.strip()]
+    key = f"system:vulnerability-data:ecosystems:{settings.workload}"
+    # Once added, or declined by a person, a name is not asked for again: a person who
+    # leaves it out later decides so; the scan then says the data is missing.
+    before = set()
+    for job in rt.engine.list():
+        if job.idempotency_key == key and str(job.state) in ("succeeded", "rejected"):
+            for step in job.steps:
+                value = (step.params.get("settings") or {}).get(ECOSYSTEMS_SETTING) or ""
+                before |= {e.strip() for e in str(value).split(",")}
+    # Only what hosts said they run: a host not asked yet adds nothing.
+    systems, _ = _systems(rt)
+    missing = [e for e in offered(found) if e in systems and e not in have and e not in before]
+    if not missing:
+        return None
+    return {
+        "target": f"workload/{settings.workload}",
+        "title": tr("Mirror {ecosystems} in the vulnerability data service too",
+                    ecosystems=", ".join(missing)),
+        "reason": tr(
+            "A host of the fleet runs {ecosystems}, which {name} does not mirror yet; until "
+            "it does, the security scan of that host is incomplete",
+            ecosystems=", ".join(missing), name=str(doc.get("name") or settings.workload),
+        ),
+        "steps": [
+            Step(action="workload.configure",
+                 params={"workload": settings.workload, "secrets": {},
+                         "settings": {ECOSYSTEMS_SETTING: ",".join([*have, *missing])}})
+        ],
+        "ask": False,
+        "key": key,
+    }  # fmt: skip
+
+
+def wanted(rt: Runtime) -> list[dict[str, Any]]:
+    """What the slot needs from self-management now, as proposals of the category
+    `system` (see selfmanage.system_services):
+
+    - no service, and no person chose that: install the service and switch to it. A
+      new fleet runs this by itself; a fleet that used the former built-in lookup is
+      asked once (preview, approval). A job that failed is not tried again by itself.
+    - the service OpsTend runs moved to another host (a recovery, a move) and its
+      certificate does not name the new address: switch it, as "read the connection
+      again" does.
+    """
+    from opstend.core.jobs import Step
+
+    settings = load(rt)
+    out: list[dict[str, Any]] = []
+    if settings.provider == "none" and not settings.chosen:
+        found = adapter(rt)
+        if found is None or not_installable(rt):
+            return out
+        last = last_job(rt)
+        if last is not None and last["state"] == "rejected":
+            return out  # a person declined; the gap says so, the page offers it again
+        failed = last is not None and last["state"] in ("failed", "rolled_back")
+        doc = _existing(rt)
+        if doc is not None:
+            steps = use_steps(rt, doc)
+            if doc.get("state") != "running":
+                steps.insert(0, Step(action="workload.deploy",
+                                     params={"workload": doc["id"], "host": doc.get("host_id")}))  # fmt: skip
+            where = str(doc.get("name") or doc["id"])
+        else:
+            wid = free_id(rt, found.id)
+            host, _ = place(rt, found, wid)
+            if not host:
+                return out
+            mirrors = needed(rt, found)
+            steps = setup_steps(rt, found, wid, host, mirrors)
+            where = str((rt.store.get("host", host) or {}).get("name") or host)
+        out.append({
+            "target": TARGET,
+            "title": tr("Switch vulnerability data to the advisories service")
+            if settings.legacy
+            else tr("Set up the vulnerability data service"),
+            "reason": tr(
+                "OpsTend has no lookup of its own any more: the security scan, the advisories "
+                "of applications and the decisions that rest on them need this service. It "
+                "runs on {host}. It mirrors {ecosystems}: what the fleet runs, and what the "
+                "images of applications are built on; its first load downloads up to {size} MB",
+                host=where,
+                ecosystems=", ".join(mirrors) if doc is None else "-",
+                size=first_load_mb(mirrors) if doc is None else 1500,
+            )
+            if doc is None
+            else tr(
+                "OpsTend has no lookup of its own any more: the security scan, the advisories "
+                "of applications and the decisions that rest on them need this service. It "
+                "runs on {host}",
+                host=where,
+            ),
+            "steps": steps,
+            # An existing fleet decides once; after a failure a person looks first.
+            "ask": settings.legacy or failed,
+            "key": INSTALL_KEY,
+        })  # fmt: skip
+        return out
+    if (more := more_ecosystems(rt)) is not None:
+        out.append(more)
+    if moved(rt):
+        doc = rt.store.get("workload", settings.workload) or {}
+        if doc.get("state") == "running":
+            out.append({
+                "target": f"workload/{settings.workload}",
+                "title": tr("Connect to the vulnerability data service at its new address"),
+                "reason": tr(
+                    "{name} runs on another host now; its certificate does not name that "
+                    "address yet",
+                    name=str(doc.get("name") or settings.workload),
+                ),
+                "steps": reconnect_job(rt),
+                "ask": False,
+                "key": f"system:vulnerability-data:reconnect:{settings.workload}",
+            })  # fmt: skip
+    return out
+
+
+async def install(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
+    """Record the application of the service on its host, with a key OpsTend makes up
+    and seals at once: what `POST /api/workloads` does before its job. The host is
+    checked again; one that no longer fits fails the step."""
+    import secrets as pysecrets
+
+    from opstend.workloads import manager
+    from opstend.workloads.models import Environment
+
+    adapter_id = p.get("adapter")
+    found = adapter(rt, adapter_id)
+    reason = not_installable(rt, adapter_id)
+    if found is None or reason:
+        raise RuntimeError(reason)
+    existing = rt.store.get("workload", p["workload"])
+    if existing and existing.get("state") != "removed":
+        if existing.get("adapter") == found.id and existing.get("host_id") == p["host"]:
+            return {"workload": p["workload"], "kept": True}  # a step run again
+        raise RuntimeError(tr("The name {id} is already used.", id=p["workload"]))
+    host_doc = rt.store.get("host", p["host"]) or {}
+    if not host_doc.get("address"):
+        raise RuntimeError(tr("Host not found"))
+    request = manager.InstallRequest(
+        adapter=found.id, id=p["workload"], name=found.name,
+        settings=install_settings(found, host_doc, str(p.get("ecosystems") or "")),
+        host=p["host"],
+        environment=Environment.PRODUCTION,
+    )  # fmt: skip
+    secret_ids = {KEY_SETTING: manager.new_secret_id(p["workload"], KEY_SETTING)}
+    if problem := fits(rt, found, p["workload"], p["host"]):
+        raise RuntimeError(problem)
+    w = manager.build(request, found, secret_ids)
+    if problem := await disk_problem(rt, p["host"], w.resources.storage_gb):
+        raise RuntimeError(problem)
+    w.host_id, w.created_by = p["host"], "opstend"
+    doc = await asyncio.to_thread(
+        rt.vault.seal, secret_ids[KEY_SETTING], pysecrets.token_urlsafe(32),
+        label=f"{w.name}: {KEY_SETTING}", owner=f"workload/{w.id}",
+    )  # fmt: skip
+    await rt.write({"op": "put", "kind": "secret", "id": secret_ids[KEY_SETTING], "data": doc})
+    await rt.write({"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")})
+    rt.audit.record("opstend", "workload.create", f"workload/{w.id}",
+                    detail={"adapter": w.adapter, "environment": w.environment})  # fmt: skip
+    return {"workload": w.id, "host": p["host"]}
+
+
 # -- the jobs --------------------------------------------------------------------------
 
 
@@ -598,8 +1262,9 @@ async def _progress(rt: Runtime, job_id: str | None, text: str, share: float | N
 
 
 async def wait_until_loaded(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
-    """Wait for a freshly installed service to finish its first load. The built-in
-    lookup keeps serving the scan meanwhile: the slot is switched only afterwards.
+    """Wait for a freshly installed service to finish its first load. The slot is
+    switched only afterwards; until then the scan uses what it used before, or says
+    that it has no data.
     """
     started = time.monotonic()
     job_id = p.get("job")
@@ -628,8 +1293,8 @@ async def wait_until_loaded(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
                 text = (
                     tr("Loading vulnerability data: {progress} %", progress=status.progress)
                     if status.progress is not None
-                    else tr("Loading vulnerability data ({minutes} minutes so far)",
-                            minutes=int(waited // 60))
+                    else trn('Loading vulnerability data ({minutes} minute so far)', "Loading vulnerability data ({minutes} minutes so far)",
+                            minutes=int(waited // 60), by='minutes')
                 )  # fmt: skip
                 await _progress(rt, job_id, text, status.progress)
             except advisories.Unavailable as exc:
@@ -646,11 +1311,15 @@ async def wait_until_loaded(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
                 )  # fmt: skip
             if waited > LOAD_PATIENCE:
                 raise RuntimeError(
-                    tr(
+                    trn(
+                        "The service did not finish loading its data within {hours} hour. It "
+                        "stays installed; look at its logs, then connect it under System "
+                        "services.",
                         "The service did not finish loading its data within {hours} hours. It "
                         "stays installed; look at its logs, then connect it under System "
                         "services.",
                         hours=int(LOAD_PATIENCE // 3600),
+                        by="hours",
                     )
                 )
             await asyncio.sleep(POLL)
@@ -665,6 +1334,8 @@ async def use(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     """
     wanted = Settings.model_validate(p["settings"])
     before = load(rt)
+    if wanted.provider == "none" and not wanted.since:
+        wanted.since = datetime.now(UTC).isoformat()
     if wanted.provider == "managed":
         # The host the application really runs on, should it differ from the preview,
         # and the authority its action `connection` gave.
@@ -691,7 +1362,19 @@ async def use(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
         if wanted.provider == "managed":
             await put_key(rt, "demo-" + wanted.workload)
     await save(rt, wanted)
+    if (wanted.provider, wanted.address) != (before.provider, before.address):
+        await scan_soon(rt)
     return {"before": before.model_dump(mode="json"), "checked": checked}
+
+
+async def scan_soon(rt: Runtime) -> None:
+    """Ask for a scan now, as OpsTend itself: what the pages say about the data comes
+    from the last scan, which runs only every six hours by itself. It does not count
+    against a person's one scan in ten minutes."""
+    from opstend.security import fleet
+
+    asked = {"at": datetime.now(UTC).isoformat(), "by": "system"}
+    await rt.write({"op": "meta", "key": fleet.REQUEST, "value": json.dumps(asked)})
 
 
 async def connect(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
@@ -765,6 +1448,30 @@ def reconnect_steps(rt: Runtime) -> list[str]:
     ):
         steps.insert(0, "vulnerability_data.https")
     return steps
+
+
+def moved(rt: Runtime) -> bool:
+    """Whether the service OpsTend runs answers at an address its certificate does not
+    name: it was recovered or moved to another host. Not an adapter update, which a
+    person decides on."""
+    settings = load(rt)
+    if settings.provider != "managed" or not settings.workload:
+        return False
+    doc = rt.store.get("workload", settings.workload) or {}
+    found = rt.adapters().get(doc.get("adapter") or "")
+    if (
+        found is None
+        or doc.get("state") != "running"
+        or connection_action(found) is None
+        or doc.get("adapter_version") != found.version
+        or not any(s.name == NAMES_SETTING for s in found.settings)
+    ):
+        return False
+    names = [
+        n.strip() for n in str((doc.get("settings") or {}).get(NAMES_SETTING) or "").split(",")
+    ]
+    address = reach(rt, settings.workload)[0]
+    return bool(address) and address not in names
 
 
 def reconnect_job(rt: Runtime) -> list[Any]:
@@ -864,7 +1571,9 @@ async def follow(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
 
 
 async def put_key(rt: Runtime, key: str) -> None:
-    doc = rt.vault.inside(KEY, key, label="Vulnerability data: OpsTend's key", owner=SLOT)
+    doc = await asyncio.to_thread(
+        rt.vault.seal, KEY, key, label="Vulnerability data: OpsTend's key", owner=SLOT
+    )
     await rt.write({"op": "put", "kind": "secret", "id": KEY, "data": doc})
 
 
@@ -875,6 +1584,10 @@ async def forget_key(rt: Runtime) -> None:
 
 async def action(rt: Runtime, name: str, p: dict[str, Any]) -> Any:
     """The jobs of the slot and their checks (called by the action backends)."""
+    if name == "vulnerability_data.install":
+        return await install(rt, p)
+    if name == "verify:vulnerability_data.install":
+        return rt.store.get("workload", p["workload"]) is not None
     if name == "vulnerability_data.load":
         return await wait_until_loaded(rt, p)
     if name == "vulnerability_data.use":
@@ -916,8 +1629,8 @@ async def action(rt: Runtime, name: str, p: dict[str, Any]) -> Any:
 
 
 async def tidy(rt: Runtime) -> None:
-    """On the leader: a key nobody uses any more is deleted (after going back to the
-    built-in lookup), unless a job of the slot is still under way. What the action
+    """On the leader: a key nobody uses any more is deleted (the slot has no service),
+    unless a job of the slot is still under way. What the action
     `connection` of a removed application said is forgotten.
     """
     every = json.loads(rt.store.meta(CONNECTION) or "{}")
@@ -929,7 +1642,7 @@ async def tidy(rt: Runtime) -> None:
     if gone:
         await rt.write({"op": "meta", "key": CONNECTION,
                         "value": json.dumps({k: v for k, v in every.items() if k not in gone})})  # fmt: skip
-    if load(rt).provider != "builtin" or rt.store.get("secret", KEY) is None:
+    if load(rt).provider != "none" or rt.store.get("secret", KEY) is None:
         return
     busy = any(
         step.action.startswith("vulnerability_data.")

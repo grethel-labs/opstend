@@ -29,7 +29,7 @@ from opstend import i18n
 from opstend.ai_tools import bridge, server
 from opstend.core.jobs import Engine, JobState
 from opstend.core.models import Severity
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.network.graph import explain
 from opstend.state import Fleet
 from opstend.zorec.commands import Kind, classify, decide
@@ -601,24 +601,24 @@ class Zorec:
                 )
             ]
         else:
+            since = _when(shown["unreachable_since"])
             lines = [
                 tr(
-                    "The security scan asks osv.dev, the CISA KEV catalog and EPSS directly "
-                    "(the built-in lookup)."
+                    "There is no vulnerability data since {when:%Y-%m-%d %H:%M} UTC: no "
+                    "vulnerability data service is set up. The scan finds no new flaws until "
+                    "there is one; what it found before stays.",
+                    when=since,
                 )
+                if since
+                else tr("There is no vulnerability data: no vulnerability data service is set up."),
+                *([shown["problem"]] if shown["problem"] else []),
             ]
         finished = _when(shown["finished"])
         if finished is None:
             lines.append(tr("No scan has finished yet."))
-        elif shown["used"] == "fallback":
-            lines.append(
-                tr(
-                    "At the last scan ({when:%Y-%m-%d %H:%M} UTC) the service did not answer; "
-                    "the scan asked the public services directly instead.",
-                    when=finished,
-                )
-            )
-        elif shown["used"] == "none":
+        elif shown["provider"] == "none":
+            pass
+        elif shown["used"] != "service":
             lines.append(
                 tr(
                     "At the last scan ({when:%Y-%m-%d %H:%M} UTC) the service did not answer; "
@@ -628,11 +628,14 @@ class Zorec:
             )
         elif shown["data_age_hours"] is not None:
             lines.append(
-                tr(
+                trn(
+                    "The last scan finished {when:%Y-%m-%d %H:%M} UTC. The service last "
+                    "refreshed its data {hours} hour ago.",
                     "The last scan finished {when:%Y-%m-%d %H:%M} UTC. The service last "
                     "refreshed its data {hours} hours ago.",
                     when=finished,
                     hours=round(shown["data_age_hours"]),
+                    by="hours",
                 )
             )
         else:
@@ -728,7 +731,12 @@ class Zorec:
                 )
             if waiting:
                 lines.append(
-                    tr("{len_waiting} decision(s) wait for you: ", len_waiting=len(waiting))
+                    trn(
+                        "{len_waiting} decision waits for you: ",
+                        "{len_waiting} decisions wait for you: ",
+                        len_waiting=len(waiting),
+                        by="len_waiting",
+                    )
                     + "; ".join(j.title for j in waiting[:4])
                     + "."
                 )
@@ -747,10 +755,16 @@ class Zorec:
             sec = [u for u in ups if u.security]
             fw = [d for d in f.devices() if d.upgrade_to]
             text = tr(
-                "{len_ups} updates available, {len_sec} of them security updates. {len_fw} network devices have new firmware. Security updates install in the next maintenance window; everything else goes into one coordinated rollout.",
-                len_ups=len(ups),
-                len_sec=len(sec),
-                len_fw=len(fw),
+                "{updates} available, including {security}. {firmware} Security updates "
+                "install in the next maintenance window; everything else goes into one "
+                "coordinated rollout.",
+                updates=trn("{count} update", "{count} updates", count=len(ups)),
+                security=trn("{count} security update", "{count} security updates", count=len(sec)),
+                firmware=trn(
+                    "{count} network device has new firmware.",
+                    "{count} network devices have new firmware.",
+                    count=len(fw),
+                ),
             )
             actions = (
                 [

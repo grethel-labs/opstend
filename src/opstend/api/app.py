@@ -18,7 +18,16 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.routing import Route
 
-from opstend import __version__, actions, i18n, system_services, webtls
+from opstend import (
+    __version__,
+    accounts,
+    actions,
+    i18n,
+    openbao,
+    secretstore,
+    system_services,
+    webtls,
+)
 from opstend import metrics as opstend_metrics
 from opstend import setup as first_start
 from opstend.adapters.base import Capability
@@ -37,11 +46,13 @@ from opstend.api import (
     onboarding_api,
     proxmox_api,
     secrets_api,
+    setup_restore,
     vulnerability_api,
     zorec_api,
 )
 from opstend.api import disaster as disaster_api
 from opstend.api import identity as identity_api
+from opstend.api import island as island_api
 from opstend.api import notifications as notifications_api
 from opstend.api import offsite as offsite_api
 from opstend.api import users as users_api
@@ -70,13 +81,14 @@ from opstend.core.policy import Policy
 from opstend.core.store import StaleKey
 from opstend.deploy import analyzer
 from opstend.deploy.spec import validate
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.network import graph as netgraph
 from opstend.network import modules as network_modules
 from opstend.network import plantuml
 from opstend.runtime import Runtime
+from opstend.secrets import NotReady
 from opstend.security import fleet as security_scan
-from opstend.updates import host_mode, releases
+from opstend.updates import host_mode, host_way_back, releases
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
 from opstend.zorec.toolbox import Toolbox
@@ -103,6 +115,11 @@ class Login(BaseModel):
 
 class FirstAdmin(Login):
     code: str = Field(default="", max_length=40, description="The setup code of this installation")
+    secrets: Literal["openbao", "own"] = Field(
+        default="openbao",
+        description="`openbao`: OpsTend runs OpenBao for the secrets by itself; `own`: your "
+        "own OpenBao or Vault, entered under Settings, Secrets (nothing is installed)",
+    )
 
 
 class NewToken(BaseModel):
@@ -317,6 +334,27 @@ def build_app(rt: Runtime) -> FastAPI:
         reason = exc.args[0] if exc.args else ""
         return JSONResponse({"detail": i18n.localize(reason)}, status_code=409)
 
+    @app.exception_handler(NotReady)
+    async def secrets_not_ready(_request: Request, exc: NotReady) -> JSONResponse:
+        # A secret that belongs in OpenBao before OpenBao is set up: the text says why.
+        reason = exc.args[0] if exc.args else ""
+        return JSONResponse({"detail": i18n.localize(reason)}, status_code=409)
+
+    @app.exception_handler(openbao.Unavailable)
+    async def openbao_down(_request: Request, exc: openbao.Unavailable) -> JSONResponse:
+        return JSONResponse(
+            {
+                "detail": i18n.localize(
+                    tr(
+                        "OpenBao, which keeps the secrets, cannot take this now ({reason}). "
+                        "Nothing was changed; try again once it is back.",
+                        reason=str(exc),
+                    )
+                )
+            },
+            status_code=503,
+        )
+
     @app.exception_handler(StaleKey)
     async def key_replaced(_request: Request, _exc: StaleKey) -> JSONResponse:
         return JSONResponse(
@@ -326,6 +364,8 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.exception_handler(NotLeader)
     async def leadership_changing(_request: Request, _exc: NotLeader) -> JSONResponse:
+        if rt.island.cut_off:
+            return JSONResponse({"detail": island_api.needs_cluster()}, status_code=503)
         if not rt.raft.has_quorum:
             return JSONResponse(
                 {
@@ -371,7 +411,13 @@ def build_app(rt: Runtime) -> FastAPI:
                 and request.url.path.startswith("/api/")
                 and request.method not in ("GET", "HEAD")
                 and request.url.path
-                not in ("/api/session", "/api/setup", "/api/setup/join", "/api/cluster/join")
+                not in (
+                    "/api/session",
+                    "/api/setup",
+                    "/api/setup/join",
+                    *setup_restore.PATHS,
+                    "/api/cluster/join",
+                )
                 # Proven by the signed link itself; the body is JSON, which a form on
                 # another site cannot send.
                 and not request.url.path.startswith("/api/approval-links/")
@@ -499,6 +545,7 @@ def build_app(rt: Runtime) -> FastAPI:
             # This node was taken out of its cluster; what it shows no longer changes.
             "removed": rt.removed,
             "source": s.source,
+            "island": island_api.banner(rt),
         }
 
     def set_cookie(resp: Response, s: Session, request: Request) -> None:
@@ -528,6 +575,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 "demo": False,
                 "version": __version__,
                 "removed": rt.removed,
+                "island": island_api.banner(rt),
             }
         s = live_session(request.cookies.get(COOKIE))
         if s is None and rt.demo:
@@ -550,6 +598,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 "version": __version__,
                 "removed": rt.removed,
                 "oidc": app.state.oidc_public(),
+                "island": island_api.banner(rt),
             }
         return session_json(s)
 
@@ -641,9 +690,13 @@ def build_app(rt: Runtime) -> FastAPI:
         asyncio.get_running_loop().call_later(1.0, rt.request_restart)
         return {"restarting": True}
 
+    setup_restore.routes(app, rt, claim)
+
     @app.post("/api/setup")
     async def setup(body: FirstAdmin, request: Request, response: Response) -> dict[str, Any]:
-        """Create the first administrator on a fresh node. Needs the node's setup code."""
+        """Create the first administrator on a fresh node. Needs the node's setup code. OpsTend
+        then sets OpenBao up for the secrets by itself, unless `secrets` is `own`.
+        """
         claim(request, body.code)
         try:
             hashed = hash_password(body.password)
@@ -663,8 +716,18 @@ def build_app(rt: Runtime) -> FastAPI:
                     "password": hashed,
                     # The language the setup page was shown in, not always German.
                     "lang": lang,
+                    # The first administrator is the emergency account (see accounts).
+                    accounts.FLAG: True,
                 },
             }
+        )
+        # OpsTend runs OpenBao for the secrets by itself (secretstore.ensure), unless the
+        # person brings their own.
+        await secretstore.save(
+            rt,
+            secretstore.Settings(provider="managed", chosen_by=uid)
+            if body.secrets == "openbao"
+            else secretstore.Settings(provider="external", unseal="external"),
         )
         if not rt.demo:
             first_start.consume(rt.data_dir)
@@ -723,6 +786,7 @@ def build_app(rt: Runtime) -> FastAPI:
     model_service_api.routes(app, rt, admin)
     vulnerability_api.routes(app, rt, viewer, operator, admin)
     identity_api.routes(app, rt, sessions, admin, interactive, set_cookie)
+    island_api.routes(app, rt, viewer, operator)
 
     @app.get("/api/web-certificate", tags=["API tokens"])
     async def web_certificate(request: Request, _: Session = Depends(viewer)) -> dict[str, Any]:
@@ -870,7 +934,11 @@ def build_app(rt: Runtime) -> FastAPI:
             "sites": list(sites.values()),
             "insights": [insight(i) for i in f.insights[:4]],
             "activity": rt.audit.entries(limit=8),
-            "cluster": {**rt.raft.status(), "nodes": len(f.nodes())},
+            "cluster": {
+                **rt.raft.status(),
+                "nodes": len(f.nodes()),
+                "island": island_api.banner(rt),
+            },
         }
 
     # -- compute ---------------------------------------------------------
@@ -1187,7 +1255,8 @@ def build_app(rt: Runtime) -> FastAPI:
         """Findings (vulnerabilities and hardening), most severe and most likely exploited
         first. `resolved`: findings a later scan no longer found, kept for 30 days with
         `resolved_at`. `source`: where the vulnerability data of the last scan came from
-        and how old it was.
+        and how old it was; while there is none, since when (`unreachable_since`) and why
+        (`problem`).
         """
         f = rt.fleet()
         order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
@@ -1338,8 +1407,12 @@ def build_app(rt: Runtime) -> FastAPI:
         for w in waves:
             for tid in w.targets:
                 action = actions_for[tid]
+                after: list[Step] = []
                 if action == "host.patch":
-                    step = Step(action=action, params={"host": tid, "security_only": False})
+                    found = host_way_back.steps(tid, False, host_way_back.find(rt.store, tid))
+                    at = next(i for i, x in enumerate(found) if x.action == "host.patch")
+                    steps += found[:at]
+                    step, after = found[at], found[at + 1 :]
                 elif action == "network.device_upgrade":
                     step = Step(action=action, params={"device": tid})
                 elif action == "self.update":
@@ -1354,9 +1427,15 @@ def build_app(rt: Runtime) -> FastAPI:
                     "Wave {w_index_1}: {names_tid}", w_index_1=w.index + 1, names_tid=names[tid]
                 )
                 steps.append(step)
+                steps += after
         job = await rt.engine.preview(
             Job(
-                title=tr("Coordinated update of {len_steps} systems", len_steps=len(steps)),
+                title=trn(
+                    "Coordinated update of {len_steps} system",
+                    "Coordinated update of {len_steps} systems",
+                    len_steps=len(steps),
+                    by="len_steps",
+                ),
                 category="upgrade",
                 target="fleet",
                 requested_by=s.user,
@@ -1445,7 +1524,7 @@ def build_app(rt: Runtime) -> FastAPI:
         target: str | None = None, limit: int = 100, _: Session = Depends(viewer)
     ) -> Any:
         """The audit log, newest first (at most 500), optionally for one `target`."""
-        return rt.audit.entries(limit=min(limit, 500), target=target)
+        return i18n.localize(rt.audit.entries(limit=min(limit, 500), target=target))
 
     @app.get("/api/stream")
     async def stream(request: Request, _: Session = Depends(viewer)) -> StreamingResponse:
@@ -1580,8 +1659,11 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.get("/api/policy")
     async def get_policy(_: Session = Depends(viewer)) -> Any:
-        """The automation policy: autonomy per category, budgets, maintenance window and kill
-        switch.
+        """The automation policy: autonomy per category, budgets, maintenance window, kill
+        switch, and when security updates install (`security_updates`: `timing` is
+        `at_once`, `exploited_at_once` (default) or `in_window`; with `exploited_at_once`,
+        `min_severity` (`high`, `critical`) and `min_epss` (0 to 1) also count as at once,
+        both empty by default). A policy without `security_updates` keeps the default.
         """
         return dump(rt.policy)
 

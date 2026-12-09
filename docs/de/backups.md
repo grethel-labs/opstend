@@ -22,13 +22,58 @@ sofort. Geplante Backups und Tests folgen den Regeln der Automatisierung (Katego
 
 ## Wie ein Backup entsteht
 
-1. Die Daten werden kopiert, während die Anwendung läuft.
+1. Was sich seit dem vorigen Backup geändert hat, wird kopiert, während die Anwendung läuft.
 2. Die Anwendung hält an, nur was sich seit Schritt 1 geändert hat, wird kopiert, und sie
    startet wieder.
+3. Der Host, der die Backups aufbewahrt, speichert sie mit [restic](https://restic.net) in
+   einem Repository nur für diese Anwendung. Die Anwendung läuft dann schon wieder.
 
 So ist die Kopie stimmig, auch bei Datenbanken, und der Halt ist kurz: 0,8 Sekunden für
 eine Postgres-Datenbank mit 67 MB im Lab. Die Zeit wächst damit, wie viel sich während der
 ersten Kopie ändert, und mit der Zahl der Dateien.
+
+**Jedes Backup fügt nur Geändertes hinzu.** Nur Geändertes geht über das Netz, und restic
+speichert Daten, die schon im Repository sind, nur einmal. Sieben nächtliche Backups eines
+Volumes von 1,3 GB, in dem sich wenig ändert, brauchen etwa 1,3 GB im Repository (weniger,
+da restic komprimiert) und 1,3 GB für das neueste Backup als einfache Dateien (siehe
+unten), dazu das Geänderte - nicht siebenmal 1,3 GB. Neben jedem Backup zeigt die
+Anwendung die Größe seiner Daten und wie viel davon zum ersten Mal gespeichert wurde. Das
+erste Backup einer Anwendung auf einem Host überträgt und speichert alles, ebenso das
+erste, nachdem die Anwendung auf einen anderen Host umgezogen ist.
+
+Fehlt restic, wird es aus den Paketen des Hosts installiert. Ein aufbewahrender Host, auf
+dem es nicht zu haben ist oder auf dem ein älteres OpsTend läuft, bewahrt wie bisher volle
+Kopien als einfache Dateien auf.
+
+**Verschlüsselt.** Das Repository ist mit einem Passwort verschlüsselt, das OpsTend mit
+dem ersten Backup der Anwendung erzeugt und wie jedes Geheimnis versiegelt aufbewahrt, in
+seinem eigenen Speicher, auch wenn [OpenBao](geheimnisse.md) die Geheimnisse der Anwendung
+hält. Der aufbewahrende Host bekommt es nur für jeweils einen Vorgang und speichert es
+nie; ein Backup, das nicht das neueste ist, lässt sich deshalb nicht allein von der
+Festplatte dieses Hosts lesen.
+
+**Gesund gehalten.** Einmal pro Woche prüft restic das Repository nach einem Backup; ist
+es beschädigt, schlägt das Backup fehl und erscheint unter **Betrieb → Braucht dich**.
+Wird ein Backup gelöscht, von Hand oder weil es älter ist als das, was behalten wird,
+verschwinden sein Snapshot und die Daten, die kein anderes Backup braucht. Der
+Wiederherstellungstest liest die Daten des Backups selbst.
+
+**Nichts bleibt unbemerkt.** Mit jedem Backup sagt der aufbewahrende Host, welche Backups
+der Anwendung er hält, die dort kein Eintrag nennt. Außerdem wird jeder Rechner einmal am
+Tag gefragt und gleich nach dem Start von OpsTend: auch einer, der keine neuen Backups
+mehr aufbewahrt, etwa nachdem die Anwendung umgezogen ist. Eines, dessen Eintrag auf einem
+anderen Rechner liegt, ist ein Überbleibsel und wird entfernt. Alles andere - etwa nachdem
+der Stand von OpsTend aus einer älteren Kopie wiederhergestellt wurde - erscheint als
+*Ohne Eintrag gefunden* und bleibt, bis du es löschst; wiederherstellen lässt es sich
+nicht, da seine Version nicht bekannt ist. Hält ein Rechner nichts mehr von der Anwendung,
+wird auch das neueste Backup als einfache Dateien (`.current/`) dort entfernt.
+
+**Eine Anwendung entfernen.** Behältst du ihre Daten, bleiben auch ihre Backups. Entfernst
+du sie mit ihren Daten, gehen auch ihre Backups auf deinen Rechnern: auf jedem Rechner,
+der eines hält, auch dort, wo die Anwendung nur lief, samt ihren Einträgen und ihrem
+Passwort. Ein Rechner, der gerade weg ist, wird geleert, sobald er zurück ist; bis dahin
+kommt kein neues Backup einer Anwendung gleichen Namens dorthin. Kopien außerhalb der
+Flotte bleiben; lösche sie dort, wenn du sie nicht mehr brauchst.
 
 ## Der Wiederherstellungstest
 
@@ -81,7 +126,7 @@ jeder Anwendung in Speicher anderswo, mit [restic](https://restic.net):
 - **Verschlüsselt, bevor es geht.** Ein neues Repository bekommt ein Passwort, das OpsTend
   erzeugt und einmal anzeigt; bewahre es bei deinem
   [Wiederherstellungscode](wiederherstellung.md) auf. Damit liest restic die Kopien auch
-  ohne OpsTend. OpsTend speichert es wie jedes Geheimnis.
+  ohne OpsTend. OpsTend behält es bei seinen eigenen Zugangsdaten, damit es auch OpenBao von dort wiederherstellen kann.
 - **Nur Neues wird gesendet**, und gleiche Daten werden einmal gespeichert.
 - **S3** (AWS und kompatible Dienste wie Garage; gib eine Region nur an, wenn dein Anbieter
   eine verlangt) oder **SFTP**. Für SFTP gibst du den Host-Schlüssel des Servers ein
@@ -102,7 +147,9 @@ angezeigt.
 **Daten zurückholen:** **Einstellungen → Außer Haus → Was dort liegt → Nachsehen** listet
 jede Kopie auf, auch die, die OpsTend nicht mehr aufführt. **Zurückholen** legt eine auf
 einen deiner Rechner; dann **Wiederherstellen** auf der Seite der Anwendung. Ist eine
-Anwendung weg, installiere sie zuerst wieder.
+Anwendung weg, installiere sie zuerst wieder. Eine zurückgeholte Kopie ist ein eigenes
+Backup (*Von außer Haus zurückgeholt*), neben dem Backup, aus dem sie entstand, falls es
+noch aufbewahrt wird; dieses bleibt, wie es ist.
 
 **Sicherster Aufbau:** Gib OpsTend einen Schlüssel, der schreiben, aber nicht löschen
 darf, und schalte Object Lock für den Bucket ein. Dann kann selbst jemand, der einen
@@ -111,19 +158,34 @@ deiner Rechner übernimmt, ältere Kopien nicht zerstören. Das Ausdünnen schl�
 
 ## Wo die Dateien liegen
 
-Auf dem Host, der sie aufbewahrt, unter `/var/lib/opstend-backups/<application>/<backup>/`,
-ein Ordner je Daten-Volume, nur für root lesbar. Dateien tragen die Benutzer-IDs aus dem
-Container, sodass sich ein Backup auf jedem Host wiederherstellen lässt.
+Auf dem Host, der sie aufbewahrt, unter `/var/lib/opstend-backups/<application>/`, nur
+für root lesbar:
+
+- `.repository/` - das restic-Repository mit allen Backups der Anwendung.
+- `.current/` - das neueste Backup als einfache Dateien, ein Ordner je Daten-Volume. Das
+  nächste Backup überträgt nur, was sich seitdem geändert hat, und das neueste Backup wird
+  von hier ohne Auspacken wiederhergestellt und getestet.
+- `<backup>/` - ein älteres Backup, aus dem Repository ausgepackt, solange es
+  wiederhergestellt, getestet oder nach außen kopiert wird, und danach entfernt. Backups
+  von OpsTend 1.0 und von außen zurückgeholte Kopien sind ebenfalls solche Ordner, jeder
+  eine volle Kopie; sie werden so wiederhergestellt, wie sie sind, und verschwinden, wenn
+  sie gelöscht werden oder älter sind als das, was behalten wird.
+
+Dateien tragen die Benutzer-IDs aus dem Container, sodass sich ein Backup auf jedem Host
+wiederherstellen lässt. Der Host der Anwendung bewahrt unter `.sent/` die Liste der
+Dateien (Namen, Größen, Zeiten; kein Inhalt) auf, die er zuletzt gesendet hat, um beim
+nächsten Backup zu wissen, was sich geändert hat.
 
 ## Grenzen heute
 
-- Auf deinen eigenen Rechnern ist ein Backup **im Ruhezustand nicht verschlüsselt**: Wer
-  root auf dem aufbewahrenden Host hat, kann es lesen. Kopien außerhalb der Flotte sind
+- Das neueste Backup liegt auch als einfache Dateien vor (`.current/`): Wer root auf dem
+  aufbewahrenden Host hat, kann es lesen, und es braucht seine Größe ein zweites Mal neben
+  dem Repository. Ältere Backups sind dort verschlüsselt; Kopien außerhalb der Flotte sind
   verschlüsselt.
-- Auf deinen Rechnern ist jedes Backup eine volle Kopie: Drei Backups von 10 GB brauchen
-  30 GB (nur die Kopien außerhalb sind inkrementell). OpsTend prüft vor dem Start noch
-  nicht den freien Platz; ein Backup, dem der Platz ausgeht, schlägt fehl und wird
-  entfernt.
+- Ein älteres Backup wiederherzustellen oder zu testen packt es zuerst auf dem
+  aufbewahrenden Host aus; dafür braucht es so lange seine Größe an freiem Platz. OpsTend
+  prüft den freien Platz vor dem Start nicht; ein Backup oder eine Wiederherstellung, der
+  der Platz ausgeht, schlägt fehl, und ein fehlgeschlagenes Backup wird entfernt.
 - Mit einem einzigen Host bleiben Backups auf diesem Host und überstehen seinen Verlust
   nicht, wenn sie nicht nach außen kopiert werden.
 - Abgedeckt sind nur Daten-Volumes, die der Adapter markiert. Virtuelle Maschinen und

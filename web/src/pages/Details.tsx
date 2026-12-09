@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Device, type Finding, type Guest, type Host, type Insight, type Job, type Service } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Dialog, Empty, HealthPill, Loading, Meter, Pill, useJobFlow } from "../components/ui";
-import { gb, go, href, pct, speed, useCan, useData, useLang, useT, when } from "../lib";
+import { gb, go, href, pct, speed, useCan, useData, useLang, useT, when, useTn } from "../lib";
 import { GuestTable } from "./Infrastructure";
 import { ConsolePanel } from "../components/ConsolePanel";
 import { useSources } from "./NetworkSources";
@@ -41,6 +41,7 @@ function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
 
 export function HostDetail({ id }: { id: string }) {
   const t = useT();
+  const tn = useTn();
   const isAdmin = useCan("admin");
   const lang = useLang();
   const { data, reload } = useData<{ host: Host; guests: Guest[]; updates: { id: string; notes: string; current: string; available: string; security: boolean }[]; findings: Finding[]; insights: Insight[]; bridges: { name: string; vlan_aware: boolean; ports: string[]; address: string | null }[]; update_mode: UpdateMode | null }>(`/api/hosts/${encodeURIComponent(id)}`);
@@ -62,7 +63,7 @@ export function HostDetail({ id }: { id: string }) {
       <div className={isAdmin && h.platform === "linux" ? "halves" : "grid"}>
         <div className="grid">
           <div className="grid cols-3">
-            <Card title="CPU"><div className="stack"><b className="num">{pct(h.usage.cpu_pct)}</b><Meter value={h.usage.cpu_pct} max={100} label={`CPU ${h.name}`} /><span className="muted small">{h.capacity.cpu_cores} {t("cores")}</span></div></Card>
+            <Card title="CPU"><div className="stack"><b className="num">{pct(h.usage.cpu_pct)}</b><Meter value={h.usage.cpu_pct} max={100} label={`CPU ${h.name}`} /><span className="muted small">{tn("{count} core", "{count} cores", h.capacity.cpu_cores)}</span></div></Card>
             <Card title={t("Memory")}><div className="stack"><b className="num">{gb(h.usage.memory_mb)} / {gb(h.capacity.memory_mb)}</b><Meter value={h.usage.memory_mb} max={h.capacity.memory_mb} label={`${t("Memory")} ${h.name}`} /></div></Card>
             <Card title={t("Storage")}><div className="stack"><b className="num">{h.usage.disk_gb ?? "–"} / {h.capacity.disk_gb} GB</b><Meter value={h.usage.disk_gb} max={h.capacity.disk_gb} label={`${t("Storage")} ${h.name}`} /></div></Card>
           </div>
@@ -108,7 +109,7 @@ export function HostDetail({ id }: { id: string }) {
 }
 
 type Mode = "auto" | "security" | "all" | "manual";
-type UpdateMode = { chosen: Mode; effective: Mode; default: Mode; knows_security: boolean; manager: string; why: string };
+type UpdateMode = { chosen: Mode; effective: Mode; default: Mode; knows_security: boolean; manager: string; why: string; problem?: string; way_back?: string };
 
 
 /** Whether OpsTend treats this Linux machine as a router between networks. */
@@ -162,6 +163,8 @@ function UpdateModeChoice({ hostId, mode, canChange, onChange }: { hostId: strin
         </select>
       </label>
       <span className="muted">{mode.why}</span>
+      {mode.problem && <div className="banner warn small" data-testid="update-security-problem">{mode.problem}</div>}
+      {mode.way_back && <span className="muted" data-testid="update-way-back">{mode.way_back}</span>}
       {error && <div className="banner warn">{error}</div>}
     </div>
   );
@@ -178,6 +181,7 @@ const POWER = [
 
 export function GuestDetail({ id }: { id: string }) {
   const t = useT();
+  const tn = useTn();
   const lang = useLang();
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
@@ -201,7 +205,7 @@ export function GuestDetail({ id }: { id: string }) {
         <div>
           <div className="eyebrow"><a href={href("/infra?tab=guests")}>{t("VMs and containers")}</a> · <a href={href(`/hosts/${encodeURIComponent(h.id)}`)}>{h.name}</a></div>
           <h1>{g.name}</h1>
-          <p className="muted">{kind} · {g.image ?? `#${g.native_id}`} {g.uptime_s ? `· ${t("up for")} ${Math.round(g.uptime_s / 86400)} ${t("days")}` : ""}</p>
+          <p className="muted">{kind} · {g.image ?? `#${g.native_id}`} {g.uptime_s ? `· ${tn("up for {count} day", "up for {count} days", Math.round(g.uptime_s / 86400))}` : ""}</p>
         </div>
         <Pill state={g.template ? "unknown" : g.state}>{g.template ? t("Template") : undefined}</Pill>
       </div>

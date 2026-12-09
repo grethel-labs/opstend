@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-requests,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,web-certificate,plan,apply,fingerprint,check-config} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,entry-requests,service-address,backup-delete,backup-store,offsite,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-requests,service-address,backup-delete,offsite,volume-export,volume-import,second-factor-off,recovery,setup-code,web-certificate,plan,apply,fingerprint,check-config}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,entry-requests,service-address,backup-delete,backup-store,offsite,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -27,18 +27,26 @@ positional arguments:
                         root)
     entry-apply         set the firewall rules of the public entry on this host (JSON on
                         stdin, root)
+    uses-apply          set the ways of applications to the services they use on this
+                        host (JSON on stdin, root)
     entry-requests      count the requests in the public entry's access log (JSON on
                         stdin, root)
     service-address     add or release a workload's fixed address (JSON on stdin, root)
     backup-delete       delete one backup from this host (JSON on stdin, root)
+    backup-store        keep the backups on this host in restic repositories (JSON on
+                        stdin, root)
     offsite             copy backups to storage outside the fleet and back (JSON on
                         stdin, root)
     volume-export       write a workload volume as a stream (root)
     volume-import       read a workload volume as a stream (root)
     second-factor-off   turn off a person's second factor when phone and recovery codes
                         are lost (root)
+    emergency-reset     set a new password for the emergency account when it is lost
+                        (root, on a node with a vote)
     recovery            bring OpsTend back after a disaster (root, service stopped)
     setup-code          show the code that sets up a new installation (root)
+    island              show what this node did for its own machine while cut off from
+                        the cluster (root)
     web-certificate     show the web app's certificate, or make a new one for this
                         machine's addresses
     plan                show what `apply` would change
@@ -182,6 +190,15 @@ options:
   -h, --help  show this help message and exit
 ```
 
+## `opstend uses-apply`
+
+```text
+usage: opstend uses-apply [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
 ## `opstend entry-requests`
 
 ```text
@@ -204,6 +221,15 @@ options:
 
 ```text
 usage: opstend backup-delete [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend backup-store`
+
+```text
+usage: opstend backup-store [-h]
 
 options:
   -h, --help  show this help message and exit
@@ -255,16 +281,30 @@ options:
   --config CONFIG
 ```
 
+## `opstend emergency-reset`
+
+```text
+usage: opstend emergency-reset [-h] [--user USER] [--confirm CONFIRM] [--config CONFIG]
+
+options:
+  -h, --help         show this help message and exit
+  --user USER        another local administrator instead of the emergency account
+  --confirm CONFIRM  the word to type for confirmation, for scripts
+  --config CONFIG
+```
+
 ## `opstend recovery`
 
 ```text
-usage: opstend recovery [-h] {show,restore,quorum} ...
+usage: opstend recovery [-h] {show,restore,fetch,quorum} ...
 
 positional arguments:
-  {show,restore,quorum}
+  {show,restore,fetch,quorum}
     show                what a copy of the state says about itself
     restore             build a controller on this fresh machine from a copy of the
                         state
+    fetch               fetch a copy of the state from the storage outside the fleet
+                        (restic, S3 or SFTP)
     quorum              carry on with this voter alone; the others are gone for good
 
 options:
@@ -275,6 +315,16 @@ options:
 
 ```text
 usage: opstend setup-code [-h] [--config CONFIG]
+
+options:
+  -h, --help       show this help message and exit
+  --config CONFIG
+```
+
+## `opstend island`
+
+```text
+usage: opstend island [-h] [--config CONFIG]
 
 options:
   -h, --help       show this help message and exit

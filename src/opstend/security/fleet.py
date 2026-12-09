@@ -4,10 +4,11 @@ the source fails, and what stays between runs.
 Runs on the leader every six hours, when a person asks for it (at most every ten
 minutes), and for one host after its updates were installed.
 
-* **Source.** With the built-in provider OpsTend asks osv.dev, the KEV catalog and EPSS
-  itself; with a vulnerability data service (opstend.vulndata) it asks only the service.
-  When the service fails, the scan says so with one finding and one incident, keeps
-  what it knew, and - unless turned off - asks the public services meanwhile.
+* **Source.** The vulnerability data service (opstend.vulndata), and nothing else: it
+  answers with severity, KEV and EPSS. Without one, or when it fails, the scan says
+  since when and why with one finding and one incident ("vulnerability data
+  unavailable"), keeps every vulnerability finding it knew, and still checks the
+  hardening of the hosts, which needs no data.
 * **What stays.** A finding keeps its `first_seen` as long as it is found again. One
   that is gone is kept as resolved (`resolved_at`) for 30 days, so people see what was
   fixed. A target whose check did not complete keeps its findings: unknown is neither
@@ -26,16 +27,15 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-import httpx
-
 from opstend import i18n, vulndata
 from opstend.core.models import Finding, FindingKind, Severity
 from opstend.core.store import Store
 from opstend.entry import service as entry_service
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.security import advisories, images, scanner
-from opstend.security.cache import Cache
 from opstend.security.run import scan_host
+from opstend.updates import host_security
+from opstend.workloads import upstream
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -53,9 +53,6 @@ STALE_AFTER = timedelta(days=7)  # data of a service older than this is said to 
 UNREACHABLE = "vulndata-unreachable"
 STALE = "vulndata-stale"
 
-# Set by tests: the public services (osv.dev, cisa.gov, first.org) are then asked here.
-transport: httpx.AsyncBaseTransport | None = None
-
 
 def state(store: Store) -> dict[str, Any]:
     return dict(json.loads(store.meta(STATE) or "{}"))
@@ -69,10 +66,12 @@ def running(found: dict[str, Any], now: float | None = None) -> bool:
 
 
 def wait_before_asking(store: Store, now: float | None = None) -> float:
-    """Seconds until a person may ask for the next scan (0: now)."""
+    """Seconds until a person may ask for the next scan (0: now). A scan OpsTend asked
+    for itself (after switching the vulnerability data) does not count."""
     now = now or time.time()
-    asked = advisories.moment(json.loads(store.meta(REQUEST) or "{}").get("at"))
-    if asked is None:
+    request = json.loads(store.meta(REQUEST) or "{}")
+    asked = advisories.moment(request.get("at"))
+    if asked is None or request.get("by") == "system":
         return 0.0
     return max(0.0, MANUAL_EVERY - (now - asked.timestamp()))
 
@@ -88,18 +87,24 @@ def shown(store: Store) -> dict[str, Any]:
     found = i18n.localize(state(store))
     settings = json.loads(store.meta(vulndata.CONFIG) or "{}")
     wait = wait_before_asking(store)
+    provider = settings.get("provider") or "none"
     return {
-        "provider": settings.get("provider", "builtin"),
+        "provider": "none" if provider == "builtin" else provider,
         "address": settings.get("address", ""),
-        "fallback": settings.get("fallback", True),
-        # What the last scan really used: builtin, service, fallback, or none.
+        # Kept for clients of 1.0: there is nothing to fall back to any more.
+        "fallback": False,
+        # What the last scan used: service, or none (no data: its vulnerability findings
+        # are those known before). builtin and fallback: a scan of an OpsTend that still
+        # had the built-in lookup.
         "used": found.get("used"),
         "started": found.get("started"),
         "finished": found.get("finished"),
         "running": running(found) or requested(store),
         "data_updated": found.get("data_updated"),
         "data_age_hours": vulndata.age(found.get("data_updated")),
-        "unreachable_since": found.get("unreachable_since"),
+        # Since when there is no usable data: the service failed, or there is none.
+        "unreachable_since": found.get("unreachable_since")
+        or (settings.get("since") if provider in ("none", "builtin") else None),
         "problem": found.get("problem", ""),
         "hosts": found.get("hosts", 0),
         "images": found.get("images", 0),
@@ -174,14 +179,11 @@ HARDENING = FindingKind.HARDENING.value
 
 
 async def collect(
-    rt: Runtime,
-    client: httpx.AsyncClient,
-    service: advisories.Client | None,
-    cache: Cache,
-    only: set[str] | None = None,
+    rt: Runtime, service: advisories.Client | None, only: set[str] | None = None
 ) -> Pass:
     """Scan the hosts (all, or `only`) and, in a full run, the images of applications.
-    With `service`, `advisories.Unavailable` ends the pass: the service failed.
+    `advisories.Unavailable` ends the pass: the service failed. Without a service only
+    the hardening of hosts is checked; every vulnerability stays as it was known.
     """
     done = Pass()
     for host in rt.machines.values():
@@ -190,7 +192,7 @@ async def collect(
         done.scanned.add(host.host_id)
         done.hosts += 1
         try:
-            result = await scan_host(host, client, service=service, cache=cache)
+            result = await scan_host(host, service=service)
         except advisories.Unavailable as exc:
             if exc.status != 422:
                 raise
@@ -214,6 +216,8 @@ async def collect(
             continue
         done.findings += result.findings
         done.coverage += result.coverage
+        if service is None:
+            done.unknown.add((host.host_id, VULNERABILITY))
         for gap in result.findings:
             if gap.id.startswith("gap-"):
                 kind = (
@@ -225,6 +229,7 @@ async def collect(
     if only is not None:
         return done
     workloads = rt.store.list("workload")
+    done.findings += await threatened(rt.store, advisory_findings(rt.store, workloads), service)
     targets = {f"workload/{w}" for owners in images.images(workloads).values() for w in owners}
     done.images = len(images.images(workloads))
     # An image is scanned where it runs: that machine has Podman and the image already.
@@ -240,17 +245,14 @@ async def collect(
     }
     own = next(iter(sorted(rt.integrations.local)), "")
     runner = rt.machines[own].runner if own in rt.machines else None
-    if runner is None and not any(where.values()):
+    if service is None or (runner is None and not any(where.values())):
         # Nothing here can run the scanner: what was known about the images stays.
         done.unknown |= {(t, VULNERABILITY) for t in targets}
         return done
     done.scanned |= targets
     try:
-        if service is not None:
-            found, coverage = await images.scan_with_service(runner, workloads, service, where)
-            done.coverage += coverage
-        else:
-            found = await images.scan(runner, workloads, where)
+        found, coverage = await images.scan_with_service(runner, workloads, service, where)
+        done.coverage += coverage
     except advisories.Unavailable:
         raise
     except Exception as exc:
@@ -260,6 +262,54 @@ async def collect(
     done.findings += found
     done.unknown |= {(f.target, VULNERABILITY) for f in found if f.id.startswith("gap-")}
     return done
+
+
+def advisory_findings(store: Store, workloads: list[dict[str, Any]]) -> list[Finding]:
+    """Findings from the security advisories of the applications' own software, as read
+    when OpsTend last looked for new versions (see workloads.upstream). Where they could
+    not be read that time, the findings known before stay."""
+    names = {w["id"]: str(w.get("name") or w["id"]) for w in workloads
+             if w.get("state") not in ("removed", "draft")}  # fmt: skip
+    previous = [d for d in store.list("finding") if str(d.get("id", "")).startswith("adv-")]
+    out: list[Finding] = []
+    for doc in store.list(upstream.KIND):
+        notes = upstream.AppNotes.model_validate(doc)
+        if notes.id not in names:
+            continue
+        out += upstream.findings(notes, names[notes.id])
+        if upstream.unknown(notes):
+            known = {f.id for f in out}
+            out += [
+                Finding.model_validate(d)
+                for d in previous
+                if d.get("target") == f"workload/{notes.id}"
+                and not d.get("resolved_at")
+                and d["id"] not in known
+            ]
+    return out
+
+
+async def threatened(
+    store: Store, found: list[Finding], service: advisories.Client | None
+) -> list[Finding]:
+    """The advisories of applications with KEV and EPSS, which they do not carry: from
+    the service, else as known before (no data is not "not exploited")."""
+    cves = sorted({f.cve for f in found if f.cve})
+    known: dict[str, tuple[bool, float | None]] = {}
+    if service is not None and cves:
+        try:
+            known = await service.threats(cves)
+        except advisories.Unavailable as exc:
+            if exc.status != 404:
+                raise
+            log.info("the vulnerability data service has no KEV and EPSS for single CVE ids")
+    before = {d["id"]: d for d in store.list("finding") if str(d.get("id", "")).startswith("adv-")}
+    for f in found:
+        if f.cve in known:
+            f.kev, f.epss = known[f.cve]
+        elif f.id in before:
+            f.kev, f.epss = bool(before[f.id].get("kev")), before[f.id].get("epss")
+    return found
 
 
 def _refused(target: str, exc: advisories.Unavailable) -> Finding:
@@ -276,33 +326,19 @@ def _refused(target: str, exc: advisories.Unavailable) -> Finding:
 
 
 def unreachable_notice(
-    settings: vulndata.Settings,
-    reason: str,
-    since: datetime,
-    fallback: bool,
-    app: str,
-    certificate: bool = False,
+    settings: vulndata.Settings, reason: str, since: datetime, app: str, certificate: bool = False
 ) -> Finding:
-    detail = (
-        tr(
-            "{address}: {reason}. Until it answers again, OpsTend asks osv.dev, the KEV "
-            "catalog and EPSS directly (the built-in lookup).",
-            address=settings.address,
-            reason=reason,
-        )
-        if fallback
-        else tr(
-            "{address}: {reason}. The findings shown are those of the last scan that "
-            "worked; new flaws are not found until it answers again.",
-            address=settings.address,
-            reason=reason,
-        )
+    """The service in use does not answer."""
+    detail = tr(
+        "{address}: {reason}. The findings shown are those of the last scan that worked; "
+        "new flaws are not found until it answers again.",
+        address=settings.address,
+        reason=reason,
     )
     advice = (
         tr(
             "The application that ran the service is no longer installed. Under "
-            "Applications, System services, go back to the built-in lookup or connect "
-            "another service."
+            "Applications, System services, let OpsTend run it again or connect your own."
         )
         if settings.provider == "managed" and not app
         else tr(
@@ -313,9 +349,8 @@ def unreachable_notice(
         )
         if settings.provider == "managed" and certificate
         else tr(
-            "Open the application {name} under Applications and look at its state and logs; "
-            "restart it if it stopped. Under System services you can go back to the "
-            "built-in lookup.",
+            "OpsTend restarts {name} and moves it when its host is gone, like every "
+            "application. Its state and logs are under Applications.",
             name=app,
         )
         if settings.provider == "managed"
@@ -329,13 +364,36 @@ def unreachable_notice(
         id=UNREACHABLE,
         target=vulndata.TARGET,
         kind=FindingKind.CONFIGURATION,
-        severity=Severity.MEDIUM if fallback else Severity.HIGH,
+        severity=Severity.HIGH,
         title=tr(
-            "Vulnerability data service not reachable since {since:%Y-%m-%d %H:%M} UTC",
+            "Vulnerability data unavailable since {since:%Y-%m-%d %H:%M} UTC",
             since=since,
         ),
         detail=detail,
         recommendation=advice,
+    )
+
+
+def unavailable_notice(since: datetime, reason: str, setting_up: bool) -> Finding:
+    """The slot has no service (yet)."""
+    return Finding(
+        id=UNREACHABLE,
+        target=vulndata.TARGET,
+        kind=FindingKind.CONFIGURATION,
+        severity=Severity.MEDIUM if setting_up else Severity.HIGH,
+        title=tr(
+            "Vulnerability data unavailable since {since:%Y-%m-%d %H:%M} UTC",
+            since=since,
+        ),
+        detail=tr(
+            "{reason} Until there is data, no new flaws are found; the vulnerabilities "
+            "found before stay, and hosts are still checked for hardening.",
+            reason=reason,
+        ),
+        recommendation=tr(
+            "Under Applications, System services, Vulnerability data: see what is under way, "
+            "or let OpsTend run the service, or connect your own."
+        ),
     )
 
 
@@ -345,7 +403,12 @@ def stale_notice(settings: vulndata.Settings, updated: datetime, now: datetime) 
         target=vulndata.TARGET,
         kind=FindingKind.CONFIGURATION,
         severity=Severity.MEDIUM,
-        title=tr("Vulnerability data is {days} days old", days=(now - updated).days),
+        title=trn(
+            "Vulnerability data is {days} day old",
+            "Vulnerability data is {days} days old",
+            days=(now - updated).days,
+            by="days",
+        ),
         detail=tr(
             "The service at {address} last refreshed its data on {when:%Y-%m-%d}. Flaws "
             "published since then are not found.",
@@ -355,22 +418,6 @@ def stale_notice(settings: vulndata.Settings, updated: datetime, now: datetime) 
         recommendation=tr(
             "Check that the service can download its data: its state and logs say why a "
             "refresh fails."
-        ),
-    )
-
-
-def feed_notice(name: str, error: str) -> Finding:
-    return scanner.coverage_gap(
-        vulndata.TARGET,
-        tr(
-            "{feed} could not be downloaded ({error}): findings are ranked without it.",
-            feed=name,
-            error=error,
-        ),
-        part=f"feed:{name}",
-        advice=tr(
-            "Let the leading node reach www.cisa.gov and api.first.org, or connect a "
-            "vulnerability data service under Applications, System services."
         ),
     )
 
@@ -408,10 +455,6 @@ def exposure(rt: Runtime) -> scanner.Exposure:
     return scanner.Exposure(public, set())
 
 
-def cache_of(rt: Runtime) -> Cache:
-    return Cache(None if rt.demo else rt.data_dir / "cache" / "vulnerabilities.json")
-
-
 async def _save(rt: Runtime, doc: dict[str, Any]) -> None:
     await rt.write({"op": "meta", "key": STATE, "value": json.dumps(doc, sort_keys=True)})
 
@@ -426,80 +469,59 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
     if only is None:
         await _save(rt, {**before, "started": now.isoformat(), "finished": None})
     service = vulndata.client(rt, settings)
-    cache = cache_of(rt)
-    done: Pass | None = None
-    used, reason, certificate = "builtin", None, False
+    # A text in every language (`tr`), not a plain string: the pages show it to each
+    # reader in their own.
+    used, reason, certificate = "none", "", False
     notices: list[Finding] = []
-    kev: set[str] = set()
-    epss: dict[str, float] = {}
-    async with httpx.AsyncClient(
-        timeout=60, headers={"user-agent": scanner.AGENT}, transport=transport
-    ) as client:
-        if service is not None:
-            try:
-                done = await collect(rt, client, service, cache, only)
-                used = "service"
-            except advisories.Unavailable as exc:
-                reason = exc.reason
-                certificate = exc.certificate
-                log.warning("vulnerability data service at %s: %s", settings.address, exc)
-                used = "fallback" if settings.fallback else "none"
-        if done is None and used != "none":
-            done = await collect(rt, client, None, cache, only)
-        if done is not None and used != "service":
-            feeds = scanner.ThreatFeeds(client, cache)
-            try:
-                await feeds.refresh_kev()
-            except (httpx.HTTPError, ValueError) as exc:
-                log.warning("CISA KEV not reachable: %s", exc)
-                notices.append(feed_notice("CISA KEV", str(exc) or type(exc).__name__))
-            try:
-                epss = await feeds.epss(f.cve for f in done.findings if f.cve)
-            except (httpx.HTTPError, ValueError, KeyError) as exc:
-                notices.append(feed_notice("EPSS", str(exc) or type(exc).__name__))
-            kev = feeds.kev
-    cache.save()
+    done: Pass | None = None
+    if service is not None:
+        try:
+            done = await collect(rt, service, only)
+            used = "service"
+        except advisories.Unavailable as exc:
+            reason, certificate = exc.reason, exc.certificate
+            log.warning("vulnerability data service at %s: %s", settings.address, exc)
+    if done is None:
+        # No data: the hardening of hosts is still checked; vulnerabilities stay.
+        done = await collect(rt, None, only)
 
-    since = advisories.moment(before.get("unreachable_since")) if reason else None
+    since: datetime | None = None
     if reason:
-        since = since or now
+        since = advisories.moment(before.get("unreachable_since")) or now
         doc = rt.store.get("workload", settings.workload) or {}
         app = "" if doc.get("state") in (None, "removed") else str(doc.get("name", doc["id"]))
-        notices.append(
-            unreachable_notice(settings, reason, since, used == "fallback", app, certificate)
-        )
-    updated = min((c.updated for c in done.coverage if c.updated), default=None) if done else None
+        notices.append(unreachable_notice(settings, reason, since, app, certificate))
+    elif service is None:
+        missing = vulndata.gap(rt) or {}
+        since = advisories.moment(missing.get("since")) or now
+        reason = missing.get("reason") or ""
+        notices.append(unavailable_notice(since, reason, vulndata.pending_job(rt) is not None))
+    updated = min((c.updated for c in done.coverage if c.updated), default=None)
     if used == "service" and updated is not None and now - updated > STALE_AFTER:
         notices.append(stale_notice(settings, updated, now))
 
     previous = rt.store.list("finding")
-    if done is None:
-        # Nothing new is known: every finding stays, and the notice says why.
-        docs = {d["id"]: d for d in previous if d["id"] not in (UNREACHABLE, STALE)}
-        docs.update(merge([d for d in previous if d["id"] == UNREACHABLE], notices, now))
-    elif only is not None:
-        ranked = scanner.prioritize(done.findings, kev, epss, exposure(rt))
+    ranked = scanner.prioritize(done.findings, exposure(rt))
+    if only is not None:
         docs = merge(
             previous, ranked, now, scanned=done.scanned, unknown=done.unknown, partial=True
         )
     else:
-        ranked = scanner.prioritize(done.findings, kev, epss, exposure(rt))
         network = [i.finding() for i in rt.fleet().insights]
         docs = merge(
             previous, [*ranked, *network, *notices], now, scanned=done.scanned, unknown=done.unknown
         )
     await rt.write({"op": "replace", "kind": "finding", "docs": docs})
+    checked = _checked(rt, done, now)
     if only is not None:
+        await _save(rt, {**state(rt.store), host_security.CHECKED: checked})
         return before
     problem = (
-        tr(
-            "The service at {address} cannot be used: {reason}.",
-            address=settings.address,
-            reason=reason,
-        )
-        if reason
-        else ""
-    )
+        tr("The service at {address} cannot be used: {reason}.", address=settings.address,
+           reason=reason)
+        if used != "service" and service is not None
+        else reason
+    )  # fmt: skip
     doc = {
         "provider": settings.provider,
         "used": used,
@@ -509,13 +531,25 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
         "unreachable_since": since.isoformat() if since else None,
         "problem": str(problem),
         "i18n": i18n.capture({"problem": problem}),
-        "hosts": done.hosts if done else before.get("hosts", 0),
-        "images": done.images if done else before.get("images", 0),
-        "incomplete": len({t for t, _ in done.unknown}) if done else before.get("incomplete", 0),
-        "cache": {"hits": cache.hits, "misses": cache.misses},
+        "hosts": done.hosts,
+        "images": done.images,
+        "incomplete": len({t for t, _ in done.unknown}) if used == "service" else 0,
+        host_security.CHECKED: checked,
     }
     await _save(rt, doc)
     return doc
+
+
+def _checked(rt: Runtime, done: Pass | None, now: datetime) -> dict[str, Any]:
+    """When the packages of each machine were last compared with the vulnerability
+    data, and whether that completed: what tells security updates apart where the
+    package manager does not (updates.host_security)."""
+    checked = dict(state(rt.store).get(host_security.CHECKED) or {})
+    for host_id in done.scanned if done else ():
+        if host_id in rt.machines:
+            complete = (host_id, VULNERABILITY) not in done.unknown if done else False
+            checked[host_id] = {"at": now.isoformat(), "complete": complete}
+    return {h: v for h, v in checked.items() if h in rt.machines}
 
 
 async def _demo(
@@ -526,15 +560,17 @@ async def _demo(
     """
     await _save(rt, {**before, "started": now.isoformat(), "finished": None})
     await asyncio.sleep(rt.demo_delay * 3)
-    service = settings.provider != "builtin"
+    service = settings.provider != "none"
+    missing = None if service else vulndata.gap(rt)
     doc = {
         "provider": settings.provider,
-        "used": "service" if service else "builtin",
+        "used": "service" if service else "none",
         "started": now.isoformat(),
         "finished": datetime.now(UTC).isoformat(),
         "data_updated": (now - timedelta(hours=4)).isoformat() if service else None,
-        "unreachable_since": None,
-        "problem": "",
+        "unreachable_since": missing["since"] if missing else None,
+        "problem": missing["reason"] if missing else "",
+        "i18n": i18n.capture({"problem": missing["reason"] if missing else ""}),
         "hosts": sum(1 for h in rt.store.list("host") if h.get("platform") == "linux"),
         "images": len(images.images(rt.store.list("workload"))),
         "incomplete": 0,

@@ -70,6 +70,18 @@ export const views = [
     marks: [
       { find: css('[data-zorec="setup-new"]'), en: "**A new OpsTend:** the first machine. You create your account." },
       { find: css('[data-zorec="setup-join"]'), en: "**Connect:** the machine becomes another node of your existing OpsTend." },
+      { find: css('[data-zorec="setup-restore"]'), en: "**Restore:** every controller is lost; the machine takes over from OpsTend's copy outside the fleet." },
+    ],
+  },
+  {
+    id: "restore-outside", area: "start", url: "/#/setup?code=ABCD-EFGH-JKMN", before: freshNode,
+    steps: async (page) => page.locator('[data-zorec="setup-restore"]').click(),
+    title: { en: "Restore from the storage outside the fleet" },
+    intro: { en: "You need the storage's details, the repository password and the recovery code. They are used for this restore only." },
+    marks: [
+      { find: css(".seg"), en: "S3 or SFTP, as in **Settings → Off-site**." },
+      { find: field("offsite-password"), en: "The repository password OpsTend showed when the storage was set up." },
+      { find: button("Look for copies"), en: "Lists the copies there, newest first. Then enter the recovery code and restore." },
     ],
   },
   {

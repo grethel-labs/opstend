@@ -57,21 +57,25 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 **Das geht heute**
 
 - Jeder Knoten prüft seine Anwendungen alle 30 Sekunden; nach drei Fehlschlägen startet OpsTend sie neu oder rollt sie neu aus, wenn Teile fehlen.
+- Ein Knoten, der 90 Sekunden lang keinen Controller hört, kümmert sich nur noch um seine eigene Maschine, im Rahmen der Automatik-Regeln, führt ein Journal über das, was er tut, und übergibt es dem Protokoll des Clusters, sobald er zurück ist. Mit drei OpsTend-Prozessen und auf Lab-Maschinen erprobt, auch wenn ein Knoten neu startet, während er abgeschnitten ist.
 - Ausgefallene Knoten geben ihre Rollen an gesunde ab; der VPN-Dienst zieht selbst um.
 - Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster. Updates werden unter Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine und Arch gefunden und installiert, mit echten Updates auf Lab-Maschinen erprobt.
 - OpsTend aktualisiert sich selbst aus der App, einen Controller nach dem anderen und den führenden zuletzt, mit Signaturprüfung und Zurückgehen, wenn die neue Version nicht antwortet. Auf Lab-Maschinen mit zwei veröffentlichten Releases erprobt.
 - Das neueste Backup jeder Anwendung wird verschlüsselt in einen Speicher außer Haus kopiert (S3 oder SFTP), übertragen wird nur Geändertes, und es lässt sich zurückholen. Mit S3 und SFTP auf Lab-Maschinen erprobt.
 - OpsTend sichert seinen eigenen Stand auf jeden Knoten und, wenn ein Speicher außer Haus eingerichtet ist, außerhalb der Flotte, verschlüsselt für einen Wiederherstellungscode, den nur du hast. Mit einem verbliebenen Controller arbeitet es weiter; ohne einen wird es auf einer neuen Maschine wiederhergestellt. Anwendungen, deren Daten weg sind, startet es nie leer. Beide Wege auf Lab-Maschinen erprobt, auch nach dem Verlust eines ganzen Standorts.
 - Anwendungen werden jede Nacht auf einen anderen Host gesichert, bei kleinen Datenmengen mit höchstens wenigen Sekunden Unterbrechung. Das neueste Backup stellt OpsTend zum Beweis in einer abgeschotteten Sandbox wieder her; jede Anwendung lässt sich auf jedes Backup zurücksetzen.
+- Auch auf deinen eigenen Rechnern speichert jedes Backup nur, was sich geändert hat, verschlüsselt mit restic auf dem Host, der es aufbewahrt, und nur Geändertes geht über das Netz.
 - Anwendungen aktualisieren sich selbst - neu gebaute Images und Fehlerkorrekturen im Wartungsfenster, neuere Versionen nach Rückfrage. Jede Version muss zuerst an einer Datenkopie laufen; scheitert sie im Betrieb, kommen Daten und exakt die alte Version zurück. Auf echten Systemen erprobt, einschließlich einer Datenbankmigration.
+- Jede angebotene Version einer Anwendung zeigt ihre Versionshinweise seit der laufenden Version, aus dem GitHub-Repository, das ihr Image oder ihr Adapter nennt; Zeilen zu inkompatiblen Änderungen, Migrationen und Sicherheit sind markiert. Sicherheitsmeldungen der Anwendung selbst (GitHub und OSV), von denen die laufende Version betroffen ist, werden Befunde, sortiert wie die des Scans, und machen ein Update dringender, das sie behebt - eine neuere Version wartet trotzdem auf dich.
 - Ist ein Host 10 Minuten weg, starten seine Anwendungen aus ihren Backups auf einem anderen Host, nach Rückfrage oder von selbst. Kommt der Host zurück, stoppt er seine alte Kopie und behält ihre Daten. Durch Ausschalten eines Rechners erprobt.
+- Sicherheitsupdates werden auf jeder unterstützten Distribution unterschieden - apt und dnf kennzeichnen sie, openSUSE Leap über seine Sicherheitspatches; unter Alpine, openSUSE Tumbleweed und Arch vergleicht OpsTend jedes Update mit seinen Schwachstellendaten. Sind diese Daten nicht erreichbar, sagt der Host das, und nichts wird als Sicherheitsupdate installiert. Arch, das nur vollständige Upgrades unterstützt, aktualisiert vollständig, wenn ein Sicherheitsupdate wartet.
+- Vor einem Host-Update nimmt OpsTend einen Weg zurück - einen Proxmox-Snapshot, wenn der Host eine VM oder ein Container eines verwalteten Proxmox VE ist, einen snapper-Snapshot unter openSUSE - und kehrt dorthin zurück, wenn der Paketmanager scheitert, der Host nach dem Update nicht antwortet oder ein Dienst ausfällt, der vorher lief. Auf einem Proxmox-Gast mit einem OpsTend-Knoten verleiht der Knoten zuerst seine Stimme und die Anwendungen halten an, damit das Zurückgehen keine Entscheidung des Clusters und keine Anwendungsdaten verliert; das ist mit echten Cluster-Prozessen und auf Lab-Rechnern getestet, auch wenn das Update fehlschlägt und wenn der Knoten den Cluster führt.
 
 **Noch nicht**
 
-- Unter Alpine, Arch und openSUSE lassen sich Sicherheitsupdates nicht unterscheiden; Alpine und openSUSE installieren deshalb alle Updates von selbst, Arch wartet auf dich. Jeder Rechner lässt sich anders einstellen.
-- Ein fehlgeschlagenes Host-Update wird nicht zurückgerollt.
-- Versionshinweise und Sicherheitsmeldungen von Anwendungen lesen.
-- Auf deinen eigenen Rechnern ist jedes Backup eine volle Kopie; nur die Kopien außer Haus speichern bloß Änderungen.
+- Hosts, die weder VM oder Container eines verwalteten Proxmox VE noch openSUSE mit snapper sind (Bare Metal, ZFS-Wurzel), haben keinen Weg zurück aus einem Update; der Auftrag sagt das, bevor er läuft.
+- Für Arch Linux ARM gibt es keine Quelle für Schwachstellendaten: seine Sicherheitsupdates werden nicht unterschieden.
+- Versionshinweise werden nur von GitHub gelesen, nicht von anderen Plattformen oder aus Changelog-Dateien; Sicherheitsmeldungen werden nur einer genau bekannten laufenden Version zugeordnet.
 - Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS. Öffentliche Zugänge selbst zurücknehmen ist gebaut und geprüft, aber auf Lab-Maschinen nicht gelaufen.
 
 <a id="adapters"></a>

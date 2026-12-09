@@ -55,21 +55,25 @@ project's single source of truth, and it only counts what runs on real systems.
 **Works today**
 
 - Every node checks its applications every 30 seconds; after three failures OpsTend restarts them, or deploys them again when parts are gone.
+- A node that hears no controller for 90 seconds looks after its own machine only, within the automation rules, keeps a journal of what it did and hands it to the cluster's log when it is back. Tested with three OpsTend processes and on lab machines, also when a node restarts while cut off.
 - Failed nodes lose their roles to healthy ones; the VPN service moves by itself.
 - Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window. Updates are looked up and installed on Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine and Arch, tested with real updates on lab machines.
 - OpsTend updates itself from the app, one controller at a time with the leading one last, with signature check and going back when the new version does not answer. Tested on lab machines with two published releases.
 - The newest backup of every application is copied to storage outside the fleet (S3 or SFTP), encrypted, sending only what changed, and can be brought back. Tested with S3 and SFTP on lab machines.
 - OpsTend saves its own state, encrypted for a recovery code only you hold, to every node and, with off-site storage set up, outside the fleet. With one controller left it carries on; with none, it is restored onto a new machine. Applications whose data is gone are never started empty. Both ways tested on lab machines, also after losing a whole site.
 - Applications are backed up every night to another host, with a stop of a few seconds at most for small data; OpsTend restores the newest backup in a sealed sandbox to prove it works, and can put an application back to any backup.
+- On your own machines too, each backup stores only what changed, encrypted with restic on the host that keeps it, and only what changed crosses the network.
 - Applications update themselves - rebuilt images and fix releases in the maintenance window, newer versions after asking. Each version must first work on a copy of the data; if it fails for real, data and the exact old version come back. Tested live, including a database migration.
+- Each offered version of an application shows its release notes since the running version, from the GitHub repository its image or adapter names, with lines about breaking changes, migrations and security marked. Security advisories of the application itself (GitHub and OSV) that the running version is in become findings ranked with the scan's, and make an update that fixes them more urgent - a newer version still waits for you.
 - When a host is gone for 10 minutes, its applications can start on another host from their backups, after asking or by itself. A host that returns stops its old copy and keeps its data. Tested by powering off a machine.
+- Security updates are told apart on every supported distribution - apt and dnf mark them, openSUSE Leap through its security patches; on Alpine, openSUSE Tumbleweed and Arch OpsTend compares each update with its vulnerability data. When that data cannot be reached, the host says so and nothing is installed as a security update. Arch, which supports only complete upgrades, upgrades completely when a security update is waiting.
+- Before a host update OpsTend takes a way back - a Proxmox snapshot when the host is a VM or container of a Proxmox VE it manages, a snapper snapshot on openSUSE - and goes back to it when the package manager fails, the host does not answer after the update, or a service fails that did not fail before. On a Proxmox guest that runs an OpsTend node, the node first lends its vote and the applications stop, so going back loses no decision of the cluster and no application data; this is tested with real cluster processes and on lab machines, also when the update fails and when the node leads the cluster.
 
 **Not yet**
 
-- On Alpine, Arch and openSUSE security updates cannot be told apart; Alpine and openSUSE therefore install all updates by themselves, Arch waits for you. Each machine can be set otherwise.
-- A failed host update is not rolled back.
-- Reading release notes and security advisories of applications.
-- On your own machines every backup is a full copy; only the copies outside the fleet keep what changed.
+- Hosts that are neither a VM or container of a managed Proxmox VE nor openSUSE with snapper (bare metal, ZFS roots) have no way back from an update; the job says so before it runs.
+- Arch Linux ARM has no source of vulnerability data: its security updates are not told apart.
+- Release notes are read from GitHub only, not from other forges or changelog files; advisories are matched only to an exact running version.
 - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. Withdrawing public access by itself is built and tested, but has not run on lab machines.
 
 <a id="adapters"></a>

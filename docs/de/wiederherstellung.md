@@ -32,7 +32,7 @@ Kopie herunter und bewahre sie beim Code auf.
 | Konten, zweite Faktoren, Schlüssel der API-Tokens | Die Daten deiner Anwendungen (siehe [Backups](backups.md)) |
 | Einstellungen, Regeln, Anbindungen, Benachrichtigungen | Messwerte und Bestandsdaten, die älter als die Kopie sind (sie werden neu eingelesen) |
 | Anwendungen mit ihren Adaptern, Verzeichnis der Backups | Was nach der Kopie entschieden wurde |
-| Gespeicherte Geheimnisse, der Schlüssel dazu, die Zertifizierungsstelle des Clusters | |
+| OpsTends eigene Zugangsdaten (darunter der Weg zu OpenBao und zum Speicher außerhalb der Flotte), der Schlüssel dazu, die Zertifizierungsstelle des Clusters | Die Geheimnisse von Anwendungen und Diensten: OpenBao hält sie, gesichert wie eine Anwendung |
 
 Wer eine Kopie öffnet, beherrscht die Flotte. Deshalb liegt sie nur verschlüsselt vor:
 zu jedem Wiederherstellungscode ein neues Schlüsselpaar (X25519), der Inhalt mit
@@ -76,23 +76,63 @@ Kopien [außerhalb der Flotte](backups.md#auerhalb-der-flotte) die Daten zurück
 
 ## Kein Controller ist übrig
 
-Du brauchst eine Kopie und den Wiederherstellungscode. Nimm die neueste `.opr`-Datei aus
-dem Ordner `recovery` eines Knotens, der überlebt hat, nimm die heruntergeladene, oder
-hole sie mit [restic](https://restic.net) aus dem Speicher außerhalb der Flotte
-(`apt install restic` oder das Paket deiner Distribution) – das Passwort des Repositorys
-ist das, das OpsTend beim Einrichten angezeigt hat:
+Du brauchst eine Kopie und den Wiederherstellungscode. Installiere OpsTend wie gewohnt
+auf einer frischen Maschine und **richte es nicht** als neues OpsTend ein. Dann nimm
+einen dieser Wege.
+
+### Aus dem Speicher außerhalb der Flotte, in der App
+
+Ist [Speicher außerhalb der Flotte](backups.md#auerhalb-der-flotte) eingerichtet, liegt
+die neueste Kopie dort. Du brauchst, was du unter **Einstellungen → Außer Haus**
+eingegeben hast (S3: Serveradresse, Bucket, Ordner, Zugangs- und geheimer Schlüssel;
+SFTP: Server, Port, Benutzer, Ordner, Host-Schlüssel und privater Schlüssel), das
+Passwort des Repositorys, das OpsTend damals gezeigt hat, und den Wiederherstellungscode.
+
+1. Öffne den Link, den das Installationsprogramm ausgegeben hat. Wähle auf dem ersten
+   Bildschirm **Mein OpsTend wiederherstellen**.
+2. Gib den Speicher und das Passwort ein, dann **Nach Kopien suchen**. OpsTend zeigt die
+   Kopien dort mit Zeit und Größe; die neueste ist ausgewählt.
+3. Gib den Wiederherstellungscode ein. Soll die Maschine den Platz eines bestimmten
+   verlorenen Controllers einnehmen, öffne **Den Platz eines anderen verlorenen
+   Controllers einnehmen** und gib seinen Namen ein; leer heißt der erste Controller in
+   der Kopie. Wähle **Wiederherstellen**.
+4. Die Maschine startet mit dem wiederhergestellten Zustand neu. Melde dich mit deinem
+   Konto an wie bisher.
+
+Der Einrichtungscode schützt diesen Bildschirm wie jeden anderen ersten Schritt. Die
+Angaben zum Speicher, sein Passwort und der Wiederherstellungscode dienen nur dieser einen
+Wiederherstellung: OpsTend behält sie nicht, protokolliert sie nicht und zeigt sie nicht
+an. Die Kopie wird geprüft wie eine Datei für `opstend recovery restore`: Ihre Größe ist
+begrenzt, und sie muss sich mit dem Wiederherstellungscode öffnen lassen. Bis dahin
+ändert sich auf der Maschine nichts.
+
+### Aus dem Speicher außerhalb der Flotte, auf der Befehlszeile
+
+Ohne Browser zeigt `opstend recovery fetch` die Kopien dort und speichert eine (die
+neueste oder die mit `--copy` genannte). Es nutzt das restic, das OpsTend installiert.
+Das Passwort des Repositorys kommt aus `--password-file` oder `RESTIC_PASSWORD`, die
+S3-Schlüssel aus `AWS_ACCESS_KEY_ID` und `AWS_SECRET_ACCESS_KEY`; was fehlt, fragt es ab.
 
 ```sh
-# S3: also AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY; SFTP: -r sftp:user@host:/path
-export RESTIC_REPOSITORY=s3:https://s3.example.com/bucket/prefix RESTIC_PASSWORD=…
-restic restore latest --tag opstend-state --target /root/opstend-copy
-find /root/opstend-copy -name 'opstend-state-*.opr'
+# S3
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder --list
+sudo opstend recovery fetch --s3 https://s3.example.com/bucket/folder
+# SFTP
+sudo opstend recovery fetch --sftp backup@storage.example.com:/srv/opstend \
+  --host-key "ssh-ed25519 AAAA…" --ssh-key-file /root/storage-key
 ```
 
-1. Installiere OpsTend wie gewohnt auf einer frischen Maschine. **Richte es nicht** im
-   Browser ein.
-2. Ohne Code ansehen, was die Kopie ist: `opstend recovery show opstend-state-….opr`
-3. Wiederherstellen. Nenne einen der verlorenen Controller; die neue Maschine nimmt
+Es speichert `opstend-state-….opr` im aktuellen Ordner (`--to` nennt einen anderen, der
+angelegt wird, wenn es ihn nicht gibt) und überschreibt nie eine Datei; liegt dieselbe
+Kopie schon dort, sagt es das. Dann stelle sie wie unten wieder her.
+
+### Aus einer Datei
+
+Nimm die neueste `.opr`-Datei aus dem Ordner `recovery` eines Knotens, der überlebt hat,
+die heruntergeladene oder die, die `opstend recovery fetch` gespeichert hat.
+
+1. Ohne Code ansehen, was die Kopie ist: `opstend recovery show opstend-state-….opr`
+2. Wiederherstellen. Nenne einen der verlorenen Controller; die neue Maschine nimmt
    dessen Platz ein, damit die überlebenden Rechner sie erkennen:
 
    ```sh
@@ -103,7 +143,60 @@ find /root/opstend-copy -name 'opstend-state-*.opr'
 
    Der Befehl fragt nach dem Wiederherstellungscode. `--code-file` liest ihn stattdessen
    aus einer Datei.
-4. Melde dich mit deinem Konto an wie bisher.
+3. Melde dich mit deinem Konto an wie bisher.
+
+### Zwei Maschinen sind nie derselbe Controller
+
+Zwei Maschinen mit dem Namen eines Controllers würden beide dessen Stimme beanspruchen.
+Bevor etwas geschrieben wird, sieht die Wiederherstellung nach, ob schon eine andere
+Maschine der genannte Controller ist. Sie nutzt dafür die Zertifikate des Clusters aus
+der Kopie, es zählen also nur Maschinen dieses Clusters.
+
+**Solange der Cluster funktioniert, wird nichts wiederhergestellt.** Zuerst fragt die
+Wiederherstellung die anderen Knoten der Kopie, zuerst ihre Controller. Folgt einer von
+ihnen einem Leader, dem eine Mehrheit folgt, bricht sie ab: *„Der Cluster funktioniert
+noch: a führt ihn mit 2 von 3 Controllern. Stelle nicht aus einer Kopie wieder her: Das
+machte rückgängig, was der Cluster seit der Kopie entschieden hat. Um b zu ersetzen, öffne
+Cluster und Rollen, wähle daneben Entfernen und gib es frei, dann füge die neue Maschine
+mit Knoten verbinden hinzu."* Eine Kopie begänne eine neue Geschichte und verwürfe, was
+seitdem entschieden wurde. Ersetze den Controller stattdessen im laufenden Cluster: Öffne
+**Cluster und Rollen**, wähle **Entfernen** neben dem verlorenen Controller, dann
+**Vorschau erstellen** und **Freigeben und ausführen**. Füge die neue Maschine mit
+**Knoten verbinden** hinzu; OpsTend gibt ihr die Stimme von selbst. Das hat Vorrang, auch
+wenn der alte Controller noch läuft.
+
+Funktioniert der Cluster nicht, sucht die Wiederherstellung den Controller selbst:
+
+1. **Seine letzte Adresse.** Antwortet der Controller dort noch mit seinem eigenen
+   Zertifikat, bricht sie ab: *„b antwortet noch unter 192.0.2.12 als dieser Controller.
+   Stelle ihn erst wieder her, wenn diese Maschine endgültig aus ist: Beende OpsTend dort
+   oder schalte sie aus, dann versuche es erneut."* Jede Adresse bekommt drei Sekunden;
+   eine, die nicht antwortet oder unter der etwas anderes antwortet, darf ersetzt werden.
+2. **Die anderen Knoten der Kopie.** Zuerst ihre Controller, dann bis zu 32 andere
+   Knoten, die sie kennt, die zuletzt gesehenen zuerst. Eine Kopie direkt nach einer
+   Wiederherstellung oder `recovery quorum` nennt diesen Controller als einzigen, während
+   die anderen den Cluster inzwischen wieder betreiben können. Jeder Knoten, der
+   innerhalb von fünf Sekunden antwortet, sagt, was er weiß:
+   - Er hat in den letzten 90 Sekunden von diesem Controller gehört: Eine andere Maschine
+     läuft noch als er. Schalte sie aus, warte zwei Minuten und versuche es erneut.
+   - Eine Maschine wurde **nach der Kopie** als er wiederhergestellt oder ist als er
+     beigetreten: Diese Maschine ist jetzt der Controller. Ist sie endgültig weg, stelle
+     aus einer neueren Kopie wieder her; der Knoten, der geantwortet hat, hat sie in
+     `/var/lib/opstend/recovery/`. Dafür hält der Cluster jede Wiederherstellung und jeden
+     Beitritt in seinem Zustand fest.
+
+Wurde alles geprüft, sagt sie, bei wem: *„Geprüft bei a, c: Keine andere Maschine ist b."*
+Konnte niemand gefragt werden - die alte Adresse und die anderen Knoten schweigen, wie
+nach einem echten Ausfall -, geht die Wiederherstellung weiter und sagt, dass sie nicht
+prüfen konnte. Dann liegt es an dir, dass die alte Maschine aus bleibt.
+
+Eine Option, über eine Ablehnung hinweg wiederherzustellen, gibt es nicht. Jede beruht auf
+etwas, das eine Maschine des Clusters gesagt hat, und für jede gibt es einen Ausweg ohne
+sie: den Controller im funktionierenden Cluster ersetzen, die andere Maschine
+ausschalten oder eine neuere Kopie nehmen. Darüber hinweg entstünden
+nur zwei Maschinen mit einer Identität. Dieselbe Prüfung läuft auf der ersten Seite
+einer frischen Installation (**Mein OpsTend wiederherstellen**); dort erscheint eine
+Ablehnung in deiner Sprache.
 
 Was dich erwartet:
 

@@ -441,3 +441,297 @@ async def test_one_message_carries_a_limited_part_of_the_log():
     net.down.clear()
     await run(clock, net, 10)
     assert stores[away].dump() == stores[leader.id].dump()
+
+
+# -- a node that comes back from a copy of its disk (a VM snapshot) -----------------
+
+
+def copy_of(node: RaftNode, path) -> None:
+    """What a snapshot of the node's machine keeps of it: its Raft storage as it is."""
+    import sqlite3
+
+    with sqlite3.connect(path) as target:
+        node.storage._db.backup(target)
+
+
+def back_from(net, stores, node_id, path, snapshot_every=1000):
+    """The machine went back to the snapshot: the node starts from the copy."""
+    from opstend.cluster.consensus import RaftStorage
+
+    old = net.nodes[node_id]
+    stores[node_id] = Store()
+    net.nodes[node_id] = RaftNode(
+        node_id,
+        sorted(net.nodes),  # what it started with; its stored log decides
+        old.transport,
+        stores[node_id],
+        storage=RaftStorage(path),
+        config=RaftConfig(snapshot_every=snapshot_every),
+        clock=old.clock,
+        rng=random.Random(99),
+        learners=list(old.learners),
+    )
+    return net.nodes[node_id]
+
+
+async def lend_vote(clock, net, node_id):
+    """Like `cluster.lent_votes`: the node gives up its vote; everyone keeps sending it
+    the log."""
+    leader = leaders(net)[0]
+    await leader.change_voters([v for v in leader.voters if v != node_id])
+    for node in net.nodes.values():
+        node.learners = [node_id] if node.id != node_id else []
+    await run(clock, net, 8)
+
+
+@pytest.mark.parametrize("snapshot_every", [1000, 5])
+async def test_a_controller_that_lent_its_vote_comes_back_from_a_snapshot_and_catches_up(
+    tmp_path, snapshot_every
+):
+    """Taken before the snapshot, the vote cannot be forgotten: the node comes back as
+    one without a vote, unsettles nobody and catches up, also from a compacted log."""
+    clock, net, stores = cluster(3, snapshot_every=snapshot_every)
+    await run(clock, net, 5)
+    target = next(i for i in net.nodes if leaders(net)[0].id != i)
+    await lend_vote(clock, net, target)
+    leader = leaders(net)[0]
+    assert target not in leader.voters and target not in net.nodes[target].voters
+    await leader.propose(put("job", "running"))
+    await run(clock, net, 1)
+    copy_of(net.nodes[target], tmp_path / "snapshot.db")
+    for n in range(12):  # the update runs; the cluster decides on
+        await leader.propose(put(f"after{n}", "x"))
+    await leader.propose(put("job", "went back"))
+    await run(clock, net, 1)
+    term = leader.term
+    node = back_from(net, stores, target, tmp_path / "snapshot.db", snapshot_every)
+    assert stores[target].get("k", "job") in ({"v": "running"}, None)
+    await run(clock, net, 10)
+    assert leaders(net) == [leader] and leader.term == term, "it unsettled nobody"
+    assert node.role == Role.FOLLOWER and target not in node.voters
+    assert stores[target].get("k", "job") == {"v": "went back"}
+    assert stores[target].get("k", "after11") == {"v": "x"}
+    # It gets its vote back afterwards, like any node.
+    await leader.change_voters(sorted([*leader.voters, target]))
+    await run(clock, net, 2)
+    assert target in node.voters and target in leader.voters
+
+
+async def test_a_copy_older_than_the_loan_never_leads_and_loses_nothing(tmp_path):
+    """OpsTend takes the snapshot only once the node's copy of the log says it lent its
+    vote (`HostUpdates._ready_for_snapshot`). Even a copy from before that is not
+    counted: it may call elections and, with its higher term, make the leader step down
+    once, but it never leads, nobody votes for it, and nothing decided is lost."""
+    clock, net, stores = cluster(3)
+    await run(clock, net, 5)
+    target = next(i for i in net.nodes if leaders(net)[0].id != i)
+    copy_of(net.nodes[target], tmp_path / "voter.db")  # it still voted in this copy
+    await lend_vote(clock, net, target)
+    leader = leaders(net)[0]
+    term = leader.term
+    node = back_from(net, stores, target, tmp_path / "voter.db")
+    assert target in node.voters, "its own copy says it votes"
+    others = [i for i in net.nodes if i != target]
+    for other in others:  # nobody reaches it, so it calls elections
+        net.cut.add(frozenset((target, other)))
+    await run(clock, net, 10)
+    assert node.term > term and node.role == Role.CANDIDATE
+    for other in others:
+        assert net.nodes[other].term == term, "its elections moved no voter's term"
+    await leader.propose(put("decided", "while it was away"))
+    net.cut.clear()
+    seen = set()
+    for _ in range(100):
+        await run(clock, net, 0.2)
+        seen |= {n.id for n in leaders(net)}
+    assert target not in seen
+    now = leaders(net)
+    assert len(now) == 1 and now[0].id != target
+    assert target not in node.voters and node.role == Role.FOLLOWER
+    assert stores[target].get("k", "decided") == {"v": "while it was away"}
+    # The leader stops. One of two voters is left, which is no majority: nobody leads,
+    # and the copy is not made one to fill the gap.
+    net.down.add(now[0].id)
+    await run(clock, net, 10)
+    assert leaders(net) == [] and node.role == Role.FOLLOWER
+
+
+async def test_a_voter_that_lends_its_vote_learns_it_at_once_and_calls_no_election():
+    """Seen in the lab: each loan made the cluster elect several times. The leader
+    stopped sending the log to the node the moment it took its vote, until the node
+    list named it a learner again; the node never heard that it no longer votes, called
+    an election, and its higher term made the leader step down."""
+    clock, net, _ = cluster(4)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    term = leader.term
+    lender = next(n for n in net.nodes if n != leader.id and n in leader.voters)
+    for node in net.nodes.values():
+        node.learners = []  # the node list is refreshed only now and then
+    await leader.change_voters([v for v in leader.voters if v != lender])
+    await run(clock, net, 10)
+    for node in net.nodes.values():
+        node.learners = [lender] if node.id != lender else []  # the node list caught up
+    await run(clock, net, 10)
+    assert leaders(net) == [leader] and leader.term == term
+    assert lender not in net.nodes[lender].voters, "it heard of it"
+
+
+async def test_a_slow_member_does_not_delay_the_heartbeats_of_the_others():
+    """Seen in the lab: a small machine that answered late held up every round of the
+    leader, the voters heard nothing for two seconds and elected another leader."""
+    clock, net, _ = cluster(4)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    slow = next(n for n in net.nodes if n != leader.id)
+    quick = leader.transport
+
+    class Late:
+        async def vote(self, peer, req):
+            return await quick.vote(peer, req)
+
+        async def snapshot(self, peer, req):
+            return await quick.snapshot(peer, req)
+
+        async def append(self, peer, req):
+            if peer == slow:
+                await asyncio.sleep(0.9)  # within the time a small message may take
+            return await quick.append(peer, req)
+
+    leader.transport = Late()
+    others = [n for n in net.nodes.values() if n.id not in (leader.id, slow)]
+    loop = asyncio.get_running_loop()
+    for _ in range(3):
+        clock.t += 1.0
+        heard = [n._led_at for n in others]
+        started = loop.time()
+        await leader.tick()
+        # A round waits a heartbeat long at most: then the next one is due anyway.
+        waited = loop.time() - started
+        assert waited < leader.config.heartbeat + 0.1, "the round waited for the slow member"
+        assert all(n._led_at > h for n, h in zip(others, heard, strict=True))
+    await asyncio.sleep(1.0)
+    clock.t += 1.0
+    await leader.tick()
+    await asyncio.sleep(1.0)
+    assert net.nodes[slow].last_index == leader.last_index, "it still gets the log"
+    leader.close()
+
+
+def wired(net):
+    """Messages travel as the cluster's transport sends them: encoded, as JSON bytes."""
+    import json
+
+    from opstend.cluster import wire
+    from opstend.cluster.consensus import AppendResponse, SnapshotRequest, VoteRequest
+    from opstend.cluster.transport import decode, decode_append, encode
+
+    def through(obj):
+        return json.loads(wire.dumps(encode(obj)))
+
+    for node_id, node in net.nodes.items():
+
+        class Wired:
+            def __init__(self, me):
+                self.me = me
+
+            async def vote(self, peer, req):
+                if not net.ok(self.me, peer):
+                    return None
+                return await net.nodes[peer].handle_vote(decode(VoteRequest, through(req)))
+
+            async def append(self, peer, req):
+                if not net.ok(self.me, peer):
+                    return None
+                answer = await net.nodes[peer].handle_append(decode_append(through(req)))
+                return decode(AppendResponse, through(answer))
+
+            async def snapshot(self, peer, req):
+                if not net.ok(self.me, peer):
+                    return None
+                answer = await net.nodes[peer].handle_snapshot(
+                    decode(SnapshotRequest, through(req))
+                )
+                return decode(AppendResponse, through(answer))
+
+        node.transport = Wired(node_id)
+
+
+async def test_a_translated_text_reaches_every_follower():
+    """Seen in the lab: the leader wrote an application's state with a translated message;
+    from then on no message reached any follower, until one of them called an election."""
+    from opstend.i18n import tr
+
+    clock, net, stores = cluster(3)
+    wired(net)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    term = leader.term
+    said = tr("Stopped while its machine is updated; it starts again after the check.")
+    await leader.propose({"op": "put", "kind": "k", "id": "app", "data": {"message": said}})
+    await leader.propose(put("after", "x"))
+    await run(clock, net, 5)
+    for store in stores.values():
+        assert store.get("k", "app") == {"message": str(said)}
+        assert store.get("k", "after") == {"v": "x"}
+    assert leaders(net) == [leader] and leader.term == term
+
+
+async def test_a_command_that_cannot_be_sent_is_refused_and_never_enters_the_log():
+    from datetime import UTC, datetime
+
+    from opstend.cluster.wire import Unsendable
+
+    clock, net, stores = cluster(3)
+    wired(net)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    term, last = leader.term, leader.last_index
+    for bad, where in (
+        ({"at": datetime.now(UTC)}, "data.at"),
+        ({"n": float("nan")}, "data.n"),
+        ({"t": "\udcff"}, "data.t"),
+        ({"s": {1, 2}}, "data.s"),
+    ):
+        with pytest.raises(Unsendable) as refused:
+            await leader.propose({"op": "put", "kind": "k", "id": "bad", "data": bad})
+        assert refused.value.where == where
+    assert leader.last_index == last
+    await leader.propose(put("after", "x"))
+    await run(clock, net, 5)
+    assert all(s.get("k", "after") == {"v": "x"} for s in stores.values())
+    assert leaders(net) == [leader] and leader.term == term
+
+
+async def test_why_a_follower_gets_nothing_is_logged_once_per_cause(caplog):
+    clock, net, _ = cluster(3)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    broken = next(n for n in net.nodes if n != leader.id)
+    quick = leader.transport
+    failing = {"on": True}
+
+    class Broken:
+        async def vote(self, peer, req):
+            return await quick.vote(peer, req)
+
+        async def snapshot(self, peer, req):
+            return await quick.snapshot(peer, req)
+
+        async def append(self, peer, req):
+            if peer == broken and failing["on"]:
+                raise TypeError("cannot send this")
+            return await quick.append(peer, req)
+
+    leader.transport = Broken()
+    with caplog.at_level("INFO", logger="opstend.cluster.consensus"):
+        for _ in range(10):
+            clock.t += 0.5
+            await leader.tick()
+        failing["on"] = False
+        for _ in range(3):
+            clock.t += 0.5
+            await leader.tick()
+    said = [r.getMessage() for r in caplog.records]
+    assert said.count(f"a message to {broken} did not arrive: TypeError: cannot send this") == 1
+    assert said.count(f"{broken} answers again") == 1
