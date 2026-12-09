@@ -2992,6 +2992,7 @@
  "linked in {file}": "collegata in {file}",
  "named by you": "indicata da te",
  "shortened": "accorciata",
+ "{count} character": "{count} carattere",
  "{count} characters": "{count} caratteri",
  "{host} could not be found.": "{host} non è stato trovato.",
  "{host} is not a public address.": "{host} non è un indirizzo pubblico.",
@@ -3591,5 +3592,6 @@
  "This application may use your AI subscriptions, and the credit behind them, as well as the models of this machine.": "Questa applicazione può usare i tuoi abbonamenti di IA e il credito che c'è dietro, oltre ai modelli di questa macchina.",
  "This application may use your AI subscriptions and cloud models, and the credit behind them, as well as the models of this machine.": "Questa applicazione può usare i tuoi abbonamenti di IA e i modelli nel cloud, e il credito che c'è dietro, oltre ai modelli di questa macchina.",
  "What the application may use of the {service} service has changed": "Ciò che l'applicazione può usare del servizio {service} è cambiato",
- "This website requires a proxy, which cannot use the checked address. Paste the documentation instead.": "Questo sito web richiede un proxy che non può usare l’indirizzo verificato. Incolla la documentazione."
+ "This website requires a proxy, which cannot use the checked address. Paste the documentation instead.": "Questo sito web richiede un proxy che non può usare l’indirizzo verificato. Incolla la documentazione.",
+ "Update OpsTend on these nodes before reading web documentation: {names}.": "Aggiorna OpsTend su questi nodi prima di leggere la documentazione sul web: {names}."
 }

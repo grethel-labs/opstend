@@ -201,6 +201,7 @@ function AdapterFacts({ adapter }: { adapter: Draft }) {
 
 export function BuildDetail({ id }: { id: string }) {
   const t = useT();
+  const tn = useTn();
   const words = useWords();
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
@@ -245,7 +246,7 @@ export function BuildDetail({ id }: { id: string }) {
           {data.pages.map((p) => (
             <div key={p.url} className="item">
               <div className="row between"><a href={p.url} target="_blank" rel="noreferrer" style={{ overflowWrap: "anywhere" }}>{p.title || p.url}</a><Pill state={p.error ? "failed" : "ok"}>{p.error ? t("Not read") : t("Page read")}</Pill></div>
-              <span className="small muted">{p.found_in ? t("linked in {file}", { file: p.found_in }) : t("named by you")}{p.error ? ` · ${p.error}` : ` · ${t("{count} characters", { count: p.chars })}${p.shortened ? ` · ${t("shortened")}` : ""}`}</span>
+              <span className="small muted">{p.found_in ? t("linked in {file}", { file: p.found_in }) : t("named by you")}{p.error ? ` · ${p.error}` : ` · ${tn("{count} character", "{count} characters", p.chars)}${p.shortened ? ` · ${t("shortened")}` : ""}`}</span>
             </div>
           ))}
         </Card>

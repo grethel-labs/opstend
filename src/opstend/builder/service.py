@@ -105,7 +105,7 @@ class AdapterBuild(Localized):
     notes: str = ""
     # Documentation pages on other web sites. Data for the model only: images they name
     # still need a person, unlike those of the project's own files.
-    pages: list[WebPage] = Field(default_factory=list)
+    pages: list[WebPage] = Field(default_factory=list, exclude_if=lambda pages: not pages)
     hints: list[str] = Field(default_factory=list)  # what the person tells the model
     host_id: str | None = None
     state: BuildState = BuildState.PROPOSED

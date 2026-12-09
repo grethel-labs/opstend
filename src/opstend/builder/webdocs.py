@@ -54,6 +54,9 @@ AGENT = "OpsTend adapter builder (reads documentation)"
 Resolve = Callable[[str, int], Awaitable[list[str]]]
 
 
+FEATURE = "adapter-web-docs"
+
+
 class PageError(ValueError):
     """Why a page was not read, in words for people."""
 

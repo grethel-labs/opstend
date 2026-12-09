@@ -2992,6 +2992,7 @@
  "linked in {file}": "verlinkt in {file}",
  "named by you": "von dir genannt",
  "shortened": "gekürzt",
+ "{count} character": "{count} Zeichen",
  "{count} characters": "{count} Zeichen",
  "{host} could not be found.": "{host} wurde nicht gefunden.",
  "{host} is not a public address.": "{host} ist keine öffentliche Adresse.",
@@ -3591,5 +3592,6 @@
  "This application may use your AI subscriptions, and the credit behind them, as well as the models of this machine.": "Diese Anwendung darf deine KI-Abos und das Guthaben dahinter nutzen, außerdem die Modelle dieser Maschine.",
  "This application may use your AI subscriptions and cloud models, and the credit behind them, as well as the models of this machine.": "Diese Anwendung darf deine KI-Abos und Cloud-Modelle und das Guthaben dahinter nutzen, außerdem die Modelle dieser Maschine.",
  "What the application may use of the {service} service has changed": "Was die Anwendung vom Dienst {service} nutzen darf, hat sich geändert",
- "This website requires a proxy, which cannot use the checked address. Paste the documentation instead.": "Diese Webseite braucht einen Proxy, der die geprüfte Adresse nicht verwenden kann. Füge die Dokumentation ein."
+ "This website requires a proxy, which cannot use the checked address. Paste the documentation instead.": "Diese Webseite braucht einen Proxy, der die geprüfte Adresse nicht verwenden kann. Füge die Dokumentation ein.",
+ "Update OpsTend on these nodes before reading web documentation: {names}.": "Aktualisiere OpsTend auf diesen Knoten, bevor du Dokumentation aus dem Web liest: {names}."
 }

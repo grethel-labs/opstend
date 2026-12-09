@@ -14,7 +14,7 @@ from opstend.builder.draft import named_images
 from opstend.builder.service import AdapterBuild, BuildState, Note, WebPage, slug
 from opstend.builder.sources import MAX_NOTES, SourceError
 from opstend.core.jobs import Job, Step
-from opstend.core.models import Platform
+from opstend.core.models import NodeState, Platform
 from opstend.i18n import tr
 from opstend.workloads.catalog import AdapterStatus, localized
 
@@ -184,6 +184,20 @@ def routes(
                     422, tr("{url}: {problem}", url=url.strip()[:100], problem=str(exc))
                 ) from exc
         pages = await read_pages(body.pages, files if body.readme_links else {})
+        if pages and not rt.demo:
+            old = sorted(
+                node.name
+                for node in rt.fleet().nodes()
+                if node.state != NodeState.LEFT and webdocs.FEATURE not in node.features
+            )
+            if old:
+                raise HTTPException(
+                    409,
+                    tr(
+                        "Update OpsTend on these nodes before reading web documentation: {names}.",
+                        names=", ".join(old),
+                    ),
+                )
         if body.host and not any(
             h.id == body.host and h.platform == Platform.LINUX for h in rt.fleet().hosts()
         ):
