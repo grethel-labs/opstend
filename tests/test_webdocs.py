@@ -112,6 +112,12 @@ async def test_the_connection_goes_to_the_checked_address_under_the_page_name():
     assert got.title == "Install" and got.text.startswith("# Install")
 
 
+async def test_a_configured_proxy_never_replaces_the_checked_address(monkeypatch):
+    monkeypatch.setattr("opstend.builder.webdocs._proxy_for", lambda *_: "http://proxy.example")
+    with pytest.raises(PageError, match="cannot use the checked address"):
+        await fetch("https://docs.example.org/install", lookup)
+
+
 async def test_redirects_are_checked_again():
     def answer(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/to-inside":
@@ -298,7 +304,7 @@ def test_the_person_sees_which_pages_were_read(client):
 
 
 def test_a_page_address_that_cannot_be_read_is_refused_before_anything_starts(client):
-    for bad in ("file:///etc/passwd", "http://localhost:8080/"):
+    for bad in ("file:///etc/passwd", "http://localhost:8080/", "http://127.0.0.1/"):
         r = client.post("/api/adapter-builds", json={"name": "x", "notes": "y", "pages": [bad]})
         assert r.status_code == 422 and bad[:20] in r.json()["detail"]
     many = [f"https://docs.example.org/{i}" for i in range(webdocs.MAX_PAGES + 1)]

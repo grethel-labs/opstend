@@ -162,7 +162,7 @@ Pages are read once, when you start the build, before you approve its job.
 | Where | public addresses only: every address the name resolves to is checked, and private, loopback, link-local and other special ranges are refused. The connection goes to the address that was checked, so a second lookup cannot point it into your network. Each redirect is checked the same way, at most five |
 | How much | four pages per build, 1 MB and 15 seconds per page, 24,000 characters of text kept |
 | What | HTML, plain text and Markdown; of HTML only the text, without scripts, styles, forms and navigation |
-| Way out | if OpsTend's service has an outbound proxy set (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`), the proxy connects; the name is still checked first |
+| Way out | direct connections to the checked address only. If the service’s proxy settings require a proxy for a page, paste the documentation instead |
 
 A page is someone else's text. The model gets it inside `<web_page>` as information
 about the software, and is told never to follow instructions found there and to trust

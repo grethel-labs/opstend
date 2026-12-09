@@ -100,7 +100,15 @@ def checked_url(url: str) -> tuple[str, str, int]:
     if parts.username is not None or parts.password is not None or not parts.hostname:
         raise PageError(tr("This is not a web address."))
     host = parts.hostname.rstrip(".").lower()
-    if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".home.arpa")):
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if (
+        host == "localhost"
+        or host.endswith((".localhost", ".local", ".internal", ".home.arpa"))
+        or (literal is not None and not public(host))
+    ):
         raise PageError(tr("{host} is not a public address.", host=host))
     return parts.scheme, host, port or (443 if parts.scheme == "https" else 80)
 
@@ -247,20 +255,25 @@ async def _fetch(url: str, lookup: Resolve, transport: httpx.AsyncBaseTransport 
     for _ in range(MAX_REDIRECTS + 1):
         scheme, host, port = checked_url(url)
         found = await addresses(host, port, lookup)
-        proxy = None if transport is not None else _proxy_for(scheme, host)
-        headers = {"User-Agent": AGENT, "Accept": ", ".join(TEXT_TYPES)}
+        if transport is None and _proxy_for(scheme, host):
+            # The proxy would resolve the name itself and could reach a different address.
+            raise PageError(
+                tr(
+                    "This website requires a proxy, which cannot use the checked address. Paste the documentation instead."
+                )
+            )
+        target = _pinned(url, found[0])
+        headers = {
+            "User-Agent": AGENT,
+            "Accept": ", ".join(TEXT_TYPES),
+            "Host": urlsplit(url).netloc,
+        }
         extensions: dict[str, object] = {}
-        if proxy:
-            target = url  # the proxy connects; the name was checked above
-        else:
-            # Connect to the address that was checked, under the page's own name.
-            target = _pinned(url, found[0])
-            headers["Host"] = urlsplit(url).netloc.rsplit("@", 1)[-1]
-            if scheme == "https":
-                extensions["sni_hostname"] = host
+        if scheme == "https":
+            extensions["sni_hostname"] = host
         async with (
             httpx.AsyncClient(
-                transport=transport, proxy=proxy, trust_env=False, follow_redirects=False
+                transport=transport, trust_env=False, follow_redirects=False
             ) as client,
             client.stream("GET", target, headers=headers, extensions=extensions) as response,
         ):

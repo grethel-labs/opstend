@@ -3590,5 +3590,6 @@
  "{name} runs without a service it uses": "{name} fonctionne sans un service qu'elle utilise",
  "This application may use your AI subscriptions, and the credit behind them, as well as the models of this machine.": "Cette application peut utiliser vos abonnements d'IA et le crédit qui les soutient, ainsi que les modèles de cette machine.",
  "This application may use your AI subscriptions and cloud models, and the credit behind them, as well as the models of this machine.": "Cette application peut utiliser vos abonnements d'IA et des modèles dans le cloud, et le crédit qui les soutient, ainsi que les modèles de cette machine.",
- "What the application may use of the {service} service has changed": "Ce que l'application peut utiliser du service {service} a changé"
+ "What the application may use of the {service} service has changed": "Ce que l'application peut utiliser du service {service} a changé",
+ "This website requires a proxy, which cannot use the checked address. Paste the documentation instead.": "Ce site web nécessite un proxy qui ne peut pas utiliser l’adresse vérifiée. Collez la documentation."
 }
