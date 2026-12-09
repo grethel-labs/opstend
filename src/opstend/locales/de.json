@@ -3654,5 +3654,9 @@
  "{count} known vulnerabilities": "{count} bekannte Schwachstellen",
  "{count} known vulnerability": "{count} bekannte Schwachstelle",
  "The build stopped after {minutes} minute.": "Der Bau wurde nach {minutes} Minute beendet.",
- "The removal of {id} is still in progress. Try again when it has finished.": "{id} wird noch entfernt. Versuch es erneut, sobald die Entfernung abgeschlossen ist."
+ "The removal of {id} is still in progress. Try again when it has finished.": "{id} wird noch entfernt. Versuch es erneut, sobald die Entfernung abgeschlossen ist.",
+ "Make a key for a client": "Schlüssel für einen Client erzeugen",
+ "Switch off a client's key": "Schlüssel eines Clients abschalten",
+ "Takes the client's name (small letters, digits, dashes) as its argument. Prints a key for that client alone on the first line, once; the gateway keeps only its hash. OpsTend runs it for an application that uses this service.": "Nimmt den Namen des Clients (Kleinbuchstaben, Ziffern, Bindestriche) als Argument. Gibt einmal einen Schlüssel für genau diesen Client in der ersten Zeile aus; das Gateway behält nur seinen Hash. OpsTend führt das für eine Anwendung aus, die diesen Dienst nutzt.",
+ "Takes the client's name as its argument. The key is refused from the next request on, with no restart; no other key is touched. A name without a key is no error.": "Nimmt den Namen des Clients als Argument. Der Schlüssel wird ab der nächsten Anfrage abgelehnt, ohne Neustart; kein anderer Schlüssel wird berührt. Ein Name ohne Schlüssel ist kein Fehler."
 }

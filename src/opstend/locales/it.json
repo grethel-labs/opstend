@@ -3654,5 +3654,9 @@
  "{count} known vulnerabilities": "{count} vulnerabilità note",
  "{count} known vulnerability": "{count} vulnerabilità nota",
  "The build stopped after {minutes} minute.": "La compilazione si è interrotta dopo {minutes} minuto.",
- "The removal of {id} is still in progress. Try again when it has finished.": "La rimozione di {id} è ancora in corso. Riprova quando è terminata."
+ "The removal of {id} is still in progress. Try again when it has finished.": "La rimozione di {id} è ancora in corso. Riprova quando è terminata.",
+ "Make a key for a client": "Crea una chiave per un client",
+ "Switch off a client's key": "Disattiva la chiave di un client",
+ "Takes the client's name (small letters, digits, dashes) as its argument. Prints a key for that client alone on the first line, once; the gateway keeps only its hash. OpsTend runs it for an application that uses this service.": "Prende come argomento il nome del client (lettere minuscole, cifre, trattini). Stampa una volta, sulla prima riga, una chiave solo per quel client; il gateway conserva solo il suo hash. OpsTend la esegue per un'applicazione che usa questo servizio.",
+ "Takes the client's name as its argument. The key is refused from the next request on, with no restart; no other key is touched. A name without a key is no error.": "Prende come argomento il nome del client. La chiave viene rifiutata dalla richiesta successiva, senza riavvio; nessun'altra chiave viene toccata. Un nome senza chiave non è un errore."
 }
