@@ -220,9 +220,9 @@ pillars:
         - A curated catalog; each adapter describes settings, resources, devices, network access and health checks. The checks drive monitoring and repair.
         - Without AI, a first draft from a repository's container files, made with fixed rules.
         - Adapters carry what is needed to run the software later - which data to back up, how far updates may go and which maintenance commands it offers. Settings can be changed afterwards, tried on a copy of the data first.
+        - The build reads documentation pages on other web sites that the person names or the README links to - public addresses only, as text, for the model as information, never as instructions.
       missing:
         - Software that has to be built from source; adapters use published container images.
-        - Reading documentation on other web sites; paste what matters into the build.
     de:
       title: Jede Software über Adapter, mit KI gebaut
       short: Ein Adapter verbindet eine Software mit OpsTend, sodass sie sich wie alles andere installieren, überwachen, aktualisieren, sichern, steuern und anpassen lässt. Die KI schreibt ihn.
@@ -231,9 +231,9 @@ pillars:
         - Ein gepflegter Katalog; jeder Adapter beschreibt Einstellungen, Ressourcen, Geräte, Netzzugriff und Prüfungen. Die Prüfungen steuern Überwachung und Reparatur.
         - Ohne KI ein erster Entwurf aus den Container-Dateien eines Repositorys, nach festen Regeln erstellt.
         - Adapter bringen mit, was die Software später braucht - welche Daten gesichert werden, wie weit Updates gehen dürfen und welche Wartungsbefehle sie anbietet. Einstellungen lassen sich nachträglich ändern und werden vorher an einer Datenkopie erprobt.
+        - Der Bau liest Dokumentationsseiten auf anderen Webseiten, die der Mensch nennt oder auf die das README verweist - nur öffentliche Adressen, als Text, für das Modell als Information, nie als Anweisung.
       missing:
         - Software, die erst aus Quellcode gebaut werden muss; Adapter nutzen veröffentlichte Container-Images.
-        - Dokumentation auf anderen Webseiten lesen; das Wichtige fügst du in den Bau ein.
     fr:
       title: "N'importe quel logiciel, grâce à des adaptateurs écrits par l'IA"
       short: "Un adaptateur relie un logiciel à OpsTend, pour qu'il puisse être installé, surveillé, mis à jour, sauvegardé, piloté et adapté comme tout le reste. L'IA l'écrit."
@@ -242,9 +242,9 @@ pillars:
         - "Un catalogue sélectionné ; chaque adaptateur décrit paramètres, ressources, appareils, accès réseau et vérifications de santé. Les vérifications pilotent la surveillance et la réparation."
         - "Sans IA, un premier brouillon à partir des fichiers de conteneur d'un dépôt, fait selon des règles fixes."
         - "Les adaptateurs portent ce qu'il faut pour faire tourner le logiciel ensuite - quelles données sauvegarder, jusqu'où les mises à jour peuvent aller et quelles commandes de maintenance il propose. Les paramètres peuvent être modifiés après coup, d'abord essayés sur une copie des données."
+        - "La construction lit des pages de documentation sur d'autres sites web que la personne indique ou vers lesquelles renvoie le README - uniquement des adresses publiques, en texte, pour le modèle comme information, jamais comme instructions."
       missing:
         - "Les logiciels qui doivent être compilés depuis les sources ; les adaptateurs utilisent des images de conteneur publiées."
-        - "La lecture de documentation sur d'autres sites web ; collez l'essentiel dans la construction."
     it:
       title: "Qualsiasi software, tramite adattatori scritti dall'IA"
       short: "Un adattatore collega un software a OpsTend, così che possa essere installato, monitorato, aggiornato, salvato, controllato e adattato come tutto il resto. Lo scrive l'IA."
@@ -253,9 +253,9 @@ pillars:
         - "Un catalogo selezionato; ogni adattatore descrive impostazioni, risorse, dispositivi, accesso alla rete e verifiche di salute. Le verifiche guidano monitoraggio e riparazione."
         - "Senza IA, una prima bozza dai file dei container di un repository, fatta con regole fisse."
         - "Gli adattatori contengono ciò che serve per far girare il software in seguito - quali dati salvare, fin dove possono arrivare gli aggiornamenti e quali comandi di manutenzione offre. Le impostazioni si possono cambiare dopo, provandole prima su una copia dei dati."
+        - "La build legge pagine di documentazione su altri siti web indicate dalla persona o collegate dal README - solo indirizzi pubblici, come testo, per il modello come informazione, mai come istruzioni."
       missing:
         - "Software che deve essere compilato dai sorgenti; gli adattatori usano immagini di container pubblicate."
-        - "La lettura della documentazione su altri siti web; incolla ciò che conta nella build."
     es:
       title: "Cualquier software, mediante adaptadores escritos por IA"
       short: "Un adaptador conecta un software con OpsTend, para que se pueda instalar, vigilar, actualizar, copiar, controlar y adaptar como todo lo demás. Lo escribe la IA."
@@ -264,9 +264,9 @@ pillars:
         - "Un catálogo seleccionado; cada adaptador describe ajustes, recursos, dispositivos, acceso a la red y comprobaciones de salud. Las comprobaciones guían la vigilancia y la reparación."
         - "Sin IA, un primer borrador a partir de los archivos de contenedor de un repositorio, hecho con reglas fijas."
         - "Los adaptadores llevan lo necesario para ejecutar el software después: qué datos copiar, hasta dónde pueden llegar las actualizaciones y qué comandos de mantenimiento ofrece. Los ajustes se pueden cambiar después, probándolos primero en una copia de los datos."
+        - "La construcción lee páginas de documentación en otros sitios web que la persona indica o que enlaza el README - solo direcciones públicas, como texto, para el modelo como información, nunca como instrucciones."
       missing:
         - "Software que hay que compilar desde el código fuente; los adaptadores usan imágenes de contenedor publicadas."
-        - "La lectura de documentación en otros sitios web; pega lo importante en la construcción."
 
   - id: isolation
     status: works

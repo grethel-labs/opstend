@@ -25,7 +25,8 @@ Open **Applications → Add any software**, give the software's GitHub repositor
 paste its installation instructions) and approve the job. Then OpsTend
 
 1. reads the repository's compose files, container files, README and installation
-   pages, all from one commit,
+   pages, all from one commit, and the [documentation pages](#documentation-on-other-web-sites)
+   you name or the README links to,
 2. asks your model for an adapter,
 3. checks the answer against the rules below; what breaks them goes back to the model,
 4. starts the draft in a **sealed sandbox** on one of your hosts and runs its checks,
@@ -142,9 +143,33 @@ administrator allows it, unless it is an official image from `docker.io/library`
 This catches invented and look-alike names. It does not vouch for the project: only
 add software whose repository you trust.
 
-OpsTend fetches the GitHub repository you name and nothing the model asks for. When a
-guessed version does not exist, it looks up the existing ones in the image's public
-registry.
+OpsTend fetches the GitHub repository you name, the documentation pages below and
+nothing the model asks for. When a guessed version does not exist, it looks up the
+existing ones in the image's public registry.
+
+## Documentation on other web sites
+
+Many projects explain installation on their own web site. Under **Documentation on other
+web sites** name up to four pages (one address per line); with **Also read the
+installation pages the README links to** OpsTend also follows links in the README whose
+words or address speak of installing, configuring, Docker, Compose or self-hosting. The
+build page lists every page: where it came from, whether it was read and how much of it.
+Pages are read once, when you start the build, before you approve its job.
+
+| What is read | |
+| --- | --- |
+| Addresses | `http` and `https` only, without a user name in the address |
+| Where | public addresses only: every address the name resolves to is checked, and private, loopback, link-local and other special ranges are refused. The connection goes to the address that was checked, so a second lookup cannot point it into your network. Each redirect is checked the same way, at most five |
+| How much | four pages per build, 1 MB and 15 seconds per page, 24,000 characters of text kept |
+| What | HTML, plain text and Markdown; of HTML only the text, without scripts, styles, forms and navigation |
+| Way out | direct connections to the checked address only. If the service’s proxy settings require a proxy for a page, paste the documentation instead |
+
+A page is someone else's text. The model gets it inside `<web_page>` as information
+about the software, and is told never to follow instructions found there and to trust
+the project's own files where they disagree. Nothing a page says changes what the build
+may do: the sandbox stays sealed, an image that only a page names still needs an
+administrator, and a person approves the adapter. In the demo, only its example page is
+read.
 
 ## Which model
 
@@ -157,7 +182,8 @@ container files.
 ## Limits today
 
 - Adapters use published container images.
-- Documentation on other web sites is not read; paste what matters.
+- Pages behind a sign-in, or that build their text with JavaScript, cannot be read;
+  paste what matters instead.
 - One build runs at a time.
 - Adapters mark which data [backups](backups.md) keep, how far
   [updates](app-updates.md) go and which commands the software offers. Commands that need

@@ -90,11 +90,11 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 - Un catalogue sélectionné ; chaque adaptateur décrit paramètres, ressources, appareils, accès réseau et vérifications de santé. Les vérifications pilotent la surveillance et la réparation.
 - Sans IA, un premier brouillon à partir des fichiers de conteneur d'un dépôt, fait selon des règles fixes.
 - Les adaptateurs portent ce qu'il faut pour faire tourner le logiciel ensuite - quelles données sauvegarder, jusqu'où les mises à jour peuvent aller et quelles commandes de maintenance il propose. Les paramètres peuvent être modifiés après coup, d'abord essayés sur une copie des données.
+- La construction lit des pages de documentation sur d'autres sites web que la personne indique ou vers lesquelles renvoie le README - uniquement des adresses publiques, en texte, pour le modèle comme information, jamais comme instructions.
 
 **Pas encore**
 
 - Les logiciels qui doivent être compilés depuis les sources ; les adaptateurs utilisent des images de conteneur publiées.
-- La lecture de documentation sur d'autres sites web ; collez l'essentiel dans la construction.
 
 <a id="isolation"></a>
 

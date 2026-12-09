@@ -89,11 +89,11 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - Un catalogo selezionato; ogni adattatore descrive impostazioni, risorse, dispositivi, accesso alla rete e verifiche di salute. Le verifiche guidano monitoraggio e riparazione.
 - Senza IA, una prima bozza dai file dei container di un repository, fatta con regole fisse.
 - Gli adattatori contengono ciò che serve per far girare il software in seguito - quali dati salvare, fin dove possono arrivare gli aggiornamenti e quali comandi di manutenzione offre. Le impostazioni si possono cambiare dopo, provandole prima su una copia dei dati.
+- La build legge pagine di documentazione su altri siti web indicate dalla persona o collegate dal README - solo indirizzi pubblici, come testo, per il modello come informazione, mai come istruzioni.
 
 **Non ancora**
 
 - Software che deve essere compilato dai sorgenti; gli adattatori usano immagini di container pubblicate.
-- La lettura della documentazione su altri siti web; incolla ciò che conta nella build.
 
 <a id="isolation"></a>
 

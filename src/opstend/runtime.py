@@ -38,6 +38,7 @@ from opstend import (
     webpush,
 )
 from opstend.adapters.runner import Runner
+from opstend.builder import webdocs
 from opstend.builder.service import MIN_CONTEXT, Builder
 from opstend.cluster import (
     certificates,
@@ -138,6 +139,7 @@ FEATURES = [
     datakey.FEATURE,
     PSK_FEATURE,
     uses.FEATURE,
+    webdocs.FEATURE,
     selfupdate.RUNTIME_FEATURE,
     secretstore.FEATURE,
 ]

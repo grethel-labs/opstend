@@ -62,6 +62,17 @@ class Note(Localized):
     text: str
 
 
+class WebPage(Localized):
+    """A documentation page read for the build: who asked for it, and what came of it."""
+
+    url: str
+    found_in: str = ""  # "" when the person named it, else the file that links to it
+    title: str = ""
+    text: str = ""
+    error: str = ""
+    shortened: bool = False
+
+
 class Check(Localized):
     name: str
     ok: bool = False
@@ -92,6 +103,9 @@ class AdapterBuild(Localized):
     revision: str | None = None
     files: dict[str, str] = Field(default_factory=dict)
     notes: str = ""
+    # Documentation pages on other web sites. Data for the model only: images they name
+    # still need a person, unlike those of the project's own files.
+    pages: list[WebPage] = Field(default_factory=list, exclude_if=lambda pages: not pages)
     hints: list[str] = Field(default_factory=list)  # what the person tells the model
     host_id: str | None = None
     state: BuildState = BuildState.PROPOSED
@@ -126,6 +140,15 @@ def slug(text: str, taken: set[str]) -> str:
     return candidate
 
 
+# Tags around untrusted material. Its text cannot open or close one of them.
+DATA_TAGS = re.compile(r"(?i)</?\s*(project_file|pasted_notes|web_page|sandbox_result)")
+PAGE = "web page "
+
+
+def defused(text: str) -> str:
+    return DATA_TAGS.sub("<_", text)
+
+
 def material_prompt(build: AdapterBuild, budget: int) -> str:
     parts = [f"Write the adapter for this software: {build.name}."]
     if build.repo:
@@ -133,11 +156,16 @@ def material_prompt(build: AdapterBuild, budget: int) -> str:
     files = dict(build.files)
     if build.notes:
         files = {"pasted notes": build.notes, **files}
-    for path, text in fit(files, budget).items():
-        # The closing tag cannot be forged by the file itself.
-        safe = re.sub(r"(?i)</?(project_file|pasted_notes|sandbox_result)", "<_", text)
+    # Pages come last: the project's own files matter more.
+    pages = {f"{PAGE}{p.url}": p.text for p in build.pages if p.text}
+    for path, text in fit({**files, **pages}, budget).items():
+        safe = defused(text)
+        if path.startswith(PAGE):
+            address = defused(path.removeprefix(PAGE)).replace('"', "%22")
+            parts.append(f'<web_page address="{address}">\n{safe}\n</web_page>')
+            continue
         tag = "pasted_notes" if path == "pasted notes" else "project_file"
-        attribute = "" if tag == "pasted_notes" else f' path="{path}"'
+        attribute = "" if tag == "pasted_notes" else f' path="{defused(path)}"'
         parts.append(f"<{tag}{attribute}>\n{safe}\n</{tag}>")
     # Outside the tags: these come from the person, not from the project.
     parts += [f"The person who asked for this adapter says: {hint}" for hint in build.hints]
@@ -152,7 +180,7 @@ def feedback(attempt: Attempt) -> str:
     if attempt.report and attempt.verdict == "invalid":
         lines.append(attempt.report.strip())
     elif attempt.report:
-        safe = re.sub(r"(?i)</?(project_file|pasted_notes|sandbox_result)", "<_", attempt.report)
+        safe = defused(attempt.report)
         lines.append(f"The sandbox ran the draft.\n<sandbox_result>\n{safe}\n</sandbox_result>")
     lines.append(
         "Find the cause and answer with one or two sentences about what you change, "
@@ -509,4 +537,13 @@ def adapter_yaml(adapter: Adapter) -> str:
     return yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
 
 
-__all__ = ["KIND", "AdapterBuild", "Attempt", "BuildState", "Builder", "adapter_yaml", "slug"]
+__all__ = [
+    "KIND",
+    "AdapterBuild",
+    "Attempt",
+    "BuildState",
+    "Builder",
+    "WebPage",
+    "adapter_yaml",
+    "slug",
+]

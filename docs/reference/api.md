@@ -2028,6 +2028,8 @@ Body (`NewBuild`):
 | `name` | string |  |  |
 | `host` | string |  |  |
 | `attempts` | integer | `5` |  |
+| `pages` | list of string |  |  |
+| `readme_links` | boolean | `true` |  |
 
 ### `GET /api/adapter-builds/{build_id}`
 

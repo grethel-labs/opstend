@@ -28,7 +28,7 @@ ONE = {"en": {1}, "de": {1}, "es": {1}, "fr": {0, 1}, "it": {1}}
 # language; every other pair of translations must differ, or the form for one thing
 # was not translated.
 SAME = {
-    "de": {"node", "signing key", "transmission error"},
+    "de": {"character", "node", "signing key", "transmission error"},
     "es": {"CPU"},
     "fr": {"CPU"},
     "it": {"CPU", "client", "core", "host", "token"},

@@ -69,7 +69,7 @@ from opstend.api.auth import (
     parse_api_token,
 )
 from opstend.api.names import by_id_or_name
-from opstend.builder import sources
+from opstend.builder import sources, webdocs
 from opstend.cluster import placement, rollout
 from opstend.cluster.consensus import NotLeader
 from opstend.cluster.enrollment import EnrollmentError
@@ -276,8 +276,29 @@ volumes:
   pgdata: {}
 """,
         ".env.example": "API_TOKEN=\nDB_PASSWORD=\nTZ=Europe/Berlin\n",
+        "README.md": "# Weather station\n\nSee the [installation guide]"
+        "(https://docs.example.org/weather-station/install).\n",
     },
 }
+
+
+# A documentation page in the demo, which reads no other web site.
+DEMO_PAGES = {
+    "https://docs.example.org/weather-station/install": webdocs.Fetched(
+        url="https://docs.example.org/weather-station/install",
+        title="Weather station - installation",
+        text="# Installation\n\nThe web interface listens on port 8080 and answers /health.\n"
+        "Set API_TOKEN to the token of your weather service.",
+    )
+}
+
+
+async def demo_page(url: str) -> webdocs.Fetched:
+    """The demo reads no other web site: only its own example page."""
+    found = DEMO_PAGES.get(url.strip())
+    if found is None:
+        raise webdocs.PageError(tr("The demo reads no other web sites."))
+    return found
 
 
 async def fetch_repo(url: str) -> tuple[dict[str, str], str | None]:
@@ -1725,7 +1746,9 @@ def build_app(rt: Runtime) -> FastAPI:
         return await fetch_repo(url)
 
     workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files, interactive)
-    builds_api.routes(app, rt, viewer, operator, dump, repo_files)
+    builds_api.routes(
+        app, rt, viewer, operator, dump, repo_files, demo_page if rt.demo else webdocs.fetch
+    )
     notifications_api.routes(
         app, rt, admin, person, lambda key: sessions.allow_login(key, limit=30)
     )
