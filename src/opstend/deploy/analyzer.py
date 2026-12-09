@@ -266,7 +266,7 @@ def from_manifests(files: dict[str, str], name: str) -> WorkloadSpec | None:
                 confidence=0.5,
                 notes=[
                     tr(
-                        "Detected a {note}. OpsTend generates a Containerfile for the build.",
+                        "Detected a {note}. The repository has no Containerfile to build it from; add one, or use a published image.",
                         note=note,
                     )
                 ],

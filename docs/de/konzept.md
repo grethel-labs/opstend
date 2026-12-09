@@ -91,10 +91,11 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Ohne KI ein erster Entwurf aus den Container-Dateien eines Repositorys, nach festen Regeln erstellt.
 - Adapter bringen mit, was die Software später braucht - welche Daten gesichert werden, wie weit Updates gehen dürfen und welche Wartungsbefehle sie anbietet. Einstellungen lassen sich nachträglich ändern und werden vorher an einer Datenkopie erprobt.
 - Der Bau liest Dokumentationsseiten auf anderen Webseiten, die der Mensch nennt oder auf die das README verweist - nur öffentliche Adressen, als Text, für das Modell als Information, nie als Anweisung.
+- Veröffentlicht ein Projekt kein Image, baut OpsTend es aus dem Containerfile des Repositorys bei einem genauen Commit, abgeschottet und nur mit Zugang zu Hosts, die ein Mensch über einen Ausgangs-Proxy erlaubt hat. Das Image wird geprüft, läuft über seine ID und reist über OpsTends eigene Verbindung zwischen Hosts; neuere Release-Tags werden als Updates angeboten, gebaut und vorher an einer Kopie erprobt. Build, Sandbox-Start und Image-Übertragung wurden auf zwei Linux-Knoten im Labor getestet.
 
 **Noch nicht**
 
-- Software, die erst aus Quellcode gebaut werden muss; Adapter nutzen veröffentlichte Container-Images.
+- Aus Quellcode gebaute Images kommen nur aus öffentlichen GitHub-Repositorys und passen nur zur Prozessorarchitektur des Hosts, der sie baut.
 
 <a id="isolation"></a>
 

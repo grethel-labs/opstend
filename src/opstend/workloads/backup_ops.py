@@ -142,6 +142,8 @@ class BackupOps:
         self.side = side
         self.restore_checks = restore_checks
         self.adapters = adapters or load_builtin
+        # Images built from source (opstend.builder.built.Images), set by the backend.
+        self.built: Any = None
         # Tells the job how far a long step is (a first start in a sandbox).
         self.say = say
         # Brings the access of nodes to secrets in OpenBao up to date at once: a sandbox's
@@ -915,6 +917,8 @@ class BackupOps:
         if missing:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        if self.built is not None:  # images built from source come along first
+            await self.built.ensure_workload(target, side.host_id)
         await manager.remove(current, side.runner, purge=False)
         plan = podman_plan(target, target.bind(host.address), devices, peers, start=False)
         await manager.execute(plan, side.runner, self.vault)

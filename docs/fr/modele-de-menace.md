@@ -62,6 +62,11 @@ listes d'interdiction :
   appareil qui soit un disque ou de la mémoire, aucun fichier écrit ou lu sur l'hôte ;
   les options propres à podman qui nomment d'autres programmes ou répertoires sont
   refusées partout ; les secrets arrivent par l'entrée standard ;
+- `podman build` ne construit que le dossier que root a récupéré pour cette
+  construction, dans le réseau de son bac à sable, dans son propre espace de noms
+  utilisateur, avec des limites et des capacités fixes ; les arguments de construction ne
+  nomment que le proxy sortant, les étiquettes seulement la source, la révision et la
+  version OCI, et le nom de l'image commence par `localhost/opstend-built/` ;
 - `cat` lit sept fichiers nommés et les attributs des cartes réseau ; `systemctl` prend
   des noms d'unités, jamais des chemins, et aucun verbe qui écrit des unités ou
   l'environnement ; `ip` n'exécute rien dans d'autres espaces de noms ; `restic` ne fait
@@ -98,6 +103,11 @@ service.
   besoin. Les réponses des sources réseau sont des données : OpsTend ne suit aucune
   redirection, ne reprend aucun texte de leurs erreurs dans ses propres réponses, et une
   source ne peut rien changer qu'elle n'a pas déclaré.
+- **Les logiciels construits depuis les sources.** Leurs étapes de construction
+  exécutent ce que le projet a écrit, isolées comme ci-dessus. La construction ne joint
+  que les hôtes qu'une personne a autorisés, mais ce qu'elle y télécharge et ce que
+  contient le dépôt se retrouvent dans l'image. Ne construis que des logiciels dont tu
+  fais confiance au dépôt ; l'image est analysée comme toute autre.
 - **Une faille du noyau** qui s'échappe d'un conteneur brise l'isolation des
   applications. Gardez les machines à jour (OpsTend le fait) et faites tourner dans une
   VM un logiciel auquel vous ne faites pas du tout confiance.

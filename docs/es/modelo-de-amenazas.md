@@ -62,6 +62,11 @@ lo permitido, no de lo prohibido:
   dispositivo que sea un disco o memoria, ningún archivo escrito o leído en el host; las
   opciones propias de podman que nombran otros programas o directorios se rechazan en
   todas partes; los secretos llegan por la entrada estándar;
+- `podman build` compila solo la carpeta que root descargó para esa compilación, en la
+  red de su sandbox, en un espacio de nombres de usuario propio, con límites y
+  capacidades fijos; los argumentos de compilación solo nombran el proxy de salida, las
+  etiquetas solo el origen, la revisión y la versión OCI, y el nombre de la imagen empieza
+  por `localhost/opstend-built/`;
 - `cat` lee siete archivos nombrados y los atributos de las tarjetas de red; `systemctl`
   acepta nombres de unidades, nunca rutas, y ningún verbo que escriba unidades o el
   entorno; `ip` no ejecuta nada en otros espacios de nombres; `restic` solo hace copias
@@ -97,6 +102,11 @@ ahora el agente en funcionamiento.
   mínimo que necesita cada tipo de fuente. Las respuestas de las fuentes de red son
   datos: OpsTend no sigue redirecciones, no incluye texto de sus errores en sus propias
   respuestas, y una fuente no puede cambiar nada que no haya declarado.
+- **Software compilado desde el código fuente.** Sus pasos de compilación ejecutan lo
+  que escribió el proyecto, aislados como arriba. La compilación solo alcanza los hosts
+  que una persona permitió, pero lo que descarga de ellos y lo que contiene el
+  repositorio acaban en la imagen. Compila solo software en cuyo repositorio confíes; la
+  imagen se analiza como cualquier otra.
 - **Un fallo del kernel** que escape de un contenedor rompe el aislamiento de las
   aplicaciones. Mantén las máquinas actualizadas (OpsTend lo hace) y ejecuta en una VM el
   software en el que no confíes en absoluto.

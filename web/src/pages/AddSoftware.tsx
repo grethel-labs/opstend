@@ -3,6 +3,7 @@ import { api, type Job } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading, Pill, useJobFlow } from "../components/ui";
 import { go, href, useCan, useData, useLang, useRoute, useT, when, useTn } from "../lib";
+import { sourceLine, type SourceBuildSpec } from "../components/SourceBuild";
 
 type BuildState = "proposed" | "running" | "needs-input" | "passed" | "failed" | "cancelled" | "interrupted";
 type WriterModel = { available: boolean; label: string; local: boolean; reason: string };
@@ -14,18 +15,19 @@ type Attempt = {
 };
 type Draft = {
   id: string; name: string; description: string; status: string; notes: string[];
-  services: { name: string; image: string; ports: { container: number; exposure: string }[]; volumes: { name: string; path: string; backup: boolean }[] }[];
+  services: { name: string; image: string | null; ports: { container: number; exposure: string }[]; volumes: { name: string; path: string; backup: boolean }[] }[];
   settings: { name: string; label: string; type: string; required: boolean; generate: boolean; template: string | null }[];
   devices: { kind: string; reason: string }[]; network: { egress: string; egress_hosts: string[] };
+  build?: SourceBuildSpec | null;
   resources: { cpus: number; memory_mb: number; storage_gb: number }; tests: { name: string }[];
   actions?: { label: string; service: string; command: string[] }[];
 };
 type Page = { url: string; found_in: string; title: string; error: string; chars: number; shortened: boolean };
 type Build = Omit<Summary, "attempts"> & {
   repo: string | null; revision: string | null; files: string[]; pages: Page[]; model: string; message: string; host_name: string | null;
-  attempts: Attempt[]; unknown_images: string[]; requested_by: string; adapter: Draft | null;
+  attempts: Attempt[]; unknown_images: string[]; unknown_hosts?: string[]; requested_by: string; adapter: Draft | null;
 };
-type RuleDraft = { adapter: { id: string; name: string; origin: string | null; notes: string[]; services: { name: string }[]; settings: unknown[] }; questions: string[] };
+type RuleDraft = { adapter: { id: string; name: string; origin: string | null; notes: string[]; services: { name: string }[]; settings: unknown[]; build?: SourceBuildSpec | null }; questions: string[] };
 
 const BUILD_PILL: Record<BuildState, string> = { proposed: "previewed", running: "verifying", "needs-input": "scheduled", passed: "ok", failed: "failed", cancelled: "stopped", interrupted: "unknown" };
 const ATTEMPT_PILL: Record<Attempt["verdict"], string> = { writing: "verifying", testing: "verifying", invalid: "failed", "needs-input": "scheduled", failed: "failed", passed: "ok" };
@@ -133,6 +135,7 @@ export function AddSoftware() {
             {draft.questions.map((q) => <div key={q} className="banner warn">{q}</div>)}
             {draft.adapter.notes.map((q) => <div key={q} className="banner">{q}</div>)}
             <p className="small">{t("Services")}: {draft.adapter.services.map((s) => s.name).join(", ")} · {t("Settings")}: {draft.adapter.settings.length}</p>
+            {draft.adapter.build && <p className="small">{t("Built from source")}: <span className="mono">{sourceLine(draft.adapter.build)}</span> · {t("The build may reach")}: {draft.adapter.build.egress_hosts.join(", ") || t("Nothing")}</p>}
             <div><a className="btn primary" href={href(`/apps/install/${draft.adapter.id}`)}>{t("Test in a sandbox")}</a></div>
           </div>
         </Card>
@@ -179,7 +182,8 @@ function AdapterFacts({ adapter }: { adapter: Draft }) {
   const asked = adapter.settings.filter((s) => s.type === "secret" && s.required && !s.generate && !s.template);
   const unseen = adapter.settings.filter((s) => s.type === "secret" && s.generate);
   const rows: [string, string][] = [
-    [t("Images that will run"), adapter.services.map((s) => s.image).join(", ")],
+    [t("Images that will run"), adapter.services.map((s) => s.image ?? t("{service}: built from source", { service: s.name })).join(", ")],
+    ...(adapter.build ? [[t("Built from source"), sourceLine(adapter.build)], [t("The build may reach"), adapter.build.egress_hosts.join(", ") || t("Nothing")]] as [string, string][] : []),
     [t("Reachable in your network"), open.join(", ") || t("Nothing")],
     [t("Internet"), adapter.network.egress === "none" ? t("No internet") : adapter.network.egress_hosts.join(", ")],
     [t("Devices"), adapter.devices.map((d) => d.kind.toUpperCase()).join(", ") || t("None")],
@@ -213,7 +217,8 @@ export function BuildDetail({ id }: { id: string }) {
   if (loadError && !data) return <Card><Empty>{loadError}</Empty></Card>;
   if (!data) return <Loading />;
 
-  const goOn = (allow: string[] = []) => flow.start(async () => (await api.post<{ job: Job }>(`/api/adapter-builds/${encodeURIComponent(id)}/continue`, { allow_images: allow, hint })).job);
+  const goOn = (allow: string[] = [], hosts: string[] = []) => flow.start(async () => (await api.post<{ job: Job }>(`/api/adapter-builds/${encodeURIComponent(id)}/continue`, { allow_images: allow, allow_hosts: hosts, hint })).job);
+  const askedHosts = data.unknown_hosts ?? [];
   async function act(call: () => Promise<unknown>) {
     setError(null);
     try {
@@ -271,6 +276,14 @@ export function BuildDetail({ id }: { id: string }) {
           <ul>{data.unknown_images.map((image) => <li key={image} className="mono">{image}</li>)}</ul>
           {isAdmin ? <button className="btn primary" onClick={() => goOn(data.unknown_images)}>{t("Allow these images and test")}</button>
             : <p className="small muted">{t("Only administrators can allow images.")}</p>}
+        </Card>
+      )}
+
+      {data.state === "needs-input" && askedHosts.length > 0 && (
+        <Card title={t("Hosts the build of the image needs")} sub={t("The image is built from the repository, sealed in. It reaches the internet only through a proxy that lets these hosts through. Check that each one belongs to the project or its packages.")}>
+          <ul>{askedHosts.map((host) => <li key={host} className="mono">{host}</li>)}</ul>
+          {isAdmin ? <button className="btn primary" onClick={() => goOn([], askedHosts)}>{t("Allow these hosts and build")}</button>
+            : <p className="small muted">{t("Only administrators can allow hosts for a build.")}</p>}
         </Card>
       )}
 

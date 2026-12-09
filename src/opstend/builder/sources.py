@@ -138,3 +138,63 @@ def fit(files: dict[str, str], budget: int) -> dict[str, str]:
         out[path] = cut
         left -= min(len(text), share)
     return out
+
+
+def _owner_repo(repository: str) -> tuple[str, str]:
+    match = REPOSITORY.fullmatch(repository.strip())
+    if not match:
+        raise SourceError(tr("Only https://github.com/<owner>/<repo> URLs are supported yet"))
+    owner, repo = (_name(part) for part in match.groups())
+    return owner, repo
+
+
+async def fetch_file(
+    repository: str,
+    commit: str,
+    path: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> str:
+    """One file of a repository at one exact commit (a Containerfile, for a build)."""
+    owner, repo = _owner_repo(repository)
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise SourceError(tr("A build needs the exact commit."))
+    if not re.fullmatch(r"[\w.@+-]+(/[\w.@+-]+)*", path) or ".." in path.split("/"):
+        raise SourceError(tr("{path} is not a path inside the repository.", path=path[:80]))
+    async with httpx.AsyncClient(timeout=20, transport=transport) as client:
+        response = await client.get(
+            f"https://raw.githubusercontent.com/{owner}/{repo}/{commit}/{quote(path)}"
+        )
+    if response.status_code != 200:
+        raise SourceError(tr("{path} is not in the repository.", path=path[:80]))
+    return response.text[:MAX_FILE]
+
+
+async def tags(
+    repository: str, transport: httpx.AsyncBaseTransport | None = None
+) -> list[tuple[str, str]]:
+    """(tag, commit) of a repository's newest tags, as GitHub lists them."""
+    owner, repo = _owner_repo(repository)
+    async with httpx.AsyncClient(timeout=20, transport=transport) as client:
+        response = await client.get(
+            f"https://api.github.com/repos/{owner}/{repo}/tags", params={"per_page": "100"}
+        )
+    if response.status_code != 200:
+        raise SourceError(tr("Repository not found or not public"))
+    out = []
+    for item in response.json() if isinstance(response.json(), list) else []:
+        name = str(item.get("name", ""))
+        sha = str((item.get("commit") or {}).get("sha", ""))
+        if re.fullmatch(r"[0-9a-f]{40}", sha) and re.fullmatch(r"[\w.+-]{1,128}", name):
+            out.append((name, sha))
+    return out
+
+
+async def release(
+    repository: str, transport: httpx.AsyncBaseTransport | None = None
+) -> tuple[str, str] | None:
+    """(tag, commit) of the newest release version, if the project tags any."""
+    from opstend.workloads.registry import newest
+
+    found = dict(await tags(repository, transport))
+    best = newest(list(found), limit=1)
+    return (best[0], found[best[0]]) if best else None

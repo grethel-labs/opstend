@@ -1,0 +1,8 @@
+# Built by tests/integration/test_build_host.py from this repository at the commit under
+# test: a tiny image whose build says what it could reach while it ran.
+FROM docker.io/curlimages/curl:8.16.0
+COPY hello.txt /home/curl_user/hello.txt
+RUN if curl -fsS --max-time 30 -o /dev/null https://github.com/; then echo reached; else echo refused; fi > /home/curl_user/allowed
+RUN if curl -fsS --max-time 8 -o /dev/null https://www.wikipedia.org/; then echo reached; else echo refused; fi > /home/curl_user/other
+RUN if curl -fsS --noproxy '*' --max-time 8 -o /dev/null https://github.com/; then echo reached; else echo refused; fi > /home/curl_user/direct
+CMD ["sh", "-c", "cat /home/curl_user/hello.txt; for f in allowed other direct; do echo \"$f $(cat /home/curl_user/$f)\"; done"]

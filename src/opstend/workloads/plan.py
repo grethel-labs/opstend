@@ -412,7 +412,11 @@ def _device_args(devices: list[HostDevice]) -> list[str]:
 
 
 def image_of(w: Workload, s: ServiceSpec) -> str | None:
-    """What to run: the pinned image if the application has run before, else its tag."""
+    """What to run: the pinned image if the application has run before, else its tag.
+    An image OpsTend built from source runs by its ID: exactly those bytes, from this
+    host's own storage (see `opstend.builder.built`)."""
+    if s.image_id:
+        return s.image_id.removeprefix("sha256:")
     return w.pins.get(s.name) or s.image
 
 
@@ -457,6 +461,8 @@ def service_args(
         "--log-opt",
         "max-size=10m",
     ]
+    if s.image_id:
+        args.append("--pull=never")  # in no registry: it is on this host, or nothing runs
     if s.read_only:
         args += ["--read-only", "--tmpfs=/tmp:rw,size=64m"]
     for v in s.volumes:
@@ -750,7 +756,7 @@ def podman_plan(
                 )
             )
     for s in startup_order(w.services):
-        if image := image_of(w, s):
+        if (image := image_of(w, s)) and not s.image_id:
             plan.append(
                 Command(["podman", "pull", "--quiet", image], tr("Download {image}", image=image))
             )

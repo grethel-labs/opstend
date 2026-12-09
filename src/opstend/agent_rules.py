@@ -397,6 +397,13 @@ def _run_value(name: str, value: str) -> None:
         fields = dict(f.partition("=")[::2] for f in value.split(","))
         kind = fields.get("type", "volume")
         source = fields.get("source") or fields.get("src") or ""
+        if kind == "image":
+            # Only for the scanner: a built image's files, read-only, at one fixed place.
+            if set(fields) != {"type", "source", "target"} or not (
+                re.fullmatch(r"[0-9a-f]{64}", source) and fields["target"] == SCANNED_IMAGE
+            ):
+                raise refuse("an image is mounted only by its ID, for the scanner")
+            return
         if kind not in ("volume", "tmpfs") or (source and not VOLUME_NAME.fullmatch(source)):
             raise refuse("containers may use named volumes, not folders of the host")
     if name == "--device":
@@ -449,6 +456,104 @@ ENTRY_COMMANDS = (
 CONTAINER_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,80}")
 
 
+# Images OpsTend builds from source (see opstend.builder.image): what `podman build` may
+# be given. Each build has its own folder for the source, a network namespace that only
+# reaches its outbound proxy, IDs of its own and no capabilities beyond a container's.
+SCANNED_IMAGE = "/opstend-image"
+BUILD_ROOT = "/var/lib/opstend/builds"
+BUILD_IDS = (1879048192, 65536)
+BUILD_CAPS = {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"}
+BUILD_FLAGS = {
+    "--pull=never", "--http-proxy=false", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+    "--layers=false", "--rm", "--force-rm", "--format=oci", "--no-hosts", "--cpu-period=100000",
+}  # fmt: skip
+BUILD_PROXY_ARGS = {"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"}
+BUILD_NO_PROXY = {"NO_PROXY", "no_proxy"}
+BUILD_LABELS = {
+    "org.opencontainers.image.source", "org.opencontainers.image.revision",
+    "org.opencontainers.image.version", "opstend.build",
+}  # fmt: skip
+BUILD_SOURCE = re.compile(re.escape(BUILD_ROOT) + r"/([a-z0-9][a-z0-9-]{0,40})/src(/[\w.@+-]+)*")
+BUILT_IMAGE = re.compile(
+    r"localhost/opstend-built/[a-z0-9][a-z0-9-]{0,80}:[a-z0-9][a-z0-9_.-]{0,127}"
+)
+
+
+def _in_build(path: str, build: str) -> None:
+    found = BUILD_SOURCE.fullmatch(path)
+    if not found or found.group(1) != build or os.path.normpath(path) != path:
+        raise refuse("podman build reads only the source OpsTend fetched for it")
+
+
+def build_environment(argv: list[str]) -> dict[str, str]:
+    # The overlay driver's ID-mapped mounts can commit host UIDs into image layers.
+    # Keep the fixed user namespace and let storage translate ownership at commit.
+    if argv[:2] == ["podman", "build"]:
+        return {"_CONTAINERS_OVERLAY_DISABLE_IDMAP": "yes"}
+    return {}
+
+
+def _build(args: list[str]) -> None:
+    """`podman build` exactly as `opstend.builder.image.build_command` writes it."""
+    context = args[-1] if args else ""
+    found = BUILD_SOURCE.fullmatch(context)
+    if not found:
+        raise refuse("podman build reads only the source OpsTend fetched for it")
+    build = found.group(1)
+    _in_build(context, build)
+    first, size = BUILD_IDS
+    seen: set[str] = set()
+    for a in args[:-1]:
+        if a in BUILD_FLAGS:
+            seen.add(a)
+            continue
+        name, value = _option(a)
+        if value is None or "\n" in value:
+            raise refuse(f"podman build {name[:40]} is not allowed through the agent")
+        if name == "--network":
+            if not re.fullmatch(r"ns:/run/netns/netns-[0-9a-f-]{8,64}", value):
+                raise refuse("a build runs only in the network OpsTend opened for it")
+        elif name == "--cap-add":
+            if not set(value.split(",")) <= BUILD_CAPS:
+                raise refuse("a build gets no capabilities beyond those of every container")
+        elif name in ("--userns-uid-map", "--userns-gid-map"):
+            if value != f"0:{first}:{size}":
+                raise refuse("a build runs with the IDs OpsTend keeps for builds")
+        elif name == "--memory":
+            if not re.fullmatch(r"[1-9][0-9]{1,5}m", value):
+                raise refuse("--memory takes megabytes")
+        elif name == "--cpu-quota":
+            if not re.fullmatch(r"[1-9][0-9]{3,6}", value):
+                raise refuse("--cpu-quota takes a number")
+        elif name == "--build-arg":
+            key, _, given = value.partition("=")
+            proxy = key in BUILD_PROXY_ARGS and re.fullmatch(
+                r"http://\d{1,3}(\.\d{1,3}){3}:3128", given
+            )
+            if not (proxy or (key in BUILD_NO_PROXY and given == "localhost,127.0.0.1")):
+                raise refuse("a build gets no build arguments but its proxy's address")
+        elif name == "--label":
+            key, _, given = value.partition("=")
+            if key not in BUILD_LABELS or len(given) > 300:
+                raise refuse(f"podman build --label {key[:40]} is not allowed through the agent")
+        elif name == "--tag":
+            if not BUILT_IMAGE.fullmatch(value):
+                raise refuse("a built image is named under localhost/opstend-built/")
+        elif name == "--file":
+            _in_build(value, build)
+        elif name == "--target":
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", value):
+                raise refuse("--target names a stage")
+        else:
+            raise refuse(f"podman build {name[:40]} is not allowed through the agent")
+        seen.add(name)
+    needed = {"--pull=never", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--network",
+              "--userns-uid-map", "--userns-gid-map", "--memory", "--tag", "--file"}  # fmt: skip
+    if not needed <= seen:
+        missing = ", ".join(sorted(needed - seen))
+        raise refuse(f"podman build needs {missing} through the agent")
+
+
 def _exec(args: list[str]) -> None:
     if len(args) < 3 or args[0] != "-i" or not CONTAINER_NAME.fullmatch(args[1]):
         raise refuse("podman exec is not allowed through the agent")
@@ -467,6 +572,9 @@ def _podman(args: list[str]) -> None:
         if _option(a)[0] in PODMAN_GLOBAL or a.startswith("--privileged"):
             raise refuse(f"podman {_option(a)[0]} is not allowed through the agent")
     if args in (["--version"], ["version"]):
+        return
+    if args[:1] == ["build"]:
+        _build(args[1:])
         return
     if not args or args[0] not in PODMAN:
         raise refuse(f"podman {(args or ['?'])[0][:40]} is not allowed through the agent")

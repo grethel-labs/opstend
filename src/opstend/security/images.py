@@ -15,6 +15,7 @@ import json
 import logging
 from typing import Any
 
+from opstend.agent_rules import SCANNED_IMAGE
 from opstend.core.models import Finding
 from opstend.i18n import tr
 from opstend.security import advisories, scanner
@@ -26,6 +27,22 @@ TRIVY = (
     "@sha256:6fa071ef8daa2e58b90cbf1710bedca91adbb3bf98693533226f442035b836a6"
 )
 CACHE = "opstend-trivy-cache"
+# An image OpsTend built from source is in no registry. Trivy reads it where it is: the
+# image's files are mounted read-only into Trivy's container, named by the image's ID.
+BUILT = "built:"
+MOUNTED = SCANNED_IMAGE
+
+
+def built_ref(image_id: str) -> str:
+    return BUILT + image_id.removeprefix("sha256:")
+
+
+def _target(ref: str) -> tuple[list[str], str]:
+    """How Trivy is pointed at an image: by reference, or mounted for a built one."""
+    if ref.startswith(BUILT):
+        mount = f"type=image,source={ref.removeprefix(BUILT)},target={MOUNTED}"
+        return ["--mount", mount, TRIVY, "rootfs"], MOUNTED
+    return [TRIVY, "image"], ref
 
 
 def images(workloads: list[dict[str, Any]]) -> dict[str, list[str]]:
@@ -38,7 +55,8 @@ def images(workloads: list[dict[str, Any]]) -> dict[str, list[str]]:
             continue
         pins = w.get("pins") or {}
         for service in w.get("services", []):
-            ref = pins.get(service["name"]) or service.get("image")
+            built = service.get("image_id")
+            ref = built_ref(built) if built else pins.get(service["name"]) or service.get("image")
             if ref:
                 found.setdefault(ref, [])
                 if w["id"] not in found[ref]:
@@ -51,9 +69,10 @@ def bom_command(ref: str) -> list[str]:
     does no security scanning and downloads no vulnerability database (Trivy 0.76,
     "SBOM": `--format cyclonedx` disables security scanning).
     """
+    how, what = _target(ref)
     return [
         "podman", "run", "--rm", "--pull=missing", "-v", f"{CACHE}:/root/.cache",
-        TRIVY, "image", "--quiet", "--format", "cyclonedx", ref,
+        *how, "--quiet", "--format", "cyclonedx", what,
     ]  # fmt: skip
 
 

@@ -177,6 +177,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/cluster/join` |  | Used by a joining node: redeem a one-time connection code for a node certificate |
 | `GET /api/catalog` | viewer | The application catalog: curated and drafted adapters |
 | `GET /api/catalog/{adapter_id}` | viewer | One catalog entry with its services, settings, devices and network needs |
+| `PUT /api/catalog/{adapter_id}/build-hosts` | admin | Set the hosts the build of an adapter's images from source may reach through its outbound proxy (package mirrors, registries) |
 | `POST /api/catalog/draft` | operator | Draft an adapter from a repository with fixed rules, without a model |
 | `GET /api/catalog-template` | viewer | A small, complete, commented adapter to start your own from |
 | `GET /api/catalog/{adapter_id}/yaml` | viewer | An adapter as the file it can be written as, to start your own from |
@@ -1659,6 +1660,24 @@ Role: **viewer**.
 | --- | --- | --- | --- |
 | `adapter_id` | path | string | yes |
 
+### `PUT /api/catalog/{adapter_id}/build-hosts`
+
+Set the hosts the build of an adapter's images from source may reach through its
+outbound proxy (package mirrors, registries). A build that was refused a host it
+needs says which; allow it here and build again. Administrators only.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `adapter_id` | path | string | yes |
+
+Body (`BuildHosts`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `hosts` | list of string | **required** |  |
+
 ### `POST /api/catalog/draft`
 
 Draft an adapter from a repository with fixed rules, without a model. It runs only in a
@@ -2067,6 +2086,7 @@ Body (`ContinueBuild`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `allow_images` | list of string |  |  |
+| `allow_hosts` | list of string |  |  |
 | `hint` | string |  |  |
 | `attempts` | integer | `3` |  |
 

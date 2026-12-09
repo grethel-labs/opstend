@@ -23,7 +23,9 @@ from pydantic import Field
 
 from opstend import i18n
 from opstend.adapters.runner import Runner
+from opstend.builder import image as images
 from opstend.builder import trial as trials
+from opstend.builder.built import Images, containerfile_path, needs_build
 from opstend.builder.draft import SYSTEM, Draft, check
 from opstend.builder.sources import fit
 from opstend.core.audit import AuditLog
@@ -113,6 +115,12 @@ class AdapterBuild(Localized):
     attempts: list[Attempt] = Field(default_factory=list)
     allowed_images: list[str] = Field(default_factory=list)
     unknown_images: list[str] = Field(default_factory=list)
+    # Building from source: the commit built (the newest release, if the project tags
+    # any), the hosts a person allowed the build to reach, and those it asks for.
+    source_commit: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    source_version: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    build_hosts: list[str] = Field(default_factory=list, exclude_if=lambda hosts: not hosts)
+    unknown_hosts: list[str] = Field(default_factory=list, exclude_if=lambda hosts: not hosts)
     model: str = ""
     message: str = ""
     trial: dict[str, Any] | None = None  # what runs on a host right now
@@ -127,6 +135,13 @@ class AdapterBuild(Localized):
     def material(self) -> str:
         """Everything the person gave the model; also what images may be taken from."""
         return "\n".join([*self.files.values(), self.notes])
+
+    def source(self) -> tuple[str, str, str | None] | None:
+        """What a draft builds from: (repository, commit, version)."""
+        commit = self.source_commit or self.revision
+        if not self.repo or not commit or not re.fullmatch(r"[0-9a-f]{40}", commit):
+            return None
+        return self.repo, commit, self.source_version if self.source_commit else None
 
     def remaining(self) -> int:
         return self.max_attempts - sum(a.verdict != "needs-input" for a in self.attempts)
@@ -207,6 +222,8 @@ class Builder:
         stopped: Callable[[], bool] = lambda: False,
         publish: Callable[[dict[str, Any]], None] = lambda _e: None,
         tags: Callable[[str], Awaitable[list[str]]] | None = None,
+        images: Images | None = None,
+        release: Callable[[str], Awaitable[tuple[str, str] | None]] | None = None,
     ) -> None:
         self.store = store
         self.write = write
@@ -219,6 +236,8 @@ class Builder:
         self.stopped = stopped
         self.publish = publish
         self.tags = tags or Registry().tags
+        self.images = images
+        self.release = release
         self.tasks: dict[str, asyncio.Task[None]] = {}
 
     # -- store -----------------------------------------------------------
@@ -331,6 +350,18 @@ class Builder:
             "opstend", f"adapter.build.{state}", f"adapter/{build.adapter_id}", detail={}
         )
 
+    async def _release(self, build: AdapterBuild) -> None:
+        """Images built from source are built from the newest release, if there is one."""
+        if not build.repo or build.source_commit or self.release is None:
+            return
+        try:
+            found = await self.release(build.repo)
+        except Exception as exc:
+            log.info("no releases of %s: %s", build.repo, exc)
+            return
+        if found is not None:
+            build.source_version, build.source_commit = found
+
     async def _loop(self, build: AdapterBuild) -> None:
         pending = (
             build.attempts[-1]
@@ -368,6 +399,7 @@ class Builder:
                 set(build.allowed_images),
                 build.adapter_id,
                 build.origin,
+                source=build.source(),
             )
             attempt.summary, attempt.adapter_yaml = draft.summary, draft.text
             if not draft.usable:
@@ -471,6 +503,83 @@ class Builder:
         lead = f"That version of {image} does not exist. " if missing else f"For {image}: "
         return f"\n{lead}Existing versions, newest first: {', '.join(found)}"
 
+    async def _image(
+        self, build: AdapterBuild, attempt: Attempt, adapter: Adapter, host: Host
+    ) -> bool | None:
+        """Build the images a draft builds from source, on the host of its sandbox. None
+        when they are built; else what `_try` returns (True ends the build)."""
+        assert adapter.build is not None  # noqa: S101 - `check` refuses it without
+        if self.images is None:
+            attempt.verdict, attempt.finished_at = "failed", utcnow()
+            attempt.error = tr("Building from source is not possible here.")
+            await self._end(build, BuildState.FAILED, attempt.error)
+            return True
+        if reason := self.images.readiness():
+            attempt.verdict, attempt.finished_at = "failed", utcnow()
+            attempt.error = reason
+            await self._end(build, BuildState.FAILED, reason)
+            return True
+        await self._release(build)
+        if source := build.source():
+            _, adapter.build.commit, adapter.build.version = source
+        asked = list(adapter.build.egress_hosts)
+        for service in adapter.services:
+            if service.build_context or service.dockerfile:
+                path = containerfile_path(service.build_context, service.dockerfile)
+                try:
+                    text = await self.images.fetch_file(
+                        adapter.build.repository, adapter.build.commit, path
+                    )
+                except (OSError, ValueError):
+                    continue  # the build says so, with the model's next attempt
+                asked += [h for h in images.proposed_hosts(text) if h not in asked]
+        missing = [h for h in asked if h not in build.build_hosts]
+        if missing:
+            attempt.verdict, attempt.finished_at = "needs-input", utcnow()
+            build.unknown_hosts = missing
+            await self._end(
+                build,
+                BuildState.NEEDS_INPUT,
+                tr(
+                    "Building the image from source needs to reach these hosts. Check them before the build runs."
+                ),
+            )
+            return True
+        adapter.build.egress_hosts = asked
+        attempt.verdict = "testing"
+        await self.save(build)
+        try:
+            made = await self.images.build_adapter(adapter, host.id)
+        except images.BuildFailed as exc:
+            attempt.verdict, attempt.finished_at = "failed", utcnow()
+            attempt.error = str(exc)[:500]
+            attempt.logs = {"build": exc.log[-3000:]} if exc.log else {}
+            refused = [h for h in exc.refused if h not in build.build_hosts]
+            if refused:
+                attempt.verdict = "needs-input"
+                build.unknown_hosts = refused
+                await self._end(
+                    build,
+                    BuildState.NEEDS_INPUT,
+                    tr(
+                        "The build of the image was refused hosts it needs. Check them before it runs again."
+                    ),
+                )
+                return True
+            attempt.report = (
+                f"Building the image from source failed: {exc}\n"
+                f"--- last lines of the build ---\n{exc.log[-3000:]}"
+            )
+            await self.save(build)
+            return False
+        arch = next((t.split("=", 1)[1] for t in host.tags if t.startswith("arch=")), "amd64")
+        for service in adapter.services:
+            if service.name in made:
+                service.image = made[service.name].image
+                service.image_id = made[service.name].image_id
+        adapter.architectures = [arch]  # built for the host it was built on
+        return None
+
     async def _try(self, build: AdapterBuild, attempt: Attempt, draft: Draft) -> bool:
         """Run a usable draft in the sandbox. True ends the build."""
         adapter = draft.adapter
@@ -489,6 +598,11 @@ class Builder:
             attempt.error = tr("No host has enough free resources for this draft.")
             await self._end(build, BuildState.FAILED, attempt.error)
             return True
+        if needs_build(adapter):
+            done = await self._image(build, attempt, adapter, host)
+            if done is not None:
+                return done
+            w, secrets = trials.trial_workload(adapter, trial_id)
         w.host_id = host.id
         build.host_id = host.id
         runner = self.runner(host.id)

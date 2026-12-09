@@ -13,7 +13,7 @@ import json
 import logging
 import shlex
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -192,6 +192,7 @@ VULNERABILITY_UNDO = {
 OWN_ENDPOINT = frozenset(
     {
         "adapter.build",
+        "adapter.image",
         "cluster.remove_node",
         "cluster.replace_node",
         "model_service.connect",
@@ -692,6 +693,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 _adapter_update_text(p, w(p))
                 if p.get("adapter")
                 else tr(
+                    "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
+                    workload=w(p),
+                    versions=", ".join(
+                        f"{name} {_version(image)}" for name, image in sorted(p["images"].items())
+                    ),
+                )
+                if any(str(i).startswith("localhost/opstend-built/") for i in p["images"].values())
+                else tr(
                     "Update {workload}: {versions}. First tried on a copy of its data",
                     workload=w(p),
                     versions=", ".join(
@@ -1092,6 +1101,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 version=p["version"],
             ),
         ),
+        "adapter.image": (Category.DEPLOY, lambda p: _image_build_effect(store, p)),
         "adapter.build": (
             Category.DEPLOY,
             lambda p: trn(
@@ -1106,9 +1116,74 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
     }
 
 
+def _image_build_effect(store: Store, p: dict[str, Any]) -> str:
+    """What building an adapter's images from source does, with what it may reach."""
+    doc = store.get("adapter", p["adapter"]) or {}
+    build = doc.get("build") or {}
+    hosts = ", ".join(build.get("egress_hosts") or []) or tr("Nothing")
+    return tr(
+        "Build {services} of {name} from {repository} at commit {commit} on {host}, sealed in; the build may reach: {hosts}",
+        services=", ".join(p.get("services") or []),
+        name=doc.get("name", p["adapter"]),
+        repository=build.get("repository", "?"),
+        commit=str(build.get("commit", "?"))[:12],
+        host=_name(store, "host", p["host"]),
+        hosts=hosts,
+    )
+
+
+def _image_facts(p: dict[str, Any], s: Store) -> Any:
+    """A changed source or allowlist makes the preview stale."""
+    doc = s.get("adapter", p["adapter"]) or {}
+    return [doc.get("build"), doc.get("status")]
+
+
 def _build_facts(p: dict[str, Any], s: Store) -> Any:
     doc = s.get("adapter_build", p["build"]) or {}
-    return [doc.get(k) for k in ("state", "repo", "notes", "hints", "allowed_images", "model")]
+    keys = ("state", "repo", "notes", "hints", "allowed_images", "build_hosts", "model")
+    return [doc.get(k) for k in keys]
+
+
+async def build_images(
+    store: Store,
+    images: Any,
+    p: dict[str, Any],
+    write: Callable[[dict[str, Any]], Awaitable[Any]] | None = None,
+) -> dict[str, Any]:
+    """`adapter.image`: build the images an adapter builds from source, on the host the
+    application goes to, and name them in the adapter and in that application."""
+    from opstend.workloads.catalog import Adapter
+
+    doc = store.get("adapter", p["adapter"])
+    if doc is None:
+        raise RuntimeError(tr("Adapter not found"))
+    adapter = Adapter.model_validate(doc)
+    made = await images.build_adapter(adapter, p["host"])
+    host = store.get("host", p["host"]) or {}
+    arch = next(
+        (t.split("=", 1)[1] for t in host.get("tags") or [] if str(t).startswith("arch=")),
+        "amd64",
+    )
+    for service in doc["services"]:
+        if service["name"] in made:
+            service["image"] = made[service["name"]].image
+            service["image_id"] = made[service["name"]].image_id
+    doc["architectures"] = [arch]  # built for the host it was built on
+
+    async def save(kind: str, oid: str, data: dict[str, Any]) -> None:
+        if write is None:
+            store.put(kind, oid, data)  # the demo
+        else:
+            await write({"op": "put", "kind": kind, "id": oid, "data": data})
+
+    await save("adapter", adapter.id, doc)
+    if p.get("workload") and (wdoc := store.get("workload", p["workload"])) is not None:
+        for service in wdoc["services"]:
+            if service["name"] in made:
+                service["image"] = made[service["name"]].image
+                service["image_id"] = made[service["name"]].image_id
+        await save("workload", wdoc["id"], wdoc)
+    return {"images": {name: record.image_id for name, record in made.items()}}
 
 
 async def mark_tested(
@@ -1180,6 +1255,7 @@ def _ai_facts(s: Store) -> list[Any]:
 FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "cluster.remove_node": _removal_facts,
     "adapter.build": _build_facts,
+    "adapter.image": _image_facts,
     "workload.restore": _backup_facts,
     # If its old host comes back, the approval no longer fits.
     "workload.recover": lambda p, s: [
@@ -1405,6 +1481,7 @@ class DemoBackend:
         self.delay = delay
         self.vpn: Any = None  # set by the runtime: () -> SiteVpn
         self.builds: Any = None  # set by the runtime: the adapter builder
+        self.images: Any = None  # set by the runtime: images built from source
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
         self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
@@ -1448,6 +1525,8 @@ class DemoBackend:
         if action == "adapter.build":
             await self.builds.start(p["build"])
             return {}
+        if action == "adapter.image":
+            return await build_images(self.store, self.images, p)
         if action in ("pve.ha_enable", "pve.ha_disable"):
             doc = self._guest(p["guest"])
             tags = [t for t in doc.get("tags", []) if t != "opstend.ha"]
@@ -1761,6 +1840,7 @@ class LiveBackend:
         self.vpn: Any = None  # set by the runtime: () -> SiteVpn
         self.pull: Any = None  # set by the runtime: copy a volume between nodes
         self.builds: Any = None  # set by the runtime: the adapter builder
+        self.images: Any = None  # set by the runtime: images built from source
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
         self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
@@ -1886,6 +1966,8 @@ class LiveBackend:
         if action == "adapter.build":
             await self.builds.start(p["build"])
             return {}
+        if action == "adapter.image":
+            return await build_images(self.store, self.images, p, self.write)
         if action == "cluster.replace_node":
             await self._roles_moved(p["node"])
             return {}
@@ -2202,6 +2284,8 @@ class LiveBackend:
             # same job waits for it and runs its own checks.
             later = bool(p.get("later"))
             try:
+                if self.images is not None:  # images built from source come along first
+                    await self.images.ensure_workload(wl, host_id)
                 plan = podman_plan(wl, wl.bind(host.address), devices, peers)
                 await manager.execute(plan, runner, self.vault)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
@@ -2440,7 +2524,7 @@ class LiveBackend:
             if job_id and self.progress is not None:
                 await self.progress(job_id, str(text))
 
-        return UpdateOps(
+        ops = UpdateOps(
             store=self.store,
             write=self.write,
             vault=self.vault,
@@ -2451,6 +2535,8 @@ class LiveBackend:
             say=say,
             secret_access=self.secret_access,
         )
+        ops.built = self.images
+        return ops
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import configure
@@ -2544,6 +2630,8 @@ class LiveBackend:
         ):
             raise RuntimeError(refusal)  # nothing is copied yet
         before = doc["state"]
+        if self.images is not None:  # images built from source come along first
+            await self.images.ensure_workload(moved, target.host_id)
         await self._save_workload({**doc, "state": "moving"})
         try:
             stats = await moving.move(

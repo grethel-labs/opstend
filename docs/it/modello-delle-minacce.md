@@ -64,6 +64,10 @@ elenchi di ciò che è consentito, non di ciò che è vietato:
   disco o memoria, nessun file scritto o letto sull'host; le opzioni di podman stesso che
   nominano altri programmi o directory sono rifiutate ovunque; i segreti arrivano dallo
   standard input;
+- `podman build` compila solo la cartella che root ha scaricato per quella build, nella
+  rete della sua sandbox, in un proprio namespace utente, con limiti e capability fissi;
+  gli argomenti della build indicano solo il proxy in uscita, le etichette solo sorgente,
+  revisione e versione OCI, e il nome dell'immagine inizia con `localhost/opstend-built/`;
 - `cat` legge sette file indicati e gli attributi delle schede di rete; `systemctl`
   accetta nomi di unit, mai percorsi, e nessun verbo che scriva unit o l'ambiente; `ip`
   non esegue nulla in altri namespace; `restic` fa solo il backup dei dati degli ospiti ed
@@ -97,6 +101,11 @@ Ognuno ora viene rifiutato dall'agente in esecuzione.
   elenca il minimo che serve a ogni tipo di sorgente. Le risposte delle sorgenti di rete
   sono dati: OpsTend non segue redirect, non riprende testo dei loro errori nelle proprie
   risposte, e una sorgente non può cambiare nulla che non abbia dichiarato.
+- **Software compilato dai sorgenti.** I suoi passi di build eseguono ciò che il
+  progetto ha scritto, isolati come sopra. La build raggiunge solo gli host che una
+  persona ha consentito, ma ciò che scarica da lì e ciò che contiene il repository finisce
+  nell'immagine. Compila solo software del cui repository ti fidi; l'immagine viene
+  analizzata come ogni altra.
 - **Una falla del kernel** che evade da un container rompe l'isolamento delle
   applicazioni. Tieni aggiornate le macchine (lo fa OpsTend) ed esegui in una VM il
   software di cui non ti fidi affatto.
