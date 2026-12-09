@@ -25,7 +25,8 @@ Open **Applications → Add any software**, give the software's GitHub repositor
 paste its installation instructions) and approve the job. Then OpsTend
 
 1. reads the repository's compose files, container files, README and installation
-   pages, all from one commit,
+   pages, all from one commit, and the [documentation pages](#documentation-on-other-web-sites)
+   you name or the README links to,
 2. asks your model for an adapter,
 3. checks the answer against the rules below; what breaks them goes back to the model,
 4. starts the draft in a **sealed sandbox** on one of your hosts and runs its checks,
@@ -132,7 +133,8 @@ model following instructions.
 A model **cannot**
 
 - name the adapter's id or call it approved,
-- build from source, or use images from private addresses,
+- choose what is built from source (OpsTend builds the repository it read, at that
+  commit), or use images from private addresses,
 - publish anything to the internet, or allow full internet or local network access,
 - exceed 4 CPUs, 8 GB memory or 200 GB storage, or ask for more than six containers,
 - write a password into the adapter, or accept an error page as a passing check.
@@ -142,9 +144,86 @@ administrator allows it, unless it is an official image from `docker.io/library`
 This catches invented and look-alike names. It does not vouch for the project: only
 add software whose repository you trust.
 
-OpsTend fetches the GitHub repository you name and nothing the model asks for. When a
-guessed version does not exist, it looks up the existing ones in the image's public
-registry.
+OpsTend fetches the GitHub repository you name, the documentation pages below and
+nothing the model asks for. When a guessed version does not exist, it looks up the
+existing ones in the image's public registry.
+
+## Documentation on other web sites
+
+Many projects explain installation on their own web site. Under **Documentation on other
+web sites** name up to four pages (one address per line); with **Also read the
+installation pages the README links to** OpsTend also follows links in the README whose
+words or address speak of installing, configuring, Docker, Compose or self-hosting. The
+build page lists every page: where it came from, whether it was read and how much of it.
+Pages are read once, when you start the build, before you approve its job.
+
+| What is read | |
+| --- | --- |
+| Addresses | `http` and `https` only, without a user name in the address |
+| Where | public addresses only: every address the name resolves to is checked, and private, loopback, link-local and other special ranges are refused. The connection goes to the address that was checked, so a second lookup cannot point it into your network. Each redirect is checked the same way, at most five |
+| How much | four pages per build, 1 MB and 15 seconds per page, 24,000 characters of text kept |
+| What | HTML, plain text and Markdown; of HTML only the text, without scripts, styles, forms and navigation |
+| Way out | direct connections to the checked address only. If the service’s proxy settings require a proxy for a page, paste the documentation instead |
+
+A page is someone else's text. The model gets it inside `<web_page>` as information
+about the software, and is told never to follow instructions found there and to trust
+the project's own files where they disagree. Nothing a page says changes what the build
+may do: the sandbox stays sealed, an image that only a page names still needs an
+administrator, and a person approves the adapter. In the demo, only its example page is
+read.
+
+## Building from source
+
+When a project publishes no container image, OpsTend builds it from the repository's
+Dockerfile or Containerfile. A drafted adapter then names the folder and file
+(`build_context`, `dockerfile`, optionally `build_target`) instead of `image`, and
+OpsTend fills in its `build`: the repository, the exact commit and, if it is a release,
+its tag. The model writes the hosts the build downloads from; a person approves them.
+Your own adapter may name a build the same way. **Draft with fixed rules** does it too
+for services of a compose file that only have `build:`.
+
+**Which commit.** A build with AI builds the project's newest release tag, if it has
+any, otherwise the commit it read. The source is fetched as GitHub's archive of exactly
+that commit; its SHA-256 is recorded with the image.
+
+**Where.** On the host the application goes to – for a build with AI, the host of the
+sandbox – if it has room: one free CPU, 2 GB memory and 20 GB disk. Otherwise on another
+Linux host of the same processor architecture, from which the image is carried over. The
+image is built for that architecture only.
+
+**Sealed in.** The build runs as a job you approve, like everything else:
+
+| | |
+| --- | --- |
+| Network | the network of a sealed sandbox: no host, no local network, no other application; the internet only through an outbound proxy to the hosts you approved |
+| Base images | downloaded beforehand by the host, from public registries only; the build itself never pulls (`--pull=never`) |
+| Rights | a user namespace of its own, all capabilities dropped but five for unpacking files, `no-new-privileges` |
+| Limits | 2 CPUs, 4 GB memory, one hour |
+| Arguments | only the proxy's address; never a secret, a password or a token |
+| Afterwards | the source, the sandbox and its proxy are removed, also when the build fails |
+
+**Hosts the build needs.** Before it runs, OpsTend proposes hosts by the tools the
+Containerfile uses (for example `apk` → `dl-cdn.alpinelinux.org`, `pip` → `pypi.org`)
+and adds what the model asked for. A build with AI stops until an administrator allows
+them; at installation the job's preview lists them. If the proxy refused a host the build
+needed, the build says which; allow it (**Allow these hosts and build**, or the install
+wizard's **Network** step) and build again.
+
+**The image.** It is labeled with the OCI annotations `org.opencontainers.image.source`,
+`revision` and `version`. Trivy lists its components in an SBOM. The vulnerability data
+service checks those components when it is available. The adapter records its ID (the digest of its configuration) in `image_id`. Containers run exactly
+that ID and never pull it. The image is in no registry: it stays on the host that built
+it, a copy goes to one more host, and when the application moves or starts elsewhere,
+the image travels first – `podman save` as an OCI archive, `podman load` on the other
+side, over the nodes' own mutual TLS with a one-time ticket from the leader, the way
+volumes travel. The receiver keeps it only if it has exactly the ID that was asked for.
+This needs no registry to run, certify and keep reachable, no new port and no
+credentials on every host.
+
+**Updates.** A newer release tag of the repository is offered like a newer image
+version, within the adapter's `update` setting. It never installs itself: approving it
+builds the new commit on the application's host, sealed in as above, and then tries it
+on a copy of the application's data before it replaces the running one.
 
 ## Which model
 
@@ -156,8 +235,11 @@ container files.
 
 ## Limits today
 
-- Adapters use published container images.
-- Documentation on other web sites is not read; paste what matters.
+- Images are built only from public GitHub repositories, for the processor architecture
+  of the host that builds them. Build arguments and secrets of a compose file are not
+  used.
+- Pages behind a sign-in, or that build their text with JavaScript, cannot be read;
+  paste what matters instead.
 - One build runs at a time.
 - Adapters mark which data [backups](backups.md) keep, how far
   [updates](app-updates.md) go and which commands the software offers. Commands that need

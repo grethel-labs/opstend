@@ -18,7 +18,7 @@ from opstend.core.store import Store
 from opstend.disaster import copies
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import backups, first_start, manager, outside, transfer
+from opstend.workloads import backups, first_start, manager, outside, transfer, updates, upstream
 from opstend.workloads.backups import KIND, Backup, BackupKind, Format, RestoreTest
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
@@ -142,6 +142,8 @@ class BackupOps:
         self.side = side
         self.restore_checks = restore_checks
         self.adapters = adapters or load_builtin
+        # Images built from source (opstend.builder.built.Images), set by the backend.
+        self.built: Any = None
         # Tells the job how far a long step is (a first start in a sandbox).
         self.say = say
         # Brings the access of nodes to secrets in OpenBao up to date at once: a sandbox's
@@ -337,7 +339,7 @@ class BackupOps:
         that cannot answer (away, or an older version) is asked again in the next round.
         Applications a job works on wait (`busy`).
         """
-        await self.finish_purges()
+        await self.finish_purges(busy=busy)
         nodes = [
             n
             for n in self.store.list("node")
@@ -378,10 +380,11 @@ class BackupOps:
                 last[(workload_id, node["id"])] = now
 
     async def purge(self, w: Workload) -> dict[str, Any]:
-        """Delete every backup of an application removed with its data: on every machine
-        that can hold one (also where it only ran: what it remembers of sent copies),
-        their records and their password. A machine that is away is emptied when it is
-        back (`finish_purges`, in each round of `survey`). Copies outside the fleet stay.
+        """Delete what is left of an application removed with its data: its backups on
+        every machine that can hold one (also where it only ran: what it remembers of sent
+        copies), their records and their password; then, in the next round of `survey`,
+        its own secrets wherever they are held and its records (`finish_purges`). A
+        machine that is away is emptied when it is back. Copies outside the fleet stay.
         """
         hosts = {d["id"]: d for d in self.store.list("host")}
         pending = sorted(
@@ -395,8 +398,25 @@ class BackupOps:
         volumes.update(f"opstend-{w.id}-{v.name}" for s in w.services for v in s.volumes)
         own = f"opstend-{w.id}-"
         volumes = {v for v in volumes if v.startswith(own) and transfer.VOLUME.fullmatch(v)}
-        # First what is still to be done, so that a new leader finishes it.
-        doc = {"id": w.id, "volumes": sorted(volumes), "pending": pending}
+        # Snapshot IDs so a reinstalled application's keys stay. Promotion can carry
+        # a secret whose OpenBao path still belongs to the original sandbox.
+        sandbox_owner = f"workload/{w.id[:30]}-sbx"
+        used = set(w.secrets.values())
+        secrets = sorted(
+            str(d["id"])
+            for d in self.store.list("secret")
+            if d.get("owner") == f"workload/{w.id}"
+            or (d.get("owner") == sandbox_owner and d["id"] in used)
+        )
+        # First what is still to be done, so that a new leader finishes it. A leader of an
+        # older version reads `pending` and `volumes` only and finishes the backups.
+        doc = {
+            "id": w.id,
+            "volumes": sorted(volumes),
+            "pending": pending,
+            "secrets": secrets,
+            "forget": True,
+        }
         await self.write({"op": "put", "kind": PURGE, "id": w.id, "data": doc})
         for record in mine:
             await self.write({"op": "delete", "kind": KIND, "id": record.id})
@@ -406,18 +426,23 @@ class BackupOps:
         left = (self.store.get(PURGE, w.id) or {}).get("pending") or []
         return {"backups_deleted": len(mine), "machines_later": left}
 
-    async def finish_purges(self, only: str = "") -> None:
-        """Empty the machines that still hold backups of applications removed with their
-        data; one that is away, or cannot answer yet, is tried again in the next round.
+    async def finish_purges(
+        self, only: str = "", *, busy: set[str] | frozenset[str] = frozenset()
+    ) -> None:
+        """Finish what applications removed with their data left: the machines that still
+        hold backups (one that is away, or cannot answer yet, is tried again in the next
+        round), then their own secrets, then their records. With `only` (inside the job
+        that removes it) just the machines: what the job's later work may still read -
+        secrets, the application's record - goes in the next round.
         """
         for doc in self.store.list(PURGE):
-            if only and doc.get("id") != only:
+            if (only and doc["id"] != only) or f"workload/{doc['id']}" in busy:
                 continue
             left = []
             for node_id in doc.get("pending") or []:
                 node = self.store.get("node", node_id)
-                if node is None:
-                    continue  # removed from the fleet, and wiped with it
+                if node is None or node.get("state") == NodeState.LEFT:
+                    continue  # this node no longer belongs to the fleet
                 if node.get("state") != NodeState.HEALTHY or not node.get("host_id"):
                     left.append(node_id)
                     continue
@@ -431,18 +456,98 @@ class BackupOps:
                     left.append(node_id)
                     continue
                 log.info("deleted the backups of %s on %s", doc["id"], node_id)
-            if left:
-                if left != doc.get("pending"):
-                    await self.write(
-                        {
-                            "op": "put",
-                            "kind": PURGE,
-                            "id": doc["id"],
-                            "data": {**doc, "pending": left},
-                        }
-                    )
-            else:
-                await self.write({"op": "delete", "kind": PURGE, "id": doc["id"]})
+            secrets = [str(x) for x in doc.get("secrets") or []]
+            if not only:
+                secrets = await self._discard_secrets(str(doc["id"]), secrets)
+            forget = bool(doc.get("forget"))
+            if left or secrets or (forget and only):
+                if left != doc.get("pending") or secrets != (doc.get("secrets") or []):
+                    data = {**doc, "pending": left, "secrets": secrets}
+                    await self.write({"op": "put", "kind": PURGE, "id": doc["id"], "data": data})
+                continue
+            if forget:
+                await self._forget(str(doc["id"]))
+            await self.write({"op": "delete", "kind": PURGE, "id": doc["id"]})
+
+    async def _discard_secrets(self, workload_id: str, secret_ids: list[str]) -> list[str]:
+        """Delete these secrets of a removed application where they are held (OpenBao or
+        sealed here) and their documents. Returns those that could not go yet. A secret
+        of anybody else is never touched.
+        """
+        left = []
+        failure = ""
+        owners = {f"workload/{workload_id}", f"workload/{workload_id[:30]}-sbx"}
+        in_use = {
+            secret_id
+            for other in self.store.list("workload")
+            if other["id"] != workload_id and not self.store.get(PURGE, other["id"])
+            for secret_id in (other.get("secrets") or {}).values()
+        }
+        for secret_id in secret_ids:
+            doc = self.store.get("secret", secret_id)
+            if doc is None or doc.get("owner") not in owners or secret_id in in_use:
+                continue
+            try:
+                await asyncio.to_thread(self.vault.discard, secret_id)
+            except Exception as exc:  # OpenBao away: the next round tries again
+                failure = type(exc).__name__
+                left.append(secret_id)
+                continue
+            await self.write({"op": "delete", "kind": "secret", "id": secret_id})
+        if left:
+            # Neither names nor messages of secrets go into the log; how many and why.
+            log.info("%d secrets of %s stay for now (%s)", len(left), workload_id, failure)
+        return left
+
+    async def _forget(self, workload_id: str) -> None:
+        """Forget an application removed with its data: nothing of it is left to restore.
+        One installed again under the same name meanwhile stays, of course.
+        """
+        doc = self.store.get("workload", workload_id)
+        if doc is None or doc.get("state") != WorkloadState.REMOVED:
+            return
+        for kind in ("workload", updates.KIND, upstream.KIND):
+            if self.store.get(kind, workload_id) is not None:
+                await self.write({"op": "delete", "kind": kind, "id": workload_id})
+        log.info("forgot %s, which was removed with its data", workload_id)
+
+    async def adopt_purges(self, busy: set[str]) -> list[str]:
+        """Applications removed with their data before removing also deleted their
+        backups, secrets and records: the last removal of each, in the jobs, says so.
+        They get the same treatment now (`purge`). One removed keeping its data stays.
+        """
+        candidates = [
+            doc
+            for doc in self.store.list("workload")
+            if doc.get("state") == WorkloadState.REMOVED
+            and f"workload/{doc['id']}" not in busy
+            and self.store.get(PURGE, doc["id"]) is None
+        ]
+        if not candidates:
+            return []
+        removals: dict[str, tuple[str, bool]] = {}
+        for job in self.store.list("job"):
+            for step in job.get("steps") or []:
+                params = step.get("params") or {}
+                if step.get("action") != "workload.remove" or step.get("state") != "done":
+                    continue
+                workload_id = str(params.get("workload", ""))
+                # Stored as UTC ISO times: as text they sort like the times they are.
+                when = str(step.get("finished_at") or job.get("updated_at") or "")
+                if workload_id not in removals or removals[workload_id][0] <= when:
+                    removals[workload_id] = (when, bool(params.get("purge")))
+        adopted = []
+        for doc in candidates:
+            workload_id = str(doc["id"])
+            if not removals.get(workload_id, ("", False))[1]:
+                continue
+            try:
+                await self.purge(Workload.model_validate(doc))
+            except Exception as exc:  # one odd record does not stop the others
+                log.warning("could not finish removing %s: %s", workload_id, exc)
+                continue
+            adopted.append(workload_id)
+        return adopted
 
     async def prune(self, w: Workload) -> None:
         for old in backups.expired(self.records(w.id), w.backup.keep):
@@ -915,6 +1020,8 @@ class BackupOps:
         if missing:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+        if self.built is not None:  # images built from source come along first
+            await self.built.ensure_workload(target, side.host_id)
         await manager.remove(current, side.runner, purge=False)
         plan = podman_plan(target, target.bind(host.address), devices, peers, start=False)
         await manager.execute(plan, side.runner, self.vault)

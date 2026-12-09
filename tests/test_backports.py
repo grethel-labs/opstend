@@ -10,10 +10,9 @@ openSUSE-SU-2024:10106-1, whose fixed version 7.0-92.1 no Leap build ever reache
 """
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import unquote
 
-import httpx
 import pytest
 
 from opstend.adapters.linux import Linux
@@ -37,30 +36,51 @@ def recorded(ecosystem: str, name: str, version: str) -> list[dict[str, str]]:
     raise AssertionError(f"not recorded: {ecosystem} {name} {version}")
 
 
-def osv(request: httpx.Request) -> httpx.Response:
-    """osv.dev as recorded: the batch query and the records."""
-    if request.url.path.endswith("/querybatch"):
-        queries = json.loads(request.content)["queries"]
-        return httpx.Response(
-            200,
-            json={
-                "results": [
+class Recorded:
+    """The vulnerability data service answering as osv.dev did: a report of the records
+    osv.dev matched for each package, and the records themselves."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def report(self, packages: list[dict[str, str]]) -> advisories.Report:
+        items = []
+        for p in packages:
+            for ref in recorded(p["ecosystem"], p["name"], p["version"]):
+                record = DATA["vulns"].get(ref["id"])
+                if record is None:
+                    continue
+                names = [record["id"], *record.get("aliases", []), *record.get("upstream", [])]
+                fixed = scanner.fixed_in(record, p["name"], p["ecosystem"])
+                items.append(
                     {
-                        "vulns": recorded(
-                            q["package"]["ecosystem"], q["package"]["name"], q["version"]
-                        )
+                        "id": record["id"],
+                        "cve": next((n for n in names if n.startswith("CVE-")), None),
+                        "summary": record.get("summary", ""),
+                        "package": dict(p),
+                        "fixed": [fixed] if fixed else [],
+                        "severity": {"level": "high"},
                     }
-                    for q in queries
-                ]
-            },
-        )
-    vuln_id = unquote(request.url.path.rsplit("/vulns/", 1)[1])
-    record = DATA["vulns"].get(vuln_id)
-    return httpx.Response(200, json=record) if record else httpx.Response(404, json={})
+                )
+        ecosystems = {p["ecosystem"] for p in packages}
+        return advisories.parse_report(
+            {
+                "findings": items,
+                "coverage": [
+                    {"ecosystem": e, "source": "mirror", "packages": len(packages),
+                     "updated": datetime.now(UTC).isoformat()}
+                    for e in ecosystems
+                ],
+            }
+        )  # fmt: skip
+
+    async def vuln(self, vuln_id: str):
+        self.asked.append(vuln_id)
+        return DATA["vulns"].get(vuln_id)
 
 
 class Host:
-    """A machine with these packages; no Trivy, so the scan asks osv.dev."""
+    """A machine with these packages."""
 
     def __init__(self, os_release: str, packages: dict[str, str]) -> None:
         self.out = {
@@ -70,16 +90,13 @@ class Host:
         }
 
     async def run(self, argv, **kw):
-        if argv[0] == "trivy":
-            return Result(argv, 127, "", "not found")
         out = self.out.get(tuple(argv))
         return Result(argv, 0 if out is not None else 1, out or "", "")
 
 
 async def scan(os_release: str, packages: dict[str, str]):
     host = Linux("linux:h", "10.0.0.9", Host(os_release, packages))  # type: ignore[arg-type]
-    async with httpx.AsyncClient(transport=httpx.MockTransport(osv)) as client:
-        result = await scan_host(host, client)
+    result = await scan_host(host, service=Recorded())  # type: ignore[arg-type]
     flaws = [f for f in result.findings if f.kind == FindingKind.VULNERABILITY]
     notes = [f for f in result.findings if f.id.startswith("note-")]
     return result, flaws, notes
@@ -119,9 +136,10 @@ def test_ecosystems_name_the_release_where_osv_has_one():
     ]:
         assert scanner.osv_ecosystem(manager, release) == wanted
         assert scanner.own_release(release) is None
-    # Arch Linux is rolling (no backports) and read from its own tracker; Fedora has no
-    # data in OSV, which a scan says as a gap.
-    assert scanner.osv_ecosystem("Arch", {"ID": "arch"}) is None
+    # Arch Linux is rolling (no backports): asked under the name the vulnerability data
+    # service mirrors its tracker as. Fedora has no data in OSV, which a scan says as a gap.
+    assert scanner.osv_ecosystem("Arch", {"ID": "arch"}) == "Arch Linux"
+    assert scanner.own_release({"ID": "arch"}) is None
     assert scanner.osv_ecosystem("Red Hat", {"ID": "fedora", "VERSION_ID": "43"}) is None
 
 
@@ -188,27 +206,17 @@ async def test_rhel_counts_only_records_of_its_release():
     asked = recorded("Red Hat", "openssl", "1:3.0.7-24.el9")
     assert len(asked) == 44
     # 14 records of the main stream 9, 3 of EUS 9.4 and 2 of E4S 9.4; the other 25 are
-    # about RHEL 10, other minor releases or other products.
-    assert len(flaws) == 19
+    # about RHEL 10, other minor releases or other products. Two of the 19 are about the
+    # same CVE (CVE-2025-9230): one finding.
+    assert len(flaws) == 18
     assert all(".el9" in (f.fixed or "") for f in flaws), [f.fixed for f in flaws]
     assert len(notes) == 1 and "advisories matched" in notes[0].detail
-
-
-class Service:
-    """The vulnerability data service: its records as osv.dev's."""
-
-    def __init__(self) -> None:
-        self.asked: list[str] = []
-
-    async def vuln(self, vuln_id: str):
-        self.asked.append(vuln_id)
-        return DATA["vulns"].get(vuln_id)
 
 
 async def test_the_service_path_checks_the_release_of_each_record():
     """With a vulnerability data service the report comes from the service; its records
     decide in the same way."""
-    service = Service()
+    service = Recorded()
     items = [
         {"id": vuln_id, "cve": "CVE-x", "fixed": ["9"], "package": {"name": "sudo", "version": v}}
         for vuln_id, v in [

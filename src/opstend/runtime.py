@@ -38,6 +38,7 @@ from opstend import (
     webpush,
 )
 from opstend.adapters.runner import Runner
+from opstend.builder import built, sources, webdocs
 from opstend.builder.service import MIN_CONTEXT, Builder
 from opstend.cluster import (
     certificates,
@@ -95,7 +96,7 @@ from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
-from opstend.secrets import DataKey, Vault
+from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
 from opstend.selfmanage import island as island_mode
 from opstend.selfmanage import workloads as app_health
@@ -138,7 +139,10 @@ FEATURES = [
     datakey.FEATURE,
     PSK_FEATURE,
     uses.FEATURE,
+    webdocs.FEATURE,
+    built.FEATURE,
     selfupdate.RUNTIME_FEATURE,
+    secretstore.FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
@@ -305,8 +309,10 @@ class Runtime:
                 self.machines,  # type: ignore[arg-type]
             )
         actions.register(self.registry, self.store, self.backend)
+        self.images = self._images()
         self.builds = self._builder()
         self.backend.builds = self.builds
+        self.backend.images = self.images
         self.backend.remove_node = self.remove_node
         self.backend.secrets = self.secrets_action
         self.backend.entry = self.entry_action
@@ -435,6 +441,43 @@ class Runtime:
 
     # -- adapters built with AI --------------------------------------------
 
+    def _images(self) -> built.Images:
+        """Images built from source, and carrying them to the hosts that need them."""
+        from opstend.builder import image
+
+        async def build(
+            runner: Runner, request: image.Request, containerfile: str, host_id: str
+        ) -> image.Outcome:
+            return await image.build(
+                runner, request, containerfile, host_id, service=vulndata.client(self)
+            )
+
+        extra: dict[str, Any] = {"build": build}
+        if self.demo:
+            from opstend.demo.builder import demo_containerfile, demo_image_build
+
+            extra = {"build": demo_image_build, "fetch_file": demo_containerfile}
+
+        def runner(host_id: str) -> Runner | None:
+            if self.demo:
+                return self.demo_runner
+            return self.machines[host_id].runner if host_id in self.machines else None
+
+        def node_of(host_id: str) -> str | None:
+            found = next((n for n in self.store.list("node") if n.get("host_id") == host_id), None)
+            return str(found["id"]) if found else None
+
+        return built.Images(
+            store=self.store,
+            write=self.write,
+            runner=runner,
+            node_of=node_of,
+            pull=None if self.demo else self.pull_volume,
+            readiness=lambda: built.readiness(self),
+            hosts=None if self.demo else (lambda: self.fleet().hosts()),
+            **{"fetch_file": sources.fetch_file, **extra},
+        )
+
     def _builder(self) -> Builder:
         trial: dict[str, Any] = {}
         if self.demo:
@@ -458,6 +501,8 @@ class Runtime:
             is_leader=lambda: self.raft.role == Role.LEADER,
             stopped=lambda: self.policy.kill_switch,
             publish=self.publish,
+            images=self.images,
+            release=None if self.demo else sources.release,
             **trial,
         )
 
@@ -522,6 +567,8 @@ class Runtime:
                 key = self.vault.reveal(cfg.secret_id)
             except KeyError as exc:
                 raise ProviderError("the API key is missing") from exc
+            except MissingKey as exc:  # in OpenBao, which cannot be reached now
+                raise ProviderError(str(exc)) from exc
         elif self._config_provider and cfg.id == self._config_provider[0].id:
             key = self._config_provider[1]
         provider = build_provider(cfg, key)
@@ -648,6 +695,7 @@ class Runtime:
             raise NotLeader(None)
         command = wire.plain(command)  # refused here if it could not reach the other nodes
         uses.hold_back(self, command)
+        built.hold_back(self, command)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + patience
         while True:
@@ -774,6 +822,8 @@ class Runtime:
             with contextlib.suppress(OSError):
                 self._beacons = await discovery.listen_beacons(self._on_beacon)
         self._tasks.append(asyncio.create_task(self._loop(self._scan_when_asked, 2.0)))
+        if not self.demo:
+            self._tasks.append(asyncio.create_task(self._loop(self._recheck_service, 60.0)))
         if self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._demo_tick, 5.0)))
         for _ in range(40):
@@ -1514,6 +1564,15 @@ class Runtime:
             app_versions.AppUpdates.model_validate(previous) if previous else None,
             redefine.unpinned_images(newer) if newer else None,
         )
+        if running is not None and running.build is not None:
+            try:
+                tagged = await sources.tags(running.build.repository)
+            except (sources.SourceError, httpx.HTTPError) as exc:
+                found.error = "; ".join(x for x in (found.error, str(exc)[:200]) if x)
+            else:
+                found.items += app_versions.from_source(
+                    w, running.id, running.build.version, tagged, running.update
+                )
         data = found.model_dump(mode="json")
         await self.write({"op": "put", "kind": "app_update", "id": w.id, "data": data})
         await self._read_notes(w, found, adapter)
@@ -1527,7 +1586,15 @@ class Runtime:
                 None if self.demo else self.data_dir / "cache" / "upstream.json"
             )
         try:
-            notes = await upstream.lookup(w, found, Registry(), adapter, self._notes_cache)
+            missing = vulndata.gap(self)
+            notes = await upstream.lookup(
+                w, found, Registry(), adapter, self._notes_cache,
+                vulnerabilities=vulndata.client(self), since=missing["since"] if missing else "",
+            )  # fmt: skip
+            kept = self.store.get(upstream.KIND, w.id)
+            notes = upstream.keep_known(
+                notes, upstream.AppNotes.model_validate(kept) if kept else None
+            )
         except Exception as exc:
             log.exception("could not read the release notes of %s", w.id)
             # What was read before stays; the card says why the offered versions have none.
@@ -1889,6 +1956,18 @@ class Runtime:
             return await secretstore.initialize(self, planned)
         if action == "secrets.move":
             return await secretstore.move(self, p["to"])
+        if action == "secrets.follow":
+            changed = secretstore.follow(self, p["workload"])
+            if changed is not None:
+                await secretstore.save(self, secretstore.Settings.model_validate(changed))
+                self.audit.record("opstend", "secrets.address", secretstore.TARGET,
+                                  detail={"address": changed["address"]})  # fmt: skip
+            return {"address": (changed or {}).get("address", "")}
+        if action == "undo:secrets.initialize":
+            await secretstore.undo_initialize(self, p)
+            return {}
+        if action == "verify:secrets.follow":
+            return True
         if action == "verify:secrets.initialize":
             bao = secretstore.client(self)
             if bao is None:
@@ -1966,6 +2045,7 @@ class Runtime:
     async def _watch_secrets(self) -> None:
         await asyncio.to_thread(secretstore.watch_sync, self)
         await secretstore.keep_nodes(self)
+        await secretstore.ensure(self)
 
     async def _advance_data_key(self) -> None:
         await datakey.advance(self)
@@ -1990,7 +2070,10 @@ class Runtime:
         """Find backups machines keep without a record there, also where no backup is
         made any more; each machine once a day, and all of them after a start."""
         if isinstance(self.backend, actions.LiveBackend):
-            await self.backend.backup_ops().survey(self._busy(), self._surveyed, time.monotonic())
+            ops = self.backend.backup_ops()
+            busy = self._busy()
+            await ops.adopt_purges(busy)
+            await ops.survey(busy, self._surveyed, time.monotonic())
 
     async def _service_uses(self) -> list[dict[str, Any]]:
         """Keep applications wired to the services they use: old keys switched off, the
@@ -2031,6 +2114,8 @@ class Runtime:
         _ = self.policy  # pick up policy changes committed by other nodes
         if self.island.active:
             return  # nothing it decides could be saved; the island acts for its machine
+        await vulndata.settle(self)
+        await vulndata.learn(self)
         fleet = self.fleet()
         rewires = await self._service_uses()
         obs = Observations(
@@ -2069,6 +2154,8 @@ class Runtime:
                 if h.platform == Platform.LINUX
             },
             roles=json.loads(self.store.meta("placement") or "{}").get("assignments"),
+            system_services=vulndata.wanted(self),
+            vulnerability_gap=str(vulndata.gap_sentence(self)),
             names={
                 **{h.id: h.name for h in fleet.hosts()},
                 **{s.id: s.name for s in fleet.services()},
@@ -2095,6 +2182,37 @@ class Runtime:
                     ),
                     Severity.HIGH,
                     "needs_operator",
+                )
+            )
+        if (down := await asyncio.to_thread(secretstore.trouble, self)) is not None:
+            reason, who = down
+            texts = {
+                "opstend": tr(
+                    "{reason}. Running applications keep running; starting or moving one "
+                    "that needs a secret waits. OpsTend restarts OpenBao, or starts it on "
+                    "another host from its backup.",
+                    reason=reason,
+                ),
+                "stopped": tr(
+                    "{reason}. OpenBao was stopped in OpsTend and stays stopped until a person "
+                    "starts it again. Running applications keep running; starting or moving "
+                    "one that needs a secret waits until then.",
+                    reason=reason,
+                ),
+                "yours": tr(
+                    "{reason}. Running applications keep running; starting or moving one "
+                    "that needs a secret waits until your OpenBao or Vault answers again.",
+                    reason=reason,
+                ),
+            }
+            found.append(
+                Incident(
+                    "openbao-down",
+                    secretstore.TARGET,
+                    tr("OpenBao cannot serve the secrets"),
+                    texts[who],
+                    Severity.HIGH,
+                    "handling" if who == "opstend" else "needs_operator",
                 )
             )
         found += self._uses_incidents()
@@ -2259,13 +2377,23 @@ class Runtime:
         if not since or notice is None:
             return None
         texts = notice.get("i18n") or {}
+        # While the job that sets the service up runs, OpsTend is handling it.
+        job = vulndata.pending_job(self)
+        state = (
+            "needs_operator"
+            if job is None
+            else "waiting"
+            if job["state"] == "awaiting_approval"
+            else "handling"
+        )
         return Incident(
             "vulnerability-data-unreachable",
             vulndata.TARGET,
             i18n.I18nStr(notice["title"], **_template(texts.get("title"), notice["title"])),
             i18n.I18nStr(notice["detail"], **_template(texts.get("detail"), notice["detail"])),
             Severity(notice.get("severity", "medium")),
-            "needs_operator",
+            state,
+            job_id=job["id"] if job else None,
             since=datetime.fromisoformat(since),
         )
 
@@ -2274,6 +2402,7 @@ class Runtime:
         prioritised by threat data and exposure (see security.fleet).
         """
         async with self._scan_lock:
+            await vulndata.settle(self)
             await vulndata.tidy(self)
             await security_scan.run(self)
         self.publish({"type": "tick"})
@@ -2282,6 +2411,10 @@ class Runtime:
         """A person asked for a scan (`POST /api/security/scan`): the leader runs it."""
         if security_scan.requested(self.store) and not self._scan_lock.locked():
             await self._scan()
+
+    async def _recheck_service(self) -> None:
+        """While the vulnerability data service did not answer: scan as soon as it does."""
+        await vulndata.recheck(self)
 
     async def _scan_hosts(self, hosts: set[str]) -> None:
         """Look at these hosts again, so that what an update fixed does not stay on the

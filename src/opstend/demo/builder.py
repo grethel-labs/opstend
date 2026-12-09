@@ -7,10 +7,12 @@ page that does not exist; the second one is corrected. Nothing runs anywhere.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 from collections.abc import Awaitable, Callable
 
 from opstend.adapters.runner import Runner
+from opstend.builder import image
 from opstend.builder.trial import Outcome
 from opstend.i18n import trn
 from opstend.workloads.models import Workload
@@ -97,3 +99,42 @@ def demo_trial(delay: float) -> Callable[[Workload, dict[str, str], Runner], Awa
         return outcome
 
     return run
+
+
+# -- images built from source, pretended -------------------------------------------------
+
+DEMO_CONTAINERFILE = """FROM docker.io/library/python:3.13-alpine
+RUN pip install --no-cache-dir flask==3.1.0
+COPY . /app
+EXPOSE 8080
+CMD ["python", "/app/app.py"]
+"""
+
+
+async def demo_containerfile(_repository: str, _commit: str, _path: str) -> str:
+    return DEMO_CONTAINERFILE
+
+
+async def demo_image_build(
+    _runner: Runner, req: image.Request, _containerfile: str, host_id: str
+) -> image.Outcome:
+    """A build that pretends to succeed, with an ID made from what was asked for."""
+    await asyncio.sleep(0.05)
+    ident = hashlib.sha256(f"{req.repository}{req.commit}{req.image}".encode()).hexdigest()
+    record = image.BuiltImage(
+        id=ident,
+        image=req.image,
+        image_id=f"sha256:{ident}",
+        repository=req.repository,
+        commit=req.commit,
+        version=req.version,
+        context=req.context,
+        containerfile=req.containerfile,
+        target=req.target,
+        hosts=[host_id],
+        built_on=host_id,
+        allowed=list(req.hosts),
+        reached=list(req.hosts[:2]),
+        components=42,
+    )
+    return image.Outcome(ok=True, image=record, reached=record.reached)

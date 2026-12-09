@@ -73,13 +73,16 @@ restauré, car sa version n'est pas connue. Dès qu'une machine ne détient plus
 l'application, la dernière sauvegarde qu'elle gardait en fichiers ordinaires (`.current/`)
 est retirée aussi.
 
-**Retirer une application.** Si vous gardez ses données, ses sauvegardes restent aussi. Si
-vous la retirez avec ses données, ses sauvegardes sur vos machines partent aussi : sur
-chaque machine qui en détient une, même là où l'application n'a fait que tourner, avec
-leurs enregistrements et leur mot de passe. Une machine absente à ce moment est vidée dès
-son retour ; d'ici là, aucune nouvelle sauvegarde d'une application du même nom n'y est
-gardée. Les copies hors de la flotte restent ; supprimez-les là-bas si vous n'en avez plus
-besoin.
+**Retirer une application.** Si vous gardez ses données, ses sauvegardes, ses secrets et
+son enregistrement restent aussi, pour qu'elle puisse revenir. Si vous la retirez avec ses
+données, ses sauvegardes sur vos machines partent aussi : sur chaque machine qui en
+détient une, même là où l'application n'a fait que tourner, avec leurs enregistrements et
+leur mot de passe. Peu après, ses propres secrets partent aussi, où qu'ils soient gardés
+(y compris dans OpenBao), et OpsTend oublie l'application. Une machine absente à ce moment
+est vidée dès son retour ; d'ici là, aucune nouvelle sauvegarde d'une application du même
+nom n'y est gardée. Les copies hors de la flotte restent ; supprimez-les là-bas si vous
+n'en avez plus besoin. Les applications retirées avec leurs données par une version
+antérieure sont traitées de la même façon une fois après la mise à jour.
 
 ## Le test de restauration
 
@@ -135,7 +138,7 @@ récente de chaque application vers un stockage ailleurs, avec [restic](https://
 - **Chiffrée avant de partir.** Un nouveau dépôt reçoit un mot de passe créé par OpsTend
   et affiché une fois ; gardez-le avec votre [code de
   récupération](reprise-apres-sinistre.md). Avec lui, restic lit les copies même sans
-  OpsTend. OpsTend l'enregistre comme tout secret.
+  OpsTend. OpsTend le garde avec ses propres données d'accès, pour pouvoir aussi restaurer OpenBao depuis là.
 - **Seul ce qui est nouveau est envoyé**, et les données identiques sont stockées une
   seule fois.
 - **S3** (AWS et services compatibles comme Garage ; n'indiquez une région que si votre

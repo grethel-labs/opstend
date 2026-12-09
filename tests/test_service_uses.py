@@ -139,14 +139,14 @@ class Machine:
 
 
 def provider_adapter(adapter_id: str, command: str, actions_: bool = True) -> Adapter:
+    found = load_builtin()["advisories"].model_copy(update={"id": adapter_id})
+    base = [a for a in found.actions if a.id not in (uses.ADD, uses.REVOKE)]
     if command == "gateway":  # as the gateway's adapter has them: OpsTend adds `--scope S NAME`
-        found = load_builtin()["advisories"].model_copy(update={"id": adapter_id})
         extra = [
             ControlAction(id=uses.ADD, label="Make a key", service="server", command=["gateway", "client-key-add"]),
             ControlAction(id=uses.REVOKE, label="Revoke a key", service="server", command=["gateway", "client-key-revoke"]),
         ] if actions_ else []  # fmt: skip
-        return found.model_copy(update={"actions": [*found.actions, *extra]})
-    found = load_builtin()["advisories"].model_copy(update={"id": adapter_id})
+        return found.model_copy(update={"actions": [*base, *extra]})
     extra = (
         [
             ControlAction(
@@ -161,7 +161,7 @@ def provider_adapter(adapter_id: str, command: str, actions_: bool = True) -> Ad
         if actions_
         else []
     )  # fmt: skip
-    return found.model_copy(update={"actions": [*found.actions, *extra]})
+    return found.model_copy(update={"actions": [*base, *extra]})
 
 
 class World:
@@ -275,6 +275,7 @@ def world(tmp_path, monkeypatch):
     for kind in ("finding", "workload", "host", "node", "secret", "publication"):
         for doc in rt.store.list(kind):
             rt.store.delete(kind, doc["id"])
+    rt.store.set_meta(vulndata.CONFIG, "")
     machines = {"linux:svc": Machine(), "linux:app": Machine()}
     for host, address in (("linux:svc", "10.0.0.5"), ("linux:app", "10.0.0.6")):
         rt.store.put("host", host, {"id": host, "name": host.split(":")[1], "address": address,
@@ -1004,14 +1005,13 @@ async def test_a_service_whose_adapter_cannot_make_keys_yet_is_not_given_a_share
     assert i18n.localize(out.lines[0].text, "it") != said
 
 
-async def test_the_adapter_shipped_with_opstend_says_the_service_needs_an_update_and_nothing_fails(
-    world,
-):
-    """Until the shipped adapter names an image that has the two actions, the application
-    runs without the service, or is not started when it needs it, and the person is told
-    to update the service in their own language."""
+def test_the_shipped_advisories_adapter_has_the_per_client_key_actions():
     shipped = load_builtin()["advisories"]
-    assert not {a.id for a in shipped.actions} & {uses.ADD, uses.REVOKE}
+    assert {uses.ADD, uses.REVOKE} <= {a.id for a in shipped.actions}
+
+
+async def test_an_older_advisories_adapter_still_explains_the_update_needed(world):
+    """An installed older service still needs an update before client keys can be made."""
     await world.advisories_at(actions_=False)
     world.consumer()
     out = await uses.wire(world.rt, world.stored())

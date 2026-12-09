@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import yaml
 from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,7 +17,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from opstend import vulndata
 from opstend.api.names import by_id_or_name
 from opstend.builder import draft as draft_rules
-from opstend.core.jobs import Job, Step
+from opstend.builder import image as image_build
+from opstend.builder.built import containerfile_path, needs_build
+from opstend.core.jobs import Job, JobState, Step
 from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
 from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
@@ -26,10 +29,12 @@ from opstend.selfmanage import recovery
 from opstend.system_services import role_of
 from opstend.workloads import configure, first_start, manager, redefine, upstream, uses
 from opstend.workloads.address import lan_address
-from opstend.workloads.backup_ops import storage_node
+from opstend.workloads.backup_ops import PURGE, storage_node
 from opstend.workloads.backups import Backup, data_volumes
 from opstend.workloads.catalog import (
+    Adapter,
     AdapterStatus,
+    SourceBuild,
     adapter_from_spec,
     fill,
     localized,
@@ -112,6 +117,11 @@ TEMPLATE = Path(draft_rules.__file__).with_name("template.yaml")
 class DraftAdapter(BaseModel):
     repo: str
     name: str | None = None
+
+
+class BuildHosts(BaseModel):
+    # Every host the build of the adapter's images may reach, replacing the list.
+    hosts: list[str] = Field(max_length=40)
 
 
 class ImportAdapter(BaseModel):
@@ -206,6 +216,29 @@ def routes(
             await rt.engine._save(created)
         return dump(created)
 
+    async def with_build_hosts(adapter: Adapter) -> tuple[Adapter, list[str]]:
+        """The hosts the build of a drafted adapter will probably reach, by the tools its
+        Containerfiles run, and the Containerfiles that are missing. A person approves
+        the hosts with the job that builds it."""
+        if adapter.build is None:
+            return adapter, []
+        hosts: list[str] = []
+        missing: list[str] = []
+        for service in adapter.services:
+            if not (service.build_context or service.dockerfile):
+                continue
+            path = containerfile_path(service.build_context, service.dockerfile)
+            try:
+                text = await rt.images.fetch_file(
+                    adapter.build.repository, adapter.build.commit, path
+                )
+            except (OSError, ValueError, httpx.HTTPError):
+                missing.append(tr("{path} is not in the repository.", path=path))
+                continue
+            hosts += [h for h in image_build.proposed_hosts(text) if h not in hosts]
+        adapter.build.egress_hosts = hosts
+        return adapter, missing
+
     # -- catalog -------------------------------------------------------------
 
     @app.get("/api/catalog")
@@ -224,7 +257,36 @@ def routes(
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
         data: dict[str, Any] = localized(found.model_dump(mode="json"))
+        data["built"] = [
+            dump(record)
+            for s in found.services
+            if s.image_id and (record := rt.images.get(s.image_id)) is not None
+        ]
         return data
+
+    @app.put("/api/catalog/{adapter_id}/build-hosts")
+    async def build_hosts(
+        adapter_id: str, body: BuildHosts, s: Any = Depends(admin)
+    ) -> dict[str, Any]:
+        """Set the hosts the build of an adapter's images from source may reach through its
+        outbound proxy (package mirrors, registries). A build that was refused a host it
+        needs says which; allow it here and build again. Administrators only.
+        """
+        doc = rt.store.get("adapter", adapter_id)
+        if doc is None or not doc.get("build"):
+            raise HTTPException(404, tr("This adapter builds nothing from source."))
+        try:
+            hosts = SourceBuild.model_validate(
+                {**doc["build"], "egress_hosts": body.hosts}
+            ).egress_hosts
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)[:300]) from exc
+        doc["build"]["egress_hosts"] = hosts
+        await rt.write({"op": "put", "kind": "adapter", "id": adapter_id, "data": doc})
+        rt.audit.record(
+            s.user, "adapter.build_hosts", f"adapter/{adapter_id}", detail={"hosts": hosts}
+        )
+        return dict(doc["build"])
 
     @app.post("/api/catalog/draft")
     async def draft_adapter(body: DraftAdapter, s: Any = Depends(operator)) -> dict[str, Any]:
@@ -236,12 +298,12 @@ def routes(
         spec = analyzer.analyze(files, name, body.repo, revision)
         if not spec.services:
             raise HTTPException(422, tr("No container definition found in this repository."))
-        draft = adapter_from_spec(spec, body.repo)
+        draft, missing = await with_build_hosts(adapter_from_spec(spec, body.repo))
         await rt.write(
             {"op": "put", "kind": "adapter", "id": draft.id, "data": draft.model_dump(mode="json")}
         )
         rt.audit.record(s.user, "adapter.draft", f"adapter/{draft.id}", detail={"repo": body.repo})
-        return {"adapter": draft.model_dump(mode="json"), "questions": spec.questions}
+        return {"adapter": draft.model_dump(mode="json"), "questions": [*missing, *spec.questions]}
 
     @app.get("/api/catalog-template")
     async def adapter_template(_: Any = Depends(viewer)) -> dict[str, str]:
@@ -289,6 +351,8 @@ def routes(
         )
         if checked.problems or checked.adapter is None:
             return {"saved": None, "problems": [str(p) for p in checked.problems]}
+        if checked.adapter.build and (reason := rt.images.readiness()):
+            raise HTTPException(409, reason)
         await rt.write(
             {
                 "op": "put",
@@ -369,6 +433,20 @@ def routes(
             "uses": dump(uses.status(rt, w)),
         }
 
+    def during_removal(workload_id: str, existing: dict[str, Any] | None) -> None:
+        if rt.store.get(PURGE, workload_id) or (
+            existing
+            and any(
+                j.target == f"workload/{workload_id}"
+                and j.state in (JobState.RUNNING, JobState.VERIFYING)
+                and any(s.action == "workload.remove" for s in j.steps)
+                for j in rt.engine.list(open_only=True)
+            )
+        ):
+            raise HTTPException(
+                409, tr("The removal of {id} is still in progress. Try again when it has finished.", id=workload_id)
+            )  # fmt: skip
+
     def resolve(
         req: manager.InstallRequest, secret_ids: dict[str, str], own_route: bool = False
     ) -> tuple[Workload, Any]:
@@ -399,6 +477,7 @@ def routes(
         existing = rt.store.get("workload", built.id)
         if existing and existing.get("state") != WorkloadState.REMOVED:
             raise HTTPException(409, tr("The name {id} is already used.", id=built.id))
+        during_removal(built.id, existing)
         return built, found
 
     @app.post("/api/workloads/preview")
@@ -466,6 +545,11 @@ def routes(
         for service in w.services:
             if images and service.name in images:
                 service.image = images[service.name]
+        if (unbuilt := needs_build(adapter_def)) and adapter_def.build is None:
+            raise HTTPException(
+                409, tr("{services}: needs a published image; there is no repository to build it from",
+                        services=", ".join(unbuilt)),
+            )  # fmt: skip
         info = manager.preview(w, adapter_def, hosts(), workloads(), await listening(w.host_id))
         if info["host"] is None:
             raise HTTPException(409, info["problems"][0])
@@ -517,10 +601,23 @@ def routes(
         )
         if long is not None:
             deploy = {**(deploy or {}), "later": True}
+        # Images built from source are built first, on the host the application goes to.
+        build_first = (
+            [
+                Step(
+                    action="adapter.image",
+                    params={"adapter": adapter_def.id, "host": w.host_id, "workload": w.id,
+                            "services": unbuilt},
+                )
+            ]
+            if unbuilt
+            else []
+        )  # fmt: skip
         return await job(
             title,
             f"workload/{w.id}",
             [
+                *build_first,
                 Step(
                     action="workload.deploy",
                     params={**(deploy or {}), "workload": w.id, "host": w.host_id, "fresh": True},
@@ -568,13 +665,17 @@ def routes(
         problems = [v for v in validate(body.spec, allow_public=body.public_ok) if v.blocking]
         if problems:
             raise HTTPException(422, "; ".join(f"{v.service}: {v.message}" for v in problems))
-        if unbuilt := [svc.name for svc in body.spec.services if not svc.image]:
+        draft, missing = await with_build_hosts(adapter_from_spec(body.spec, body.spec.source))
+        if (unbuilt := needs_build(draft)) and draft.build is None:
             raise HTTPException(
                 422,
-                tr("OpsTend runs published images; {services} would have to be built first.",
+                tr("{services} must be built from source, which needs the GitHub repository and its exact commit.",
                    services=", ".join(unbuilt)),
             )  # fmt: skip
-        draft = adapter_from_spec(body.spec, body.spec.source)
+        if missing:
+            raise HTTPException(422, " ".join(missing))
+        if draft.build and (reason := rt.images.readiness()):
+            raise HTTPException(409, reason)
         await rt.write(
             {"op": "put", "kind": "adapter", "id": draft.id, "data": draft.model_dump(mode="json")}
         )
@@ -1165,9 +1266,12 @@ def routes(
             original = rt.store.get("workload", prod.id)
             if original and original.get("state") not in ("removed", "draft"):
                 raise HTTPException(409, tr("{id} is already in operation.", id=prod.id))
+            during_removal(prod.id, original)
             if original:
-                prod.network = Workload.model_validate(original).network
-                prod.connections = Workload.model_validate(original).connections
+                previous = Workload.model_validate(original)
+                prod.network = previous.network
+                prod.connections = previous.connections
+                prod.has_data = previous.has_data
             prod.host_id = w.host_id
             await rt.write(
                 {
@@ -1182,7 +1286,14 @@ def routes(
                 tr("Take {name} into operation", name=prod.name),
                 f"workload/{prod.id}",
                 [
-                    Step(action="workload.deploy", params={"workload": prod.id, "host": w.host_id}),
+                    Step(
+                        action="workload.deploy",
+                        params={
+                            "workload": prod.id,
+                            "host": w.host_id,
+                            "from_sandbox": w.id,
+                        },
+                    ),
                     Step(action="workload.remove", params={"workload": w.id, "purge": True}),
                     *(Step(action="publication.publish", params=p) for p in publish),
                 ],

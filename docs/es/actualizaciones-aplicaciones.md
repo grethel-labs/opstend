@@ -89,9 +89,11 @@ resumen de las notas plegadas dice qué mencionan:
 | Migración | *migrate(s/d)*, *migration(s)*, *migrating*, *upgrade guide/notes/steps/instructions*, *schema change*, *manual step(s)/action/intervention*, *before upgrading* |
 | Seguridad | *security*, un identificador CVE o GHSA, *vulnerab…*, *XSS*, *CSRF*, *SSRF*, *RCE*, *injection*, *exploit…* |
 
-**Avisos.** Para la versión en marcha, OpsTend lee los avisos de seguridad publicados del
-repositorio en GitHub y las entradas de OSV para el repositorio en la etiqueta de la
-versión, y cuenta un fallo una sola vez. Cada uno dice qué versión lo corrige y si lo hace
+**Avisos.** Para la versión en marcha, OpsTend pide al
+[servicio de datos de vulnerabilidades](datos-de-vulnerabilidades.md) los avisos de
+seguridad publicados del repositorio en GitHub y las entradas de OSV para el repositorio en
+la etiqueta de la versión, y cuenta un fallo una sola vez. El servicio consulta GitHub y
+api.osv.dev y guarda cada respuesta seis horas; OpsTend no consulta a ninguno de los dos. Cada uno dice qué versión lo corrige y si lo hace
 la ofrecida. Solo se asignan a una versión **exacta**: la etiqueta
 `org.opencontainers.image.version` de la imagen cuando coincide con la etiqueta de versión,
 o una etiqueta con tres números. Una etiqueta como `1`, que avanza con cada publicación, no

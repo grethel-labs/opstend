@@ -17,7 +17,13 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import Field, SerializerFunctionWrapHandler, model_serializer, model_validator
+from pydantic import (
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from opstend.core.models import Model
 from opstend.deploy.spec import EnvVar, Exposure, HealthSpec, PortSpec, ServiceSpec, VolumeSpec
@@ -133,6 +139,26 @@ class FirstStart(Model):
     download_gb: float | None = Field(default=None, gt=0, le=1000)
 
 
+class SourceBuild(Model):
+    """Images OpsTend builds itself from the project's source, for software that publishes
+    none: from the repository's Containerfile at one exact commit, sealed in on one of
+    the fleet's hosts (see `opstend.builder.image`).
+    """
+
+    repository: str = Field(pattern=r"^https://github\.com/[\w.-]+/[\w.-]+$")
+    commit: str = Field(pattern=r"^[0-9a-f]{40}$")
+    # The release or tag this commit is, if any: newer ones are offered as updates.
+    version: str | None = Field(default=None, max_length=128)
+    # What the build may reach through its outbound proxy (package mirrors, registries).
+    # A person approves them, as an adapter's network access.
+    egress_hosts: list[str] = Field(default_factory=list, max_length=40)
+
+    @field_validator("egress_hosts")
+    @classmethod
+    def _hosts(cls, value: list[str]) -> list[str]:
+        return NetworkPolicy(egress=Egress.ALLOWLIST, egress_hosts=value).egress_hosts
+
+
 class AdapterStatus(StrEnum):
     CURATED = "curated"  # shipped with OpsTend
     DRAFT = "draft"  # drafted by Zorec or a person, not tested
@@ -167,6 +193,7 @@ class Adapter(Model):
     architectures: list[str] = Field(default_factory=lambda: ["amd64", "arm64"])
     notes: list[str] = Field(default_factory=list)
     first_start: FirstStart | None = None
+    build: SourceBuild | None = Field(default=None, exclude_if=lambda value: value is None)
     origin: str | None = None  # repository the adapter was drafted from
 
     @model_serializer(mode="wrap")
@@ -260,7 +287,9 @@ def load_builtin() -> dict[str, Adapter]:
 
 
 def adapter_from_spec(spec: Any, origin: str | None) -> Adapter:
-    """Draft an adapter from an analyzed repository (deploy.analyzer.WorkloadSpec)."""
+    """Draft an adapter from an analyzed repository (deploy.analyzer.WorkloadSpec). A
+    service without a published image is built from the repository at the commit that
+    was read; the hosts its build may reach are added by the caller."""
     settings: list[Setting] = []
     for svc in spec.services:
         for env in svc.env:
@@ -299,7 +328,19 @@ def adapter_from_spec(spec: Any, origin: str | None) -> Adapter:
         tests=tests,
         notes=list(spec.notes),
         origin=origin,
+        build=_source_of(spec, origin),
     )
+
+
+def _source_of(spec: Any, origin: str | None) -> SourceBuild | None:
+    built = any(not s.image and (s.build_context or s.dockerfile) for s in spec.services)
+    commit = str(spec.revision or "")
+    if not built or not origin or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        return None
+    repository = origin.strip().rstrip("/").removesuffix(".git")
+    if not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+", repository):
+        return None
+    return SourceBuild(repository=repository, commit=commit)
 
 
 __all__ = [

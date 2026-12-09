@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from opstend import actions
+from opstend import actions, vulndata
 from opstend.adapters.linux import Linux
 from opstend.ai_tools.bridge import _As
 from opstend.api.app import build_app
@@ -25,7 +25,7 @@ from opstend.selfmanage.reconciler import Observations, Reconciler
 from opstend.workloads.models import Workload
 from test_access_matrix import accounts, required  # noqa: F401
 from test_users import ADMIN_PW, PW, add, signed_in
-from test_vulnerability_data import Machine, Public
+from test_vulnerability_data import FakeAdvisories, Machine, connect
 
 KUMA = {"workload": "kuma", "service": "app", "port": 3001, "hostname": "kuma.workshop.example"}
 STATUS = "pub-status-workshop-example"
@@ -687,7 +687,10 @@ async def test_a_flaw_on_the_host_of_the_entry_ranks_above_the_same_flaw_elsewhe
         for host, address in (("linux:edge-01", "10.0.0.8"), ("linux:host-b", "10.0.0.9"))
     }
     rt.integrations.local = {"linux:edge-01"}
-    monkeypatch.setattr(fleet, "transport", httpx.MockTransport(Public()))
+    service = FakeAdvisories()
+    service.kev = {"CVE-2026-1000"}
+    monkeypatch.setattr(vulndata, "transport", httpx.MockTransport(service))
+    await connect(rt)
     await fleet.run(rt)
     found = {f.target: f for f in rt.fleet().findings() if f.cve == "CVE-2026-1000"}
     at_the_entry, inside = found["linux:edge-01"], found["linux:host-b"]

@@ -174,6 +174,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "service-address", help="add or release a workload's fixed address (JSON on stdin, root)"
     )
+    sub.add_parser(
+        "build-source",
+        help="fetch the source of one commit for an image build, or remove it (JSON on stdin, root)",
+    )
     sub.add_parser("backup-delete", help="delete one backup from this host (JSON on stdin, root)")
     sub.add_parser(
         "backup-store",
@@ -313,6 +317,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.workloads import offsite
 
         return offsite.cli()
+    if args.command == "build-source":
+        from opstend.builder import hostside as build_host
+
+        return build_host.cli_source()
     if args.command == "backup-store":
         from opstend.workloads import backup_store
 
@@ -327,9 +335,18 @@ def main(argv: list[str] | None = None) -> int:
         run = transfer.cli_export if args.command == "volume-export" else transfer.cli_import
         return run(args.volume)
     if args.command == "prepare-containers":
-        from opstend.workloads.hostprep import prepare
+        import subprocess
 
-        print("; ".join(prepare()))
+        from opstend.workloads import hostprep
+
+        try:
+            print("; ".join(hostprep.prepare()))
+        except subprocess.CalledProcessError as exc:
+            said = (exc.stderr or b"").decode(errors="replace").strip()
+            print(
+                f"{' '.join(map(str, exc.cmd))}: {said[-600:] or exc.returncode}", file=sys.stderr
+            )
+            return 1
         return 0
     parser.print_help()
     return 2

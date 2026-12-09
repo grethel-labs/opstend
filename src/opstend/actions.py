@@ -12,7 +12,8 @@ import asyncio
 import json
 import logging
 import shlex
-from collections.abc import Callable
+import time
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -20,6 +21,7 @@ import httpx
 
 from opstend import hostpower, i18n
 from opstend.adapters.base import Compute, GuestAction
+from opstend.adapters.runner import Runner
 from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError
 from opstend.core.models import Guest, GuestKind, GuestState, Health
 from opstend.core.policy import Category
@@ -191,6 +193,7 @@ VULNERABILITY_UNDO = {
 OWN_ENDPOINT = frozenset(
     {
         "adapter.build",
+        "adapter.image",
         "cluster.remove_node",
         "cluster.replace_node",
         "model_service.connect",
@@ -204,6 +207,7 @@ OWN_ENDPOINT = frozenset(
         "vpn.move",
         "vulnerability_data.connect",
         "vulnerability_data.https",
+        "vulnerability_data.install",
         "vulnerability_data.load",
         "vulnerability_data.use",
         "workload.backup",
@@ -232,6 +236,7 @@ ADMIN_ONLY = frozenset(
         "vpn.move",
         "vulnerability_data.connect",
         "vulnerability_data.https",
+        "vulnerability_data.install",
         "vulnerability_data.load",
         "vulnerability_data.use",
     }
@@ -248,6 +253,19 @@ async def follow_model_service(slot: Any, action: str, p: dict[str, Any]) -> Non
         await slot("model_service.follow", {"workload": p["workload"]})
     except Exception as exc:
         log.warning("reading the model service %s again failed: %s", p["workload"], exc)
+
+
+async def follow_secrets(slot: Any, action: str, p: dict[str, Any]) -> None:
+    """After an application was built again: if it runs OpenBao, OpsTend reaches it at
+    the address of its host now (a move, a recovery on another host). A failure is
+    logged; the slot then says that OpenBao cannot be reached.
+    """
+    if action not in VULNERABILITY_FOLLOWS or not p.get("workload") or slot is None:
+        return
+    try:
+        await slot("secrets.follow", {"workload": p["workload"]})
+    except Exception as exc:
+        log.warning("following OpenBao to %s failed: %s", p["workload"], exc)
 
 
 async def follow_vulnerability(slot: Any, action: str, p: dict[str, Any]) -> None:
@@ -676,6 +694,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 _adapter_update_text(p, w(p))
                 if p.get("adapter")
                 else tr(
+                    "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
+                    workload=w(p),
+                    versions=", ".join(
+                        f"{name} {_version(image)}" for name, image in sorted(p["images"].items())
+                    ),
+                )
+                if any(str(i).startswith("localhost/opstend-built/") for i in p["images"].values())
+                else tr(
                     "Update {workload}: {versions}. First tried on a copy of its data",
                     workload=w(p),
                     versions=", ".join(
@@ -774,11 +800,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "secrets.move": (
             Category.DEPLOY,
-            lambda p: (
-                tr("Move the secrets of applications into OpenBao")
-                if p["to"] == "openbao"
-                else tr("Move the secrets of applications back into OpsTend's own store")
+            lambda p: tr(
+                "Move every secret of applications and services into OpenBao; each is read "
+                "back before its copy in the built-in store goes"
             ),
+        ),
+        "secrets.follow": (
+            Category.DEPLOY,
+            lambda p: tr("Reach OpenBao at its new address"),
         ),
         "model_service.start": (
             Category.DEPLOY,
@@ -875,12 +904,32 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 workload=w(p),
             ),
         ),
+        "vulnerability_data.install": (
+            Category.SYSTEM,
+            lambda p: (
+                tr(
+                    "Install {adapter} on {host} as a system service, mirroring {ecosystems}, with "
+                    "a key OpsTend makes up and seals at once; backed up, updated and sealed like "
+                    "every application",
+                    adapter=p.get("adapter") or "advisories",
+                    host=_name(store, "host", p["host"]),
+                    ecosystems=str(p["ecosystems"]).replace(",", ", "),
+                )
+                if p.get("ecosystems")
+                else tr(
+                    "Install {adapter} on {host} as a system service, with a key OpsTend makes up "
+                    "and seals at once; backed up, updated and sealed like every application",
+                    adapter=p.get("adapter") or "advisories",
+                    host=_name(store, "host", p["host"]),
+                )
+            ),
+        ),
         "vulnerability_data.load": (
             Category.DEPLOY,
             lambda p: tr(
                 "Wait until {workload} has loaded its vulnerability data for the first time "
-                "(several gigabytes, this can take long); the security scan keeps using what "
-                "it uses now",
+                "(up to 1.5 GB to download, less without Ubuntu; this can take an hour); until "
+                "then the security scan keeps using what it uses now",
                 workload=w(p),
             ),
         ),
@@ -893,8 +942,8 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 )
                 if p["settings"].get("provider") == "managed"
                 else tr(
-                    "Let the security scan ask osv.dev, the CISA KEV catalog and EPSS "
-                    "directly again"
+                    "Stop using a vulnerability data service: from then on the scan finds "
+                    "no new flaws and says so"
                 )
             ),
         ),
@@ -1003,7 +1052,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             Category.DEPLOY,
             lambda p: (
                 tr(
-                    "Remove {workload} and delete its data and its backups on your machines",
+                    "Remove {workload} and delete its data, its secrets and its backups on your machines",
                     workload=w(p),
                 )
                 if p.get("purge")
@@ -1053,6 +1102,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 version=p["version"],
             ),
         ),
+        "adapter.image": (Category.DEPLOY, lambda p: _image_build_effect(store, p)),
         "adapter.build": (
             Category.DEPLOY,
             lambda p: trn(
@@ -1067,9 +1117,74 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
     }
 
 
+def _image_build_effect(store: Store, p: dict[str, Any]) -> str:
+    """What building an adapter's images from source does, with what it may reach."""
+    doc = store.get("adapter", p["adapter"]) or {}
+    build = doc.get("build") or {}
+    hosts = ", ".join(build.get("egress_hosts") or []) or tr("Nothing")
+    return tr(
+        "Build {services} of {name} from {repository} at commit {commit} on {host}, sealed in; the build may reach: {hosts}",
+        services=", ".join(p.get("services") or []),
+        name=doc.get("name", p["adapter"]),
+        repository=build.get("repository", "?"),
+        commit=str(build.get("commit", "?"))[:12],
+        host=_name(store, "host", p["host"]),
+        hosts=hosts,
+    )
+
+
+def _image_facts(p: dict[str, Any], s: Store) -> Any:
+    """A changed source or allowlist makes the preview stale."""
+    doc = s.get("adapter", p["adapter"]) or {}
+    return [doc.get("build"), doc.get("status")]
+
+
 def _build_facts(p: dict[str, Any], s: Store) -> Any:
     doc = s.get("adapter_build", p["build"]) or {}
-    return [doc.get(k) for k in ("state", "repo", "notes", "hints", "allowed_images", "model")]
+    keys = ("state", "repo", "notes", "hints", "allowed_images", "build_hosts", "model")
+    return [doc.get(k) for k in keys]
+
+
+async def build_images(
+    store: Store,
+    images: Any,
+    p: dict[str, Any],
+    write: Callable[[dict[str, Any]], Awaitable[Any]] | None = None,
+) -> dict[str, Any]:
+    """`adapter.image`: build the images an adapter builds from source, on the host the
+    application goes to, and name them in the adapter and in that application."""
+    from opstend.workloads.catalog import Adapter
+
+    doc = store.get("adapter", p["adapter"])
+    if doc is None:
+        raise RuntimeError(tr("Adapter not found"))
+    adapter = Adapter.model_validate(doc)
+    made = await images.build_adapter(adapter, p["host"])
+    host = store.get("host", p["host"]) or {}
+    arch = next(
+        (t.split("=", 1)[1] for t in host.get("tags") or [] if str(t).startswith("arch=")),
+        "amd64",
+    )
+    for service in doc["services"]:
+        if service["name"] in made:
+            service["image"] = made[service["name"]].image
+            service["image_id"] = made[service["name"]].image_id
+    doc["architectures"] = [arch]  # built for the host it was built on
+
+    async def save(kind: str, oid: str, data: dict[str, Any]) -> None:
+        if write is None:
+            store.put(kind, oid, data)  # the demo
+        else:
+            await write({"op": "put", "kind": kind, "id": oid, "data": data})
+
+    await save("adapter", adapter.id, doc)
+    if p.get("workload") and (wdoc := store.get("workload", p["workload"])) is not None:
+        for service in wdoc["services"]:
+            if service["name"] in made:
+                service["image"] = made[service["name"]].image
+                service["image_id"] = made[service["name"]].image_id
+        await save("workload", wdoc["id"], wdoc)
+    return {"images": {name: record.image_id for name, record in made.items()}}
 
 
 async def mark_tested(
@@ -1141,6 +1256,7 @@ def _ai_facts(s: Store) -> list[Any]:
 FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "cluster.remove_node": _removal_facts,
     "adapter.build": _build_facts,
+    "adapter.image": _image_facts,
     "workload.restore": _backup_facts,
     # If its old host comes back, the approval no longer fits.
     "workload.recover": lambda p, s: [
@@ -1193,6 +1309,11 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "model_service.forget": lambda p, s: _ai_facts(s),
     "workload.offsite_push": _backup_facts,
     "workload.offsite_fetch": lambda p, s: [p.get("snapshot"), s.get("node", p["node"]) and True],
+    # Where the service goes, and that the name is still free.
+    "vulnerability_data.install": lambda p, s: [
+        (s.get("host", p["host"]) or {}).get("address"),
+        (s.get("workload", p["workload"]) or {}).get("state"),
+    ],
     "workload.deploy": lambda p, s: {
         k: v
         for k, v in (s.get("workload", p["workload"]) or {}).items()
@@ -1327,7 +1448,7 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
             describe: Callable[[dict[str, Any]], str] = describe,
         ) -> FunctionAction:
             async def execute(params: dict[str, Any], ctx: Context) -> dict[str, Any]:
-                if real in WITH_JOB:  # it says on its job how far it is
+                if real in WITH_JOB or real in REBUILDS:  # it says on its job how far it is
                     params = {**params, "job": ctx.job.id}
                 return await backend.call(real, params)
 
@@ -1361,6 +1482,7 @@ class DemoBackend:
         self.delay = delay
         self.vpn: Any = None  # set by the runtime: () -> SiteVpn
         self.builds: Any = None  # set by the runtime: the adapter builder
+        self.images: Any = None  # set by the runtime: images built from source
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
         self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
@@ -1404,6 +1526,8 @@ class DemoBackend:
         if action == "adapter.build":
             await self.builds.start(p["build"])
             return {}
+        if action == "adapter.image":
+            return await build_images(self.store, self.images, p)
         if action in ("pve.ha_enable", "pve.ha_disable"):
             doc = self._guest(p["guest"])
             tags = [t for t in doc.get("tags", []) if t != "opstend.ha"]
@@ -1717,6 +1841,7 @@ class LiveBackend:
         self.vpn: Any = None  # set by the runtime: () -> SiteVpn
         self.pull: Any = None  # set by the runtime: copy a volume between nodes
         self.builds: Any = None  # set by the runtime: the adapter builder
+        self.images: Any = None  # set by the runtime: images built from source
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
         self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
@@ -1727,25 +1852,46 @@ class LiveBackend:
         self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
         self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
 
-    async def _secrets_first(self, workload_id: str) -> None:
+    # How long a job waits for OpenBao before it gives up (OpsTend restarts OpenBao, or
+    # starts it on another host from its backup, meanwhile).
+    secrets_patience = 900.0
+    secrets_poll = 15.0
+
+    async def _secrets_first(self, workload_id: str, job_id: str | None = None) -> None:
         """Read every secret an application needs before anything of it is taken down:
         when its secrets are in OpenBao and OpenBao cannot be reached or is sealed, the
-        job stops here, and the application keeps running as it was.
+        job waits here and says why on the job; the application keeps running as it was.
+        If OpenBao does not come back in time, the job stops without changing anything.
         """
         doc = self.store.get("workload", workload_id) or {}
-        for secret_id in set((doc.get("secrets") or {}).values()):
+        until = time.monotonic() + self.secrets_patience
+        while True:
             try:
-                await asyncio.to_thread(self.vault.check, str(secret_id))
-            except KeyError:
-                continue  # removed with the application; its own step says so
+                for secret_id in set((doc.get("secrets") or {}).values()):
+                    try:
+                        await asyncio.to_thread(self.vault.check, str(secret_id))
+                    except KeyError:
+                        continue  # removed with the application; its own step says so
+                return
             except RuntimeError as exc:  # OpenBao unreachable or sealed, a key missing
-                raise RuntimeError(
-                    tr(
-                        "The secrets of this application cannot be read, so nothing was "
-                        "changed and it keeps running: {reason}",
-                        reason=str(exc),
+                if time.monotonic() >= until:
+                    raise RuntimeError(
+                        tr(
+                            "The secrets of this application cannot be read, so nothing was "
+                            "changed and it keeps running: {reason}",
+                            reason=str(exc),
+                        )
+                    ) from exc
+                if job_id and self.progress is not None:
+                    await self.progress(
+                        job_id,
+                        tr(
+                            "Waiting for OpenBao, which keeps the secrets of this "
+                            "application; it keeps running meanwhile: {reason}",
+                            reason=str(exc),
+                        ),
                     )
-                ) from exc
+                await asyncio.sleep(self.secrets_poll)
 
     async def _router_rules(self, host_id: str) -> None:
         """Show a router's rules as they are now, not only after the next inventory."""
@@ -1787,6 +1933,7 @@ class LiveBackend:
 
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         result = await self._call(action, p)
+        await follow_secrets(self.secrets, action, p)
         if action in ENTRY_FOLLOWS and p.get("workload") and self.entry is not None:
             # The public entry follows an application that was built again or moved.
             await self.entry("follow", action, p, result)
@@ -1797,7 +1944,7 @@ class LiveBackend:
 
     async def _call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         if action in REBUILDS and p.get("workload"):
-            await self._secrets_first(p["workload"])
+            await self._secrets_first(p["workload"], p.get("job"))
             if self.secret_access is not None:
                 # The node the application goes to may read its secrets before it starts.
                 await self.secret_access()
@@ -1820,6 +1967,8 @@ class LiveBackend:
         if action == "adapter.build":
             await self.builds.start(p["build"])
             return {}
+        if action == "adapter.image":
+            return await build_images(self.store, self.images, p, self.write)
         if action == "cluster.replace_node":
             await self._roles_moved(p["node"])
             return {}
@@ -2101,6 +2250,8 @@ class LiveBackend:
         if action == "workload.first_start":
             return await self._first_start(wl, doc, runner, p)
         if action == "workload.deploy":
+            if p.get("from_sandbox"):
+                return await self._deploy_from_sandbox(wl, runner, p)
             host = Host.model_validate(self.store.get("host", host_id))
             devices, missing = match_devices(wl.devices, host.devices, wl.id)
             if missing:
@@ -2136,6 +2287,8 @@ class LiveBackend:
             # same job waits for it and runs its own checks.
             later = bool(p.get("later"))
             try:
+                if self.images is not None:  # images built from source come along first
+                    await self.images.ensure_workload(wl, host_id)
                 plan = podman_plan(wl, wl.bind(host.address), devices, peers)
                 await manager.execute(plan, runner, self.vault)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
@@ -2189,6 +2342,37 @@ class LiveBackend:
                 return dict(await self.backup_ops().purge(wl))
         await self._save_workload(doc)
         return {}
+
+    async def _deploy_from_sandbox(
+        self, workload: Any, runner: Runner, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Release the sandbox's ports for production and put it back if starting fails."""
+        from opstend.workloads import manager
+        from opstend.workloads.models import Environment, Workload, WorkloadState
+
+        sandbox_id = str(params["from_sandbox"])
+        doc = self.store.get("workload", sandbox_id)
+        if not doc:
+            raise RuntimeError(tr("The application no longer exists."))
+        sandbox = Workload.model_validate(doc)
+        if (
+            sandbox.environment != Environment.SANDBOX
+            or (sandbox.sandbox_of or sandbox.id.removesuffix("-sbx")) != workload.id
+            or sandbox.host_id != workload.host_id
+        ):
+            raise RuntimeError(tr("Only sandboxes can be taken into operation."))
+        start = {k: v for k, v in params.items() if k != "from_sandbox"}
+        if sandbox.state != WorkloadState.TESTING:
+            return await self._workload("workload.deploy", start)
+        await self._power(sandbox, runner, "stop")
+        try:
+            return await self._workload("workload.deploy", start)
+        except Exception:
+            # A failed check can leave the production containers running. Keep any
+            # volumes and remove its containers before putting the sandbox back.
+            await manager.remove(workload, runner, False)
+            await self._power(sandbox, runner, "start")
+            raise
 
     async def _first_start(
         self, wl: Any, doc: dict[str, Any], runner: Any, p: dict[str, Any]
@@ -2286,13 +2470,25 @@ class LiveBackend:
             except PermissionError:
                 done = False
             if not done:
-                await self._recreate(wl, runner, start=policy == "always", restart=policy)
+                await self._recreate(
+                    wl, runner, start=policy == "always", restart=policy, keep_secrets=True
+                )
                 return
 
     async def _recreate(
-        self, wl: Any, runner: Any, start: bool = True, restart: str = "always"
+        self,
+        wl: Any,
+        runner: Any,
+        start: bool = True,
+        restart: str = "always",
+        keep_secrets: bool = False,
     ) -> None:
-        """Create an application's containers again from its stored definition."""
+        """Create an application's containers again from its stored definition.
+
+        `keep_secrets`: only the restart policy changes, so the application's secrets that
+        are on the host already stay as they are. A stop or start then never needs OpenBao,
+        which may be down meanwhile.
+        """
         from opstend.core.models import Host
         from opstend.workloads import manager
         from opstend.workloads.models import Workload
@@ -2304,6 +2500,17 @@ class LiveBackend:
             raise RuntimeError("; ".join(missing))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
         plan = podman_plan(wl, wl.bind(host.address), devices, peers, start, restart)
+        if keep_secrets:
+            kept = []
+            for cmd in plan:
+                if cmd.stdin_secret and cmd.secret:
+                    there = await runner.run(
+                        ["podman", "secret", "exists", cmd.secret], check=False
+                    )
+                    if there.code == 0:
+                        continue
+                kept.append(cmd)
+            plan = kept
         await manager.execute(plan, runner, self.vault)
 
     async def _start_app(self, wl: Any) -> bool:
@@ -2351,7 +2558,7 @@ class LiveBackend:
             if job_id and self.progress is not None:
                 await self.progress(job_id, str(text))
 
-        return UpdateOps(
+        ops = UpdateOps(
             store=self.store,
             write=self.write,
             vault=self.vault,
@@ -2362,6 +2569,8 @@ class LiveBackend:
             say=say,
             secret_access=self.secret_access,
         )
+        ops.built = self.images
+        return ops
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import configure
@@ -2455,6 +2664,8 @@ class LiveBackend:
         ):
             raise RuntimeError(refusal)  # nothing is copied yet
         before = doc["state"]
+        if self.images is not None:  # images built from source come along first
+            await self.images.ensure_workload(moved, target.host_id)
         await self._save_workload({**doc, "state": "moving"})
         try:
             stats = await moving.move(
@@ -2596,6 +2807,7 @@ class LiveBackend:
 
     reversible = frozenset(
         {"adapter.build", "vpn.access", "network.port_profile", "workload.close", "secrets.move",
+         "secrets.initialize",
          "router.block", "router.unblock", "model_service.connect", "model_service.forget",
          "vulnerability_data.connect", "vulnerability_data.https", "vulnerability_data.use",
          "host.update_snapshot", "host.patch", "host.update_vote", "host.update_apps_stop",
@@ -2624,8 +2836,11 @@ class LiveBackend:
             await self.vulnerability("undo:" + action, result)
             return
         if action == "secrets.move":
-            back = "builtin" if p["to"] == "openbao" else "openbao"
-            await self.secrets("secrets.move", {"to": back})
+            # The way back of moving an updated fleet's secrets: as they were before.
+            await self.secrets("secrets.move", {"to": "builtin"})
+            return
+        if action == "secrets.initialize":
+            await self.secrets("undo:secrets.initialize", result)
             return
         if action in (
             "entry.image", "publication.publish", "publication.withdraw", "publication.remove"

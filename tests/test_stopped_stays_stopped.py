@@ -301,3 +301,41 @@ def test_a_node_of_an_earlier_version_reads_the_record():
     assert old.state == "stopped" and not hasattr(old, "keep_stopped")
     back = Workload.model_validate(old.model_dump(mode="json"))
     assert back.keep_stopped is False
+
+
+class OpenBaoDown:
+    """The vault while OpenBao cannot be reached: every value it holds is out of reach."""
+
+    def __init__(self, store):
+        self.store = store
+        self.read = []
+
+    def reveal(self, secret_id):
+        from opstend import openbao
+
+        self.read.append(secret_id)
+        raise openbao.Unavailable("OpenBao cannot be reached (ConnectError)")
+
+
+async def test_a_stopped_application_whose_secrets_are_in_openbao_stays_stopped_without_it():
+    """The two together: an application whose secret lives in OpenBao, on a Podman before
+    5.1, where a stop creates the containers again. Its secret is already on the host, so
+    the stop and the next start never need OpenBao, which may be down meanwhile."""
+    w = app()
+    w.secrets = {"PASSWORD": "who-password"}
+    podman = Podman(w, updates_restart=False)
+    backend, store = backend_with(w, podman)
+    store.put("secret", "who-password", {"id": "who-password", "owner": "workload/who",
+                                         "held": "openbao", "path": "apps/who/who-password"})  # fmt: skip
+    backend.vault = OpenBaoDown(store)
+    await power(backend, "stop")
+    assert store.get("workload", "who")["state"] == "stopped"
+    podman.reboot()
+    assert podman.up() == set(), "stays stopped through a restart of the machine"
+    await power(backend, "start")
+    assert podman.up() == set(podman.containers)
+    podman.reboot()
+    assert podman.up() == set(podman.containers)
+    assert backend.vault.read == [], "no value was read: OpenBao was not needed"
+    created = [c for c in podman.calls if c[:3] == ["podman", "secret", "create"]]
+    assert not [c for c in created if "opstend-who-password" in c], "the secret stays as it was"

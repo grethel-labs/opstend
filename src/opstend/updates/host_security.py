@@ -7,9 +7,9 @@ On Alpine, openSUSE Tumbleweed and Arch Linux nothing in the package manager say
 There OpsTend compares each update with its vulnerability data (`DATA`): an update fixes
 a security issue when an open finding of the machine names its package (or the source
 package it was built from), the installed version is older than the version that fixes
-the flaw and the new version reaches it. The findings come from the security scan:
-osv.dev or a vulnerability data service for Alpine and Tumbleweed, the Arch Linux
-security tracker for Arch.
+the flaw and the new version reaches it. The findings come from the security scan,
+that is from the vulnerability data service: OSV's records for Alpine and Tumbleweed,
+its copy of the Arch Linux security tracker for Arch.
 
 When that data is missing, old or could not be reached, nothing is called a security
 update: `problem()` says why, and in the mode "security" nothing is installed.

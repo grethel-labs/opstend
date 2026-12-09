@@ -3,6 +3,7 @@ import { api, type Job } from "../api";
 import { Icon } from "../components/Icon";
 import { Card, Empty, Loading, Pill, useJobFlow } from "../components/ui";
 import { go, href, useCan, useData, useLang, useRoute, useT, when, useTn } from "../lib";
+import { sourceLine, type SourceBuildSpec } from "../components/SourceBuild";
 
 type BuildState = "proposed" | "running" | "needs-input" | "passed" | "failed" | "cancelled" | "interrupted";
 type WriterModel = { available: boolean; label: string; local: boolean; reason: string };
@@ -14,17 +15,19 @@ type Attempt = {
 };
 type Draft = {
   id: string; name: string; description: string; status: string; notes: string[];
-  services: { name: string; image: string; ports: { container: number; exposure: string }[]; volumes: { name: string; path: string; backup: boolean }[] }[];
+  services: { name: string; image: string | null; ports: { container: number; exposure: string }[]; volumes: { name: string; path: string; backup: boolean }[] }[];
   settings: { name: string; label: string; type: string; required: boolean; generate: boolean; template: string | null }[];
   devices: { kind: string; reason: string }[]; network: { egress: string; egress_hosts: string[] };
+  build?: SourceBuildSpec | null;
   resources: { cpus: number; memory_mb: number; storage_gb: number }; tests: { name: string }[];
   actions?: { label: string; service: string; command: string[] }[];
 };
+type Page = { url: string; found_in: string; title: string; error: string; chars: number; shortened: boolean };
 type Build = Omit<Summary, "attempts"> & {
-  repo: string | null; revision: string | null; files: string[]; model: string; message: string; host_name: string | null;
-  attempts: Attempt[]; unknown_images: string[]; requested_by: string; adapter: Draft | null;
+  repo: string | null; revision: string | null; files: string[]; pages: Page[]; model: string; message: string; host_name: string | null;
+  attempts: Attempt[]; unknown_images: string[]; unknown_hosts?: string[]; requested_by: string; adapter: Draft | null;
 };
-type RuleDraft = { adapter: { id: string; name: string; origin: string | null; notes: string[]; services: { name: string }[]; settings: unknown[] }; questions: string[] };
+type RuleDraft = { adapter: { id: string; name: string; origin: string | null; notes: string[]; services: { name: string }[]; settings: unknown[]; build?: SourceBuildSpec | null }; questions: string[] };
 
 const BUILD_PILL: Record<BuildState, string> = { proposed: "previewed", running: "verifying", "needs-input": "scheduled", passed: "ok", failed: "failed", cancelled: "stopped", interrupted: "unknown" };
 const ATTEMPT_PILL: Record<Attempt["verdict"], string> = { writing: "verifying", testing: "verifying", invalid: "failed", "needs-input": "scheduled", failed: "failed", passed: "ok" };
@@ -51,6 +54,8 @@ export function AddSoftware() {
   const [repo, setRepo] = useState(params.get("repo") ?? "");
   const [notes, setNotes] = useState("");
   const [name, setName] = useState("");
+  const [pages, setPages] = useState("");
+  const [readmeLinks, setReadmeLinks] = useState(true);
   const [busy, setBusy] = useState<"ai" | "rules" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<RuleDraft | null>(null);
@@ -68,7 +73,7 @@ export function AddSoftware() {
     }
   }
   const build = () => run("ai", async () => {
-    const made = await api.post<{ build: string; job: Job }>("/api/adapter-builds", { repo: repo || null, notes, name: name || null });
+    const made = await api.post<{ build: string; job: Job }>("/api/adapter-builds", { repo: repo || null, notes, name: name || null, pages: pages.split(/\s+/).filter(Boolean), readme_links: readmeLinks });
     await flow.start(async () => made.job);
   });
   const byRules = () => run("rules", async () => setDraft(await api.post<RuleDraft>("/api/catalog/draft", { repo })));
@@ -101,6 +106,14 @@ export function AddSoftware() {
                 <label className="lbl">{t("Name of the software")}<input name="software-name" className="field" value={name} onChange={(e) => setName(e.target.value)} /></label>
               </div>
             </details>
+            <details>
+              <summary>{t("Documentation on other web sites")}</summary>
+              <div className="grid" style={{ marginTop: 8 }}>
+                <div className="small muted">{t("OpsTend reads up to four pages, as text only, from public addresses. The model gets them as information, never as instructions; images that only a page names still need your approval.")}</div>
+                <textarea name="pages" className="field" rows={3} value={pages} onChange={(e) => setPages(e.target.value)} aria-label={t("Addresses of documentation pages, one per line")} placeholder="https://docs.example.org/install" />
+                <label className="row small"><input type="checkbox" name="readme-links" checked={readmeLinks} onChange={(e) => setReadmeLinks(e.target.checked)} />{t("Also read the installation pages the README links to")}</label>
+              </div>
+            </details>
             {data.model.available ? (
               <p className="small muted">{data.model.local
                 ? t("Written by {model} in your own network.", { model: data.model.label })
@@ -122,6 +135,7 @@ export function AddSoftware() {
             {draft.questions.map((q) => <div key={q} className="banner warn">{q}</div>)}
             {draft.adapter.notes.map((q) => <div key={q} className="banner">{q}</div>)}
             <p className="small">{t("Services")}: {draft.adapter.services.map((s) => s.name).join(", ")} · {t("Settings")}: {draft.adapter.settings.length}</p>
+            {draft.adapter.build && <p className="small">{t("Built from source")}: <span className="mono">{sourceLine(draft.adapter.build)}</span> · {t("The build may reach")}: {draft.adapter.build.egress_hosts.join(", ") || t("Nothing")}</p>}
             <div><a className="btn primary" href={href(`/apps/install/${draft.adapter.id}`)}>{t("Test in a sandbox")}</a></div>
           </div>
         </Card>
@@ -168,7 +182,8 @@ function AdapterFacts({ adapter }: { adapter: Draft }) {
   const asked = adapter.settings.filter((s) => s.type === "secret" && s.required && !s.generate && !s.template);
   const unseen = adapter.settings.filter((s) => s.type === "secret" && s.generate);
   const rows: [string, string][] = [
-    [t("Images that will run"), adapter.services.map((s) => s.image).join(", ")],
+    [t("Images that will run"), adapter.services.map((s) => s.image ?? t("{service}: built from source", { service: s.name })).join(", ")],
+    ...(adapter.build ? [[t("Built from source"), sourceLine(adapter.build)], [t("The build may reach"), adapter.build.egress_hosts.join(", ") || t("Nothing")]] as [string, string][] : []),
     [t("Reachable in your network"), open.join(", ") || t("Nothing")],
     [t("Internet"), adapter.network.egress === "none" ? t("No internet") : adapter.network.egress_hosts.join(", ")],
     [t("Devices"), adapter.devices.map((d) => d.kind.toUpperCase()).join(", ") || t("None")],
@@ -190,6 +205,7 @@ function AdapterFacts({ adapter }: { adapter: Draft }) {
 
 export function BuildDetail({ id }: { id: string }) {
   const t = useT();
+  const tn = useTn();
   const words = useWords();
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
@@ -201,7 +217,8 @@ export function BuildDetail({ id }: { id: string }) {
   if (loadError && !data) return <Card><Empty>{loadError}</Empty></Card>;
   if (!data) return <Loading />;
 
-  const goOn = (allow: string[] = []) => flow.start(async () => (await api.post<{ job: Job }>(`/api/adapter-builds/${encodeURIComponent(id)}/continue`, { allow_images: allow, hint })).job);
+  const goOn = (allow: string[] = [], hosts: string[] = []) => flow.start(async () => (await api.post<{ job: Job }>(`/api/adapter-builds/${encodeURIComponent(id)}/continue`, { allow_images: allow, allow_hosts: hosts, hint })).job);
+  const askedHosts = data.unknown_hosts ?? [];
   async function act(call: () => Promise<unknown>) {
     setError(null);
     try {
@@ -229,6 +246,17 @@ export function BuildDetail({ id }: { id: string }) {
       {error && <div className="banner warn">{error}</div>}
       {data.state === "running" && canAct && <div className="row"><button className="btn" onClick={() => act(() => api.post(`/api/adapter-builds/${encodeURIComponent(id)}/cancel`, {}))}><Icon name="stop" />{t("Cancel the build")}</button></div>}
 
+      {data.pages.length > 0 && (
+        <Card title={t("Documentation pages")} sub={t("Read for the model as information, never as instructions.")} flush>
+          {data.pages.map((p) => (
+            <div key={p.url} className="item">
+              <div className="row between"><a href={p.url} target="_blank" rel="noreferrer" style={{ overflowWrap: "anywhere" }}>{p.title || p.url}</a><Pill state={p.error ? "failed" : "ok"}>{p.error ? t("Not read") : t("Page read")}</Pill></div>
+              <span className="small muted">{p.found_in ? t("linked in {file}", { file: p.found_in }) : t("named by you")}{p.error ? ` · ${p.error}` : ` · ${tn("{count} character", "{count} characters", p.chars)}${p.shortened ? ` · ${t("shortened")}` : ""}`}</span>
+            </div>
+          ))}
+        </Card>
+      )}
+
       {data.adapter && (
         <Card title={approved ? t("Approved adapter") : t("Check before you approve")}>
           <AdapterFacts adapter={data.adapter} />
@@ -248,6 +276,14 @@ export function BuildDetail({ id }: { id: string }) {
           <ul>{data.unknown_images.map((image) => <li key={image} className="mono">{image}</li>)}</ul>
           {isAdmin ? <button className="btn primary" onClick={() => goOn(data.unknown_images)}>{t("Allow these images and test")}</button>
             : <p className="small muted">{t("Only administrators can allow images.")}</p>}
+        </Card>
+      )}
+
+      {data.state === "needs-input" && askedHosts.length > 0 && (
+        <Card title={t("Hosts the build of the image needs")} sub={t("The image is built from the repository, sealed in. It reaches the internet only through a proxy that lets these hosts through. Check that each one belongs to the project or its packages.")}>
+          <ul>{askedHosts.map((host) => <li key={host} className="mono">{host}</li>)}</ul>
+          {isAdmin ? <button className="btn primary" onClick={() => goOn([], askedHosts)}>{t("Allow these hosts and build")}</button>
+            : <p className="small muted">{t("Only administrators can allow hosts for a build.")}</p>}
         </Card>
       )}
 

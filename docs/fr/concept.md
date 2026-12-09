@@ -74,7 +74,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 **Pas encore**
 
 - Les hôtes qui ne sont ni une VM ou un conteneur d'un Proxmox VE géré ni un openSUSE avec snapper (machines physiques, racines ZFS) n'ont pas de chemin de retour après une mise à jour ; la tâche le dit avant de s'exécuter.
-- Sous Arch, les mises à jour de sécurité ne sont distinguées qu'avec la recherche intégrée, pas avec un service de données de vulnérabilités ; Arch Linux ARM n'a pas de source.
+- Arch Linux ARM n'a pas de source de données de vulnérabilités : ses mises à jour de sécurité ne sont pas distinguées.
 - Les notes de version ne sont lues que sur GitHub, ni sur d'autres plateformes ni dans des fichiers de changements ; les avis ne sont associés qu'à une version en service connue exactement.
 - Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public. Le retrait de l'accès public par OpsTend lui-même est construit et testé, mais n'a pas tourné sur les machines du labo.
 
@@ -90,11 +90,12 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 - Un catalogue sélectionné ; chaque adaptateur décrit paramètres, ressources, appareils, accès réseau et vérifications de santé. Les vérifications pilotent la surveillance et la réparation.
 - Sans IA, un premier brouillon à partir des fichiers de conteneur d'un dépôt, fait selon des règles fixes.
 - Les adaptateurs portent ce qu'il faut pour faire tourner le logiciel ensuite - quelles données sauvegarder, jusqu'où les mises à jour peuvent aller et quelles commandes de maintenance il propose. Les paramètres peuvent être modifiés après coup, d'abord essayés sur une copie des données.
+- La construction lit des pages de documentation sur d'autres sites web que la personne indique ou vers lesquelles renvoie le README - uniquement des adresses publiques, en texte, pour le modèle comme information, jamais comme instructions.
+- Quand un projet ne publie pas d'image, OpsTend la construit à partir du Containerfile du dépôt à un commit exact, isolée, ne joignant que les hôtes qu'une personne a autorisés via un proxy sortant. L'image est analysée, tourne par son ID et voyage entre hôtes par la connexion propre d'OpsTend ; les tags de version plus récents sont proposés comme mises à jour, construits et d'abord essayés sur une copie. Construction, démarrage en bac à sable et transfert de l'image testés sur deux nœuds Linux en laboratoire.
 
 **Pas encore**
 
-- Les logiciels qui doivent être compilés depuis les sources ; les adaptateurs utilisent des images de conteneur publiées.
-- La lecture de documentation sur d'autres sites web ; collez l'essentiel dans la construction.
+- Les images construites depuis les sources ne viennent que de dépôts GitHub publics et ne conviennent qu'à l'architecture de processeur de l'hôte qui les construit.
 
 <a id="isolation"></a>
 

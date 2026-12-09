@@ -12,10 +12,14 @@ from opstend.network import modules as network_modules
 from opstend.runtime import Runtime
 
 
-def test_only_the_list_of_network_modules_is_deprecated() -> None:
-    """Nothing was deprecated in 1.0; network modules became network sources since."""
-    assert set(deprecation.DEPRECATED) == {("GET", "/api/network/modules")}
-    assert deprecation.DEPRECATED[("GET", "/api/network/modules")].sunset is None
+def test_what_is_deprecated_since_1_0() -> None:
+    """Nothing was deprecated in 1.0. Network modules became network sources since, and
+    the option of a fallback went with OpsTend's own vulnerability lookup."""
+    assert set(deprecation.DEPRECATED) == {
+        ("GET", "/api/network/modules"),
+        ("PUT", "/api/vulnerability-data"),
+    }
+    assert all(entry.sunset is None for entry in deprecation.DEPRECATED.values())
 
 
 def test_the_list_of_network_modules_says_it_is_deprecated() -> None:

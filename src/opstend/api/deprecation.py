@@ -32,6 +32,10 @@ DEPRECATED: dict[tuple[str, str], Deprecated] = {
     ("GET", "/api/network/modules"): Deprecated(
         since=date(2026, 12, 4), instead="GET /api/network/sources"
     ),
+    # OpsTend no longer has a lookup of its own to fall back to; the option is ignored.
+    ("PUT", "/api/vulnerability-data"): Deprecated(
+        since=date(2026, 12, 6), instead="nothing: there is no fallback any more"
+    ),
 }
 
 

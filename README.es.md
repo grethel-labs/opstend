@@ -55,8 +55,8 @@ te pregunta cuando debe decidir una persona.**
   apagado, limitado a hosts con nombre, o encendido.
 - **Encuentra vulnerabilidades.** Las máquinas y las imágenes de las aplicaciones se analizan y
   los hallazgos se ordenan según lo que se explota activamente (CISA KEV), su probabilidad
-  (EPSS) y si el servicio es accesible desde fuera. Los datos vienen de fuentes públicas o del
-  [servicio advisories](https://github.com/grethel-labs/advisories) de OpsTend, que también
+  (EPSS) y si el servicio es accesible desde fuera. Los datos vienen del
+  [servicio advisories](https://github.com/grethel-labs/advisories) de OpsTend, que OpsTend configura solo y que también
   funciona sin Internet. Un análisis que no pudo ejecutarse es un hallazgo, nunca "todo bien".
 - **Ve toda la red.** UniFi, OPNsense, OpenWrt, MikroTik, switches SNMP y routers Linux – varios
   a la vez, unidos por dirección MAC, LLDP y dirección – junto con los puentes de Proxmox, las

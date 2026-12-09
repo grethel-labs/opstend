@@ -21,10 +21,12 @@ Wer angreifen könnte und was übrig bleibt: [Bedrohungsmodell](bedrohungsmodell
 | Daten umziehen | Von Knoten zu Knoten über das gegenseitige TLS des Clusters; der Import auf root-Seite folgt nie symbolischen Links und löscht nichts aus einem unvollständigen Datenstrom |
 | Feste Adressen | Nur private Adressen; eine anderswo genutzte Adresse wird nicht beansprucht, und nur Adressen, die OpsTend hinzugefügt hat, werden entfernt |
 | Kopie einer Anwendung (Update, Einstellungen, Wiederherstellungstest) → Netz | Eine abgekapselte Sandbox auf dem Host der Anwendung: kein offener Port, kein Gerät, keine feste Adresse, kein Weg zu anderen Anwendungen. Sie bekommt denselben Weg nach außen wie die Anwendung im Betrieb und nicht mehr (keinen, ihre Erlaubnisliste über einen eigenen ausgehenden Proxy, oder das Internet), nie das lokale Netz oder den Host, was immer die Anwendung dort erreichen darf ([was die Kopie erreichen darf](anwendungs-updates.md#was-die-kopie-erreichen-darf)). Ihre Caches sind eine Kopie derer der Anwendung, die nie zurückfließt. Alles von ihr wird danach entfernt. Sandboxes für Adapter, die ein Modell geschrieben hat, erreichen nichts |
+| Adapter-Build → aus dem Quellcode gebautes Image | Nur wenn das Projekt kein Image veröffentlicht oder eine Person das Bauen wählt. Root holt den Quellcode eines Commits von GitHub in einen eigenen Ordner und hält seinen SHA-256 fest. `podman build` läuft in einem eigenen User-Namespace ohne alle Capabilities außer fünf zum Entpacken von Dateien, mit `--pull=never`, höchstens 2 CPUs, 4 GB Speicher und einer Stunde, im Netz einer abgekapselten Sandbox: kein Host, kein lokales Netz, keine andere Anwendung, ins Internet nur über einen Ausgangs-Proxy zu den Hosts, die eine Person erlaubt hat. Build-Argumente tragen nur die Adresse des Proxys, nie ein Geheimnis. Das Log des Proxys sagt, welche Hosts der Build erreicht hat und welche ihm verweigert wurden. Container starten das Image über seine ID und laden es nie; zwischen Hosts reist es nur als OCI-Archiv über das gegenseitige TLS der Knoten mit einem Einmal-Ticket ([aus dem Quellcode bauen](../adapters.md#building-from-source)) |
 | Anwendung → Host und Netz | Eine Host-Firewall (`opstend isolate`) schließt jedes Netz von Workloads ab: zum eigenen Host nur DNS; keine privaten Netze (LAN, VPNs, andere Anwendungen), außer eine Person erlaubt ihr „Darf Geräte in deinem lokalen Netz erreichen“, und dann immer noch nicht den eigenen Host. Sie wird gesetzt, bevor der erste Container startet, beim Booten wiederhergestellt, bevor Container zurückkommen, neu aufgebaut, wann immer der Agent oder der Knoten startet (auch nach einem Update auf eine neue Version, deren Regeln anders sein können), und vom Agenten, falls sie entfernt wurde. Container laufen außerdem in ihrem eigenen User-Namespace ohne jede Capability. |
 | Internet → veröffentlichte Anwendung | Nur der öffentliche Eingang ist zum Internet offen (TCP 80 und 443). Sein Container ist abgekapselt wie eine Anwendung, mit einer zusätzlichen Capability, um diese Ports zu halten; er erreicht genau die Adresse und den Port jedes veröffentlichten Dienstes und nichts sonst auf seinem Host, in deinem lokalen Netz oder im VPN. Seine Admin-Schnittstelle ist ein Unix-Socket im Container. Eine Konfiguration wird geprüft, bevor sie geladen wird, und ein Name, der nicht antwortet, wird zurückgenommen ([Eine Anwendung veröffentlichen](../publishing.md)) |
 | Benachrichtigung → Freigabe | Standardmäßig aus. Ein Link ist mit einem Schlüssel des Clusters signiert (HMAC-SHA256), nennt einen Auftrag, wie er in der Vorschau stand, und ein Konto, gilt vier Stunden und funktioniert einmal (auf jedem Knoten gemerkt); ihn zu öffnen entscheidet nichts; die Rolle des Kontos wird bei der Nutzung geprüft; Änderungen, die einen Administrator brauchen, werden so nie freigegeben; das Abschalten der Funktion löscht den Schlüssel. Web-Push-Nachrichten sind für den Browser verschlüsselt (RFC 8291); Push-Dienste müssen öffentliche HTTPS-Adressen sein |
 | Versionen → Knoten | Sigstore-Signatur von SHA256SUMS, gebunden an die Identität des Release-Workflows; Prüfsumme des Wheels; jede Abhängigkeit in der Version installiert, mit der die Version getestet wurde (ihre `uv.lock` reist im Wheel mit); im Zweifel geschlossen; automatisches Zurücksetzen, wenn die neue Version nicht gesund ist |
+| Adapter-Build → Webseiten | Nur `http(s)`-Seiten, die eine Person nennt oder auf die das README verlinkt, vier pro Build; jede Adresse, zu der der Name auflöst, muss öffentlich sein, die Verbindung geht an die geprüfte Adresse, Weiterleitungen werden erneut geprüft; Grenzen für Größe und Zeit; nur Text, dem Modell als Daten gegeben ([Dokumentation auf anderen Webseiten](../adapters.md#documentation-on-other-web-sites)) |
 | Modell → Aktionen | Ausgaben des Modells sind Daten; Aktionen werden gegen das Verzeichnis geprüft und brauchen dieselbe Freigabe wie jeder Auftrag |
 | Andere KI-Programme → OpsTend ([MCP](../mcp.md)) | Ein eigener KI-Zugang, der nur auf `/mcp` und `/a2a` wirkt; höchstens die Rolle Bediener; kein Werkzeug gibt einen Auftrag frei oder berührt ein Geheimnis, und die Routen zum Freigeben weisen KI-Sitzungen ab; fremde Browser-Ursprünge abgewiesen; jeder Aufruf protokolliert |
 | Andere Agenten → Zorec ([MCP `ask_zorec`, A2A](../agents.md)) | Derselbe KI-Zugang entscheidet, was Zorec sieht und ob er Aufträge vorbereitet; ein vorbereiteter Auftrag wartet auf eine Person; Zorec bekommt keine Shell, keine Konsole und keine App für ein anderes Programm; sein Modell und die Erlaubnis, Daten der Flotte nach außen zu senden, sind Einstellungen von OpsTend, nie die des Aufrufers; 20 Fragen je Zugang in 5 Minuten; jede Frage protokolliert mit Zugang, Protokoll und Aufträgen; ein Schalter schaltet es ab |
@@ -247,33 +249,30 @@ ein Auftrag seine Updates installiert hat.
 Woher das Wissen über Schwachstellen kommt, ist ein Systemdienst, beschrieben unter
 [Schwachstellendaten](schwachstellendaten.md):
 
-- **Eingebaut** (Standard): Der Leader fragt osv.dev, den KEV-Katalog der CISA und die
-  EPSS-API selbst. Die Namen und Versionen installierter Pakete verlassen dafür dein
-  Netz. Images scannt Trivy, das als Container mit festem Digest auf dem eigenen Rechner
-  des Leaders läuft; so wird nirgends ein Scanner installiert, und jedes Image wird mit
-  dem Digest benannt, der tatsächlich läuft. Seine Datenbank liegt im Volume
-  `opstend-trivy-cache`.
-- **Ein Schwachstellendienst**, von OpsTend betrieben oder dein eigener: Der Scan fragt
-  nur diesen Dienst. Für Images listet Trivy dann nur den Inhalt auf (ein
-  CycloneDX-Dokument) und lädt keine Datenbank herunter. Nichts aus dem Scan verlässt
-  dein Netz; eine Flotte ohne Internet lässt sich scannen, solange der Dienst seine Daten
-  hat.
+- Der [Schwachstellendienst](https://github.com/grethel-labs/advisories), von OpsTend als
+  Systemdienst betrieben (eine neue Installation richtet ihn selbst ein) oder dein
+  eigener anderswo. Der Scan fragt nur diesen Dienst; OpsTend hat keine eigene Abfrage.
+  Für Images läuft Trivy als Container mit festem Digest, so wird nirgends ein Scanner
+  installiert, und listet nur den Inhalt (ein CycloneDX-Dokument) des Digests auf, der
+  tatsächlich läuft; es lädt keine Datenbank herunter. Nichts aus dem Scan verlässt dein
+  Netz; eine Flotte ohne Internet lässt sich scannen, solange der Dienst seine Daten hat.
 
 Was sich nicht prüfen lässt, wird nie als sauber gezeigt: Ein Image, das sich nicht
-scannen lässt, ein Host, der nicht antwortet, eine Distribution, für die die Quelle keine
-Daten hat (für Fedora und Arch Linux ARM gibt es nirgends welche; für Arch Linux nur über
-seinen eigenen Security Tracker, mit der eingebauten Abfrage), erscheinen jeweils als
-*Sicherheitsscan unvollständig* mit dem Grund und dem, was zu tun ist. Antwortet der
-Dienst nicht, sagen ein Befund und eine Störung, seit wann und warum; was bekannt war,
-bleibt, und der Scan nutzt so lange die eingebaute Abfrage, außer du hast das
-abgeschaltet.
+scannen lässt, ein Host, der nicht antwortet, eine Distribution, für die der Dienst keine
+Daten hat (für Fedora und Arch Linux ARM gibt es nirgends welche; für Arch Linux nur in einem Dienst, der seinen eigenen Security Tracker spiegelt), erscheinen jeweils als
+*Sicherheitsscan unvollständig* mit dem Grund und dem, was zu tun ist. Ohne
+Schwachstellendaten (kein Dienst, lädt noch, antwortet nicht) sagen ein Befund und eine
+Störung *Schwachstellendaten nicht verfügbar seit …* und warum; was bekannt war, bleibt,
+die Hosts werden weiter auf Härtung geprüft, und schützende Schritte, die auf bekannten
+Befunden beruhen, gehen weiter. Einen Dienst, den OpsTend betreibt, repariert und
+verschiebt es wie jede Anwendung.
 
 Neben den Lücken in den Paketen eines Images meldet der Scan die **Sicherheitsmeldungen der
 Software der Anwendung selbst**, von denen ihre laufende Version betroffen ist: die
 Sicherheitsmeldungen von GitHub zu ihrem Quell-Repository und die Einträge von OSV dazu,
-gelesen, wenn OpsTend nach neuen Versionen sucht (siehe
+die der Schwachstellendienst holt, wenn OpsTend nach neuen Versionen sucht (siehe
 [Anwendungs-Updates](anwendungs-updates.md#versionshinweise-und-sicherheitsmeldungen)). Sie
-sind Befunde derselben Art und werden gleich sortiert; GitHub und OSV erfahren dafür den
+sind Befunde derselben Art und werden gleich sortiert; GitHub und OSV erfahren vom Dienst dafür den
 Namen des Repositorys und die laufende Version, sonst nichts. Eine Version, die eine behebt,
 wird dringender angeboten, nie von selbst installiert, wo sie sonst fragen würde.
 
@@ -354,8 +353,8 @@ Anfragen stattdessen aus dem Zugriffslog.
 
 ## Geheimnisse
 
-Die Geheimnisse von Anwendungen können in OpenBao statt in OpsTends eigenem Speicher
-liegen; siehe [Geheimnisse und OpenBao](geheimnisse.md).
+OpenBao hält die Geheimnisse von Anwendungen und Diensten; OpsTend behält nur seine
+eigenen Zugangsdaten fest eingebaut. Siehe [Geheimnisse und OpenBao](geheimnisse.md).
 
 Ein Geheimnis, das OpsTend für eine Anwendung erzeugt hat (zum Beispiel das Passwort
 ihrer eigenen Seite), wird nur einem Administrator gezeigt, der in der Web-App angemeldet

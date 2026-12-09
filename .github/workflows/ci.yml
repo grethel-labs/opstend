@@ -169,6 +169,26 @@ jobs:
           ENTRY_HOST: "1"
         run: uv run pytest -m entry -n 0 tests/integration/test_rehearsal_host.py -v -s --durations=5
 
+  build-from-source:
+    name: Build from source on a real host
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.15"  # what nodes run on (packaging/install.sh)
+      - run: uv sync --locked
+      - name: nftables, for the host firewall
+        run: command -v nft || sudo apt-get install -y --no-install-recommends nftables
+      - name: Build and verify an image at the commit under test
+        env:
+          ENTRY_HOST: "1"
+          BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          BUILD_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
+        run: uv run pytest -m entry -n 0 tests/integration/test_build_host.py -v -s --durations=5
+
   web:
     name: Web app
     runs-on: ubuntu-24.04
@@ -388,7 +408,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [lint, python, cluster, entry, web, browsers, package, install, python-move, installer-lint]
+    needs: [lint, python, cluster, entry, build-from-source, web, browsers, package, install, python-move, installer-lint]
     runs-on: ubuntu-24.04
     steps:
       - name: All required jobs succeeded

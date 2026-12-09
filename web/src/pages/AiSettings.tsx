@@ -51,7 +51,7 @@ export function AiSettings() {
   const t = useT();
   const lang = useLang();
   const isAdmin = useCan("admin");
-  const { data, reload } = useData<Data>(isAdmin ? "/api/zorec/settings" : null, ["zorec.selection"]);
+  const { data, reload } = useData<Data>(isAdmin ? "/api/zorec/settings" : null, ["zorec.settings", "zorec.selection"]);
   const [draft, setDraft] = useState<AISettings | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<string | null>(null);
@@ -138,7 +138,7 @@ export function AiSettings() {
         <ul className="checks">{data.catalog.baseline.map((b) => <li key={b}><Icon name="check" size={14} />{b}</li>)}</ul>
       </Card>
 
-      <Card title={t("Models")} sub={t("Where Zorec's answers come from. Keys are stored encrypted in the cluster.")}
+      <Card title={t("Models")} sub={t("Where Zorec's answers come from. Keys are kept in OpenBao.")}
         action={<button className="btn small" onClick={() => setAdding(true)} data-zorec="ai-add-provider"><Icon name="plus" size={14} />{t("Add")}</button>}>
         {draft.providers.length === 0 && !adding && <p className="muted">{t("No model yet. Add a model server in your network or link a provider.")}</p>}
         <div className="stack">

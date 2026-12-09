@@ -63,12 +63,15 @@ older copy - is listed as *Found without a record* and kept until you delete it;
 be restored, as its version is not known. Once a machine holds nothing of the application
 any more, the newest backup it kept as plain files (`.current/`) is removed too.
 
-**Removing an application.** When you keep its data, its backups stay too. When you remove
-it with its data, its backups on your machines go as well: on every machine that holds
-one, also where the application only ran, together with their records and their password.
-A machine that is away at the time is emptied when it is back, and until then no new
-backup of an application of the same name is kept there. Copies outside the fleet stay;
-delete them there if you no longer need them.
+**Removing an application.** When you keep its data, its backups, its secrets and its
+record stay too, so that it can be brought back. When you remove it with its data, its
+backups on your machines go as well: on every machine that holds one, also where the
+application only ran, together with their records and their password. Shortly after, its
+own secrets go too, wherever they are kept (also in OpenBao), and OpsTend forgets the
+application. A machine that is away at the time is emptied when it is back, and until then
+no new backup of an application of the same name is kept there. Copies outside the fleet
+stay; delete them there if you no longer need them. Applications removed with their data
+by an earlier version are treated the same once after the update.
 
 ## The restore test
 
@@ -117,7 +120,7 @@ somewhere else, with [restic](https://restic.net):
 
 - **Encrypted before it leaves.** A new repository gets a password made by OpsTend and
   shown once; keep it with your [recovery code](disaster-recovery.md). With it, restic
-  reads the copies even without OpsTend. OpsTend stores it like every secret.
+  reads the copies even without OpsTend. OpsTend keeps it with its own access data, so it can restore OpenBao from there too.
 - **Only what is new is sent**, and identical data is stored once.
 - **S3** (AWS and compatible services such as Garage; give a region only if your provider
   asks for one) or **SFTP**. For SFTP you enter the server's host key

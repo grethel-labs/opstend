@@ -85,17 +85,21 @@ the collapsed notes names what they mention:
 | Migration | *migrate(s/d)*, *migration(s)*, *migrating*, *upgrade guide/notes/steps/instructions*, *schema change*, *manual step(s)/action/intervention*, *before upgrading* |
 | Security | *security*, a CVE or GHSA id, *vulnerab…*, *XSS*, *CSRF*, *SSRF*, *RCE*, *injection*, *exploit…* |
 
-**Advisories.** For the running version, OpsTend reads the published security advisories
+**Advisories.** For the running version, OpsTend asks the
+[vulnerability data service](vulnerability-data.md) for the published security advisories
 of the repository on GitHub and OSV's entries for the repository at the version's tag, and
-counts one flaw once. Each says which version fixes it and whether the offered version
+counts one flaw once. The service asks GitHub and api.osv.dev and keeps each answer for six
+hours; OpsTend asks neither itself. Each says which version fixes it and whether the offered version
 does. They are matched only to an **exact** version: the image's label
 `org.opencontainers.image.version` when it agrees with the tag, or a tag with three
 numbers. A tag such as `1` that moves with every release is not exact; the card says so.
 
 Each advisory becomes a **finding** of the application, of the same kind as the image
 scan's, at the next [security scan](security.md): ranked with the others by the KEV
-catalog, EPSS and whether the internet reaches the application. When the advisories
-could not be read, the findings known before stay.
+catalog, EPSS (both from the service) and whether the internet reaches the application.
+When the advisories could not be read, the advisories and findings known before stay.
+Without the service the card says *Vulnerability data unavailable since …: security
+advisories are not known*, and nothing is concluded from the missing answer.
 
 **What it changes about updates.** An advisory never installs anything that would not
 install anyway:
@@ -113,7 +117,9 @@ install anyway:
 **Without internet.** Nothing else depends on it: looking for new versions works as before,
 and the card says why there are no notes or advisories (*The release notes could not be
 fetched: …*, *GitHub has no repository …*, *Release notes are read from GitHub only; this
-image comes from …*).
+image comes from …*, *Security advisories could not be fetched: the vulnerability data
+service: …*). Release notes are read from GitHub by OpsTend itself; they are not
+vulnerability data.
 
 ## Adapter updates
 
