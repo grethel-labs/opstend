@@ -10,6 +10,7 @@ the snapshot, once; then the applications start again and the vote comes back.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import math
 import time
@@ -23,7 +24,7 @@ from opstend.core.jobs import Kept
 from opstend.core.models import GuestState
 from opstend.i18n import tr, trn
 from opstend.selfmanage import security_timing
-from opstend.updates import host_security
+from opstend.updates import host_security, zfs_boot
 from opstend.updates import host_way_back as wb
 
 if TYPE_CHECKING:
@@ -247,6 +248,14 @@ class HostUpdates:
                 if not any(s.name == name for s in guest.snapshots):  # taken already
                     await adapter.snapshot(guest, name, wb.SNAPSHOT_DESCRIPTION)
                 found |= {"guest": p["guest"], "name": name}
+            elif p["way"] == zfs_boot.WAY:
+                name = "opstend-update-" + hashlib.sha256(job.encode()).hexdigest()[:24]
+                saved = await zfs_boot.remote(machine.runner, "take", name=name)
+                found |= {
+                    "source": saved["source"],
+                    "boot_environment": saved["clone"],
+                    "name": name,
+                }
             else:
                 out = await machine.runner.run(
                     ["snapper", "-q", "create", "--type", "pre", *SNAPPER_CREATE], timeout=600
@@ -435,6 +444,11 @@ class HostUpdates:
             if any(s.name == old["name"] for s in guest.snapshots):
                 await adapter.delete_snapshot(guest, old["name"])
             return
+        if old.get("way") == zfs_boot.WAY:
+            await zfs_boot.remote(
+                self.b.linux[host_id].runner, "remove", name=old["name"], source=old["source"]
+            )
+            return
         numbers = [str(old[k]) for k in ("number", "post") if old.get(k)]
         if numbers:
             res = await self.b.linux[host_id].runner.run(
@@ -455,6 +469,8 @@ class HostUpdates:
             return
         if current["way"] == wb.PROXMOX:
             await self._proxmox_back(host_id, current, job)
+        elif current["way"] == zfs_boot.WAY:
+            await self._zfs_back(host_id, current, job)
         else:
             await self._snapper_back(host_id, current, job)
         doc = wb.record(self.store, host_id)
@@ -486,6 +502,29 @@ class HostUpdates:
                     "but the machine does not answer. Look at its console in Proxmox."
                 )
             )
+
+    async def _zfs_back(self, host_id: str, current: dict[str, Any], job: str) -> None:
+        runner = self.b.linux[host_id].runner
+        environment = current["boot_environment"]
+        try:
+            selected = await zfs_boot.remote(
+                runner, "select", name=current["name"], source=current["source"]
+            )
+            if selected["root"] != environment:
+                started = await self.b._reboot({"host": host_id, "job": f"{job}:back"})
+                if not await self.b._back({"host": host_id}, started):
+                    raise RuntimeError(tr("The machine did not come back after the reboot"))
+            if (await zfs_boot.remote(runner, "probe")).get("root") != environment:
+                raise RuntimeError(tr("The machine started from a different boot environment"))
+        except Exception as exc:
+            raise RuntimeError(
+                tr(
+                    "Could not return automatically to {environment}. Choose it in ZFSBootMenu: "
+                    "{reason}",
+                    environment=environment,
+                    reason=str(exc)[:300],
+                )
+            ) from exc
 
     async def _snapper_back(self, host_id: str, current: dict[str, Any], job: str) -> None:
         machine = self.b.linux[host_id]

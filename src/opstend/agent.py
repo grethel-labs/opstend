@@ -51,6 +51,7 @@ OPSTEND_COMMANDS = (
     "backup-store",
     "offsite",
     "build-source",
+    "host-zfs-boot",
 )
 
 

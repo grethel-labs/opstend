@@ -22,6 +22,19 @@ def test_check_allows_listed_and_refuses_shells():
             check(bad)
 
 
+def test_agent_only_accepts_the_fixed_host_zfs_boot_command():
+    owned = "/opt/opstend/current/bin/opstend"
+    check([owned, "host-zfs-boot"])
+    for bad in (
+        [owned, "host-zfs-boot", "remove", "pool/ROOT/system"],
+        ["/tmp/opstend", "host-zfs-boot"],
+        ["zfs", "destroy", "pool/ROOT/system"],
+        ["zpool", "set", "bootfs=pool/ROOT/other", "pool"],
+    ):
+        with pytest.raises(PermissionError):
+            check(bad)
+
+
 class Fake:
     async def run(self, argv, **kw):
         return Result(argv, 0, "ok\n", "")

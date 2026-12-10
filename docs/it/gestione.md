@@ -344,7 +344,8 @@ dove ne esiste una, e l'anteprima dell'operazione la mostra:
 | --- | --- | --- |
 | una VM o un container su un Proxmox VE gestito da OpsTend (riconosciuto dalle sue schede di rete) | uno snapshot Proxmox del guest, `opstend-update-<job>` | riporta il guest allo snapshot e lo avvia |
 | openSUSE o SUSE Linux Enterprise con una root btrfs gestita da snapper (il loro predefinito) | uno snapshot snapper prima e dopo, descritto «OpsTend update» | `snapper rollback` e un riavvio |
-| tutto il resto (bare metal senza snapper, root ZFS o altre) | nessuna | nessuno: l'anteprima dice «Nessuna via di ritorno su questo host: …» prima che qualcuno approvi |
+| Ubuntu 24.04 con configurazione ZFSBootMenu attivata | una copia della radice precedente all’aggiornamento | selezione della copia e riavvio |
+| altri host | nessuna | nessuno: l'anteprima dice «Nessuna via di ritorno su questo host: …» prima che qualcuno approvi |
 
 All'aggiornamento segue un controllo: se l'aggiornamento chiede un riavvio, la macchina
 si riavvia (a meno che ciò lasci troppo pochi controller, o l'aggiornamento sia stato
@@ -379,16 +380,38 @@ snapshot:
 
 Lo snapshot che resta dice nella sua descrizione di escludere il nodo come controller in
 OpsTend prima di tornarci a mano. snapper lascia stare `/var`, e quindi i dati di
-OpsTend; lì non si presta né si ferma nulla. Quando Proxmox o snapper non riesce a prendere uno snapshot
-(per esempio su uno storage senza snapshot), nulla viene cambiato, l'operazione dice
+OpsTend; lì non si presta né si ferma nulla. Se non si può creare uno snapshot, nulla viene cambiato, l'operazione dice
 perché, e per una settimana i successivi aggiornamenti della macchina girano senza via
-di ritorno, come dice la loro anteprima. Le root ZFS restano escluse: un file system
-root in uso non si può riportare indietro in modo sicuro dall'interno.
+di ritorno, come dice la loro anteprima.
 
 Se una macchina non torna dopo il ritorno al suo snapshot snapper, scegli quello
 snapshot nel suo menu di avvio. All'interno di un rollout, una macchina il cui
 aggiornamento si è dimostrato valido lo mantiene quando una macchina successiva
 fallisce; l'operazione dice che ciò che vi è stato installato resta.
+
+#### ZFSBootMenu su Ubuntu 24.04
+
+Prepara la macchina con la [guida ZFSBootMenu per Ubuntu](https://docs.zfsbootmenu.org/en/v3.1.x/guides/ubuntu/uefi.html).
+Il sistema attivo deve risiedere in un dataset chiamato `POOL/ROOT/NAME` con
+`mountpoint=/` e `canmount=noauto`. ZFSBootMenu deve avviare per impostazione
+predefinita il `bootfs` del pool. Tieni `/boot`, il sistema operativo e
+`/var/lib/dpkg` in quel dataset. Metti `/etc/opstend`, `/opt/opstend`, la
+directory dati configurata di OpsTend, `/var/lib/containers` e
+`/var/lib/opstend-backups` in dataset persistenti montati nello stesso pool fuori
+da `POOL/ROOT`. Conserva anche gli altri dati delle applicazioni e i percorsi
+personalizzati in dataset persistenti. Verifica dalla console che la macchina possa
+avviare un ambiente alternativo prima di attivare il ripristino in OpsTend.
+
+Attivalo come root con `zfs set org.opstend:rollback=zfsbootmenu POOL`.
+Il prossimo inventario controlla la configurazione. L’anteprima mostra se verrà
+creata una copia. In caso di errore, l’agente raggiungibile seleziona l’ambiente
+salvato e OpsTend ne verifica l’avvio. Se l’agente resta irraggiungibile o il
+riavvio viene rifiutato, seleziona in ZFSBootMenu l’ambiente indicato
+dall’operazione. L’operazione conserva l’ambiente precedente fino al prossimo
+aggiornamento riuscito. Gli ambienti in uso e gli snapshot con dataset dipendenti
+vengono conservati. Il ripristino è stato verificato su una VM Ubuntu di
+laboratorio. Restano da provare l’hardware fisico e il recupero senza intervento
+di una macchina che non si avvia.
 
 ### Quando si installano gli aggiornamenti di sicurezza
 

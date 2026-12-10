@@ -343,7 +343,8 @@ donde exista una, y la vista previa de la tarea la muestra:
 | --- | --- | --- |
 | una VM o un contenedor en un Proxmox VE que OpsTend gestiona (reconocido por sus tarjetas de red) | una instantánea de Proxmox del invitado, `opstend-update-<job>` | devuelve el invitado a la instantánea y lo arranca |
 | openSUSE o SUSE Linux Enterprise con una raíz btrfs gestionada por snapper (su opción por defecto) | una instantánea de snapper antes y después, descrita «OpsTend update» | `snapper rollback` y un reinicio |
-| todo lo demás (bare metal sin snapper, raíces ZFS u otras) | ninguna | ninguna: la vista previa dice «No hay vía de vuelta en este host: …» antes de que nadie apruebe |
+| Ubuntu 24.04 con una configuración de ZFSBootMenu activada | una copia de la raíz anterior a la actualización | selección de la copia y reinicio |
+| otros hosts | ninguna | ninguna: la vista previa dice «No hay vía de vuelta en este host: …» antes de que nadie apruebe |
 
 A la actualización le sigue una comprobación: si la actualización pide un reinicio, la
 máquina se reinicia (salvo que eso dejara demasiado pocos controladores, o que la
@@ -377,16 +378,38 @@ instantánea:
 
 La instantánea que queda dice en su descripción que se excluya el nodo como controlador
 en OpsTend antes de volver a ella a mano. snapper deja `/var`, y con ello los datos de
-OpsTend, intacto; allí no se presta ni se detiene nada. Cuando Proxmox o snapper no puede tomar una
-instantánea (por ejemplo, en un almacenamiento sin instantáneas), no se cambia nada, la
+OpsTend, intacto; allí no se presta ni se detiene nada. Si no se puede crear una instantánea, no se cambia nada, la
 tarea dice por qué, y durante una semana las siguientes actualizaciones de la máquina se
-ejecutan sin vía de vuelta, como dice su vista previa. Las raíces ZFS quedan fuera: un
-sistema de archivos raíz en uso no se puede revertir con seguridad desde dentro.
+ejecutan sin vía de vuelta, como dice su vista previa.
 
 Si una máquina no vuelve tras volver a su instantánea de snapper, elige esa instantánea
 en su menú de arranque. Dentro de un despliegue, una máquina cuya actualización ha
 demostrado estar bien la conserva cuando falla una máquina posterior; la tarea dice que
 lo instalado allí se queda.
+
+#### ZFSBootMenu en Ubuntu 24.04
+
+Prepara la máquina con la [guía de ZFSBootMenu para Ubuntu](https://docs.zfsbootmenu.org/en/v3.1.x/guides/ubuntu/uefi.html).
+El sistema activo debe estar en un conjunto de datos llamado `POOL/ROOT/NAME`, con
+`mountpoint=/` y `canmount=noauto`. ZFSBootMenu debe arrancar el `bootfs` del
+pool por defecto. Conserva `/boot`, el sistema operativo y `/var/lib/dpkg` en
+ese conjunto. Pon `/etc/opstend`, `/opt/opstend`, el directorio de datos
+configurado de OpsTend, `/var/lib/containers` y `/var/lib/opstend-backups` en
+conjuntos persistentes montados en el mismo pool fuera de `POOL/ROOT`. Conserva
+los demás datos de aplicaciones y ubicaciones personalizadas en conjuntos
+persistentes. Comprueba en la consola que la máquina puede arrancar otro entorno
+antes de activar la recuperación de OpsTend.
+
+Actívala como root con `zfs set org.opstend:rollback=zfsbootmenu POOL`.
+El siguiente inventario comprueba la configuración. La vista previa muestra si se
+creará una copia. Si la actualización falla, el agente accesible selecciona el
+entorno guardado y OpsTend comprueba su arranque. Si el agente sigue inaccesible
+o se rechaza el reinicio, selecciona en ZFSBootMenu el entorno indicado por la
+tarea. La tarea conserva el entorno previo hasta la siguiente actualización
+correcta. Se conservan los entornos en uso y las instantáneas de las que dependen
+otros conjuntos de datos. Se verificó la recuperación en una VM Ubuntu de
+laboratorio. Quedan pendientes el hardware físico y la recuperación desatendida
+de una máquina que no arranca.
 
 ### Cuándo se instalan las actualizaciones de seguridad
 
