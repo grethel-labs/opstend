@@ -95,10 +95,11 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Adapter bringen mit, was die Software später braucht - welche Daten gesichert werden, wie weit Updates gehen dürfen und welche Wartungsbefehle sie anbietet. Einstellungen lassen sich nachträglich ändern und werden vorher an einer Datenkopie erprobt.
 - Der Bau liest Dokumentationsseiten auf anderen Webseiten, die der Mensch nennt oder auf die das README verweist - nur öffentliche Adressen, als Text, für das Modell als Information, nie als Anweisung.
 - Veröffentlicht ein Projekt kein Image, baut OpsTend es aus dem Containerfile des Repositorys bei einem genauen Commit, abgeschottet und nur mit Zugang zu Hosts, die ein Mensch über einen Ausgangs-Proxy erlaubt hat. Das Image wird geprüft, läuft über seine ID und reist über OpsTends eigene Verbindung zwischen Hosts; neuere Release-Tags werden als Updates angeboten, gebaut und vorher an einer Kopie erprobt. Build, Sandbox-Start und Image-Übertragung wurden auf zwei Linux-Knoten im Labor getestet.
+- Wenn kein nativer Build-Host genug Platz hat, kann ein Host mit QEMU für Linux auf amd64 oder arm64 bauen. Ein Build von amd64 für arm64 wurde per Image-ID importiert und in einer abgeschotteten ARM64-Lab-VM ausgeführt.
 
 **Noch nicht**
 
-- Aus Quellcode gebaute Images kommen nur aus öffentlichen Repositorys auf GitHub, GitLab.com und Codeberg und passen nur zur Prozessorarchitektur des Hosts, der sie baut.
+- Aus Quellcode gebaute Images kommen nur aus öffentlichen Repositorys auf GitHub, GitLab.com und Codeberg.
 
 <a id="isolation"></a>
 

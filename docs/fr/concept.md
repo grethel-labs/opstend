@@ -95,10 +95,11 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 - Les adaptateurs portent ce qu'il faut pour faire tourner le logiciel ensuite - quelles données sauvegarder, jusqu'où les mises à jour peuvent aller et quelles commandes de maintenance il propose. Les paramètres peuvent être modifiés après coup, d'abord essayés sur une copie des données.
 - La construction lit des pages de documentation sur d'autres sites web que la personne indique ou vers lesquelles renvoie le README - uniquement des adresses publiques, en texte, pour le modèle comme information, jamais comme instructions.
 - Quand un projet ne publie pas d'image, OpsTend la construit à partir du Containerfile du dépôt à un commit exact, isolée, ne joignant que les hôtes qu'une personne a autorisés via un proxy sortant. L'image est analysée, tourne par son ID et voyage entre hôtes par la connexion propre d'OpsTend ; les tags de version plus récents sont proposés comme mises à jour, construits et d'abord essayés sur une copie. Construction, démarrage en bac à sable et transfert de l'image testés sur deux nœuds Linux en laboratoire.
+- Si aucun hôte natif ne dispose des ressources requises, un hôte équipé de QEMU peut construire pour Linux amd64 ou arm64. Une image construite sur amd64 pour arm64 a été importée par son ID et exécutée dans une VM ARM64 isolée du labo.
 
 **Pas encore**
 
-- Les images construites depuis les sources ne viennent que de dépôts publics sur GitHub, GitLab.com et Codeberg et ne conviennent qu'à l'architecture de processeur de l'hôte qui les construit.
+- Les images construites depuis les sources ne viennent que de dépôts publics sur GitHub, GitLab.com et Codeberg.
 
 <a id="isolation"></a>
 
