@@ -3839,5 +3839,19 @@
  "Takes the client's name as its argument. The model server restarts; no other key is touched. A name without a key is no error.": "Prend le nom du client en argument. Le serveur de modèles redémarre. Les autres clés restent valides. Un nom sans clé ne provoque aucune erreur.",
  "UniFi Network Integration API with optional private API features": "API UniFi Network Integration avec fonctions privées facultatives",
  "Include private UniFi API features": "Inclure les fonctions de l’API privée UniFi",
- "Tested against recorded and documented API responses.": "Testé avec les réponses enregistrées et documentées de l’API."
+ "Tested against recorded and documented API responses.": "Testé avec les réponses enregistrées et documentées de l’API.",
+ "This action is only available on a real system.": "Cette action est disponible sur un système réel.",
+ "Test {application} {version} on {host} with temporary data and an isolated network": "Tester {application} {version} sur {host} avec des données temporaires et un réseau isolé",
+ "Choose a curated or approved adapter with published images.": "Choisissez un adaptateur du catalogue ou approuvé avec des images publiées.",
+ "This adapter has no application checks to run.": "Cet adaptateur ne prévoit aucun contrôle de l’application.",
+ "Choose a reachable Linux host.": "Choisissez un hôte Linux accessible.",
+ "A trial on this host is still running or being cleaned up.": "Un essai est en cours ou en cours de nettoyage sur cet hôte.",
+ "Could not resolve a trial image by digest.": "Impossible de déterminer l’empreinte d’une image de test.",
+ "The application trial exceeded its time limit.": "L’essai de l’application a dépassé son délai.",
+ "Trial cleanup is pending. OpsTend will retry it.": "Le nettoyage de l’essai est en attente. OpsTend réessaiera.",
+ "Application checks passed.": "Les contrôles de l’application ont réussi.",
+ "Application checks did not pass.": "Les contrôles de l’application ont échoué.",
+ "Start, stability and adapter checks only. Security and production connections were not checked.": "L’essai couvre le démarrage, la stabilité et les contrôles de l’adaptateur. La sécurité et les connexions de production restent à vérifier.",
+ "Test compatibility": "Tester la compatibilité",
+ "OpsTend uses temporary data and credentials. Other applications and the internet are unreachable from the trial.": "OpsTend utilise des données et des identifiants temporaires. L’essai ne peut accéder ni aux autres applications ni à Internet."
 }

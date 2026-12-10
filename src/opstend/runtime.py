@@ -39,6 +39,8 @@ from opstend import (
 )
 from opstend.adapters.runner import Runner
 from opstend.builder import built, sources, webdocs
+from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
+from opstend.builder.catalog_trials import CatalogTrials
 from opstend.builder.service import MIN_CONTEXT, Builder
 from opstend.cluster import (
     certificates,
@@ -328,6 +330,15 @@ class Runtime:
         actions.register(self.registry, self.store, self.backend)
         self.images = self._images()
         self.builds = self._builder()
+        self.catalog_trials = CatalogTrials(
+            self.store,
+            self.adapters,
+            lambda: self.fleet().hosts(),
+            self.host_runner,
+            self.write,
+            demo=self.demo,
+        )
+        self.catalog_trials.register(self.registry)
         self.backend.builds = self.builds
         self.backend.images = self.images
         self.backend.remove_node = self.remove_node
@@ -809,6 +820,7 @@ class Runtime:
             self._tasks.append(asyncio.create_task(self._loop(self._watch_entry, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self.catalog_trials.recover, 15.0)))
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._notify, 30.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._recover_backups, 60.0)))
@@ -1520,8 +1532,15 @@ class Runtime:
                 continue
             if (
                 step
-                and step.action in HOST_OPERATIONS
-                and (step.params.get("request_token") or step.action != "cluster.remove_node")
+                and (
+                    step.action == CATALOG_TRIAL
+                    or (
+                        step.action in HOST_OPERATIONS
+                        and (
+                            step.params.get("request_token") or step.action != "cluster.remove_node"
+                        )
+                    )
+                )
                 and not self.engine.preview_matches(job)
             ):
                 await self.engine.withdraw(

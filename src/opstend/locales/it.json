@@ -3839,5 +3839,19 @@
  "Takes the client's name as its argument. The model server restarts; no other key is touched. A name without a key is no error.": "Accetta il nome del client come argomento. Il server dei modelli si riavvia. Le altre chiavi restano valide. Un nome senza chiave non genera errori.",
  "UniFi Network Integration API with optional private API features": "API UniFi Network Integration con funzioni opzionali dell’API privata",
  "Include private UniFi API features": "Includi le funzioni dell’API privata UniFi",
- "Tested against recorded and documented API responses.": "Verificata con risposte registrate e documentate dell’API."
+ "Tested against recorded and documented API responses.": "Verificata con risposte registrate e documentate dell’API.",
+ "This action is only available on a real system.": "Questa azione è disponibile sui sistemi reali.",
+ "Test {application} {version} on {host} with temporary data and an isolated network": "Prova {application} {version} su {host} con dati temporanei e una rete isolata",
+ "Choose a curated or approved adapter with published images.": "Scegli un adattatore del catalogo o approvato con immagini pubblicate.",
+ "This adapter has no application checks to run.": "Questo adattatore non contiene verifiche dell’applicazione.",
+ "Choose a reachable Linux host.": "Scegli un host Linux raggiungibile.",
+ "A trial on this host is still running or being cleaned up.": "Su questo host è ancora in corso una prova o la sua pulizia.",
+ "Could not resolve a trial image by digest.": "Impossibile determinare il digest di un’immagine di prova.",
+ "The application trial exceeded its time limit.": "La prova dell’applicazione ha superato il limite di tempo.",
+ "Trial cleanup is pending. OpsTend will retry it.": "La pulizia della prova è in attesa. OpsTend riproverà.",
+ "Application checks passed.": "L’applicazione ha superato le verifiche.",
+ "Application checks did not pass.": "L’applicazione non ha superato le verifiche.",
+ "Start, stability and adapter checks only. Security and production connections were not checked.": "La prova copre l’avvio, la stabilità e le verifiche dell’adattatore. Sicurezza e connessioni di produzione restano da verificare.",
+ "Test compatibility": "Prova la compatibilità",
+ "OpsTend uses temporary data and credentials. Other applications and the internet are unreachable from the trial.": "OpsTend usa dati e credenziali temporanei. Dalla prova non sono raggiungibili le altre applicazioni e Internet."
 }
