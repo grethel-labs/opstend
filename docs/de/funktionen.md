@@ -47,12 +47,14 @@ zuerst in einer Sandbox aus.
 | --- | --- |
 | [Advisories](https://github.com/grethel-labs/advisories) | Beantwortet, welche bekannten Schwachstellen eine Liste von Paketen betreffen, aus einer lokalen Kopie der Daten von OSV, CISA KEV und FIRST EPSS. |
 | [AI gateway](https://github.com/grethel-labs/inference) | Eine OpenAI-kompatible API für lokale Modelle (llama.cpp auf der CPU), deine eigenen Abos (ChatGPT über Codex, Gemini, Ollama) und Cloud-APIs mit Schlüssel, mit Verwaltungsseite. |
+| [AI gateway (engines elsewhere)](https://github.com/grethel-labs/inference) | Eine OpenAI-kompatible API für deine eigenen Abos (ChatGPT über Codex, Gemini, Ollama) und Cloud-APIs mit Schlüssel, mit Verwaltungsseite. |
 | [AI gateway (GPU)](https://github.com/grethel-labs/inference) | Eine OpenAI-kompatible API für lokale Modelle (llama.cpp auf einer GPU über Vulkan), deine eigenen Abos (ChatGPT über Codex, Gemini, Ollama) und Cloud-APIs mit Schlüssel, mit Verwaltungsseite. |
-| [AI gateway (no local models)](https://github.com/grethel-labs/inference) | Eine OpenAI-kompatible API für deine eigenen Abos (ChatGPT über Codex, Gemini, Ollama) und Cloud-APIs mit Schlüssel, mit Verwaltungsseite. |
 | [Gitea](https://gitea.com) | Git-Hosting mit Issues, Pull Requests und Paketen. |
 | [Home Assistant](https://www.home-assistant.io) | Hausautomation für Licht, Sensoren und Geräte. |
 | [Inference](https://github.com/grethel-labs/inference) | Sprachmodelle auf eigener Hardware hinter einer OpenAI-kompatiblen API (llama.cpp). Läuft auf der CPU. |
 | [Inference (GPU)](https://github.com/grethel-labs/inference) | Sprachmodelle auf eigener Hardware hinter einer OpenAI-kompatiblen API (llama.cpp). Läuft auf einer GPU über Vulkan. |
+| [Inference engine (CPU)](https://github.com/grethel-labs/inference) | A local language model as a service of its own (llama.cpp on the CPU), used by the AI gateway on any host of the fleet. |
+| [Inference engine (GPU)](https://github.com/grethel-labs/inference) | A local language model as a service of its own (llama.cpp on a GPU through Vulkan), used by the AI gateway on any host of the fleet. |
 | [Jellyfin](https://jellyfin.org) | Medienserver für Filme, Serien, Musik und Fotos. |
 | [Mosquitto MQTT](https://mosquitto.org) | MQTT-Broker für Sensoren und Hausautomation. |
 | [OpenBao](https://openbao.org) | Geheimnisspeicher (der offene Fork von Vault), der die Geheimnisse deiner Anwendungen und Dienste hält. OpsTend betreibt ihn als Systemdienst. |
