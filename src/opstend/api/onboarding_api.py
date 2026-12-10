@@ -50,6 +50,7 @@ class Probe(BaseModel):
 
 
 class LinuxHost(BaseModel):
+    name: str = Field(default="", max_length=39, pattern=r"^([A-Za-z0-9][A-Za-z0-9-]*)?$")
     address: str = Field(max_length=253, pattern=r"^[A-Za-z0-9.:-]+$")
     host_key: str = Field(min_length=20, max_length=2000)
     user: str = Field(default="root", pattern=r"^[a-z_][a-z0-9_-]{0,31}$")
@@ -86,6 +87,17 @@ class LinuxHost(BaseModel):
         pattern=r"^\d{1,3}(\.\d{1,3}){3}$",
         description="`connected`: the host's address in your VPN, if not `address`",
     )
+
+
+class Bootstrap(BaseModel):
+    address: str = Field(max_length=253, pattern=r"^[A-Za-z0-9.:-]+$")
+    fingerprint: str = Field(pattern=r"^SHA256:[A-Za-z0-9+/]{43}$")
+    token_id: str = Field(min_length=1, max_length=100)
+    user: str = Field(default="root", pattern=r"^[a-z_][a-z0-9_-]{0,31}$")
+    name: str = Field(default="", max_length=39, pattern=r"^([A-Za-z0-9][A-Za-z0-9-]*)?$")
+    port: int = Field(default=22, ge=1, le=65535)
+    password: SecretStr | None = None
+    private_key: SecretStr | None = None
 
 
 class VpnAccess(BaseModel):
@@ -280,6 +292,71 @@ def routes(
             )
         )
 
+    @app.post("/api/onboarding/bootstrap", status_code=201)
+    async def bootstrap(body: Bootstrap, _: Any = Depends(admin)) -> dict[str, str]:
+        """Accept one-time SSH credentials for a scoped API or AI token. An administrator
+        submits them to the leader over HTTPS with the independently verified SSH
+        fingerprint. The credential reference expires in 30 minutes or at first use.
+        """
+        if rt.raft.leader_id != rt.config.node.id or rt.island.active:
+            raise HTTPException(409, tr("Send the host change request to the cluster leader."))
+        if not rt.host_changes.granted(body.token_id, "add", body.address):
+            raise HTTPException(403, tr("This access has no grant for this host operation."))
+        if bool(body.password) == bool(body.private_key):
+            raise HTTPException(422, tr("Enter a password or a private key."))
+        try:
+            if rt.demo:
+                from opstend.demo.onboarding import FINGERPRINT
+
+                identity = {"fingerprint": FINGERPRINT, "key": "demo"}
+            else:
+                identity = await ssh_module.host_key(body.address, body.port)
+            if not secrets.compare_digest(identity["fingerprint"], body.fingerprint):
+                raise RuntimeError(tr("The SSH fingerprint does not match."))
+            request = linux.LinuxRequest(
+                address=body.address,
+                host_key=identity["key"],
+                user=body.user,
+                port=body.port,
+                name=body.name,
+                password=body.password.get_secret_value() if body.password else None,
+                private_key=body.private_key.get_secret_value() if body.private_key else None,
+            )
+            return {"credential": rt.host_changes.stage(request, body.token_id)}
+        except (SSHError, RuntimeError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/onboarding/linux/name")
+    async def linux_name(body: LinuxHost, _: Any = Depends(admin)) -> dict[str, str]:
+        """Read the short hostname over SSH after pinning the verified key and suggest
+        an available OpsTend node name. No changes are made on the remote host.
+        """
+        if not body.password and not body.private_key:
+            raise HTTPException(422, tr("Enter a password or a private key."))
+        try:
+            if rt.demo:
+                from opstend.demo.onboarding import DemoSession
+
+                session: ssh_module.Session | DemoSession = DemoSession(
+                    rt, body.address, rt.demo_delay
+                )
+            else:
+                session = await ssh_module.Session.connect(
+                    body.address,
+                    body.host_key,
+                    body.user,
+                    body.password.get_secret_value() if body.password else None,
+                    body.private_key.get_secret_value() if body.private_key else None,
+                    body.port,
+                )
+            try:
+                hostname = (await session.run("hostname -s")).stdout.strip()
+            finally:
+                await session.close()
+        except SSHError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"name": linux.unique_name(hostname, rt.node_names())}
+
     @app.post("/api/onboarding/linux", status_code=202)
     async def add_linux(body: LinuxHost, s: Any = Depends(admin)) -> Any:
         """Add a Linux host: install OpsTend over SSH with a one-time login and join it. `external`
@@ -299,6 +376,7 @@ def routes(
         request = linux.LinuxRequest(
             address=body.address,
             host_key=body.host_key,
+            name=body.name,
             user=body.user,
             password=body.password.get_secret_value() if body.password else None,
             private_key=body.private_key.get_secret_value() if body.private_key else None,
@@ -316,17 +394,7 @@ def routes(
         )
 
         async def work(progress: Progress) -> dict[str, Any]:
-            if rt.demo:
-                from opstend.demo.onboarding import DemoSession
-
-                async def connect(*_a: Any) -> Any:
-                    return DemoSession(rt, request.address, rt.demo_delay)
-
-                result = await linux.add_linux_host(
-                    request, rt, progress, connect=connect, package=linux.demo_package
-                )
-            else:
-                result = await linux.add_linux_host(request, rt, progress)
+            result = await rt.host_changes.run_install(request, progress)
             rt.audit.record(
                 s.user,
                 "host.add",

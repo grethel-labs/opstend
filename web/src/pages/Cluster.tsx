@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type Job } from "../api";
 import { Card, Dialog, Empty, Loading, Pill, useJobFlow } from "../components/ui";
 import { ConnectNode } from "../components/ConnectNode";
-import { gb, useCan, useData, useLang, useT, when } from "../lib";
+import { gb, go, useCan, useData, useLang, useRoute, useT, when } from "../lib";
 
 type Node = { id: string; name: string; address: string; version: string; state: string; voter: boolean; site: string; labels: Record<string, string>; last_seen: string; capacity: { cpu_cores: number; memory_mb: number }; usage: { cpu_pct: number | null; memory_mb: number | null } };
 type Data = {
@@ -18,7 +18,11 @@ export function Cluster() {
   const lang = useLang();
   const isAdmin = useCan("admin");
   const { data, reload } = useData<Data>("/api/cluster");
-  const [removing, setRemoving] = useState<Node | null>(null);
+  const route = useRoute();
+  const flow = useJobFlow();
+  const operation = route.params.get("operation");
+  const target = isAdmin ? data?.nodes.find((n) => n.id === route.params.get("node")) : undefined;
+  const close = () => go("/cluster");
   const [choosing, setChoosing] = useState<Node | null>(null);
   if (!data) return <Loading />;
   const names = Object.fromEntries(data.nodes.map((n) => [n.id, n.name]));
@@ -56,12 +60,21 @@ export function Cluster() {
                     ? <button className="btn small" onClick={() => setChoosing(n)} aria-label={`${t("May {name} be a controller?", { name: n.name })} ${n.labels.voter === "no" ? t("No") : t("Yes")}`}>{n.labels.voter === "no" ? t("No") : t("Yes")}</button>
                     : n.labels.voter === "no" ? t("No") : t("Yes")}
               </td>
-              {isAdmin && <td><button className="btn small ghost" onClick={() => setRemoving(n)}>{t("Remove")}</button></td>}
+              {isAdmin && <td><div className="row">
+                <button className="btn small ghost" onClick={() => go(`/cluster?operation=edit&node=${encodeURIComponent(n.id)}`)}>{t("Edit")}</button>
+                <button className="btn small ghost" onClick={() => go(`/cluster?operation=remove&node=${encodeURIComponent(n.id)}`)}>{t("Remove")}</button>
+              </div></td>}
             </tr>
           ))}</tbody>
         </table></div>
       </Card>
-      {removing && <RemoveNode node={removing} onClose={() => setRemoving(null)} />}
+      {isAdmin && route.params.has("node") && !target && <div className="banner warn">{t("Unknown node")}</div>}
+      {target && operation === "edit" && <EditNode key={route.params.toString()} node={target}
+        name={route.params.get("name")} controller={route.params.get("controller")} onClose={close}
+        onPreview={(fields) => { close(); void flow.start(() => api.post<Job>("/api/cluster/host-changes", { operation: "edit", target: target.id, ...fields })); }} />}
+      {target && operation === "remove" && <RemoveNode node={target} onClose={close}
+        onPreview={() => { close(); void flow.start(() => api.post<Job>(`/api/cluster/nodes/${encodeURIComponent(target.id)}/remove`, {})); }} />}
+      {flow.dialog}
       {choosing && <ChooseController node={choosing} onClose={() => setChoosing(null)} onDone={() => { setChoosing(null); reload(); }} />}
       <Card title={t("Role placement")} flush>
         {data.roles.map((r) => (
@@ -118,22 +131,47 @@ function ChooseController({ node, onClose, onDone }: { node: Node; onClose: () =
   );
 }
 
-/** What removing a machine means, before the job is even prepared. */
-function RemoveNode({ node, onClose }: { node: Node; onClose: () => void }) {
+type NodeEdit = { name?: string; controller?: boolean };
+
+function EditNode({ node, name: wantedName, controller, onClose, onPreview }: {
+  node: Node; name: string | null; controller: string | null; onClose: () => void; onPreview: (edit: NodeEdit) => void;
+}) {
   const t = useT();
-  const flow = useJobFlow();
+  const permitted = node.labels.voter !== "no";
+  const [name, setName] = useState(wantedName ?? node.name);
+  const [may, setMay] = useState(controller === "true" || (controller !== "false" && permitted));
+  const fields: NodeEdit = {};
+  if (name.trim() !== node.name) fields.name = name.trim();
+  if (!managed(node) && may !== permitted) fields.controller = may;
+  const valid = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(name.trim());
+  return (
+    <Dialog open onClose={onClose} title={t("Edit {name}", { name: node.name })}
+      footer={<><button className="btn" onClick={onClose}>{t("Cancel")}</button>
+        <button className="btn primary" disabled={!valid || !Object.keys(fields).length} onClick={() => onPreview(fields)}>{t("Create preview")}</button></>}>
+      <div className="stack">
+        <p className="mono small">{node.address}</p>
+        <label className="lbl">{t("OpsTend node name")}<input className="field" name="opstend-node-name" maxLength={39} value={name} onChange={(e) => setName(e.target.value)} /></label>
+        {!managed(node) && <label className="chk"><input type="checkbox" name="may-decide" checked={may} onChange={(e) => setMay(e.target.checked)} />{t("May decide")}</label>}
+      </div>
+    </Dialog>
+  );
+}
+
+/** What removing a machine means, before the job is even prepared. */
+function RemoveNode({ node, onClose, onPreview }: { node: Node; onClose: () => void; onPreview: () => void }) {
+  const t = useT();
   const { data, error } = useData<{ blockers: string[]; effects: string[] }>(`/api/cluster/nodes/${encodeURIComponent(node.id)}/removal`);
   return (
     <>
       <Dialog open onClose={onClose} title={t("Remove {name} from the cluster", { name: node.name })}
         footer={<><button className="btn" onClick={onClose}>{t("Cancel")}</button>
-          <button className="btn danger" disabled={!data || data.blockers.length > 0} onClick={() => { onClose(); flow.start(() => api.post<Job>(`/api/cluster/nodes/${encodeURIComponent(node.id)}/remove`, {})); }}>{t("Create preview")}</button></>}>
+          <button className="btn danger" disabled={!data || data.blockers.length > 0} onClick={onPreview}>{t("Create preview")}</button></>}>
+        <p className="mono small">{node.address}</p>
         {error && <div className="banner warn">{error}</div>}
         {!data && !error && <Loading />}
         {data?.blockers.map((b) => <div key={b} className="banner warn small">{b}</div>)}
         {data && <ul className="small">{data.effects.map((e) => <li key={e}>{e}</li>)}</ul>}
       </Dialog>
-      {flow.dialog}
     </>
   );
 }

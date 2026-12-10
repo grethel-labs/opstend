@@ -73,13 +73,19 @@ function labelOf(el: Element): string {
   return (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60);
 }
 
+function canFill(el: HTMLElement): boolean {
+  return !el.closest("[data-zorec-private]") && !el.hasAttribute("readonly")
+    && !el.hasAttribute("disabled")
+    && (!(el instanceof HTMLInputElement) || !["password", "hidden"].includes(el.type));
+}
+
 function pageContext(path: string, params: URLSearchParams) {
   const main = document.getElementById("main");
   const elements = Array.from(main?.querySelectorAll("[data-zorec]") ?? [])
     .slice(0, 40)
     .map((el) => ({ key: el.getAttribute("data-zorec"), label: labelOf(el) }));
   const fields = Array.from(main?.querySelectorAll<HTMLInputElement>("input[name], select[name], textarea[name]") ?? [])
-    .filter((el) => el.type !== "password" && el.type !== "hidden")
+    .filter(canFill)
     .slice(0, 30)
     .map((el) => ({ name: el.name, label: labelOf(el), value: el.type === "checkbox" ? String(el.checked) : String(el.value).slice(0, 60) }));
   return {
@@ -392,7 +398,7 @@ export function Zorec({ fleet }: { fleet: FleetState | null }) {
         }
       } else if (u.kind === "fill") {
         const el = await until(() => find(u.target));
-        if (el) {
+        if (el && canFill(el)) {
           await typeInto(el, u.value);
           note(index, t("Filled in {field} – check before you send", { field: labelOf(el) || u.target }));
         }

@@ -66,6 +66,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Applications update themselves - rebuilt images and fix releases in the maintenance window, newer versions after asking. Each version must first work on a copy of the data; if it fails for real, data and the exact old version come back. Tested live, including a database migration.
 - Each offered version of an application shows its release notes since the running version, from the GitHub repository its image or adapter names, with lines about breaking changes, migrations and security marked. Security advisories of the application itself (GitHub and OSV) that the running version is in become findings ranked with the scan's, and make an update that fixes them more urgent - a newer version still waits for you.
 - When a host is gone for 10 minutes, its applications can start on another host from their backups, after asking or by itself. A host that returns stops its old copy and keeps its data. Tested by powering off a machine.
+- If no other host qualifies, the incident names the available hosts and explains what each lacks. A real network outage between two Linux nodes confirmed that the incident appears and clears when the host returns.
 - Security updates are told apart on every supported distribution - apt and dnf mark them, openSUSE Leap through its security patches; on Alpine, openSUSE Tumbleweed and Arch OpsTend compares each update with its vulnerability data. When that data cannot be reached, the host says so and nothing is installed as a security update. Arch, which supports only complete upgrades, upgrades completely when a security update is waiting.
 - Before a host update OpsTend takes a way back - a Proxmox snapshot when the host is a VM or container of a Proxmox VE it manages, a snapper snapshot on openSUSE - and goes back to it when the package manager fails, the host does not answer after the update, or a service fails that did not fail before. On a Proxmox guest that runs an OpsTend node, the node first lends its vote and the applications stop, so going back loses no decision of the cluster and no application data; this is tested with real cluster processes and on lab machines, also when the update fails and when the node leads the cluster.
 
@@ -86,6 +87,7 @@ project's single source of truth, and it only counts what runs on real systems.
 
 - A model writes the adapter from a GitHub repository or pasted instructions, runs it in a sealed sandbox and improves it from the results until its checks pass. A person approves it before it runs in operation. Tested with a local Qwen model on real hosts, for example Miniflux with its database.
 - A curated catalog; each adapter describes settings, resources, devices, network access and health checks. The checks drive monitoring and repair.
+- An adapter can specify host requirements for the whole application and for individual services. OpsTend explains why a host does not qualify. Placement and deployment were tested on two Linux nodes.
 - Without AI, a first draft from a repository's container files, made with fixed rules.
 - Adapters carry what is needed to run the software later - which data to back up, how far updates may go and which maintenance commands it offers. Settings can be changed afterwards, tried on a copy of the data first.
 - The build reads documentation pages on other web sites that the person names or the README links to - public addresses only, as text, for the model as information, never as instructions.
@@ -123,8 +125,8 @@ project's single source of truth, and it only counts what runs on real systems.
 
 - Preview, approval (by you or your policy), execution, check and rollback for every change, with a tamper-evident log.
 - Automation rules with budgets, pauses, maintenance windows and a kill switch.
-- Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose. Models that can call tools look facts up themselves, through the same tools other AI programs get; every change is a button you press and then approve.
-- Other AI programs connect over the Model Context Protocol, current and earlier versions, to look, ask Zorec and prepare jobs; they cannot approve one or see a secret.
+- Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose. Models that can call tools look facts up themselves, through the same tools other AI programs get. Zorec guides administrators through adding, editing and removing hosts.
+- Other AI programs connect over the Model Context Protocol, current and earlier versions, to look, ask Zorec and prepare jobs; they cannot approve one or see a secret. With Full automation and a grant for the exact operation and host, server policy can authorize host changes through HTTP or MCP.
 - Signing in can require a second factor from an authenticator app, with recovery codes.
 - Your phone hears about problems and waiting decisions - in the browser (Web Push), through ntfy, by e-mail or a webhook; a waiting change can be approved right from the message, once, through a signed link.
 - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.

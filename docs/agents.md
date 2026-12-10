@@ -22,11 +22,12 @@ agent:
 | It can | It cannot |
 | --- | --- |
 | Ask Zorec, who sees what the access may see | See more than the access: a look-only access gets a look-only Zorec |
-| With an access that may prepare changes: hand Zorec a task; the jobs it prepares are listed with a link | Approve or run any job, its own included; a person approves in OpsTend |
+| With an access that may prepare changes: hand Zorec a task; the jobs it prepares are listed with a link | Approve jobs directly; only a person or the server policy can authorize execution |
 | Use OpsTend's other tools over MCP ([list](mcp.md#what-an-ai-can-and-cannot-do)) | Open consoles, run shell commands, act in the web app, or see secrets: Zorec has none of these when another agent asks |
 
-- **Approval.** A prepared job waits like any other job, requested by `ai:<access name>`.
-  Neither MCP nor A2A has a way to approve, and the approving routes refuse AI sessions.
+- **Approval.** Jobs prepared by an agent are requested by `ai:<access name>`. A person
+  approves them in OpsTend. With Full automation, the server policy can authorize a
+  [scoped host operation](mcp.md#manage-hosts). Approving routes refuse AI sessions.
 - **Your model and its limits.** Zorec answers with the model chosen under **Settings →
   Zorec & AI**. Fleet data leaves your network only if *Use providers outside my network*
   is allowed; otherwise a model outside your network is not used and Zorec answers with

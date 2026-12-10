@@ -109,6 +109,13 @@ Sobald der Rechner eingerichtet ist, gibt es ihn nicht mehr.
   (verkabelt, schnelle Leitung, freie Kapazität; die Gründe werden angezeigt) und verbindet
   dann den neuen Host damit.
 
+Zorec kann im Chat die Seite öffnen und bekannte Adressen und SSH-Benutzernamen
+eintragen. Der OpsTend-Name ist frei wählbar. Lässt du ihn leer, wird der kurze
+Hostname verwendet. Über **Knotennamen vorschlagen** kannst du ihn vor der Installation
+ablesen und ändern. Unter **Cluster und Rollen** kann Zorec den Dialog zum Bearbeiten
+oder Entfernen eines Knotens öffnen. Du prüfst die Vorschau und bestätigst sie in der App.
+Für Skripte und KI-Programme gibt es [Berechtigungen pro Host und Aktion](../mcp.md#manage-hosts).
+
 Passwörter und private Schlüssel werden nur für diese eine Aufgabe verwendet. Sie werden
 nie gespeichert. Du kannst auch einen einzeiligen Befehl kopieren und selbst auf dem Host
 ausführen.

@@ -453,3 +453,54 @@ def test_changing_vpn_access_is_a_previewed_job(client):
         client.post("/api/vpn/access", json={"peer": "nobody", "access": "network"}).status_code
         == 404
     )
+
+
+def test_bootstrap_credentials_are_bound_to_the_verified_host_and_token(client):
+    address = "10.20.10.44"
+    endpoint = "/api/cluster/host-changes"
+    grant = {"operation": "add", "target": address}
+
+    def token(name):
+        made = client.post("/api/tokens", json={"name": name, "host_grants": [grant]})
+        assert made.status_code == 201, made.text
+        return made.json()
+
+    owner, other = token("owner"), token("other")
+    identity = client.post(
+        "/api/onboarding/fingerprint", json={"kind": "ssh", "address": address}
+    ).json()
+    secret = "disposable-onboarding-password"
+    body = {
+        "address": address,
+        "token_id": owner["id"],
+        "password": secret,
+        "fingerprint": identity["fingerprint"],
+        "name": "test-stage",
+    }
+    wrong = client.post(
+        "/api/onboarding/bootstrap",
+        json={**body, "fingerprint": identity["fingerprint"].swapcase().replace("sha", "SHA")},
+    )
+    assert wrong.status_code == 409, wrong.text
+    stage = client.post("/api/onboarding/bootstrap", json=body)
+    assert stage.status_code == 201, stage.text
+    request = {**grant, **stage.json()}
+    assert (
+        client.post(
+            endpoint, json=request, headers={"Authorization": f"Bearer {other['token']}"}
+        ).status_code
+        == 409
+    )
+    job = client.post(
+        endpoint, json=request, headers={"Authorization": f"Bearer {owner['token']}"}
+    ).json()
+    assert job["state"] == "awaiting_approval"
+    assert secret not in str(job)
+    assert approve_and_wait(client, job) == "succeeded"
+    assert client.rt.store.get("node", "node-test-stage")["address"] == address
+    assert (
+        client.post(
+            endpoint, json=request, headers={"Authorization": f"Bearer {owner['token']}"}
+        ).status_code
+        == 409
+    )

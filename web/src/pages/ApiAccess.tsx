@@ -5,7 +5,8 @@ import { Icon } from "../components/Icon";
 import { Card, Dialog, Empty, Loading } from "../components/ui";
 import { useCan, useData, useLang, useSession, useT, when, useTn } from "../lib";
 
-type Token = { id: string; name: string; role: string; kind?: "api" | "ai"; created_by: string; created_at: number; expires: number | null; expired: boolean };
+type HostGrant = { operation: "add" | "edit" | "remove"; target: string };
+type Token = { host_grants?: HostGrant[]; id: string; name: string; role: string; kind?: "api" | "ai"; created_by: string; created_at: number; expires: number | null; expired: boolean };
 type Certificate = { pem: string; fingerprint: string; names: string[]; address: string; covers: boolean };
 type Made = { token: string; kind: "api" | "ai"; hermes?: boolean };
 
@@ -48,6 +49,8 @@ export function ApiAccess() {
   const [role, setRole] = useState("operator");
   const [days, setDays] = useState(90);
   const [kind, setKind] = useState<"api" | "ai">("api");
+  const [operation, setOperation] = useState<HostGrant["operation"] | "">("");
+  const [target, setTarget] = useState("");
   const [created, setCreated] = useState<Made | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!isAdmin) return <Card title="API"><p className="muted">{t("Only administrators can manage API tokens.")}</p></Card>;
@@ -61,12 +64,21 @@ export function ApiAccess() {
     if (next === "ai" && role === "admin") setRole("viewer");
   };
 
+  const grantLabel = (op: HostGrant["operation"]) => ({
+    add: t("Add a host"), edit: t("Edit host"), remove: t("Remove host"),
+  })[op];
+
   async function create() {
     setError(null);
     try {
-      const r = await api.post<{ token: string }>("/api/tokens", { name: name.trim(), role, days, kind });
+      const r = await api.post<{ token: string }>("/api/tokens", {
+        name: name.trim(), role, days, kind,
+        ...(role !== "viewer" && operation ? { host_grants: [{ operation, target: target.trim() }] } : {}),
+      });
       setCreated({ token: r.token, kind });
       setName("");
+      setTarget("");
+      setOperation("");
       reload();
     } catch (e) {
       setError(String((e as Error).message));
@@ -82,6 +94,7 @@ export function ApiAccess() {
             <div style={{ minWidth: 0 }}>
               <b>{x.name}</b> {x.kind === "ai" && <span className="pill plain">{t("AI access")}</span>} {x.expired && <span className="pill bad plain">{t("expired")}</span>}
               <span className="sub">{(x.kind === "ai" ? aiRoles : roles)[x.role] ?? x.role} · {x.created_by} · {x.expires ? t("until {date}", { date: new Date(x.expires * 1000).toLocaleDateString(lang) }) : t("does not expire")} · {when(new Date(x.created_at * 1000).toISOString(), lang)}</span>
+              {x.host_grants?.map((grant) => <span className="sub" key={`${grant.operation}:${grant.target}`}>{grantLabel(grant.operation)} · {grant.target}</span>)}
             </div>
             <button className="btn small danger" onClick={() => revoke(x.id)}>{t("Revoke")}</button>
           </div></div>
@@ -97,7 +110,18 @@ export function ApiAccess() {
           <label className="lbl">{t("Valid for")}<select className="field" name="token-days" value={days} onChange={(e) => setDays(Number(e.target.value))}>
             <option value={7}>{tn("{n} day", "{n} days", 7, { n: 7 })}</option><option value={90}>{tn("{n} day", "{n} days", 90, { n: 90 })}</option><option value={365}>{tn("{n} day", "{n} days", 365, { n: 365 })}</option><option value={0}>{t("does not expire")}</option>
           </select></label>
-          <button className="btn primary" disabled={!name.trim()}><Icon name="plus" size={14} />{t("Create token")}</button>
+          {role !== "viewer" && <div className="row wrap">
+            <label className="lbl">{t("Host management grant")}
+              <select className="field" name="host-operation" value={operation} onChange={(e) => setOperation(e.target.value as HostGrant["operation"] | "")}>
+                <option value="">{t("None")}</option>
+                {(["add", "edit", "remove"] as const).map((op) => <option key={op} value={op}>{grantLabel(op)}</option>)}
+              </select>
+            </label>
+            {operation && <label className="lbl">{operation === "add" ? t("SSH address") : t("Cluster node ID")}
+              <input className="field" name="host-target" value={target} onChange={(e) => setTarget(e.target.value)} />
+            </label>}
+          </div>}
+          <button className="btn primary" disabled={!name.trim() || Boolean(role !== "viewer" && operation && !target.trim())}><Icon name="plus" size={14} />{t("Create token")}</button>
         </form>
         {error && <div className="banner warn">{error}</div>}
       </Card>
