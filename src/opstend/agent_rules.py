@@ -142,8 +142,16 @@ FLAGS = dict.fromkeys
 # --- reading facts ----------------------------------------------------------------------
 
 
+BUILD_EMULATORS = {
+    "amd64": "/proc/sys/fs/binfmt_misc/qemu-x86_64",
+    "arm64": "/proc/sys/fs/binfmt_misc/qemu-aarch64",
+}
+
+
 def _cat(args: list[str]) -> None:
-    if not args or not all(a in READABLE or NET_FACT.fullmatch(a) for a in args):
+    if not args or not all(
+        a in READABLE or a in BUILD_EMULATORS.values() or NET_FACT.fullmatch(a) for a in args
+    ):
         raise refuse("cat may only read system facts")
 
 
@@ -545,6 +553,15 @@ def _build(args: list[str]) -> None:
         elif name == "--target":
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", value):
                 raise refuse("--target names a stage")
+        elif name == "--platform":
+            if value not in ("linux/amd64", "linux/arm64") or name in seen:
+                raise refuse("a build targets one supported Linux platform")
+        elif name == "--build-context":
+            ref, _, context = value.partition("=")
+            if not IMAGE.fullmatch(ref) or not re.fullmatch(
+                r"container-image://[0-9a-f]{64}", context
+            ):
+                raise refuse("a cross-platform build can use only a local base image ID")
         else:
             raise refuse(f"podman build {name[:40]} is not allowed through the agent")
         seen.add(name)
@@ -553,6 +570,8 @@ def _build(args: list[str]) -> None:
     if not needed <= seen:
         missing = ", ".join(sorted(needed - seen))
         raise refuse(f"podman build needs {missing} through the agent")
+    if "--build-context" in seen and "--platform" not in seen:
+        raise refuse("a base image override needs a build platform")
 
 
 def _exec(args: list[str]) -> None:

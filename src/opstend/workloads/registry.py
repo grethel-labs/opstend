@@ -197,6 +197,38 @@ class Registry:
             raise RegistryError(f"no such version ({response.status_code})")
         return value
 
+    async def platform_digest(self, image: str, architecture: str) -> str:
+        """Resolve a Linux manifest without pulling or changing a tag on the host."""
+        base, suffix = self._base(image)
+        _, digest = tag_and_digest(suffix)
+        digest = digest or await self.digest(image)
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise RegistryError("invalid digest")
+        try:
+            async with httpx.AsyncClient(timeout=20, transport=self.transport) as client:
+                body = await self._document(
+                    client, f"{base}/manifests/{digest}", {"Accept": MANIFESTS}
+                )
+            if f"sha256:{hashlib.sha256(body).hexdigest()}" != digest:
+                raise RegistryError("the manifest does not match its digest")
+            manifests = json.loads(body).get("manifests")
+            if manifests is None:
+                return digest
+            for record in manifests:
+                platform = record.get("platform") or {}
+                candidate = str(record.get("digest") or "")
+                if (
+                    platform.get("os") == "linux"
+                    and platform.get("architecture") == architecture
+                    and platform.get("variant")
+                    in (None, "", "v8" if architecture == "arm64" else "v1")
+                    and re.fullmatch(r"sha256:[0-9a-f]{64}", candidate)
+                ):
+                    return candidate
+        except (httpx.HTTPError, ValueError, AttributeError, TypeError) as exc:
+            raise RegistryError("the registry sent an unreadable platform manifest") from exc
+        raise RegistryError(f"the image has no linux/{architecture} manifest")
+
     async def _document(
         self, client: httpx.AsyncClient, url: str, headers: dict[str, str]
     ) -> bytes:

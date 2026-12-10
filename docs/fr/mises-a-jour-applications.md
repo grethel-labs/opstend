@@ -45,7 +45,7 @@ lui-même qui concernent la version en service.
 
 **D'où vient la source.** De l'étiquette ou de l'annotation
 `org.opencontainers.image.source` de l'image en service, lue dans son registre. Sans elle,
-de `origin` ou de `homepage` de l'adaptateur quand ils nomment un dépôt GitHub, et
+de `origin` ou de `homepage` de l'adaptateur quand ils nomment un dépôt public pris en charge, et
 seulement pour le logiciel propre de l'adaptateur : l'adaptateur a un seul service, ou
 l'image porte le nom du dépôt (une base de données à côté, non). Une étiquette qui nomme
 un dépôt qui ne fait qu'empaqueter le logiciel n'est pas sa source : celles des images
@@ -55,8 +55,7 @@ et `linuxserver/docker-…`. L'adaptateur est alors consulté comme ci-dessus ; 
 carte dit que l'étiquette nomme un dépôt d'empaquetage.
 
 Chaque version proposée (sauf une reconstruction) montre soit ses notes de version, soit
-pourquoi il n'y en a pas : pas de source, un dépôt d'empaquetage, une source hors de
-GitHub, un dépôt sans publications pour ces versions, pas encore lues pour cette version,
+pourquoi il n'y en a pas : pas de source, un dépôt d'empaquetage, une source non prise en charge, un dépôt sans publications pour ces versions, pas encore lues pour cette version,
 ou la raison de l'échec de la dernière recherche.
 
 **Quelles publications appartiennent à une version.** Le tag d'une publication nomme une
@@ -66,13 +65,13 @@ aussi loin que le tag de l'image la nomme : après le tag `1` vient `2.0.0`, jus
 `2` va chaque `2.x`. Avec plus de huit publications entre les deux, les sept plus récentes
 et la première après la version en service sont montrées, et les autres sont comptées.
 
-**Comment elles sont lues.** Le nœud meneur les lit quand il recherche de nouvelles
-versions, par l'API de GitHub (les 100 publications les plus récentes). Sans compte, GitHub
-répond à 60 requêtes par heure et par adresse ; quand elles sont épuisées, il lit à la
-place le flux Atom des publications, qui liste les dix plus récentes, et le dit. Les
-réponses sont gardées six heures dans `cache/upstream.json` dans son répertoire de données
-(400 au plus) puis redemandées avec leur ETag. Chaque requête a un délai de 15 secondes et
-4 Mo au plus.
+**Comment elles sont lues.** Le nœud meneur utilise les API de GitHub, GitLab.com et Codeberg. Sans compte, GitHub
+autorise 60 requêtes par heure et par adresse. Ensuite, OpsTend lit les dix dernières
+publications dans le flux Atom. Si les publications concernées n’ont pas de notes,
+OpsTend cherche des titres de version dans `CHANGELOG.md`, `CHANGES.md` ou `HISTORY.md`
+à la racine de la branche par défaut. Jusqu’à 400 réponses sont conservées six heures
+dans `cache/upstream.json`. Les réponses de l’API GitHub sont vérifiées avec leur ETag.
+Chaque requête est limitée à 15 secondes et à 4 Mo.
 
 **Texte brut uniquement.** Les notes de version sont des textes écrits par d'autres.
 OpsTend les garde en texte brut (le HTML du flux devient du texte), 3 000 caractères au
@@ -291,8 +290,8 @@ application a été arrêté dans le bac à sable, parce qu'il ne sait pas lire 
 - Les étapes qu'un éditeur veut voir faites à la main entre deux versions ne sont pas
   effectuées par OpsTend : lisez les notes de version sous **Versions** avant les versions
   plus récentes et majeures.
-- Les notes de version ne sont lues que sur GitHub, ni sur d'autres plateformes (GitLab,
-  Codeberg) ni dans les fichiers de changements d'un dépôt ; les avis seulement pour une
-  version en service connue exactement.
+- Les notes de version couvrent les dépôts publics sur GitHub, GitLab.com et Codeberg.
+  Les fichiers de changements ont besoin de titres de version en Markdown. Les avis
+  exigent une version en service connue exactement.
 - Les images sont trouvées par les tags de leur registre ; un logiciel sans tags de
   version ne reçoit que des reconstructions.

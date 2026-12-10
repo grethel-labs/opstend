@@ -66,19 +66,20 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 - Les applications sont sauvegardées chaque nuit vers un autre hôte, avec un arrêt de quelques secondes au plus pour de petites données ; OpsTend restaure la sauvegarde la plus récente dans un bac à sable isolé pour prouver qu'elle fonctionne, et peut ramener une application à n'importe quelle sauvegarde.
 - Sur vos propres machines aussi, chaque sauvegarde n'enregistre que ce qui a changé, chiffrée avec restic sur l'hôte qui la conserve, et seul ce qui a changé passe par le réseau.
 - Les applications se mettent à jour d'elles-mêmes - images reconstruites et versions correctives dans la fenêtre de maintenance, versions plus récentes après demande. Chaque version doit d'abord fonctionner sur une copie des données ; si elle échoue en réel, les données et l'ancienne version exacte reviennent. Testé en réel, y compris une migration de base de données.
-- Chaque version proposée d'une application affiche ses notes de version depuis la version en service, issues du dépôt GitHub que nomme son image ou son adaptateur ; les lignes sur les changements incompatibles, les migrations et la sécurité sont signalées. Les avis de sécurité de l'application elle-même (GitHub et OSV) qui concernent la version en service deviennent des constats classés comme ceux de l'analyse, et rendent plus urgente une mise à jour qui les corrige - une version plus récente attend toujours votre accord.
+- Chaque version proposée d'une application affiche ses notes de version depuis la version en service, issues du dépôt public GitHub, GitLab.com ou Codeberg que nomme son image ou son adaptateur, avec le journal des changements Markdown en complément ; les lignes sur les changements incompatibles, les migrations et la sécurité sont signalées. Les avis de sécurité de l'application elle-même (GitHub et OSV) qui concernent la version en service deviennent des constats classés comme ceux de l'analyse, et rendent plus urgente une mise à jour qui les corrige - une version plus récente attend toujours votre accord.
 - Quand un hôte a disparu depuis 10 minutes, ses applications peuvent démarrer sur un autre hôte à partir de leurs sauvegardes, après demande ou d'elles-mêmes. Un hôte qui revient arrête son ancienne copie et garde ses données. Testé en éteignant une machine.
 - Si aucun autre hôte ne convient, l’incident indique les hôtes disponibles et ce qui manque à chacun. Une coupure réseau entre deux nœuds Linux a confirmé que l’incident apparaît et prend fin au retour de l’hôte.
 - Les mises à jour de sécurité sont distinguées sur chaque distribution prise en charge - apt et dnf les marquent, openSUSE Leap par ses correctifs de sécurité ; sur Alpine, openSUSE Tumbleweed et Arch, OpsTend compare chaque mise à jour avec ses données de vulnérabilités. Quand ces données ne sont pas joignables, l'hôte le dit et rien n'est installé comme mise à jour de sécurité. Arch, qui ne prend en charge que les mises à niveau complètes, se met à niveau complètement quand une mise à jour de sécurité attend.
 - Avant une mise à jour d'hôte, OpsTend prend un chemin de retour - un instantané Proxmox quand l'hôte est une VM ou un conteneur d'un Proxmox VE qu'il gère, un instantané snapper sous openSUSE - et y revient quand le gestionnaire de paquets échoue, que l'hôte ne répond pas après la mise à jour ou qu'un service tombe en échec alors qu'il fonctionnait avant. Sur un invité Proxmox qui fait tourner un nœud OpsTend, le nœud prête d'abord son vote et les applications s'arrêtent, pour que revenir en arrière ne perde ni décision du cluster ni données d'application ; c'est testé avec de vrais processus du cluster et sur des machines du lab, y compris quand la mise à jour échoue et quand le nœud dirige le cluster.
+- Si les règles d'automatisation le permettent, une vulnérabilité connue comme exploitée peut entraîner le retrait de l'accès public d'une application. Vérifié sur une machine du labo avec un constat de test et un vrai Caddy.
 - Pour une image épinglée par digest avec un tag flottant, OpsTend peut associer les avis de sécurité si la révision OCI vérifiée désigne une seule version sur GitHub.
 
 **Pas encore**
 
 - Les hôtes qui ne sont ni une VM ou un conteneur d'un Proxmox VE géré ni un openSUSE avec snapper (machines physiques, racines ZFS) n'ont pas de chemin de retour après une mise à jour ; la tâche le dit avant de s'exécuter.
 - Arch Linux ARM n'a pas de source de données de vulnérabilités : ses mises à jour de sécurité ne sont pas distinguées.
-- Les notes de version ne sont lues que sur GitHub, ni sur d'autres plateformes ni dans des fichiers de changements ; les avis ne sont associés qu'à une version en service connue exactement.
-- Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public. Le retrait de l'accès public par OpsTend lui-même est construit et testé, mais n'a pas tourné sur les machines du labo.
+- Les avis nécessitent une version exacte fournie par l’image ou sa révision GitHub vérifiée.
+- Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public.
 
 <a id="adapters"></a>
 
@@ -95,10 +96,11 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 - Les adaptateurs portent ce qu'il faut pour faire tourner le logiciel ensuite - quelles données sauvegarder, jusqu'où les mises à jour peuvent aller et quelles commandes de maintenance il propose. Les paramètres peuvent être modifiés après coup, d'abord essayés sur une copie des données.
 - La construction lit des pages de documentation sur d'autres sites web que la personne indique ou vers lesquelles renvoie le README - uniquement des adresses publiques, en texte, pour le modèle comme information, jamais comme instructions.
 - Quand un projet ne publie pas d'image, OpsTend la construit à partir du Containerfile du dépôt à un commit exact, isolée, ne joignant que les hôtes qu'une personne a autorisés via un proxy sortant. L'image est analysée, tourne par son ID et voyage entre hôtes par la connexion propre d'OpsTend ; les tags de version plus récents sont proposés comme mises à jour, construits et d'abord essayés sur une copie. Construction, démarrage en bac à sable et transfert de l'image testés sur deux nœuds Linux en laboratoire.
+- Si aucun hôte natif ne dispose des ressources requises, un hôte équipé de QEMU peut construire pour Linux amd64 ou arm64. Une image construite sur amd64 pour arm64 a été importée par son ID et exécutée dans une VM ARM64 isolée du labo.
 
 **Pas encore**
 
-- Les images construites depuis les sources ne viennent que de dépôts GitHub publics et ne conviennent qu'à l'architecture de processeur de l'hôte qui les construit.
+- Les images construites depuis les sources ne viennent que de dépôts publics sur GitHub, GitLab.com et Codeberg.
 
 <a id="isolation"></a>
 

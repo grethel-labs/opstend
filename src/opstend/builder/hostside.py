@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from opstend.agent_rules import BUILD_ROOT, BUILT_IMAGE
+from opstend.forge import Repository
 
 MAX_ARCHIVE = 512 * 1024 * 1024  # bytes of a source archive
 MAX_FILES = 200_000
@@ -37,6 +38,13 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 IMAGE = re.compile(r"image:([0-9a-f]{64})")
 PODMAN = "podman"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> None:
+        return None
 
 
 def _members(tar: tarfile.TarFile) -> Iterator[tarfile.TarInfo]:
@@ -63,9 +71,13 @@ def fetch(request: dict[str, Any], root: str = BUILD_ROOT, opener: Any = None) -
     build, owner, repo, commit = (
         str(request.get(k, "")) for k in ("build", "owner", "repo", "commit")
     )
-    if not (BUILD.fullmatch(build) and NAME.fullmatch(owner) and NAME.fullmatch(repo)):
+    if not BUILD.fullmatch(build) or not COMMIT.fullmatch(commit):
         raise ValueError("invalid build request")
-    if not COMMIT.fullmatch(commit) or ".." in owner + repo:
+    if request.get("repository"):
+        source = Repository.parse(str(request["repository"]))
+    elif NAME.fullmatch(owner) and NAME.fullmatch(repo):
+        source = Repository.parse(f"https://github.com/{owner}/{repo}")
+    else:
         raise ValueError("invalid build request")
     base = Path(root)
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -73,7 +85,9 @@ def fetch(request: dict[str, Any], root: str = BUILD_ROOT, opener: Any = None) -
     if folder.exists():
         shutil.rmtree(folder)
     folder.mkdir(mode=0o700)
-    url = f"https://codeload.github.com/{owner}/{repo}/tar.gz/{commit}"
+    url = source.archive(commit)
+    if opener is None and source.host != "github.com":
+        opener = urllib.request.build_opener(_NoRedirect()).open
     digest = hashlib.sha256()
     size = 0
     with tempfile.TemporaryFile(dir=folder) as archive:
@@ -85,12 +99,12 @@ def fetch(request: dict[str, Any], root: str = BUILD_ROOT, opener: Any = None) -
                 digest.update(chunk)
                 archive.write(chunk)
         archive.seek(0)
-        source = folder / "src"
-        source.mkdir(mode=0o700)
+        extracted = folder / "src"
+        extracted.mkdir(mode=0o700)
         with tarfile.open(fileobj=archive, mode="r:gz") as tar:
             # The "data" filter refuses absolute paths, links that leave the folder,
             # devices, and clears set-ID bits.
-            tar.extractall(source, members=_members(tar), filter="data")
+            tar.extractall(extracted, members=_members(tar), filter="data")
     return {"sha256": digest.hexdigest(), "bytes": size}
 
 

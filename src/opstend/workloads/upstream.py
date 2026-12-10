@@ -3,9 +3,9 @@ published.
 
 * **Source.** Where an image comes from is read from its registry: the label or
   annotation `org.opencontainers.image.source` of the image that runs. Without one, the
-  adapter's `origin` or `homepage` when it names a GitHub repository and the adapter has
+  adapter's `origin` or `homepage` when it names a supported public repository and the adapter has
   one service, or the image is named like the repository.
-* **Release notes.** For a GitHub repository, its newest 100 releases from GitHub's API;
+* **Release notes.** From GitHub, GitLab.com or Codeberg release APIs. For GitHub, up to 100 releases;
   when the API's limit for this address is used up, the Atom feed of its releases, which
   lists the newest ten. A release belongs to an offered version when its tag names a
   version after the running one and up to the offered one (`between`). Drafts and
@@ -26,7 +26,7 @@ published.
 
 The leader fetches all of it when it looks for new versions (`Runtime.check_app_updates`),
 with time-outs and size limits, and keeps the answers for six hours in a file in its data
-directory (`Cache`), asking GitHub again with the answer's ETag. What each application
+directory (`Cache`), using ETags for the GitHub release API. What each application
 needs is stored as `KIND`, so that every node shows it.
 """
 
@@ -125,11 +125,11 @@ class Source(Stored):
     """Where one service's image comes from, and what is known about its version."""
 
     service: str
-    repository: str = ""  # owner/name on GitHub
-    url: str = ""  # the source as named, also when it is not on GitHub
+    repository: str = ""  # canonical repository path
+    url: str = ""  # canonical repository URL, or unsupported source as named
     origin: str = ""  # label | adapter
     version: str = ""  # the exact running version, when known
-    via: str = ""  # api | atom: where the releases came from
+    via: str = ""  # api | atom | changelog: where the notes came from
     notes: Problem | None = None  # why there are no release notes
     advisories: list[Advisory] = Field(default_factory=list)
     advisories_checked: bool = False
@@ -170,7 +170,7 @@ def explain(problem: Problem) -> str:
             "No source repository is known for this image, so its release notes cannot be shown."
         ),
         "not_github": tr(
-            "Release notes are read from GitHub only; this image comes from {url}.",
+            "The release notes source {url} is not supported.",
             url=problem.detail,
         ),
         "unreachable": tr(
@@ -216,7 +216,10 @@ _REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}")
 def github_repository(url: str) -> str | None:
     """'owner/name' of a GitHub address (https://github.com/owner/name[.git][/…])."""
     url = url.strip().removeprefix("git+")
-    parts = urlsplit(url if "://" in url else f"https://{url}")
+    try:
+        parts = urlsplit(url if "://" in url else f"https://{url}")
+    except ValueError:
+        return None
     if parts.scheme not in ("https", "http") or (parts.hostname or "") not in (
         "github.com",
         "www.github.com",
@@ -226,9 +229,32 @@ def github_repository(url: str) -> str | None:
     if len(path) < 2:
         return None
     owner, name = path[0], path[1].removesuffix(".git")
-    if not (_REPO.fullmatch(owner) and _REPO.fullmatch(name)) or name in (".", ".."):
+    if not all(_REPO.fullmatch(p) and p not in (".", "..") for p in (owner, name)):
         return None
     return f"{owner}/{name}"
+
+
+def release_repository(url: str) -> tuple[str, str] | None:
+    """Canonical host and path. Network requests only go to supported public forges."""
+    github = github_repository(url)
+    if github:
+        return "github.com", github
+    try:
+        parts = urlsplit(url.strip().removeprefix("git+"))
+        host = parts.hostname
+        if parts.scheme != "https" or parts.username or parts.port is not None:
+            return None
+    except ValueError:
+        return None
+    if host not in ("gitlab.com", "codeberg.org"):
+        return None
+    path = parts.path.strip("/").split("/-/", 1)[0].split("/")
+    if host == "codeberg.org":
+        path = path[:2]
+    path[-1] = path[-1].removesuffix(".git")
+    if len(path) < 2 or not all(_REPO.fullmatch(p) and p not in (".", "..") for p in path):
+        return None
+    return host, "/".join(path)
 
 
 # Repositories that build images of software made elsewhere: their releases are not the
@@ -249,19 +275,19 @@ def packaging(image: str, repo: str) -> bool:
     )
 
 
-def from_adapter(image: str, adapter: Any, services: int) -> str | None:
+def from_adapter(image: str, adapter: Any, services: int) -> tuple[str, str] | None:
     """The adapter's repository, for an image that is clearly its software: the adapter
     has one service, or the image is named like the repository (a database beside it is
     not)."""
     if adapter is None:
         return None
     for url in (getattr(adapter, "origin", None), getattr(adapter, "homepage", None)):
-        repo = github_repository(url or "")
-        if repo is None:
+        upstream = release_repository(url or "")
+        if upstream is None:
             continue
         name = reference(image)[0].rsplit("/", 1)[-1].lower()
-        if services == 1 or name == repo.split("/")[1].lower():
-            return repo
+        if services == 1 or name == upstream[1].rsplit("/", 1)[-1].lower():
+            return upstream
     return None
 
 
@@ -475,13 +501,17 @@ def _cut(text: str, limit: int) -> tuple[str, bool]:
 
 
 def _release(repo: str, tag: str, name: str, published: str, body: str) -> Release:
+    url = f"{GITHUB}/{repo}/releases/tag/{quote(tag, safe='')}"
+    return _release_at(url, tag, name, published, body)
+
+
+def _release_at(url: str, tag: str, name: str, published: str, body: str) -> Release:
     text, cut = _cut(_tidy(body), MAX_BODY)
     return Release(
         tag=tag[:100],
         name=re.sub(r"\s+", " ", name).strip()[:200],
         published=published[:40],
-        # Always an address of the repository's own release, whatever the answer says.
-        url=f"{GITHUB}/{repo}/releases/tag/{quote(tag, safe='')}",
+        url=url,
         body=text,
         cut=cut,
     )
@@ -729,7 +759,7 @@ async def _get(
     try:
         request = client.build_request(method, url, headers={"user-agent": AGENT,
                                                              **(headers or {})}, **kw)  # fmt: skip
-        response = await client.send(request, stream=True)
+        response = await client.send(request, stream=True, follow_redirects=False)
         try:
             body = bytearray()
             async for chunk in response.aiter_bytes():
@@ -818,6 +848,115 @@ async def releases(client: httpx.AsyncClient, cache: Cache, repo: str) -> tuple[
         raise UpstreamError("unreachable", f"GitHub answered {response.status_code}")
     cache.put(key, response.text)
     return parse_atom(repo, response.text), "atom"
+
+
+async def _cached_text(
+    client: httpx.AsyncClient, cache: Cache, url: str, accept: str = "application/json"
+) -> str:
+    key = f"release-source:{url}"
+    kept = cache.get(key)
+    if cache.fresh(kept) and kept is not None:
+        return str(kept["data"])
+    response = await _get(client, "GET", url, headers={"accept": accept})
+    if response.status_code not in (200, 404):
+        raise UpstreamError(
+            "unreachable", f"{response.request.url.host} answered {response.status_code}"
+        )
+    body = response.text if response.status_code == 200 else ""
+    cache.put(key, body)
+    return body
+
+
+async def _forge_releases(
+    client: httpx.AsyncClient, cache: Cache, host: str, repo: str
+) -> list[Release]:
+    gitlab = host == "gitlab.com"
+    if gitlab:
+        endpoint = f"https://{host}/api/v4/projects/{quote(repo, safe='')}/releases?per_page=100"
+        link = f"https://{host}/{repo}/-/releases"
+    else:
+        endpoint = f"https://{host}/api/v1/repos/{repo}/releases?limit=50"
+        link = f"https://{host}/{repo}/releases/tag"
+    answer = await _cached_text(client, cache, endpoint)
+    try:
+        records = json.loads(answer) if answer else []
+    except ValueError as exc:
+        raise UpstreamError("unreachable", f"{host}'s answer is unreadable") from exc
+    if not isinstance(records, list):
+        raise UpstreamError("unreachable", f"{host}'s answer is unreadable")
+    out = []
+    for record in records:
+        if not isinstance(record, dict) or record.get("draft") or record.get("prerelease"):
+            continue
+        tag = str(record.get("tag_name") or "")
+        if not tag_version(tag):
+            continue
+        published = str(record.get("released_at" if gitlab else "published_at") or "")
+        if gitlab and (
+            record.get("upcoming_release") or published[:19] > utcnow().isoformat()[:19]
+        ):
+            continue
+        out.append(_release_at(
+            f"{link}/{quote(tag, safe='')}", tag,
+            str(record.get("name") or ""),
+            published, str(record.get("description" if gitlab else "body") or ""),
+        ))  # fmt: skip
+    return out
+
+
+_CHANGE_HEADING = re.compile(r" {0,3}(#{1,6})[ \t]+(.+?)\s*#*\s*$")
+_CHANGE_VERSION = re.compile(r"\[?(v?[0-9]{1,6}(?:\.[0-9]{1,6}){1,3})\]?(?=\s|$)")
+
+
+def parse_changelog(text: str, url: str) -> list[Release]:
+    """Split Markdown at version headings without treating fenced examples as headings."""
+    out: list[Release] = []
+    tag, heading, fence = "", "", ""
+    level = 0
+    body: list[str] = []
+    for line in _tidy(text).splitlines():
+        code = line.lstrip()[:3]
+        if code in ("```", "~~~"):
+            fence = ("" if code == fence else fence) if fence else code
+        match = _CHANGE_HEADING.fullmatch(line) if not fence else None
+        if match:
+            depth = len(match[1])
+            version = _CHANGE_VERSION.match(match[2])
+            if version or (tag and depth <= level):
+                if tag and any(line.strip() for line in body):
+                    out.append(_release_at(url, tag, heading, "", "\n".join(body)))
+                tag, heading, level = (version[1] if version else ""), match[2], depth
+                body = []
+                continue
+        if tag:
+            body.append(line)
+    if tag and any(line.strip() for line in body):
+        out.append(_release_at(url, tag, heading, "", "\n".join(body)))
+    return out
+
+
+async def _changelog(
+    client: httpx.AsyncClient, cache: Cache, host: str, repo: str
+) -> list[Release]:
+    source = f"https://{host}/{repo}"
+    for name in ("CHANGELOG.md", "CHANGES.md", "HISTORY.md"):
+        if host == "github.com":
+            endpoint = f"{API}/repos/{repo}/contents/{name}"
+            url = f"{source}/blob/HEAD/{name}"
+            accept = "application/vnd.github.raw+json"
+        elif host == "gitlab.com":
+            endpoint = (
+                f"https://{host}/api/v4/projects/{quote(repo, safe='')}/"
+                f"repository/files/{name}/raw?ref=HEAD"
+            )
+            url, accept = endpoint, "text/plain"
+        else:
+            endpoint = f"https://{host}/api/v1/repos/{repo}/raw/{name}"
+            url, accept = endpoint, "text/plain"
+        body = await _cached_text(client, cache, endpoint, accept)
+        if found := parse_changelog(body, url):
+            return found
+    return []
 
 
 async def advisories(
@@ -951,30 +1090,37 @@ async def lookup(
             except RegistryError as exc:
                 log.info("could not read the labels of %s: %s", image, exc)
             named = labels.get(SOURCE, "")
-            repo = github_repository(named) if named else None
+            repository = release_repository(named) if named else None
             source.origin = "label" if named else ""
             source.url = named
             refused: Problem | None = None
-            if repo is not None and packaging(image, repo):
+            if (
+                repository is not None
+                and repository[0] == "github.com"
+                and packaging(image, repository[1])
+            ):
                 # Not the software's own releases: try the adapter, else say so.
-                refused = Problem(code="packaging", detail=repo,
+                refused = Problem(code="packaging", detail=repository[1],
                                   subject=reference(image)[0].rsplit("/", 1)[-1])  # fmt: skip
-                repo, named = None, ""
+                repository, named = None, ""
                 source.url, source.origin = "", ""
-            if repo is None and not named:
-                repo = from_adapter(image, adapter, len(images))
-                if repo:
-                    source.origin, source.url = "adapter", f"{GITHUB}/{repo}"
+            if repository is None and not named:
+                repository = from_adapter(image, adapter, len(images))
+                if repository:
+                    source.origin = "adapter"
             source.version = exact_version(tag, labels)
-            if repo is None:
+            if repository is None:
                 code = "not_github" if named else "no_source"
                 source.notes = refused or Problem(code=code, detail=named[:200])
                 continue
+            host, repo = repository
             source.repository = repo
+            source.url = f"https://{host}/{repo}"
             tag_from_revision = ""
             image_pin = w.pins.get(service.name) or (image if pinned(image) else "")
             if (
-                not exact_version(tag, {})
+                host == "github.com"
+                and not exact_version(tag, {})
                 and image_pin
                 and labels.get(REVISION)
                 and source.origin == "label"
@@ -993,16 +1139,34 @@ async def lookup(
             ]
             found: list[Release] = []
             try:
-                found, source.via = await releases(client, cache, repo)
+                if host == "github.com":
+                    found, source.via = await releases(client, cache, repo)
+                else:
+                    found, source.via = await _forge_releases(client, cache, host, repo), "api"
             except UpstreamError as exc:
                 source.notes = Problem(code=exc.code, detail=exc.detail or repo)
             running = image_version(tag)
+            changes: list[Release] | None = None
             for item in offered:
                 wanted = image_version(reference(item.candidate)[1])
                 notes = Offered(service=service.name, candidate=item.candidate)
                 if running is not None and wanted is not None:
                     notes.releases, notes.more = between(running, wanted, found)
+                    if not any(r.body for r in notes.releases) and source.notes is None:
+                        if changes is None:
+                            try:
+                                changes = await _changelog(client, cache, host, repo)
+                            except UpstreamError as exc:
+                                changes = []
+                                source.notes = Problem(code=exc.code, detail=exc.detail)
+                        fallback, more = between(running, wanted, changes)
+                        if fallback:
+                            notes.releases, notes.more = fallback, more
+                            if not found:
+                                source.via = "changelog"
                 out.offered.append(notes)
+            if host != "github.com":
+                continue
             if not source.version:
                 source.advisory_problem = Problem(code="version_unknown", detail=tag or image)
                 continue
@@ -1064,7 +1228,7 @@ def shown_notes(notes: AppNotes | None, item: dict[str, Any]) -> dict[str, Any] 
     ]
     found = sorted({m for r in releases for line in r["lines"] for m in line["marks"]})
     return {
-        "source": (f"{GITHUB}/{source.repository}" if source.repository else source.url)
+        "source": (source.url or (f"{GITHUB}/{source.repository}" if source.repository else ""))
         if source
         else "",
         "via": source.via if source else "",

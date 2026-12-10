@@ -93,7 +93,7 @@ export function AddSoftware() {
       {canAct && (
         <Card>
           <form className="grid" onSubmit={(e) => { e.preventDefault(); if (ready) build(); }}>
-            <label className="lbl">{t("GitHub repository of the software")}
+            <label className="lbl">{t("Public repository on GitHub, GitLab.com, or Codeberg")}
               <div className="row">
                 <input name="repo" className="field" style={{ flex: 1, minWidth: 240 }} value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/owner/repo" />
                 <button type="button" className="btn ghost" onClick={() => setRepo("https://github.com/workshop/weather-station")}>{t("Load example")}</button>

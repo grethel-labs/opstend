@@ -66,19 +66,20 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 - Las aplicaciones se copian cada noche a otro host, con una parada de unos pocos segundos como máximo para datos pequeños; OpsTend restaura la copia más reciente en un sandbox aislado para demostrar que funciona, y puede devolver una aplicación a cualquier copia.
 - También en tus propias máquinas cada copia de seguridad guarda solo lo que ha cambiado, cifrada con restic en el host que la conserva, y solo lo que ha cambiado pasa por la red.
 - Las aplicaciones se actualizan solas: imágenes reconstruidas y versiones de corrección en la ventana de mantenimiento, versiones nuevas tras preguntar. Cada versión debe funcionar primero en una copia de los datos; si falla de verdad, vuelven los datos y la versión anterior exacta. Probado en real, incluida una migración de base de datos.
-- Cada versión ofrecida de una aplicación muestra sus notas de versión desde la versión en marcha, del repositorio de GitHub que nombra su imagen o su adaptador; las líneas sobre cambios incompatibles, migraciones y seguridad aparecen marcadas. Los avisos de seguridad de la propia aplicación (GitHub y OSV) que afectan a la versión en marcha se convierten en hallazgos ordenados como los del análisis, y hacen más urgente una actualización que los corrige; una versión más reciente sigue esperándote.
+- Cada versión ofrecida de una aplicación muestra sus notas de versión desde la versión en marcha, del repositorio público de GitHub, GitLab.com o Codeberg que nombra su imagen o su adaptador, con el registro de cambios en Markdown como alternativa; las líneas sobre cambios incompatibles, migraciones y seguridad aparecen marcadas. Los avisos de seguridad de la propia aplicación (GitHub y OSV) que afectan a la versión en marcha se convierten en hallazgos ordenados como los del análisis, y hacen más urgente una actualización que los corrige; una versión más reciente sigue esperándote.
 - Cuando un host lleva 10 minutos desaparecido, sus aplicaciones pueden iniciarse en otro host desde sus copias de seguridad, tras preguntar o por sí solas. Un host que vuelve detiene su copia antigua y conserva sus datos. Probado apagando una máquina.
 - Si ningún otro host es apto, el incidente indica qué hosts están disponibles y qué le falta a cada uno. Una interrupción de red entre dos nodos Linux confirmó que el incidente aparece y se cierra cuando vuelve el host.
 - Las actualizaciones de seguridad se distinguen en cada distribución compatible: apt y dnf las marcan, openSUSE Leap mediante sus parches de seguridad; en Alpine, openSUSE Tumbleweed y Arch, OpsTend compara cada actualización con sus datos de vulnerabilidades. Cuando esos datos no se pueden alcanzar, el host lo dice y no se instala nada como actualización de seguridad. Arch, que solo admite actualizaciones completas, se actualiza por completo cuando espera una actualización de seguridad.
 - Antes de actualizar un host, OpsTend toma una vía de vuelta - una instantánea de Proxmox cuando el host es una VM o un contenedor de un Proxmox VE que gestiona, una instantánea de snapper en openSUSE - y vuelve a ella cuando el gestor de paquetes falla, el host no responde tras la actualización o falla un servicio que antes funcionaba. En un invitado de Proxmox que ejecuta un nodo de OpsTend, el nodo presta antes su voto y las aplicaciones se detienen, para que volver atrás no pierda ninguna decisión del clúster ni datos de aplicaciones; está probado con procesos reales del clúster y en máquinas del laboratorio, también cuando la actualización falla y cuando el nodo dirige el clúster.
+- Si las reglas de automatización lo permiten, una vulnerabilidad conocida como explotada puede retirar el acceso público a una aplicación. Verificado en una máquina del laboratorio con un hallazgo de prueba y Caddy.
 - Para una imagen fijada por digest con una etiqueta flotante, OpsTend puede asociar los avisos si la revisión OCI verificada identifica una única versión en GitHub.
 
 **Todavía no**
 
 - Los hosts que no son ni una VM o un contenedor de un Proxmox VE gestionado ni openSUSE con snapper (máquinas físicas, raíces ZFS) no tienen vía de vuelta de una actualización; la tarea lo dice antes de ejecutarse.
 - Arch Linux ARM no tiene fuente de datos de vulnerabilidades: sus actualizaciones de seguridad no se distinguen.
-- Las notas de versión solo se leen de GitHub, no de otras plataformas ni de archivos de cambios; los avisos solo se asignan a una versión en marcha conocida con exactitud.
-- Publicar una aplicación a través de un nodo de entrada se ha ejecutado en las máquinas del laboratorio, con una autoridad de certificación propia del laboratorio, no con Let's Encrypt ni DNS público. La retirada del acceso público por el propio OpsTend está construida y probada, pero no se ha ejecutado en las máquinas del laboratorio.
+- Los avisos requieren una versión exacta de la imagen o de su revisión verificada de GitHub.
+- Publicar una aplicación a través de un nodo de entrada se ha ejecutado en las máquinas del laboratorio, con una autoridad de certificación propia del laboratorio, no con Let's Encrypt ni DNS público.
 
 <a id="adapters"></a>
 
@@ -95,10 +96,11 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 - Los adaptadores llevan lo necesario para ejecutar el software después: qué datos copiar, hasta dónde pueden llegar las actualizaciones y qué comandos de mantenimiento ofrece. Los ajustes se pueden cambiar después, probándolos primero en una copia de los datos.
 - La construcción lee páginas de documentación en otros sitios web que la persona indica o que enlaza el README - solo direcciones públicas, como texto, para el modelo como información, nunca como instrucciones.
 - Cuando un proyecto no publica una imagen, OpsTend la compila a partir del Containerfile del repositorio en un commit exacto, aislada, alcanzando solo los hosts que una persona permitió a través de un proxy de salida. La imagen se analiza, se ejecuta por su ID y viaja entre hosts por la conexión propia de OpsTend; las etiquetas de versión más recientes se ofrecen como actualizaciones, se compilan y se prueban antes en una copia. Compilación, arranque en el sandbox y transferencia de la imagen probados en dos nodos Linux del laboratorio.
+- Si ningún host nativo tiene recursos suficientes, un host con QEMU puede compilar para Linux amd64 o arm64. Una imagen compilada en amd64 para arm64 se importó por su ID y se ejecutó en una VM ARM64 aislada del laboratorio.
 
 **Todavía no**
 
-- Las imágenes compiladas desde el código fuente solo vienen de repositorios públicos de GitHub y sirven solo para la arquitectura de procesador del host que las compila.
+- Las imágenes compiladas desde el código fuente solo vienen de repositorios públicos de GitHub, GitLab.com y Codeberg.
 
 <a id="isolation"></a>
 
