@@ -3,6 +3,7 @@ import { LANGUAGES } from "../languages";
 import { useEffect, useState } from "react";
 import { api, type Session } from "../api";
 import { Icon } from "../components/Icon";
+import { SystemApprovals } from "../components/SystemApprovals";
 import { Card, Loading } from "../components/ui";
 import { go, useCan, useData, useIsland, useLang, useRoute, useSession, useT, type Theme } from "../lib";
 import { AiSettings } from "./AiSettings";
@@ -36,6 +37,17 @@ const EPSS_STEPS = [0.01, 0.05, 0.1, 0.2, 0.5];
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
+// A save sends the whole policy, so the saves have to arrive in the order they were made:
+// two requests under way at once can overtake each other, and the older rules would win.
+// Outside the component, so that it also holds when the page is left and opened again.
+let lastWrite: Promise<unknown> = Promise.resolve();
+
+function inTurn<T>(write: () => Promise<T>): Promise<T> {
+  const next = lastWrite.then(write);
+  lastWrite = next.catch(() => undefined); // a refused save does not stop the next one
+  return next;
+}
+
 export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => void }) {
   const t = useT();
   const lang = useLang();
@@ -51,20 +63,21 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
   useEffect(() => setPolicy(data), [data]);
   if (!policy) return <Loading />;
 
-  const cats: [string, string][] = [
-    ["restart", "Restart services"],
-    ["reschedule", "Move roles and workloads"],
-    ["patch", "Security updates"],
-    ["upgrade", "Feature updates and firmware"],
-    ["quarantine", "Take exposed services offline"],
-    ["network", "Network changes"],
-    ["deploy", "Create and change services"],
-    ["backup", "Backups"],
-    ["power", "Power actions"],
-    ["sandbox", "Remove expired sandboxes"],
+  const cats: [string, string, string?][] = [
+    ["restart", t("Restart services")],
+    ["reschedule", t("Move roles and workloads")],
+    ["patch", t("Security updates")],
+    ["upgrade", t("Feature updates and firmware")],
+    ["quarantine", t("Take exposed services offline")],
+    ["network", t("Network changes")],
+    ["deploy", t("Create and change services")],
+    ["backup", t("Backups")],
+    ["power", t("Power actions")],
+    ["sandbox", t("Remove expired sandboxes")],
+    ["system", t("Set up and repair system services"), t("The services OpsTend itself needs, such as the one for vulnerability data: install them, connect to them again after a move, and repair them.")],
   ];
   const presets: { id: string; title: string; text: string; icon: string }[] = [
-    { id: "careful", title: t("Careful"), text: t("OpsTend prepares everything and waits for you. Only expired sandboxes are removed."), icon: "eye" },
+    { id: "careful", title: t("Careful"), text: t("OpsTend prepares everything and waits for you, also before it sets up the system services for secrets and vulnerability data. Only expired sandboxes are removed."), icon: "eye" },
     { id: "balanced", title: t("Balanced"), text: t("Self-healing, security patches and backups run on their own. Everything else waits for you."), icon: "shield" },
     { id: "full", title: t("Full automation"), text: t("Everything runs on its own within the maintenance window, budgets and the kill switch. Zorec may act on its own."), icon: "spark" },
   ];
@@ -74,7 +87,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
         : p.autonomy.patch === "auto" && p.autonomy.upgrade === "propose" ? "balanced" : null;
   async function applyPreset(id: string) {
     try {
-      await api.post("/api/policy/preset", { preset: id });
+      await inTurn(() => api.post("/api/policy/preset", { preset: id }));
       reload();
       setSaved(t("Saved"));
     } catch (e) {
@@ -88,7 +101,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
   async function save(next: Policy) {
     setPolicy(next);
     try {
-      await api.put("/api/policy", next);
+      await inTurn(() => api.put("/api/policy", next));
       setSaved(t("Saved"));
     } catch (e) {
       setSaved(String((e as Error).message));
@@ -128,6 +141,7 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
           </button>
         ))}
       </div>
+      {presetOf(policy) === "careful" && <SystemApprovals always />}
       <Card title={t("Automation kill switch")} sub={t("Pauses all automatic changes. Observation and insights continue.")}>
         <label className="chk"><input type="checkbox" disabled={!isAdmin} checked={policy.kill_switch} onChange={(e) => save({ ...policy, kill_switch: e.target.checked })} />
           {policy.kill_switch ? t("Automation is paused") : t("Automation is active")}</label>
@@ -140,9 +154,9 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
       <Card title={t("What OpsTend may do on its own")} flush>
         <div className="table-wrap" tabIndex={0}><table>
           <thead><tr><th>{t("Area")}</th><th>{t("Behavior")}</th></tr></thead>
-          <tbody>{cats.map(([k, en]) => (
-            <tr key={k}><td>{t(en)}</td><td>
-              <div className="seg" role="group" aria-label={t(en)}>
+          <tbody>{cats.map(([k, label, help]) => (
+            <tr key={k}><td>{label}{help && <div className="small muted">{help}</div>}</td><td>
+              <div className="seg" role="group" aria-label={label}>
                 {(["observe", "propose", "auto"] as const).map((lvl) => (
                   <button key={lvl} disabled={!isAdmin} aria-pressed={policy.autonomy[k] === lvl} onClick={() => save({ ...policy, autonomy: { ...policy.autonomy, [k]: lvl } })}>
                     {{ observe: t("Report only"), propose: t("Propose"), auto: t("Do it") }[lvl]}

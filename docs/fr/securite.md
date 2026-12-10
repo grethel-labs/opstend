@@ -21,10 +21,12 @@ Qui pourrait attaquer et ce qui reste : [modèle de menace](modele-de-menace.md)
 | Déplacement de données | De nœud à nœud par le TLS mutuel du cluster ; l'import côté root ne suit jamais les liens symboliques et ne supprime rien à partir d'un flux incomplet |
 | Adresses fixes | Seulement des adresses privées ; une adresse utilisée ailleurs n'est pas prise, et seules les adresses ajoutées par OpsTend sont retirées |
 | Copie d'une application (mise à jour, paramètres, test de restauration) → réseau | Un bac à sable isolé sur l'hôte de l'application : aucun port ouvert, aucun appareil, aucune adresse fixe, aucun chemin vers d'autres applications. Elle reçoit la même voie de sortie que l'application en exploitation et rien de plus (aucune, sa liste autorisée par un proxy sortant qui lui est propre, ou internet), jamais le réseau local ni l'hôte, quoi que l'application puisse y atteindre ([ce que la copie peut atteindre](mises-a-jour-applications.md#ce-que-la-copie-peut-atteindre)). Ses caches sont une copie de ceux de l'application, qui ne revient jamais en arrière. Tout ce qui la concerne est supprimé ensuite. Les bacs à sable des adaptateurs écrits par un modèle n'atteignent rien |
+| Construction d'adaptateur → image construite depuis les sources | Seulement quand le projet ne publie pas d'image ou qu'une personne choisit de construire. Root récupère les sources d'un commit depuis GitHub dans un dossier à part et note leur SHA-256. `podman build` s'exécute dans son propre espace de noms utilisateur, sans aucune capacité sauf cinq pour décompresser des fichiers, avec `--pull=never`, au plus 2 CPU, 4 Go de mémoire et une heure, dans le réseau d'un bac à sable isolé : aucun hôte, aucun réseau local, aucune autre application, Internet seulement par un proxy sortant vers les hôtes qu'une personne a autorisés. Les arguments de construction ne portent que l'adresse du proxy, jamais un secret. Le journal du proxy dit quels hôtes la construction a joints et lesquels lui ont été refusés. Les conteneurs lancent l'image par son ID et ne la téléchargent jamais ; entre hôtes, elle ne voyage que comme archive OCI par le TLS mutuel des nœuds avec un ticket à usage unique ([construire depuis les sources](../adapters.md#building-from-source)) |
 | Application → hôte et réseau | Un pare-feu d'hôte (`opstend isolate`) ferme chaque réseau de charges de travail : vers son propre hôte, seulement le DNS ; aucun réseau privé (LAN, VPN, autres applications) sauf si une personne lui autorise « Peut atteindre des appareils de votre réseau local », et même alors pas son propre hôte. Il est posé avant le démarrage du premier conteneur, rétabli au démarrage avant le retour des conteneurs, reconstruit chaque fois que l'agent ou le nœud démarre (aussi après une mise à jour vers une nouvelle version, dont les règles peuvent différer) et par l'agent s'il a été retiré. Les conteneurs tournent aussi dans leur propre espace de noms utilisateur, toutes capacités retirées. |
 | Internet → application publiée | Seule l'entrée publique est ouverte sur internet (TCP 80 et 443). Son conteneur est isolé comme une application, avec une capacité supplémentaire pour tenir ces ports ; il atteint exactement l'adresse et le port de chaque service publié et rien d'autre sur son hôte, votre réseau local ou le VPN. Son interface d'administration est un socket Unix dans le conteneur. Une configuration est vérifiée avant d'être chargée, et un nom qui ne répond pas est repris ([Publier une application](../publishing.md)) |
 | Notification → approbation | Désactivé par défaut. Un lien est signé par une clé du cluster (HMAC-SHA256), nomme une tâche telle qu'elle a été prévisualisée et un compte, dure quatre heures et fonctionne une fois (mémorisé sur chaque nœud) ; l'ouvrir ne décide rien ; le rôle du compte est vérifié à l'usage ; les changements qui demandent un administrateur ne sont jamais approuvés ainsi ; désactiver la fonction supprime la clé. Les messages Web Push sont chiffrés pour le navigateur (RFC 8291) ; les services push doivent être des adresses HTTPS publiques |
 | Versions → nœuds | Signature Sigstore de SHA256SUMS liée à l'identité du workflow de publication ; somme de contrôle du wheel ; chaque dépendance installée dans la version avec laquelle la publication a été testée (son `uv.lock` voyage dans le wheel) ; fermé en cas de doute ; retour automatique en arrière quand la nouvelle version n'est pas en bonne santé |
+| Construction d'adaptateur → pages web | Seulement des pages `http(s)` qu'une personne nomme ou vers lesquelles le README renvoie, quatre par construction ; chaque adresse vers laquelle le nom se résout doit être publique, la connexion va à l'adresse vérifiée, les redirections sont vérifiées à nouveau ; limites de taille et de temps ; texte seulement, donné au modèle comme données ([documentation sur d'autres sites web](../adapters.md#documentation-on-other-web-sites)) |
 | Modèle → actions | La sortie du modèle est une donnée ; les actions sont vérifiées par rapport au registre et demandent la même approbation que toute tâche |
 | Autres programmes d'IA → OpsTend ([MCP](../mcp.md)) | Un accès d'IA séparé qui ne fonctionne que sur `/mcp` et `/a2a` ; au plus le rôle d'opérateur ; aucun outil n'approuve une tâche ni ne touche un secret, et les routes d'approbation refusent les sessions d'IA ; origines de navigateur étrangères refusées ; chaque appel audité |
 | Autres agents → Zorec ([MCP `ask_zorec`, A2A](../agents.md)) | Le même accès d'IA décide de ce que voit Zorec et s'il prépare des tâches ; une tâche préparée attend une personne ; Zorec n'obtient ni shell, ni console, ni application pour un autre programme ; son modèle et la permission d'envoyer des données du parc à l'extérieur sont des paramètres d'OpsTend, jamais ceux de l'appelant ; 20 questions par accès en 5 minutes ; chaque question auditée avec l'accès, le protocole et les tâches ; un seul interrupteur le désactive |
@@ -248,33 +250,32 @@ tâche a installé ses mises à jour.
 D'où vient le savoir sur les failles est un service système, décrit dans
 [Données de vulnérabilités](donnees-de-vulnerabilites.md) :
 
-- **Intégré** (par défaut) : le leader interroge lui-même osv.dev, le catalogue KEV de la
-  CISA et l'API EPSS. Les noms et versions des paquets installés quittent pour cela votre
-  réseau. Les images sont analysées par Trivy, qui tourne comme conteneur d'un digest
-  fixe sur la machine même du leader ; ainsi aucun scanner n'est installé nulle part, et
-  chaque image est nommée par le digest qui tourne réellement. Sa base de données se
-  trouve dans le volume `opstend-trivy-cache`.
-- **Un service de données de vulnérabilités**, géré par OpsTend ou le vôtre : l'analyse
-  n'interroge que ce service. Pour les images, Trivy ne fait alors que lister le contenu
-  (un document CycloneDX) et ne télécharge aucune base. Rien de l'analyse ne quitte votre
-  réseau ; un parc sans internet peut être analysé tant que le service a ses données.
+- Le [service de données de vulnérabilités](https://github.com/grethel-labs/advisories),
+  géré par OpsTend comme service système (une nouvelle installation le met en place
+  d'elle-même) ou le vôtre ailleurs. L'analyse n'interroge que ce service ; OpsTend n'a
+  pas de recherche propre. Pour les images, Trivy tourne comme conteneur d'un digest
+  fixe, ainsi aucun scanner n'est installé nulle part, et ne fait que lister le contenu
+  (un document CycloneDX) du digest qui tourne réellement ; il ne télécharge aucune base.
+  Rien de l'analyse ne quitte votre réseau ; un parc sans internet peut être analysé tant
+  que le service a ses données.
 
 Ce qui ne peut pas être vérifié n'est jamais montré comme sain : une image qui ne peut
-pas être analysée, un hôte qui ne répond pas, une distribution pour laquelle la source
-n'a pas de données (Fedora et Arch Linux ARM n'en ont nulle part ; Arch Linux seulement
-par son propre suivi de sécurité, avec la recherche intégrée) apparaissent chacun comme
-*Analyse de sécurité incomplète* avec la raison et quoi faire. Quand le service ne répond
-pas, un constat et un incident disent depuis quand et pourquoi ; ce qui était connu
-reste, et l'analyse utilise entre-temps la recherche intégrée, sauf si vous l'avez
-désactivée.
+pas être analysée, un hôte qui ne répond pas, une distribution pour laquelle le service
+n'a pas de données (Fedora et Arch Linux ARM n'en ont nulle part ; Arch Linux seulement dans un service qui copie son propre suivi de sécurité) apparaissent chacun comme
+*Analyse de sécurité incomplète* avec la raison et quoi faire. Sans données de
+vulnérabilités (pas de service, chargement en cours, pas de réponse), un constat et un
+incident indiquent *Données de vulnérabilités indisponibles depuis …* et pourquoi ; ce
+qui était connu reste, le durcissement des hôtes est toujours vérifié, et les mesures de
+protection fondées sur des constats connus continuent. OpsTend répare et déplace un
+service qu'il gère comme toute application.
 
 En plus des failles des paquets d'une image, l'analyse signale les **avis de sécurité du
 logiciel de l'application lui-même** qui concernent sa version en service : les avis de
-GitHub sur son dépôt source et les entrées d'OSV le concernant, lus quand OpsTend recherche
-de nouvelles versions (voir
+GitHub sur son dépôt source et les entrées d'OSV le concernant, que le service de données de
+vulnérabilités récupère quand OpsTend recherche de nouvelles versions (voir
 [Mises à jour des applications](mises-a-jour-applications.md#notes-de-version-et-avis-de-securite)).
 Ce sont des constats du même type, classés de la même façon ; GitHub et OSV n'apprennent
-que le nom du dépôt et la version en service. Une version qui en corrige un est proposée de
+du service que le nom du dépôt et la version en service. Une version qui en corrige un est proposée de
 façon plus urgente, jamais installée d'elle-même là où elle demanderait sinon.
 
 Un constat garde le jour où il a été vu pour la première fois. Un constat qu'une analyse
@@ -355,8 +356,8 @@ mémoire. OpsTend compte les requêtes à partir du journal d'accès à la place
 
 ## Secrets
 
-Les secrets des applications peuvent se trouver dans OpenBao au lieu du stockage
-d'OpsTend ; voir [Secrets et OpenBao](secrets.md).
+OpenBao garde les secrets des applications et des services ; OpsTend ne garde intégrées
+que ses propres données d'accès. Voir [Secrets et OpenBao](secrets.md).
 
 Un secret qu'OpsTend a généré pour une application (le mot de passe de sa propre page,
 par exemple) n'est montré qu'à un administrateur connecté à l'application web, jamais

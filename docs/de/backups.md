@@ -68,12 +68,16 @@ der Stand von OpsTend aus einer älteren Kopie wiederhergestellt wurde - erschei
 nicht, da seine Version nicht bekannt ist. Hält ein Rechner nichts mehr von der Anwendung,
 wird auch das neueste Backup als einfache Dateien (`.current/`) dort entfernt.
 
-**Eine Anwendung entfernen.** Behältst du ihre Daten, bleiben auch ihre Backups. Entfernst
-du sie mit ihren Daten, gehen auch ihre Backups auf deinen Rechnern: auf jedem Rechner,
-der eines hält, auch dort, wo die Anwendung nur lief, samt ihren Einträgen und ihrem
-Passwort. Ein Rechner, der gerade weg ist, wird geleert, sobald er zurück ist; bis dahin
-kommt kein neues Backup einer Anwendung gleichen Namens dorthin. Kopien außerhalb der
-Flotte bleiben; lösche sie dort, wenn du sie nicht mehr brauchst.
+**Eine Anwendung entfernen.** Behältst du ihre Daten, bleiben auch ihre Backups, ihre
+Geheimnisse und ihr Eintrag, damit sie sich zurückholen lässt. Entfernst du sie mit ihren
+Daten, gehen auch ihre Backups auf deinen Rechnern: auf jedem Rechner, der eines hält,
+auch dort, wo die Anwendung nur lief, samt ihren Einträgen und ihrem Passwort. Kurz danach
+gehen auch ihre eigenen Geheimnisse, wo immer sie liegen (auch in OpenBao), und OpsTend
+vergisst die Anwendung. Ein Rechner, der gerade weg ist, wird geleert, sobald er zurück
+ist; bis dahin kommt kein neues Backup einer Anwendung gleichen Namens dorthin. Kopien
+außerhalb der Flotte bleiben; lösche sie dort, wenn du sie nicht mehr brauchst.
+Anwendungen, die eine frühere Version mit ihren Daten entfernt hat, werden nach dem Update
+einmal genauso behandelt.
 
 ## Der Wiederherstellungstest
 
@@ -126,7 +130,7 @@ jeder Anwendung in Speicher anderswo, mit [restic](https://restic.net):
 - **Verschlüsselt, bevor es geht.** Ein neues Repository bekommt ein Passwort, das OpsTend
   erzeugt und einmal anzeigt; bewahre es bei deinem
   [Wiederherstellungscode](wiederherstellung.md) auf. Damit liest restic die Kopien auch
-  ohne OpsTend. OpsTend speichert es wie jedes Geheimnis.
+  ohne OpsTend. OpsTend behält es bei seinen eigenen Zugangsdaten, damit es auch OpenBao von dort wiederherstellen kann.
 - **Nur Neues wird gesendet**, und gleiche Daten werden einmal gespeichert.
 - **S3** (AWS und kompatible Dienste wie Garage; gib eine Region nur an, wenn dein Anbieter
   eine verlangt) oder **SFTP**. Für SFTP gibst du den Host-Schlüssel des Servers ein

@@ -623,6 +623,7 @@
     "path:build_id"
    ],
    "body": [
+    "allow_hosts",
     "allow_images",
     "attempts",
     "hint"
@@ -1255,6 +1256,7 @@
    "required": [],
    "body": [
     "adapter",
+    "ecosystems",
     "host"
    ]
   },
@@ -1332,6 +1334,12 @@
    ]
   },
   "POST /api/workloads/{workload_id}/check-updates": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
+  "POST /api/workloads/{workload_id}/rewire": {
    "required": [
     "path:workload_id"
    ],
@@ -1426,6 +1434,15 @@
    "body": [
     "current",
     "new"
+   ]
+  },
+  "PUT /api/catalog/{adapter_id}/build-hosts": {
+   "required": [
+    "path:adapter_id",
+    "body:hosts"
+   ],
+   "body": [
+    "hosts"
    ]
   },
   "PUT /api/cluster/nodes/{node_id}/controller": {
@@ -1668,6 +1685,7 @@
   "adapter:Resources.memory_mb",
   "adapter:Resources.storage_gb",
   "adapter:ServiceSpec.build_context",
+  "adapter:ServiceSpec.build_target",
   "adapter:ServiceSpec.capabilities",
   "adapter:ServiceSpec.command",
   "adapter:ServiceSpec.cpus",
@@ -1676,6 +1694,7 @@
   "adapter:ServiceSpec.env",
   "adapter:ServiceSpec.health",
   "adapter:ServiceSpec.image",
+  "adapter:ServiceSpec.image_id",
   "adapter:ServiceSpec.memory_mb",
   "adapter:ServiceSpec.name",
   "adapter:ServiceSpec.ports",
@@ -1700,14 +1719,23 @@
   "adapter:SmokeTest.path",
   "adapter:SmokeTest.port",
   "adapter:SmokeTest.service",
+  "adapter:SourceBuild.commit",
+  "adapter:SourceBuild.egress_hosts",
+  "adapter:SourceBuild.repository",
+  "adapter:SourceBuild.version",
   "adapter:Target.env",
   "adapter:Target.service",
+  "adapter:Use.required",
+  "adapter:Use.scope",
+  "adapter:Use.service",
+  "adapter:Use.slot",
   "adapter:VolumeSpec.backup",
   "adapter:VolumeSpec.name",
   "adapter:VolumeSpec.path",
   "adapter:actions",
   "adapter:architectures",
   "adapter:backup_paths",
+  "adapter:build",
   "adapter:category",
   "adapter:description",
   "adapter:devices",
@@ -1726,6 +1754,7 @@
   "adapter:status",
   "adapter:tests",
   "adapter:update",
+  "adapter:uses",
   "adapter:version",
   "apply:Admin.name",
   "apply:Admin.password",

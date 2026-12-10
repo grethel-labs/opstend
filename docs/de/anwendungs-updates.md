@@ -89,9 +89,11 @@ Zusammenfassung der eingeklappten Hinweise nennt, was sie erwähnen:
 | Migration | *migrate(s/d)*, *migration(s)*, *migrating*, *upgrade guide/notes/steps/instructions*, *schema change*, *manual step(s)/action/intervention*, *before upgrading* |
 | Sicherheit | *security*, eine CVE- oder GHSA-Kennung, *vulnerab…*, *XSS*, *CSRF*, *SSRF*, *RCE*, *injection*, *exploit…* |
 
-**Sicherheitsmeldungen.** Für die laufende Version liest OpsTend die veröffentlichten
-Sicherheitsmeldungen des Repositorys auf GitHub und die Einträge von OSV für das Repository
-beim Tag der Version, und zählt eine Lücke einmal. Jede sagt, welche Version sie behebt und
+**Sicherheitsmeldungen.** Für die laufende Version fragt OpsTend den
+[Schwachstellendienst](schwachstellendaten.md) nach den veröffentlichten
+Sicherheitsmeldungen des Repositorys auf GitHub und den Einträgen von OSV für das Repository
+beim Tag der Version, und zählt eine Lücke einmal. Der Dienst fragt GitHub und api.osv.dev
+und behält jede Antwort sechs Stunden; OpsTend fragt keinen von beiden selbst. Jede sagt, welche Version sie behebt und
 ob die angebotene es tut. Sie werden nur einer **genauen** Version zugeordnet: dem Label
 `org.opencontainers.image.version` des Images, wenn es zum Tag passt, oder einem Tag mit
 drei Zahlen. Ein Tag wie `1`, der mit jedem Release weiterwandert, ist nicht genau; die

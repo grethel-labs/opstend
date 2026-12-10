@@ -69,12 +69,15 @@ y se conserva hasta que lo borres; no se puede restaurar, porque no se conoce su
 Cuando una máquina ya no tiene nada de la aplicación, también se elimina la copia más
 reciente que guardaba como archivos normales (`.current/`).
 
-**Quitar una aplicación.** Si conservas sus datos, también se quedan sus copias. Si la
-quitas con sus datos, también se van sus copias en tus máquinas: en cada máquina que
-guarde alguna, también donde la aplicación solo se ejecutó, junto con sus registros y su
-contraseña. Una máquina ausente en ese momento se vacía en cuanto vuelve; hasta entonces
-no se guarda allí ninguna copia nueva de una aplicación con el mismo nombre. Las copias
-fuera de la flota se quedan; bórralas allí si ya no las necesitas.
+**Quitar una aplicación.** Si conservas sus datos, también se quedan sus copias, sus
+secretos y su registro, para que pueda volver. Si la quitas con sus datos, también se van
+sus copias en tus máquinas: en cada máquina que guarde alguna, también donde la aplicación
+solo se ejecutó, junto con sus registros y su contraseña. Poco después se van también sus
+propios secretos, estén donde estén (también en OpenBao), y OpsTend olvida la aplicación.
+Una máquina ausente en ese momento se vacía en cuanto vuelve; hasta entonces no se guarda
+allí ninguna copia nueva de una aplicación con el mismo nombre. Las copias fuera de la
+flota se quedan; bórralas allí si ya no las necesitas. Las aplicaciones quitadas con sus
+datos por una versión anterior se tratan igual una vez después de la actualización.
 
 ## La prueba de restauración
 
@@ -129,7 +132,7 @@ más reciente de cada aplicación a un almacenamiento en otro lugar, con
 - **Cifrada antes de salir.** Un repositorio nuevo recibe una contraseña creada por
   OpsTend y mostrada una vez; guárdala con tu [código de
   recuperación](recuperacion-ante-desastres.md). Con ella, restic lee las copias incluso
-  sin OpsTend. OpsTend la guarda como cualquier secreto.
+  sin OpsTend. OpsTend la guarda con sus propios datos de acceso, para poder restaurar también OpenBao desde allí.
 - **Solo se envía lo nuevo**, y los datos idénticos se guardan una sola vez.
 - **S3** (AWS y servicios compatibles como Garage; indica una región solo si tu proveedor
   la pide) o **SFTP**. Para SFTP introduces la clave de host del servidor

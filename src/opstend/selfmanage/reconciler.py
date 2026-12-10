@@ -8,7 +8,10 @@ Every cycle the reconciler turns observations into proposals:
 * a known exploited vulnerability is reachable from outside -> withdraw the
   exposure (quarantine) and patch urgently,
 * security updates are pending -> patch in the next maintenance window,
-* an application's backup is due or untested -> run it (see selfmanage.backups).
+* an application's backup is due or untested -> run it (see selfmanage.backups),
+* a system service OpsTend needs is missing or moved -> set it up or reconnect it
+  (see selfmanage.system_services); while there is no vulnerability data, what is
+  known stays known and the decisions that rest on it say since when data is missing.
 
 The governor decides per proposal whether it runs now, waits for the window,
 waits for approval or is only recorded. Each outcome is visible as an incident
@@ -35,7 +38,14 @@ from opstend.core.models import (
 )
 from opstend.core.policy import Category, Decision, Governor, SecurityTiming, Verdict
 from opstend.i18n import tr, trn
-from opstend.selfmanage import app_updates, backups, recovery, security_timing
+from opstend.selfmanage import (
+    app_updates,
+    backups,
+    recovery,
+    security_timing,
+    service_uses,
+    system_services,
+)
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
 from opstend.updates.host_way_back import Way
@@ -73,6 +83,8 @@ class Observations:
     # Newer adapter versions: {"workload", "offer" (AdapterUpdate), "steps", "curated"}.
     adapter_updates: list[dict[str, Any]] = field(default_factory=list)
     hosts: list[Host] = field(default_factory=list)
+    # Applications to connect to the services they use again: {"workload", "reason"}.
+    rewires: list[dict[str, Any]] = field(default_factory=list)
     # role -> nodes it is assigned to; None when no placement is known
     roles: dict[str, list[str]] | None = None
     publications: dict[str, str] = field(default_factory=dict)  # service id -> publication id
@@ -86,6 +98,11 @@ class Observations:
     update_modes: dict[str, str] = field(default_factory=dict)
     # Linux machine -> the way back of its updates (see updates.host_way_back).
     way_backs: dict[str, Way] = field(default_factory=dict)
+    # What OpsTend's own system services need (see selfmanage.system_services).
+    system_services: list[dict[str, Any]] = field(default_factory=list)
+    # While there is no usable vulnerability data: since when and why, in one sentence
+    # (vulndata.gap_sentence). Decisions that rest on the data say it.
+    vulnerability_gap: str = ""
 
     def name(self, oid: str) -> str:
         return self.names.get(oid, oid.split(":")[-1].split("/")[-1])
@@ -443,6 +460,35 @@ class Reconciler:
                         key=f"sandbox:{wl['id']}",
                     )
                 )
+        for wl in obs.workloads:
+            # A system service a person stopped that runs anyway (see
+            # Runtime._stopped_but_running): only ever with a person's approval.
+            if not (
+                wl.get("keep_stopped")
+                and wl.get("state") == "running"
+                and (wl.get("definition") or {}).get("provides")
+            ):
+                continue
+            out.append(
+                Proposal(
+                    Category.POWER,
+                    f"workload/{wl['id']}",
+                    tr("Stop {name} again", name=wl["name"]),
+                    tr(
+                        "A person stopped this system service, and it runs again: started "
+                        "outside OpsTend or by a restart of its machine. Start it in OpsTend "
+                        "to keep it running"
+                    ),
+                    [
+                        Step(
+                            action="workload.power",
+                            params={"workload": wl["id"], "action": "stop"},
+                        )
+                    ],
+                    key=f"keep-stopped:{wl['id']}",
+                    ask=True,
+                )
+            )
         for node in obs.nodes:
             end = node.cert_expires
             if end is not None and end - now < CERT_WARNING:
@@ -466,6 +512,7 @@ class Reconciler:
             obs.app_notes, obs.findings,
         )  # fmt: skip
         # The setting for security updates decides which of them run at once.
+        out += service_uses.propose(obs.rewires, obs.name)
         security_timing.apply(out, self.governor.policy.security_updates)
         out += backups.propose(
             obs.workloads,
@@ -475,7 +522,25 @@ class Reconciler:
             obs.name,
             obs.copy_to_outside,
         )
+        out += system_services.propose(obs.system_services)
+        if obs.vulnerability_gap:
+            out = self._without_data(out, obs.vulnerability_gap)
         return out
+
+    @staticmethod
+    def _without_data(proposals: list[Proposal], gap: str) -> list[Proposal]:
+        """While there is no usable vulnerability data. What is known stays known: the
+        scan resolves no finding and the advisories of applications are kept, so the
+        protective steps that rest on them (withdrawing exposure, an urgent patch, an
+        update that fixes a known advisory) go ahead, and nothing is decided because a
+        finding seems to be gone. Every decision that rests on the data says since when
+        it is missing and why."""
+        for p in proposals:
+            if p.category in (Category.PATCH, Category.QUARANTINE) or p.key.startswith(
+                ("app-update:", "app-update-advisory:", "adapter-update:")
+            ):
+                p.reason = both(p.reason, gap)
+        return proposals
 
     async def act(self, proposals: list[Proposal], now: datetime | None = None) -> list[Incident]:
         """Turn proposals into jobs; one that cannot be previewed is left to a person."""
@@ -497,7 +562,9 @@ class Reconciler:
         wanted = {p.key for p in proposals if p.key}
         for job in self.engine.list(open_only=True):
             if not job.idempotency_key or job.idempotency_key in wanted:
-                continue  # only jobs of this reconciler carry a key
+                continue
+            if job.requested_by != "system":
+                continue  # a person prepared it (with the key, so that it is not made twice)
             waiting = job.state == JobState.AWAITING_APPROVAL or (
                 job.state == JobState.SCHEDULED
                 and job.not_before is not None

@@ -51,8 +51,10 @@ header ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), with `Sunset`
 | `GET /api/network/modules` | 4 December 2026 | `GET /api/network/sources` (the same sources; the old list keeps its earlier ids and capability names) | none set |
 | configuration key `integrations.unifi` | 4 December 2026 | `integrations.network` with `type: unifi`; the old key is still read and taken over, with a warning in the log | none set |
 | action names `unifi.*` (for example `unifi.device_restart`) | 4 December 2026 | `network.*`; the old names run the new actions | none set |
+| `PUT /api/vulnerability-data` and the field `fallback` of `PUT /api/vulnerability-data/external` | 6 December 2026 | nothing: OpsTend no longer asks osv.dev, KEV and EPSS itself, so there is nothing to fall back to. Both are accepted and change nothing; `fallback` in answers is always `false` | none set |
 
-See [network sources](network-sources.md#earlier-names).
+See [network sources](network-sources.md#earlier-names) and
+[vulnerability data](vulnerability-data.md).
 
 ## Security
 

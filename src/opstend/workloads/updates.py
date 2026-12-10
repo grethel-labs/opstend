@@ -54,6 +54,10 @@ class ImageUpdate(Stored):
     current: str
     candidate: str
     kind: UpdateKind
+    # A newer release of software OpsTend builds from source: the commit of its tag. The
+    # image does not exist yet; installing the update builds it first.
+    commit: str | None = None
+    version: str | None = None
 
 
 class Failure(Localized):
@@ -76,11 +80,14 @@ class AppUpdates(Localized):
     adapter_digests: dict[str, str] = Field(default_factory=dict)
 
     def due(self) -> list[ImageUpdate]:
-        """What can be installed next: no major versions, nothing that already failed."""
+        """What can be installed next: no major versions, nothing that already failed, and
+        no release built from source, which always waits for a person."""
         return [
             i
             for i in self.items
-            if i.kind != UpdateKind.MAJOR and f"{i.service} {i.candidate}" not in self.failed
+            if i.kind != UpdateKind.MAJOR
+            and i.commit is None
+            and f"{i.service} {i.candidate}" not in self.failed
         ]
 
 
@@ -157,8 +164,8 @@ async def pins(w: Workload, runner: Runner) -> dict[str, str]:
     """The exact image of every container, as references that can be pulled again."""
     out: dict[str, str] = {}
     for service in w.services:
-        if not service.image:
-            continue
+        if not service.image or service.image_id:
+            continue  # a built image is named by its ID already
         result = await runner.run(
             ["podman", "inspect", "--format", "{{.ImageDigest}}", w.container(service.name)],
             check=False,
@@ -234,6 +241,33 @@ async def find(
         k: v for k, v in found.failed.items() if k in candidates or k.startswith("adapter ")
     }
     return found
+
+
+def from_source(
+    w: Workload, adapter_id: str, version: str | None, tags: list[tuple[str, str]], level: str
+) -> list[ImageUpdate]:
+    """Newer releases of software built from source, as updates of each built service.
+    Only when the running build is a release (has a version) can a newer one be told."""
+    from opstend.builder.image import image_name
+
+    if not version:
+        return []
+    commits = dict(tags)
+    out = []
+    for kind, tag in newer(version, list(commits), level):
+        for service in w.services:
+            if service.image_id and service.image:
+                out.append(
+                    ImageUpdate(
+                        service=service.name,
+                        current=service.image,
+                        candidate=image_name(adapter_id, service.name, commits[tag], tag),
+                        kind=kind,
+                        commit=commits[tag],
+                        version=tag,
+                    )
+                )
+    return out
 
 
 def updated(w: Workload, images: dict[str, str]) -> Workload:

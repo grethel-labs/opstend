@@ -32,17 +32,22 @@ function ask(request: Request, report: (step: Step) => void, signal?: AbortSigna
   });
 }
 
+async function stored(signal?: AbortSignal) {
+  const reply = await ask({ type: "status" }, () => undefined, signal);
+  return reply.type === "status" && reply.stored;
+}
+
 export function realBackend(): Backend {
   let engine: Awaited<ReturnType<typeof import("./wllama").load>> | null = null;
   return {
-    async stored() {
-      const reply = await ask({ type: "status" }, () => undefined);
-      return reply.type === "status" && reply.stored;
-    },
+    stored,
     async prepare(download, report, signal) {
       if (engine) return undefined;
       const reply = await ask({ type: "prepare", download }, report, signal);
       if (reply.type !== "ready") throw Object.assign(new Error("the model is not stored"), { code: "missing" });
+      // A fresh worker must be able to read a file before the UI says it was kept.
+      const kept = reply.kept && await stored(signal).catch(() => false);
+      if (signal.aborted) throw Object.assign(new Error("stopped"), { code: "aborted" });
       report({ phase: "load" });
       const { load } = await import("./wllama");
       const loaded = await load(reply.blob);
@@ -51,7 +56,7 @@ export function realBackend(): Backend {
         throw Object.assign(new Error("stopped"), { code: "aborted" });
       }
       engine = loaded;
-      return { kept: reply.kept, why: reply.why };
+      return { kept, why: kept ? "" : reply.why || "the browser cache did not retain the file" };
     },
     async generate(prompt, onText, signal) {
       if (!engine) throw Object.assign(new Error("the model is not loaded"), { code: "engine" });

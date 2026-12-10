@@ -13,7 +13,8 @@ the last section.
 | --- | --- |
 | Root on every machine | The agent on each machine (`opstend-agent`, root, Unix socket) |
 | Data of applications | Volumes on the machines, backups (local and outside the fleet) |
-| Secrets: passwords of applications, Proxmox accounts and network sources (UniFi, SNMP, OPNsense, OpenWrt, MikroTik), tokens, the data key | Encrypted in the replicated store; the data key in `/etc/opstend/secrets` |
+| Secrets of applications and services (passwords, keys of AI providers) | In OpenBao: its volume and its backups |
+| OpsTend's own access data: Proxmox accounts and network sources (UniFi, SNMP, OPNsense, OpenWrt, MikroTik), tokens, the way into OpenBao; the data key | Encrypted in the replicated store; the data key in `/etc/opstend/secrets` |
 | Control of the fleet | Accounts and sessions, API tokens, AI accesses, the cluster's certificates |
 | Integrity of OpsTend itself | Signed releases, the installation under `/opt/opstend` (root) |
 
@@ -57,6 +58,10 @@ without one is refused. The rules are allow-lists, not deny-lists:
   `--privileged`, capabilities only from a short list, no devices that are disks or
   memory, no files written or read on the host; podman's own options that name other
   programs or directories are refused everywhere; secrets come from standard input;
+- `podman build` builds only the folder root fetched for that build, in the network
+  of its sandbox, in a user namespace of its own, with fixed limits and capabilities;
+  build arguments only name the outbound proxy, labels only the OCI source, revision and
+  version, and the image's name starts with `localhost/opstend-built/`;
 - `cat` reads seven named files and the attributes of network cards; `systemctl` takes
   unit names, never paths, and no verbs that write units or the environment; `ip` runs
   nothing in other namespaces; `restic` only backs up the data of guests and lists; it
@@ -88,6 +93,10 @@ with `/` mounted or `--privileged=true`, `podman --runtime`, a bind-mounted volu
   the least each kind of source needs. Answers of network sources are data: OpsTend
   follows no redirects, takes no text of their errors into its own answers, and a source
   can change nothing it did not declare.
+- **Software built from source.** Its build steps run what the project wrote, sealed in
+  as above. The build reaches only the hosts a person approved, but what it downloads
+  from them and what the repository contains end up in the image. Only build software
+  whose repository you trust; the image is scanned like any other.
 - **A kernel flaw** that breaks out of a container breaks the isolation of applications.
   Keep machines updated (OpsTend does this) and run software you do not trust at all in
   a VM.

@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-requests,service-address,backup-delete,backup-store,offsite,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config} ...
+               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,entry-requests,service-address,build-source,backup-delete,backup-store,offsite,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-requests,service-address,backup-delete,backup-store,offsite,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config}
+  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,uses-apply,entry-requests,service-address,build-source,backup-delete,backup-store,offsite,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,check-config}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -27,9 +27,13 @@ positional arguments:
                         root)
     entry-apply         set the firewall rules of the public entry on this host (JSON on
                         stdin, root)
+    uses-apply          set the ways of applications to the services they use on this
+                        host (JSON on stdin, root)
     entry-requests      count the requests in the public entry's access log (JSON on
                         stdin, root)
     service-address     add or release a workload's fixed address (JSON on stdin, root)
+    build-source        fetch the source of one commit for an image build, or remove it
+                        (JSON on stdin, root)
     backup-delete       delete one backup from this host (JSON on stdin, root)
     backup-store        keep the backups on this host in restic repositories (JSON on
                         stdin, root)
@@ -188,6 +192,15 @@ options:
   -h, --help  show this help message and exit
 ```
 
+## `opstend uses-apply`
+
+```text
+usage: opstend uses-apply [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
 ## `opstend entry-requests`
 
 ```text
@@ -201,6 +214,15 @@ options:
 
 ```text
 usage: opstend service-address [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend build-source`
+
+```text
+usage: opstend build-source [-h]
 
 options:
   -h, --help  show this help message and exit

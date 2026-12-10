@@ -29,6 +29,11 @@ INSTALL = [
     ("apk", ["apk", "add", "--no-cache"]),
     ("pacman", ["pacman", "-S", "--noconfirm", "--needed"]),
 ]
+# How long apt waits for the package manager's lock: right after a machine's first boot
+# unattended-upgrades often holds it for minutes (seen on Ubuntu 24.04). Older apt ignores
+# the option.
+LOCK_WAIT_S = 600
+APT_LOCK = ["-o", f"DPkg::Lock::Timeout={LOCK_WAIT_S}"]
 # Where distributions put it.
 DNS_PATHS = [
     Path(p) / "aardvark-dns"
@@ -37,8 +42,11 @@ DNS_PATHS = [
 
 
 def _run(argv: list[str]) -> None:
+    """Run a command; its error output stays with the error (`CalledProcessError.stderr`)."""
     env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive", "LC_ALL": "C"}
-    subprocess.run(argv, check=True, env=env, stdout=subprocess.DEVNULL)
+    if argv[0] == "apt-get":
+        argv = [argv[0], *APT_LOCK, *argv[1:]]
+    subprocess.run(argv, check=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
 def has_container_dns() -> bool:

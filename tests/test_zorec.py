@@ -204,7 +204,7 @@ async def test_rules_say_where_vulnerability_data_comes_from_and_how_old_it_is(
 
     fleet, engine = zorec_parts
     a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
-    assert a.source == "rules" and "osv.dev" in a.text, a.text
+    assert a.source == "rules" and "OpsTend runs at https://" in a.text, a.text
     assert [link.href for link in a.links] == ["#/security", "#/apps?tab=system"]
     # With a service: its address and the age of its data; never a key.
     now = datetime.now(UTC)
@@ -219,9 +219,18 @@ async def test_rules_say_where_vulnerability_data_comes_from_and_how_old_it_is(
         "The security scan asks your vulnerability data service at https://advisories.example."
     )
     assert "5 hours" in second, a.text
-    fleet.store.set_meta(scan.STATE, json.dumps({"used": "fallback", "finished": now.isoformat()}))
+    fleet.store.set_meta(scan.STATE, json.dumps({"used": "none", "finished": now.isoformat()}))
     a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
-    assert "did not answer" in a.text and "public services" in a.text
+    assert "did not answer" in a.text and "last scan that worked" in a.text
+    # Without a service: since when there is no data, and why.
+    since = "2026-12-06T10:00:00+00:00"
+    fleet.store.set_meta(vulndata.CONFIG, vulndata.Settings(since=since).model_dump_json())
+    fleet.store.set_meta(scan.STATE, json.dumps({
+        "used": "none", "finished": now.isoformat(), "unreachable_since": since,
+        "problem": "Nobody set it up."}))  # fmt: skip
+    a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
+    assert a.text.startswith("There is no vulnerability data") and "2026-12-06 10:00" in a.text
+    assert "Nobody set it up." in a.text
 
 
 async def test_fallback_provider_answers_when_the_first_fails(zorec_parts):

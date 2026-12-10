@@ -601,24 +601,24 @@ class Zorec:
                 )
             ]
         else:
+            since = _when(shown["unreachable_since"])
             lines = [
                 tr(
-                    "The security scan asks osv.dev, the CISA KEV catalog and EPSS directly "
-                    "(the built-in lookup)."
+                    "There is no vulnerability data since {when:%Y-%m-%d %H:%M} UTC: no "
+                    "vulnerability data service is set up. The scan finds no new flaws until "
+                    "there is one; what it found before stays.",
+                    when=since,
                 )
+                if since
+                else tr("There is no vulnerability data: no vulnerability data service is set up."),
+                *([shown["problem"]] if shown["problem"] else []),
             ]
         finished = _when(shown["finished"])
         if finished is None:
             lines.append(tr("No scan has finished yet."))
-        elif shown["used"] == "fallback":
-            lines.append(
-                tr(
-                    "At the last scan ({when:%Y-%m-%d %H:%M} UTC) the service did not answer; "
-                    "the scan asked the public services directly instead.",
-                    when=finished,
-                )
-            )
-        elif shown["used"] == "none":
+        elif shown["provider"] == "none":
+            pass
+        elif shown["used"] != "service":
             lines.append(
                 tr(
                     "At the last scan ({when:%Y-%m-%d %H:%M} UTC) the service did not answer; "

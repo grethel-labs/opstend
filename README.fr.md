@@ -55,8 +55,8 @@ ne vous sollicite que lorsqu'une personne doit décider.**
   l'accès à Internet est coupé, limité à des hôtes nommés, ou ouvert.
 - **Trouve les vulnérabilités.** Les machines et les images des applications sont analysées et
   les constats classés selon ce qui est activement exploité (CISA KEV), la probabilité (EPSS) et
-  l'exposition du service depuis l'extérieur. Les données viennent de sources publiques ou du
-  [service advisories](https://github.com/grethel-labs/advisories) d'OpsTend, qui fonctionne
+  l'exposition du service depuis l'extérieur. Les données viennent du
+  [service advisories](https://github.com/grethel-labs/advisories) d'OpsTend, qu'OpsTend met en place lui-même et qui fonctionne
   aussi sans Internet. Une analyse qui n'a pas pu s'exécuter est un constat, jamais « tout va
   bien ».
 - **Voit tout le réseau.** UniFi, OPNsense, OpenWrt, MikroTik, commutateurs SNMP et routeurs

@@ -4,12 +4,11 @@
 import { LoggerWithoutDebug, Wllama } from "@wllama/wllama";
 import wasm from "@wllama/wllama/esm/wasm/wllama.wasm?url";
 import compatWasm from "@wllama/wllama-compat/wasm/wllama.wasm?url";
-import compatWorker from "@wllama/wllama-compat/wasm/wllama.js?raw";
 import { WINDOW } from "./context";
 
 export async function load(blob: Blob) {
   const engine = new Wllama({ default: wasm }, { logger: LoggerWithoutDebug, suppressNativeLog: true });
-  engine.setCompat({ wasm: compatWasm, worker: { code: compatWorker } });
+  engine.setCompat({ wasm: compatWasm });
   try {
     await engine.loadModel([blob], {
       n_ctx: WINDOW.context,

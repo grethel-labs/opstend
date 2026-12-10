@@ -72,7 +72,7 @@ project's single source of truth, and it only counts what runs on real systems.
 **Not yet**
 
 - Hosts that are neither a VM or container of a managed Proxmox VE nor openSUSE with snapper (bare metal, ZFS roots) have no way back from an update; the job says so before it runs.
-- On Arch, security updates are told apart with the built-in lookup only, not with a vulnerability data service; Arch Linux ARM has no source.
+- Arch Linux ARM has no source of vulnerability data: its security updates are not told apart.
 - Release notes are read from GitHub only, not from other forges or changelog files; advisories are matched only to an exact running version.
 - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. Withdrawing public access by itself is built and tested, but has not run on lab machines.
 
@@ -88,11 +88,12 @@ project's single source of truth, and it only counts what runs on real systems.
 - A curated catalog; each adapter describes settings, resources, devices, network access and health checks. The checks drive monitoring and repair.
 - Without AI, a first draft from a repository's container files, made with fixed rules.
 - Adapters carry what is needed to run the software later - which data to back up, how far updates may go and which maintenance commands it offers. Settings can be changed afterwards, tried on a copy of the data first.
+- The build reads documentation pages on other web sites that the person names or the README links to - public addresses only, as text, for the model as information, never as instructions.
+- When a project publishes no image, OpsTend builds it from the repository's Containerfile at an exact commit, sealed in, reaching only hosts a person approved through an outbound proxy. The image is scanned, runs by its ID and travels between hosts over OpsTend's own connection; newer release tags are offered as updates, built and tried on a copy first. Build, sandbox start and image transfer tested on two Linux nodes in the lab.
 
 **Not yet**
 
-- Software that has to be built from source; adapters use published container images.
-- Reading documentation on other web sites; paste what matters into the build.
+- Images built from source come only from public GitHub repositories, for the processor architecture of the host that builds them.
 
 <a id="isolation"></a>
 

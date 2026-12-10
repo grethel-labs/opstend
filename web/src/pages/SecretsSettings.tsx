@@ -7,19 +7,23 @@ type Status = { initialized: boolean; sealed: boolean; progress: number; thresho
 type State = {
   provider: "builtin" | "managed" | "external";
   address: string;
+  host: string;
   unseal: "auto" | "manual" | "external";
   shares: number;
   threshold: number;
   active: boolean;
   has_credentials: boolean;
-  secrets: { applications: number; in_openbao: number; built_in: number };
+  secrets: { total: number; in_openbao: number; built_in: number };
+  access_data: { purpose: string; title: string; count: number }[];
   shares_to_show: boolean;
   status: Status | null;
   problem: string;
+  not_ready: string;
+  setting_up: boolean;
   waiting: string[];
 };
 
-/** Where the secrets of applications live: OpsTend's own store, or OpenBao. */
+/** OpenBao holds the secrets of applications and services; OpsTend keeps only its own access data. */
 export function SecretsSettings() {
   const t = useT();
   const tn = useTn();
@@ -29,51 +33,68 @@ export function SecretsSettings() {
   if (!isAdmin) return <div className="banner">{t("Only administrators can change where secrets are kept.")}</div>;
   if (error) return <div className="banner warn">{error}</div>;
   if (!data) return <Loading />;
-  const where = { builtin: t("OpsTend's own store, encrypted in the cluster"), managed: t("OpenBao, run by OpsTend"), external: t("Your own OpenBao or Vault") }[data.provider];
+  const updated = data.provider === "builtin";
+  const where = updated
+    ? t("Still in the built-in store, until they move into OpenBao")
+    : data.provider === "managed"
+      ? (data.host ? t("OpenBao, run by OpsTend on {host}", { host: data.host }) : t("OpenBao, run by OpsTend"))
+      : t("Your own OpenBao or Vault");
+  const left = data.active && data.secrets.built_in > 0;
 
   return (
     <>
-      <Card title={t("Where the secrets of applications are kept")} sub={t("Passwords and keys your applications need. OpsTend's own secrets - among them the way into OpenBao - always stay in its own store, so nothing needed to reach OpenBao is only inside it.")}>
-        <div className="stack">
+      <Card title={t("Where secrets are kept")} sub={t("OpenBao holds the secrets of applications and services. OpsTend keeps only its own access data built in: what it needs to sign people in, reach and change hosts, notify, restore backups, and open or restore OpenBao.")}>
+        <div className="stack" data-testid="secrets-where">
           <div className="row between"><b>{where}</b>{data.address && <span className="mono small">{data.address}</span>}</div>
-          <p className="small muted">{tn("{n} secret of applications: {inside} in OpenBao, {builtin} in OpsTend's store.", "{n} secrets of applications: {inside} in OpenBao, {builtin} in OpsTend's store.", data.secrets.applications, { n: data.secrets.applications, inside: data.secrets.in_openbao, builtin: data.secrets.built_in })}</p>
+          <p className="small muted">{tn("{n} secret of applications and services: {inside} in OpenBao, {builtin} still in the built-in store.", "{n} secrets of applications and services: {inside} in OpenBao, {builtin} still in the built-in store.", data.secrets.total, { n: data.secrets.total, inside: data.secrets.in_openbao, builtin: data.secrets.built_in })}</p>
+          {data.setting_up && <div className="banner small">{t("OpsTend is setting OpenBao up; its job shows how far it is.")}</div>}
+          {!data.setting_up && data.not_ready && <div className="banner warn small">{data.not_ready}</div>}
           {data.problem && <div className="banner warn small">{data.problem}</div>}
           {data.status && <p className="small">{data.status.sealed ? t("OpenBao is sealed.") : t("OpenBao is open.")} {data.status.version && <span className="muted">{data.status.version}</span>}</p>}
-          {data.provider !== "builtin" && (
-            <div className="row">
-              {data.active
-                ? <button className="btn" onClick={() => flow.start(() => api.post<Job>("/api/secrets/move", { to: "builtin" }))}>{t("Move them back into OpsTend's store")}</button>
-                : <>
-                    {data.has_credentials && <button className="btn primary" onClick={() => flow.start(() => api.post<Job>("/api/secrets/move", { to: "openbao" }))}>{t("Move them into OpenBao")}</button>}
-                    <button className="btn" onClick={async () => { await api.del("/api/secrets/openbao"); reload(); }}>{t("Stop using OpenBao")}</button>
-                  </>}
-            </div>
+          {(left || (!data.active && data.address && data.has_credentials && !data.setting_up)) && (
+            <div><button className="btn primary" onClick={() => flow.start(() => api.post<Job>("/api/secrets/move", { to: "openbao" }))}>{t("Move them into OpenBao")}</button></div>
           )}
         </div>
       </Card>
       {data.status?.sealed && <Unseal state={data} onDone={reload} />}
       {data.shares_to_show && <ShowShares onDone={reload} />}
-      {data.provider === "managed" && <UnsealMode state={data} onDone={reload} />}
+      {data.provider === "managed" && data.active && <UnsealMode state={data} onDone={reload} />}
       {data.active && <NodeAccess />}
-      {data.provider === "builtin" && <><RunOpenBao start={flow.start} /><ExternalOpenBao onDone={reload} /></>}
+      {!data.active && !data.setting_up && <><RunOpenBao start={flow.start} updated={updated} /><ExternalOpenBao onDone={reload} /></>}
+      <AccessData items={data.access_data} />
       {flow.dialog}
     </>
   );
 }
 
-function RunOpenBao({ start }: { start: (create: () => Promise<Job>) => void }) {
+/** What stays built in, and why: the rule, with counts, never a value. */
+function AccessData({ items }: { items: State["access_data"] }) {
+  const t = useT();
+  return (
+    <Card title={t("OpsTend's own access data")} sub={t("Kept built in, encrypted with the cluster's key, so that OpsTend can still work and repair OpenBao while OpenBao is down. Repairing or restoring OpenBao never needs OpenBao.")}>
+      {items.length ? (
+        <ul className="small" data-testid="access-data">{items.map((i) => <li key={i.purpose}>{t("{title}: {count}", { title: i.title, count: i.count })}</li>)}</ul>
+      ) : <p className="small muted">{t("None yet.")}</p>}
+    </Card>
+  );
+}
+
+function RunOpenBao({ start, updated }: { start: (create: () => Promise<Job>) => void; updated: boolean }) {
   const t = useT();
   const { data: hosts } = useData<Host[]>("/api/hosts", []);
   const [host, setHost] = useState("");
   const [unseal, setUnseal] = useState<"auto" | "manual">("auto");
   const [shares, setShares] = useState(3);
   const [threshold, setThreshold] = useState(2);
-  const usable = (hosts ?? []).filter((h) => h.platform === "linux" && h.tags?.includes("podman"));
+  const usable = (hosts ?? []).filter((h) => h.platform === "linux");
   return (
-    <Card title={t("Run OpenBao")} sub={t("OpsTend runs OpenBao on a host of yours, gives it a certificate of its own, sets it up and moves the secrets of applications into it - one job you approve.")}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); start(() => api.post<Job>("/api/secrets/openbao", { host: host || usable[0]?.id, unseal, shares: unseal === "auto" ? 1 : shares, threshold: unseal === "auto" ? 1 : threshold })); }}>
+    <Card title={t("Run OpenBao")} sub={updated
+      ? t("OpsTend runs OpenBao as a system service, sealed and backed up like any application, and moves the secrets into it: one job you approve. Each secret is read back before it leaves the built-in store.")
+      : t("OpsTend runs OpenBao as a system service, sealed and backed up like any application. It picks a host by itself unless you choose one.")}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); start(() => api.post<Job>("/api/secrets/openbao", { host: host || null, unseal, shares: unseal === "auto" ? 1 : shares, threshold: unseal === "auto" ? 1 : threshold })); }}>
         <label className="lbl">{t("Host")}
-          <select className="field" name="openbao-host" value={host || usable[0]?.id || ""} onChange={(e) => setHost(e.target.value)}>
+          <select className="field" name="openbao-host" value={host} onChange={(e) => setHost(e.target.value)}>
+            <option value="">{t("Chosen by OpsTend")}</option>
             {usable.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
           </select></label>
         <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
@@ -90,7 +111,7 @@ function RunOpenBao({ start }: { start: (create: () => Promise<Job>) => void }) 
           </div>
         )}
         <div><button className="btn primary" disabled={!usable.length}>{t("Prepare")}</button></div>
-        {!usable.length && <p className="small muted">{t("No Linux host with Podman yet.")}</p>}
+        {!usable.length && <p className="small muted">{t("No Linux host yet.")}</p>}
       </form>
     </Card>
   );
@@ -105,14 +126,14 @@ function ExternalOpenBao({ onDone }: { onDone: () => void }) {
     setNote(null);
     try {
       await api.put("/api/secrets/external", form);
-      setNote({ ok: true, text: t("OpenBao works. Now move the secrets into it.") });
+      setNote({ ok: true, text: t("OpenBao works. Secrets already stored move into it in a job for you to approve.") });
       onDone();
     } catch (e) {
       setNote({ ok: false, text: String((e as Error).message) });
     }
   }
   return (
-    <Card title={t("Use your own OpenBao or Vault")} sub={t("OpsTend needs an AppRole that may create, read and delete under the KV version 2 mount \"opstend\". It is tried before it is saved.")}>
+    <Card title={t("Use your own OpenBao or Vault")} sub={t("Instead of one OpsTend runs; then nothing is installed. OpsTend needs an AppRole that may create, read and delete under the KV version 2 mount \"opstend\". It is tried before it is saved.")}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <label className="lbl">{t("Address")}<input className="field" name="external-address" placeholder="https://bao.example.org:8200" value={form.address} onChange={(e) => set("address", e.target.value)} /></label>
         <label className="lbl">{t("Certificate authority (PEM, if not a public one)")}<textarea className="field mono" rows={3} name="external-ca" value={form.ca_pem} onChange={(e) => set("ca_pem", e.target.value)} /></label>

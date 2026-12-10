@@ -1,7 +1,3 @@
-import json
-
-import httpx
-
 from opstend.adapters.linux import Linux
 from opstend.adapters.runner import Result
 from opstend.agent import check
@@ -34,28 +30,12 @@ class Fake:
         return Result(argv, 0 if out is not None else 1, out or "", "")
 
 
-async def test_scan_falls_back_to_osv_and_checks_hardening():
-    def osv(request: httpx.Request):
-        if request.url.path.endswith("querybatch"):
-            body = json.loads(request.content)
-            assert body["queries"][0]["package"]["ecosystem"] == "Debian:13"
-            return httpx.Response(200, json={"results": [{"vulns": [{"id": "DSA-1"}]}]})
-        return httpx.Response(
-            200,
-            json={
-                "id": "DSA-1",
-                "aliases": ["CVE-2026-1"],
-                "summary": "x",
-                "affected": [{"ranges": [{"events": [{"fixed": "3.0.2"}]}]}],
-            },
-        )
-
+async def test_without_a_service_only_the_hardening_is_checked():
+    """OpsTend has no lookup of its own: without the vulnerability data service the
+    packages are not looked at, and the hardening checks run all the same."""
     host = Linux("linux:pi", "10.0.0.9", Fake())  # type: ignore[arg-type]
-    async with httpx.AsyncClient(transport=httpx.MockTransport(osv)) as client:
-        result = await scan_host(host, client)
-    assert result.complete
-    assert [f.cve for f in result.findings] == ["CVE-2026-1"]
-    assert result.findings[0].fixed == "3.0.2"
+    result = await scan_host(host, service=None)
+    assert result.findings == [] and not result.complete
 
 
 def test_agent_limits_firewall_and_sshd_to_reading():

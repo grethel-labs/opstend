@@ -44,10 +44,12 @@ OPSTEND_COMMANDS = (
     "isolate",
     "router-apply",
     "entry-apply",
+    "uses-apply",
     "entry-requests",
     "backup-delete",
     "backup-store",
     "offsite",
+    "build-source",
 )
 
 
@@ -160,6 +162,7 @@ class Agent:
             argv = req["argv"]
             check(argv)
             env = agent_rules.allowed_env(req.get("env") or {})
+            env.update(agent_rules.build_environment(argv))
             runner = self.runner or Runner()
             stdin = base64.b64decode(req["stdin"]) if req.get("stdin") else None
             result = await runner.run(
@@ -202,11 +205,12 @@ class Agent:
         writer: asyncio.StreamWriter,
     ) -> None:
         """Stream a workload volume out of or into this host (`opstend volume-*`)."""
+        from opstend.builder.hostside import IMAGE
         from opstend.workloads.transfer import BACKUP, VOLUME
 
         direction, volume = req.get("direction"), str(req.get("volume", ""))
         size = int(req.get("options", 0))
-        known = VOLUME.fullmatch(volume) or BACKUP.fullmatch(volume)
+        known = VOLUME.fullmatch(volume) or BACKUP.fullmatch(volume) or IMAGE.fullmatch(volume)
         if direction not in ("export", "import") or not known:
             raise PermissionError("invalid volume copy request")
         if not 0 < size <= MAX_ANSWER:

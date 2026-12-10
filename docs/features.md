@@ -54,7 +54,7 @@ Each runs sealed in, with the devices and network access you allow – try it in
 | [Inference (GPU)](https://github.com/grethel-labs/inference) | Language models on your own hardware behind an OpenAI-compatible API (llama.cpp). Runs on a GPU through Vulkan. |
 | [Jellyfin](https://jellyfin.org) | Media server for films, series, music and photos. |
 | [Mosquitto MQTT](https://mosquitto.org) | MQTT broker for sensors and home automation. |
-| [OpenBao](https://openbao.org) | Secrets store (the open fork of Vault) for the secrets of your applications. |
+| [OpenBao](https://openbao.org) | Secrets store (the open fork of Vault) that holds the secrets of your applications and services. OpsTend runs it as a system service. |
 | [Paperless-ngx](https://docs.paperless-ngx.com) | Scans, recognizes and archives documents. |
 | [Public entry (Caddy)](https://caddyserver.com) | The one door from outside. Serves your applications under their host names over HTTPS and gets their certificates. |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Monitors websites and services and notifies you when they fail. |

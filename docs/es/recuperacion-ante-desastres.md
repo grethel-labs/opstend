@@ -33,7 +33,7 @@ página y guárdala con el código.
 | Cuentas, segundos factores, claves de los tokens de API | Los datos de tus aplicaciones (ver [copias de seguridad](copias-de-seguridad.md)) |
 | Ajustes, política, integraciones, notificaciones | Mediciones e inventario más antiguos que la copia (se vuelven a leer) |
 | Aplicaciones y sus adaptadores, registro de copias de seguridad | Lo que se decidió después de hacer la copia |
-| Secretos guardados, la clave que los abre, la autoridad de certificación del clúster | |
+| Los datos de acceso propios de OpsTend (entre ellos el acceso a OpenBao y al almacenamiento fuera de la flota), la clave que los abre, la autoridad de certificación del clúster | Los secretos de aplicaciones y servicios: los guarda OpenBao, con copia de seguridad como una aplicación |
 
 Quien abre una copia controla la flota. Por eso solo se guarda cifrada: un par de claves
 nuevo por cada código de recuperación (X25519), AES-256-GCM para el contenido. El

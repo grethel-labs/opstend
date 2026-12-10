@@ -73,7 +73,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 **Non ancora**
 
 - Gli host che non sono né una VM o un container di un Proxmox VE gestito né openSUSE con snapper (macchine fisiche, radici ZFS) non hanno una via di ritorno da un aggiornamento; l'operazione lo dice prima di partire.
-- Su Arch gli aggiornamenti di sicurezza vengono distinti solo con la ricerca integrata, non con un servizio di dati sulle vulnerabilità; Arch Linux ARM non ha una fonte.
+- Arch Linux ARM non ha una fonte di dati sulle vulnerabilità: i suoi aggiornamenti di sicurezza non vengono distinti.
 - Le note di rilascio vengono lette solo da GitHub, non da altre piattaforme né da file di modifiche; gli avvisi vengono associati solo a una versione in esecuzione nota con esattezza.
 - Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico. Il ritiro dell'accesso pubblico da parte di OpsTend stesso è costruito e provato, ma non ha girato sulle macchine del laboratorio.
 
@@ -89,11 +89,12 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - Un catalogo selezionato; ogni adattatore descrive impostazioni, risorse, dispositivi, accesso alla rete e verifiche di salute. Le verifiche guidano monitoraggio e riparazione.
 - Senza IA, una prima bozza dai file dei container di un repository, fatta con regole fisse.
 - Gli adattatori contengono ciò che serve per far girare il software in seguito - quali dati salvare, fin dove possono arrivare gli aggiornamenti e quali comandi di manutenzione offre. Le impostazioni si possono cambiare dopo, provandole prima su una copia dei dati.
+- La build legge pagine di documentazione su altri siti web indicate dalla persona o collegate dal README - solo indirizzi pubblici, come testo, per il modello come informazione, mai come istruzioni.
+- Quando un progetto non pubblica un'immagine, OpsTend la compila dal Containerfile del repository a un commit esatto, isolata, raggiungendo solo gli host che una persona ha consentito tramite un proxy in uscita. L'immagine viene analizzata, gira tramite il suo ID e viaggia tra gli host sulla connessione propria di OpsTend; i tag di release più recenti vengono offerti come aggiornamenti, compilati e provati prima su una copia. Build, avvio nella sandbox e trasferimento dell'immagine provati su due nodi Linux in laboratorio.
 
 **Non ancora**
 
-- Software che deve essere compilato dai sorgenti; gli adattatori usano immagini di container pubblicate.
-- La lettura della documentazione su altri siti web; incolla ciò che conta nella build.
+- Le immagini compilate dai sorgenti provengono solo da repository GitHub pubblici e valgono solo per l'architettura del processore dell'host che le compila.
 
 <a id="isolation"></a>
 

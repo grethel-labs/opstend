@@ -29,6 +29,7 @@ from pydantic import Field
 from opstend.core.models import Model
 from opstend.deploy.spec import Exposure, ServiceSpec
 from opstend.i18n import tr, trn
+from opstend.workloads import uses
 from opstend.workloads.catalog import Adapter, AdapterStatus, Setting, SettingType
 from opstend.workloads.models import (
     DeviceRequest,
@@ -280,11 +281,12 @@ def rebuilt(
     target = current.model_copy(deep=True)
     target.adapter = new.id
     target.adapter_version = new.version
-    target.definition = new.model_dump(mode="json")
+    target.definition = new.model_dump(mode="json", exclude={"uses"})
     target.services = built.services
     target.settings = built.settings
     target.secrets = built.secrets
     target.files = built.files
+    target.uses = list(new.uses)
     target.tests = built.tests
     target.network = merged_network(current.network, base.network if base else None, new.network)
     target.resources = merged_resources(
@@ -332,6 +334,10 @@ def rebuilt(
     volumes = {v.name for s in target.services for v in s.volumes}
     notes.lost_volumes = sorted(
         {v.name for s in current.services for v in s.volumes if v.backup} - volumes
+    )
+    # What it was given for the services it uses is not in the adapter: it stays.
+    target = uses.apply(
+        target, [x for x in current.wiring if x.service is None or x.service in names]
     )
     return Workload.model_validate(target.model_dump()), notes
 
