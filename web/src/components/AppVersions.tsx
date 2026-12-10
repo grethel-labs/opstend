@@ -204,7 +204,7 @@ export function ReleaseNotes({ notes }: { notes?: Notes | null }) {
         <div key={r.tag} className="release">
           <div className="row between">
             <b>{r.name || r.tag}</b>
-            {external(r.url) && <a href={external(r.url)} target="_blank" rel="noopener noreferrer">{t("On GitHub")}</a>}
+            {external(r.url) && <a href={external(r.url)} target="_blank" rel="noopener noreferrer">{r.url.startsWith("https://github.com/") ? t("On GitHub") : t("Read at the source")}</a>}
           </div>
           {r.published && <span className="muted">{when(r.published, lang)}</span>}
           <ReleaseText lines={r.lines} labels={labels} />

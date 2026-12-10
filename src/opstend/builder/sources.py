@@ -15,6 +15,7 @@ from urllib.parse import quote
 import httpx
 
 from opstend.deploy import analyzer
+from opstend.forge import Repository
 from opstend.i18n import tr
 
 MAX_FILES = 14
@@ -140,12 +141,73 @@ def fit(files: dict[str, str], budget: int) -> dict[str, str]:
     return out
 
 
-def _owner_repo(repository: str) -> tuple[str, str]:
-    match = REPOSITORY.fullmatch(repository.strip())
-    if not match:
-        raise SourceError(tr("Only https://github.com/<owner>/<repo> URLs are supported yet"))
-    owner, repo = (_name(part) for part in match.groups())
-    return owner, repo
+def source_repository(repository: str) -> Repository:
+    try:
+        return Repository.parse(repository)
+    except ValueError as exc:
+        raise SourceError(
+            tr("Use a public GitHub, GitLab.com, or Codeberg repository URL.")
+        ) from exc
+
+
+async def _read_file(client: httpx.AsyncClient, url: str) -> str | None:
+    async with client.stream("GET", url) as response:
+        if response.status_code != 200:
+            return None
+        body = bytearray()
+        async for part in response.aiter_bytes(chunk_size=MAX_FILE):
+            body.extend(part)
+            if len(body) >= MAX_FILE:
+                break
+    return body.decode("utf-8", errors="replace")
+
+
+async def fetch_public(
+    url: str, transport: httpx.AsyncBaseTransport | None = None
+) -> tuple[dict[str, str], str]:
+    repo = source_repository(url)
+    if repo.host == "github.com":
+        return await fetch_github(repo.url, transport)
+    gitlab = repo.host == "gitlab.com"
+    async with httpx.AsyncClient(timeout=20, transport=transport) as client:
+        endpoint = f"{repo.api}/commits/HEAD" if gitlab else f"{repo.api}/commits?limit=1"
+        head = await client.get(endpoint)
+        if head.status_code != 200:
+            raise SourceError(tr("Repository not found or not public"))
+        data = head.json()
+        if gitlab:
+            sha = data.get("id", "") if isinstance(data, dict) else ""
+        else:
+            first = data[0] if isinstance(data, list) and data else None
+            sha = first.get("sha", "") if isinstance(first, dict) else ""
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise SourceError(tr("Repository not found or not public"))
+        tree_url = (
+            f"{repo.api}/tree?ref={sha}&recursive=true&per_page=100"
+            if gitlab
+            else f"{repo.api}/git/trees/{sha}?recursive=true"
+        )
+        tree = await client.get(tree_url)
+        paths = list(analyzer.INTERESTING)
+        if tree.status_code == 200:
+            data = tree.json()
+            entries = data if gitlab else (data.get("tree", []) if isinstance(data, dict) else [])
+            if isinstance(entries, list):
+                paths = list(dict.fromkeys([
+                    *select([str(row["path"]) for row in entries if isinstance(row, dict)
+                             and row.get("type") == "blob" and "path" in row]),
+                    *paths,
+                ]))[:MAX_FILES]  # fmt: skip
+        files: dict[str, str] = {}
+        total = 0
+        for path in paths:
+            text = (await _read_file(client, repo.file(sha, path)) or "")[: MAX_TOTAL - total]
+            if text:
+                files[path] = text
+                total += len(text)
+            if total >= MAX_TOTAL:
+                break
+    return files, sha
 
 
 async def fetch_file(
@@ -155,35 +217,32 @@ async def fetch_file(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> str:
     """One file of a repository at one exact commit (a Containerfile, for a build)."""
-    owner, repo = _owner_repo(repository)
+    repo = source_repository(repository)
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise SourceError(tr("A build needs the exact commit."))
     if not re.fullmatch(r"[\w.@+-]+(/[\w.@+-]+)*", path) or ".." in path.split("/"):
         raise SourceError(tr("{path} is not a path inside the repository.", path=path[:80]))
     async with httpx.AsyncClient(timeout=20, transport=transport) as client:
-        response = await client.get(
-            f"https://raw.githubusercontent.com/{owner}/{repo}/{commit}/{quote(path)}"
-        )
-    if response.status_code != 200:
+        text = await _read_file(client, repo.file(commit, path))
+    if text is None:
         raise SourceError(tr("{path} is not in the repository.", path=path[:80]))
-    return response.text[:MAX_FILE]
+    return text
 
 
 async def tags(
     repository: str, transport: httpx.AsyncBaseTransport | None = None
 ) -> list[tuple[str, str]]:
-    """(tag, commit) of a repository's newest tags, as GitHub lists them."""
-    owner, repo = _owner_repo(repository)
+    """(tag, commit) of the repository's newest tags."""
+    repo = source_repository(repository)
+    params = {"limit": "50"} if repo.host == "codeberg.org" else {"per_page": "100"}
     async with httpx.AsyncClient(timeout=20, transport=transport) as client:
-        response = await client.get(
-            f"https://api.github.com/repos/{owner}/{repo}/tags", params={"per_page": "100"}
-        )
+        response = await client.get(f"{repo.api}/tags", params=params)
     if response.status_code != 200:
         raise SourceError(tr("Repository not found or not public"))
     out = []
     for item in response.json() if isinstance(response.json(), list) else []:
         name = str(item.get("name", ""))
-        sha = str((item.get("commit") or {}).get("sha", ""))
+        sha = str((item.get("commit") or {}).get("id" if repo.host == "gitlab.com" else "sha", ""))
         if re.fullmatch(r"[0-9a-f]{40}", sha) and re.fullmatch(r"[\w.+-]{1,128}", name):
             out.append((name, sha))
     return out

@@ -66,19 +66,21 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Anwendungen werden jede Nacht auf einen anderen Host gesichert, bei kleinen Datenmengen mit höchstens wenigen Sekunden Unterbrechung. Das neueste Backup stellt OpsTend zum Beweis in einer abgeschotteten Sandbox wieder her; jede Anwendung lässt sich auf jedes Backup zurücksetzen.
 - Auch auf deinen eigenen Rechnern speichert jedes Backup nur, was sich geändert hat, verschlüsselt mit restic auf dem Host, der es aufbewahrt, und nur Geändertes geht über das Netz.
 - Anwendungen aktualisieren sich selbst - neu gebaute Images und Fehlerkorrekturen im Wartungsfenster, neuere Versionen nach Rückfrage. Jede Version muss zuerst an einer Datenkopie laufen; scheitert sie im Betrieb, kommen Daten und exakt die alte Version zurück. Auf echten Systemen erprobt, einschließlich einer Datenbankmigration.
-- Jede angebotene Version einer Anwendung zeigt ihre Versionshinweise seit der laufenden Version, aus dem GitHub-Repository, das ihr Image oder ihr Adapter nennt; Zeilen zu inkompatiblen Änderungen, Migrationen und Sicherheit sind markiert. Sicherheitsmeldungen der Anwendung selbst (GitHub und OSV), von denen die laufende Version betroffen ist, werden Befunde, sortiert wie die des Scans, und machen ein Update dringender, das sie behebt - eine neuere Version wartet trotzdem auf dich.
+- Jede angebotene Version einer Anwendung zeigt ihre Versionshinweise seit der laufenden Version, aus dem öffentlichen Repository bei GitHub, GitLab.com oder Codeberg, das ihr Image oder ihr Adapter nennt, ersatzweise aus einer Markdown-Changelog-Datei; Zeilen zu inkompatiblen Änderungen, Migrationen und Sicherheit sind markiert. Sicherheitsmeldungen der Anwendung selbst (GitHub und OSV), von denen die laufende Version betroffen ist, werden Befunde, sortiert wie die des Scans, und machen ein Update dringender, das sie behebt - eine neuere Version wartet trotzdem auf dich.
 - Ist ein Host 10 Minuten weg, starten seine Anwendungen aus ihren Backups auf einem anderen Host, nach Rückfrage oder von selbst. Kommt der Host zurück, stoppt er seine alte Kopie und behält ihre Daten. Durch Ausschalten eines Rechners erprobt.
 - Eignet sich kein anderer Host, nennt die Störung die verfügbaren Hosts und erklärt, was jedem fehlt. Ein Netzausfall zwischen zwei Linux-Knoten im Labor hat bestätigt, dass die Störung erscheint und bei Rückkehr des Hosts endet.
 - Sicherheitsupdates werden auf jeder unterstützten Distribution unterschieden - apt und dnf kennzeichnen sie, openSUSE Leap über seine Sicherheitspatches; unter Alpine, openSUSE Tumbleweed und Arch vergleicht OpsTend jedes Update mit seinen Schwachstellendaten. Sind diese Daten nicht erreichbar, sagt der Host das, und nichts wird als Sicherheitsupdate installiert. Arch, das nur vollständige Upgrades unterstützt, aktualisiert vollständig, wenn ein Sicherheitsupdate wartet.
 - Vor einem Host-Update nimmt OpsTend einen Weg zurück - einen Proxmox-Snapshot, wenn der Host eine VM oder ein Container eines verwalteten Proxmox VE ist, einen snapper-Snapshot unter openSUSE - und kehrt dorthin zurück, wenn der Paketmanager scheitert, der Host nach dem Update nicht antwortet oder ein Dienst ausfällt, der vorher lief. Auf einem Proxmox-Gast mit einem OpsTend-Knoten verleiht der Knoten zuerst seine Stimme und die Anwendungen halten an, damit das Zurückgehen keine Entscheidung des Clusters und keine Anwendungsdaten verliert; das ist mit echten Cluster-Prozessen und auf Lab-Rechnern getestet, auch wenn das Update fehlschlägt und wenn der Knoten den Cluster führt.
 - Ubuntu 24.04 mit einem freigegebenen ZFSBootMenu-Setup kann eine Kopie des Systemstands vor dem Update starten. OpsTend- und Anwendungsdaten bleiben auf separaten Datensätzen. Nach einem fehlgeschlagenen Paketupdate in einer Lab-VM getestet.
+- Wenn die Automatik-Regeln es erlauben, kann eine als ausgenutzt bekannte Schwachstelle den öffentlichen Zugang einer Anwendung zurücknehmen. Mit einem Testbefund und echtem Caddy auf einer Lab-Maschine geprüft.
+- Bei einem per Digest fixierten Image mit beweglichem Tag kann OpsTend Sicherheitsmeldungen zuordnen, wenn die verifizierte OCI-Revision eine eindeutige Release-Version auf GitHub ergibt.
 
 **Noch nicht**
 
 - Hosts ohne verwaltetes Proxmox, Snapper oder das unterstützte ZFSBootMenu-Layout haben keinen Weg zurück. Bleibt der Agent auf einem ZFSBootMenu-Host unerreichbar, ist die Konsole nötig. Der Test auf physischer Hardware steht aus.
 - Für Arch Linux ARM gibt es keine Quelle für Schwachstellendaten: seine Sicherheitsupdates werden nicht unterschieden.
-- Versionshinweise werden nur von GitHub gelesen, nicht von anderen Plattformen oder aus Changelog-Dateien; Sicherheitsmeldungen werden nur einer genau bekannten laufenden Version zugeordnet.
-- Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS. Öffentliche Zugänge selbst zurücknehmen ist gebaut und geprüft, aber auf Lab-Maschinen nicht gelaufen.
+- Sicherheitsmeldungen brauchen eine genaue Version aus dem Image oder seiner verifizierten GitHub-Revision.
+- Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS.
 
 <a id="adapters"></a>
 
@@ -95,10 +97,11 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Adapter bringen mit, was die Software später braucht - welche Daten gesichert werden, wie weit Updates gehen dürfen und welche Wartungsbefehle sie anbietet. Einstellungen lassen sich nachträglich ändern und werden vorher an einer Datenkopie erprobt.
 - Der Bau liest Dokumentationsseiten auf anderen Webseiten, die der Mensch nennt oder auf die das README verweist - nur öffentliche Adressen, als Text, für das Modell als Information, nie als Anweisung.
 - Veröffentlicht ein Projekt kein Image, baut OpsTend es aus dem Containerfile des Repositorys bei einem genauen Commit, abgeschottet und nur mit Zugang zu Hosts, die ein Mensch über einen Ausgangs-Proxy erlaubt hat. Das Image wird geprüft, läuft über seine ID und reist über OpsTends eigene Verbindung zwischen Hosts; neuere Release-Tags werden als Updates angeboten, gebaut und vorher an einer Kopie erprobt. Build, Sandbox-Start und Image-Übertragung wurden auf zwei Linux-Knoten im Labor getestet.
+- Wenn kein nativer Build-Host genug Platz hat, kann ein Host mit QEMU für Linux auf amd64 oder arm64 bauen. Ein Build von amd64 für arm64 wurde per Image-ID importiert und in einer abgeschotteten ARM64-Lab-VM ausgeführt.
 
 **Noch nicht**
 
-- Aus Quellcode gebaute Images kommen nur aus öffentlichen GitHub-Repositorys und passen nur zur Prozessorarchitektur des Hosts, der sie baut.
+- Aus Quellcode gebaute Images kommen nur aus öffentlichen Repositorys auf GitHub, GitLab.com und Codeberg.
 
 <a id="isolation"></a>
 

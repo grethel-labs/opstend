@@ -20,13 +20,16 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
-from opstend.adapters.runner import Runner
+from opstend.adapters.runner import CommandError, Runner
+from opstend.agent_rules import BUILD_EMULATORS
 from opstend.builder import image as images
 from opstend.builder.image import KIND, BuiltImage, Outcome, Request
 from opstend.core.models import Host, NodeState, Platform
 from opstend.core.store import Store
+from opstend.forge import Repository
 from opstend.i18n import tr
 from opstend.workloads.catalog import Adapter
 from opstend.workloads.models import Resources as WorkloadResources
@@ -37,6 +40,7 @@ if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 FEATURE = "source-image-build"
+FORGES_FEATURE = "source-image-build-public-forges"
 
 log = logging.getLogger("opstend.builder.built")
 
@@ -45,13 +49,13 @@ Build = Callable[[Runner, Request, str, str], Awaitable[Outcome]]
 FetchFile = Callable[[str, str, str], Awaitable[str]]
 
 
-def readiness(rt: Runtime) -> str:
+def readiness(rt: Runtime, feature: str = FEATURE) -> str:
     if rt.demo:
         return ""
     old = sorted(
         node.name
         for node in rt.fleet().nodes()
-        if node.state != NodeState.LEFT and FEATURE not in node.features
+        if node.state != NodeState.LEFT and feature not in node.features
     )
     if old:
         return tr(
@@ -67,6 +71,11 @@ def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
         return
     if data.get("build") and (reason := readiness(rt)):
         raise RuntimeError(reason)
+    if isinstance(data.get("build"), dict) and (repository := data["build"].get("repository")):
+        if Repository.parse(repository).host != "github.com" and (
+            reason := readiness(rt, FORGES_FEATURE)
+        ):
+            raise RuntimeError(reason)
 
 
 def needs_build(adapter: Adapter) -> list[str]:
@@ -90,13 +99,15 @@ def build_host(
     hosts: list[Host],
     workloads: list[Workload],
     usable: Callable[[str], bool],
+    *,
+    native: bool = True,
 ) -> str | None:
     """Where an image for `preferred` is built: there if it has room, else on another
     Linux host of the same processor architecture that has; the image is carried over."""
     target = next((h for h in hosts if h.id == preferred), None)
     linux = [h for h in hosts if h.platform == Platform.LINUX]
     need = Workload(id="image-build", name="Image build", resources=NEEDS)
-    arch = [_arch(target)] if target is not None else None
+    arch = [_arch(target)] if target is not None and native else None
     ranked = candidates(need, linux, [], reservations(workloads), arch)
     by_id = {h.id: h for h in linux}
 
@@ -108,6 +119,19 @@ def build_host(
     if preferred in fitting:
         return preferred
     return fitting[0] if fitting else None
+
+
+async def _can_emulate(runner: Runner, arch: str) -> bool:
+    with suppress(CommandError, OSError):
+        state = await runner.run(["cat", BUILD_EMULATORS[arch]], check=False, timeout=15)
+        lines = state.stdout.splitlines()
+        return (
+            state.code == 0
+            and bool(lines)
+            and lines[0] == "enabled"
+            and any(line.startswith("flags: ") and "F" in line[7:] for line in lines)
+        )
+    return False
 
 
 def containerfile_path(context: str | None, dockerfile: str | None) -> str:
@@ -130,6 +154,7 @@ class Images:
         build: Build = images.build,
         hosts: Callable[[], list[Host]] | None = None,
         readiness: Callable[[], str] = lambda: "",
+        forge_readiness: Callable[[], str] = lambda: "",
     ) -> None:
         self.store = store
         self.write = write
@@ -140,6 +165,7 @@ class Images:
         self._build = build
         self.hosts = hosts
         self.readiness = readiness
+        self.forge_readiness = forge_readiness
 
     def get(self, image_id: str) -> BuiltImage | None:
         doc = self.store.get(KIND, image_id.removeprefix("sha256:"))
@@ -171,7 +197,7 @@ class Images:
         """Build `req` on `host_id`, or reuse the same build (same source, same allowed
         hosts or fewer) that is already on that host."""
         key = images.source_key(
-            req.repository, req.commit, req.context, req.containerfile, req.target
+            req.repository, req.commit, req.context, req.containerfile, req.target, req.architecture
         )
         for record in self.list():
             if (
@@ -211,12 +237,29 @@ class Images:
             raise RuntimeError(reason)
         if adapter.build is None:
             raise RuntimeError(tr("This adapter names no source to build from."))
+        if Repository.parse(adapter.build.repository).host != "github.com" and (
+            reason := self.forge_readiness()
+        ):
+            raise RuntimeError(reason)
         target = host_id
+        architecture = ""
         if self.hosts is not None:
             workloads = [Workload.model_validate(d) for d in self.store.list("workload")]
-            chosen = build_host(
-                host_id, self.hosts(), workloads, lambda h: self.runner(h) is not None
-            )
+            hosts = self.hosts()
+            chosen = build_host(host_id, hosts, workloads, lambda h: self.runner(h) is not None)
+            target_host = next((h for h in hosts if h.id == target), None)
+            if chosen is None and target_host is not None and _arch(target_host) in BUILD_EMULATORS:
+                supported = set()
+                arch = _arch(target_host)
+                for host in hosts:
+                    if host.platform == Platform.LINUX and _arch(host) != arch:
+                        if (runner := self.runner(host.id)) is not None and await _can_emulate(
+                            runner, arch
+                        ):
+                            supported.add(host.id)
+                chosen = build_host(target, hosts, workloads, supported.__contains__, native=False)
+                if chosen is not None:
+                    architecture = arch
             if chosen is None:
                 raise images.BuildFailed(
                     tr(
@@ -233,16 +276,18 @@ class Images:
         for service in adapter.services:
             if not (service.build_context or service.dockerfile):
                 continue
+            name = images.image_name(adapter.id, service.name, commit, version)
             req = Request(
                 build_id=uuid.uuid4().hex[:12],
                 repository=adapter.build.repository,
                 commit=commit,
                 version=version,
-                image=images.image_name(adapter.id, service.name, commit, version),
+                image=f"{name}-{architecture}" if architecture else name,
                 context=(service.build_context or ".").strip("/") or ".",
                 containerfile=containerfile_path(service.build_context, service.dockerfile),
                 target=service.build_target,
                 hosts=list(adapter.build.egress_hosts),
+                architecture=architecture,
             )
             outcome = await self.build(req, host_id)
             if not outcome.ok or outcome.image is None:
@@ -291,12 +336,16 @@ class Images:
         )
 
     async def ensure(self, image_id: str, host_id: str) -> None:
+        record = self.get(image_id)
+        if record is not None and record.architecture and self.hosts is not None:
+            target = next((h for h in self.hosts() if h.id == host_id), None)
+            if target is not None and _arch(target) != record.architecture:
+                raise images.BuildError(tr("The image {image} is not for linux/{arch}.",
+                                           image=record.image, arch=_arch(target)))  # fmt: skip
         if await self.present(image_id, host_id):
-            record = self.get(image_id)
             if record is not None:
                 await self._record_host(record, host_id)
             return
-        record = self.get(image_id)
         if record is None:
             raise RuntimeError(
                 tr("OpsTend knows no image {image}; it was not built here.", image=image_id)
