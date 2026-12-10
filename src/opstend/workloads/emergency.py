@@ -411,7 +411,15 @@ async def _remember(rt: Runtime, gateway: str, value: dict[str, Any] | None) -> 
 
 
 def _gateways(rt: Runtime) -> set[str]:
-    return {r.gateway for w in _apps(rt) for r in w.emergency} | set(_seen(rt))
+    apps = _apps(rt)
+    installed = {
+        w.id
+        for w in apps
+        if w.environment == Environment.PRODUCTION
+        and not _gone(w)
+        and any(a.get("id") == "emergency-off" for a in (w.definition or {}).get("actions", []))
+    }
+    return installed | {r.gateway for w in apps for r in w.emergency} | set(_seen(rt))
 
 
 def _records(rt: Runtime, gateway: str) -> Iterable[tuple[Workload, Wired, Emergency]]:

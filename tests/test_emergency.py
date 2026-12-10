@@ -326,6 +326,18 @@ async def test_one_switch_turns_everything_off_and_stays_off(setup):
     assert setup.fake.enabled is True
 
 
+async def test_the_switch_reaches_an_installed_gateway_without_grants(setup):
+    gateway = setup.rt.store.get("workload", "gateway")
+    definition = {**(gateway.get("definition") or {}), "actions": [{"id": "emergency-off"}]}
+    setup.rt.store.put("workload", "gateway", {**gateway, "definition": definition})
+    assert not setup.fake.grants
+    await emergency.switch(setup.rt, False, "boss")
+    assert setup.fake.enabled is False
+    setup.fake.enabled = True
+    await setup.look()
+    assert setup.fake.enabled is False
+
+
 async def test_another_key_gets_the_grant_and_the_old_one_loses_it(setup):
     await setup.allow()
     before = setup.key
