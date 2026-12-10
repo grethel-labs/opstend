@@ -95,7 +95,7 @@ project's single source of truth, and it only counts what runs on real systems.
 
 **Not yet**
 
-- Images built from source come only from public GitHub repositories, for the processor architecture of the host that builds them.
+- Images built from source come only from public repositories on GitHub, GitLab.com and Codeberg, for the processor architecture of the host that builds them.
 
 <a id="isolation"></a>
 

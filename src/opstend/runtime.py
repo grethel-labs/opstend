@@ -152,6 +152,7 @@ FEATURES = [
     uses.FEATURE,
     webdocs.FEATURE,
     built.FEATURE,
+    built.FORGES_FEATURE,
     requirements.FEATURE,
     emergency.FEATURE,
     engines.FEATURE,
@@ -492,6 +493,7 @@ class Runtime:
             node_of=node_of,
             pull=None if self.demo else self.pull_volume,
             readiness=lambda: built.readiness(self),
+            forge_readiness=lambda: built.readiness(self, built.FORGES_FEATURE),
             hosts=None if self.demo else (lambda: self.fleet().hosts()),
             **{"fetch_file": sources.fetch_file, **extra},
         )

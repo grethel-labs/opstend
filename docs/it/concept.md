@@ -96,7 +96,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 
 **Non ancora**
 
-- Le immagini compilate dai sorgenti provengono solo da repository GitHub pubblici e valgono solo per l'architettura del processore dell'host che le compila.
+- Le immagini compilate dai sorgenti provengono solo da repository pubblici su GitHub, GitLab.com e Codeberg e valgono solo per l'architettura del processore dell'host che le compila.
 
 <a id="isolation"></a>
 

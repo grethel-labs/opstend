@@ -229,7 +229,7 @@ pillars:
         - The build reads documentation pages on other web sites that the person names or the README links to - public addresses only, as text, for the model as information, never as instructions.
         - When a project publishes no image, OpsTend builds it from the repository's Containerfile at an exact commit, sealed in, reaching only hosts a person approved through an outbound proxy. The image is scanned, runs by its ID and travels between hosts over OpsTend's own connection; newer release tags are offered as updates, built and tried on a copy first. Build, sandbox start and image transfer tested on two Linux nodes in the lab.
       missing:
-        - Images built from source come only from public GitHub repositories, for the processor architecture of the host that builds them.
+        - Images built from source come only from public repositories on GitHub, GitLab.com and Codeberg, for the processor architecture of the host that builds them.
     de:
       title: Jede Software über Adapter, mit KI gebaut
       short: Ein Adapter verbindet eine Software mit OpsTend, sodass sie sich wie alles andere installieren, überwachen, aktualisieren, sichern, steuern und anpassen lässt. Die KI schreibt ihn.
@@ -242,7 +242,7 @@ pillars:
         - Der Bau liest Dokumentationsseiten auf anderen Webseiten, die der Mensch nennt oder auf die das README verweist - nur öffentliche Adressen, als Text, für das Modell als Information, nie als Anweisung.
         - Veröffentlicht ein Projekt kein Image, baut OpsTend es aus dem Containerfile des Repositorys bei einem genauen Commit, abgeschottet und nur mit Zugang zu Hosts, die ein Mensch über einen Ausgangs-Proxy erlaubt hat. Das Image wird geprüft, läuft über seine ID und reist über OpsTends eigene Verbindung zwischen Hosts; neuere Release-Tags werden als Updates angeboten, gebaut und vorher an einer Kopie erprobt. Build, Sandbox-Start und Image-Übertragung wurden auf zwei Linux-Knoten im Labor getestet.
       missing:
-        - Aus Quellcode gebaute Images kommen nur aus öffentlichen GitHub-Repositorys und passen nur zur Prozessorarchitektur des Hosts, der sie baut.
+        - Aus Quellcode gebaute Images kommen nur aus öffentlichen Repositorys auf GitHub, GitLab.com und Codeberg und passen nur zur Prozessorarchitektur des Hosts, der sie baut.
     fr:
       title: "N'importe quel logiciel, grâce à des adaptateurs écrits par l'IA"
       short: "Un adaptateur relie un logiciel à OpsTend, pour qu'il puisse être installé, surveillé, mis à jour, sauvegardé, piloté et adapté comme tout le reste. L'IA l'écrit."
@@ -255,7 +255,7 @@ pillars:
         - "La construction lit des pages de documentation sur d'autres sites web que la personne indique ou vers lesquelles renvoie le README - uniquement des adresses publiques, en texte, pour le modèle comme information, jamais comme instructions."
         - "Quand un projet ne publie pas d'image, OpsTend la construit à partir du Containerfile du dépôt à un commit exact, isolée, ne joignant que les hôtes qu'une personne a autorisés via un proxy sortant. L'image est analysée, tourne par son ID et voyage entre hôtes par la connexion propre d'OpsTend ; les tags de version plus récents sont proposés comme mises à jour, construits et d'abord essayés sur une copie. Construction, démarrage en bac à sable et transfert de l'image testés sur deux nœuds Linux en laboratoire."
       missing:
-        - "Les images construites depuis les sources ne viennent que de dépôts GitHub publics et ne conviennent qu'à l'architecture de processeur de l'hôte qui les construit."
+        - "Les images construites depuis les sources ne viennent que de dépôts publics sur GitHub, GitLab.com et Codeberg et ne conviennent qu'à l'architecture de processeur de l'hôte qui les construit."
     it:
       title: "Qualsiasi software, tramite adattatori scritti dall'IA"
       short: "Un adattatore collega un software a OpsTend, così che possa essere installato, monitorato, aggiornato, salvato, controllato e adattato come tutto il resto. Lo scrive l'IA."
@@ -268,7 +268,7 @@ pillars:
         - "La build legge pagine di documentazione su altri siti web indicate dalla persona o collegate dal README - solo indirizzi pubblici, come testo, per il modello come informazione, mai come istruzioni."
         - "Quando un progetto non pubblica un'immagine, OpsTend la compila dal Containerfile del repository a un commit esatto, isolata, raggiungendo solo gli host che una persona ha consentito tramite un proxy in uscita. L'immagine viene analizzata, gira tramite il suo ID e viaggia tra gli host sulla connessione propria di OpsTend; i tag di release più recenti vengono offerti come aggiornamenti, compilati e provati prima su una copia. Build, avvio nella sandbox e trasferimento dell'immagine provati su due nodi Linux in laboratorio."
       missing:
-        - "Le immagini compilate dai sorgenti provengono solo da repository GitHub pubblici e valgono solo per l'architettura del processore dell'host che le compila."
+        - "Le immagini compilate dai sorgenti provengono solo da repository pubblici su GitHub, GitLab.com e Codeberg e valgono solo per l'architettura del processore dell'host che le compila."
     es:
       title: "Cualquier software, mediante adaptadores escritos por IA"
       short: "Un adaptador conecta un software con OpsTend, para que se pueda instalar, vigilar, actualizar, copiar, controlar y adaptar como todo lo demás. Lo escribe la IA."
@@ -281,7 +281,7 @@ pillars:
         - "La construcción lee páginas de documentación en otros sitios web que la persona indica o que enlaza el README - solo direcciones públicas, como texto, para el modelo como información, nunca como instrucciones."
         - "Cuando un proyecto no publica una imagen, OpsTend la compila a partir del Containerfile del repositorio en un commit exacto, aislada, alcanzando solo los hosts que una persona permitió a través de un proxy de salida. La imagen se analiza, se ejecuta por su ID y viaja entre hosts por la conexión propia de OpsTend; las etiquetas de versión más recientes se ofrecen como actualizaciones, se compilan y se prueban antes en una copia. Compilación, arranque en el sandbox y transferencia de la imagen probados en dos nodos Linux del laboratorio."
       missing:
-        - "Las imágenes compiladas desde el código fuente solo vienen de repositorios públicos de GitHub y sirven solo para la arquitectura de procesador del host que las compila."
+        - "Las imágenes compiladas desde el código fuente solo vienen de repositorios públicos de GitHub, GitLab.com y Codeberg y sirven solo para la arquitectura de procesador del host que las compila."
 
   - id: isolation
     status: works

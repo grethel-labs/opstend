@@ -880,7 +880,7 @@
       "description": "Images OpsTend builds itself from the project's source, for software that publishes\nnone: from the repository's Containerfile at one exact commit, sealed in on one of\nthe fleet's hosts (see `opstend.builder.image`).",
       "properties": {
         "repository": {
-          "pattern": "^https://github\\.com/[\\w.-]+/[\\w.-]+$",
+          "pattern": "^https://(?:(?:github\\.com|codeberg\\.org)/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}|gitlab\\.com/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}){1,7})$",
           "title": "Repository",
           "type": "string"
         },
