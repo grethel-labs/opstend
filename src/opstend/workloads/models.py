@@ -19,7 +19,13 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import (
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from opstend.core.models import Localized, Model, Stored, utcnow
 from opstend.deploy.needs import DeviceKind as DeviceKind
@@ -32,8 +38,10 @@ ID = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
 
 # The slots an application can use (`uses` in an adapter). The names of the others are
 # system slots too, but nothing an application could be given from them exists yet.
-USABLE_SLOTS = ("ai-model", "vulnerability-data")
-UsableSlot = Literal["ai-model", "vulnerability-data"]
+USABLE_SLOTS = ("ai-model", "vulnerability-data", "ai-engine")
+UsableSlot = Literal["ai-model", "vulnerability-data", "ai-engine"]
+# Slots an application is given every service of, not one.
+MANY_SLOTS = ("ai-engine",)
 
 # How far the key of an application for the AI model service reaches, least first: the
 # models of this machine, also the signed-in subscriptions, also cloud models and their credit.
@@ -69,6 +77,22 @@ class Use(Model):
     # `ai-model` only: how far its key reaches (`SCOPES`). Without it the least: the models
     # of this machine. Any more is shown to the person and needs their approval.
     scope: Scope | None = None
+    # Every service of the slot, numbered (`ai-engine` only, where it must be said).
+    many: bool = False
+
+    @model_serializer(mode="wrap")
+    def _leave_out_what_is_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """A node of an earlier version reads this strictly and does not know `many`."""
+        data: dict[str, Any] = handler(self)
+        if not data.get("many"):
+            data.pop("many", None)
+        return data
+
+    @model_validator(mode="after")
+    def _many(self) -> Use:
+        if self.many != (self.slot in MANY_SLOTS):
+            raise ValueError("`many: true` is for ai-engine, and ai-engine needs it")
+        return self
 
     @model_validator(mode="before")
     @classmethod
@@ -109,6 +133,10 @@ class Wired(Stored):
     scope: str | None = None  # how far the key reaches (`ai-model`); see `Use.scope`
     key_name: str  # the key's name at the service, for revoking it
     secret_id: str  # the stored secret that holds the key
+    # For a slot with several services: the number in the variables' names, which stays
+    # until the application is connected anew, and a second port (the control API).
+    index: int | None = None
+    control_port: int | None = None
 
     @field_validator("address")
     @classmethod
@@ -300,7 +328,9 @@ class Workload(Localized):
     def ways(self) -> list[tuple[str, int]]:
         """The (address, port) of the services it uses: the only places beyond its own
         network that its way out leads to, besides what its network policy names."""
-        return sorted({(x.address, x.port) for x in self.wiring})
+        found = {(x.address, x.port) for x in self.wiring}
+        found |= {(x.address, x.control_port) for x in self.wiring if x.control_port}
+        return sorted(found)
 
     def hands_out_keys(self) -> bool:
         """Whether it is a service that other applications are given a key of."""

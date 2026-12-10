@@ -132,6 +132,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - Il tuo telefono viene avvisato di problemi e decisioni in sospeso - nel browser (Web Push), tramite ntfy, per e-mail o con un webhook; una modifica in attesa può essere approvata direttamente dal messaggio, una volta, tramite un link firmato.
 - Ognuno ha il proprio account (osservatore, operatore o amministratore); le modifiche a un account valgono subito su ogni nodo.
 - Un amministratore decide, per ogni applicazione e modello, se un gateway può usare un fornitore di riserva quando il modello locale è indisponibile. L’interruttore dell’intera flotta è stato provato su un gateway in funzione.
+- Un gateway può usare un motore di IA su un altro host tramite TLS, con una chiave dedicata e porte ad accesso limitato. Un modello locale ha risposto con questa configurazione su due nodi Linux.
 
 **Non ancora**
 

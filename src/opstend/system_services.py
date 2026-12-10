@@ -45,6 +45,7 @@ class Slot(StrEnum):
     VULNERABILITY_DATA = "vulnerability-data"
     STORAGE = "storage"
     PUBLIC_ENTRY = "public-entry"
+    AI_ENGINE = "ai-engine"
 
 
 class Provider(StrEnum):
@@ -74,6 +75,7 @@ def titles() -> dict[Slot, str]:
         Slot.VULNERABILITY_DATA: tr("Vulnerability data"),
         Slot.STORAGE: tr("Shared storage"),
         Slot.PUBLIC_ENTRY: tr("Public access"),
+        Slot.AI_ENGINE: tr("AI engine"),
     }
 
 
@@ -269,6 +271,18 @@ def _identity(f: _Fleet) -> Filled:
     return Filled(Provider.MANAGED if using else Provider.EXTERNAL, sentences, link, using)
 
 
+def _ai_engine(f: _Fleet) -> Filled:
+    engines = f.offering(Slot.AI_ENGINE)
+    if not engines:
+        return Filled(Provider.NONE, [tr("The AI model service runs its engine itself.")], "/apps")
+    return Filled(
+        Provider.MANAGED,
+        [tr("Run by OpsTend: {names}", names=", ".join(w.name for w in engines)), *f.down(engines)],
+        "/apps",
+        engines,
+    )
+
+
 def _backups(f: _Fleet) -> Filled:
     from opstend.workloads import outside
 
@@ -433,6 +447,7 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
         Slot.TIME: Filled(Provider.BUILTIN, [tr("Each host's own time service.")]),
         Slot.NOTIFICATIONS: _notifications(f),
         Slot.AI_MODEL: _ai_model(f),
+        Slot.AI_ENGINE: _ai_engine(f),
         Slot.BACKUPS: _backups(f),
         Slot.VULNERABILITY_DATA: _vulnerability_data(f),
         Slot.PUBLIC_ENTRY: _public_entry(f),

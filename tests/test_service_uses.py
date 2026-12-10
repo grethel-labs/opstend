@@ -337,7 +337,13 @@ def test_the_check_for_adapters_people_and_models_write_refuses_it_too_with_a_cl
 def test_the_published_schema_has_the_field_and_it_is_optional():
     schema = json.loads(open("docs/reference/adapter.schema.json").read())
     assert "uses" in schema["properties"] and "uses" not in schema.get("required", [])
-    assert set(schema["$defs"]["Use"]["properties"]) == {"slot", "required", "service", "scope"}
+    assert set(schema["$defs"]["Use"]["properties"]) == {
+        "slot",
+        "required",
+        "service",
+        "scope",
+        "many",
+    }
     assert schema["$defs"]["Use"]["required"] == ["slot"]
 
 
@@ -355,8 +361,12 @@ def test_adding_the_field_does_not_break_what_1x_promised():
     assert contract.unrecorded(kept, contract.api_now(), contract.config_now()) == []
 
 
-def test_every_catalog_adapter_still_loads_and_none_uses_a_service_without_saying_so():
-    assert all(a.uses == [] for a in load_builtin().values())
+def test_the_remote_gateway_is_the_only_builtin_that_uses_another_service():
+    adapters = load_builtin()
+    assert {a.id for a in adapters.values() if a.uses} == {"inference-gateway-remote"}
+    assert adapters["inference-gateway-remote"].uses == [
+        Use(slot="ai-engine", required=False, many=True, service="gateway")
+    ]
 
 
 # -- an older node ---------------------------------------------------------------------------
@@ -1206,16 +1216,15 @@ def test_the_root_command_for_the_ways_takes_rules_on_stdin_and_keeps_them_apart
     assert len(seen) == 1
 
 
-def test_the_ways_have_no_guards_and_do_not_need_a_root_to_be_refused(monkeypatch):
-    monkeypatch.setattr(hostside.os, "geteuid", lambda: 0)
-    with pytest.raises(ValueError, match="no guards"):
-        hostside.apply(
-            hostside.HostRules(guards=[hostside.Guard(address="192.168.1.21", port=80)]),
-            hostside.USES,
-        )
+def test_the_guards_of_the_ways_only_ever_close_and_need_root(monkeypatch):
+    """The ways carry the guards of AI engines' ports. A guard can only drop."""
+    guard = hostside.Guard(address="192.168.1.21", port=80, sources=("192.168.1.22",))
+    assert all(
+        line.endswith(" drop") for line in hostside.guard_lines(hostside.HostRules(guards=[guard]))
+    )
     monkeypatch.setattr(hostside.os, "geteuid", lambda: 1000)
     with pytest.raises(PermissionError):
-        hostside.apply(hostside.HostRules(), hostside.USES)
+        hostside.apply(hostside.HostRules(guards=[guard]), hostside.USES)
 
 
 # -- how far an application's key for the AI service reaches ------------------------------------

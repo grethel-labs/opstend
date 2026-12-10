@@ -821,7 +821,8 @@
         "backups",
         "vulnerability-data",
         "storage",
-        "public-entry"
+        "public-entry",
+        "ai-engine"
       ],
       "title": "Slot",
       "type": "string"
@@ -951,7 +952,8 @@
         "slot": {
           "enum": [
             "ai-model",
-            "vulnerability-data"
+            "vulnerability-data",
+            "ai-engine"
           ],
           "title": "Slot",
           "type": "string"
@@ -989,6 +991,11 @@
           ],
           "default": null,
           "title": "Scope"
+        },
+        "many": {
+          "default": false,
+          "title": "Many",
+          "type": "boolean"
         }
       },
       "required": [

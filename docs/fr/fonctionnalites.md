@@ -48,12 +48,14 @@ d'abord dans un bac à sable.
 | --- | --- |
 | [Advisories](https://github.com/grethel-labs/advisories) | Indique quelles vulnérabilités connues touchent une liste de paquets, à partir d'une copie locale des données OSV, CISA KEV et FIRST EPSS. |
 | [AI gateway](https://github.com/grethel-labs/inference) | Une API compatible OpenAI pour les modèles locaux (llama.cpp sur le processeur), vos propres abonnements (ChatGPT via Codex, Gemini, Ollama) et les API cloud avec une clé, avec une page de gestion. |
+| [AI gateway (engines elsewhere)](https://github.com/grethel-labs/inference) | Une API compatible OpenAI pour vos propres abonnements (ChatGPT via Codex, Gemini, Ollama) et les API cloud avec une clé, avec une page de gestion. |
 | [AI gateway (GPU)](https://github.com/grethel-labs/inference) | Une API compatible OpenAI pour les modèles locaux (llama.cpp sur un GPU via Vulkan), vos propres abonnements (ChatGPT via Codex, Gemini, Ollama) et les API cloud avec une clé, avec une page de gestion. |
-| [AI gateway (no local models)](https://github.com/grethel-labs/inference) | Une API compatible OpenAI pour vos propres abonnements (ChatGPT via Codex, Gemini, Ollama) et les API cloud avec une clé, avec une page de gestion. |
 | [Gitea](https://gitea.com) | Hébergement Git avec tickets, pull requests et paquets. |
 | [Home Assistant](https://www.home-assistant.io) | Domotique pour l'éclairage, les capteurs et les appareils. |
 | [Inference](https://github.com/grethel-labs/inference) | Modèles de langage sur votre propre matériel derrière une API compatible OpenAI (llama.cpp). Tourne sur le CPU. |
 | [Inference (GPU)](https://github.com/grethel-labs/inference) | Modèles de langage sur votre propre matériel derrière une API compatible OpenAI (llama.cpp). Tourne sur un GPU via Vulkan. |
+| [Inference engine (CPU)](https://github.com/grethel-labs/inference) | Un modèle de langage local en tant que service autonome (llama.cpp sur CPU), accessible à la passerelle d’IA depuis tout hôte du parc. |
+| [Inference engine (GPU)](https://github.com/grethel-labs/inference) | Un modèle de langage local en tant que service autonome (llama.cpp sur GPU avec Vulkan), accessible à la passerelle d’IA depuis tout hôte du parc. |
 | [Jellyfin](https://jellyfin.org) | Serveur multimédia pour films, séries, musique et photos. |
 | [Mosquitto MQTT](https://mosquitto.org) | Broker MQTT pour capteurs et domotique. |
 | [OpenBao](https://openbao.org) | Coffre à secrets (le fork libre de Vault) qui garde les secrets de vos applications et services. OpsTend le fait tourner comme service système. |

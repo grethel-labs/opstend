@@ -85,7 +85,7 @@ def rules(networks: list[Network], entry: hostside.HostRules | None = None) -> s
     """The complete table; loading it replaces the previous one in one step."""
     head = f"table inet {TABLE}\ndelete table inet {TABLE}\n"
     entry = entry or hostside.HostRules()
-    guards = hostside.guard_lines(entry)
+    guards = hostside.guard_lines(entry, {n.name: n.interface for n in networks if n.name})
     if not networks and not guards:
         return head
 
@@ -177,8 +177,9 @@ def _apply() -> str:
     entry = hostside.stored()
     # What applications may reach of the services they use: more ways out of the same
     # kind, kept in a file of their own.
+    used = hostside.stored_uses()
     entry = hostside.HostRules(
-        reach=[*entry.reach, *hostside.stored_uses().reach], guards=entry.guards
+        reach=[*entry.reach, *used.reach], guards=[*entry.guards, *used.guards]
     )
     if shutil.which("nft") is None:
         if not networks and entry.empty():

@@ -270,6 +270,7 @@ async def test_while_it_is_in_use_there_is_an_incident_and_the_audit_log_has_bot
     assert await setup.look() == []
     [ended] = setup.audit("emergency.ended")
     assert ended["detail"] == {"count": 5, "minutes": 17, "reason": "local_models_back"}
+    assert (await emergency.view(setup.rt, "gateway"))["last_recovery_minutes"] == 17
     # Nothing of what the gateway said beyond names and counts is kept anywhere.
     kept = json.dumps([setup.rt.audit.entries(limit=500), setup.rt.store.meta(emergency.SEEN),
                        setup.rt.store.get("workload", "guard")], default=str)  # fmt: skip

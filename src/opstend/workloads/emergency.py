@@ -590,6 +590,7 @@ async def view(rt: Runtime, gateway: str) -> dict[str, Any]:
         "count": 0,
         "to": [],
         "waiting": [],
+        "last_recovery_minutes": None,
     }
     if not out["applies"]:
         return out
@@ -613,6 +614,11 @@ async def view(rt: Runtime, gateway: str) -> dict[str, Any]:
         out["reason"] = exc.args[0]
         return out
     keys = {x.key_name: w for w, x in users}
+    last = state.get("last") or {}
+    if not state.get("engine_down") and last.get("count", 0):
+        since, until = _when(last.get("since")), _when(last.get("until"))
+        if since is not None and until is not None and until >= since:
+            out["last_recovery_minutes"] = max(1, round((until - since).total_seconds() / 60))
     out.update(
         supported=True,
         providers=[

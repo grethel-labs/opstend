@@ -259,7 +259,35 @@ def nothing_qualifies(
             else tr("Meanwhile {apps} do without it", apps=apps_said)
         )
         said = tr("{what}. {then}", what=said, then=then)
+    if without := _no_local_models(w, apps):
+        said = tr("{what}. {then}", what=said, then=without)
     return said
+
+
+def _no_local_models(w: Workload, apps: list[Workload]) -> Any:
+    """For an AI engine that was the last one of a gateway: whether anything stands in."""
+    gateways = {
+        x.id for x in apps if any(g.slot == "ai-engine" and g.provider == w.id for g in x.wiring)
+    }
+    others = {
+        g.provider
+        for x in apps
+        if x.id in gateways
+        for g in x.wiring
+        if g.slot == "ai-engine" and g.provider != w.id
+    }
+    if not gateways or any(x.id in others and x.state == WorkloadState.RUNNING for x in apps):
+        return ""
+    if any(e.gateway in gateways for x in apps for e in x.emergency):
+        return tr(
+            "Applications you allowed the emergency path get answers for what they mark as "
+            "shareable; the others get errors"
+        )
+    return tr(
+        "The emergency path is off: applications that need AI get errors until {name} runs "
+        "again. You can allow it for chosen applications",
+        name=w.name,
+    )
 
 
 def download(w: Workload) -> Any:

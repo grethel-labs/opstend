@@ -19,7 +19,7 @@ see [your own model server](#your-own-model-server).
 
 ## What ships with OpsTend
 
-Release **1.1.0** of the service, vendored unchanged into `src/opstend/catalog/`:
+Release **1.2.1** of the service, vendored unchanged into `src/opstend/catalog/`:
 
 - `inference.yaml`: the CPU image, amd64 and arm64.
 - `inference-vulkan.yaml`: the Vulkan image, for a GPU passed in as a render node (AMD or
@@ -27,12 +27,11 @@ Release **1.1.0** of the service, vendored unchanged into `src/opstend/catalog/`
 - `inference-models.json`: the model table of the same release - which models exist,
   their size, SHA-256 and the memory they need.
 
-OpsTend also bundles three AI gateway adapters. The gateways with a local engine
-come from release **1.2.0**. The gateway for cloud models comes from **1.1.0**.
+The same release supplies these AI gateway adapters:
 
 - `inference-gateway.yaml`: the gateway with an engine on the CPU.
 - `inference-gateway-vulkan.yaml`: the gateway with an engine on a GPU through Vulkan.
-- `inference-gateway-remote.yaml`: the gateway alone, for subscriptions and cloud APIs.
+- `inference-gateway-remote.yaml`: the gateway for separate engines, subscriptions and cloud APIs.
 
 They are offered on the card but never chosen by themselves: the gateway pays off only
 when you sign in there (see [subscriptions](#subscriptions-and-the-automatic-choice)).
@@ -41,8 +40,8 @@ is chosen like the model service's: from the same table, only what fits the host
 largest model meant for work first, none when only the test model or nothing fits. The
 memory counted includes the gateway's own 1024 MB beside the engine, and the card says
 so. Zorec then uses the model the gateway marks as its default, the one its engine
-loaded (`local:<model>`). The gateway alone (`inference-gateway-remote`) has no local
-model.
+loaded (`local:<model>`). The remote gateway discovers local models from the engines
+wired to it.
 
 All images are named by tag **and** digest; OpsTend pulls by digest and runs a system
 service only from an image named that way. The table is read from the copy that ships;
@@ -198,6 +197,28 @@ chosen. The search names models by their full id (for example `local:qwen3.5-4b`
 never by an alias such as `subscription:high`: it tests each model itself and decides.
 It leaves out models the gateway's administrator hid or kept out of automatic choices,
 and tries the models the gateway rates highest first.
+
+## Engine and gateway on different hosts
+
+Install **Inference Engine** (CPU) or **Inference Engine (Vulkan)** as an application
+on the engine host. Set **Certificate names** to include the address OpsTend uses to
+reach that host, choose the model and approve the job. Install **Inference Gateway
+(remote)** on a different host. OpsTend wires the gateway to the engine, provisions
+its key and certificate authority, and limits access to the engine ports to the hosts
+that need them. To use the gateway for Zorec, connect it on the **Zorec & AI** settings
+page when it has a model.
+
+If you move an engine, supply certificate names for its new address before reconnecting
+the gateway. The model service page separates gateway and engine status.
+
+OpsTend gives the gateway a numbered TLS endpoint, key and certificate authority for
+each engine (`OPSTEND_AI_ENGINE_<n>_…`). It updates the connection when an engine is
+added or removed. The gateway's outbound proxy opens TLS tunnels to the wired engine's
+API and control ports. The engine host's firewall also lets OpsTend's controllers
+check whether keys are accepted. Only controllers can reach an engine with no consumers.
+
+The engine restarts when a key is added or revoked. Its resource reservation comes
+from the engine adapter. The model service page shows the engine status separately.
 
 ## The emergency path
 
