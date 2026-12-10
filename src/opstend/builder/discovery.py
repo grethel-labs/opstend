@@ -174,16 +174,27 @@ class Discovery:
         match = REPOSITORY.fullmatch(public_url)
         if not match or any(part in {".", ".."} for part in match.groups()):
             raise ValueError
+        wanted = "/".join(match.groups())
         async with httpx.AsyncClient(
             base_url=API, timeout=8, follow_redirects=False, transport=self.transport
         ) as client:
-            response = await client.get("/repos/" + "/".join(match.groups()))
-            if response.status_code == 404:
+            # Keep the HTTP destination and resource fixed. Repository qualifiers are
+            # encoded as query data and the returned repository is matched exactly.
+            response = await client.get(
+                "/search/repositories", params={"q": f"repo:{wanted}", "per_page": 5}
+            )
+            if response.status_code in {404, 422}:
                 return None
             response.raise_for_status()
-            found = _candidate(response.json())
-        if found and found.reference.casefold().removesuffix(
-            ".git"
-        ) != public_url.lower().removesuffix("/").removesuffix(".git"):
+            payload = response.json()
+        items = payload.get("items") if isinstance(payload, dict) else None
+        if not isinstance(items, list):
             return None
-        return found
+        return next(
+            (
+                found
+                for item in items[:5]
+                if (found := _candidate(item)) and found.name.casefold() == wanted.casefold()
+            ),
+            None,
+        )

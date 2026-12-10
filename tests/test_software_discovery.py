@@ -64,3 +64,24 @@ def test_catalog_comparison_checks_category_and_all_words():
     ]
     assert [item.adapter for item in catalog(adapters, Purpose.OFFICE, "search pdf")] == ["docs"]
     assert catalog(adapters, Purpose.OFFICE, "search unknown") == []
+
+
+@pytest.mark.asyncio
+async def test_exact_repository_uses_a_fixed_resource_and_matches_the_result_identity():
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "api.github.com"
+        assert request.url.path == "/search/repositories"
+        assert request.url.params["q"] == "repo:Owner/Docs"
+        return httpx.Response(
+            200,
+            json={
+                "items": [
+                    {"full_name": "someone/Docs", "license": {"spdx_id": "MIT"}},
+                    {"full_name": "owner/docs", "license": {"spdx_id": "GPL-3.0"}},
+                ]
+            },
+        )
+
+    discovery = Discovery(httpx.MockTransport(respond))
+    found = await discovery.repository("https://github.com/Owner/Docs.git")
+    assert found and found.name == "owner/docs" and found.license == "GPL-3.0"
