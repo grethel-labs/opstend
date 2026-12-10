@@ -845,7 +845,7 @@ def due(rt: Runtime, refused: set[str] | None = None) -> list[dict[str, Any]]:
                            service=title)
                     )  # fmt: skip
                 if x is None:
-                    reasons.append(tr("A {service} service is available now", service=title))
+                    reasons.append(tr("The {service} service is available now", service=title))
                 elif not _same(x, found):
                     reasons.append(tr("The {service} service is another one now", service=title))
                 elif (x.url, x.address, x.port) != (found.url, found.address, found.port):
