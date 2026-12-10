@@ -4,6 +4,7 @@ and what an AI can never do.
 
 import asyncio
 import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -63,7 +64,7 @@ class Mcp:
     def tools(self):
         return {t["name"]: t for t in self.send("tools/list").json()["result"]["tools"]}
 
-    def call(self, name, **arguments):
+    def call(self, name, /, **arguments):
         response = self.send("tools/call", {"name": name, "arguments": arguments})
         assert response.status_code == 200, response.text
         result = response.json()["result"]
@@ -108,6 +109,7 @@ def test_no_tool_leads_to_an_approval_or_a_secret():
                 "/api/guests/{id}/jobs",
                 "/api/rollouts",
                 "/api/network/insights/{id}/fix",
+                "/api/cluster/host-changes",
             ), "a new route that changes something needs a look at what it can do"
 
 
@@ -299,3 +301,60 @@ def test_a_machine_that_only_carries_out_serves_no_ai(client, monkeypatch):
     monkeypatch.setattr(client.rt, "controller_urls", lambda: ["https://home:8443"])
     refused = Mcp(client, token).send("tools/list")
     assert refused.status_code == 403 and "https://home:8443" in refused.json()["detail"]
+
+
+def test_scoped_host_change_through_http_and_mcp(client):
+    node_id = "node-pi-sensor"
+    grant = {"operation": "edit", "target": node_id}
+    payload = {**grant, "name": "renamed-sensor"}
+    endpoint = "/api/cluster/host-changes"
+    plain = access(client, name="unscoped", kind="api")
+    assert (
+        client.post(
+            endpoint, json=payload, headers={"Authorization": f"Bearer {plain}"}
+        ).status_code
+        == 403
+    )
+    assert "prepare_host_change" not in Mcp(client, access(client, name="ordinary")).tools()
+
+    api_token = client.post(
+        "/api/tokens",
+        json={"name": "host-script", "role": "operator", "host_grants": [grant]},
+    ).json()["token"]
+    preview = client.post(endpoint, json=payload, headers={"Authorization": f"Bearer {api_token}"})
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["state"] == "awaiting_approval"
+    assert client.rt.store.get("node", node_id)["name"] != payload["name"]
+
+    policy = client.post("/api/policy/preset", json={"preset": "full"}).json()
+    policy["window"].update(
+        days=["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+        start="00:00:00",
+        duration_minutes=1440,
+        timezone="UTC",
+    )
+    assert client.put("/api/policy", json=policy).status_code == 200
+    ai_token = client.post(
+        "/api/tokens",
+        json={"name": "host-agent", "role": "operator", "kind": "ai", "host_grants": [grant]},
+    ).json()["token"]
+    mcp = Mcp(client, ai_token)
+    assert "prepare_host_change" in mcp.tools()
+    failed, text, _ = mcp.call("prepare_host_change", **{**payload, "target": "node-nuc-c"})
+    assert failed and "grant" in text
+    failed, text, result = mcp.call("prepare_host_change", **payload)
+    assert not failed, text
+    job_id = result["result"]["id"]
+    for _ in range(300):
+        job = client.get(f"/api/jobs/{job_id}").json()["job"]
+        if job["state"] == "succeeded":
+            break
+        time.sleep(0.02)
+    assert job["state"] == "succeeded", (
+        job["state"],
+        job["message"],
+        job["not_before"],
+        job["approved_by"],
+    )
+    assert job["approved_by"] == "policy"
+    assert client.rt.store.get("node", node_id)["name"] == payload["name"]

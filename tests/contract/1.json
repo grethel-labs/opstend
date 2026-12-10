@@ -537,6 +537,19 @@
     "id"
    ]
   },
+  "MCP prepare_host_change": {
+   "required": [
+    "body:operation",
+    "body:target"
+   ],
+   "body": [
+    "controller",
+    "credential",
+    "name",
+    "operation",
+    "target"
+   ]
+  },
   "MCP prepare_network_fix": {
    "required": [
     "body:id"
@@ -615,6 +628,8 @@
     "host",
     "name",
     "notes",
+    "pages",
+    "readme_links",
     "repo"
    ]
   },
@@ -666,6 +681,19 @@
     "path:adapter_id"
    ],
    "body": []
+  },
+  "POST /api/cluster/host-changes": {
+   "required": [
+    "body:operation",
+    "body:target"
+   ],
+   "body": [
+    "controller",
+    "credential",
+    "name",
+    "operation",
+    "target"
+   ]
   },
   "POST /api/cluster/join": {
    "required": [
@@ -897,6 +925,23 @@
     "workload"
    ]
   },
+  "POST /api/onboarding/bootstrap": {
+   "required": [
+    "body:address",
+    "body:fingerprint",
+    "body:token_id"
+   ],
+   "body": [
+    "address",
+    "fingerprint",
+    "name",
+    "password",
+    "port",
+    "private_key",
+    "token_id",
+    "user"
+   ]
+  },
   "POST /api/onboarding/command": {
    "required": [],
    "body": []
@@ -939,6 +984,32 @@
     "external",
     "host_key",
     "hub_node",
+    "name",
+    "password",
+    "port",
+    "private_key",
+    "trust",
+    "user",
+    "vip",
+    "vpn",
+    "vpn_address",
+    "wireguard_config"
+   ]
+  },
+  "POST /api/onboarding/linux/name": {
+   "required": [
+    "body:address",
+    "body:host_key"
+   ],
+   "body": [
+    "access",
+    "address",
+    "direction",
+    "endpoint",
+    "external",
+    "host_key",
+    "hub_node",
+    "name",
     "password",
     "port",
     "private_key",
@@ -1175,6 +1246,7 @@
    "body": [
     "code",
     "password",
+    "secrets",
     "username"
    ]
   },
@@ -1225,6 +1297,7 @@
    ],
    "body": [
     "days",
+    "host_grants",
     "kind",
     "name",
     "role"

@@ -500,3 +500,40 @@ def test_repository_addresses_are_found_in_linear_time():
     assert repository("http://" * 50_000) is None
     assert growth(repository, lambda n: "http://" * n, 200_000) < LINEAR_AT_MOST
     assert cpu_seconds(lambda: repository("http://" * 50_000), repeat=3) < 1
+
+
+def test_zorec_submits_host_requests_with_scoped_rest_and_mcp_access(client):
+    node_id = "node-pi-sensor"
+    grant = {"operation": "edit", "target": node_id}
+    for kind in ("api", "ai"):
+        made = client.post(
+            "/api/tokens",
+            json={
+                "name": f"host-{kind}",
+                "role": "operator",
+                "kind": kind,
+                "host_grants": [grant],
+            },
+        )
+        assert made.status_code == 201, made.text
+        token = made.json()["token"]
+        client.use(
+            Model(
+                asks("prepare_host_change", {**grant, "name": f"renamed-{kind}"}),
+                Reply("Host change requested.", "m"),
+            )
+        )
+        body = {"question": "Rename the sensor node", "prepare": True}
+        if kind == "api":
+            response = client.post(
+                "/api/zorec/agent", json=body, headers={"Authorization": f"Bearer {token}"}
+            )
+            assert response.status_code == 200, response.text
+            result = response.json()
+        else:
+            failed, text, found = mcp(client, token, "ask_zorec", **body)
+            assert not failed, text
+            result = found["result"]
+        (job,) = result["jobs"]
+        assert job["state"] == "awaiting_approval"
+        assert jobs(client)[job["id"]]["steps"][0]["action"] == "cluster.edit_node"

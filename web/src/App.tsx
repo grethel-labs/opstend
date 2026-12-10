@@ -112,7 +112,7 @@ function Shell() {
     const p = route.path;
     if (p === "/") return <Operations />;
     if (p === "/infra") return <Infrastructure />;
-    if (p === "/infra/add") return <AddHost key={visit} />;
+    if (p === "/infra/add") return <AddHost key={`${visit}:${route.params.toString()}`} />;
     if (p === "/infra/clusters") return <ProxmoxClusters />;
     if (p.startsWith("/hosts/")) return <HostDetail id={decodeURIComponent(p.slice(7))} />;
     if (p.startsWith("/guests/")) return <GuestDetail id={decodeURIComponent(p.slice(8))} />;

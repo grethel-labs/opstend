@@ -108,6 +108,13 @@ nuevo. Deja de existir en cuanto la máquina está configurada.
   VPN. Si no hay ninguno, crea uno en el nodo mejor situado (cableado, enlace rápido,
   capacidad libre; se muestran los motivos) y luego conecta a él el host nuevo.
 
+Zorec puede abrir la página desde el chat y rellenar las direcciones y los nombres de
+usuario SSH que ya conoce. El nombre corto del host es el nombre predeterminado del
+nodo de OpsTend. Para verlo o cambiarlo antes de instalar, elige **Sugerir un nombre
+para el nodo**. En **Clúster y roles**, Zorec puede abrir el diálogo para editar o
+quitar un nodo. Revisa y confirma la vista previa en la aplicación. Los scripts y los
+programas de IA pueden usar [permisos por operación y host](../mcp.md#manage-hosts).
+
 Las contraseñas y las claves privadas se usan solo para esa tarea. Nunca se guardan.
 También puedes copiar un comando de una línea y ejecutarlo tú mismo en el host.
 

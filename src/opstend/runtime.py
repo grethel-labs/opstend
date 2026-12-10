@@ -96,6 +96,7 @@ from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
+from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
 from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
 from opstend.selfmanage import island as island_mode
@@ -360,6 +361,7 @@ class Runtime:
 
         self.screens = Screens()
         self.tasks = Tasks(self.publish)
+        self.host_changes = HostChanges(self)
         self._restarts: dict[str, dict[str, int]] = {}  # workload -> container restart counts
         # job id -> (lane, what it touches, task)
         self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
@@ -1107,10 +1109,9 @@ class Runtime:
                 out.append(str(ipaddress.IPv4Address(n.address)))
         return out
 
-    def node_names(self) -> set[str]:
-        return {n["name"] for n in self.store.list("node")} | {
-            n["id"].removeprefix("node-") for n in self.store.list("node")
-        }
+    def node_names(self, *, exclude: str = "") -> set[str]:
+        nodes = [node for node in self.store.list("node") if node["id"] != exclude]
+        return {n["name"] for n in nodes} | {n["id"].removeprefix("node-") for n in nodes}
 
     def node_by_name(self, name: str) -> dict[str, Any] | None:
         return next((n for n in self.store.list("node") if n["id"] == f"node-{name}"), None)
@@ -1500,8 +1501,25 @@ class Runtime:
                 continue
             if job.id in self._active:
                 continue
+            step = job.steps[0] if len(job.steps) == 1 else None
+            if step and step.action in HOST_OPERATIONS and step.params.get("request_token"):
+                operation = HOST_OPERATIONS[step.action]
+                target = step.params.get("address") or step.params["node"]
+                if not self.host_changes.granted(step.params["request_token"], operation, target):
+                    await self.engine.withdraw(job.id, tr("The host management grant was revoked."))
+                    continue
             touched = self._touches(job)
             if touched & self._busy():
+                continue
+            if (
+                step
+                and step.action in HOST_OPERATIONS
+                and (step.params.get("request_token") or step.action != "cluster.remove_node")
+                and not self.engine.preview_matches(job)
+            ):
+                await self.engine.withdraw(
+                    job.id, tr("The target changed after the preview. Create a new preview.")
+                )
                 continue
             if all(step.action in DATA_ACTIONS for step in job.steps):
                 lane, limit = "copy", MAX_COPIES
@@ -1528,7 +1546,13 @@ class Runtime:
             if job.id in self._active or job.category not in Category:
                 continue
             level = policy.autonomy.get(Category(job.category), Autonomy.PROPOSE)
-            if Autonomy(level) != Autonomy.AUTO:
+            host_job = any(
+                step.action in HOST_OPERATIONS and step.params.get("request_token")
+                for step in job.steps
+            )
+            if Autonomy(level) != Autonomy.AUTO or (
+                host_job and not self.host_changes.full_automation
+            ):
                 await self.engine.ask_again(
                     job.id, tr("The automation rules changed: this needs your approval now.")
                 )
@@ -1951,15 +1975,22 @@ class Runtime:
         """Allow or exclude a node as a controller; the planner does the rest, one
         voter at a time.
         """
+        await self.edit_node(node_id, None, may)
+
+    async def edit_node(self, node_id: str, name: str | None, may: bool | None) -> None:
+        """Change the node's display name or controller eligibility without changing its ID."""
         doc = self.store.get("node", node_id)
         if doc is None:
             raise RuntimeError(tr("This node is not part of the cluster any more."))
-        labels = dict(doc.get("labels", {}))
-        if may:
-            labels.pop("voter", None)
-        else:
-            labels["voter"] = "no"
-        doc["labels"] = labels
+        if name is not None:
+            doc["name"] = name
+        if may is not None:
+            labels = dict(doc.get("labels", {}))
+            if may:
+                labels.pop("voter", None)
+            else:
+                labels["voter"] = "no"
+            doc["labels"] = labels
         await self.write({"op": "put", "kind": "node", "id": node_id, "data": doc})
 
     @property
