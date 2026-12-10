@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { SoftwareDiscovery } from "../components/SoftwareDiscovery";
 import { api, type Guest, type Job, type Service } from "../api";
 import { Diagram } from "../components/Diagram";
 import { ConsolePanel } from "../components/ConsolePanel";
@@ -132,9 +133,11 @@ export function Apps() {
       <Tabs current={`/apps${tab === "installed" ? "" : `?tab=${tab}`}`} items={[
         { path: "/apps", label: t("Installed"), count: prod.length },
         { path: "/apps?tab=catalog", label: t("Catalog") },
+        { path: "/apps?tab=discovery", label: t("Compare software") },
         { path: "/apps?tab=sandboxes", label: t("Sandboxes"), count: sandboxes.length },
         { path: "/apps?tab=system", label: t("System services") },
       ]} />
+      {tab === "discovery" && <SoftwareDiscovery />}
       {tab === "system" && <SystemServices />}
       {tab === "system" && <VulnerabilityData />}
       {tab === "catalog" && (
