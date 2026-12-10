@@ -1,12 +1,12 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.2.0 (asset opstend-inference-engine-vulkan.yaml),
-# integration/opstend/inference-engine-vulkan.yaml at commit d7164038197e4f4815e4d14f08ebf4c293b2c47c.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.2.1 (asset opstend-inference-engine-vulkan.yaml),
+# integration/opstend/inference-engine-vulkan.yaml at commit c89ae7073d33e7b7d0a44aad4254ff94d54ca3b6.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
 # OpsTend adapter for an engine alone (the AI gateway runs elsewhere). See README.md beside
 # this file. The release workflow sets the image by digest.
 id: inference-engine-vulkan
 name: Inference engine (GPU)
-version: "1.2.0"
+version: "1.2.1"
 description: A local language model as a service of its own (llama.cpp on a GPU through Vulkan), used by the AI gateway on any host of the fleet.
 category: ai
 homepage: https://github.com/grethel-labs/inference
@@ -16,7 +16,7 @@ prefers:
   apart_from: [{adapter: inference-engine-vulkan}]
 services:
   - name: api
-    image: ghcr.io/grethel-labs/inference:1.2.0-vulkan@sha256:4a4eb0bb22721f1eb55d6c0214377f7a9131a774a5a3c5ea9421dde4cc2a8c7e
+    image: ghcr.io/grethel-labs/inference:1.2.1-vulkan@sha256:98467b5f1355706c9a32af3a371eb72bd6579ac1249d47f389236a21efda051d
     ports: [{container: 9444, exposure: lan}, {container: 9446, exposure: lan}]
     volumes:
       - {name: models, path: /data/models, backup: false}
