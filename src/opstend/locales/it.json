@@ -3795,5 +3795,6 @@
  "Run by OpsTend: {names}": "Gestito da OpsTend: {names}",
  "OpsTend has not read the certificate of {name} yet.": "OpsTend non ha ancora letto il certificato di {name}.",
  "The emergency path is off: applications that need AI get errors until {name} runs again. You can allow it for chosen applications": "Il percorso di emergenza è disattivato: le applicazioni che hanno bisogno di IA ricevono errori finché {name} non torna in funzione. Puoi consentirlo per applicazioni scelte",
- "One {service} service is no longer there": "Un servizio {service} non c'è più"
+ "One {service} service is no longer there": "Un servizio {service} non c'è più",
+ "The local models are available again. The gateway used its emergency path for {minutes} min.": "I modelli locali sono di nuovo disponibili. Il gateway ha utilizzato il percorso di emergenza per {minutes} min."
 }
