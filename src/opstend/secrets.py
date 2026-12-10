@@ -498,6 +498,22 @@ class Vault:
         if not client.exists(doc["path"]):
             raise MissingKey(tr("This secret is missing in OpenBao."))
 
+    def discard(self, secret_id: str) -> None:
+        """Delete a secret's value where it is held: in OpenBao every version of it; a
+        value sealed here goes with its document, which the caller deletes through Raft
+        once this returned. Raises when OpenBao cannot be reached, so the document stays
+        and the caller tries again.
+        """
+        doc = self.store.get("secret", secret_id)
+        if doc is None or doc.get("held") != HELD_OUTSIDE:
+            return
+        client = self.outside(doc["owner"]) if self.outside else None
+        if client is None:
+            raise MissingKey(
+                tr("This secret is in OpenBao, and OpsTend has no way into it right now.")
+            )
+        client.delete(doc["path"])
+
     def describe(self) -> list[dict[str, Any]]:
         """Metadata only, never values."""
         return [{k: v for k, v in d.items() if k != "sealed"} for d in self.store.list("secret")]

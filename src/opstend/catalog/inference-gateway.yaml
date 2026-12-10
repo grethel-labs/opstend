@@ -1,5 +1,5 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.0.0 (asset opstend-inference-gateway.yaml),
-# integration/opstend/inference-gateway.yaml at commit c7261e48b81064b835c6447b26d0c116172890e4.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.1.0 (asset opstend-inference-gateway.yaml),
+# integration/opstend/inference-gateway.yaml at commit dad0817e08dc6febf19dc7f33b918319159d0375.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
 # OpsTend adapter for the AI gateway with a local engine on the CPU. See README.md beside
@@ -7,14 +7,14 @@
 # published; this file names what the next release builds.
 id: inference-gateway
 name: AI gateway
-version: "1.0.0"
+version: "1.1.0"
 description: One OpenAI-compatible API for local models (llama.cpp on the CPU), your own subscriptions (ChatGPT through Codex, Gemini, Ollama) and cloud APIs with a key, with a management page.
 category: ai
 homepage: https://github.com/grethel-labs/inference
 provides: [ai-model]
 services:
   - name: gateway
-    image: ghcr.io/grethel-labs/inference-gateway:1.0.0@sha256:244f211bd013093bce311c52c7004bc448e37203db30172129b4d82a1f2c952a
+    image: ghcr.io/grethel-labs/inference-gateway:1.1.0@sha256:2cfa0f8c32ab864b2c1d499d8e5fe4d4d031e23dea5cb28132ab82e108783ee7
     ports: [{container: 9445, exposure: lan}]
     volumes:
       - {name: gateway-state, path: /data/state, backup: true}
@@ -27,7 +27,7 @@ services:
     read_only: true
     depends_on: [engine]
   - name: engine
-    image: ghcr.io/grethel-labs/inference:1.0.0@sha256:8659d4ffe90249b8d2b072a44f851dfb9a9525814073c96e58d28ca280535b9b
+    image: ghcr.io/grethel-labs/inference:1.1.0@sha256:12db606fe105fd0cdfe8cd0838ef9dfde02f39b0f257fbd9976f9f0c8c513cd9
     ports:
       - {container: 9444, exposure: internal}
       - {container: 9446, exposure: internal}
@@ -193,6 +193,16 @@ actions:
     label: Sign out of Ollama
     service: gateway
     command: [gateway, sign-out, ollama]
+  - id: client-key-add
+    label: Make a key for a client
+    help: Takes the client's name (small letters, digits, dashes) as its argument. Prints a key for that client alone on the first line, once; the gateway keeps only its hash. OpsTend runs it for an application that uses this service.
+    service: gateway
+    command: [gateway, client-key-add]
+  - id: client-key-revoke
+    label: Switch off a client's key
+    help: Takes the client's name as its argument. The key is refused from the next request on, with no restart; no other key is touched. A name without a key is no error.
+    service: gateway
+    command: [gateway, client-key-revoke]
 update: patch
 architectures: [amd64, arm64]
 notes:

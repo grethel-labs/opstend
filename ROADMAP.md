@@ -168,8 +168,35 @@ AI, sign-in through an LDAP directory, adapters that declare what they require (
 client created for an application), certificates, DNS and time from a provider other
 than OpsTend's own (see [target architecture](docs/target-architecture.md)), passkeys (need a domain name), rights per site,
 applications that belong together, changes through SNMP, OPNsense, OpenWrt and
-MikroTik (they read; see *Built*), release notes and advisories of applications,
-QDevice and ZFS replication, acceptance on real hardware.
+MikroTik (they read; see *Built*), QDevice and ZFS replication, acceptance on real hardware.
+
+**Servers and applications maintain themselves**
+
+- [ ] **Host-update rollback on bare metal and ZFS roots.** Add a way back for hosts
+  beyond managed Proxmox guests and openSUSE with Snapper. Verify recovery from a
+  failed update on each supported setup. [Existing rollback](https://github.com/grethel-labs/opstend/pull/172)
+- [ ] **Security updates on Arch Linux ARM.** Find a vulnerability data source that
+  covers Arch Linux ARM packages and verify that OpsTend distinguishes security updates
+  on an Arch Linux ARM host. [Existing Arch Linux support](https://github.com/grethel-labs/opstend/pull/188)
+- [ ] **Release notes from other forges and changelog files.** Show the notes between
+  the running and offered versions from these sources. [Existing GitHub support](https://github.com/grethel-labs/opstend/pull/169)
+- [ ] **Application advisories when the exact running version is unknown.** Use
+  verifiable evidence about the running image to assess whether an advisory applies
+  and report when that remains unknown. [Existing advisory matching](https://github.com/grethel-labs/opstend/pull/169)
+- [ ] **Public entry with Let's Encrypt and public DNS.** Publish an application through
+  an entry node and verify the issued certificate over HTTPS from outside the fleet.
+  [Existing ACME support](https://github.com/grethel-labs/opstend/pull/138)
+- [ ] **Automatic withdrawal of public access.** Verify on lab machines that an
+  exploited vulnerability finding triggers withdrawal when policy allows it and that
+  the public route stops answering. [Existing withdrawal](https://github.com/grethel-labs/opstend/pull/138)
+
+**Any software, through adapters built with AI**
+
+- [ ] **Source builds from private repositories and other forges.** Verify the sealed
+  build from a pinned commit with each supported source. [Existing source builds](https://github.com/grethel-labs/opstend/pull/174)
+- [ ] **Source builds for another CPU architecture.** Build an image for a target
+  architecture different from the build host's and verify that it starts in a sealed
+  sandbox on a node of the target architecture. [Existing source builds](https://github.com/grethel-labs/opstend/pull/174)
 
 **Secrets: OpenBao only** (owner, 6 December 2026). OpenBao holds the secrets of
 applications and services; OpsTend keeps only its own access data built in - what it

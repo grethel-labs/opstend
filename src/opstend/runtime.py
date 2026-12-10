@@ -2101,7 +2101,10 @@ class Runtime:
         """Find backups machines keep without a record there, also where no backup is
         made any more; each machine once a day, and all of them after a start."""
         if isinstance(self.backend, actions.LiveBackend):
-            await self.backend.backup_ops().survey(self._busy(), self._surveyed, time.monotonic())
+            ops = self.backend.backup_ops()
+            busy = self._busy()
+            await ops.adopt_purges(busy)
+            await ops.survey(busy, self._surveyed, time.monotonic())
 
     async def _service_uses(self) -> list[dict[str, Any]]:
         """Keep applications wired to the services they use: old keys switched off, the
