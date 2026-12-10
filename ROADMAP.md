@@ -14,7 +14,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Idea | Today | What is missing |
 | --- | --- | --- |
 | [One fleet, across sites](docs/concept.md#fleet) | ✅ works | OPNsense, OpenWrt, MikroTik and SNMP were tested on virtual machines, not on hardware switches, firewalls or access points; UniFi only against recorded answers. For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser. Rights per site (who may operate which location). SNMP, OPNsense, OpenWrt and MikroTik only read; changes go through UniFi and Linux routers. |
-| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Hosts that are neither a VM or container of a managed Proxmox VE nor openSUSE with snapper (bare metal, ZFS roots) have no way back from an update; the job says so before it runs. Arch Linux ARM has no source of vulnerability data: its security updates are not told apart. Release notes are read from GitHub only, not from other forges or changelog files; advisories are matched only to an exact running version. Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. |
+| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Hosts that are neither a VM or container of a managed Proxmox VE nor openSUSE with snapper (bare metal, ZFS roots) have no way back from an update; the job says so before it runs. Arch Linux ARM has no source of vulnerability data: its security updates are not told apart. Application advisories are matched only to an exact running version. Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. |
 | [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Images built from source come only from public repositories on GitHub, GitLab.com and Codeberg. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
 | [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Rights per site - a role counts for the whole fleet. Passkeys. |
@@ -178,8 +178,9 @@ MikroTik (they read; see *Built*), QDevice and ZFS replication, acceptance on re
 - [ ] **Security updates on Arch Linux ARM.** Find a vulnerability data source that
   covers Arch Linux ARM packages and verify that OpsTend distinguishes security updates
   on an Arch Linux ARM host. [Existing Arch Linux support](https://github.com/grethel-labs/opstend/pull/188)
-- [ ] **Release notes from other forges and changelog files.** Show the notes between
-  the running and offered versions from these sources. [Existing GitHub support](https://github.com/grethel-labs/opstend/pull/169)
+- [x] **Release notes from other forges and changelog files.** Versions include notes
+  from GitLab.com, Codeberg and Markdown changelogs. Verified through the live update API
+  on `cn-0001` with glab, Forgejo and Grafana. [#217](https://github.com/grethel-labs/opstend/issues/217)
 - [ ] **Application advisories when the exact running version is unknown.** Use
   verifiable evidence about the running image to assess whether an advisory applies
   and report when that remains unknown. [Existing advisory matching](https://github.com/grethel-labs/opstend/pull/169)
