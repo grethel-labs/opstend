@@ -137,6 +137,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/hosts` | viewer | All hosts with their number of guests and pending updates |
 | `GET /api/hosts/{host_id}` | viewer | One host with its guests, bridges, updates, findings, OpsTend node and insights |
 | `PUT /api/hosts/{host_id}/update-mode` | admin | Which updates of this Linux machine OpsTend installs by itself in the maintenance window: `auto` (what suits its distribution), `security`, `all` or `manual` (only when a person starts them) |
+| `POST /api/hosts/{host_id}/read` | operator | Read what a Linux machine offers (processor, Podman, free space, devices, what it reaches) now instead of at the next round |
 | `GET /api/guests` | viewer | All VMs and containers with the actions each one supports |
 | `GET /api/guests/{guest_id}` | viewer | One VM or container with its host, actions, service, recent jobs and insights |
 | `POST /api/guests/{guest_id}/jobs` | operator | Preview a job for a guest: `power`, `snapshot`, `snapshot_rollback`, `snapshot_delete`, `backup`, `clone` or `migrate` |
@@ -1572,6 +1573,18 @@ Body (`UpdateMode`):
 | --- | --- | --- | --- |
 | `updates` | opstend__updates__host_mode__Mode | **required** |  |
 
+### `POST /api/hosts/{host_id}/read`
+
+Read what a Linux machine offers (processor, Podman, free space, devices, what
+it reaches) now instead of at the next round. The node that reads the machine does
+it within a few seconds; nothing on the machine is changed.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host_id` | path | string | yes |
+
 ### `GET /api/guests`
 
 All VMs and containers with the actions each one supports.
@@ -1849,7 +1862,9 @@ Role: **viewer**.
 What installing would do: chosen host, other candidates with reasons, isolation and
 every step. Nothing changes. A host given in `host` gets every check a host OpsTend
 picks gets (ports, also those a program on the host itself holds, memory, devices,
-architecture); if it does not fit, `host` is null
+architecture, and what the adapter requires). Each candidate has `checks`: part,
+kind, outcome (`met`, `unmet`, `unknown`, `advice`) and text. If it does not fit,
+`host` is null
 and `problems` says why and what to do, and installing is refused the same way.
 
 Role: **operator**.
@@ -1947,6 +1962,7 @@ Body (`NewSettings`):
 ### `GET /api/workloads/{workload_id}/recovery`
 
 Whether the application's host is gone, and from which backups it could start where.
+`hosts` could take it, best first; `others` could not, each with its `reasons`.
 
 Role: **viewer**.
 

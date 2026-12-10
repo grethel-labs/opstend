@@ -23,11 +23,13 @@ from typing import Any
 from opstend.adapters.base import Bridge, Capability, GuestAction, Inventory, Unsupported
 from opstend.adapters.runner import CommandError, Runner
 from opstend.core.models import (
+    Facts,
     Guest,
     GuestKind,
     GuestState,
     Health,
     Host,
+    HostDevice,
     Nic,
     Observed,
     Platform,
@@ -302,6 +304,8 @@ SECURITY_ONLY = {
 # What `zypper patch --category security` would upgrade, without changing anything.
 ZYPPER_SECURITY_DRY_RUN = ["zypper", "-n", "patch", "--dry-run", "--category", "security"]
 ZYPPER_DONE = {0, 100, 101, 102, 103}  # zypper's "fine, and something to tell"
+OPSTEND = "/opt/opstend/current/bin/opstend"  # the agent runs the probe through it
+REACH_EVERY = 600.0  # seconds a probe of a name counts
 
 
 @dataclass
@@ -315,6 +319,7 @@ class HostFacts:
     cpus: int = 0
     memory_mb: int = 0
     podman: bool = False
+    podman_version: str = ""
     libvirt: bool = False
 
     snapper: bool = False  # a snapper configuration covers the btrfs root (openSUSE)
@@ -382,6 +387,62 @@ def parse_df(text: str, path: str = "/var/lib") -> tuple[int, int] | None:
     """Size and used space in GB of the file system `path` is on, from plain `df`."""
     row = df_row(text, path)
     return (row[0] // 1024**2, row[1] // 1024**2) if row is not None else None
+
+
+# The instruction sets an adapter can ask for, and what /proc/cpuinfo calls each (x86
+# `flags`, Arm `Features`).
+CPU_FEATURES: dict[str, tuple[str, ...]] = {
+    "sse4_2": ("sse4_2",),
+    "avx": ("avx",),
+    "avx2": ("avx2",),
+    "fma": ("fma",),
+    "f16c": ("f16c",),
+    "avx512f": ("avx512f",),
+    "avx512vnni": ("avx512_vnni",),
+    "aes": ("aes",),
+    "neon": ("asimd", "neon"),
+    "dotprod": ("asimddp",),
+    "sve": ("sve",),
+    "i8mm": ("i8mm",),
+}
+# The device files of the machine, to tell its devices from those udev only knows of.
+DEVICE_NODES = ["find", "/dev", "-maxdepth", "4", "-type", "c"]
+# Where rootful Podman keeps images and volumes.
+CONTAINER_STORAGE = "/var/lib/containers/storage"
+
+
+def parse_cpuinfo(text: str) -> list[str] | None:
+    """The instruction sets of `CPU_FEATURES` that every core has, or None when the file
+    lists none (as on architectures that describe their processor otherwise)."""
+    cores = []
+    for line in text.splitlines():
+        key, _, value = line.partition(":")
+        if key.strip() in ("flags", "Features"):
+            cores.append(set(value.split()))
+    if not cores:
+        return None
+    shared = set.intersection(*cores)
+    return sorted(name for name, spelled in CPU_FEATURES.items() if shared.intersection(spelled))
+
+
+def parse_podman_version(text: str) -> str:
+    found = re.search(r"version\s+(\d+(?:\.\d+)+)", text)
+    return found.group(1) if found else ""
+
+
+async def with_files(runner: Runner, devices: list[HostDevice]) -> list[HostDevice]:
+    """Only the devices that have their file here: in a container udev lists those of the
+    machine underneath. Unchanged when the files cannot be listed (an agent of an earlier
+    version).
+    """
+    if not devices:
+        return devices
+    try:
+        listed = await runner.run(DEVICE_NODES, check=False, timeout=30)
+    except (CommandError, OSError):
+        return devices
+    files = set(listed.stdout.split())
+    return [d for d in devices if d.path in files] if files else devices
 
 
 def parse_podman_ps(text: str, host_id: str) -> list[Guest]:
@@ -453,6 +514,10 @@ class Linux:
         self._known_updates: list[dict[str, Any]] = []
         self._listed: list[dict[str, Any]] = []
         self._macs: list[str] = []
+        # Names an application requires this machine to reach (set by the runtime), and
+        # what it answered for each, with when it was asked.
+        self.reach_names: list[str] = []
+        self._reached: dict[str, tuple[bool, float]] = {}
         # zypper on Leap: the waiting updates, and which of them security patches bring
         self._patched: tuple[tuple[tuple[str, str], ...], set[str]] | None = None
 
@@ -473,7 +538,9 @@ class Linux:
             if comm == "systemd"
             else ("openrc" if comm in ("init", "openrc-init") else comm or "unknown")
         )
-        f.podman = (await self.runner.run(["podman", "--version"], check=False)).code == 0
+        podman = await self.runner.run(["podman", "--version"], check=False)
+        f.podman = podman.code == 0
+        f.podman_version = parse_podman_version(podman.stdout) if f.podman else ""
         f.libvirt = (await self.runner.run(["virsh", "--version"], check=False)).code == 0
         if f.os.get("ID") in SNAPPER_OS:
             configs = await self.runner.run(["snapper", "-q", "list-configs"], check=False)
@@ -495,6 +562,33 @@ class Linux:
             if not pacman_sandbox_off(conf.stdout):
                 return "sandbox"
         return ""
+
+    def forget_reach(self) -> None:
+        """Ask again at the next look: a person wants to know now."""
+        self._reached.clear()
+
+    async def reaches(self) -> dict[str, bool] | None:
+        """Which of `reach_names` this machine reaches; None when it was not asked."""
+        now = self.clock()
+        due = [
+            n for n in self.reach_names
+            if n not in self._reached or now - self._reached[n][1] >= REACH_EVERY
+        ]  # fmt: skip
+        if due:
+            # Not known by an agent of an earlier version: then it stays unknown.
+            with contextlib.suppress(CommandError, OSError, ValueError, TimeoutError):
+                answer = await self.runner.run(
+                    [OPSTEND, "reach-probe"],
+                    input_data=json.dumps({"hosts": due[:64]}).encode(),
+                    check=False,
+                    timeout=120,
+                )
+                if answer.code == 0:
+                    for name, ok in json.loads(answer.stdout).items():
+                        if name in due:
+                            self._reached[name] = (bool(ok), now)
+        known = {n: self._reached[n][0] for n in self.reach_names if n in self._reached}
+        return known or None
 
     async def inventory(self) -> Inventory:
         inv = Inventory()
@@ -518,10 +612,19 @@ class Linux:
         cpu_pct = min(100.0, float(load[0]) / max(1, f.cpus) * 100) if load else None
         # Where applications and their containers keep their data. Plain `df`: the agent
         # takes no path, and a hanging network mount must not hold up the inventory.
+        storage = None
         try:
-            disk = parse_df((await self.runner.run(["df"], check=False, timeout=15)).stdout)
+            table = (await self.runner.run(["df"], check=False, timeout=15)).stdout
+            disk = parse_df(table)
+            storage = parse_df(table, CONTAINER_STORAGE)
         except CommandError:
             disk = None
+        features = None
+        # Refused by an agent of an earlier version: then they stay unknown.
+        with contextlib.suppress(CommandError, OSError):
+            cpuinfo = await self.runner.run(["cat", "/proc/cpuinfo"], check=False)
+            features = parse_cpuinfo(cpuinfo.stdout)
+        reach = await self.reaches()
         inv.hosts.append(
             Host(
                 id=self.host_id,
@@ -541,6 +644,12 @@ class Linux:
                     disk_gb=disk[1] if disk else None,
                 ),
                 observed=Observed(source="linux-agent"),
+                facts=Facts(
+                    cpu_features=features,
+                    podman=f.podman_version if f.podman_version or not f.podman else None,
+                    storage_free_gb=storage[0] - storage[1] if storage else None,
+                    reach=reach,
+                ),
                 tags=[
                     f"arch={f.arch}",
                     f"pkg={f.manager}",
@@ -554,7 +663,7 @@ class Linux:
         if udev.code == 0:
             from opstend.workloads.plan import parse_udev
 
-            inv.hosts[-1].devices = parse_udev(udev.stdout)
+            inv.hosts[-1].devices = await with_files(self.runner, parse_udev(udev.stdout))
         if f.podman:
             inv.hosts[-1].tags.append("podman")
         inv.bridges += await self._bridges()

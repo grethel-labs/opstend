@@ -109,6 +109,53 @@
           "default": "",
           "title": "Reason",
           "type": "string"
+        },
+        "vendor": {
+          "items": {
+            "enum": [
+              "amd",
+              "intel",
+              "nvidia"
+            ],
+            "type": "string"
+          },
+          "title": "Vendor",
+          "type": "array"
+        },
+        "api": {
+          "anyOf": [
+            {
+              "enum": [
+                "vulkan",
+                "cuda",
+                "opengl"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api"
+        },
+        "memory_mb": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Memory Mb",
+          "type": "integer"
+        },
+        "service": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service"
         }
       },
       "required": [
@@ -244,6 +291,55 @@
       "title": "NetworkPolicy",
       "type": "object"
     },
+    "OsNeeds": {
+      "additionalProperties": false,
+      "properties": {
+        "podman_min": {
+          "default": "",
+          "title": "Podman Min",
+          "type": "string"
+        },
+        "kernel_min": {
+          "default": "",
+          "title": "Kernel Min",
+          "type": "string"
+        }
+      },
+      "title": "OsNeeds",
+      "type": "object"
+    },
+    "Other": {
+      "additionalProperties": false,
+      "description": "Applications on a host: those that fill a slot, or those of an adapter.",
+      "properties": {
+        "slot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slot"
+        },
+        "adapter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Adapter"
+        }
+      },
+      "title": "Other",
+      "type": "object"
+    },
     "PortSpec": {
       "additionalProperties": false,
       "properties": {
@@ -277,6 +373,129 @@
         "container"
       ],
       "title": "PortSpec",
+      "type": "object"
+    },
+    "Prefers": {
+      "additionalProperties": false,
+      "properties": {
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Labels",
+          "type": "object"
+        },
+        "cpu_features": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Cpu Features",
+          "type": "array"
+        },
+        "apart_from": {
+          "items": {
+            "$ref": "#/$defs/Other"
+          },
+          "title": "Apart From",
+          "type": "array"
+        },
+        "with": {
+          "items": {
+            "$ref": "#/$defs/Other"
+          },
+          "title": "With",
+          "type": "array"
+        }
+      },
+      "title": "Prefers",
+      "type": "object"
+    },
+    "Reach": {
+      "additionalProperties": false,
+      "description": "What the host itself must reach on the internet.",
+      "properties": {
+        "internet": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Internet"
+        }
+      },
+      "title": "Reach",
+      "type": "object"
+    },
+    "Requires": {
+      "additionalProperties": false,
+      "properties": {
+        "arch": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Arch",
+          "type": "array"
+        },
+        "cpu_features": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Cpu Features",
+          "type": "array"
+        },
+        "devices": {
+          "items": {
+            "$ref": "#/$defs/DeviceRequest"
+          },
+          "title": "Devices",
+          "type": "array"
+        },
+        "storage_gb": {
+          "default": 0,
+          "maximum": 100000,
+          "minimum": 0,
+          "title": "Storage Gb",
+          "type": "integer"
+        },
+        "os": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OsNeeds"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reach": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reach"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Labels",
+          "type": "object"
+        }
+      },
+      "title": "Requires",
       "type": "object"
     },
     "Resources": {
@@ -456,6 +675,28 @@
           },
           "title": "Capabilities",
           "type": "array"
+        },
+        "requires": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Requires"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "prefers": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Prefers"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -941,6 +1182,28 @@
       ],
       "default": null,
       "title": "Origin"
+    },
+    "requires": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Requires"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "prefers": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Prefers"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

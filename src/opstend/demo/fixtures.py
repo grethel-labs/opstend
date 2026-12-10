@@ -20,6 +20,7 @@ from opstend.core.models import (
     Client,
     Device,
     DeviceKind,
+    Facts,
     Finding,
     FindingKind,
     FirewallRule,
@@ -302,6 +303,12 @@ HOSTS = [
         capacity=Resources(cpu_cores=8, memory_mb=32768, disk_gb=950),
         usage=Usage(cpu_pct=71.0, memory_mb=18900, disk_gb=402),
         observed=_obs("linux-agent"),
+        facts=Facts(
+            cpu_features=["aes", "avx", "avx2", "f16c", "fma", "sse4_2"],
+            podman="5.4.2",
+            storage_free_gb=548,
+            labels={},
+        ),
         tags=["arch=amd64", "pkg=apt", "init=systemd", "podman"],
         devices=[
             HostDevice(
@@ -309,6 +316,8 @@ HOSTS = [
                 kind="gpu",
                 name="Intel UHD Graphics 770",
                 path="/dev/dri/renderD128",
+                vendor="8086",
+                product="4680",
             ),
             HostDevice(
                 id="/dev/dri/card0", kind="display", name="HDMI output", path="/dev/dri/card0"
@@ -335,6 +344,12 @@ HOSTS = [
         capacity=Resources(cpu_cores=4, memory_mb=16384, disk_gb=480),
         usage=Usage(cpu_pct=12.0, memory_mb=6100, disk_gb=120),
         observed=_obs("linux-agent"),
+        facts=Facts(
+            cpu_features=["aes", "avx", "avx2", "f16c", "fma", "sse4_2"],
+            podman="5.4.2",
+            storage_free_gb=360,
+            labels={},
+        ),
         tags=["arch=amd64", "pkg=apt", "init=systemd", "podman"],
     ),
     Host(
@@ -349,6 +364,9 @@ HOSTS = [
         capacity=Resources(cpu_cores=4, memory_mb=8192, disk_gb=120),
         usage=Usage(cpu_pct=9.0, memory_mb=1400, disk_gb=18),
         observed=_obs("linux-agent"),
+        facts=Facts(
+            cpu_features=["aes", "dotprod", "neon"], podman="5.5.2", storage_free_gb=102, labels={}
+        ),
         tags=["arch=arm64", "pkg=apk", "init=openrc", "podman"],
         devices=[
             HostDevice(
@@ -373,6 +391,9 @@ HOSTS = [
         capacity=Resources(cpu_cores=2, memory_mb=4096, disk_gb=80),
         usage=Usage(cpu_pct=4.0, memory_mb=900, disk_gb=11),
         observed=_obs("linux-agent", 400),
+        facts=Facts(
+            cpu_features=["aes", "dotprod", "neon"], podman="4.9.3", storage_free_gb=69, labels={}
+        ),
         tags=["arch=arm64", "pkg=apt", "init=systemd", "podman"],
     ),
 ]

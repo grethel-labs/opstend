@@ -361,6 +361,9 @@ def gigabytes(size: int) -> str:
 # -- what a host can run ------------------------------------------------------------------
 
 
+MESA_VENDORS = ("1002", "8086")  # PCI ids of AMD and Intel
+
+
 def gpu_of(host: dict[str, Any]) -> str:
     """`yes`: the host reports a render node of an AMD or Intel GPU, whose Vulkan driver
     (Mesa) the GPU image brings. `unknown`: a render node OpsTend cannot place. `no`: none.
@@ -368,6 +371,8 @@ def gpu_of(host: dict[str, Any]) -> str:
     nodes = [d for d in host.get("devices") or [] if d.get("kind") == "gpu"]
     if not nodes:
         return "no"
+    if any(d.get("vendor") in MESA_VENDORS for d in nodes):
+        return "yes"
     named = " ".join(str(d.get("name") or "") for d in nodes).lower()
     return "yes" if re.search(r"\b(amd|ati|radeon|intel)\b", named) else "unknown"
 
