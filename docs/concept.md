@@ -64,7 +64,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Applications are backed up every night to another host, with a stop of a few seconds at most for small data; OpsTend restores the newest backup in a sealed sandbox to prove it works, and can put an application back to any backup.
 - On your own machines too, each backup stores only what changed, encrypted with restic on the host that keeps it, and only what changed crosses the network.
 - Applications update themselves - rebuilt images and fix releases in the maintenance window, newer versions after asking. Each version must first work on a copy of the data; if it fails for real, data and the exact old version come back. Tested live, including a database migration.
-- Each offered version of an application shows its release notes since the running version, from the GitHub repository its image or adapter names, with lines about breaking changes, migrations and security marked. Security advisories of the application itself (GitHub and OSV) that the running version is in become findings ranked with the scan's, and make an update that fixes them more urgent - a newer version still waits for you.
+- Each offered version of an application shows its release notes since the running version, from the public GitHub, GitLab.com or Codeberg repository its image or adapter names, with Markdown changelogs as a fallback, with lines about breaking changes, migrations and security marked. Security advisories of the application itself (GitHub and OSV) that the running version is in become findings ranked with the scan's, and make an update that fixes them more urgent - a newer version still waits for you.
 - When a host is gone for 10 minutes, its applications can start on another host from their backups, after asking or by itself. A host that returns stops its old copy and keeps its data. Tested by powering off a machine.
 - If no other host qualifies, the incident names the available hosts and explains what each lacks. A real network outage between two Linux nodes confirmed that the incident appears and clears when the host returns.
 - Security updates are told apart on every supported distribution - apt and dnf mark them, openSUSE Leap through its security patches; on Alpine, openSUSE Tumbleweed and Arch OpsTend compares each update with its vulnerability data. When that data cannot be reached, the host says so and nothing is installed as a security update. Arch, which supports only complete upgrades, upgrades completely when a security update is waiting.
@@ -74,7 +74,7 @@ project's single source of truth, and it only counts what runs on real systems.
 
 - Hosts that are neither a VM or container of a managed Proxmox VE nor openSUSE with snapper (bare metal, ZFS roots) have no way back from an update; the job says so before it runs.
 - Arch Linux ARM has no source of vulnerability data: its security updates are not told apart.
-- Release notes are read from GitHub only, not from other forges or changelog files; advisories are matched only to an exact running version.
+- Application advisories are matched only to an exact running version.
 - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. Withdrawing public access by itself is built and tested, but has not run on lab machines.
 
 <a id="adapters"></a>
