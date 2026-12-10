@@ -15,7 +15,9 @@ from opstend.core.models import utcnow
 from opstend.core.policy import PRESETS, Category, Governor, Verdict
 from opstend.core.store import Store
 from opstend.i18n import tr
+from opstend.workloads import configure, redefine
 from opstend.workloads.backups import Backup, data_volumes
+from opstend.workloads.catalog import Adapter, SettingType
 from opstend.workloads.models import Environment, Workload, WorkloadState
 from opstend.workloads.plan import container_names
 
@@ -24,17 +26,23 @@ if TYPE_CHECKING:
 
 ACTION = "workload.scoped_operation"
 PATH = "/api/application-operations"
-Operation = Literal["start", "stop", "restart", "backup"]
+Operation = Literal["start", "stop", "restart", "backup", "configure"]
+SettingValue = str | int | float | bool
 
 
-class Grant(BaseModel):
+class Target(BaseModel):
     model_config = ConfigDict(extra="forbid")
     application: str = Field(min_length=1, max_length=128)
     operation: Operation
 
 
-class Request(Grant):
+class Grant(Target):
+    fields: list[str] = Field(default_factory=list, max_length=15)
+
+
+class Request(Target):
     request_id: str = Field(pattern=r"^[A-Za-z0-9_-]{12,80}$")
+    settings: dict[str, SettingValue] = Field(default_factory=dict, max_length=15)
 
 
 class ApplicationOperations:
@@ -74,17 +82,38 @@ class ApplicationOperations:
             raise JobError(tr("Scoped maintenance is available for ordinary catalog applications."))
         return workload
 
+    def operating_adapter(self, work: Workload) -> Adapter:
+        found = redefine.definition(work, self.rt.adapters().get(work.adapter or ""))
+        if found is None:
+            raise JobError(tr("Adapter not found"))
+        return found
+
+    def setting_scope(self, work: Workload, fields: set[str]) -> Adapter:
+        adapter = self.operating_adapter(work)
+        eligible = {
+            field.name
+            for field in adapter.settings
+            if configure.editable(field) and field.type != SettingType.SECRET
+        }
+        if not fields or not fields <= eligible or configure.recomposed(adapter, fields):
+            raise JobError(tr("Choose editable settings that do not contain or change secrets."))
+        return adapter
+
     def bind(self, grant: Grant) -> dict[str, Any]:
         work = self.application(grant.application)
+        if grant.operation == "configure":
+            self.setting_scope(work, set(grant.fields))
+        elif grant.fields:
+            raise JobError(tr("Setting names only apply to a configuration grant."))
         record = self.rt.store.get("workload", work.id) or {}
         return {
-            **grant.model_dump(),
+            **grant.model_dump(exclude_defaults=True),
             "host": work.host_id,
             "adapter": work.adapter,
             "instance": record.get("created_at"),
         }
 
-    def granted(self, token: str, application: str, operation: Operation) -> bool:
+    def granted(self, token: str, application: str, operation: Operation, fields: set[str]) -> bool:
         if not (record := self.rt.store.get("api_token", token)):
             return False
         if record.get("role") != Role.OPERATOR:
@@ -96,14 +125,54 @@ class ApplicationOperations:
         if not ((owner and owner.get("role") == Role.ADMIN) or (owner is None and self.rt.demo)):
             return False
         try:
-            bound = self.bind(Grant(application=application, operation=operation))
+            bound = self.bind(
+                Grant(application=application, operation=operation, fields=sorted(fields))
+            )
         except JobError:
             return False
-        return bound in record.get("application_grants", [])
+        bound.pop("fields", None)
+        return any(
+            {k: v for k, v in grant.items() if k != "fields"} == bound
+            and fields <= set(grant.get("fields", []))
+            for grant in record.get("application_grants", [])
+        )
 
     def params(self, p: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         if p["operation"] == "backup":
             return "workload.backup", {"workload": p["workload"], "kind": "manual"}
+        if p["operation"] == "configure":
+            work = self.application(p["workload"])
+            if work.state != WorkloadState.RUNNING:
+                raise JobError(
+                    tr("Only a running application can be changed like this. Start it first.")
+                )
+            settings = p.get("settings", {})
+            adapter = self.setting_scope(work, set(settings))
+            for field in adapter.settings:
+                if field.name not in settings:
+                    continue
+                value = settings[field.name]
+                valid = {
+                    SettingType.BOOLEAN: isinstance(value, bool),
+                    SettingType.NUMBER: isinstance(value, (int, float))
+                    and not isinstance(value, bool),
+                    SettingType.STRING: isinstance(value, str) and len(value) <= 512,
+                    SettingType.SELECT: isinstance(value, str) and value in field.options,
+                }
+                if not valid.get(SettingType(field.type), False):
+                    raise JobError(
+                        tr(
+                            "The value of {name} has the wrong type or is outside its options.",
+                            name=field.label,
+                        )
+                    )
+            try:
+                plain, _ = configure.changed_settings(work, adapter, settings, {})
+            except ValueError as exc:
+                raise JobError(exc.args[0]) from exc
+            if not plain:
+                raise JobError(tr("Nothing would change."))
+            return "workload.configure", {"workload": work.id, "settings": plain, "secrets": {}}
         return "workload.power", {"workload": p["workload"], "action": p["operation"]}
 
     def describe(self, p: dict[str, Any]) -> str:
@@ -129,6 +198,7 @@ class ApplicationOperations:
                     "host_id",
                     "state",
                     "pins",
+                    "settings",
                     "services",
                 )
             ],
@@ -152,12 +222,18 @@ class ApplicationOperations:
 
     async def prepare(self, request: Request, session: Session) -> Job:
         token, operation, application = session.api_token_id, request.operation, request.application
-        if not self.granted(token, application, operation):
+        if not self.granted(token, application, operation, set(request.settings)):
             raise PermissionError
         key = f"app-operation:{token}:{request.request_id}"
         target = f"workload/{application}"
         category = Category.BACKUP if operation == "backup" else Category.POWER
-        params = {"workload": application, "operation": operation, "request_token": token}
+        params: dict[str, Any] = {
+            "workload": application,
+            "operation": operation,
+            "request_token": token,
+        }
+        if request.settings:
+            params["settings"] = request.settings
         async with self.lock:
             for previous in self.rt.engine.list():
                 if previous.idempotency_key == key:
@@ -219,7 +295,9 @@ class ApplicationOperations:
         return False
 
     async def pending(self, job: Job, p: dict[str, Any]) -> bool:
-        if not self.granted(p["request_token"], p["workload"], p["operation"]):
+        if not self.granted(
+            p["request_token"], p["workload"], p["operation"], set(p.get("settings", {}))
+        ):
             await self.rt.engine.withdraw(
                 job.id, tr("The application maintenance grant was revoked or no longer matches.")
             )
@@ -246,7 +324,9 @@ class ApplicationOperations:
         return False
 
     async def run(self, p: dict[str, Any], ctx: Context) -> dict[str, Any]:
-        if not self.granted(p["request_token"], p["workload"], p["operation"]):
+        if not self.granted(
+            p["request_token"], p["workload"], p["operation"], set(p.get("settings", {}))
+        ):
             raise JobError(
                 tr("The application maintenance grant was revoked or no longer matches.")
             )
@@ -260,13 +340,20 @@ class ApplicationOperations:
         ):
             raise JobError(tr("The automation rules changed: this needs your approval now."))
         action, params = self.params(p)
-        return await self.rt.backend.call(action, params)
+        return await self.rt.backend.call(action, {**params, "job": ctx.job.id})
 
     async def verify(self, p: dict[str, Any], _ctx: Context, result: dict[str, Any]) -> bool:
         app = self.application(p["workload"])
         if p["operation"] == "backup":
             record = self.rt.store.get("backup", result.get("backup") or "") or {}
             return record.get("state") == "complete" and record.get("workload_id") == app.id
+        if p["operation"] == "configure":
+            adapter = self.operating_adapter(app)
+            try:
+                remaining, _ = configure.changed_settings(app, adapter, p["settings"], {})
+            except ValueError:
+                return False
+            return app.state == WorkloadState.RUNNING and not remaining
         stopping = p["operation"] == "stop"
         if app.state != (WorkloadState.STOPPED if stopping else WorkloadState.RUNNING):
             return False

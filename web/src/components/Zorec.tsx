@@ -79,6 +79,14 @@ function canFill(el: HTMLElement): boolean {
     && (!(el instanceof HTMLInputElement) || !["password", "hidden"].includes(el.type));
 }
 
+function acceptsFill(el: HTMLElement, value: string): boolean {
+  const kind = el.getAttribute("data-zorec-kind");
+  if (kind === "boolean") return value === "true" || value === "false";
+  if (kind === "number") return value !== "" && Number.isFinite(Number(value));
+  if (kind === "select" && el instanceof HTMLSelectElement) return Array.from(el.options).some((option) => option.value === value);
+  return true;
+}
+
 function pageContext(path: string, params: URLSearchParams) {
   const main = document.getElementById("main");
   const elements = Array.from(main?.querySelectorAll("[data-zorec]") ?? [])
@@ -152,7 +160,7 @@ async function typeInto(el: HTMLElement, value: string) {
     const proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
     const step = Math.max(1, Math.ceil(value.length / 24));
-    for (let i = step; i < value.length + step; i += step) {
+    for (let i = Math.min(step, value.length); i < value.length + step; i += step) {
       setter?.call(el, value.slice(0, i));
       el.dispatchEvent(new Event("input", { bubbles: true }));
       await wait(25);
@@ -398,7 +406,7 @@ export function Zorec({ fleet }: { fleet: FleetState | null }) {
         }
       } else if (u.kind === "fill") {
         const el = await until(() => find(u.target));
-        if (el && canFill(el)) {
+        if (el && canFill(el) && acceptsFill(el, u.value)) {
           await typeInto(el, u.value);
           note(index, t("Filled in {field} – check before you send", { field: labelOf(el) || u.target }));
         }

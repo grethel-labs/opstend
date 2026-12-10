@@ -1578,7 +1578,7 @@ def build_app(rt: Runtime) -> FastAPI:
     async def request_application_operation(
         body: operations.Request, s: Session = Depends(operator)
     ) -> Any:
-        """Request a scoped start, stop, restart or backup job by exact application ID.
+        """Request a scoped start, stop, restart, backup or configuration job by exact application ID.
         Requires an operator token with that application and operation granted. Reuse
         the same request ID to retrieve the original job, even after it has finished.
         In Full automation, policy may schedule it. Otherwise a person approves it.
