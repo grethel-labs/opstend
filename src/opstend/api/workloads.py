@@ -971,7 +971,9 @@ def routes(
 
     @app.get("/api/workloads/{workload_id}/recovery")
     async def recovery_options(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
-        """Whether the application's host is gone, and from which backups it could start where."""
+        """Whether the application's host is gone, and from which backups it could start where.
+        `hosts` could take it, best first; `others` could not, each with its `reasons`.
+        """
         w = get(workload_id)
         nodes = rt.fleet().nodes()
         names = {h.id: h.name for h in hosts()}
@@ -991,6 +993,13 @@ def routes(
                 for b in recovery.usable_backups(w, records, nodes)
             ],
             "hosts": [{"id": h, "name": names.get(h, h)} for h in targets],
+            "others": [
+                {"id": c.host_id, "name": c.name, "reasons": c.reasons}
+                for c in recovery.judged(
+                    w, hosts(), nodes, workloads(), found.architectures if found else None
+                )
+                if not c.fits
+            ],
         }
 
     @app.put("/api/workloads/{workload_id}/recovery-policy")

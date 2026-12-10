@@ -3,7 +3,7 @@ import { api } from "../api";
 import { Card } from "./ui";
 import { useData, useLang, useT } from "../lib";
 
-type Options = { policy: "ask" | "automatic" | "off"; keeps_data: boolean; warning: string; host_gone: boolean; backups: { id: string; created_at: string; tested: boolean }[]; hosts: { id: string; name: string }[] };
+type Options = { policy: "ask" | "automatic" | "off"; keeps_data: boolean; warning: string; host_gone: boolean; backups: { id: string; created_at: string; tested: boolean }[]; hosts: { id: string; name: string }[]; others?: { id: string; name: string; reasons: string[] }[] };
 
 /** When the application's host is gone: start it elsewhere from a backup. */
 export function Recovery({ workload, canAct, onAction }: { workload: string; canAct: boolean; onAction: (action: string, extra?: Record<string, unknown>) => void }) {
@@ -27,7 +27,10 @@ export function Recovery({ workload, canAct, onAction }: { workload: string; can
     <Card title={t("Its host is gone")} sub={t("What changed after the chosen backup will be missing. If the old host returns, it stops its copy and keeps its data.")}>
       {data.warning && <div className="banner warn small">{data.warning}.</div>}
       {data.keeps_data && data.backups.length === 0 && <div className="banner warn small">{t("There is no usable backup on a healthy node")}</div>}
-      {data.hosts.length === 0 && <div className="banner warn small">{t("No other host has room for it")}</div>}
+      {data.hosts.length === 0 && <div className="banner warn small">{t("No other host can take it. It starts again when its host is back.")}</div>}
+      {(data.others ?? []).length > 0 && (
+        <ul className="small muted reasons">{data.others?.map((o) => <li key={o.id}><b>{o.name}</b>: {o.reasons.join("; ")}</li>)}</ul>
+      )}
       {canAct && (!data.keeps_data || data.backups.length > 0) && data.hosts.length > 0 && (
         <div className="row">
           {data.keeps_data && <label className="lbl">{t("Backup")}

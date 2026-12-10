@@ -213,7 +213,9 @@ secrets are in it.
 
 Host requirements for applications and individual services are checked when OpsTend chooses
 a host and again before deployment. Live placement on two Linux nodes verified host labels,
-Podman requirements and deployment on the eligible node. The separate AI engine service and
+Podman requirements and deployment on the eligible node. When an application has no eligible recovery host, the incident
+names the other hosts and explains what they lack. A network outage between two lab nodes
+confirmed that the incident appears and clears when the node returns. The separate AI engine service and
 the gateway emergency path remain open in the [design](docs/design-requirements.md).
 
 ### Decided for after 1.0
