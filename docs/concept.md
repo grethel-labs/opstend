@@ -69,6 +69,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - If no other host qualifies, the incident names the available hosts and explains what each lacks. A real network outage between two Linux nodes confirmed that the incident appears and clears when the host returns.
 - Security updates are told apart on every supported distribution - apt and dnf mark them, openSUSE Leap through its security patches; on Alpine, openSUSE Tumbleweed and Arch OpsTend compares each update with its vulnerability data. When that data cannot be reached, the host says so and nothing is installed as a security update. Arch, which supports only complete upgrades, upgrades completely when a security update is waiting.
 - Before a host update OpsTend takes a way back - a Proxmox snapshot when the host is a VM or container of a Proxmox VE it manages, a snapper snapshot on openSUSE - and goes back to it when the package manager fails, the host does not answer after the update, or a service fails that did not fail before. On a Proxmox guest that runs an OpsTend node, the node first lends its vote and the applications stop, so going back loses no decision of the cluster and no application data; this is tested with real cluster processes and on lab machines, also when the update fails and when the node leads the cluster.
+- For a pinned image with a floating tag, OpsTend can match application advisories when its verified OCI revision identifies a single release version on GitHub.
 
 **Not yet**
 

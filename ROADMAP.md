@@ -180,9 +180,10 @@ MikroTik (they read; see *Built*), QDevice and ZFS replication, acceptance on re
   on an Arch Linux ARM host. [Existing Arch Linux support](https://github.com/grethel-labs/opstend/pull/188)
 - [ ] **Release notes from other forges and changelog files.** Show the notes between
   the running and offered versions from these sources. [Existing GitHub support](https://github.com/grethel-labs/opstend/pull/169)
-- [ ] **Application advisories when the exact running version is unknown.** Use
-  verifiable evidence about the running image to assess whether an advisory applies
-  and report when that remains unknown. [Existing advisory matching](https://github.com/grethel-labs/opstend/pull/169)
+- [x] **Application advisories when the exact running version is unknown.** Match a
+  verified OCI revision from a pinned image to a single GitHub release version.
+  Verified on `cn-0001` with `uv:latest` and advisories 1.1.0.
+  [#218](https://github.com/grethel-labs/opstend/issues/218)
 - [ ] **Public entry with Let's Encrypt and public DNS.** Publish an application through
   an entry node and verify the issued certificate over HTTPS from outside the fleet.
   [Existing ACME support](https://github.com/grethel-labs/opstend/pull/138)

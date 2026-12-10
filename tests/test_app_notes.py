@@ -380,6 +380,50 @@ async def test_when_the_api_limit_is_used_up_the_release_feed_is_read(demo, monk
     ]
 
 
+@pytest.mark.parametrize(("tags", "version"), [
+    (["1.23.16"], "1.23.16"),
+    (["1.23.16", "1.23.17"], None),
+    (["2.0.0"], None),
+])  # fmt: skip
+async def test_advisories_with_a_pinned_revision(demo, monkeypatch, tags, version):
+    rt, client = demo
+    revision = "a" * 40
+    manifest = json.dumps({
+        "annotations": {upstream.SOURCE: KUMA, upstream.REVISION: revision},
+        "manifests": [],
+    }).encode()  # fmt: skip
+    digest = f"sha256:{hashlib.sha256(manifest).hexdigest()}"
+    app = rt.store.get("workload", "kuma")
+    app["pins"] = {"app": f"docker.io/louislam/uptime-kuma@{digest}"}
+    rt.store.put("workload", "kuma", app)
+
+    def registry_response(request):
+        assert request.url.path.endswith(f"/manifests/{digest}")
+        return httpx.Response(200, content=manifest)
+
+    github = GitHub()
+
+    def releases_and_tags(request):
+        if request.url.path.endswith("/tags"):
+            return httpx.Response(
+                200, json=[{"name": tag, "commit": {"sha": revision}} for tag in tags]
+            )
+        return github(request)
+
+    service = advisories_service()
+    await read(rt, monkeypatch, releases_and_tags,
+               Registry(httpx.MockTransport(registry_response), allow), service)  # fmt: skip
+    result = client.get("/api/workloads/kuma/updates").json()
+    if version:
+        assert {a["version"] for a in result["advisories"]} == {version}
+        assert service.queries == [
+            {"package": {"ecosystem": "GIT", "name": KUMA}, "version": version}
+        ]
+    else:
+        assert result["advisories"] == [] and service.queries == []
+        assert "not exact" in result["advisory_problems"][0]["text"]
+
+
 async def test_without_internet_the_card_says_why_there_are_no_notes(demo, monkeypatch):
     rt, client = demo
     service = advisories_service()
@@ -469,6 +513,14 @@ async def test_a_configuration_that_does_not_match_its_digest_is_refused():
 
     with pytest.raises(RegistryError, match="does not match"):
         await Registry(httpx.MockTransport(answer), allow).labels("ghcr.io/acme/notes:2.1")
+
+
+async def test_source_revision_requires_the_exact_manifest_bytes():
+    response = httpx.Response(200, json={
+        "annotations": {upstream.SOURCE: KUMA, upstream.REVISION: "a" * 40}
+    })  # fmt: skip
+    registry = Registry(httpx.MockTransport(lambda _: response), allow)
+    assert await registry.source_revision(f"ghcr.io/acme/notes@{D}") is None
 
 
 async def test_a_redirect_into_the_local_network_is_not_followed():

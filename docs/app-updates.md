@@ -92,7 +92,11 @@ counts one flaw once. The service asks GitHub and api.osv.dev and keeps each ans
 hours; OpsTend asks neither itself. Each says which version fixes it and whether the offered version
 does. They are matched only to an **exact** version: the image's label
 `org.opencontainers.image.version` when it agrees with the tag, or a tag with three
-numbers. A tag such as `1` that moves with every release is not exact; the card says so.
+numbers. For a pinned image with a floating tag, OpsTend can resolve the running version
+from `org.opencontainers.image.revision`. It verifies the manifest against its digest
+and looks for a single stable version among the newest 100 tags of the image's GitHub
+repository that point at that commit. For a multi-platform image the revision must be
+on the image index. If the running version still cannot be resolved, the card says so.
 
 Each advisory becomes a **finding** of the application, of the same kind as the image
 scan's, at the next [security scan](security.md): ranked with the others by the KEV

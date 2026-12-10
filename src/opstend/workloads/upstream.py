@@ -54,8 +54,8 @@ from opstend.i18n import tr
 from opstend.security import advisories as vulnerability_service
 from opstend.security.scanner import AGENT, osv_severity, update_advice
 from opstend.workloads.models import Workload
-from opstend.workloads.registry import Registry, RegistryError, image_parts, parse_version
-from opstend.workloads.updates import AppUpdates, UpdateKind, reference
+from opstend.workloads.registry import REVISION, Registry, RegistryError, image_parts, parse_version
+from opstend.workloads.updates import AppUpdates, UpdateKind, pinned, reference
 
 log = logging.getLogger("opstend.updates")
 
@@ -877,6 +877,33 @@ def _release_tag(version: str, found: list[Release]) -> str:
     return f"v{version}" if prefixed * 2 > len(found) else version
 
 
+async def revision_tag(
+    client: httpx.AsyncClient, cache: Cache, repo: str, commit: str, image_tag: str
+) -> str:
+    """A stable version tag pointing at this exact commit, if it is unambiguous."""
+    data, limited = await _api(
+        client, cache, f"tags:{repo}", f"{API}/repos/{repo}/tags", {"per_page": 100}
+    )
+    if limited or not isinstance(data, list):
+        return ""
+    named = image_version(image_tag)
+    matches: dict[tuple[int, ...], list[str]] = {}
+    for row in data:
+        if not isinstance(row, dict):
+            continue
+        target = row.get("commit")
+        tag = row.get("name")
+        if not isinstance(target, dict) or target.get("sha") != commit or not isinstance(tag, str):
+            continue
+        version = tag_version(tag)
+        if version and _plain(tag) and len(version) >= 3:
+            if named is None or version[: len(named)] == named:
+                matches.setdefault(version, []).append(tag)
+    if len(matches) != 1:
+        return ""
+    return min(next(iter(matches.values())))
+
+
 def keep_known(new: AppNotes, old: AppNotes | None) -> AppNotes:
     """Advisories that could not be asked for now stay as they were last known, for the
     same running version: no data is not "no advisories"."""
@@ -914,7 +941,7 @@ async def lookup(
         for service in images:
             image = str(service.image)
             name, tag = reference(image)
-            if not tag or name.startswith("localhost/"):
+            if (not tag and not pinned(image)) or name.startswith("localhost/"):
                 continue
             source = Source(service=service.name)
             out.sources.append(source)
@@ -944,6 +971,23 @@ async def lookup(
                 source.notes = refused or Problem(code=code, detail=named[:200])
                 continue
             source.repository = repo
+            tag_from_revision = ""
+            image_pin = w.pins.get(service.name) or (image if pinned(image) else "")
+            if (
+                not exact_version(tag, {})
+                and image_pin
+                and labels.get(REVISION)
+                and source.origin == "label"
+            ):
+                evidence = await registry.source_revision(image_pin)
+                if evidence and github_repository(evidence[0]) == repo:
+                    with contextlib.suppress(UpstreamError):
+                        tag_from_revision = await revision_tag(
+                            client, cache, repo, evidence[1], tag
+                        )
+                    if tag_from_revision:
+                        resolved = exact_version(tag, {VERSION: tag_from_revision})
+                        source.version = resolved if source.version in ("", resolved) else ""
             offered = [
                 i for i in news.items if i.service == service.name and i.kind != UpdateKind.REBUILD
             ]
@@ -960,12 +1004,16 @@ async def lookup(
                     notes.releases, notes.more = between(running, wanted, found)
                 out.offered.append(notes)
             if not source.version:
-                source.advisory_problem = Problem(code="version_unknown", detail=tag)
+                source.advisory_problem = Problem(code="version_unknown", detail=tag or image)
                 continue
             version = tag_version(source.version) or ()
             try:
                 source.advisories = await advisories(
-                    vulnerabilities, repo, version, _release_tag(source.version, found), since
+                    vulnerabilities,
+                    repo,
+                    version,
+                    tag_from_revision or _release_tag(source.version, found),
+                    since,
                 )
                 source.advisories_checked = True
             except UpstreamError as exc:
