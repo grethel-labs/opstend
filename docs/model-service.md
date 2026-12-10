@@ -221,9 +221,10 @@ stored where the provider keeps it. Whether that is allowed for your data is you
 A provider can only be named when the gateway may reach it (the addresses the catalog's
 gateway adapters already allow; OpsTend does not add others).
 
-**What was tried:** tests with a stand-in for the gateway's management API; the gateway's
-own rules in its repository against stand-ins. **Not tried:** a real outage, provider or
-account. It needs a gateway version with the path.
+On a live Inference 1.2.0 CPU gateway, OpsTend switched the path off and on through
+approved jobs and read back both settings. A deployed application acquired its own key.
+A grant that named an unconfigured provider was refused. The gateway's own tests use
+HTTPS stand-ins to exercise an outage, fallback and return to the local model.
 
 ## Going back
 
