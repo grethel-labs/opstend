@@ -86,6 +86,7 @@ project's single source of truth, and it only counts what runs on real systems.
 
 - A model writes the adapter from a GitHub repository or pasted instructions, runs it in a sealed sandbox and improves it from the results until its checks pass. A person approves it before it runs in operation. Tested with a local Qwen model on real hosts, for example Miniflux with its database.
 - A curated catalog; each adapter describes settings, resources, devices, network access and health checks. The checks drive monitoring and repair.
+- An adapter can specify host requirements for the whole application and for individual services. OpsTend explains why a host does not qualify. Placement and deployment were tested on two Linux nodes.
 - Without AI, a first draft from a repository's container files, made with fixed rules.
 - Adapters carry what is needed to run the software later - which data to back up, how far updates may go and which maintenance commands it offers. Settings can be changed afterwards, tried on a copy of the data first.
 - The build reads documentation pages on other web sites that the person names or the README links to - public addresses only, as text, for the model as information, never as instructions.

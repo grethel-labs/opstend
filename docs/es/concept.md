@@ -88,6 +88,7 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 
 - Un modelo escribe el adaptador a partir de un repositorio de GitHub o de instrucciones pegadas, lo ejecuta en un sandbox aislado y lo mejora según los resultados hasta que pasan sus comprobaciones. Una persona lo aprueba antes de que funcione en producción. Probado con un modelo Qwen local en hosts reales, por ejemplo Miniflux con su base de datos.
 - Un catálogo seleccionado; cada adaptador describe ajustes, recursos, dispositivos, acceso a la red y comprobaciones de salud. Las comprobaciones guían la vigilancia y la reparación.
+- Un adaptador puede definir requisitos del host para toda la aplicación y para cada servicio. OpsTend explica por qué un host no reúne los requisitos. La asignación y la instalación se probaron en dos nodos Linux.
 - Sin IA, un primer borrador a partir de los archivos de contenedor de un repositorio, hecho con reglas fijas.
 - Los adaptadores llevan lo necesario para ejecutar el software después: qué datos copiar, hasta dónde pueden llegar las actualizaciones y qué comandos de mantenimiento ofrece. Los ajustes se pueden cambiar después, probándolos primero en una copia de los datos.
 - La construcción lee páginas de documentación en otros sitios web que la persona indica o que enlaza el README - solo direcciones públicas, como texto, para el modelo como información, nunca como instrucciones.

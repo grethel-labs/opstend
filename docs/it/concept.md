@@ -87,6 +87,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 
 - Un modello scrive l'adattatore a partire da un repository GitHub o da istruzioni incollate, lo esegue in una sandbox isolata e lo migliora in base ai risultati finché le sue verifiche non riescono. Una persona lo approva prima che venga messo in esercizio. Provato con un modello Qwen locale su host reali, ad esempio Miniflux con il suo database.
 - Un catalogo selezionato; ogni adattatore descrive impostazioni, risorse, dispositivi, accesso alla rete e verifiche di salute. Le verifiche guidano monitoraggio e riparazione.
+- Un adattatore può definire i requisiti dell’host per l’intera applicazione e per i singoli servizi. OpsTend spiega perché un host non è adatto. Il posizionamento e la distribuzione sono stati provati su due nodi Linux.
 - Senza IA, una prima bozza dai file dei container di un repository, fatta con regole fisse.
 - Gli adattatori contengono ciò che serve per far girare il software in seguito - quali dati salvare, fin dove possono arrivare gli aggiornamenti e quali comandi di manutenzione offre. Le impostazioni si possono cambiare dopo, provandole prima su una copia dei dati.
 - La build legge pagine di documentazione su altri siti web indicate dalla persona o collegate dal README - solo indirizzi pubblici, come testo, per il modello come informazione, mai come istruzioni.
