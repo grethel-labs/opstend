@@ -45,7 +45,7 @@ che riguardano la versione in esecuzione.
 
 **Da dove viene la sorgente.** Dall'etichetta o dall'annotazione
 `org.opencontainers.image.source` dell'immagine in esecuzione, letta dal suo registry. Senza
-di essa, da `origin` o `homepage` dell'adattatore quando indicano un repository GitHub, e
+di essa, da `origin` o `homepage` dell'adattatore quando indicano un repository pubblico supportato, e
 solo per il software proprio dell'adattatore: l'adattatore ha un solo servizio, oppure
 l'immagine ha il nome del repository (un database accanto no). Un'etichetta che indica un
 repository che si limita a impacchettare il software non è la sua sorgente: quelle delle
@@ -55,8 +55,7 @@ e `linuxserver/docker-…`. Allora si chiede all'adattatore come sopra; altrimen
 dice che l'etichetta indica un repository di pacchettizzazione.
 
 Ogni versione offerta (tranne una ricostruzione) mostra o le sue note di rilascio o perché
-non ce ne sono: nessuna sorgente, un repository di pacchettizzazione, una sorgente fuori da
-GitHub, un repository senza release per queste versioni, non ancora lette per questa
+non ce ne sono: nessuna sorgente, un repository di pacchettizzazione, una sorgente non supportata, un repository senza release per queste versioni, non ancora lette per questa
 versione, o il motivo per cui l'ultima ricerca non è riuscita.
 
 **Quali release appartengono a una versione.** Il tag di una release indica una versione
@@ -66,12 +65,13 @@ indica: dopo il tag `1` viene `2.0.0`, fino al tag `2` arriva ogni `2.x`. Con pi
 release in mezzo, si mostrano le sette più recenti e la prima dopo la versione in
 esecuzione, e le altre vengono contate.
 
-**Come vengono lette.** Il nodo guida le legge quando cerca nuove versioni, tramite l'API di
-GitHub (le 100 release più recenti). Senza account GitHub risponde a 60 richieste all'ora
-per indirizzo; quando sono esaurite, legge invece il feed Atom delle release, che elenca le
-dieci più recenti, e lo dice. Le risposte vengono conservate sei ore in
-`cache/upstream.json` nella sua cartella dei dati (al massimo 400) e richieste di nuovo con
-il loro ETag. Ogni richiesta ha un tempo limite di 15 secondi e al massimo 4 MB.
+**Come vengono lette.** Il nodo guida usa le API di GitHub, GitLab.com e Codeberg. GitHub consente senza account
+60 richieste all’ora per indirizzo. Poi OpsTend legge le dieci release più recenti dal
+feed Atom. Se le release corrispondenti non hanno note, OpsTend cerca le intestazioni
+di versione in `CHANGELOG.md`, `CHANGES.md` o `HISTORY.md` nella radice del branch
+predefinito. Fino a 400 risposte restano per sei ore in `cache/upstream.json`. Le
+risposte dell’API GitHub vengono ricontrollate con il loro ETag. Ogni richiesta ha
+un limite di 15 secondi e 4 MB.
 
 **Solo testo semplice.** Le note di rilascio sono testi scritti da altri. OpsTend le
 conserva come testo semplice (l'HTML del feed diventa testo), al massimo 3.000 caratteri per
@@ -284,8 +284,8 @@ Postgres 17; i container in esecuzione non sono mai stati toccati.
 - I passi che un produttore vuole fatti a mano tra una versione e l'altra non li esegue
   OpsTend: leggi le note di rilascio in **Versioni** prima delle versioni più recenti e
   principali.
-- Le note di rilascio vengono lette solo da GitHub, non da altre piattaforme (GitLab,
-  Codeberg) né da file di modifiche di un repository; gli avvisi solo per una versione in
-  esecuzione nota con esattezza.
+- Le note di rilascio coprono i repository pubblici su GitHub, GitLab.com e Codeberg.
+  I changelog richiedono intestazioni di versione in Markdown. Gli avvisi richiedono
+  una versione in esecuzione nota con esattezza.
 - Le immagini si trovano tramite i tag del loro registry; un software senza tag di
   versione riceve solo ricostruzioni.

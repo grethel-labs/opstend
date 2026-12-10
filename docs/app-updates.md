@@ -42,7 +42,7 @@ running version and up to the offered one, collapsed, newest first. Above them, 
 
 **Where the source comes from.** From the image's label or annotation
 `org.opencontainers.image.source`, read from its registry for the image that runs. Without
-one, from the adapter's `origin` or `homepage` when it names a GitHub repository, and only
+one, from the adapter's `origin` or `homepage` when it names a supported public repository, and only
 for the adapter's own software: the adapter has one service, or the image is named like
 the repository (a database beside it is not). A label that names a repository which only
 packages the software is not its source: those of Docker's official images
@@ -51,7 +51,7 @@ and `linuxserver/docker-…`. Then the adapter is asked as above, and otherwise 
 that the label names a packaging repository.
 
 Every offered version (other than a rebuild) shows either its release notes or why there
-are none: no source, a packaging repository, a source outside GitHub, a repository without
+are none: no source, a packaging repository, an unsupported source, a repository without
 releases for these versions, not read yet for this version, or the reason the last look
 failed.
 
@@ -63,11 +63,13 @@ between, the newest seven and the first one after the running version are shown 
 rest are counted.
 
 **How they are read.** The leading node reads them when it looks for new versions, from
-GitHub's API (the newest 100 releases). Without an account GitHub answers 60 questions an
+the release APIs of GitHub, GitLab.com and Codeberg. Without an account GitHub answers 60 questions an
 hour per address; when they are used up it reads the Atom feed of the releases instead,
-which lists the newest ten, and says so. Answers are kept for six hours in
-`cache/upstream.json` in its data directory (at most 400) and asked for again with their
-ETag. Every request has a time-out of 15 seconds and at most 4 MB.
+which lists the newest ten, and says so. If the matching releases have no notes, OpsTend
+looks for version headings in `CHANGELOG.md`, `CHANGES.md` or `HISTORY.md` at the root of
+the repository's default branch. Answers are kept for six hours in `cache/upstream.json`
+in the node's data directory (at most 400). GitHub release API requests revalidate with
+their ETag. Every request has a time-out of 15 seconds and at most 4 MB.
 
 **Plain text only.** Release notes are text written by others. OpsTend keeps them as plain
 text (the HTML of the feed becomes text), at most 3,000 characters per release with a link
@@ -116,10 +118,8 @@ install anyway:
 
 **Without internet.** Nothing else depends on it: looking for new versions works as before,
 and the card says why there are no notes or advisories (*The release notes could not be
-fetched: …*, *GitHub has no repository …*, *Release notes are read from GitHub only; this
-image comes from …*, *Security advisories could not be fetched: the vulnerability data
-service: …*). Release notes are read from GitHub by OpsTend itself; they are not
-vulnerability data.
+fetched: …*, *GitHub has no repository …*, *The release notes source … is not supported*, *Security advisories could not be fetched: the vulnerability data
+service: …*). OpsTend reads release notes directly from the source forge.
 
 ## Adapter updates
 
@@ -260,7 +260,8 @@ touched.
 - The checks decide. A new version that answers but misbehaves is not noticed.
 - Steps a vendor wants done by hand between versions are not carried out by OpsTend: read
   the release notes under **Versions** before newer and major versions.
-- Release notes are read from GitHub only, not from other forges (GitLab, Codeberg) or from
-  changelog files in a repository; advisories only for an exact running version.
+- Release notes cover public repositories on GitHub, GitLab.com and Codeberg.
+  Changelogs need Markdown version headings. Advisory matching still requires an exact
+  running version.
 - Images are found by their registry tags; software without version tags only gets
   rebuilds.

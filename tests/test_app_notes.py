@@ -169,9 +169,15 @@ class Adapter:
 
 
 def test_the_adapter_names_the_source_only_of_its_own_software():
-    assert upstream.from_adapter("ghcr.io/acme/notes:2", Adapter(), 2) == "acme/notes"
+    assert upstream.from_adapter("ghcr.io/acme/notes:2", Adapter(), 2) == (
+        "github.com",
+        "acme/notes",
+    )
     assert upstream.from_adapter("docker.io/library/postgres:17", Adapter(), 2) is None
-    assert upstream.from_adapter("docker.io/vaultwarden/server:1", Adapter(), 1) == "acme/notes"
+    assert upstream.from_adapter("docker.io/vaultwarden/server:1", Adapter(), 1) == (
+        "github.com",
+        "acme/notes",
+    )
 
 
 # --- advisories -------------------------------------------------------------------------
@@ -406,15 +412,70 @@ async def test_without_internet_the_card_says_why_there_are_no_notes(demo, monke
     assert found["items"][0]["kind"] == "major"
 
 
-async def test_an_image_from_elsewhere_than_github_says_so(demo, monkeypatch):
+async def test_an_image_from_an_unsupported_source_says_so(demo, monkeypatch):
     rt, client = demo
-    labels = Labels({upstream.SOURCE: "https://codeberg.org/acme/kuma"})
+    labels = Labels({upstream.SOURCE: "https://forge.example/acme/kuma"})
     await read(rt, monkeypatch, GitHub(), labels)
     notes = client.get("/api/workloads/kuma/updates").json()["items"][0]["notes"]
     assert notes["problem"] == (
-        "Release notes are read from GitHub only; this image comes from "
-        "https://codeberg.org/acme/kuma."
+        "The release notes source https://forge.example/acme/kuma is not supported."
     )
+
+
+@pytest.mark.parametrize(("host", "path", "endpoint", "link", "field"), [
+    ("gitlab.com", "acme/tools/kuma", b"/api/v4/projects/acme%2Ftools%2Fkuma/releases",
+     "https://gitlab.com/acme/tools/kuma/-/releases/v2.0.0", "description"),
+    ("codeberg.org", "acme/kuma", b"/api/v1/repos/acme/kuma/releases",
+     "https://codeberg.org/acme/kuma/releases/tag/v2.0.0", "body"),
+])  # fmt: skip
+async def test_public_forge_release_notes(demo, monkeypatch, host, path, endpoint, link, field):
+    rt, client = demo
+
+    def upstream_response(request):
+        assert request.url.host == host
+        assert request.url.raw_path.split(b"?")[0] == endpoint
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "tag_name": "v2.0.0",
+                    field: "Database migration",
+                    "html_url": "https://elsewhere.test",
+                },
+                {"tag_name": "v3.0.0", field: "Future release"},
+            ],
+        )
+
+    await read(
+        rt, monkeypatch, upstream_response, Labels({upstream.SOURCE: f"https://{host}/{path}"})
+    )
+    notes = client.get("/api/workloads/kuma/updates").json()["items"][0]["notes"]
+    assert notes["source"] == f"https://{host}/{path}"
+    assert [r["url"] for r in notes["releases"]] == [link]
+    assert notes["marks"] == ["migration"]
+
+
+async def test_changelog_fills_in_when_releases_have_no_notes(demo, monkeypatch):
+    rt, client = demo
+
+    def upstream_response(request):
+        if request.url.path.endswith("/releases"):
+            return httpx.Response(200, json=[{"tag_name": "v2.0.0"}])
+        assert request.url.path.endswith("/contents/CHANGELOG.md")
+        return httpx.Response(
+            200,
+            text=(
+                "# Changelog\n\n## [Unreleased]\n\nUnreleased change\n"
+                "## [2.0.0] - 2026-01-01\n\n### Security\nCritical security fix\n"
+                "## [1.23.0]\n\nOld change\n"
+            ),
+        )
+
+    await read(rt, monkeypatch, upstream_response)
+    notes = client.get("/api/workloads/kuma/updates").json()["items"][0]["notes"]
+    assert [r["tag"] for r in notes["releases"]] == ["2.0.0"]
+    assert notes["releases"][0]["url"].endswith("/blob/HEAD/CHANGELOG.md")
+    assert notes["marks"] == ["security"]
 
 
 # --- the registry's labels --------------------------------------------------------------
