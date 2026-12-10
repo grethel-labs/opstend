@@ -7,6 +7,9 @@ what it needs, so that nobody types an address or a key:
   service that speaks TLS with its own authority, `OPSTEND_<SLOT>_CA_FILE` (a file with
   the certificate authority to trust). `<SLOT>` is the slot's name in capitals with
   underscores: `VULNERABILITY_DATA`, `AI_MODEL`.
+  A slot with `many: true` (AI engines) gives every service of the fleet, numbered:
+  `OPSTEND_<SLOT>_<n>_URL`, `_TOKEN`, `_CA_FILE`, `_NAME` and `_CONTROL_PORT`. A
+  service keeps its number while the application is connected to it.
 * **who**: `OPSTEND_<SLOT>_TOKEN`, a key made for this application alone. The service makes
   it when OpsTend asks (the provider's action `client-key-add`), OpsTend keeps it sealed
   like every secret of the application and never shows it again, and the service can
@@ -41,7 +44,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from opstend.deploy.spec import EnvVar
-from opstend.entry.hostside import HostRules, Reach
+from opstend.entry.hostside import Guard, HostRules, Reach
 from opstend.i18n import tr
 from opstend.system_services import Slot, titles
 from opstend.workloads.models import (
@@ -49,6 +52,7 @@ from opstend.workloads.models import (
     USABLE_SLOTS,
     Egress,
     Environment,
+    Use,
     Wired,
     Workload,
     WorkloadState,
@@ -86,13 +90,30 @@ class Names:
     token: str
     ca_file: str
     ca_path: str  # where the authority is mounted in the container
+    name: str  # of one service among several
+    control: str  # the port of its control API
 
 
-def names(slot: str) -> Names:
-    """The environment variables of a slot, and the file that holds its authority."""
-    base = f"OPSTEND_{slug(slot)}"
+def names(slot: str, index: int | None = None) -> Names:
+    """The environment variables of a slot, and the file that holds its authority; for
+    one service among several, with its number."""
+    base = f"OPSTEND_{slug(slot)}" + (f"_{index}" if index else "")
+    file = f"/run/secrets/opstend-{slot}{f'-{index}' if index else ''}-ca.pem"
     return Names(
-        f"{base}_URL", f"{base}_TOKEN", f"{base}_CA_FILE", f"/run/secrets/opstend-{slot}-ca.pem"
+        f"{base}_URL",
+        f"{base}_TOKEN",
+        f"{base}_CA_FILE",
+        file,
+        f"{base}_NAME",
+        f"{base}_CONTROL_PORT",
+    )
+
+
+def _given(name: str) -> bool:
+    """Whether a variable is one OpsTend gives for a service."""
+    slots = "|".join(slug(s) for s in USABLE_SLOTS)
+    return bool(
+        re.fullmatch(rf"OPSTEND_({slots})(_[0-9]+)?_(URL|TOKEN|CA_FILE|NAME|CONTROL_PORT)", name)
     )
 
 
@@ -101,13 +122,12 @@ def strip(w: Workload) -> Workload:
     keys, the authority files and the record. A copy for trials gets this: no key, no way.
     """
     out = w.model_copy(deep=True)
-    every = [names(slot) for slot in USABLE_SLOTS]
-    gone = {n for x in every for n in (x.url, x.token, x.ca_file)}
     for service in out.services:
-        service.env = [e for e in service.env if e.name not in gone]
-    out.secrets = {k: v for k, v in out.secrets.items() if k not in gone}
-    paths = {x.ca_path for x in every}
-    out.files = [f for f in out.files if f.get("path") not in paths]
+        service.env = [e for e in service.env if not _given(e.name)]
+    out.secrets = {k: v for k, v in out.secrets.items() if not _given(k)}
+    slots = "|".join(USABLE_SLOTS)
+    mounted = re.compile(rf"/run/secrets/opstend-({slots})(-[0-9]+)?-ca\.pem")
+    out.files = [f for f in out.files if not mounted.fullmatch(str(f.get("path")))]
     out.wiring = []
     return out
 
@@ -116,11 +136,15 @@ def apply(w: Workload, wired: list[Wired]) -> Workload:
     """`w` with the variables, key and authority files for what it was given."""
     out = strip(w)
     for x in wired:
-        n = names(x.slot)
+        n = names(x.slot, x.index)
         receivers = [s for s in out.services if x.service in (None, s.name)]
         for service in receivers:
             service.env.append(EnvVar(name=n.url, value=x.url))
             service.env.append(EnvVar(name=n.token, secret=True, required=True))
+            if x.index:
+                service.env.append(EnvVar(name=n.name, value=x.provider))
+                if x.control_port:
+                    service.env.append(EnvVar(name=n.control, value=str(x.control_port)))
             if x.ca_pem:
                 service.env.append(EnvVar(name=n.ca_file, value=n.ca_path))
                 out.files.append({"service": service.name, "path": n.ca_path, "content": x.ca_pem})
@@ -154,6 +178,7 @@ class Provided:
     ca_pem: str
     address: str
     port: int
+    control_port: int | None = None
 
 
 def _title(slot: str) -> Any:
@@ -260,6 +285,52 @@ def old_nodes(rt: Runtime) -> list[str]:
     from opstend.workloads import holdback
 
     return holdback.old_nodes(rt, FEATURE)
+
+
+def _engines(rt: Runtime) -> list[tuple[str, Provided | Unavailable]]:
+    """Every engine of the fleet: as it is now, or why it cannot be given now."""
+    from opstend.workloads import engines, holdback
+
+    slot = engines.SLOT
+    if old := holdback.old_nodes(rt, engines.FEATURE):
+        raise Unavailable(
+            tr(
+                "Update OpsTend on these nodes first: {names}. An older version would leave the "
+                "port of an AI engine open to the local network.",
+                names=", ".join(old),
+            ),
+            "waiting",
+        )
+    out: list[tuple[str, Provided | Unavailable]] = []
+    known = engines.known(rt)
+    for w in engines.every(rt):
+        address, port, control = engines.listens(rt, w)
+        said = known.get(w.id) or {}
+        if w.state != WorkloadState.RUNNING or not address:
+            why = tr("The {service} service is not running at the moment.", service=_title(slot))
+            out.append((w.id, Unavailable(why, "stopped")))
+        elif said.get("host") != w.host_id or not said.get("ca_pem"):
+            why = engines.why(said) or tr(
+                "OpsTend has not read the certificate of {name} yet.", name=w.name
+            )
+            out.append((w.id, Unavailable(why, "stopped")))
+        else:
+            url = f"https://{address}:{port}"
+            found = Provided(slot, w.id, url, said["ca_pem"], address, port, control)
+            out.append((w.id, found))
+    return out
+
+
+def offered(rt: Runtime, use: Use) -> list[tuple[str, Provided | Unavailable]]:
+    """What there is for one `use`: for most slots the one service (or why there is
+    none), for a slot with several, each of them. An empty list: there is none."""
+    if use.many:
+        return _engines(rt)
+    try:
+        found = provided(rt, use.slot)
+    except Unavailable as exc:
+        return [("", exc)]
+    return [(found.workload, found)]
 
 
 def provided(rt: Runtime, slot: str) -> Provided:
@@ -487,66 +558,114 @@ async def wire(rt: Runtime, w: Workload, rotate: bool = False) -> Outcome:
     out = Outcome()
     if w.environment != Environment.PRODUCTION:
         return out
-    held = {x.slot: x for x in w.wiring}
     for use in w.uses:
+        held = {x.provider if use.many else "": x for x in w.wiring if x.slot == use.slot}
         try:
-            found = provided(rt, use.slot)
-            before = held.get(use.slot)
-            reuse = before is not None and not rotate and _same(before, found)
-            if before is not None and before.scope != use.scope:
-                reuse = False  # another reach is another key, and the old one goes after it
-            if before is not None and reuse and await accepted(rt, before) is False:
-                reuse = False  # the service lost its keys (its data was made anew): a new one
-            if before is not None and reuse:
-                key_name, secret_id = before.key_name, before.secret_id
-            else:
-                key_name = _key_name(w.id)
-                key = await issue(rt, found, key_name, use.scope)
-                secret_id = await _seal(rt, w, use.slot, key)
-            x = Wired(
-                slot=use.slot,
-                service=use.service,
-                url=found.url,
-                ca_pem=found.ca_pem,
-                provider=found.workload,
-                address=found.address,
-                port=found.port,
-                scope=use.scope,
-                key_name=key_name,
-                secret_id=secret_id,
-            )
-            out.wired.append(x)
-            if not reuse:
-                out.made.append(x)
-                if before is not None:
-                    out.old.append(before)
-            out.lines.append(
-                Line(
-                    use.slot,
-                    "wired",
+            if use.many and (old := old_nodes(rt)):
+                raise Unavailable(
                     tr(
-                        "Connected to the {service} service at {url}, with a key of its own.",
-                        service=_title(use.slot),
-                        url=found.url,
+                        "Update OpsTend on these nodes first: {names}. An older version would "
+                        "not keep an application connected to the services it uses.",
+                        names=", ".join(old),
                     ),
-                    use.required,
+                    "waiting",
                 )
-            )
+            there = offered(rt, use)
         except Unavailable as exc:
-            before = held.get(use.slot)
+            there = [(provider, exc) for provider in held] or [("", exc)]
+        if not there:
+            out.lines.append(Line(use.slot, "missing", _none(use.slot).text, use.required))
+        taken = {x.index for x in held.values()}
+        for provider, found in there:
+            before = held.get(provider if use.many else "")
+            if isinstance(found, Provided):
+                try:
+                    index = None
+                    if use.many:
+                        index = before.index if before else None
+                        if index is None:
+                            index = next(n for n in range(1, 100) if n not in taken)
+                            taken.add(index)
+                    await _give(rt, w, use, found, before, rotate, index, out)
+                    continue
+                except Unavailable as exc:
+                    found = exc
             if before is not None:  # it keeps what it has: the service is only away now
                 out.wired.append(before)
-            out.lines.append(Line(use.slot, exc.kind, exc.text, use.required))
-            if use.required and before is None:
-                out.blocked = tr(
-                    "{name} needs the {service} service and was not started: {reason}",
-                    name=w.name,
-                    service=_title(use.slot),
-                    reason=exc.text,
-                )
+            out.lines.append(Line(use.slot, found.kind, found.text, use.required))
+        if use.required and not any(x.slot == use.slot for x in out.wired):
+            why = next((ln.text for ln in out.lines if ln.slot == use.slot), "")
+            out.blocked = tr(
+                "{name} needs the {service} service and was not started: {reason}",
+                name=w.name,
+                service=_title(use.slot),
+                reason=why,
+            )
     declared = {u.slot for u in w.uses}
-    out.old += [x for x in w.wiring if x.slot not in declared]
+    kept = {x.key_name for x in out.wired}
+    replaced = {x.key_name for x in out.old}
+    # A slot it no longer uses, or an engine that is gone: its key goes as well.
+    out.old += [
+        x
+        for x in w.wiring
+        if x.key_name not in kept | replaced and (x.slot not in declared or x.index)
+    ]
     return out
+
+
+async def _give(
+    rt: Runtime,
+    w: Workload,
+    use: Use,
+    found: Provided,
+    before: Wired | None,
+    rotate: bool,
+    index: int | None,
+    out: Outcome,
+) -> None:
+    """Connect `w` to one service: with the key it has, if that still fits, or a new one."""
+    reuse = before is not None and not rotate and _same(before, found)
+    if before is not None and before.scope != use.scope:
+        reuse = False  # another reach is another key, and the old one goes after it
+    if before is not None and reuse and await accepted(rt, before) is False:
+        reuse = False  # the service lost its keys (its data was made anew): a new one
+    if before is not None and reuse:
+        key_name, secret_id = before.key_name, before.secret_id
+    else:
+        key_name = _key_name(w.id)
+        key = await issue(rt, found, key_name, use.scope)
+        secret_id = await _seal(rt, w, use.slot, key)
+    x = Wired(
+        slot=use.slot,
+        service=use.service,
+        url=found.url,
+        ca_pem=found.ca_pem,
+        provider=found.workload,
+        address=found.address,
+        port=found.port,
+        scope=use.scope,
+        key_name=key_name,
+        secret_id=secret_id,
+        index=index,
+        control_port=found.control_port,
+    )
+    out.wired.append(x)
+    if not reuse:
+        out.made.append(x)
+        if before is not None:
+            out.old.append(before)
+    out.lines.append(
+        Line(
+            use.slot,
+            "wired",
+            tr(
+                "Connected to the {service} service at {url}, with a key of its own.",
+                service=_title(use.slot),
+                url=found.url,
+            ),
+            use.required,
+        )
+    )
 
 
 async def done(rt: Runtime, out: Outcome) -> None:
@@ -593,6 +712,38 @@ def reaches(rt: Runtime, extra: list[Workload] | None = None) -> dict[str, set[R
     return out
 
 
+def wanted(rt: Runtime, extra: list[Workload] | None = None) -> dict[str, HostRules]:
+    """Per host: the ways out its applications need, and the guards of the ports of the
+    AI engines on it."""
+    from opstend.workloads import engines
+
+    ways, guards = reaches(rt, extra), engines.guards(rt, extra)
+    return {
+        host: HostRules(
+            reach=sorted(ways.get(host, set()), key=_order),
+            guards=sorted(guards.get(host, []), key=lambda g: (g.address, g.port)),
+        )
+        for host in set(ways) | set(guards)
+    }
+
+
+def _both(now: HostRules, coming: HostRules) -> HostRules:
+    """What lets through what either lets through."""
+    guards: dict[tuple[str, int], Guard] = {(g.address, g.port): g for g in now.guards}
+    for g in coming.guards:
+        old = guards.get((g.address, g.port))
+        guards[g.address, g.port] = g if old is None else Guard(
+            address=g.address,
+            port=g.port,
+            sources=tuple({*old.sources, *g.sources}),
+            networks=tuple({*old.networks, *g.networks}),
+        )  # fmt: skip
+    return HostRules(
+        reach=sorted({*now.reach, *coming.reach}, key=_order),
+        guards=sorted(guards.values(), key=lambda g: (g.address, g.port)),
+    )
+
+
 def _digest(rules: HostRules) -> str:
     return hashlib.sha256(rules.model_dump_json().encode()).hexdigest()[:16]
 
@@ -603,16 +754,16 @@ async def sync_hosts(rt: Runtime, adding: list[Workload] | None = None) -> None:
     added: what an application has now keeps working until it is replaced."""
     if rt.demo:
         return
-    want = reaches(rt)
-    for host_id, more in reaches(rt, adding).items() if adding else []:
-        want[host_id] = want.get(host_id, set()) | more
+    want = wanted(rt)
+    for host_id, more in wanted(rt, adding).items() if adding else []:
+        want[host_id] = _both(want[host_id], more) if host_id in want else more
     try:
         applied = {str(k): str(v) for k, v in json.loads(rt.store.meta(APPLIED) or "{}").items()}
     except ValueError:
         applied = {}
     now = dict(applied)
     for host_id in sorted(set(want) | set(applied)):
-        rules = HostRules(reach=sorted(want.get(host_id, set()), key=_order))
+        rules = want.get(host_id, HostRules())
         digest = _digest(rules)
         if applied.get(host_id, _digest(HostRules())) == digest or host_id not in rt.machines:
             continue
@@ -648,8 +799,7 @@ def stale_hosts(rt: Runtime) -> bool:
         applied = {str(k): str(v) for k, v in json.loads(rt.store.meta(APPLIED) or "{}").items()}
     except ValueError:
         return True
-    want = {h: _digest(HostRules(reach=sorted(r, key=_order))) for h, r in reaches(rt).items()}
-    return want != applied
+    return {h: _digest(rules) for h, rules in wanted(rt).items()} != applied
 
 
 # -- looking after it -----------------------------------------------------------------------------
@@ -674,32 +824,39 @@ def due(rt: Runtime, refused: set[str] | None = None) -> list[dict[str, Any]]:
             continue
         reasons: list[Any] = []
         ask = False
-        held = {x.slot: x for x in w.wiring}
         for use in w.uses:
             try:
-                found = provided(rt, use.slot)
+                there = offered(rt, use)
             except Unavailable:
                 continue
-            x = held.get(use.slot)
+            held = {x.provider if use.many else "": x for x in w.wiring if x.slot == use.slot}
             title = _title(use.slot)
-            if asks(use.scope) and (x is None or x.scope != use.scope):
-                ask = True
-            if x is not None and x.scope != use.scope:
-                reasons.append(
-                    tr("What the application may use of the {service} service has changed",
-                       service=title)
-                )  # fmt: skip
-            if x is None:
-                reasons.append(tr("The {service} service is available now", service=title))
-            elif not _same(x, found):
-                reasons.append(tr("The {service} service is another one now", service=title))
-            elif (x.url, x.address, x.port) != (found.url, found.address, found.port):
-                reasons.append(tr("The {service} service is at another address now", service=title))
-            elif refused and w.id in refused:
-                reasons.append(
-                    tr("The {service} service no longer accepts the key of {name}",
-                       service=title, name=w.name)
-                )  # fmt: skip
+            if use.many and set(held) - {provider for provider, _ in there}:
+                reasons.append(tr("One {service} service is no longer there", service=title))
+            for provider, found in there:
+                if not isinstance(found, Provided):
+                    continue
+                x = held.get(provider if use.many else "")
+                if asks(use.scope) and (x is None or x.scope != use.scope):
+                    ask = True
+                if x is not None and x.scope != use.scope:
+                    reasons.append(
+                        tr("What the application may use of the {service} service has changed",
+                           service=title)
+                    )  # fmt: skip
+                if x is None:
+                    reasons.append(tr("A {service} service is available now", service=title))
+                elif not _same(x, found):
+                    reasons.append(tr("The {service} service is another one now", service=title))
+                elif (x.url, x.address, x.port) != (found.url, found.address, found.port):
+                    reasons.append(
+                        tr("The {service} service is at another address now", service=title)
+                    )
+                elif refused and w.id in refused:
+                    reasons.append(
+                        tr("The {service} service no longer accepts the key of {name}",
+                           service=title, name=w.name)
+                    )  # fmt: skip
         if {x.slot for x in w.wiring} - {u.slot for u in w.uses}:
             reasons.append(tr("Its adapter no longer says that it uses all of these services"))
         if reasons:
@@ -722,7 +879,7 @@ async def check_keys(rt: Runtime, asked: dict[str, float]) -> set[str]:
         if w.state != WorkloadState.RUNNING:
             continue
         for x in w.wiring:
-            key = f"{w.id}/{x.slot}"
+            key = f"{w.id}/{x.slot}" + (f"/{x.provider}" if x.index else "")
             if now - asked.get(key, -CHECK_EVERY) < CHECK_EVERY and key + "!" not in asked:
                 continue
             asked[key] = now
@@ -736,7 +893,11 @@ async def check_keys(rt: Runtime, asked: dict[str, float]) -> set[str]:
 async def accepted(rt: Runtime, x: Wired) -> bool | None:
     """Whether the service accepts the key: True, False (401 or 403), or None when it did
     not answer."""
-    path = {Slot.VULNERABILITY_DATA.value: "/v1/status", Slot.AI_MODEL.value: "/models"}[x.slot]
+    path = {
+        Slot.VULNERABILITY_DATA.value: "/v1/status",
+        Slot.AI_MODEL.value: "/models",
+        Slot.AI_ENGINE.value: "/v1/models",
+    }[x.slot]
     try:
         key = await asyncio.to_thread(rt.vault.reveal, x.secret_id)
     except Exception:
@@ -762,28 +923,32 @@ async def accepted(rt: Runtime, x: Wired) -> bool | None:
 def status(rt: Runtime, w: Workload) -> list[dict[str, Any]]:
     """Per service the application uses: whether it is connected, and if not, why."""
     out = []
-    held = {x.slot: x for x in w.wiring}
     for use in w.uses:
-        x = held.get(use.slot)
+        given = [x for x in w.wiring if x.slot == use.slot]
+        x = given[0] if given else None
         entry: dict[str, Any] = {
             "service": use.slot,
             "title": _title(use.slot),
             "required": use.required,
             "connected": x is not None,
-            "url": x.url if x else None,
+            "url": ", ".join(g.url for g in given) or None,
             "scope": use.scope,
             "may": scope_text(use.scope),
         }
-        try:
-            provided(rt, use.slot)
-            if x is None:
+        if x is None:
+            try:
+                there = offered(rt, use)
+                if not there:
+                    raise _none(use.slot)
+                if why := next((f for _, f in there if isinstance(f, Unavailable)), None):
+                    raise why
                 entry["text"] = tr(
                     "The {service} service is available now. {name} is connected to it next.",
                     service=_title(use.slot),
                     name=w.name,
                 )
-        except Unavailable as exc:
-            entry["text"] = exc.text
+            except Unavailable as exc:
+                entry["text"] = exc.text
         out.append(entry)
     return out
 
@@ -806,8 +971,19 @@ def preview(rt: Runtime, w: Workload) -> tuple[Any, list[Any]]:
         return blocked, notes
     for use in w.uses:
         try:
-            found = provided(rt, use.slot)
-            _actions(rt, found)  # a service that cannot make a key is not "connected"
+            there = offered(rt, use) or [("", _none(use.slot))]
+        except Unavailable as exc:
+            there = [("", exc)]
+        connected, why = False, None
+        for _, found in there:
+            try:
+                if isinstance(found, Unavailable):
+                    raise found
+                _actions(rt, found)  # a service that cannot make a key is not "connected"
+            except Unavailable as exc:
+                why = exc
+                continue
+            connected = True
             notes.append(
                 tr(
                     "Is connected to the {service} service at {url}, with a key of its own.",
@@ -815,23 +991,24 @@ def preview(rt: Runtime, w: Workload) -> tuple[Any, list[Any]]:
                     url=found.url,
                 )
             )
-        except Unavailable as exc:
-            if use.required:
-                blocked = blocked or tr(
-                    "{name} needs the {service} service and cannot be installed yet: {reason}",
-                    name=w.name,
+        if why is None or (use.required and connected):
+            continue
+        if use.required:
+            blocked = blocked or tr(
+                "{name} needs the {service} service and cannot be installed yet: {reason}",
+                name=w.name,
+                service=_title(use.slot),
+                reason=why.text,
+            )
+        else:
+            notes.append(
+                tr(
+                    "Starts without the {service} service ({reason}) and is connected to it "
+                    "as soon as it is there.",
                     service=_title(use.slot),
-                    reason=exc.text,
+                    reason=why.text,
                 )
-            else:
-                notes.append(
-                    tr(
-                        "Starts without the {service} service ({reason}) and is connected to it "
-                        "as soon as it is there.",
-                        service=_title(use.slot),
-                        reason=exc.text,
-                    )
-                )
+            )
     return blocked, notes
 
 
@@ -855,9 +1032,14 @@ def waiting(rt: Runtime) -> list[Any]:
             if use.slot in held:
                 continue
             try:
-                provided(rt, use.slot)
+                there = offered(rt, use)
             except Unavailable as exc:
                 out.append((w, use, exc))
+                continue
+            # A gateway without any engine is a choice (its other models); one that is
+            # there and cannot be given is not.
+            if why := next((f for _, f in there if isinstance(f, Unavailable)), None):
+                out.append((w, use, why))
     return out
 
 

@@ -198,6 +198,31 @@ never by an alias such as `subscription:high`: it tests each model itself and de
 It leaves out models the gateway's administrator hid or kept out of automatic choices,
 and tries the models the gateway rates highest first.
 
+## Engine and gateway on different hosts
+
+An **AI engine** is an application of its own (`provides: [ai-engine]`); the gateway
+without a model of its own says it uses every engine of the fleet
+(`uses: [{slot: ai-engine, many: true}]`). Install the engine on the host that has the
+hardware, with the setting for the address clients use set to that host's address, and
+set up the gateway on another host. OpsTend reads the engine's certificate authority,
+gives the gateway one numbered set of address, key and authority per engine
+(`OPSTEND_AI_ENGINE_<n>_…`), and connects it again when an engine is added or removed.
+
+The engine's ports are published on the local network, so the firewall of its host lets
+only the hosts that use the engine open them, and OpsTend's controllers, which ask
+whether the keys are still accepted. An engine nobody uses is closed. This is set by
+OpsTend after the application is placed, on hosts that run OpsTend; every connection
+also needs TLS and a key.
+
+Limits: the engine's model server restarts when a key is added or switched off. After a
+move, the setting for the address clients use must be changed to the new host (OpsTend
+says so). The engine's size is its adapter's, not worked out from the model table, and
+the model service card does not install the engine itself.
+
+**What was tried:** tests with stand-ins. **Not tried:** two real hosts, the firewall
+rules, a GPU. It needs an engine adapter from a release of the inference repository that
+has one; the catalog does not carry it yet.
+
 ## The emergency path
 
 While the local models are not available, applications you choose can be answered by a
