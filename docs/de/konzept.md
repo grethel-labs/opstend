@@ -71,13 +71,14 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Eignet sich kein anderer Host, nennt die Störung die verfügbaren Hosts und erklärt, was jedem fehlt. Ein Netzausfall zwischen zwei Linux-Knoten im Labor hat bestätigt, dass die Störung erscheint und bei Rückkehr des Hosts endet.
 - Sicherheitsupdates werden auf jeder unterstützten Distribution unterschieden - apt und dnf kennzeichnen sie, openSUSE Leap über seine Sicherheitspatches; unter Alpine, openSUSE Tumbleweed und Arch vergleicht OpsTend jedes Update mit seinen Schwachstellendaten. Sind diese Daten nicht erreichbar, sagt der Host das, und nichts wird als Sicherheitsupdate installiert. Arch, das nur vollständige Upgrades unterstützt, aktualisiert vollständig, wenn ein Sicherheitsupdate wartet.
 - Vor einem Host-Update nimmt OpsTend einen Weg zurück - einen Proxmox-Snapshot, wenn der Host eine VM oder ein Container eines verwalteten Proxmox VE ist, einen snapper-Snapshot unter openSUSE - und kehrt dorthin zurück, wenn der Paketmanager scheitert, der Host nach dem Update nicht antwortet oder ein Dienst ausfällt, der vorher lief. Auf einem Proxmox-Gast mit einem OpsTend-Knoten verleiht der Knoten zuerst seine Stimme und die Anwendungen halten an, damit das Zurückgehen keine Entscheidung des Clusters und keine Anwendungsdaten verliert; das ist mit echten Cluster-Prozessen und auf Lab-Rechnern getestet, auch wenn das Update fehlschlägt und wenn der Knoten den Cluster führt.
+- Wenn die Automatik-Regeln es erlauben, kann eine als ausgenutzt bekannte Schwachstelle den öffentlichen Zugang einer Anwendung zurücknehmen. Mit einem Testbefund und echtem Caddy auf einer Lab-Maschine geprüft.
 
 **Noch nicht**
 
 - Hosts, die weder VM oder Container eines verwalteten Proxmox VE noch openSUSE mit snapper sind (Bare Metal, ZFS-Wurzel), haben keinen Weg zurück aus einem Update; der Auftrag sagt das, bevor er läuft.
 - Für Arch Linux ARM gibt es keine Quelle für Schwachstellendaten: seine Sicherheitsupdates werden nicht unterschieden.
 - Versionshinweise werden nur von GitHub gelesen, nicht von anderen Plattformen oder aus Changelog-Dateien; Sicherheitsmeldungen werden nur einer genau bekannten laufenden Version zugeordnet.
-- Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS. Öffentliche Zugänge selbst zurücknehmen ist gebaut und geprüft, aber auf Lab-Maschinen nicht gelaufen.
+- Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS.
 
 <a id="adapters"></a>
 

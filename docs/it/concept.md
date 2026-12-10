@@ -70,13 +70,14 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - Se nessun altro host è adatto, l’incidente elenca gli host disponibili e spiega che cosa manca a ciascuno. Un’interruzione di rete tra due nodi Linux ha confermato che l’incidente appare e si chiude al ritorno dell’host.
 - Gli aggiornamenti di sicurezza vengono distinti su ogni distribuzione supportata - apt e dnf li contrassegnano, openSUSE Leap tramite le sue patch di sicurezza; su Alpine, openSUSE Tumbleweed e Arch OpsTend confronta ogni aggiornamento con i suoi dati sulle vulnerabilità. Quando quei dati non sono raggiungibili, l'host lo dice e nulla viene installato come aggiornamento di sicurezza. Arch, che supporta solo aggiornamenti completi, si aggiorna completamente quando un aggiornamento di sicurezza è in attesa.
 - Prima di un aggiornamento dell'host OpsTend prende una via di ritorno - uno snapshot Proxmox quando l'host è una VM o un container di un Proxmox VE che gestisce, uno snapshot snapper su openSUSE - e vi ritorna quando il gestore dei pacchetti fallisce, l'host non risponde dopo l'aggiornamento o fallisce un servizio che prima funzionava. Su un guest Proxmox che fa girare un nodo OpsTend, il nodo presta prima il suo voto e le applicazioni si fermano, così tornare indietro non perde né decisioni del cluster né dati delle applicazioni; è testato con veri processi del cluster e su macchine del lab, anche quando l'aggiornamento fallisce e quando il nodo guida il cluster.
+- Se le regole di automazione lo consentono, una vulnerabilità nota come sfruttata può attivare il ritiro dell'accesso pubblico a un'applicazione. Verificato su una macchina di laboratorio con un rilievo di prova e Caddy.
 
 **Non ancora**
 
 - Gli host che non sono né una VM o un container di un Proxmox VE gestito né openSUSE con snapper (macchine fisiche, radici ZFS) non hanno una via di ritorno da un aggiornamento; l'operazione lo dice prima di partire.
 - Arch Linux ARM non ha una fonte di dati sulle vulnerabilità: i suoi aggiornamenti di sicurezza non vengono distinti.
 - Le note di rilascio vengono lette solo da GitHub, non da altre piattaforme né da file di modifiche; gli avvisi vengono associati solo a una versione in esecuzione nota con esattezza.
-- Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico. Il ritiro dell'accesso pubblico da parte di OpsTend stesso è costruito e provato, ma non ha girato sulle macchine del laboratorio.
+- Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico.
 
 <a id="adapters"></a>
 
