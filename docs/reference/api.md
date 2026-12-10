@@ -206,8 +206,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/workloads/{workload_id}/emergency` | viewer | For an application that is an AI gateway (`applies`): which applications may use its emergency path, the providers a chain can name, and whether it is in use |
 | `POST /api/workloads/{workload_id}/emergency` | operator | Allow an application the emergency path of this gateway for one local model or alias |
 | `POST /api/workloads/{workload_id}/emergency/remove` | operator | Take an application's emergency path away (one alias, or all) |
-| `POST /api/workloads/{workload_id}/emergency/approve` | admin | For a grant that asks first: open the path for the outage that is on now |
-| `POST /api/emergency/switch` | operator | The one switch for every emergency path |
+| `POST /api/workloads/{workload_id}/emergency/approve` | admin | Open a grant that asks first for the outage identified by `since` |
+| `POST /api/emergency/switch` | operator | Switch every emergency path with a job approved by this request |
 | `GET /api/adapter-builds` | viewer | Adapters being written by a model, and which model would write the next one |
 | `POST /api/adapter-builds` | operator | Read the project and prepare a build |
 | `GET /api/adapter-builds/{build_id}` | viewer | One build with every draft, what was wrong with it and what its sandbox showed |
@@ -1027,8 +1027,9 @@ Body (`Connect`):
 
 ### `POST /api/emergency/switch`
 
-The one switch for every emergency path. Operators may switch off; only an
-administrator switches on again. `later` names gateways told as soon as they answer.
+Switch every emergency path with a job approved by this request. Operators may
+switch off; only an administrator switches on. Gateways that cannot be reached
+are retried when they answer.
 
 Role: **operator**.
 
@@ -2111,7 +2112,8 @@ Body (`Of`):
 
 ### `POST /api/workloads/{workload_id}/emergency/approve`
 
-For a grant that asks first: open the path for the outage that is on now.
+Open a grant that asks first for the outage identified by `since`.
+Returns the job approved by this administrator's explicit request.
 
 Role: **admin**.
 
@@ -2119,12 +2121,13 @@ Role: **admin**.
 | --- | --- | --- | --- |
 | `workload_id` | path | string | yes |
 
-Body (`Of`):
+Body (`opstend__api__emergency_api__Approve`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `app` | string | **required** |  |
 | `alias` | string |  |  |
+| `since` | string |  |  |
 
 ### `GET /api/adapter-builds`
 
@@ -2461,7 +2464,7 @@ Role: **operator**.
 | --- | --- | --- | --- |
 | `job_id` | path | string | yes |
 
-Body (`Approve`):
+Body (`opstend__api__app__Approve`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |

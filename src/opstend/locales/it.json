@@ -3761,5 +3761,6 @@
  "{name} waits for you to open its emergency path": "{name} aspetta che tu apra il suo percorso di emergenza",
  "{name} waits for your approval for {alias}.": "{name} aspetta la tua approvazione per {alias}.",
  "{provider} is not connected in {gateway}: sign in or add the connection there first.": "{provider} non è collegato in {gateway}: accedi o aggiungi prima la connessione lì.",
- "{workload} may no longer use the emergency path of the AI gateway": "{workload} non può più usare il percorso di emergenza del gateway IA"
+ "{workload} may no longer use the emergency path of the AI gateway": "{workload} non può più usare il percorso di emergenza del gateway IA",
+ "The outage changed. Read the gateway again before approving.": "Il disservizio è cambiato. Controlla di nuovo il gateway prima di approvare."
 }
