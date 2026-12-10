@@ -132,6 +132,8 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Dein Handy erfährt von Störungen und offenen Entscheidungen - im Browser (Web Push), über ntfy, per E-Mail oder Webhook; eine wartende Änderung lässt sich direkt aus der Nachricht freigeben, einmal, über einen signierten Link.
 - Jede Person hat ein eigenes Konto (Betrachter, Bediener oder Administrator); Änderungen an einem Konto gelten sofort auf jedem Knoten.
 - Andere KI-Programme verbinden sich über das Model Context Protocol, in der aktuellen und den früheren Versionen. Sie können lesen, Zorec fragen und Aufträge vorbereiten; freigeben oder Geheimnisse sehen können sie nicht. Bei Vollautomatisierung kann die Serverrichtlinie Host-Änderungen über HTTP oder MCP ausführen lassen, wenn der Zugang für genau diese Aktion und diesen Host berechtigt ist.
+- Ein Administrator legt je Anwendung und Modell fest, ob ein Gateway beim Ausfall des lokalen Modells einen Ersatzanbieter nutzen darf. Der flottenweite Schalter wurde an einem laufenden Gateway getestet.
+- Ein Gateway kann eine KI-Engine auf einem anderen Host über TLS mit eigenem Schlüssel und eingeschränkten Engine-Ports nutzen. Ein lokales Modell antwortete mit diesem Aufbau auf zwei Linux-Knoten.
 
 **Noch nicht**
 

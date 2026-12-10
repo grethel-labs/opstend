@@ -130,6 +130,8 @@ project's single source of truth, and it only counts what runs on real systems.
 - Signing in can require a second factor from an authenticator app, with recovery codes.
 - Your phone hears about problems and waiting decisions - in the browser (Web Push), through ntfy, by e-mail or a webhook; a waiting change can be approved right from the message, once, through a signed link.
 - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.
+- An administrator controls whether a gateway may use a fallback provider during a local model outage, per application and model. The fleet-wide switch was tested on a live gateway.
+- A gateway can use an AI engine on another host over TLS with its own key and restricted engine ports. A local model answered through this setup on two Linux nodes.
 
 **Not yet**
 
