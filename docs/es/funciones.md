@@ -53,8 +53,8 @@ primero en un sandbox.
 | [Home Assistant](https://www.home-assistant.io) | Domótica para luces, sensores y dispositivos. |
 | [Inference](https://github.com/grethel-labs/inference) | Modelos de lenguaje en tu propio hardware tras una API compatible con OpenAI (llama.cpp). Se ejecuta en la CPU. |
 | [Inference (GPU)](https://github.com/grethel-labs/inference) | Modelos de lenguaje en tu propio hardware tras una API compatible con OpenAI (llama.cpp). Se ejecuta en una GPU mediante Vulkan. |
-| [Inference engine (CPU)](https://github.com/grethel-labs/inference) | A local language model as a service of its own (llama.cpp on the CPU), used by the AI gateway on any host of the fleet. |
-| [Inference engine (GPU)](https://github.com/grethel-labs/inference) | A local language model as a service of its own (llama.cpp on a GPU through Vulkan), used by the AI gateway on any host of the fleet. |
+| [Inference engine (CPU)](https://github.com/grethel-labs/inference) | Un modelo de lenguaje local como servicio independiente (llama.cpp en la CPU), disponible para la pasarela de IA en cualquier host de la flota. |
+| [Inference engine (GPU)](https://github.com/grethel-labs/inference) | Un modelo de lenguaje local como servicio independiente (llama.cpp en una GPU con Vulkan), disponible para la pasarela de IA en cualquier host de la flota. |
 | [Jellyfin](https://jellyfin.org) | Servidor multimedia para películas, series, música y fotos. |
 | [Mosquitto MQTT](https://mosquitto.org) | Broker MQTT para sensores y domótica. |
 | [OpenBao](https://openbao.org) | Almacén de secretos (la bifurcación libre de Vault) que guarda los secretos de tus aplicaciones y servicios. OpsTend lo ejecuta como servicio del sistema. |
