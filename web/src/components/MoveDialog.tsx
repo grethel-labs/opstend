@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { api, type Job } from "../api";
 import { useT } from "../lib";
+import { ReadAgain } from "./ReadAgain";
 import { Dialog, Loading } from "./ui";
 
-type Target = { host_id: string; name: string; fits: boolean; reasons: string[]; free_cpu: number; free_memory_mb: number };
+type Target = { host_id: string; name: string; fits: boolean; reasons: string[]; free_cpu: number; free_memory_mb: number; checks?: { outcome: string }[] };
 type Plan = { blockers: string[]; targets: Target[]; address: string | null; address_hint: string | null; lan: boolean };
 
 /** Choose where a running application should go; the move itself is a previewed job. */
@@ -14,6 +15,7 @@ export function MoveDialog({ workload, name, open, onClose, onStart }: {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [host, setHost] = useState("");
   const [address, setAddress] = useState("");
+  const [read, setRead] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -23,7 +25,7 @@ export function MoveDialog({ workload, name, open, onClose, onStart }: {
       setAddress(p.address ?? "");
       setHost(p.targets.find((x) => x.fits)?.host_id ?? "");
     }, () => setPlan({ blockers: [t("That did not work")], targets: [], address: null, address_hint: null, lan: false }));
-  }, [open, workload, t]);
+  }, [open, workload, t, read]);
 
   const start = () => {
     onClose();
@@ -52,6 +54,7 @@ export function MoveDialog({ workload, name, open, onClose, onStart }: {
                 </span>
               </label>
             ))}
+            <ReadAgain candidates={plan.targets} onRead={() => setRead((n) => n + 1)} />
           </fieldset>
           {plan.lan && (
             <label className="lbl">

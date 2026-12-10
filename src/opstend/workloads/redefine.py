@@ -26,10 +26,12 @@ from typing import Any
 
 from pydantic import Field
 
-from opstend.core.models import Model
+from opstend import i18n
+from opstend.core.models import Host, Model
+from opstend.core.store import Store
 from opstend.deploy.spec import Exposure, ServiceSpec
 from opstend.i18n import tr, trn
-from opstend.workloads import uses
+from opstend.workloads import requirements, uses
 from opstend.workloads.catalog import Adapter, AdapterStatus, Setting, SettingType
 from opstend.workloads.models import (
     DeviceRequest,
@@ -38,6 +40,7 @@ from opstend.workloads.models import (
     Resources,
     Workload,
 )
+from opstend.workloads.plan import candidates, match_devices, reservations
 from opstend.workloads.registry import image_parts, parse_version, tag_and_digest
 from opstend.workloads.updates import ImageUpdate, pinned, reference
 
@@ -86,7 +89,8 @@ def stored(w: Workload) -> Adapter | None:
     if not w.definition:
         return None
     try:
-        return Adapter.model_validate(w.definition)
+        # A newer version may have written a key this one does not know.
+        return Adapter.model_validate(w.definition, extra="ignore")
     except ValueError:
         return None
 
@@ -281,7 +285,7 @@ def rebuilt(
     target = current.model_copy(deep=True)
     target.adapter = new.id
     target.adapter_version = new.version
-    target.definition = new.model_dump(mode="json", exclude={"uses"})
+    target.definition = new.definition()
     target.services = built.services
     target.settings = built.settings
     target.secrets = built.secrets
@@ -292,7 +296,14 @@ def rebuilt(
     target.resources = merged_resources(
         current.resources, base.resources if base else None, new.resources
     )
-    target.devices = merged_devices(current.devices, base.devices if base else None, new.devices)
+    # Devices come from `devices` and from `requires`; the record of the latter tells a
+    # person's own choice from the adapter's.
+    before_devices = (
+        [*base.devices, *(current.needs.devices if current.needs else [])] if base else None
+    )
+    needs, added = new.needs()
+    target.needs = needs
+    target.devices = merged_devices(current.devices, before_devices, [*new.devices, *added])
 
     # How each port is reachable is the person's where the port stays (a port closed
     # off stays closed, and a new one of a closed application is closed too).
@@ -583,10 +594,71 @@ def _plain_test(t: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in t.items() if k not in ("ok", "detail")}
 
 
+def fleet_of(store: Store) -> tuple[list[Host], list[Workload]]:
+    """The hosts and applications of the fleet, as `offer` judges an update by them."""
+    return (
+        [Host.model_validate(d) for d in store.list("host")],
+        [Workload.model_validate(d) for d in store.list("workload")],
+    )
+
+
+def not_here(
+    w: Workload, target: Workload, found: Adapter, hosts: list[Host], others: list[Workload]
+) -> str:
+    """Why the host the application runs on cannot take the version of the adapter, and
+    where it could move first; empty when it can, or when the host is not known."""
+    here = next((h for h in hosts if h.id == w.host_id), None)
+    if here is None:
+        return ""
+    problems = [
+        c["text"]
+        for c in requirements.check(target, here, staying=w.has_data)
+        if c["outcome"] in requirements.BLOCKING
+    ]
+    problems += match_devices(target.devices, here.devices, w.id)[1]
+    if (arch := requirements.arch_of(here)) not in found.architectures:
+        problems.append(tr("the images do not support {arch}", arch=arch))
+    if not problems:
+        return ""
+    rest = [x for x in others if x.id != w.id]
+    ranked = candidates(
+        target.model_copy(update={"has_data": False}),
+        [h for h in hosts if h.id != here.id],
+        [],
+        reservations(rest),
+        found.architectures,
+        rest,
+    )
+    reasons = i18n.joined(problems, "; ")
+    if where := [c.name for c in ranked if c.fits]:
+        return tr(
+            "{host} does not meet what version {version} needs: {reasons}. Move {name} to "
+            "one of these first, then update it: {hosts}.",
+            host=here.name,
+            version=found.version,
+            reasons=reasons,
+            name=w.name,
+            hosts=", ".join(where),
+        )
+    return tr(
+        "{host} does not meet what version {version} needs: {reasons}. No other host of the "
+        "fleet meets it either; {name} keeps running as it is.",
+        host=here.name,
+        version=found.version,
+        reasons=reasons,
+        name=w.name,
+    )
+
+
 def offer(
-    w: Workload, found: Adapter | None, digests: dict[str, str] | None = None
+    w: Workload,
+    found: Adapter | None,
+    digests: dict[str, str] | None = None,
+    hosts: list[Host] | None = None,
+    others: list[Workload] | None = None,
 ) -> AdapterUpdate | None:
-    """The adapter update the catalog offers for `w`, or None."""
+    """The adapter update the catalog offers for `w`, or None. With the `hosts` of the
+    fleet, one whose requirements its host cannot meet is offered as blocked."""
     if found is None or not is_newer(w, found):
         return None
     base = stored(w)
@@ -624,6 +696,7 @@ def offer(
             "OpsTend does not know the exact image of {image} yet. Look for new versions first.",
             image=_list(notes.unresolved),
         )
+    blocked = blocked or not_here(w, target, found, hosts or [], others or [])
     return AdapterUpdate(
         current=w.adapter_version,
         version=found.version,

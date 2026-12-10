@@ -89,6 +89,7 @@ from opstend.runtime import Runtime
 from opstend.secrets import NotReady
 from opstend.security import fleet as security_scan
 from opstend.updates import host_mode, host_way_back, releases
+from opstend.workloads.holdback import HeldBack
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
 from opstend.zorec.toolbox import Toolbox
@@ -354,6 +355,11 @@ def build_app(rt: Runtime) -> FastAPI:
             },
             status_code=503,
         )
+
+    @app.exception_handler(HeldBack)
+    async def held_back(_request: Request, exc: HeldBack) -> JSONResponse:
+        # Something that waits for every node to be updated; it says which.
+        return JSONResponse({"detail": i18n.localize(exc.args[0])}, status_code=409)
 
     @app.exception_handler(StaleKey)
     async def key_replaced(_request: Request, _exc: StaleKey) -> JSONResponse:
@@ -1008,6 +1014,18 @@ def build_app(rt: Runtime) -> FastAPI:
         await rt.write({"op": "put", "kind": host_mode.KIND, "id": host_id, "data": doc})
         rt.audit.record(s.user, "host.update_mode", host_id, detail={"updates": body.updates})
         return dict(dump(host_mode.describe(rt.store, h)))
+
+    @app.post("/api/hosts/{host_id}/read")
+    async def read_again(host_id: str, s: Any = Depends(operator)) -> dict[str, Any]:
+        """Read what a Linux machine offers (processor, Podman, free space, devices, what
+        it reaches) now instead of at the next round. The node that reads the machine does
+        it within a few seconds; nothing on the machine is changed.
+        """
+        h = next((x for x in rt.fleet().hosts() if x.id == host_id), None)
+        if h is None or h.platform != Platform.LINUX:
+            raise HTTPException(404, tr("Only Linux machines are read like this."))
+        await rt.ask_to_read(host_id)
+        return {"asked": host_id}
 
     @app.get("/api/guests")
     async def guests(_: Session = Depends(viewer)) -> list[dict[str, Any]]:

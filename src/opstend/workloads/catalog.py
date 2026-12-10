@@ -26,6 +26,7 @@ from pydantic import (
 )
 
 from opstend.core.models import Model
+from opstend.deploy.needs import ARCHITECTURES, Needs, PartNeeds, Prefers, Requires
 from opstend.deploy.spec import EnvVar, Exposure, HealthSpec, PortSpec, ServiceSpec, VolumeSpec
 from opstend.system_services import Slot
 from opstend.workloads.models import (
@@ -195,6 +196,10 @@ class Adapter(Model):
     first_start: FirstStart | None = None
     build: SourceBuild | None = Field(default=None, exclude_if=lambda value: value is None)
     origin: str | None = None  # repository the adapter was drafted from
+    # What a host must offer (`requires`) and what is nicer (`prefers`); each part may
+    # add to it (`services[].requires`). See `opstend.deploy.needs`.
+    requires: Requires | None = None
+    prefers: Prefers | None = None
 
     @model_serializer(mode="wrap")
     def _leave_out_what_is_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -204,6 +209,9 @@ class Adapter(Model):
         data: dict[str, Any] = handler(self)
         if not data.get("uses"):
             data.pop("uses", None)
+        for name in ("requires", "prefers"):  # the same for requirements
+            if data.get(name) is None:
+                data.pop(name, None)
         return data
 
     @model_validator(mode="after")
@@ -217,11 +225,72 @@ class Adapter(Model):
                 raise ValueError(f"uses: {use.slot} names the unknown service {use.service}")
         return self
 
+    @model_validator(mode="after")
+    def _requirements_are_sound(self) -> Adapter:
+        from opstend.adapters.linux import CPU_FEATURES
+
+        services = {s.name for s in self.services}
+        blocks = [self.requires, self.prefers]
+        blocks += [x for s in self.services for x in (s.requires, s.prefers)]
+        for block in blocks:
+            if block is None:
+                continue
+            # Only a fixed vocabulary: a typo must not make an adapter unplaceable.
+            if unknown := sorted(set(block.cpu_features) - set(CPU_FEATURES)):
+                raise ValueError(
+                    f"unknown instruction sets {', '.join(unknown)}; "
+                    f"choose from: {', '.join(CPU_FEATURES)}"
+                )
+            if isinstance(block, Requires) and (
+                unknown := sorted(set(block.arch) - set(ARCHITECTURES))
+            ):
+                raise ValueError(f"unknown architectures {', '.join(unknown)}")
+        for device in self.devices:
+            if device.service is not None and device.service not in services:
+                raise ValueError(f"devices: unknown service {device.service}")
+        return self
+
+    def needs(self) -> tuple[Needs | None, list[DeviceRequest]]:
+        """What an application of this adapter requires of a host, and the devices that
+        `requires` adds to `devices`: those of a part go to that part alone."""
+        said = [("", self.requires, self.prefers)]
+        said += [(s.name, s.requires, s.prefers) for s in self.services]
+        parts: list[PartNeeds] = []
+        devices: list[DeviceRequest] = []
+        for part, requires, prefers in said:
+            if requires is None and prefers is None:
+                continue
+            wanted = requires.model_copy(deep=True) if requires else Requires()
+            for device in wanted.devices:
+                devices.append(device.model_copy(update={"service": part or device.service}))
+            wanted.devices = []
+            if wanted.reach is not None and wanted.reach.internet is None:
+                wanted.reach.internet = list(self.network.egress_hosts)
+            parts.append(PartNeeds(part=part, requires=wanted, prefers=prefers or Prefers()))
+        if not parts:
+            return None, devices
+        return Needs(parts=parts, devices=devices), devices
+
+    def definition(self) -> dict[str, Any]:
+        """The adapter as an application keeps it (`Workload.definition`)."""
+        return self.model_dump(
+            mode="json",
+            exclude={
+                "uses": True,
+                "requires": True,
+                "prefers": True,
+                "services": {"__all__": {"requires", "prefers"}},
+            },
+        )
+
     def instantiate(
         self, workload_id: str, name: str, values: dict[str, Any], secret_ids: dict[str, str]
     ) -> Workload:
         """A workload from this adapter with the given setting values and secret ids."""
-        services = [s.model_copy(deep=True) for s in self.services]
+        services = [
+            s.model_copy(deep=True, update={"requires": None, "prefers": None})
+            for s in self.services
+        ]
         by_name = {s.name: s for s in services}
         secrets: dict[str, str] = {}
         settings: dict[str, Any] = {}
@@ -256,21 +325,23 @@ class Adapter(Model):
             {"service": f.service, "path": f.path, "content": fill(f.content, known)}
             for f in self.files
         ]
+        needs, added = self.needs()
         return Workload(
             id=workload_id,
             name=name,
             adapter=self.id,
             adapter_version=self.version,
-            # Without `uses`, which is in `uses` below: a node of an earlier version reads
-            # this strictly, and the application's record carries what it needs.
-            definition=self.model_dump(mode="json", exclude={"uses"}),
+            # Without `uses` and the requirements, which are below: a node of an earlier
+            # version reads this strictly, and the application's record carries them.
+            definition=self.definition(),
             uses=[u.model_copy() for u in self.uses],
             services=services,
             settings=settings,
             secrets=secrets,
             files=files,
             resources=self.resources,
-            devices=self.devices,
+            devices=[*self.devices, *added],
+            needs=needs,
             network=self.network,
             tests=[t.model_dump() for t in self.tests],
             # Only the entry OpsTend ships answers on every address of its host.
@@ -369,11 +440,20 @@ def texts(adapter: dict[str, Any]) -> list[str]:
     out = [adapter.get("description") or ""]
     for s in adapter.get("settings") or []:
         out += [s.get("label") or "", s.get("help") or ""]
-    out += [d.get("reason") or "" for d in adapter.get("devices") or []]
+    out += [d.get("reason") or "" for d in _devices(adapter)]
     out += [t.get("name") or "" for t in adapter.get("tests") or []]
     for a in adapter.get("actions") or []:
         out += [a.get("label") or "", a.get("help") or ""]
     return [t for t in out if t]
+
+
+def _devices(adapter: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every device an adapter names, wherever it names it."""
+    blocks = [adapter, *(adapter.get("services") or [])]
+    return [
+        *(adapter.get("devices") or []),
+        *(d for b in blocks for d in (b.get("requires") or {}).get("devices") or []),
+    ]
 
 
 def localized(adapter: dict[str, Any]) -> dict[str, Any]:
@@ -387,10 +467,22 @@ def localized(adapter: dict[str, Any]) -> dict[str, Any]:
         {**s, **{k: lookup(s[k]) for k in ("label", "help") if s.get(k)}}
         for s in data.get("settings") or []
     ]
-    data["devices"] = [
-        {**d, "reason": lookup(d["reason"])} if d.get("reason") else d
-        for d in data.get("devices") or []
-    ]
+
+    def reasons(devices: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+        return [
+            {**d, "reason": lookup(d["reason"])} if d.get("reason") else d for d in devices or []
+        ]
+
+    def required(part: dict[str, Any]) -> dict[str, Any]:
+        wanted = (part.get("requires") or {}).get("devices")
+        if not wanted:
+            return part
+        return {**part, "requires": {**part["requires"], "devices": reasons(wanted)}}
+
+    data["devices"] = reasons(data.get("devices"))
+    data = required(data)
+    if data.get("services"):
+        data["services"] = [required(s) for s in data["services"]]
     data["tests"] = [
         {**t, "name": lookup(t["name"])} if t.get("name") else t for t in data.get("tests") or []
     ]
