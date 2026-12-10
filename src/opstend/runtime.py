@@ -1474,6 +1474,8 @@ class Runtime:
         """What a job works on. Two jobs that share anything never run at the same time."""
         found = {job.target}
         for step in job.steps:
+            if step.action.startswith("emergency."):
+                found.add("emergency")  # the fleet-wide switch covers all gateway grants
             if workload := step.params.get("workload"):
                 found.add(f"workload/{workload}")
             for other in step.params.get("workloads") or []:  # a host update stops them
