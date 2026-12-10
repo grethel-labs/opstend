@@ -96,8 +96,11 @@ beim Tag der Version, und zählt eine Lücke einmal. Der Dienst fragt GitHub und
 und behält jede Antwort sechs Stunden; OpsTend fragt keinen von beiden selbst. Jede sagt, welche Version sie behebt und
 ob die angebotene es tut. Sie werden nur einer **genauen** Version zugeordnet: dem Label
 `org.opencontainers.image.version` des Images, wenn es zum Tag passt, oder einem Tag mit
-drei Zahlen. Ein Tag wie `1`, der mit jedem Release weiterwandert, ist nicht genau; die
-Karte sagt das.
+drei Zahlen. Bei einem per Digest fixierten Image mit veränderlichem Tag kann OpsTend die laufende
+Version aus `org.opencontainers.image.revision` ermitteln. OpsTend prüft das Manifest gegen
+seinen Digest und sucht unter den neuesten 100 Tags des GitHub-Repositorys nach genau einer
+stabilen Version, die auf diesen Commit zeigt. Bei Images für mehrere Plattformen muss die
+Revision im Image-Index stehen. Bleibt die Version unbekannt, zeigt die Karte das an.
 
 Jede Sicherheitsmeldung wird beim nächsten [Sicherheitsscan](sicherheit.md) ein
 **Befund** der Anwendung, von derselben Art wie die des Image-Scans: sortiert mit den

@@ -96,8 +96,11 @@ versione, e conta una falla una volta sola. Il servizio interroga GitHub e api.o
 conserva ogni risposta per sei ore; OpsTend non interroga nessuno dei due da sé. Ognuno dice quale versione lo corregge e se lo fa quella offerta.
 Vengono associati solo a una versione **esatta**: l'etichetta
 `org.opencontainers.image.version` dell'immagine quando concorda con il tag, oppure un tag
-con tre numeri. Un tag come `1`, che si sposta a ogni release, non è esatto; la scheda lo
-dice.
+con tre numeri. Per un’immagine fissata tramite digest con un tag mobile, OpsTend può risalire alla
+versione in esecuzione da `org.opencontainers.image.revision`. Verifica il digest del
+manifesto e cerca un’unica versione stabile tra i 100 tag più recenti del repository GitHub
+che puntano al commit. Nelle immagini multipiattaforma, la revisione deve comparire
+nell’indice. La scheda indica se la versione rimane sconosciuta.
 
 Ogni avviso diventa un **rilievo** dell'applicazione, dello stesso tipo di quelli della
 scansione delle immagini, alla prossima [scansione di sicurezza](sicurezza.md): ordinato
