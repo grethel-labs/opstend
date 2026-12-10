@@ -82,7 +82,7 @@ GROUPS = [
     ("Disaster recovery", ("/api/disaster", "/api/data-key")),
     ("Secrets and OpenBao", ("/api/secrets",)),
     ("Public entry", ("/api/public-entry", "/api/publications")),
-    ("Model service", ("/api/model-service",)),
+    ("Model service", ("/api/model-service", "/api/emergency")),
     ("Vulnerability data", ("/api/vulnerability-data",)),
     ("Backups outside the fleet", ("/api/offsite",)),
     ("Overview and events", ("/api/overview", "/api/events", "/api/stream")),

@@ -905,7 +905,8 @@ async def action(rt: Runtime, what: str, p: dict[str, Any]) -> dict[str, Any]:
         w = _workload(rt, p["workload"])
         await unwire(rt, w)
         gone = strip(w).model_dump(mode="json")
-        return {k: gone[k] for k in ("services", "secrets", "files", "wiring")}
+        # Whoever may use an emergency path was decided for this key: it goes with it.
+        return {**{k: gone[k] for k in ("services", "secrets", "files", "wiring")}, "emergency": []}
     if what == "sync":
         await settle(rt)
         await sync_hosts(rt)

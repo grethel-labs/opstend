@@ -212,6 +212,17 @@ class BackupPolicy(Stored):
     test_every_days: int = Field(default=7, ge=0, le=365)  # 0: no restore tests
 
 
+class Emergency(Stored):
+    """A person's decision that an application may use the emergency path of a gateway
+    (`workloads.emergency`). Not part of the adapter format."""
+
+    alias: str  # the local model or alias the application asks for
+    chain: list[str]  # the providers' models, in the order they are tried
+    secrets: str = "refuse"  # or "redact": recognised secrets are removed
+    ask_first: bool = False  # a person approves every outage
+    gateway: str  # the application that is the gateway
+
+
 class Workload(Localized):
     id: str
     name: str
@@ -254,6 +265,7 @@ class Workload(Localized):
     # The services it uses, as its adapter says, and what it was given for them.
     uses: list[Use] = Field(default_factory=list)
     wiring: list[Wired] = Field(default_factory=list)
+    emergency: list[Emergency] = Field(default_factory=list)
     # Published ports listen on every address of the host, not only on the one the
     # cluster knows: the public entry, whose host may have a public address as well.
     listen_all: bool = False

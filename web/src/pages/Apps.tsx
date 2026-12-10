@@ -6,6 +6,7 @@ import { Icon } from "../components/Icon";
 import { AppCommands, AppSettings, GeneratedSecrets, type ActionSpec } from "../components/AppControls";
 import { AppVersions } from "../components/AppVersions";
 import { Backups } from "../components/Backups";
+import { EmergencyPath } from "../components/EmergencyPath";
 import { Recovery } from "../components/Recovery";
 import { MoveDialog } from "../components/MoveDialog";
 import { ReadAgain } from "../components/ReadAgain";
@@ -502,6 +503,7 @@ export function WorkloadDetail({ id }: { id: string }) {
       {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={data.adapter.actions ?? []} onAction={act} />}
       {!sandbox && <AppPublicEntries workload={w.id} canAct={canAct} start={flow.start} />}
       {!sandbox && <Recovery workload={w.id} canAct={canAct} onAction={act} />}
+      {!sandbox && <EmergencyPath workload={w.id} canAct={canAct} isAdmin={isAdmin} onStart={flow.start} />}
       {!sandbox && <AppVersions workload={w.id} canAct={canAct} onAction={act} />}
       {!sandbox && <Backups workload={w.id} canAct={canAct} onAction={act} />}
       <div className={consoleTarget ? "halves" : "grid"}>

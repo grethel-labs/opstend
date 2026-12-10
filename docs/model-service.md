@@ -198,6 +198,32 @@ never by an alias such as `subscription:high`: it tests each model itself and de
 It leaves out models the gateway's administrator hid or kept out of automatic choices,
 and tries the models the gateway rates highest first.
 
+## The emergency path
+
+While the local models are not available, applications you choose can be answered by a
+provider of the AI gateway. It is **off** until a person allows it, on the gateway's page
+under **Applications**, per application and local model or alias, with the providers in
+the order they are tried. An administrator approves the preview, which says what may
+leave and to whom. Only an application with a key of its own can be allowed (one whose
+adapter says it uses the AI model service); Zorec cannot, and no adapter or model can.
+
+The gateway holds the rules: it is down only by its own checks; only requests marked
+`X-Data-Class: shareable`, text without files or tools, small, with no recognised secret,
+within a budget, through its outbound proxy. OpsTend reads the grant back (a gateway
+that does not show it gets nothing), raises an incident while the path is in use or waits
+for your approval, writes its start and end to the audit log, and puts a grant in place
+again when the application gets a new key. One button switches every emergency path off.
+Removing the application ends its grant with its key.
+
+Subscriptions and cloud accounts are used under their provider's terms; what is sent is
+stored where the provider keeps it. Whether that is allowed for your data is your decision.
+A provider can only be named when the gateway may reach it (the addresses the catalog's
+gateway adapters already allow; OpsTend does not add others).
+
+**What was tried:** tests with a stand-in for the gateway's management API; the gateway's
+own rules in its repository against stand-ins. **Not tried:** a real outage, provider or
+account. It needs a gateway version with the path.
+
 ## Going back
 
 **Stop running the model service** prepares one job: Zorec stops using it (its
