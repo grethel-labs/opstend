@@ -84,19 +84,6 @@ Why not the service's one-off `inference fetch` before the start? It needs the
 application's volumes and network, which exist only once the application runs, and it
 would download the same file the service downloads itself at its first start.
 
-## Running the engine on another host
-
-Install **Inference Engine** (CPU) or **Inference Engine (Vulkan)** as an application
-on the engine host. Set **Certificate names** to include the address OpsTend uses to
-reach that host, choose the model and approve the job. Install **Inference Gateway
-(remote)** on a different host. OpsTend wires the gateway to the engine, provisions
-its key and certificate authority, and limits access to the engine ports to the hosts
-that need them. To use the gateway for Zorec, connect it on the **Zorec & AI** settings
-page when it has a model.
-
-If you move an engine, supply certificate names for its new address before reconnecting
-the gateway. The model service page separates gateway and engine status.
-
 ## Choosing a model
 
 For the host you choose, OpsTend offers each model of the table on each image that can
@@ -213,28 +200,24 @@ and tries the models the gateway rates highest first.
 
 ## Engine and gateway on different hosts
 
-An **AI engine** is an application of its own (`provides: [ai-engine]`); the gateway
-without a model of its own says it uses every engine of the fleet
-(`uses: [{slot: ai-engine, many: true}]`). Install the engine on the host that has the
-hardware, with the setting for the address clients use set to that host's address, and
-set up the gateway on another host. OpsTend reads the engine's certificate authority,
-gives the gateway one numbered set of address, key and authority per engine
-(`OPSTEND_AI_ENGINE_<n>_…`), and connects it again when an engine is added or removed.
+Install **Inference Engine** (CPU) or **Inference Engine (Vulkan)** as an application
+on the engine host. Set **Certificate names** to include the address OpsTend uses to
+reach that host, choose the model and approve the job. Install **Inference Gateway
+(remote)** on a different host. OpsTend wires the gateway to the engine, provisions
+its key and certificate authority, and limits access to the engine ports to the hosts
+that need them. To use the gateway for Zorec, connect it on the **Zorec & AI** settings
+page when it has a model.
 
-The engine's ports are published on the local network, so the firewall of its host lets
-only the hosts that use the engine open them, and OpsTend's controllers, which ask
-whether the keys are still accepted. An engine nobody uses is closed. This is set by
-OpsTend after the application is placed, on hosts that run OpsTend; every connection
-also needs TLS and a key.
+If you move an engine, supply certificate names for its new address before reconnecting
+the gateway. The model service page separates gateway and engine status.
 
-Limits: the engine's model server restarts when a key is added or switched off. After a
-move, the setting for the address clients use must be changed to the new host (OpsTend
-says so). The engine's size is its adapter's, not worked out from the model table, and
-the model service card does not install the engine itself.
+OpsTend gives the gateway a numbered TLS endpoint, key and certificate authority for
+each engine (`OPSTEND_AI_ENGINE_<n>_…`). It updates the connection when an engine is
+added or removed. The host firewall also allows OpsTend's controllers to check whether
+keys are accepted. When an engine has no consumers, its application ports are closed.
 
-**What was tried:** tests with stand-ins. **Not tried:** two real hosts, the firewall
-rules, a GPU. It needs an engine adapter from a release of the inference repository that
-has one; the catalog does not carry it yet.
+The engine restarts when a key is added or revoked. Its resource reservation comes
+from the engine adapter. The model service page shows the engine status separately.
 
 ## The emergency path
 

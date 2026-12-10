@@ -212,7 +212,7 @@ so the incident links to the model service card and a person installs it.
 
 Inference 1.2.0 supports engines installed separately from the gateway. OpsTend
 wires them for TLS, supplies gateway keys and limits access to the engine ports.
-A live two-node deployment used the [separate installation steps](model-service.md#running-the-engine-on-another-host).
+A live two-node deployment used the [separate installation steps](model-service.md#engine-and-gateway-on-different-hosts).
 The combined setup wizard and automatic certificate renewal on moves are still planned.
 
 - **A slot `ai-engine`** (`system_services.Slot`, title "AI engine"), provided by engine
