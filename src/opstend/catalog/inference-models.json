@@ -1,9 +1,4 @@
 {
-  "_vendored": [
-    "Vendored unchanged from https://github.com/grethel-labs/inference, release 1.1.0 (asset models-table.json),",
-    "models/table.json at commit dad0817e08dc6febf19dc7f33b918319159d0375; only this key was added.",
-    "Replace it as a whole with the copy of a later release; do not edit it here."
-  ],
   "schema": 1,
   "models": [
     {

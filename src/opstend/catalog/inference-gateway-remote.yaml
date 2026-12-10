@@ -1,20 +1,26 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.1.0 (asset opstend-inference-gateway-remote.yaml),
-# integration/opstend/inference-gateway-remote.yaml at commit dad0817e08dc6febf19dc7f33b918319159d0375.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.2.0 (asset opstend-inference-gateway-remote.yaml),
+# integration/opstend/inference-gateway-remote.yaml at commit d7164038197e4f4815e4d14f08ebf4c293b2c47c.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
-# OpsTend adapter for the AI gateway without local models: subscriptions and cloud APIs. See README.md beside
+# OpsTend adapter for the AI gateway alone: subscriptions, cloud APIs, and engines of the fleet. See README.md beside
 # this file. The images are set by the release workflow (by digest) when a version is
 # published; this file names what the next release builds.
 id: inference-gateway-remote
-name: AI gateway (no local models)
-version: "1.1.0"
+name: AI gateway (engines elsewhere)
+version: "1.2.0"
 description: One OpenAI-compatible API for your own subscriptions (ChatGPT through Codex, Gemini, Ollama) and cloud APIs with a key, with a management page.
 category: ai
 homepage: https://github.com/grethel-labs/inference
 provides: [ai-model]
+# Every engine of the fleet (inference-engine, inference-engine-vulkan): local models.
+# Without one the gateway offers subscriptions and cloud only.
+uses:
+  - {slot: ai-engine, required: false, many: true, service: gateway}
+prefers:
+  apart_from: [{slot: ai-engine}]
 services:
   - name: gateway
-    image: ghcr.io/grethel-labs/inference-gateway:1.1.0@sha256:2cfa0f8c32ab864b2c1d499d8e5fe4d4d031e23dea5cb28132ab82e108783ee7
+    image: ghcr.io/grethel-labs/inference-gateway:1.2.0@sha256:704a2dfc9dacd45fc3943a6d2e779bfc7a25de358b71715dcb0e088e03c5bcfa
     ports: [{container: 9445, exposure: lan}]
     volumes:
       - {name: gateway-state, path: /data/state, backup: true}
@@ -34,7 +40,7 @@ settings:
   - name: default_scope
     label: Models listed by default
     type: select
-    options: [subscription, cloud]
+    options: [local, subscription, cloud]
     default: cloud
     env: GATEWAY_DEFAULT_SCOPE
     service: gateway
@@ -42,7 +48,7 @@ settings:
   - name: key_scope
     label: Models the API key may use
     type: select
-    options: [subscription, cloud]
+    options: [local, subscription, cloud]
     default: cloud
     env: GATEWAY_KEY_SCOPE
     service: gateway
@@ -147,6 +153,19 @@ actions:
     help: Takes the client's name as its argument. The key is refused from the next request on, with no restart; no other key is touched. A name without a key is no error.
     service: gateway
     command: [gateway, client-key-revoke]
+  - id: emergency-status
+    label: Show the emergency path
+    help: Whether it is on, which applications may use it, which providers are approved and whether it is in use now.
+    service: gateway
+    command: [gateway, emergency-status]
+  - id: emergency-on
+    label: Switch the emergency path on
+    service: gateway
+    command: [gateway, emergency-on]
+  - id: emergency-off
+    label: Switch the emergency path off for every application
+    service: gateway
+    command: [gateway, emergency-off]
 update: patch
 architectures: [amd64, arm64]
 notes:
