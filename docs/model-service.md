@@ -19,7 +19,7 @@ see [your own model server](#your-own-model-server).
 
 ## What ships with OpsTend
 
-Release **1.2.0** of the service, vendored unchanged into `src/opstend/catalog/`:
+Release **1.2.1** of the service, vendored unchanged into `src/opstend/catalog/`:
 
 - `inference.yaml`: the CPU image, amd64 and arm64.
 - `inference-vulkan.yaml`: the Vulkan image, for a GPU passed in as a render node (AMD or
@@ -213,8 +213,9 @@ the gateway. The model service page separates gateway and engine status.
 
 OpsTend gives the gateway a numbered TLS endpoint, key and certificate authority for
 each engine (`OPSTEND_AI_ENGINE_<n>_…`). It updates the connection when an engine is
-added or removed. The host firewall also allows OpsTend's controllers to check whether
-keys are accepted. When an engine has no consumers, its application ports are closed.
+added or removed. The gateway's outbound proxy opens TLS tunnels to the wired engine's
+API and control ports. The engine host's firewall also lets OpsTend's controllers
+check whether keys are accepted. Only controllers can reach an engine with no consumers.
 
 The engine restarts when a key is added or revoked. Its resource reservation comes
 from the engine adapter. The model service page shows the engine status separately.

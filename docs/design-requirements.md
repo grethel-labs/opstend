@@ -210,7 +210,7 @@ so the incident links to the model service card and a person installs it.
 
 ## 4. Step 1b: the engine as a service of its own
 
-Inference 1.2.0 supports engines installed separately from the gateway. OpsTend
+Starting with Inference 1.2.1, the gateway can reach separate engines through the OpsTend proxy. OpsTend
 wires them for TLS, supplies gateway keys and limits access to the engine ports.
 A live two-node deployment used the [separate installation steps](model-service.md#engine-and-gateway-on-different-hosts).
 The combined setup wizard and automatic certificate renewal on moves are still planned.
