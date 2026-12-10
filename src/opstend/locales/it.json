@@ -3785,5 +3785,9 @@
  "Let {app} use the emergency path of {gateway}: while {alias} is not available there, requests that {app} marks as shareable may go to {providers}, in this order. Text only, without files or tools, within a budget. What is sent leaves this fleet: subscriptions and cloud accounts are used under their provider's terms, and the decision is yours.": "Consenti a {app} di usare il percorso di emergenza di {gateway}: finché {alias} non è disponibile lì, le richieste che {app} marca come condivisibili possono andare a {providers}, in quest'ordine. Solo testo, senza file né strumenti, entro un budget. Ciò che viene inviato lascia questa flotta: abbonamenti e account cloud si usano secondo le condizioni del loro fornitore, e la decisione è tua.",
  "{name} waits for your approval for {alias}.": "{name} aspetta la tua approvazione per {alias}.",
  "While the local models are not available, applications you allow can be answered by a provider. Only requests they mark as shareable, text only, within a budget. Everything else gets an error.": "Finché i modelli locali non sono disponibili, le applicazioni consentite possono ricevere risposta da un fornitore. Solo le richieste che marcano come condivisibili, solo testo, entro un budget. Tutto il resto riceve un errore.",
- "The outage changed. Read the gateway again before approving.": "Il disservizio è cambiato. Controlla di nuovo il gateway prima di approvare."
+ "The outage changed. Read the gateway again before approving.": "Il disservizio è cambiato. Controlla di nuovo il gateway prima di approvare.",
+ "Show the emergency path": "Mostra il percorso di emergenza",
+ "Switch the emergency path off for every application": "Disattiva il percorso di emergenza per tutte le applicazioni",
+ "Switch the emergency path on": "Attiva il percorso di emergenza",
+ "Whether it is on, which applications may use it, which providers are approved and whether it is in use now.": "Mostra se il percorso è attivo, quali applicazioni possono usarlo, quali fornitori sono approvati e se è in uso."
 }

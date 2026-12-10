@@ -3785,5 +3785,9 @@
  "Let {app} use the emergency path of {gateway}: while {alias} is not available there, requests that {app} marks as shareable may go to {providers}, in this order. Text only, without files or tools, within a budget. What is sent leaves this fleet: subscriptions and cloud accounts are used under their provider's terms, and the decision is yours.": "Autoriser {app} à utiliser la voie de secours de {gateway} : tant que {alias} n'y est pas disponible, les requêtes que {app} marque comme partageables peuvent aller à {providers}, dans cet ordre. Du texte seulement, sans fichiers ni outils, dans la limite d'un budget. Ce qui est envoyé quitte ce parc : les abonnements et comptes cloud sont utilisés selon les conditions de leur fournisseur, et la décision vous revient.",
  "{name} waits for your approval for {alias}.": "{name} attend votre approbation pour {alias}.",
  "While the local models are not available, applications you allow can be answered by a provider. Only requests they mark as shareable, text only, within a budget. Everything else gets an error.": "Tant que les modèles locaux sont indisponibles, les applications autorisées peuvent obtenir une réponse d'un fournisseur. Seules les requêtes qu'elles marquent partageables, du texte seulement, dans la limite d'un budget. Tout le reste reçoit une erreur.",
- "The outage changed. Read the gateway again before approving.": "La panne a changé. Consultez à nouveau la passerelle avant de donner votre accord."
+ "The outage changed. Read the gateway again before approving.": "La panne a changé. Consultez à nouveau la passerelle avant de donner votre accord.",
+ "Show the emergency path": "Afficher la voie de secours",
+ "Switch the emergency path off for every application": "Désactiver la voie de secours pour toutes les applications",
+ "Switch the emergency path on": "Activer la voie de secours",
+ "Whether it is on, which applications may use it, which providers are approved and whether it is in use now.": "Indique si la voie est activée, quelles applications peuvent l’utiliser, quels fournisseurs sont approuvés et si elle est en cours d’utilisation."
 }

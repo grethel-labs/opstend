@@ -3785,5 +3785,9 @@
  "Let {app} use the emergency path of {gateway}: while {alias} is not available there, requests that {app} marks as shareable may go to {providers}, in this order. Text only, without files or tools, within a budget. What is sent leaves this fleet: subscriptions and cloud accounts are used under their provider's terms, and the decision is yours.": "{app} den Notfallweg von {gateway} erlauben: Solange {alias} dort nicht verfügbar ist, dürfen Anfragen, die {app} als teilbar markiert, in dieser Reihenfolge an {providers} gehen. Nur Text, ohne Dateien und Werkzeuge, im Rahmen eines Budgets. Was gesendet wird, verlässt diese Flotte: Abos und Cloud-Konten werden zu den Bedingungen ihres Anbieters genutzt, und die Entscheidung liegt bei dir.",
  "{name} waits for your approval for {alias}.": "{name} wartet für {alias} auf deine Freigabe.",
  "While the local models are not available, applications you allow can be answered by a provider. Only requests they mark as shareable, text only, within a budget. Everything else gets an error.": "Solange die lokalen Modelle nicht verfügbar sind, können erlaubte Anwendungen von einem Anbieter beantwortet werden. Nur Anfragen, die sie als teilbar markieren, nur Text, im Rahmen eines Budgets. Alles andere bekommt einen Fehler.",
- "The outage changed. Read the gateway again before approving.": "Die Störung hat sich geändert. Lies die Daten des Gateways erneut, bevor du zustimmst."
+ "The outage changed. Read the gateway again before approving.": "Die Störung hat sich geändert. Lies die Daten des Gateways erneut, bevor du zustimmst.",
+ "Show the emergency path": "Notfallweg anzeigen",
+ "Switch the emergency path off for every application": "Notfallweg für alle Anwendungen ausschalten",
+ "Switch the emergency path on": "Notfallweg einschalten",
+ "Whether it is on, which applications may use it, which providers are approved and whether it is in use now.": "Ob er eingeschaltet ist, welche Anwendungen ihn nutzen dürfen, welche Anbieter freigegeben sind und ob er gerade genutzt wird."
 }
