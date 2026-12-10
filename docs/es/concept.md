@@ -127,8 +127,8 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 
 - Vista previa, aprobación (tuya o de tu política), ejecución, comprobación y reversión para cada cambio, con un registro a prueba de manipulaciones.
 - Reglas de automatización con presupuestos, pausas, ventanas de mantenimiento y un interruptor de emergencia.
-- Zorec explica, muestra, rellena y prepara tareas, con modelos locales o proveedores en la nube, y con los permisos que elijas. Los modelos que pueden llamar a herramientas consultan los hechos por sí mismos, con las mismas herramientas que reciben otros programas de IA; cada cambio es un botón que pulsas y luego apruebas.
-- Otros programas de IA se conectan mediante el Model Context Protocol, versión actual y anteriores, para consultar, preguntar a Zorec y preparar tareas; no pueden aprobar ninguna ni ver un secreto.
+- Zorec explica, muestra, rellena y prepara tareas, con modelos locales o proveedores en la nube, y con los permisos que elijas. Los modelos que pueden llamar a herramientas consultan los hechos por sí mismos, con las mismas herramientas que reciben otros programas de IA. Zorec guía a los administradores al añadir, editar y quitar hosts.
+- Otros programas de IA se conectan mediante el Model Context Protocol, versión actual y anteriores, para consultar, preguntar a Zorec y preparar tareas; no pueden aprobar ninguna ni ver un secreto. Con la automatización completa, la política del servidor puede autorizar cambios mediante HTTP o MCP con un permiso para la operación y el host concretos.
 - El inicio de sesión puede exigir un segundo factor de una aplicación de autenticación, con códigos de recuperación.
 - Tu teléfono recibe avisos de problemas y decisiones pendientes: en el navegador (Web Push), por ntfy, por correo electrónico o con un webhook; un cambio pendiente se puede aprobar directamente desde el mensaje, una vez, mediante un enlace firmado.
 - Cada persona tiene su propia cuenta (observador, operador o administrador); los cambios en una cuenta valen al momento en todos los nodos.

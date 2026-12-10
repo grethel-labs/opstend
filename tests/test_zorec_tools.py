@@ -329,3 +329,21 @@ def test_a_model_that_is_not_there_is_said_so_not_a_server_error(client):
     model.script = [ProviderError("gone")]
     got = ask(client, "Sing me a song")
     assert got["state"] == "offline" and "gone" in got["text"]
+
+
+def test_zorec_guides_host_management_in_the_admin_app(client):
+    address = "192.0.2.41"
+    node_id = "node-pi-sensor"
+    model = Model(
+        asks(("guide_add_host", {"address": address, "user": "lab", "name": "new-node"})),
+        Reply("Confirm the SSH fingerprint, then sign in using the form.", "m"),
+        asks(("guide_edit_or_remove_host", {"node": node_id, "operation": "remove"})),
+        Reply("Read the removal preview.", "m"),
+    )
+    client.use(model)
+    before = len(client.get("/api/jobs").json())
+    (add,) = ask(client, f"Help me add a new host at {address}")["ui"]
+    assert add["target"] == f"#/infra/add?address={address}&user=lab&name=new-node&where=lan"
+    (remove,) = ask(client, "Help me remove the sensor node")["ui"]
+    assert remove["target"] == f"#/cluster?node={node_id}&operation=remove"
+    assert len(client.get("/api/jobs").json()) == before

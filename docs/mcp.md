@@ -47,12 +47,12 @@ Browsers and programs that trusted the old certificate must then trust the new o
 | --- | --- |
 | Read the state of systems, VMs and containers, applications, backups, network, security findings, updates, jobs, events and the cluster | Approve or reject any job, its own included |
 | Ask Zorec, or hand it a task ([Zorec in other agent systems](agents.md)) | See or set a password, key or any other secret |
-| With *prepare*: prepare jobs for applications, VMs and containers, update rollouts and network fixes. They wait until a person approves them | Install applications or change their settings (these take passwords), add or remove machines, manage users or tokens, open consoles, change settings |
+| With *prepare*: prepare jobs for applications, VMs and containers, update rollouts and network fixes. They wait until a person approves them. A separate [host management grant](#manage-hosts) can authorize host changes | Install applications or change their settings (these take passwords), manage users or tokens, open consoles, change settings |
 
 These rules do not depend on the model behaving well:
 
 - An AI access works **only** on `/mcp` (and on `/a2a`, [Zorec as an A2A agent](agents.md)).
-  The REST API refuses it, so there is no other route to the approval.
+  The REST API refuses AI sessions at the human approval endpoints.
 - Each tool is a REST request made with the rights of that access, so the same checks
   apply as in the web app. An AI session never has more than the operator role, and the
   routes that approve refuse it even if a tool for them were ever added.
@@ -63,10 +63,33 @@ These rules do not depend on the model behaving well:
 **Text from your fleet is untrusted.** Names of devices, containers and services come
 from the network and may contain text written to steer a model. OpsTend tells the
 program to treat results as data, but cannot make another program obey. The rules above
-limit what a misled model could do through OpsTend: look, and prepare jobs that a person
-reads before approving. What that program does with its **other** tools is outside
+limit what a misled model could do through OpsTend. Each call needs the access’s
+permissions, and automatic host changes need a grant for that operation and exact target. What that program does with its **other** tools is outside
 OpsTend's control, so give it only what it needs, and read a prepared job before you
 approve it.
+
+
+## Manage hosts
+
+An administrator can add a **Host management grant** when creating an operator API
+token or AI access in **Settings → API**. Each grant names the operation and its exact
+target. Use the SSH address for `add` and the cluster node ID for `edit` or `remove`.
+Editing can change the OpsTend node name and controller eligibility. Removing a node
+revokes its cluster membership.
+
+Send the request to the cluster leader via `POST /api/cluster/host-changes` with an API
+token or use `prepare_host_change` over MCP with AI access. The same grant can be used
+with Zorec via `ask_zorec` over MCP or `POST /api/zorec/agent` with an API token,
+with `prepare: true`. Each operation returns a job and its state. In **Full automation**
+the policy can authorize the job within the maintenance window, budget and kill switch.
+Otherwise an administrator approves the preview in OpsTend.
+
+For Linux onboarding, an administrator submits the verified SSH fingerprint, the
+target token's ID, and the SSH credentials to `POST /api/onboarding/bootstrap` over HTTPS.
+Use the returned `credential` reference in the add request. The reference is bound to
+that token and address, is kept on the leader for 30 minutes, and is consumed at
+installation. If the leader changes or the approval or window takes longer, stage
+the credentials again and submit a fresh request.
 
 ## Zorec uses the same tools
 
@@ -89,8 +112,8 @@ before: a compact copy of the fleet state goes with the question.
 ## Tools
 
 Names, descriptions and input schemas come from the server (`tools/list`); the list
-depends on the access's rights. Tools whose names start with `prepare_` only prepare a
-job. Tools that return lists take `search` and `limit`. Very large results are cut, and
+depends on the access's rights. Tools whose names start with `prepare_` submit a job. Each job requires
+human or server policy authorization. Tools that return lists take `search` and `limit`. Very large results are cut, and
 say so. The list lives in one place, `src/opstend/ai_tools/catalog.py`.
 
 ## Tested

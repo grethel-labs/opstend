@@ -46,6 +46,7 @@ class LinuxRequest:
     vpn_address: str | None = None  # connected: the host's address in your VPN
     # External hosts: "managed" only carries out; "member" may vote and take over apps.
     trust: str = "managed"
+    name: str = ""
 
 
 def external_labels(trust: str) -> list[str]:
@@ -120,9 +121,12 @@ def check_requirements(f: HostFacts) -> None:
 
 
 def unique_name(hostname: str, taken: set[str]) -> str:
-    name, n = hostname, 2
-    while name in taken:
-        name, n = f"{hostname}-{n}", n + 1
+    taken = {name.casefold() for name in taken}
+    hostname = re.sub(r"[^a-zA-Z0-9-]", "-", hostname).strip("-") or "host"
+    name, n = hostname[:39], 2
+    while name.casefold() in taken:
+        suffix = f"-{n}"
+        name, n = f"{hostname[: 39 - len(suffix)]}{suffix}", n + 1
     return name
 
 
@@ -269,7 +273,10 @@ async def add_linux_host(
             await session.run("true", root=True)
         facts = parse_facts((await session.run(CHECK, root=True, timeout=60)).stdout)
         check_requirements(facts)
-        name = unique_name(facts.hostname, cluster.node_names())
+        taken = cluster.node_names()
+        name = req.name or unique_name(facts.hostname, taken)
+        if name.casefold() in {item.casefold() for item in taken}:
+            raise RuntimeError(tr("The node name {name} is already in use.", name=name))
         return f"{facts.os} · {facts.arch} · {facts.init}"
 
     try:

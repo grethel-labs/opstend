@@ -11,6 +11,7 @@ import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlencode
 
 from mcp import Client, types
 from starlette.types import ASGIApp
@@ -52,9 +53,18 @@ class Toolbox:
         could do; nothing is prepared.
         """
         self.app = app
+        self.is_admin = person.role == Role.ADMIN and not person.ai
         most = min(person.role, Role.OPERATOR, key=RANK.__getitem__)
         self.session = Session(
-            "", f"zorec:{person.user}", person.name, most, "", 0, lang=person.lang, ai=True
+            "",
+            f"zorec:{person.user}",
+            person.name,
+            most,
+            "",
+            0,
+            lang=person.lang,
+            ai=True,
+            host_access=person.host_access,
         )
         self.note = server.audit_with(record)
         self.prepare = prepare
@@ -65,7 +75,7 @@ class Toolbox:
 
     def changing(self) -> list[Tool]:
         if self.propose_only:  # they only record a proposal, so the role does not matter
-            return [tool for tool in FOR_ZOREC if tool.changes]
+            return [tool for tool in FOR_ZOREC if tool.changes and not tool.host_access]
         return [tool for tool in server.allowed(self.session, FOR_ZOREC) if tool.changes]
 
     def client(self, local: Sequence[server.Local]) -> Client:
@@ -135,7 +145,9 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
                 )
             return "The person now has a button for this. Nothing has happened yet."
 
-        if agent and toolbox.prepare is not None:
+        if tool.host_access:
+            lead = ""
+        elif agent and toolbox.prepare is not None:
             lead = (
                 "Prepares a job now and returns its id, or why it could not be prepared. "
                 "The job waits until a person approves it in OpsTend. "
@@ -157,7 +169,9 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
     return [make(tool) for tool in toolbox.changing()]
 
 
-def app_tools(found: Collected, kinds: tuple[str, ...]) -> list[server.Local]:
+def app_tools(
+    found: Collected, kinds: tuple[str, ...], *, host_guidance: bool = False
+) -> list[server.Local]:
     """Zorec acting in the web app: open a page, point, fill in, draw."""
 
     def add(kind: str, target: str = "", value: str = "", label: str = "") -> str:
@@ -175,7 +189,7 @@ def app_tools(found: Collected, kinds: tuple[str, ...]) -> list[server.Local]:
         return add("navigate", target, label=_text(a.get("label"), 120))
 
     text = {"type": "string"}
-    return [
+    tools = [
         _own(
             "open_page",
             "Open a page of OpsTend.",
@@ -207,6 +221,60 @@ def app_tools(found: Collected, kinds: tuple[str, ...]) -> list[server.Local]:
             ),
         ),
     ]
+    if host_guidance:
+
+        def add_host(args: dict[str, Any]) -> str:
+            query = {
+                name: _text(args[name], 253)
+                for name in ("address", "hostname", "user", "name")
+                if args.get(name)
+            }
+            query["where"] = "external" if args.get("external") is True else "lan"
+            return add("navigate", "#/infra/add?" + urlencode(query))
+
+        def cluster_host(args: dict[str, Any]) -> str:
+            operation = args["operation"]
+            if operation not in {"edit", "remove"}:
+                raise bridge.ToolError("operation must be edit or remove")
+            query = {"node": _text(args["node"], 128), "operation": operation}
+            if operation == "edit":
+                if args.get("name"):
+                    query["name"] = _text(args["name"], 39)
+                if isinstance(args.get("controller"), bool):
+                    query["controller"] = str(args["controller"]).lower()
+            return add("navigate", "#/cluster?" + urlencode(query))
+
+        tools += [
+            _own(
+                "guide_add_host",
+                "Open the add-host wizard and prefill public details supplied by the user. "
+                "Tell the user to confirm the SSH fingerprint and enter credentials in the form.",
+                {
+                    "address": text,
+                    "hostname": text,
+                    "user": text,
+                    "name": text,
+                    "external": {"type": "boolean"},
+                },
+                [],
+                add_host,
+            ),
+            _own(
+                "guide_edit_or_remove_host",
+                "Open the edit or removal dialog for an existing cluster node. Use its "
+                "exact ID from fleet data or the cluster tools. The administrator checks "
+                "the details and confirms in the dialog.",
+                {
+                    "node": text,
+                    "operation": {"type": "string", "enum": ["edit", "remove"]},
+                    "name": text,
+                    "controller": {"type": "boolean"},
+                },
+                ["node", "operation"],
+                cluster_host,
+            ),
+        ]
+    return tools
 
 
 def command_tool(

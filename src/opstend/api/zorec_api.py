@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -255,13 +255,17 @@ def routes(
 
     @app.post("/api/zorec/agent")
     async def ask_for_an_agent(body: AgentAsk, s: Any = Depends(viewer)) -> Any:
-        """Zorec as an agent for other AI programs (MCP `ask_zorec`, A2A). Only an AI access
-        reaches it. Answers what the access may see; with `prepare` and an access that may
-        prepare changes, the jobs Zorec proposes are prepared and wait for a person's
-        approval. At most 20 questions per access in 5 minutes.
+        """Ask Zorec as an AI access over MCP or A2A, or as a scoped REST host-management
+        token. With `prepare`, Zorec can submit jobs within the caller's permissions.
+        Host requests can run under server policy. Ordinary requests wait for approval.
+        At most 20 questions per access in 5 minutes.
         """
         if not s.ai:
-            raise HTTPException(403, tr("This is for AI programs. People ask Zorec in the app."))
+            if not s.api_token_id or not s.host_access:
+                raise HTTPException(
+                    403, tr("This is for AI programs. People ask Zorec in the app.")
+                )
+            s = replace(s, ai=True, via="api")
         if not rt.ai.allowed(Capability.AGENTS):
             raise HTTPException(
                 403,

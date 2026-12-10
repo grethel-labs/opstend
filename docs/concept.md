@@ -125,8 +125,8 @@ project's single source of truth, and it only counts what runs on real systems.
 
 - Preview, approval (by you or your policy), execution, check and rollback for every change, with a tamper-evident log.
 - Automation rules with budgets, pauses, maintenance windows and a kill switch.
-- Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose. Models that can call tools look facts up themselves, through the same tools other AI programs get; every change is a button you press and then approve.
-- Other AI programs connect over the Model Context Protocol, current and earlier versions, to look, ask Zorec and prepare jobs; they cannot approve one or see a secret.
+- Zorec explains, shows, fills in and prepares jobs, with local models or cloud providers, and with permissions you choose. Models that can call tools look facts up themselves, through the same tools other AI programs get. Zorec guides administrators through adding, editing and removing hosts.
+- Other AI programs connect over the Model Context Protocol, current and earlier versions, to look, ask Zorec and prepare jobs; they cannot approve one or see a secret. With Full automation and a grant for the exact operation and host, server policy can authorize host changes through HTTP or MCP.
 - Signing in can require a second factor from an authenticator app, with recovery codes.
 - Your phone hears about problems and waiting decisions - in the browser (Web Push), through ntfy, by e-mail or a webhook; a waiting change can be approved right from the message, once, through a signed link.
 - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.

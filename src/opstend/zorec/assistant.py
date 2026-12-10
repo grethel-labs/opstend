@@ -182,7 +182,10 @@ UI_RULES = """- You can act in the app. After your answer you may add a fenced b
  {{"kind": "fill", "target": "<field from page.fields>", "value": "..."}},
  {{"kind": "diagram", "value": "@startuml ... @enduml", "label": "..."}}]
 ```
-Pages: {pages}. Use only element keys and fields listed in page data. Diagrams are PlantUML."""
+Pages: {pages}. For host guidance, an administrator can use #/infra/add?where=lan&address=<address>&user=<ssh-user>&name=<node-name>,
+or #/cluster?operation=edit&node=<exact-node-id> (also operation=remove). URL-encode parameters.
+Never ask for SSH credentials in chat. Use only element keys and fields listed in page data.
+Diagrams are PlantUML."""
 
 PAGES = "#/ (operations), #/infra, #/apps, #/apps/new, #/network, #/network/topology, #/security, #/updates, #/jobs, #/cluster, #/settings"
 
@@ -1002,10 +1005,15 @@ class Zorec:
                 rules.append(TOOL_EDIT_RULE)
             else:
                 rules.append(TOOL_AGENT_LOOK_RULE if toolbox.propose_only else TOOL_AGENT_EDIT_RULE)
+                if toolbox.session.host_access:
+                    rules.append(
+                        "For scoped host changes, use prepare_host_change. Report the returned "
+                        "job state. Ask for a staged credential reference for onboarding."
+                    )
         else:
             rules.append(TOOL_READ_RULE)
         if self.can(Capability.GUIDE):
-            local += app_tools(found, UI_KINDS)
+            local += app_tools(found, UI_KINDS, host_guidance=toolbox.is_admin)
             rules.append(TOOL_UI_RULE.format(pages=PAGES))
         if self.can(Capability.EXECUTE) and self.run_mode != "off":
             local.append(command_tool(found, self.run_mode, self.kill_switch, mode == Mode.EDIT))

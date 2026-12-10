@@ -252,6 +252,10 @@ class Engine:
         blob = json.dumps(facts, sort_keys=True, default=str)
         return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
+    def preview_matches(self, job: Job) -> bool:
+        """Whether the facts still match the approved preview."""
+        return self._fingerprint(job) == job.fingerprint
+
     async def preview(self, job: Job, *, auto_approve: bool = False) -> Job:
         if job.idempotency_key:
             for existing in self.list(open_only=True):
@@ -281,10 +285,9 @@ class Engine:
         job = self.get(job_id)
         if job.state != JobState.AWAITING_APPROVAL:
             raise JobError(f"job is {job.state}, not awaiting approval")
-        current = self._fingerprint(job)
         if fingerprint is not None and fingerprint != job.fingerprint:
             raise JobError("approval refers to a different preview")
-        if current != job.fingerprint:
+        if not self.preview_matches(job):
             job.state = JobState.REJECTED
             job.message = tr("The target changed after the preview. Create a new preview.")
             await self._save(job)

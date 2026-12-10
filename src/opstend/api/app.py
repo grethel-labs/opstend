@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.routing import Route
@@ -85,6 +87,7 @@ from opstend.i18n import tr, trn
 from opstend.network import graph as netgraph
 from opstend.network import modules as network_modules
 from opstend.network import plantuml
+from opstend.onboarding import host_changes
 from opstend.runtime import Runtime
 from opstend.secrets import NotReady
 from opstend.security import fleet as security_scan
@@ -124,6 +127,11 @@ class FirstAdmin(Login):
 
 
 class NewToken(BaseModel):
+    host_grants: list[host_changes.Grant] = Field(
+        default_factory=list,
+        max_length=50,
+        description="Explicit host-management operations and exact node IDs or SSH targets.",
+    )
     name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$")
     role: Role = Role.OPERATOR
     days: int = Field(default=90, ge=0, le=730, description="0: does not expire")
@@ -328,6 +336,24 @@ def build_app(rt: Runtime) -> FastAPI:
         redoc_url=None,
         openapi_url="/api/openapi.json",
     )
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(request: Request, exc: RequestValidationError) -> Response:
+        if request.url.path not in {
+            "/api/onboarding/bootstrap",
+            "/api/onboarding/linux",
+            "/api/onboarding/linux/name",
+        }:
+            return await request_validation_exception_handler(request, exc)
+        return JSONResponse(
+            {
+                "detail": [
+                    {"loc": error["loc"], "type": error["type"], "msg": error["msg"]}
+                    for error in exc.errors()
+                ]
+            },
+            status_code=422,
+        )
 
     @app.exception_handler(JobError)
     async def job_refused(_request: Request, exc: JobError) -> JSONResponse:
@@ -837,6 +863,8 @@ def build_app(rt: Runtime) -> FastAPI:
             raise HTTPException(403, tr("Your role does not allow this. Ask an administrator."))
         if body.kind == "ai" and body.role == Role.ADMIN:
             raise HTTPException(422, tr("An AI access can read, or also prepare jobs."))
+        if body.host_grants and body.role == Role.VIEWER:
+            raise HTTPException(422, tr("This access may only look."))
         if any(t["name"] == body.name for t in rt.store.list("api_token")):
             raise HTTPException(409, tr("There is already a token with this name."))
         value, token_id, public = new_api_token()
@@ -850,6 +878,11 @@ def build_app(rt: Runtime) -> FastAPI:
             "created_at": now,
             "expires": now + body.days * 86400 if body.days else None,
             "kind": body.kind,
+            **(
+                {"host_grants": [grant.model_dump() for grant in body.host_grants]}
+                if body.host_grants
+                else {}
+            ),
         }
         await rt.write({"op": "put", "kind": "api_token", "id": token_id, "data": record})
         rt.audit.record(
@@ -1597,6 +1630,28 @@ def build_app(rt: Runtime) -> FastAPI:
                 )
             )
         return {"blockers": blockers, "warnings": warnings, "possible": possible}
+
+    @app.post("/api/cluster/host-changes")
+    async def change_host(body: host_changes.Request, s: Session = Depends(operator)) -> Any:
+        """Prepare a typed add, edit or remove request. A scoped token under Full automation
+        can run the request under policy. An SSH credential reference is needed for add.
+        """
+        if not s.api_token_id and (s.ai or s.role != Role.ADMIN):
+            raise HTTPException(403, tr("Only administrators can approve this."))
+        if (s.api_token_id or body.operation == "add") and (
+            rt.raft.leader_id != rt.config.node.id or rt.island.active
+        ):
+            raise HTTPException(409, tr("Send the host change request to the cluster leader."))
+        try:
+            return dump(await rt.host_changes.prepare(body, s))
+        except PermissionError as exc:
+            raise HTTPException(
+                403, tr("This access has no grant for this host operation.")
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(422, tr("The host change request has conflicting fields.")) from exc
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/cluster/nodes/{node_id}/controller")
     async def controller_effects(

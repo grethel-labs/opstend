@@ -127,8 +127,8 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 
 - Aperçu, approbation (par vous ou votre règle), exécution, vérification et annulation pour chaque modification, avec un journal infalsifiable.
 - Règles d'automatisation avec budgets, pauses, fenêtres de maintenance et arrêt d'urgence.
-- Zorec explique, montre, remplit et prépare des tâches, avec des modèles locaux ou des fournisseurs cloud, et avec les autorisations que vous choisissez. Les modèles capables d'appeler des outils consultent eux-mêmes les faits, par les mêmes outils que les autres programmes d'IA ; chaque modification est un bouton sur lequel vous appuyez puis que vous approuvez.
-- D'autres programmes d'IA se connectent par le Model Context Protocol, versions actuelle et précédentes, pour consulter, interroger Zorec et préparer des tâches ; ils ne peuvent pas en approuver une ni voir un secret.
+- Zorec explique, montre, remplit et prépare des tâches, avec des modèles locaux ou des fournisseurs cloud, et avec les autorisations que vous choisissez. Les modèles capables d'appeler des outils consultent eux-mêmes les faits, par les mêmes outils que les autres programmes d'IA. Zorec guide les administrateurs pour ajouter, modifier et retirer des hôtes.
+- D'autres programmes d'IA se connectent par le Model Context Protocol, versions actuelle et précédentes, pour consulter, interroger Zorec et préparer des tâches ; ils ne peuvent pas en approuver une ni voir un secret. En automatisation complète, la politique du serveur peut autoriser des modifications d’hôte via HTTP ou MCP avec une autorisation pour l’opération et l’hôte concernés.
 - La connexion peut exiger un second facteur d'une application d'authentification, avec des codes de récupération.
 - Votre téléphone est averti des problèmes et des décisions en attente - dans le navigateur (Web Push), par ntfy, par e-mail ou par un webhook ; une modification en attente peut être approuvée directement depuis le message, une fois, par un lien signé.
 - Chacun a son propre compte (lecteur, opérateur ou administrateur) ; les modifications d'un compte valent immédiatement sur chaque nœud.

@@ -103,6 +103,12 @@ existing once the machine is set up.
   service. If there is none, it creates one on the best-placed node (wired, fast link,
   free capacity; the reasons are shown) and then connects the new host to it.
 
+Zorec can open the page from chat and fill in known addresses and SSH usernames. The
+OpsTend node name defaults to the short hostname. To review or change it first, choose
+**Suggest a node name**. In **Cluster and roles**, Zorec can open the edit or removal
+dialog for a node. Review and confirm the preview in the app. Scripts and AI programs
+can use [grants for a host operation](mcp.md#manage-hosts).
+
 Passwords and private keys are used for that one task. They are never stored. You can
 also copy a one-line command and run it on the host yourself.
 

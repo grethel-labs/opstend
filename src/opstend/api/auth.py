@@ -80,6 +80,8 @@ class Session:
     agent: str = ""
     via: str = ""
     origin: str = ""
+    api_token_id: str = ""
+    host_access: bool = False
 
 
 @dataclass
@@ -195,4 +197,6 @@ def api_token_session(
         role=role,
         csrf="",
         expires=0,
+        api_token_id=str(record["id"]),
+        host_access=bool(record.get("host_grants")) and owner.get("role") == Role.ADMIN,
     )

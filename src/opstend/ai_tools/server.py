@@ -41,7 +41,11 @@ Note = Callable[[Session, str, dict[str, Any], bool], None]
 
 
 def allowed(session: Session, tools: Sequence[Tool]) -> list[Tool]:
-    return [tool for tool in tools if RANK[session.role] >= RANK[tool.role]]
+    return [
+        tool
+        for tool in tools
+        if RANK[session.role] >= RANK[tool.role] and (not tool.host_access or session.host_access)
+    ]
 
 
 def spec(tool: Tool) -> types.Tool:
@@ -53,7 +57,7 @@ def spec(tool: Tool) -> types.Tool:
         annotations=types.ToolAnnotations(
             title=tool.title,
             read_only_hint=not (tool.changes or tool.may_prepare),
-            destructive_hint=False,  # a change only ever waits for a person
+            destructive_hint=tool.host_access,
             open_world_hint=False,
         ),
     )
@@ -132,7 +136,7 @@ def audit_with(record: Callable[..., Any]) -> Note:
     """Note every call in the audit log: who, which tool, with what."""
 
     def note(session: Session, name: str, arguments: dict[str, Any], ok: bool) -> None:
-        shown = {k: str(v)[:200] for k, v in list(arguments.items())[:10]}
+        shown = {k: str(v)[:200] for k, v in list(arguments.items())[:10] if k != "credential"}
         record(
             session.user,
             "ai.tool",

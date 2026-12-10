@@ -199,6 +199,8 @@ OWN_ENDPOINT = frozenset(
     {
         "adapter.build",
         "adapter.image",
+        "cluster.add_node",
+        "cluster.edit_node",
         "cluster.remove_node",
         "cluster.replace_node",
         "model_service.connect",
@@ -234,6 +236,8 @@ OWN_ENDPOINT = frozenset(
 # Only administrators may approve these, whoever prepared them.
 ADMIN_ONLY = frozenset(
     {
+        "cluster.add_node",
+        "cluster.edit_node",
         "cluster.remove_node",
         "model_service.connect",
         "model_service.forget",

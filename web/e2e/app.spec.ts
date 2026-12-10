@@ -787,6 +787,25 @@ test("adding a host from a network search takes a few clicks", async ({ page }) 
   await expect(page.getByRole("heading", { name: "minipc" })).toBeVisible();
 });
 
+test("Zorec's host links prefill the forms and leave the final action to the admin", async ({ page }) => {
+  await page.goto("/#/infra/add?where=lan&address=10.20.10.44&user=lab&name=lab-node");
+  await expect(page.getByRole("textbox", { name: "Address or name" })).toHaveValue("10.20.10.44");
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Yes, this is my host" }).click();
+  await expect(page.getByRole("textbox", { name: "User name" })).toHaveValue("lab");
+  await expect(page.getByRole("textbox", { name: "OpsTend node name" })).toHaveValue("lab-node");
+  await expect(page.getByRole("button", { name: "Add the host" })).toBeDisabled();
+
+  await page.goto("/#/cluster?operation=edit&node=node-pi-sensor&name=retitled");
+  const edit = page.getByRole("dialog", { name: "Edit pi-sensor" });
+  await expect(edit.getByRole("textbox", { name: "OpsTend node name" })).toHaveValue("retitled");
+  await edit.getByRole("button", { name: "Create preview" }).click();
+  await expect(page.getByRole("dialog", { name: "Rename pi-sensor to retitled" })).toBeVisible();
+
+  await page.goto("/#/cluster?operation=remove&node=node-pi-sensor");
+  await expect(page.getByRole("dialog", { name: "Remove pi-sensor from the cluster" })).toBeVisible();
+});
+
 test("an external host brings up a VPN, which can then be moved", async ({ page }) => {
   await page.goto("/#/infra/add");
   await page.getByRole("button", { name: /External host/ }).click();

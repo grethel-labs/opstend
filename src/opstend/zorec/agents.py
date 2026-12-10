@@ -9,8 +9,8 @@ this over MCP (`ask_zorec`) or A2A, always with an **AI access**. The access dec
 * whether jobs are prepared at all: only an access that may prepare changes, and only
   when the caller asks for it (A2A always asks, MCP says so with `prepare`).
 
-A prepared job waits for a person's approval in OpsTend like every other job; nothing
-here approves or runs anything. Zorec uses the model the settings choose, under the
+A prepared job ordinarily waits for a person's approval. The server policy may authorize
+a scoped host-management job. Zorec uses the model the settings choose, under the
 same permission to send fleet data out of the network. It gets no shell and no app to
 act in: proposed commands and guidance in the app are for people in the app.
 """
@@ -182,8 +182,11 @@ def _facts(outcome: Outcome, look_only: bool, origin: str) -> str:
     """The outcome in plain words, written by code from the results, never by the model."""
     lines: list[str] = []
     if outcome.jobs:
-        lines.append(tr("Prepared, each waiting until a person approves it in OpsTend:"))
-        lines += [f"- {j['title']}: {j['url']}" for j in outcome.jobs]
+        if all(j["state"] == "awaiting_approval" for j in outcome.jobs):
+            lines.append(tr("Prepared, each waiting until a person approves it in OpsTend:"))
+            lines += [f"- {j['title']}: {j['url']}" for j in outcome.jobs]
+        else:
+            lines += [f"- {j['title']} ({j['state']}): {j['url']}" for j in outcome.jobs]
     else:
         lines.append(tr("Nothing was prepared, and nothing has changed."))
     if outcome.proposals:
@@ -235,6 +238,8 @@ async def delegate(
             raise bridge.ToolError(f"Not prepared: {why}")
         job = _job(found, origin)
         outcome.jobs.append(job)
+        if tool.host_access:
+            return f"Host change job {job['id']}: {job['title']} (state {job['state']})."
         return (
             f"Prepared job {job['id']}: {job['title']} (state {job['state']}). It waits until "
             "a person approves it in OpsTend; nothing has happened yet."

@@ -126,8 +126,8 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 
 - Anteprima, approvazione (tua o della tua regola), esecuzione, verifica e annullamento per ogni modifica, con un registro a prova di manomissione.
 - Regole di automazione con budget, pause, finestre di manutenzione e un interruttore di emergenza.
-- Zorec spiega, mostra, compila e prepara operazioni, con modelli locali o provider cloud, e con le autorizzazioni che scegli tu. I modelli che possono chiamare strumenti consultano da sé i fatti, tramite gli stessi strumenti che ricevono gli altri programmi di IA; ogni modifica è un pulsante che premi e poi approvi.
-- Altri programmi di IA si collegano tramite il Model Context Protocol, versione attuale e precedenti, per consultare, chiedere a Zorec e preparare operazioni; non possono approvarne una né vedere un segreto.
+- Zorec spiega, mostra, compila e prepara operazioni, con modelli locali o provider cloud, e con le autorizzazioni che scegli tu. I modelli che possono chiamare strumenti consultano da sé i fatti, tramite gli stessi strumenti che ricevono gli altri programmi di IA. Zorec aiuta gli amministratori ad aggiungere, modificare e rimuovere gli host.
+- Altri programmi di IA si collegano tramite il Model Context Protocol, versione attuale e precedenti, per consultare, chiedere a Zorec e preparare operazioni; non possono approvarne una né vedere un segreto. Con l’automazione completa, la politica del server può autorizzare modifiche agli host via HTTP o MCP con un’autorizzazione per l’operazione e l’host specifici.
 - L'accesso può richiedere un secondo fattore da un'app di autenticazione, con codici di ripristino.
 - Il tuo telefono viene avvisato di problemi e decisioni in sospeso - nel browser (Web Push), tramite ntfy, per e-mail o con un webhook; una modifica in attesa può essere approvata direttamente dal messaggio, una volta, tramite un link firmato.
 - Ognuno ha il proprio account (osservatore, operatore o amministratore); le modifiche a un account valgono subito su ogni nodo.
