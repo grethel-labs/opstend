@@ -354,6 +354,7 @@ pillars:
         - Signing in can require a second factor from an authenticator app, with recovery codes.
         - Your phone hears about problems and waiting decisions - in the browser (Web Push), through ntfy, by e-mail or a webhook; a waiting change can be approved right from the message, once, through a signed link.
         - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.
+        - "An administrator controls whether a gateway may use a fallback provider during a local model outage, per application and model. The fleet-wide switch was tested on a live gateway."
       missing:
         - Rights per site - a role counts for the whole fleet. Passkeys.
     de:
@@ -367,6 +368,7 @@ pillars:
         - Dein Handy erfährt von Störungen und offenen Entscheidungen - im Browser (Web Push), über ntfy, per E-Mail oder Webhook; eine wartende Änderung lässt sich direkt aus der Nachricht freigeben, einmal, über einen signierten Link.
         - Jede Person hat ein eigenes Konto (Betrachter, Bediener oder Administrator); Änderungen an einem Konto gelten sofort auf jedem Knoten.
         - Andere KI-Programme verbinden sich über das Model Context Protocol, in der aktuellen und den früheren Versionen. Sie können lesen, Zorec fragen und Aufträge vorbereiten; freigeben oder Geheimnisse sehen können sie nicht. Bei Vollautomatisierung kann die Serverrichtlinie Host-Änderungen über HTTP oder MCP ausführen lassen, wenn der Zugang für genau diese Aktion und diesen Host berechtigt ist.
+        - "Ein Administrator legt je Anwendung und Modell fest, ob ein Gateway beim Ausfall des lokalen Modells einen Ersatzanbieter nutzen darf. Der flottenweite Schalter wurde an einem laufenden Gateway getestet."
       missing:
         - Rechte je Standort - eine Rolle gilt für die ganze Flotte. Passkeys.
     fr:
@@ -380,6 +382,7 @@ pillars:
         - "La connexion peut exiger un second facteur d'une application d'authentification, avec des codes de récupération."
         - "Votre téléphone est averti des problèmes et des décisions en attente - dans le navigateur (Web Push), par ntfy, par e-mail ou par un webhook ; une modification en attente peut être approuvée directement depuis le message, une fois, par un lien signé."
         - "Chacun a son propre compte (lecteur, opérateur ou administrateur) ; les modifications d'un compte valent immédiatement sur chaque nœud."
+        - "Un administrateur décide, pour chaque application et modèle, si une passerelle peut utiliser un fournisseur de secours en cas de panne du modèle local. L’interrupteur global a été testé sur une passerelle en service."
       missing:
         - "Des droits par site - un rôle vaut pour tout le parc. Les clés d'accès (passkeys)."
     it:
@@ -393,6 +396,7 @@ pillars:
         - "L'accesso può richiedere un secondo fattore da un'app di autenticazione, con codici di ripristino."
         - "Il tuo telefono viene avvisato di problemi e decisioni in sospeso - nel browser (Web Push), tramite ntfy, per e-mail o con un webhook; una modifica in attesa può essere approvata direttamente dal messaggio, una volta, tramite un link firmato."
         - "Ognuno ha il proprio account (osservatore, operatore o amministratore); le modifiche a un account valgono subito su ogni nodo."
+        - "Un amministratore decide, per ogni applicazione e modello, se un gateway può usare un fornitore di riserva quando il modello locale è indisponibile. L’interruttore dell’intera flotta è stato provato su un gateway in funzione."
       missing:
         - "Diritti per sede - un ruolo vale per l'intera flotta. Le passkey."
     es:
@@ -406,5 +410,6 @@ pillars:
         - "El inicio de sesión puede exigir un segundo factor de una aplicación de autenticación, con códigos de recuperación."
         - "Tu teléfono recibe avisos de problemas y decisiones pendientes: en el navegador (Web Push), por ntfy, por correo electrónico o con un webhook; un cambio pendiente se puede aprobar directamente desde el mensaje, una vez, mediante un enlace firmado."
         - "Cada persona tiene su propia cuenta (observador, operador o administrador); los cambios en una cuenta valen al momento en todos los nodos."
+        - "Un administrador decide, por aplicación y modelo, si una pasarela puede usar un proveedor de respaldo cuando falla el modelo local. El interruptor de toda la flota se probó en una pasarela en funcionamiento."
       missing:
         - "Derechos por sede: un rol vale para toda la flota. Las llaves de acceso (passkeys)."

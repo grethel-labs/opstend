@@ -215,8 +215,10 @@ Host requirements for applications and individual services are checked when OpsT
 a host and again before deployment. Live placement on two Linux nodes verified host labels,
 Podman requirements and deployment on the eligible node. When an application has no eligible recovery host, the incident
 names the other hosts and explains what they lack. A network outage between two lab nodes
-confirmed that the incident appears and clears when the node returns. The separate AI engine service and
-the gateway emergency path remain open in the [design](docs/design-requirements.md).
+confirmed that the incident appears and clears when the node returns. With Inference 1.2.0,
+OpsTend offers scoped emergency grants and a fleet-wide switch for AI gateways. The switch
+was exercised through approved jobs on a live CPU gateway. The separate AI engine service
+remains open in the [design](docs/design-requirements.md).
 
 ### Decided for after 1.0
 
