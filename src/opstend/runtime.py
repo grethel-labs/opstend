@@ -331,6 +331,7 @@ class Runtime:
         self.backend.remove_node = self.remove_node
         self.backend.secrets = self.secrets_action
         self.backend.entry = self.entry_action
+        self.backend.emergency = partial(emergency.action, self)
         self.backend.model_service = partial(model_service.action, self)
         self.backend.secret_access = lambda: secretstore.keep_nodes(self)
         self.backend.vulnerability = partial(vulndata.action, self)
@@ -342,7 +343,6 @@ class Runtime:
         if isinstance(self.backend, actions.LiveBackend):
             self.backend.node_update = self._node_update
             self.backend.uses = partial(uses.action, self)
-            self.backend.emergency = partial(emergency.action, self)
             self.backend.voters = lambda: list(self.raft.voters)
             self.backend.consensus = self.raft
             self.backend.pull = self.pull_volume

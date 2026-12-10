@@ -3762,14 +3762,15 @@
  "{name} waits for your approval for {alias}.": "{name} attend votre approbation pour {alias}.",
  "{provider} is not connected in {gateway}: sign in or add the connection there first.": "{provider} n'est pas connecté dans {gateway} : connectez-vous ou ajoutez-y d'abord la connexion.",
  "{workload} may no longer use the emergency path of the AI gateway": "{workload} ne peut plus utiliser la voie de secours de la passerelle IA",
- "AI engine": "Moteur IA",
- "Run by OpsTend: {names}": "Géré par OpsTend : {names}",
- "The AI model service runs its engine itself.": "Le service de modèles IA exécute lui-même son moteur.",
- "{name} has no action that says which certificate to trust.": "{name} n'a aucune action indiquant à quel certificat se fier.",
+ "The outage changed. Read the gateway again before approving.": "La panne a changé. Consultez à nouveau la passerelle avant de donner votre accord.",
  "The certificate of {name} does not name the address of its host. Set its setting for the address clients use to {address}.": "Le certificat de {name} ne désigne pas l'adresse de son hôte. Réglez sur {address} le paramètre de l'adresse utilisée par les clients.",
+ "The emergency path is off: applications that need AI get errors until {name} runs again. You can allow it for chosen applications": "La voie de secours est coupée : les applications qui ont besoin d'IA reçoivent des erreurs jusqu'à ce que {name} fonctionne à nouveau. Vous pouvez l'autoriser pour des applications choisies",
+ "Applications you allowed the emergency path get answers for what they mark as shareable; the others get errors": "Les applications auxquelles vous avez accordé la voie de secours obtiennent des réponses pour ce qu'elles marquent comme partageable ; les autres reçoivent des erreurs",
+ "{name} has no action that says which certificate to trust.": "{name} n'a aucune action indiquant à quel certificat se fier.",
+ "Run by OpsTend: {names}": "Géré par OpsTend : {names}",
+ "AI engine": "Moteur IA",
  "Update OpsTend on these nodes first: {names}. An older version would leave the port of an AI engine open to the local network.": "Mettez d'abord à jour OpsTend sur ces nœuds : {names}. Une version plus ancienne laisserait le port d'un moteur IA ouvert au réseau local.",
  "OpsTend has not read the certificate of {name} yet.": "OpsTend n'a pas encore lu le certificat de {name}.",
- "One {service} service is no longer there": "Un service {service} n'est plus là",
- "Applications you allowed the emergency path get answers for what they mark as shareable; the others get errors": "Les applications auxquelles vous avez accordé la voie de secours obtiennent des réponses pour ce qu'elles marquent comme partageable ; les autres reçoivent des erreurs",
- "The emergency path is off: applications that need AI get errors until {name} runs again. You can allow it for chosen applications": "La voie de secours est coupée : les applications qui ont besoin d'IA reçoivent des erreurs jusqu'à ce que {name} fonctionne à nouveau. Vous pouvez l'autoriser pour des applications choisies"
+ "The AI model service runs its engine itself.": "Le service de modèles IA exécute lui-même son moteur.",
+ "One {service} service is no longer there": "Un service {service} n'est plus là"
 }

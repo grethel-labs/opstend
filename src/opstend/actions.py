@@ -201,8 +201,10 @@ OWN_ENDPOINT = frozenset(
         "adapter.image",
         "cluster.remove_node",
         "cluster.replace_node",
+        "emergency.approve",
         "emergency.grant",
         "emergency.revoke",
+        "emergency.switch",
         "model_service.connect",
         "model_service.forget",
         "model_service.start",
@@ -237,6 +239,7 @@ OWN_ENDPOINT = frozenset(
 ADMIN_ONLY = frozenset(
     {
         "cluster.remove_node",
+        "emergency.approve",
         "emergency.grant",
         "model_service.connect",
         "model_service.forget",
@@ -889,7 +892,16 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 )
             ),
         ),
+        "emergency.approve": (Category.DEPLOY, lambda p: tr("Approve for this outage")),
         "emergency.grant": (Category.DEPLOY, lambda p: _emergency_effect(store, p)),
+        "emergency.switch": (
+            Category.DEPLOY,
+            lambda p: (
+                tr("Switch the emergency path on again")
+                if p["on"]
+                else tr("Switch off every emergency path")
+            ),
+        ),
         "emergency.revoke": (
             Category.DEPLOY,
             lambda p: tr(
@@ -1285,7 +1297,9 @@ def _emergency_effect(store: Store, p: dict[str, Any]) -> str:
 
 
 FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
+    "emergency.approve": _emergency_facts,
     "emergency.grant": _emergency_facts,
+    "emergency.switch": lambda p, s: [s.meta("emergency.off") or ""],
     "cluster.remove_node": _removal_facts,
     "adapter.build": _build_facts,
     "adapter.image": _image_facts,
@@ -1522,6 +1536,7 @@ class DemoBackend:
         self.remove_node: Any = None  # set by the runtime: (node id) -> what was lost
         self.secrets: Any = None  # set by the runtime: (action, params) -> result
         self.entry: Any = None  # set by the runtime: (what, action, params, result) -> result
+        self.emergency: Any = None
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # the demo has no OpenBao
@@ -1545,6 +1560,8 @@ class DemoBackend:
             return dict(await self.secrets(action, p))
         if action in ENTRY_ACTIONS:
             return dict(await self.entry("run", action, p, {}))
+        if action.startswith("emergency."):
+            return dict(await self.emergency(action, p))
         if action.startswith("model_service."):
             return dict(await self.model_service(action, p))
         if action.startswith("vulnerability_data."):

@@ -38,7 +38,7 @@ export function EmergencyPath({ workload, canAct, isAdmin, onStart }: { workload
         {data.active && data.since && <div className="banner warn">{tn("In use since {time}: {count} request answered by a provider.", "In use since {time}: {count} requests answered by a provider.", data.count, { count: data.count, time: new Date(data.since).toLocaleTimeString(lang, { timeStyle: "short" }) })}</div>}
         {data.waiting.map((w) => (
           <div key={`${w.app} ${w.alias}`} className="row between"><span>{t("{name} waits for your approval for {alias}.", { name: w.name, alias: w.alias })}</span>
-            {isAdmin && <button className="btn small primary" onClick={() => now(api.post(`${base}/approve`, { app: w.app, alias: w.alias }))}>{t("Approve for this outage")}</button>}</div>
+            {isAdmin && <button className="btn small primary" onClick={() => now(api.post(`${base}/approve`, { app: w.app, alias: w.alias, since: data.since ?? "" }))}>{t("Approve for this outage")}</button>}</div>
         ))}
         {data.apps.length === 0 && <span className="muted">{t("No application uses this gateway with a key of its own yet.")}</span>}
         {data.apps.map((a) => (

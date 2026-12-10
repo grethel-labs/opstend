@@ -291,6 +291,24 @@ async def test_a_grant_that_asks_first_waits_for_a_person(setup):
     assert setup.audit("emergency.approve")[0]["actor"] == "boss"
 
 
+async def test_confirmed_approval_applies_only_to_the_outage_the_person_saw(setup):
+    await setup.allow(ask_first=True)
+    setup.fake.engine_down = True
+    args = {
+        "gateway": "gateway",
+        "workload": "guard",
+        "alias": "local:high",
+        "user": "boss",
+        "since": "2026-11-30T11:00:00Z",
+    }
+    with pytest.raises(emergency.Failed, match="The outage changed"):
+        await emergency.action(setup.rt, "emergency.approve", args)
+    assert not setup.fake.approved
+    args["since"] = setup.fake.state()["since"]
+    assert await emergency.action(setup.rt, "emergency.approve", args) == {"approved": True}
+    assert setup.fake.approved == [(setup.key, "local:high")]
+
+
 async def test_one_switch_turns_everything_off_and_stays_off(setup):
     await setup.allow()
     done = await emergency.switch(setup.rt, False, "boss")

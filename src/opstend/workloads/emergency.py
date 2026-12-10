@@ -365,12 +365,18 @@ async def switch(rt: Runtime, on: bool, user: str) -> dict[str, Any]:
     return {"on": on, "later": later}
 
 
-async def approve(rt: Runtime, gateway: str, app: str, alias: str, user: str) -> None:
+async def approve(
+    rt: Runtime, gateway: str, app: str, alias: str, user: str, *, since: str | None = None
+) -> None:
     """For a grant that asks first: yes, for the outage that is on."""
     doc = rt.store.get("workload", app)
     line = _line(Workload.model_validate(doc), gateway) if doc else None
     if line is None:
         raise Failed(tr("Workload not found"))
+    if since is not None:
+        state = await call(rt, gateway, "GET", "")
+        if switched_off(rt) or not since or not state.get("active") or state.get("since") != since:
+            raise Failed(tr("The outage changed. Read the gateway again before approving."))
     await call(rt, gateway, "POST", "/approve", {"client": line.key_name, "alias": alias})
     rt.audit.record(
         user, "emergency.approve", f"workload/{app}", detail={"gateway": gateway, "alias": alias}
@@ -378,6 +384,11 @@ async def approve(rt: Runtime, gateway: str, app: str, alias: str, user: str) ->
 
 
 async def action(rt: Runtime, name: str, p: dict[str, Any]) -> dict[str, Any]:
+    if name == "emergency.switch":
+        return await switch(rt, p["on"], p["user"])
+    if name == "emergency.approve":
+        await approve(rt, p["gateway"], p["workload"], p["alias"], p["user"], since=p["since"])
+        return {"approved": True}
     return await {"emergency.grant": grant, "emergency.revoke": revoke}[name](rt, p)
 
 

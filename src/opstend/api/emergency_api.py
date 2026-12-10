@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from opstend.api.auth import Role
-from opstend.core.jobs import Job, Step
+from opstend.core.jobs import Job, JobError, Step
 from opstend.i18n import tr
 from opstend.runtime import Runtime
 from opstend.workloads import emergency
@@ -26,6 +26,10 @@ class Allow(BaseModel):
 class Of(BaseModel):
     app: str = Field(max_length=64)
     alias: str | None = Field(None, max_length=70)
+
+
+class Approve(Of):
+    since: str = Field("", max_length=40)
 
 
 class Switch(BaseModel):
@@ -49,18 +53,24 @@ def routes(
         if s.ai:
             raise HTTPException(403, tr("An AI can prepare changes. A person approves them."))
 
-    async def job(action: str, params: dict[str, Any], s: Any) -> Any:
+    async def job(action: str, params: dict[str, Any], s: Any, *, confirmed: bool = False) -> Any:
         created = await rt.engine.preview(
             Job(
                 title="",
                 category="deploy",
-                target=f"workload/{params['gateway']}",
+                target=f"workload/{params['gateway']}" if "gateway" in params else "emergency",
                 steps=[Step(action=action, params=params)],
                 requested_by=s.user,
             )
         )
         created.title = created.steps[0].effect
         await rt.engine._save(created)
+        if confirmed:
+            try:
+                created = await rt.engine.approve(created.id, s.user, created.fingerprint)
+            except JobError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            await rt.dispatch()
         return dump(created)
 
     @app.get("/api/workloads/{workload_id}/emergency")
@@ -98,21 +108,31 @@ def routes(
         return await job("emergency.revoke", params, s)
 
     @app.post("/api/workloads/{workload_id}/emergency/approve")
-    async def approve(workload_id: str, body: Of, s: Any = Depends(admin)) -> dict[str, Any]:
-        """For a grant that asks first: open the path for the outage that is on now."""
+    async def approve(workload_id: str, body: Approve, s: Any = Depends(admin)) -> dict[str, Any]:
+        """Open a grant that asks first for the outage identified by `since`.
+        Returns the job approved by this administrator's explicit request.
+        """
         person(s)
-        try:
-            await emergency.approve(rt, known(workload_id), body.app, body.alias or "", s.user)
-        except emergency.Failed as exc:
-            raise HTTPException(409, exc.args[0]) from exc
-        return await emergency.view(rt, workload_id)
+        return await job(
+            "emergency.approve",
+            {
+                "gateway": known(workload_id),
+                "workload": known(body.app),
+                "alias": body.alias or "",
+                "since": body.since,
+                "user": s.user,
+            },
+            s,
+            confirmed=True,
+        )
 
     @app.post("/api/emergency/switch")
     async def switch(body: Switch, s: Any = Depends(operator)) -> dict[str, Any]:
-        """The one switch for every emergency path. Operators may switch off; only an
-        administrator switches on again. `later` names gateways told as soon as they answer.
+        """Switch every emergency path with a job approved by this request. Operators may
+        switch off; only an administrator switches on. Gateways that cannot be reached
+        are retried when they answer.
         """
         person(s)
         if body.on and s.role != Role.ADMIN:
             raise HTTPException(403, tr("Only administrators can approve this."))
-        return await emergency.switch(rt, body.on, s.user)
+        return await job("emergency.switch", {"on": body.on, "user": s.user}, s, confirmed=True)
