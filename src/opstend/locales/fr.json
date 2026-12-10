@@ -3839,5 +3839,15 @@
  "Takes the client's name as its argument. The model server restarts; no other key is touched. A name without a key is no error.": "Prend le nom du client en argument. Le serveur de modèles redémarre. Les autres clés restent valides. Un nom sans clé ne provoque aucune erreur.",
  "UniFi Network Integration API with optional private API features": "API UniFi Network Integration avec fonctions privées facultatives",
  "Include private UniFi API features": "Inclure les fonctions de l’API privée UniFi",
- "Tested against recorded and documented API responses.": "Testé avec les réponses enregistrées et documentées de l’API."
+ "Tested against recorded and documented API responses.": "Testé avec les réponses enregistrées et documentées de l’API.",
+ "Self-hosted editors for documents, spreadsheets and presentations.": "Éditeurs auto-hébergés de documents, feuilles de calcul et présentations.",
+ "Self-managed Git hosting. Review the current Bitbucket Hybrid License terms.": "Hébergement Git autogéré. Consultez les conditions actuelles de la licence hybride Bitbucket.",
+ "A self-hosted server for personal media collections.": "Un serveur auto-hébergé pour les collections multimédias personnelles.",
+ "On-premises monitoring for applications and servers.": "Supervision sur site des applications et serveurs.",
+ "Enter a public HTTPS software link without credentials or added parameters.": "Saisissez un lien HTTPS public vers le logiciel sans identifiants ni paramètres supplémentaires.",
+ "This software link was not found in the supported sources.": "Le lien vers ce logiciel est absent des sources prises en charge.",
+ "Include proprietary alternatives": "Inclure les alternatives propriétaires",
+ "Proprietary": "Propriétaire",
+ "Vendor information": "Informations du fournisseur",
+ "License terms": "Conditions de licence"
 }

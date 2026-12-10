@@ -178,8 +178,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/cluster/web-proof` |  | The cluster's CA certificate and its signature over this node's web certificate |
 | `POST /api/cluster/join` |  | Used by a joining node: redeem a one-time connection code for a node certificate |
 | `GET /api/catalog` | viewer | The application catalog: curated and drafted adapters |
-| `GET /api/catalog/discovery` | viewer | Compare catalog choices and optionally public GitHub repositories |
+| `GET /api/catalog/discovery` | viewer | Compare catalog choices, public GitHub repositories and reviewed vendor references |
 | `GET /api/catalog/discovery/repository` | operator | Resolve a public GitHub repository by its complete URL |
+| `GET /api/catalog/discovery/source` | operator | Identify a known catalog or vendor homepage or look up a public GitHub repository |
 | `GET /api/catalog/{adapter_id}` | viewer | One catalog entry with its services, settings, devices and network needs |
 | `PUT /api/catalog/{adapter_id}/build-hosts` | admin | Set the hosts the build of an adapter's images from source may reach through its outbound proxy (package mirrors, registries) |
 | `POST /api/catalog/draft` | operator | Draft an adapter from a repository with fixed rules, without a model |
@@ -1758,8 +1759,9 @@ Role: **viewer**.
 
 ### `GET /api/catalog/discovery`
 
-Compare catalog choices and optionally public GitHub repositories. The local
-query never leaves OpsTend. Public lookup sends only the selected generic purpose.
+Compare catalog choices, public GitHub repositories and reviewed vendor
+references. The local query never leaves OpsTend. Public lookup sends only the
+selected generic purpose to GitHub. Vendor references are stored locally.
 These candidates have not been scanned as installation artifacts.
 
 Role: **viewer**.
@@ -1769,11 +1771,23 @@ Role: **viewer**.
 | `purpose` | query | Purpose |  |
 | `query` | query | string |  |
 | `public` | query | boolean |  |
+| `vendor` | query | boolean |  |
 
 ### `GET /api/catalog/discovery/repository`
 
 Resolve a public GitHub repository by its complete URL. This reads metadata
 from GitHub and does not download the repository or change the fleet.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `url` | query | string | yes |
+
+### `GET /api/catalog/discovery/source`
+
+Identify a known catalog or vendor homepage or look up a public GitHub
+repository. Links outside these sources are refused without opening them.
 
 Role: **operator**.
 

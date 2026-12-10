@@ -1280,3 +1280,13 @@ test("ids taken from the address stay inside their own API path", async ({ page 
   expect(asked).not.toContain("/api/tokens");
   expect(asked).not.toContain("/api/tokens/yaml");
 });
+
+test("software comparison shows proprietary editions with vendor and license sources", async ({ page }) => {
+  await page.goto("/#/apps?tab=discovery");
+  await page.getByLabel("Search the catalog").fill("plex");
+  await page.getByLabel("Include proprietary alternatives").check();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.getByText("Plex Media Server", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "License terms" })).toHaveAttribute("href", /plex-terms-of-service/);
+  await expect(page.getByRole("link", { name: "Analyze repository" })).toHaveCount(0);
+});

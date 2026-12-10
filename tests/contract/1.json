@@ -102,6 +102,12 @@
    ],
    "body": []
   },
+  "GET /api/catalog/discovery/source": {
+   "required": [
+    "query:url"
+   ],
+   "body": []
+  },
   "GET /api/catalog/{adapter_id}": {
    "required": [
     "path:adapter_id"
@@ -429,7 +435,8 @@
    "body": [
     "public",
     "purpose",
-    "query"
+    "query",
+    "vendor"
    ]
   },
   "MCP explain_network_path": {
@@ -477,6 +484,14 @@
    ],
    "body": [
     "id"
+   ]
+  },
+  "MCP inspect_software_source": {
+   "required": [
+    "body:url"
+   ],
+   "body": [
+    "url"
    ]
   },
   "MCP list_application_backups": {
