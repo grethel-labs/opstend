@@ -107,6 +107,7 @@ def test_no_tool_leads_to_an_approval_or_a_secret():
                 "/api/zorec/agent",
                 "/api/workloads/{id}/actions",
                 "/api/catalog/{id}/trial",
+                "/api/catalog/{id}/assessment",
                 "/api/guests/{id}/jobs",
                 "/api/rollouts",
                 "/api/network/insights/{id}/fix",

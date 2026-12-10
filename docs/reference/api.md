@@ -182,6 +182,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/catalog/discovery/repository` | operator | Resolve a public GitHub repository by its complete URL |
 | `GET /api/catalog/{adapter_id}` | viewer | One catalog entry with its services, settings, devices and network needs |
 | `POST /api/catalog/{adapter_id}/trial` | operator | Preview a sealed trial on a reachable Linux host |
+| `POST /api/catalog/{adapter_id}/assessment` | operator | Preview an assessment of the published images for a catalog application |
 | `PUT /api/catalog/{adapter_id}/build-hosts` | admin | Set the hosts the build of an adapter's images from source may reach through its outbound proxy (package mirrors, registries) |
 | `POST /api/catalog/draft` | operator | Draft an adapter from a repository with fixed rules, without a model |
 | `GET /api/catalog-template` | viewer | A small, complete, commented adapter to start your own from |
@@ -1804,7 +1805,26 @@ Role: **operator**.
 | --- | --- | --- | --- |
 | `adapter_id` | path | string | yes |
 
-Body (`CatalogTrial`):
+Body (`CatalogHost`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `host` | string | **required** |  |
+
+### `POST /api/catalog/{adapter_id}/assessment`
+
+Preview an assessment of the published images for a catalog application. Once
+approved, the job measures inventory and reported component licenses. It asks the
+configured vulnerability data service about that inventory and records coverage.
+The application does not run during the assessment.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `adapter_id` | path | string | yes |
+
+Body (`CatalogHost`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |

@@ -29,6 +29,7 @@ from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.i18n import tr, trn
 from opstend.network.sources import Action
+from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
 from opstend.workloads import closeoff, requirements
 
 log = logging.getLogger("opstend.actions")
@@ -201,6 +202,7 @@ OWN_ENDPOINT = frozenset(
         "adapter.build",
         "adapter.image",
         CATALOG_TRIAL,
+        CATALOG_ASSESSMENT,
         "cluster.add_node",
         "cluster.edit_node",
         "cluster.remove_node",

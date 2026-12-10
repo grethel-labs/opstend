@@ -555,6 +555,16 @@
     "id"
    ]
   },
+  "MCP prepare_application_assessment": {
+   "required": [
+    "body:host",
+    "body:id"
+   ],
+   "body": [
+    "host",
+    "id"
+   ]
+  },
   "MCP prepare_application_trial": {
    "required": [
     "body:host",
@@ -709,6 +719,15 @@
     "path:adapter_id"
    ],
    "body": []
+  },
+  "POST /api/catalog/{adapter_id}/assessment": {
+   "required": [
+    "path:adapter_id",
+    "body:host"
+   ],
+   "body": [
+    "host"
+   ]
   },
   "POST /api/catalog/{adapter_id}/trial": {
    "required": [
