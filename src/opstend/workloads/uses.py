@@ -935,20 +935,20 @@ def status(rt: Runtime, w: Workload) -> list[dict[str, Any]]:
             "scope": use.scope,
             "may": scope_text(use.scope),
         }
-        if x is None:
-            try:
-                there = offered(rt, use)
-                if not there:
-                    raise _none(use.slot)
-                if why := next((f for _, f in there if isinstance(f, Unavailable)), None):
-                    raise why
+        try:
+            there = offered(rt, use)
+            if not there:
+                raise _none(use.slot)
+            if why := next((f for _, f in there if isinstance(f, Unavailable)), None):
+                raise why
+            if x is None:
                 entry["text"] = tr(
                     "The {service} service is available now. {name} is connected to it next.",
                     service=_title(use.slot),
                     name=w.name,
                 )
-            except Unavailable as exc:
-                entry["text"] = exc.text
+        except Unavailable as exc:
+            entry["text"] = exc.text
         out.append(entry)
     return out
 
