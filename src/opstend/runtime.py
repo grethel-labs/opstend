@@ -2530,6 +2530,11 @@ class Runtime:
         if not scope:
             return
         snapshot = await self.integrations.collect_own()
+        me = self.store.get("node", self.config.node.id) or {}
+        labels = me.get("labels", self.config.node.labels)
+        for doc in snapshot.get("host", {}).values():
+            if doc.get("facts") is not None:  # placement reads a node's labels from its host
+                doc["facts"]["labels"] = dict(labels)
         for kind, docs in snapshot.items():
             await self.write({"op": "replace", "kind": kind, "docs": docs, "scope": scope})
 
