@@ -309,6 +309,10 @@ def app_tools(
         ]
     if host_guidance:
 
+        def identity_provider(_: dict[str, Any]) -> str:
+            add("navigate", "#/settings?tab=users")
+            return add("highlight", "oidc-import")
+
         def add_host(args: dict[str, Any]) -> str:
             query = {
                 name: _text(args[name], 253)
@@ -331,6 +335,14 @@ def app_tools(
             return add("navigate", "#/cluster?" + urlencode(query))
 
         tools += [
+            _own(
+                "guide_identity_provider",
+                "Open identity provider sign-in settings for an administrator and point to importing "
+                "the identity service plan. Ask them to use the protected form for credentials and role mappings.",
+                {},
+                [],
+                identity_provider,
+            ),
             _own(
                 "guide_add_host",
                 "Open the add-host wizard and prefill public details supplied by the user. "

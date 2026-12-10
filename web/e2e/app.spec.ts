@@ -1280,3 +1280,23 @@ test("ids taken from the address stay inside their own API path", async ({ page 
   expect(asked).not.toContain("/api/tokens");
   expect(asked).not.toContain("/api/tokens/yaml");
 });
+
+test("an identity service plan fills sign-in details while role settings need review", async ({ page }) => {
+  await page.goto("/#/settings?tab=users");
+  const card = page.getByTestId("oidc-settings");
+  const callback = await card.locator("code").first().innerText();
+  await page.getByText("Fill from an identity plan", { exact: true }).click();
+  await page.getByLabel("Identity plan (JSON)").fill(JSON.stringify({
+    service: "identity", operation: "plan", result: "planned", plan: { applications: [{
+      slug: "opstend", mode: "oidc", enabled: true, callback,
+      issuer: "https://identity.example/application/o/opstend/", audience: "new-id",
+      scopes: ["openid", "profile", "email"], optional_scopes: ["groups"],
+    }] },
+  }));
+  await page.getByRole("button", { name: "Fill settings" }).click();
+  await expect(card.getByRole("checkbox", { name: "Offer it on the sign-in page" })).not.toBeChecked();
+  await expect(card.getByLabel("Client id")).toHaveValue("new-id");
+  await expect(card.getByLabel("Groups that become administrators")).toHaveValue("");
+  await page.reload();
+  await expect(page.getByTestId("oidc-settings").getByLabel("Client id")).not.toHaveValue("new-id");
+});
