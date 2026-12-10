@@ -207,7 +207,14 @@ def configured_id(n: NetworkSourceConfig) -> str:
 def from_config(n: NetworkSourceConfig) -> NetworkSource:
     secrets = {
         key: read_secret(getattr(n, f"{key}_file")) or ""
-        for key in ("password", "api_secret", "community", "auth_password", "priv_password")
+        for key in (
+            "password",
+            "api_key",
+            "api_secret",
+            "community",
+            "auth_password",
+            "priv_password",
+        )
         if getattr(n, f"{key}_file")
     }
     values = n.model_dump(exclude={"type", "name", "site", "cert_file"})

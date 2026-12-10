@@ -75,11 +75,14 @@ def test_every_kind_keeps_the_contract() -> None:
         values = {f.key: f.default if f.default is not None else "x" for f in kind.fields}
         values["url"] = "https://192.0.2.1"
         values["port"] = 161
-        source = registry.build(kind.type, f"{kind.type}-a", "A", "default", values,
-                                {s: "secret" for s in kind.secrets})  # fmt: skip
+        secrets = {
+            field.key: "secret" for field in kind.fields
+            if field.kind == "secret" and (not field.when or values[field.when[0]] == field.when[1])
+        }  # fmt: skip
+        source = registry.build(kind.type, f"{kind.type}-a", "A", "default", values, secrets)
         assert isinstance(source, NetworkSource)
         assert source.type == kind.type and source.id == f"{kind.type}-a"
-        assert source.reads == kind.reads and source.actions == kind.actions
+        assert source.reads == kind.reads and source.actions <= kind.actions
         assert Read.DEVICES in source.reads
         # A source changes only what it declares; the others say so.
         assert all(isinstance(a, Action) for a in source.actions)

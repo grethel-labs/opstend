@@ -143,6 +143,8 @@ zorec:
 | `username` | string |  | Account (unifi, openwrt, mikrotik) |
 | `password_file` | string |  | File with its password, mode 0600 |
 | `api_key` | string |  | API key (opnsense) |
+| `api_key_file` | string |  | File with the UniFi API key for the official or private API (mode 0600) |
+| `unifi_private` | boolean | `false` | Include private UniFi OS API features with the same API key |
 | `api_secret_file` | string |  | File with the API secret, mode 0600 (opnsense) |
 | `unifi_site` | string | `"default"` | Site name in the UniFi controller |
 | `unifi_os` | boolean | `true` | True for UniFi OS consoles |

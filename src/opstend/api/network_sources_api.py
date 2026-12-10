@@ -31,7 +31,7 @@ class CertificateQuestion(BaseModel):
 
 
 class NewSource(BaseModel):
-    type: str = Field(pattern="^(unifi|snmp|opnsense|openwrt|mikrotik)$")
+    type: str = Field(pattern=f"^({'|'.join(source_types.TYPES)})$")
     name: str = Field(min_length=1, max_length=60)
     site: str = Field(default="default", min_length=1, max_length=60)
     values: dict[str, str | int | bool] = Field(default_factory=dict, max_length=20)
@@ -115,6 +115,7 @@ def routes(
         secrets = {k: v.get_secret_value() for k, v in body.secrets.items() if v.get_secret_value()}
         unknown = [k for k in [*body.values, *secrets] if k not in fields]
         wrong = [k for k in secrets if fields.get(k) and fields[k].kind != "secret"]
+        wrong += [k for k in body.values if fields.get(k) and fields[k].kind == "secret"]
         if unknown or wrong:
             raise HTTPException(
                 422, tr("Unknown fields: {fields}", fields=", ".join(sorted(unknown + wrong)))
@@ -130,6 +131,8 @@ def routes(
         url = str(body.values.get("url", ""))
         if kind.https:
             scheme, host, port = split_url(url)
+            if body.type == "unifi" and "api_key" in secrets and scheme != "https":
+                raise HTTPException(422, tr("Enter an address like https://192.0.2.1"))
             if scheme == "https" and not rt.demo:
                 try:
                     fp, pem = await scan.certificate_fingerprint(host, port, timeout=10)
@@ -138,20 +141,21 @@ def routes(
                 if not body.fingerprint or fp.upper() != body.fingerprint.strip().upper():
                     raise HTTPException(409, problem_text(Problem.CERTIFICATE))
         counts: dict[str, int] = {}
-        if not rt.demo:
-            try:
-                source = source_types.build(
-                    body.type, source_id, body.name, body.site, dict(body.values), secrets, pem
-                )
-            except (ValueError, KeyError) as exc:
-                raise HTTPException(422, tr("Check the values entered.")) from exc
-            try:
+        try:
+            source = source_types.build(
+                body.type, source_id, body.name, body.site, dict(body.values), secrets, pem
+            )
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(422, tr("Check the values entered.")) from exc
+        try:
+            if not rt.demo:
                 snap = await asyncio.wait_for(source.snapshot(), CHECK_TIMEOUT)
-            except Exception as exc:  # the reason is told as one of the known problems
-                raise HTTPException(422, problem_text(problem_of(exc))) from exc
-            finally:
-                await source.close()
-            counts = network_modules._counts(snap)
+                counts = network_modules._counts(snap)
+        except Exception as exc:  # the reason is told as one of the known problems
+            raise HTTPException(422, problem_text(problem_of(exc))) from exc
+        finally:
+            await source.close()
+        capabilities = sorted(source.actions)
         secret_id = f"netsrc-{source_id}" if secrets else ""
         if secrets:
             sealed = rt.vault.seal(
@@ -162,14 +166,18 @@ def routes(
         doc = {
             "id": source_id, "type": body.type, "name": body.name, "site": body.site,
             "values": dict(body.values), "secret_id": secret_id, "cert_pem": pem,
+            "capabilities": capabilities,
             "added_by": s.user, "added_at": datetime.now(UTC).isoformat(),
         }  # fmt: skip
+        if body.type == "unifi":
+            doc["official"] = getattr(source, "official", False)
         await rt.write({"op": "put", "kind": network_modules.STORED, "id": source_id, "data": doc})
         if rt.demo:
             status = json.loads(rt.store.meta(network_modules.STATUS) or "{}")
             status[source_id] = {
                 "id": source_id, "type": body.type, "name": body.name, "site": body.site,
                 "origin": "app", "ok": True, "problem": None, "gaps": [], "counts": counts,
+                "capabilities": capabilities,
                 "since": doc["added_at"],
             }  # fmt: skip
             rt.store.set_meta(network_modules.STATUS, json.dumps(status, sort_keys=True))

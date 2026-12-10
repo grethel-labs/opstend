@@ -663,6 +663,8 @@ CONFIG_DOCS = {
     "NetworkSourceConfig.api_key": "API key (opnsense)",
     "NetworkSourceConfig.api_secret_file": "File with the API secret, mode 0600 (opnsense)",
     "NetworkSourceConfig.unifi_site": "Site name in the UniFi controller",
+    "NetworkSourceConfig.api_key_file": "File with the UniFi API key for the official or private API (mode 0600)",
+    "NetworkSourceConfig.unifi_private": "Include private UniFi OS API features with the same API key",
     "NetworkSourceConfig.unifi_os": "True for UniFi OS consoles",
     "NetworkSourceConfig.address": "Address of the device (snmp)",
     "NetworkSourceConfig.port": "UDP port (snmp)",
