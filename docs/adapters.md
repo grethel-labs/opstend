@@ -21,7 +21,7 @@ nobody types them, and keeps them right when a service moves or a key changes. D
 
 ## How a build works
 
-Open **Applications → Add any software**, give the software's GitHub repository (or
+Open **Applications → Add any software**, give the software's public GitHub, GitLab.com or Codeberg repository (or
 paste its installation instructions) and approve the job. Then OpsTend
 
 1. reads the repository's compose files, container files, README and installation
@@ -144,7 +144,7 @@ administrator allows it, unless it is an official image from `docker.io/library`
 This catches invented and look-alike names. It does not vouch for the project: only
 add software whose repository you trust.
 
-OpsTend fetches the GitHub repository you name, the documentation pages below and
+OpsTend fetches the public repository you name, the documentation pages below and
 nothing the model asks for. When a guessed version does not exist, it looks up the
 existing ones in the image's public registry.
 
@@ -183,7 +183,7 @@ Your own adapter may name a build the same way. **Draft with fixed rules** does 
 for services of a compose file that only have `build:`.
 
 **Which commit.** A build with AI builds the project's newest release tag, if it has
-any, otherwise the commit it read. The source is fetched as GitHub's archive of exactly
+any, otherwise the commit it read. The source is fetched as the forge's archive of exactly
 that commit; its SHA-256 is recorded with the image.
 
 **Where.** On the host the application goes to – for a build with AI, the host of the
@@ -238,7 +238,7 @@ container files.
 
 ## Limits today
 
-- Images are built from public GitHub repositories. Cross-platform builds require a
+- Images are built from public GitHub, GitLab.com and Codeberg repositories. Cross-platform builds require a
   preconfigured QEMU user-mode emulator for the target architecture. The build receives
   the approved proxy settings as its only build arguments.
 - Pages behind a sign-in, or that build their text with JavaScript, cannot be read;

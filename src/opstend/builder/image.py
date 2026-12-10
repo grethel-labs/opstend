@@ -40,6 +40,7 @@ from pydantic import Field
 from opstend.adapters.runner import Runner
 from opstend.agent_rules import BUILD_CAPS, BUILD_EMULATORS, BUILD_IDS, BUILD_ROOT
 from opstend.core.models import Localized, utcnow
+from opstend.forge import Repository
 from opstend.i18n import tr, trn
 from opstend.security import advisories, images
 from opstend.workloads import manager
@@ -250,7 +251,7 @@ class Request:
     """One image to build."""
 
     build_id: str  # names the folder, network and proxy of this build
-    repository: str  # https://github.com/owner/repo
+    repository: str  # canonical URL of the source repository
     commit: str
     image: str  # the name it gets, under BUILT
     context: str = "."
@@ -270,8 +271,12 @@ def check_request(req: Request) -> None:
         )
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", req.build_id):
         raise BuildError(tr("Invalid build id."))
-    if not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+", req.repository):
-        raise BuildError(tr("Only https://github.com/<owner>/<repo> URLs are supported yet"))
+    try:
+        Repository.parse(req.repository)
+    except ValueError as exc:
+        raise BuildError(
+            tr("Use a public GitHub, GitLab.com, or Codeberg repository URL.")
+        ) from exc
     if not COMMIT.fullmatch(req.commit):
         raise BuildError(tr("A build needs the exact commit."))
     if not re.fullmatch(
@@ -361,10 +366,14 @@ def build_command(
 
 
 def source_request(action: str, req: Request) -> str:
-    owner, repo = req.repository.removeprefix("https://github.com/").split("/")
     body: dict[str, Any] = {"action": action, "build": req.build_id}
     if action == "fetch":
-        body |= {"owner": owner, "repo": repo, "commit": req.commit}
+        source = Repository.parse(req.repository)
+        if source.host == "github.com":
+            owner, repo = source.path.split("/")
+            body |= {"owner": owner, "repo": repo, "commit": req.commit}
+        else:
+            body |= {"repository": source.url, "commit": req.commit}
     return json.dumps(body)
 
 

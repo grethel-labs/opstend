@@ -14,8 +14,8 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | Idea | Today | What is missing |
 | --- | --- | --- |
 | [One fleet, across sites](docs/concept.md#fleet) | ✅ works | OPNsense, OpenWrt, MikroTik and SNMP were tested on virtual machines, not on hardware switches, firewalls or access points; UniFi only against recorded answers. For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser. Rights per site (who may operate which location). SNMP, OPNsense, OpenWrt and MikroTik only read; changes go through UniFi and Linux routers. |
-| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Hosts that are neither a VM or container of a managed Proxmox VE nor openSUSE with snapper (bare metal, ZFS roots) have no way back from an update; the job says so before it runs. Arch Linux ARM has no source of vulnerability data: its security updates are not told apart. Release notes are read from GitHub only, not from other forges or changelog files; advisories are matched only to an exact running version. Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. Withdrawing public access by itself is built and tested, but has not run on lab machines. |
-| [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Images built from source come only from public GitHub repositories. |
+| [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Hosts that are neither a VM or container of a managed Proxmox VE nor openSUSE with snapper (bare metal, ZFS roots) have no way back from an update; the job says so before it runs. Arch Linux ARM has no source of vulnerability data: its security updates are not told apart. Release notes are read from GitHub only, not from other forges or changelog files; advisories are matched only to an exact running version. Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. |
+| [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Images built from source come only from public repositories on GitHub, GitLab.com and Codeberg. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
 | [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Rights per site - a role counts for the whole fleet. Passkeys. |
 
@@ -186,14 +186,15 @@ MikroTik (they read; see *Built*), QDevice and ZFS replication, acceptance on re
 - [ ] **Public entry with Let's Encrypt and public DNS.** Publish an application through
   an entry node and verify the issued certificate over HTTPS from outside the fleet.
   [Existing ACME support](https://github.com/grethel-labs/opstend/pull/138)
-- [ ] **Automatic withdrawal of public access.** Verify on lab machines that an
-  exploited vulnerability finding triggers withdrawal when policy allows it and that
-  the public route stops answering. [Existing withdrawal](https://github.com/grethel-labs/opstend/pull/138)
+- [x] **Automatic withdrawal of public access.** On a Debian VM on `cn-0001`, a
+  controlled finding triggered a policy-approved job. The Caddy route stopped
+  answering from outside the application network. The application kept running
+  and another public route stayed available. [#220](https://github.com/grethel-labs/opstend/issues/220)
 
 **Any software, through adapters built with AI**
 
-- [ ] **Source builds from private repositories and other forges.** Verify the sealed
-  build from a pinned commit with each supported source. [Existing source builds](https://github.com/grethel-labs/opstend/pull/174)
+- [ ] **Source builds from private repositories.** Fetch the pinned commit with a read-only
+  credential and keep that credential out of the sealed build. [Existing source builds](https://github.com/grethel-labs/opstend/pull/174)
 - [x] **Source builds for another CPU architecture.** A QEMU-enabled builder can
   supply a Linux amd64 or arm64 target when a native builder has no room.
   On `cn-0001`, built for arm64 on an amd64 VM, imported the same image ID into a
@@ -449,7 +450,7 @@ later as a managed system).
 | Moving applications between hosts (pre-copy, short stop, rollback, fixed address) | done | unit tests incl. two agents over sockets; **live**: Uptime Kuma with 150 MB data, checksum identical, 5 s unreachable on its fixed address, address restored after reboot; rollback seen on a real failure |
 | Vulnerability data as a slot (the advisories service run by OpsTend or elsewhere; until December 2026 also a built-in lookup) | done | unit + API tests; **live** on 2026-12-04 with OpsTend 0.42.3: advisories 0.2.0 run by OpsTend on a lab node, a full scan of five hosts and eleven application images through the service in 20 s, every target checked, data 2.8 hours old |
 | Vulnerability data only from the advisories service (set up by itself, switch job for fleets that used the built-in lookup, application advisories through the service, *unavailable since …* everywhere, category *system* in the policy) | built | unit + API + browser tests (desktop and phone width); **live** on 2026-12-06 with a development build on an eleven-node lab fleet that used the built-in lookup: the switch job mirrored only what the fleet runs (Debian, Alpine, openSUSE and the languages; first load 1 min 42 s, 442 MB downloaded, 0.7 GB of disk), a host without room was refused before installing, a stopped service showed *unavailable since …* and was scanned again a minute after OpsTend restarted it, and Arch updates were told apart as `arch-audit` does with a pre-release build of the service. Not live yet: moving the service to another host |
-| Public entries (Caddy on an entry node, ACME, withdrawing live) | done | unit tests, real Caddy against Pebble in CI; **live** on a build of the branch (see PR #138) and again on 2026-12-04 with OpsTend 0.42.3: entry set up on the node at another site, an application at home published, HTTPS answered, HTTP redirected with 308, security headers; withdrawn (no connection), restored, removed (no connection, nothing left). Not live: Let's Encrypt with public DNS, a router forwarding 80/443 |
+| Public entries (Caddy on an entry node, ACME, withdrawing live) | done | unit tests, real Caddy against Pebble in CI; **live** on a build of the branch (see PR #138) and again on 2026-12-04 with OpsTend 0.42.3: entry set up on the node at another site, an application at home published, HTTPS answered, HTTP redirected with 308, security headers; withdrawn (no connection), restored, removed (no connection, nothing left). On 2026-12-10 a controlled finding triggered automatic withdrawal with real Caddy and Podman on a Debian VM on `cn-0001`. The app stayed up and the other route answered. Not live: Let's Encrypt with public DNS, a router forwarding 80/443 |
 | The model service run by OpsTend (grethel-labs/inference from its adapter, models from a fixed table, or the AI gateway) | done | unit + API + browser tests; **live** on development builds of PR #139: inference 0.1.0 with qwen3-0.6b installed in one job, Zorec answered with it, going back restored the previous models; on 2026-12-04 with OpsTend 0.42.3: the AI gateway 0.2.0 as the model service, Zorec connected through it |
 
 ### Lab reference (verified on 2026-11-28)

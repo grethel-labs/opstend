@@ -9,6 +9,7 @@ import os
 import stat
 import sys
 import tarfile
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -16,7 +17,7 @@ import pytest
 
 from opstend import agent, agent_rules
 from opstend.adapters.runner import Result
-from opstend.builder import built, hostside, image
+from opstend.builder import built, hostside, image, sources
 from opstend.builder.built import Images, containerfile_path, needs_build
 from opstend.builder.draft import check
 from opstend.builder.image import BuildError, Request, base_images, proposed_hosts, proxy_log
@@ -429,6 +430,40 @@ def test_the_source_of_one_commit_is_fetched_from_github_into_its_folder(tmp_pat
     assert not (tmp_path / "b1").exists()
 
 
+@pytest.mark.parametrize(("repository", "archive_url", "file_url", "commit_key"), [
+    ("https://gitlab.com/group/subgroup/notes",
+     f"https://gitlab.com/api/v4/projects/group%2Fsubgroup%2Fnotes/repository/archive.tar.gz?sha={COMMIT}",
+     f"https://gitlab.com/api/v4/projects/group%2Fsubgroup%2Fnotes/repository/files/dir%2FDockerfile/raw?ref={COMMIT}",
+     "id"),
+    ("https://codeberg.org/group/notes",
+     f"https://codeberg.org/api/v1/repos/group/notes/archive/{COMMIT}.tar.gz",
+     f"https://codeberg.org/api/v1/repos/group/notes/raw/dir/Dockerfile?ref={COMMIT}",
+     "sha"),
+])  # fmt: skip
+async def test_public_forge_paths_for_a_pinned_build(
+    tmp_path, repository, archive_url, file_url, commit_key
+):
+    build = replace(request(), repository=repository)
+    image.check_request(build)
+    payload = json.loads(image.source_request("fetch", build))
+    opener = Opener(archive({"dir/Dockerfile": b"FROM scratch\n"}))
+    hostside.fetch(payload, str(tmp_path), opener)
+    assert opener.urls == [archive_url]
+    assert (tmp_path / "b1" / "src" / "dir" / "Dockerfile").read_text() == "FROM scratch\n"
+
+    def reply(request):
+        if request.url.path.endswith("/tags"):
+            return httpx.Response(200, json=[{"name": "v1.2.3", "commit": {commit_key: COMMIT}}])
+        assert str(request.url) == file_url
+        return httpx.Response(200, text="FROM scratch")
+
+    transport = httpx.MockTransport(reply)
+    assert (
+        await sources.fetch_file(repository, COMMIT, "dir/Dockerfile", transport) == "FROM scratch"
+    )
+    assert await sources.tags(repository, transport) == [("v1.2.3", COMMIT)]
+
+
 @pytest.mark.parametrize(
     "request_",
     [
@@ -436,6 +471,8 @@ def test_the_source_of_one_commit_is_fetched_from_github_into_its_folder(tmp_pat
         {"build": "b1", "owner": "acme/../x", "repo": "notes", "commit": COMMIT},
         {"build": "b1", "owner": "acme", "repo": "notes", "commit": "main"},
         {"build": "b1", "owner": "acme", "repo": "..", "commit": COMMIT},
+        {"build": "b1", "repository": "https://gitlab.com/a/../b", "commit": COMMIT},
+        {"build": "b1", "repository": "https://gitlab.com@127.0.0.1/a/b", "commit": COMMIT},
     ],
 )
 def test_a_source_request_names_nothing_else(tmp_path, request_):

@@ -312,9 +312,9 @@ async def demo_page(url: str) -> webdocs.Fetched:
 
 
 async def fetch_repo(url: str) -> tuple[dict[str, str], str | None]:
-    """Read the declarative files and documentation of an exact GitHub revision."""
+    """Read the declarative files and documentation of an exact source revision."""
     try:
-        return await sources.fetch_github(url)
+        return await sources.fetch_public(url)
     except sources.SourceError as exc:
         raise HTTPException(422, str(exc)) from exc
 

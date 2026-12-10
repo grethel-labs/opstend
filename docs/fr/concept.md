@@ -71,13 +71,14 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 - Si aucun autre hôte ne convient, l’incident indique les hôtes disponibles et ce qui manque à chacun. Une coupure réseau entre deux nœuds Linux a confirmé que l’incident apparaît et prend fin au retour de l’hôte.
 - Les mises à jour de sécurité sont distinguées sur chaque distribution prise en charge - apt et dnf les marquent, openSUSE Leap par ses correctifs de sécurité ; sur Alpine, openSUSE Tumbleweed et Arch, OpsTend compare chaque mise à jour avec ses données de vulnérabilités. Quand ces données ne sont pas joignables, l'hôte le dit et rien n'est installé comme mise à jour de sécurité. Arch, qui ne prend en charge que les mises à niveau complètes, se met à niveau complètement quand une mise à jour de sécurité attend.
 - Avant une mise à jour d'hôte, OpsTend prend un chemin de retour - un instantané Proxmox quand l'hôte est une VM ou un conteneur d'un Proxmox VE qu'il gère, un instantané snapper sous openSUSE - et y revient quand le gestionnaire de paquets échoue, que l'hôte ne répond pas après la mise à jour ou qu'un service tombe en échec alors qu'il fonctionnait avant. Sur un invité Proxmox qui fait tourner un nœud OpsTend, le nœud prête d'abord son vote et les applications s'arrêtent, pour que revenir en arrière ne perde ni décision du cluster ni données d'application ; c'est testé avec de vrais processus du cluster et sur des machines du lab, y compris quand la mise à jour échoue et quand le nœud dirige le cluster.
+- Si les règles d'automatisation le permettent, une vulnérabilité connue comme exploitée peut entraîner le retrait de l'accès public d'une application. Vérifié sur une machine du labo avec un constat de test et un vrai Caddy.
 
 **Pas encore**
 
 - Les hôtes qui ne sont ni une VM ou un conteneur d'un Proxmox VE géré ni un openSUSE avec snapper (machines physiques, racines ZFS) n'ont pas de chemin de retour après une mise à jour ; la tâche le dit avant de s'exécuter.
 - Arch Linux ARM n'a pas de source de données de vulnérabilités : ses mises à jour de sécurité ne sont pas distinguées.
 - Les notes de version ne sont lues que sur GitHub, ni sur d'autres plateformes ni dans des fichiers de changements ; les avis ne sont associés qu'à une version en service connue exactement.
-- Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public. Le retrait de l'accès public par OpsTend lui-même est construit et testé, mais n'a pas tourné sur les machines du labo.
+- Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public.
 
 <a id="adapters"></a>
 
@@ -98,7 +99,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 
 **Pas encore**
 
-- Les images construites depuis les sources ne viennent que de dépôts GitHub publics.
+- Les images construites depuis les sources ne viennent que de dépôts publics sur GitHub, GitLab.com et Codeberg.
 
 <a id="isolation"></a>
 
