@@ -1470,6 +1470,7 @@
    "body": [
     "adapter",
     "address",
+    "assessment",
     "connections",
     "devices",
     "environment",
@@ -1492,6 +1493,7 @@
    "body": [
     "adapter",
     "address",
+    "assessment",
     "connections",
     "devices",
     "environment",

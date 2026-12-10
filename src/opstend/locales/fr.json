@@ -1,4 +1,9 @@
 {
+ "Choose a current image assessment for this adapter and host.": "Choisissez une évaluation récente des images pour cet adaptateur et cet hôte.",
+ "Installation refused because the image assessment found a critical or known exploited vulnerability.": "L’installation a été refusée à cause d’une vulnérabilité critique ou dont l’exploitation est connue.",
+ "Installation needs a complete vulnerability assessment for every image.": "L’installation exige une évaluation complète des vulnérabilités pour chaque image.",
+ "Install the exact images from assessment {id}.": "Installer les images exactes de l’évaluation {id}.",
+ "Install with this assessment": "Installer avec cette évaluation",
  "The images do not support this host's architecture.": "Les images ne prennent pas en charge l’architecture de cet hôte.",
  "Assess image contents and vulnerabilities for {application} {version} on {host} ({arch})": "Évaluer le contenu et les vulnérabilités des images de {application} {version} sur {host} ({arch})",
  "The assessment found a critical or known exploited vulnerability.": "L’évaluation a détecté une vulnérabilité critique ou dont l’exploitation est connue.",
