@@ -218,6 +218,7 @@ pillars:
       works:
         - A model writes the adapter from a GitHub repository or pasted instructions, runs it in a sealed sandbox and improves it from the results until its checks pass. A person approves it before it runs in operation. Tested with a local Qwen model on real hosts, for example Miniflux with its database.
         - A curated catalog; each adapter describes settings, resources, devices, network access and health checks. The checks drive monitoring and repair.
+        - "An adapter can specify host requirements for the whole application and for individual services. OpsTend explains why a host does not qualify. Placement and deployment were tested on two Linux nodes."
         - Without AI, a first draft from a repository's container files, made with fixed rules.
         - Adapters carry what is needed to run the software later - which data to back up, how far updates may go and which maintenance commands it offers. Settings can be changed afterwards, tried on a copy of the data first.
         - The build reads documentation pages on other web sites that the person names or the README links to - public addresses only, as text, for the model as information, never as instructions.
@@ -230,6 +231,7 @@ pillars:
       works:
         - Ein Modell schreibt den Adapter aus einem GitHub-Repository oder eingefügten Anleitungen, startet ihn in einer abgeschotteten Sandbox und verbessert ihn anhand der Ergebnisse, bis seine Prüfungen bestehen. Vor dem Betrieb gibt ein Mensch ihn frei. Mit einem lokalen Qwen-Modell auf echten Hosts getestet, zum Beispiel Miniflux mit seiner Datenbank.
         - Ein gepflegter Katalog; jeder Adapter beschreibt Einstellungen, Ressourcen, Geräte, Netzzugriff und Prüfungen. Die Prüfungen steuern Überwachung und Reparatur.
+        - "Ein Adapter kann Anforderungen an den Host für die ganze Anwendung und für einzelne Dienste festlegen. OpsTend erklärt, warum sich ein Host nicht eignet. Platzierung und Installation wurden auf zwei Linux-Knoten getestet."
         - Ohne KI ein erster Entwurf aus den Container-Dateien eines Repositorys, nach festen Regeln erstellt.
         - Adapter bringen mit, was die Software später braucht - welche Daten gesichert werden, wie weit Updates gehen dürfen und welche Wartungsbefehle sie anbietet. Einstellungen lassen sich nachträglich ändern und werden vorher an einer Datenkopie erprobt.
         - Der Bau liest Dokumentationsseiten auf anderen Webseiten, die der Mensch nennt oder auf die das README verweist - nur öffentliche Adressen, als Text, für das Modell als Information, nie als Anweisung.
@@ -242,6 +244,7 @@ pillars:
       works:
         - "Un modèle écrit l'adaptateur à partir d'un dépôt GitHub ou d'instructions collées, l'exécute dans un bac à sable isolé et l'améliore d'après les résultats jusqu'à ce que ses vérifications réussissent. Une personne l'approuve avant qu'il ne fonctionne en exploitation. Testé avec un modèle Qwen local sur de vrais hôtes, par exemple Miniflux avec sa base de données."
         - "Un catalogue sélectionné ; chaque adaptateur décrit paramètres, ressources, appareils, accès réseau et vérifications de santé. Les vérifications pilotent la surveillance et la réparation."
+        - "Un adaptateur peut définir les exigences d’hôte pour toute l’application et pour chaque service. OpsTend explique pourquoi un hôte ne convient pas. Le placement et le déploiement ont été testés sur deux nœuds Linux."
         - "Sans IA, un premier brouillon à partir des fichiers de conteneur d'un dépôt, fait selon des règles fixes."
         - "Les adaptateurs portent ce qu'il faut pour faire tourner le logiciel ensuite - quelles données sauvegarder, jusqu'où les mises à jour peuvent aller et quelles commandes de maintenance il propose. Les paramètres peuvent être modifiés après coup, d'abord essayés sur une copie des données."
         - "La construction lit des pages de documentation sur d'autres sites web que la personne indique ou vers lesquelles renvoie le README - uniquement des adresses publiques, en texte, pour le modèle comme information, jamais comme instructions."
@@ -254,6 +257,7 @@ pillars:
       works:
         - "Un modello scrive l'adattatore a partire da un repository GitHub o da istruzioni incollate, lo esegue in una sandbox isolata e lo migliora in base ai risultati finché le sue verifiche non riescono. Una persona lo approva prima che venga messo in esercizio. Provato con un modello Qwen locale su host reali, ad esempio Miniflux con il suo database."
         - "Un catalogo selezionato; ogni adattatore descrive impostazioni, risorse, dispositivi, accesso alla rete e verifiche di salute. Le verifiche guidano monitoraggio e riparazione."
+        - "Un adattatore può definire i requisiti dell’host per l’intera applicazione e per i singoli servizi. OpsTend spiega perché un host non è adatto. Il posizionamento e la distribuzione sono stati provati su due nodi Linux."
         - "Senza IA, una prima bozza dai file dei container di un repository, fatta con regole fisse."
         - "Gli adattatori contengono ciò che serve per far girare il software in seguito - quali dati salvare, fin dove possono arrivare gli aggiornamenti e quali comandi di manutenzione offre. Le impostazioni si possono cambiare dopo, provandole prima su una copia dei dati."
         - "La build legge pagine di documentazione su altri siti web indicate dalla persona o collegate dal README - solo indirizzi pubblici, come testo, per il modello come informazione, mai come istruzioni."
@@ -266,6 +270,7 @@ pillars:
       works:
         - "Un modelo escribe el adaptador a partir de un repositorio de GitHub o de instrucciones pegadas, lo ejecuta en un sandbox aislado y lo mejora según los resultados hasta que pasan sus comprobaciones. Una persona lo aprueba antes de que funcione en producción. Probado con un modelo Qwen local en hosts reales, por ejemplo Miniflux con su base de datos."
         - "Un catálogo seleccionado; cada adaptador describe ajustes, recursos, dispositivos, acceso a la red y comprobaciones de salud. Las comprobaciones guían la vigilancia y la reparación."
+        - "Un adaptador puede definir requisitos del host para toda la aplicación y para cada servicio. OpsTend explica por qué un host no reúne los requisitos. La asignación y la instalación se probaron en dos nodos Linux."
         - "Sin IA, un primer borrador a partir de los archivos de contenedor de un repositorio, hecho con reglas fijas."
         - "Los adaptadores llevan lo necesario para ejecutar el software después: qué datos copiar, hasta dónde pueden llegar las actualizaciones y qué comandos de mantenimiento ofrece. Los ajustes se pueden cambiar después, probándolos primero en una copia de los datos."
         - "La construcción lee páginas de documentación en otros sitios web que la persona indica o que enlaza el README - solo direcciones públicas, como texto, para el modelo como información, nunca como instrucciones."

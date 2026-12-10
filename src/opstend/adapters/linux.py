@@ -304,6 +304,8 @@ SECURITY_ONLY = {
 # What `zypper patch --category security` would upgrade, without changing anything.
 ZYPPER_SECURITY_DRY_RUN = ["zypper", "-n", "patch", "--dry-run", "--category", "security"]
 ZYPPER_DONE = {0, 100, 101, 102, 103}  # zypper's "fine, and something to tell"
+OPSTEND = "/opt/opstend/current/bin/opstend"  # the agent runs the probe through it
+REACH_EVERY = 600.0  # seconds a probe of a name counts
 
 
 @dataclass
@@ -512,6 +514,10 @@ class Linux:
         self._known_updates: list[dict[str, Any]] = []
         self._listed: list[dict[str, Any]] = []
         self._macs: list[str] = []
+        # Names an application requires this machine to reach (set by the runtime), and
+        # what it answered for each, with when it was asked.
+        self.reach_names: list[str] = []
+        self._reached: dict[str, tuple[bool, float]] = {}
         # zypper on Leap: the waiting updates, and which of them security patches bring
         self._patched: tuple[tuple[tuple[str, str], ...], set[str]] | None = None
 
@@ -557,6 +563,33 @@ class Linux:
                 return "sandbox"
         return ""
 
+    def forget_reach(self) -> None:
+        """Ask again at the next look: a person wants to know now."""
+        self._reached.clear()
+
+    async def reaches(self) -> dict[str, bool] | None:
+        """Which of `reach_names` this machine reaches; None when it was not asked."""
+        now = self.clock()
+        due = [
+            n for n in self.reach_names
+            if n not in self._reached or now - self._reached[n][1] >= REACH_EVERY
+        ]  # fmt: skip
+        if due:
+            # Not known by an agent of an earlier version: then it stays unknown.
+            with contextlib.suppress(CommandError, OSError, ValueError, TimeoutError):
+                answer = await self.runner.run(
+                    [OPSTEND, "reach-probe"],
+                    input_data=json.dumps({"hosts": due[:64]}).encode(),
+                    check=False,
+                    timeout=120,
+                )
+                if answer.code == 0:
+                    for name, ok in json.loads(answer.stdout).items():
+                        if name in due:
+                            self._reached[name] = (bool(ok), now)
+        known = {n: self._reached[n][0] for n in self.reach_names if n in self._reached}
+        return known or None
+
     async def inventory(self) -> Inventory:
         inv = Inventory()
         try:
@@ -591,6 +624,7 @@ class Linux:
         with contextlib.suppress(CommandError, OSError):
             cpuinfo = await self.runner.run(["cat", "/proc/cpuinfo"], check=False)
             features = parse_cpuinfo(cpuinfo.stdout)
+        reach = await self.reaches()
         inv.hosts.append(
             Host(
                 id=self.host_id,
@@ -614,6 +648,7 @@ class Linux:
                     cpu_features=features,
                     podman=f.podman_version if f.podman_version or not f.podman else None,
                     storage_free_gb=storage[0] - storage[1] if storage else None,
+                    reach=reach,
                 ),
                 tags=[
                     f"arch={f.arch}",

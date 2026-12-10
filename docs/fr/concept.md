@@ -88,6 +88,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 
 - Un modèle écrit l'adaptateur à partir d'un dépôt GitHub ou d'instructions collées, l'exécute dans un bac à sable isolé et l'améliore d'après les résultats jusqu'à ce que ses vérifications réussissent. Une personne l'approuve avant qu'il ne fonctionne en exploitation. Testé avec un modèle Qwen local sur de vrais hôtes, par exemple Miniflux avec sa base de données.
 - Un catalogue sélectionné ; chaque adaptateur décrit paramètres, ressources, appareils, accès réseau et vérifications de santé. Les vérifications pilotent la surveillance et la réparation.
+- Un adaptateur peut définir les exigences d’hôte pour toute l’application et pour chaque service. OpsTend explique pourquoi un hôte ne convient pas. Le placement et le déploiement ont été testés sur deux nœuds Linux.
 - Sans IA, un premier brouillon à partir des fichiers de conteneur d'un dépôt, fait selon des règles fixes.
 - Les adaptateurs portent ce qu'il faut pour faire tourner le logiciel ensuite - quelles données sauvegarder, jusqu'où les mises à jour peuvent aller et quelles commandes de maintenance il propose. Les paramètres peuvent être modifiés après coup, d'abord essayés sur une copie des données.
 - La construction lit des pages de documentation sur d'autres sites web que la personne indique ou vers lesquelles renvoie le README - uniquement des adresses publiques, en texte, pour le modèle comme information, jamais comme instructions.

@@ -27,7 +27,16 @@ from opstend.entry import service as entry_service
 from opstend.i18n import tr, translate
 from opstend.selfmanage import recovery
 from opstend.system_services import role_of
-from opstend.workloads import configure, first_start, manager, redefine, upstream, uses
+from opstend.workloads import (
+    configure,
+    first_start,
+    holdback,
+    manager,
+    redefine,
+    requirements,
+    upstream,
+    uses,
+)
 from opstend.workloads.address import lan_address
 from opstend.workloads.backup_ops import PURGE, storage_node
 from opstend.workloads.backups import Backup, data_volumes
@@ -485,7 +494,9 @@ def routes(
         """What installing would do: chosen host, other candidates with reasons, isolation and
         every step. Nothing changes. A host given in `host` gets every check a host OpsTend
         picks gets (ports, also those a program on the host itself holds, memory, devices,
-        architecture); if it does not fit, `host` is null
+        architecture, and what the adapter requires). Each candidate has `checks`: part,
+        kind, outcome (`met`, `unmet`, `unknown`, `advice`) and text. If it does not fit,
+        `host` is null
         and `problems` says why and what to do, and installing is refused the same way.
         """
         found = rt.adapters().get(req.adapter)
@@ -507,6 +518,17 @@ def routes(
             *({"ok": True, "text": n} for n in said),
             *({"ok": False, "text": n} for n in uses.warnings(w)),
         ]
+        if requirements.asks_something(w) and (old := holdback.old_nodes(rt, requirements.FEATURE)):
+            result["isolation"].append(
+                {
+                    "ok": False,
+                    "text": tr(
+                        "Update OpsTend on these nodes: {names}. Until then, what this "
+                        "application requires of a host is not checked there.",
+                        names=", ".join(old),
+                    ),
+                }
+            )
         return result
 
     @app.post("/api/workloads")
