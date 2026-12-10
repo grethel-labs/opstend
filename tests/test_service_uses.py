@@ -361,8 +361,12 @@ def test_adding_the_field_does_not_break_what_1x_promised():
     assert contract.unrecorded(kept, contract.api_now(), contract.config_now()) == []
 
 
-def test_every_catalog_adapter_still_loads_and_none_uses_a_service_without_saying_so():
-    assert all(a.uses == [] for a in load_builtin().values())
+def test_the_remote_gateway_is_the_only_builtin_that_uses_another_service():
+    adapters = load_builtin()
+    assert {a.id for a in adapters.values() if a.uses} == {"inference-gateway-remote"}
+    assert adapters["inference-gateway-remote"].uses == [
+        Use(slot="ai-engine", required=False, many=True, service="gateway")
+    ]
 
 
 # -- an older node ---------------------------------------------------------------------------

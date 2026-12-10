@@ -37,7 +37,11 @@ export function EmergencyPath({ workload, canAct, isAdmin, onStart }: { workload
         {error && <div className="banner warn">{error}</div>}
         {!data.on && <div className="banner warn">{t("Switched off for every application.")}</div>}
         {data.active && data.since && <div className="banner warn">{tn("In use since {time}: {count} request answered by a provider.", "In use since {time}: {count} requests answered by a provider.", data.count, { count: data.count, time: new Date(data.since).toLocaleTimeString(lang, { timeStyle: "short" }) })}</div>}
-        {data.last_recovery_minutes != null && <div className="small" role="status">{t("The local models are available again. The gateway used its emergency path for {minutes} min.", { minutes: data.last_recovery_minutes })}</div>}
+        {data.last_recovery_minutes != null && <div className="small" role="status">{tn(
+          "The local models are available again. The gateway used its emergency path for {minutes} minute.",
+          "The local models are available again. The gateway used its emergency path for {minutes} minutes.",
+          data.last_recovery_minutes, { minutes: data.last_recovery_minutes },
+        )}</div>}
         {data.waiting.map((w) => (
           <div key={`${w.app} ${w.alias}`} className="row between"><span>{t("{name} waits for your approval for {alias}.", { name: w.name, alias: w.alias })}</span>
             {isAdmin && <button className="btn small primary" onClick={() => now(api.post(`${base}/approve`, { app: w.app, alias: w.alias, since: data.since ?? "" }))}>{t("Approve for this outage")}</button>}</div>

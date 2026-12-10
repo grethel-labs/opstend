@@ -163,7 +163,7 @@ async def test_numbers_stay_when_engines_come_and_go(fleet):
     fleet.engine("engine-a")
     await fleet.refresh()
     [due] = uses.due(fleet.rt)
-    assert str(due["reason"]) == "A AI engine service is available now"
+    assert str(due["reason"]) == "The AI engine service is available now"
     await fleet.wire()
     assert fleet.numbers() == {"engine-b": 1, "engine-a": 2}
     key = next(x for x in fleet.world.stored("gw").wiring if x.provider == "engine-b").key_name
