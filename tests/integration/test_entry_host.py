@@ -22,17 +22,23 @@ import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from opstend import vulndata
 from opstend.adapters.runner import Result, Runner
 from opstend.agent import check as allowed_by_the_agent
 from opstend.agent_rules import build_environment
-from opstend.core.models import Host, Platform
+from opstend.config import Config
+from opstend.core.jobs import JobState
+from opstend.core.models import Finding, FindingKind, Host, Platform, Severity
+from opstend.core.policy import Autonomy, Category, Policy
 from opstend.core.store import Store
 from opstend.deploy.spec import EnvVar
 from opstend.entry import image, service
+from opstend.runtime import Runtime
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.plan import podman_plan
@@ -380,6 +386,69 @@ async def test_withdrawing_closes_the_name_and_opens_the_port_to_the_local_netwo
     await service.undo(machine.ctx, "publication.withdraw", p, result)
     assert machine.through_the_entry("media.test.example")[0] == 200
     assert machine.past_the_entry() == 0
+
+
+async def test_policy_withdraws_public_access_after_a_security_finding(
+    machine, tmp_path, monkeypatch
+):
+    if not service.live_by_workload(machine.store).get("media"):
+        await machine.publish("media", "media.test.example")
+    if not service.live_by_workload(machine.store).get("far"):
+        await machine.publish("far", "far.test.example")
+    assert machine.through_the_entry("media.test.example")[0] == 200
+    before = machine.inspect("media-web")["Id"]
+    config = Config(data_dir=str(tmp_path))
+    config.cluster.post_quantum = "preferred"
+    config.listen.cluster = "127.0.0.1:0"
+    config.updates.check = False
+    runtime = Runtime(config)
+    ctx = replace(machine.ctx, store=runtime.store, write=runtime.write)
+    monkeypatch.setattr(runtime, "entry_ctx", lambda: ctx)
+    await runtime.start()
+    try:
+        await vulndata.save(runtime, vulndata.Settings(chosen=True))
+        policy = Policy()
+        policy.autonomy[Category.QUARANTINE] = Autonomy.AUTO
+        await runtime.save_policy(policy)
+        for kind in ("host", "workload", "publication"):
+            for record in machine.store.list(kind):
+                await runtime.write({"op": "put", "kind": kind, "id": record["id"], "data": record})
+        finding = Finding(
+            id="entry-lab-finding",
+            kind=FindingKind.VULNERABILITY,
+            target="workload/media",
+            title="Lab fixture",
+            severity=Severity.CRITICAL,
+            cve="CVE-2099-0001",
+            kev=True,
+            exposed=True,
+        )
+        await runtime.write({
+            "op": "put", "kind": "finding", "id": finding.id, "data": finding.model_dump(mode="json"),
+        })  # fmt: skip
+        await runtime._reconcile()
+        [job] = [j for j in runtime.engine.list() if j.category == Category.QUARANTINE]
+        assert job.approved_by == "policy"
+        async with asyncio.timeout(90):
+            while (job := runtime.engine.get(job.id)).state in (
+                JobState.SCHEDULED,
+                JobState.RUNNING,
+                JobState.VERIFYING,
+            ):
+                await asyncio.sleep(0.1)
+        assert job.state == JobState.SUCCEEDED, job
+        assert [step.action for step in job.steps] == ["publication.withdraw"]
+        pub = job.steps[0].params["publication"]
+        assert runtime.store.get("publication", pub)["state"] == "withdrawn"
+        assert machine.through_the_entry("media.test.example")[0] == 0
+        assert machine.through_the_entry("far.test.example")[0] == 200
+        assert machine.past_the_entry() == 200
+        assert machine.inspect("media-web")["Id"] == before
+        await runtime.write({"op": "delete", "kind": "finding", "id": finding.id})
+        await service.run(ctx, "publication.publish", {"publication": pub})
+        assert machine.through_the_entry("media.test.example")[0] == 200
+    finally:
+        await runtime.stop()
 
 
 async def test_a_restarted_entry_serves_the_same_names_with_the_same_certificates(machine):
