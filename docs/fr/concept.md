@@ -132,6 +132,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 - La connexion peut exiger un second facteur d'une application d'authentification, avec des codes de récupération.
 - Votre téléphone est averti des problèmes et des décisions en attente - dans le navigateur (Web Push), par ntfy, par e-mail ou par un webhook ; une modification en attente peut être approuvée directement depuis le message, une fois, par un lien signé.
 - Chacun a son propre compte (lecteur, opérateur ou administrateur) ; les modifications d'un compte valent immédiatement sur chaque nœud.
+- Un administrateur décide, pour chaque application et modèle, si une passerelle peut utiliser un fournisseur de secours en cas de panne du modèle local. L’interrupteur global a été testé sur une passerelle en service.
 
 **Pas encore**
 
