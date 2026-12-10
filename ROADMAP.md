@@ -211,8 +211,10 @@ controller left on 1.9.0, and OpenBao stopped during the move), OpenBao down, it
 switched off. Open: moving from an OpenBao OpsTend runs to your own one (and back) once
 secrets are in it.
 
-Designed, not built: requirements per service and part, the AI engine as a service of its own, and an
-emergency path of the AI gateway ([design](docs/design-requirements.md)).
+Host requirements for applications and individual services are checked when OpsTend chooses
+a host and again before deployment. Live placement on two Linux nodes verified host labels,
+Podman requirements and deployment on the eligible node. The separate AI engine service and
+the gateway emergency path remain open in the [design](docs/design-requirements.md).
 
 ### Decided for after 1.0
 

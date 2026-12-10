@@ -88,6 +88,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 - Ein Modell schreibt den Adapter aus einem GitHub-Repository oder eingefügten Anleitungen, startet ihn in einer abgeschotteten Sandbox und verbessert ihn anhand der Ergebnisse, bis seine Prüfungen bestehen. Vor dem Betrieb gibt ein Mensch ihn frei. Mit einem lokalen Qwen-Modell auf echten Hosts getestet, zum Beispiel Miniflux mit seiner Datenbank.
 - Ein gepflegter Katalog; jeder Adapter beschreibt Einstellungen, Ressourcen, Geräte, Netzzugriff und Prüfungen. Die Prüfungen steuern Überwachung und Reparatur.
+- Ein Adapter kann Anforderungen an den Host für die ganze Anwendung und für einzelne Dienste festlegen. OpsTend erklärt, warum sich ein Host nicht eignet. Platzierung und Installation wurden auf zwei Linux-Knoten getestet.
 - Ohne KI ein erster Entwurf aus den Container-Dateien eines Repositorys, nach festen Regeln erstellt.
 - Adapter bringen mit, was die Software später braucht - welche Daten gesichert werden, wie weit Updates gehen dürfen und welche Wartungsbefehle sie anbietet. Einstellungen lassen sich nachträglich ändern und werden vorher an einer Datenkopie erprobt.
 - Der Bau liest Dokumentationsseiten auf anderen Webseiten, die der Mensch nennt oder auf die das README verweist - nur öffentliche Adressen, als Text, für das Modell als Information, nie als Anweisung.
