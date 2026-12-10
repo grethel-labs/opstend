@@ -27,7 +27,8 @@ Release **1.1.0** of the service, vendored unchanged into `src/opstend/catalog/`
 - `inference-models.json`: the model table of the same release - which models exist,
   their size, SHA-256 and the memory they need.
 
-The same release brings the AI gateway, vendored the same way:
+OpsTend also bundles three AI gateway adapters. The gateways with a local engine
+come from release **1.2.0**. The gateway for cloud models comes from **1.1.0**.
 
 - `inference-gateway.yaml`: the gateway with an engine on the CPU.
 - `inference-gateway-vulkan.yaml`: the gateway with an engine on a GPU through Vulkan.
