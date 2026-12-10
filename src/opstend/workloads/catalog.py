@@ -28,6 +28,7 @@ from pydantic import (
 from opstend.core.models import Model
 from opstend.deploy.needs import ARCHITECTURES, Needs, PartNeeds, Prefers, Requires
 from opstend.deploy.spec import EnvVar, Exposure, HealthSpec, PortSpec, ServiceSpec, VolumeSpec
+from opstend.forge import REPOSITORY, Repository
 from opstend.system_services import Slot
 from opstend.workloads.models import (
     DeviceRequest,
@@ -146,13 +147,18 @@ class SourceBuild(Model):
     the fleet's hosts (see `opstend.builder.image`).
     """
 
-    repository: str = Field(pattern=r"^https://github\.com/[\w.-]+/[\w.-]+$")
+    repository: str = Field(pattern=REPOSITORY)
     commit: str = Field(pattern=r"^[0-9a-f]{40}$")
     # The release or tag this commit is, if any: newer ones are offered as updates.
     version: str | None = Field(default=None, max_length=128)
     # What the build may reach through its outbound proxy (package mirrors, registries).
     # A person approves them, as an adapter's network access.
     egress_hosts: list[str] = Field(default_factory=list, max_length=40)
+
+    @field_validator("repository")
+    @classmethod
+    def _repository(cls, value: str) -> str:
+        return Repository.parse(value).url
 
     @field_validator("egress_hosts")
     @classmethod

@@ -27,6 +27,7 @@ from opstend.builder import image as images
 from opstend.builder.image import KIND, BuiltImage, Outcome, Request
 from opstend.core.models import Host, NodeState, Platform
 from opstend.core.store import Store
+from opstend.forge import Repository
 from opstend.i18n import tr
 from opstend.workloads.catalog import Adapter
 from opstend.workloads.models import Resources as WorkloadResources
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 FEATURE = "source-image-build"
+FORGES_FEATURE = "source-image-build-public-forges"
 
 log = logging.getLogger("opstend.builder.built")
 
@@ -45,13 +47,13 @@ Build = Callable[[Runner, Request, str, str], Awaitable[Outcome]]
 FetchFile = Callable[[str, str, str], Awaitable[str]]
 
 
-def readiness(rt: Runtime) -> str:
+def readiness(rt: Runtime, feature: str = FEATURE) -> str:
     if rt.demo:
         return ""
     old = sorted(
         node.name
         for node in rt.fleet().nodes()
-        if node.state != NodeState.LEFT and FEATURE not in node.features
+        if node.state != NodeState.LEFT and feature not in node.features
     )
     if old:
         return tr(
@@ -67,6 +69,11 @@ def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
         return
     if data.get("build") and (reason := readiness(rt)):
         raise RuntimeError(reason)
+    if isinstance(data.get("build"), dict) and (repository := data["build"].get("repository")):
+        if Repository.parse(repository).host != "github.com" and (
+            reason := readiness(rt, FORGES_FEATURE)
+        ):
+            raise RuntimeError(reason)
 
 
 def needs_build(adapter: Adapter) -> list[str]:
@@ -130,6 +137,7 @@ class Images:
         build: Build = images.build,
         hosts: Callable[[], list[Host]] | None = None,
         readiness: Callable[[], str] = lambda: "",
+        forge_readiness: Callable[[], str] = lambda: "",
     ) -> None:
         self.store = store
         self.write = write
@@ -140,6 +148,7 @@ class Images:
         self._build = build
         self.hosts = hosts
         self.readiness = readiness
+        self.forge_readiness = forge_readiness
 
     def get(self, image_id: str) -> BuiltImage | None:
         doc = self.store.get(KIND, image_id.removeprefix("sha256:"))
@@ -211,6 +220,10 @@ class Images:
             raise RuntimeError(reason)
         if adapter.build is None:
             raise RuntimeError(tr("This adapter names no source to build from."))
+        if Repository.parse(adapter.build.repository).host != "github.com" and (
+            reason := self.forge_readiness()
+        ):
+            raise RuntimeError(reason)
         target = host_id
         if self.hosts is not None:
             workloads = [Workload.model_validate(d) for d in self.store.list("workload")]

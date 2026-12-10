@@ -98,7 +98,7 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 
 **Noch nicht**
 
-- Aus Quellcode gebaute Images kommen nur aus öffentlichen GitHub-Repositorys und passen nur zur Prozessorarchitektur des Hosts, der sie baut.
+- Aus Quellcode gebaute Images kommen nur aus öffentlichen Repositorys auf GitHub, GitLab.com und Codeberg und passen nur zur Prozessorarchitektur des Hosts, der sie baut.
 
 <a id="isolation"></a>
 

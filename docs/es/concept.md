@@ -98,7 +98,7 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 
 **Todavía no**
 
-- Las imágenes compiladas desde el código fuente solo vienen de repositorios públicos de GitHub y sirven solo para la arquitectura de procesador del host que las compila.
+- Las imágenes compiladas desde el código fuente solo vienen de repositorios públicos de GitHub, GitLab.com y Codeberg y sirven solo para la arquitectura de procesador del host que las compila.
 
 <a id="isolation"></a>
 

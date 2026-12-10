@@ -98,7 +98,7 @@ est la seule source qui fait foi, et elle ne compte que ce qui tourne sur de vra
 
 **Pas encore**
 
-- Les images construites depuis les sources ne viennent que de dépôts GitHub publics et ne conviennent qu'à l'architecture de processeur de l'hôte qui les construit.
+- Les images construites depuis les sources ne viennent que de dépôts publics sur GitHub, GitLab.com et Codeberg et ne conviennent qu'à l'architecture de processeur de l'hôte qui les construit.
 
 <a id="isolation"></a>
 
