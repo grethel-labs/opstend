@@ -15,7 +15,7 @@ Every item serves one of the ideas in [What OpsTend is](docs/concept.md).
 | --- | --- | --- |
 | [One fleet, across sites](docs/concept.md#fleet) | ✅ works | OPNsense, OpenWrt, MikroTik and SNMP were tested on virtual machines, not on hardware switches, firewalls or access points; UniFi only against recorded answers. For now OpsTend manages Linux only. Windows and macOS machines are not managed; they are for operating OpsTend in the browser. Rights per site (who may operate which location). SNMP, OPNsense, OpenWrt and MikroTik only read; changes go through UniFi and Linux routers. |
 | [Servers and applications maintain themselves](docs/concept.md#self-maintenance) | 🟡 partly | Hosts that are neither a VM or container of a managed Proxmox VE nor openSUSE with snapper (bare metal, ZFS roots) have no way back from an update; the job says so before it runs. Arch Linux ARM has no source of vulnerability data: its security updates are not told apart. Release notes are read from GitHub only, not from other forges or changelog files; advisories are matched only to an exact running version. Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. Withdrawing public access by itself is built and tested, but has not run on lab machines. |
-| [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Images built from source come only from public GitHub repositories, for the processor architecture of the host that builds them. |
+| [Any software, through adapters built with AI](docs/concept.md#adapters) | 🟡 partly | Images built from source come only from public GitHub repositories. |
 | [Sealed environments – a break-in stays inside](docs/concept.md#isolation) | ✅ works | VMs and containers you create yourself in Proxmox or libvirt use your networks as you configured them. A kernel flaw that breaks out of a container also breaks this boundary; run software you do not trust at all in a VM. |
 | [You stay in control, with or without AI](docs/concept.md#control) | ✅ works | Rights per site - a role counts for the whole fleet. Passkeys. |
 
@@ -194,9 +194,11 @@ MikroTik (they read; see *Built*), QDevice and ZFS replication, acceptance on re
 
 - [ ] **Source builds from private repositories and other forges.** Verify the sealed
   build from a pinned commit with each supported source. [Existing source builds](https://github.com/grethel-labs/opstend/pull/174)
-- [ ] **Source builds for another CPU architecture.** Build an image for a target
-  architecture different from the build host's and verify that it starts in a sealed
-  sandbox on a node of the target architecture. [Existing source builds](https://github.com/grethel-labs/opstend/pull/174)
+- [x] **Source builds for another CPU architecture.** A QEMU-enabled builder can
+  supply a Linux amd64 or arm64 target when a native builder has no room.
+  On `cn-0001`, built for arm64 on an amd64 VM, imported the same image ID into a
+  separate Debian ARM64 VM and ran it in a sealed container.
+  [#222](https://github.com/grethel-labs/opstend/issues/222)
 
 **Secrets: OpenBao only** (owner, 6 December 2026). OpenBao holds the secrets of
 applications and services; OpsTend keeps only its own access data built in - what it

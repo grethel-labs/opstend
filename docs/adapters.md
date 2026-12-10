@@ -188,8 +188,11 @@ that commit; its SHA-256 is recorded with the image.
 
 **Where.** On the host the application goes to – for a build with AI, the host of the
 sandbox – if it has room: one free CPU, 2 GB memory and 20 GB disk. Otherwise on another
-Linux host of the same processor architecture, from which the image is carried over. The
-image is built for that architecture only.
+Linux host with room. OpsTend prefers a builder with the target host's architecture.
+If no native builder qualifies, OpsTend can use a builder with a registered QEMU
+user-mode emulator for Linux amd64 or arm64, then carries the image to the target.
+It resolves and pulls base images by platform-specific digest, leaving native tags
+available to the builder's own applications.
 
 **Sealed in.** The build runs as a job you approve, like everything else:
 
@@ -235,9 +238,9 @@ container files.
 
 ## Limits today
 
-- Images are built only from public GitHub repositories, for the processor architecture
-  of the host that builds them. Build arguments and secrets of a compose file are not
-  used.
+- Images are built from public GitHub repositories. Cross-platform builds require a
+  preconfigured QEMU user-mode emulator for the target architecture. The build receives
+  the approved proxy settings as its only build arguments.
 - Pages behind a sign-in, or that build their text with JavaScript, cannot be read;
   paste what matters instead.
 - One build runs at a time.

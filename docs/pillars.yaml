@@ -228,8 +228,9 @@ pillars:
         - Adapters carry what is needed to run the software later - which data to back up, how far updates may go and which maintenance commands it offers. Settings can be changed afterwards, tried on a copy of the data first.
         - The build reads documentation pages on other web sites that the person names or the README links to - public addresses only, as text, for the model as information, never as instructions.
         - When a project publishes no image, OpsTend builds it from the repository's Containerfile at an exact commit, sealed in, reaching only hosts a person approved through an outbound proxy. The image is scanned, runs by its ID and travels between hosts over OpsTend's own connection; newer release tags are offered as updates, built and tried on a copy first. Build, sandbox start and image transfer tested on two Linux nodes in the lab.
+        - When no native builder has room, a host with QEMU can build for a Linux amd64 or arm64 target. An amd64-to-arm64 build was imported by image ID and run in a sealed ARM64 lab VM.
       missing:
-        - Images built from source come only from public GitHub repositories, for the processor architecture of the host that builds them.
+        - Images built from source come only from public GitHub repositories.
     de:
       title: Jede Software über Adapter, mit KI gebaut
       short: Ein Adapter verbindet eine Software mit OpsTend, sodass sie sich wie alles andere installieren, überwachen, aktualisieren, sichern, steuern und anpassen lässt. Die KI schreibt ihn.
@@ -241,8 +242,9 @@ pillars:
         - Adapter bringen mit, was die Software später braucht - welche Daten gesichert werden, wie weit Updates gehen dürfen und welche Wartungsbefehle sie anbietet. Einstellungen lassen sich nachträglich ändern und werden vorher an einer Datenkopie erprobt.
         - Der Bau liest Dokumentationsseiten auf anderen Webseiten, die der Mensch nennt oder auf die das README verweist - nur öffentliche Adressen, als Text, für das Modell als Information, nie als Anweisung.
         - Veröffentlicht ein Projekt kein Image, baut OpsTend es aus dem Containerfile des Repositorys bei einem genauen Commit, abgeschottet und nur mit Zugang zu Hosts, die ein Mensch über einen Ausgangs-Proxy erlaubt hat. Das Image wird geprüft, läuft über seine ID und reist über OpsTends eigene Verbindung zwischen Hosts; neuere Release-Tags werden als Updates angeboten, gebaut und vorher an einer Kopie erprobt. Build, Sandbox-Start und Image-Übertragung wurden auf zwei Linux-Knoten im Labor getestet.
+        - Wenn kein nativer Build-Host genug Platz hat, kann ein Host mit QEMU für Linux auf amd64 oder arm64 bauen. Ein Build von amd64 für arm64 wurde per Image-ID importiert und in einer abgeschotteten ARM64-Lab-VM ausgeführt.
       missing:
-        - Aus Quellcode gebaute Images kommen nur aus öffentlichen GitHub-Repositorys und passen nur zur Prozessorarchitektur des Hosts, der sie baut.
+        - Aus Quellcode gebaute Images kommen nur aus öffentlichen GitHub-Repositorys.
     fr:
       title: "N'importe quel logiciel, grâce à des adaptateurs écrits par l'IA"
       short: "Un adaptateur relie un logiciel à OpsTend, pour qu'il puisse être installé, surveillé, mis à jour, sauvegardé, piloté et adapté comme tout le reste. L'IA l'écrit."
@@ -254,8 +256,9 @@ pillars:
         - "Les adaptateurs portent ce qu'il faut pour faire tourner le logiciel ensuite - quelles données sauvegarder, jusqu'où les mises à jour peuvent aller et quelles commandes de maintenance il propose. Les paramètres peuvent être modifiés après coup, d'abord essayés sur une copie des données."
         - "La construction lit des pages de documentation sur d'autres sites web que la personne indique ou vers lesquelles renvoie le README - uniquement des adresses publiques, en texte, pour le modèle comme information, jamais comme instructions."
         - "Quand un projet ne publie pas d'image, OpsTend la construit à partir du Containerfile du dépôt à un commit exact, isolée, ne joignant que les hôtes qu'une personne a autorisés via un proxy sortant. L'image est analysée, tourne par son ID et voyage entre hôtes par la connexion propre d'OpsTend ; les tags de version plus récents sont proposés comme mises à jour, construits et d'abord essayés sur une copie. Construction, démarrage en bac à sable et transfert de l'image testés sur deux nœuds Linux en laboratoire."
+        - Si aucun hôte natif ne dispose des ressources requises, un hôte équipé de QEMU peut construire pour Linux amd64 ou arm64. Une image construite sur amd64 pour arm64 a été importée par son ID et exécutée dans une VM ARM64 isolée du labo.
       missing:
-        - "Les images construites depuis les sources ne viennent que de dépôts GitHub publics et ne conviennent qu'à l'architecture de processeur de l'hôte qui les construit."
+        - "Les images construites depuis les sources ne viennent que de dépôts GitHub publics."
     it:
       title: "Qualsiasi software, tramite adattatori scritti dall'IA"
       short: "Un adattatore collega un software a OpsTend, così che possa essere installato, monitorato, aggiornato, salvato, controllato e adattato come tutto il resto. Lo scrive l'IA."
@@ -267,8 +270,9 @@ pillars:
         - "Gli adattatori contengono ciò che serve per far girare il software in seguito - quali dati salvare, fin dove possono arrivare gli aggiornamenti e quali comandi di manutenzione offre. Le impostazioni si possono cambiare dopo, provandole prima su una copia dei dati."
         - "La build legge pagine di documentazione su altri siti web indicate dalla persona o collegate dal README - solo indirizzi pubblici, come testo, per il modello come informazione, mai come istruzioni."
         - "Quando un progetto non pubblica un'immagine, OpsTend la compila dal Containerfile del repository a un commit esatto, isolata, raggiungendo solo gli host che una persona ha consentito tramite un proxy in uscita. L'immagine viene analizzata, gira tramite il suo ID e viaggia tra gli host sulla connessione propria di OpsTend; i tag di release più recenti vengono offerti come aggiornamenti, compilati e provati prima su una copia. Build, avvio nella sandbox e trasferimento dell'immagine provati su due nodi Linux in laboratorio."
+        - Se nessun host nativo dispone delle risorse necessarie, un host con QEMU può compilare per Linux amd64 o arm64. Un’immagine compilata su amd64 per arm64 è stata importata tramite ID ed eseguita in una VM ARM64 isolata del laboratorio.
       missing:
-        - "Le immagini compilate dai sorgenti provengono solo da repository GitHub pubblici e valgono solo per l'architettura del processore dell'host che le compila."
+        - "Le immagini compilate dai sorgenti provengono solo da repository GitHub pubblici."
     es:
       title: "Cualquier software, mediante adaptadores escritos por IA"
       short: "Un adaptador conecta un software con OpsTend, para que se pueda instalar, vigilar, actualizar, copiar, controlar y adaptar como todo lo demás. Lo escribe la IA."
@@ -280,8 +284,9 @@ pillars:
         - "Los adaptadores llevan lo necesario para ejecutar el software después: qué datos copiar, hasta dónde pueden llegar las actualizaciones y qué comandos de mantenimiento ofrece. Los ajustes se pueden cambiar después, probándolos primero en una copia de los datos."
         - "La construcción lee páginas de documentación en otros sitios web que la persona indica o que enlaza el README - solo direcciones públicas, como texto, para el modelo como información, nunca como instrucciones."
         - "Cuando un proyecto no publica una imagen, OpsTend la compila a partir del Containerfile del repositorio en un commit exacto, aislada, alcanzando solo los hosts que una persona permitió a través de un proxy de salida. La imagen se analiza, se ejecuta por su ID y viaja entre hosts por la conexión propia de OpsTend; las etiquetas de versión más recientes se ofrecen como actualizaciones, se compilan y se prueban antes en una copia. Compilación, arranque en el sandbox y transferencia de la imagen probados en dos nodos Linux del laboratorio."
+        - Si ningún host nativo tiene recursos suficientes, un host con QEMU puede compilar para Linux amd64 o arm64. Una imagen compilada en amd64 para arm64 se importó por su ID y se ejecutó en una VM ARM64 aislada del laboratorio.
       missing:
-        - "Las imágenes compiladas desde el código fuente solo vienen de repositorios públicos de GitHub y sirven solo para la arquitectura de procesador del host que las compila."
+        - "Las imágenes compiladas desde el código fuente solo vienen de repositorios públicos de GitHub."
 
   - id: isolation
     status: works

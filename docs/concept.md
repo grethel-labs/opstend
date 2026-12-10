@@ -92,10 +92,11 @@ project's single source of truth, and it only counts what runs on real systems.
 - Adapters carry what is needed to run the software later - which data to back up, how far updates may go and which maintenance commands it offers. Settings can be changed afterwards, tried on a copy of the data first.
 - The build reads documentation pages on other web sites that the person names or the README links to - public addresses only, as text, for the model as information, never as instructions.
 - When a project publishes no image, OpsTend builds it from the repository's Containerfile at an exact commit, sealed in, reaching only hosts a person approved through an outbound proxy. The image is scanned, runs by its ID and travels between hosts over OpsTend's own connection; newer release tags are offered as updates, built and tried on a copy first. Build, sandbox start and image transfer tested on two Linux nodes in the lab.
+- When no native builder has room, a host with QEMU can build for a Linux amd64 or arm64 target. An amd64-to-arm64 build was imported by image ID and run in a sealed ARM64 lab VM.
 
 **Not yet**
 
-- Images built from source come only from public GitHub repositories, for the processor architecture of the host that builds them.
+- Images built from source come only from public GitHub repositories.
 
 <a id="isolation"></a>
 

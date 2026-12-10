@@ -11,6 +11,7 @@ import sys
 import tarfile
 from pathlib import Path
 
+import httpx
 import pytest
 
 from opstend import agent, agent_rules
@@ -26,6 +27,7 @@ from opstend.workloads import updates
 from opstend.workloads.catalog import Adapter
 from opstend.workloads.models import Workload
 from opstend.workloads.plan import OPSTEND, podman_plan
+from opstend.workloads.registry import Registry, RegistryError
 
 COMMIT = "a" * 40
 OTHER = "b" * 40
@@ -129,6 +131,43 @@ def test_the_build_command_passes_the_agent_and_is_sealed():
     assert argv[-1] == "/var/lib/opstend/builds/b1/src"
     assert not [a for a in argv if "TOKEN" in a or "PASSWORD" in a]
     agent.check(image.build_command(request(), NETNS, None))  # no hosts: no proxy at all
+
+
+def test_cross_build_accepts_only_one_architecture_and_local_base_ids():
+    bases = {"alpine:3.22": "a" * 64}
+    argv = image.build_command(request(architecture="arm64"), NETNS, None, bases)
+    agent.check(argv)
+    assert "--platform=linux/arm64" in argv and "--pull=never" in argv
+    with pytest.raises(PermissionError):
+        agent.check([*argv[:-1], "--platform=linux/amd64", argv[-1]])
+    with pytest.raises(PermissionError):
+        agent.check(
+            image.build_command(request(architecture="arm64"), NETNS, None, {"alpine": "/etc"})
+        )
+
+
+async def test_platform_digest_selects_the_requested_linux_manifest():
+    amd64, arm64 = ("sha256:" + letter * 64 for letter in ("a", "b"))
+    body = json.dumps({
+        "manifests": [
+            {"digest": amd64, "platform": {"os": "linux", "architecture": "amd64"}},
+            {"digest": arm64, "platform": {"os": "linux", "architecture": "arm64", "variant": "v8"}},
+        ],
+    }).encode()  # fmt: skip
+    digest = f"sha256:{hashlib.sha256(body).hexdigest()}"
+
+    async def public(_host):
+        return True
+
+    def answer(request):
+        if request.method == "HEAD":
+            return httpx.Response(200, headers={"docker-content-digest": digest})
+        return httpx.Response(200, content=body)
+
+    registry = Registry(httpx.MockTransport(answer), public)
+    assert await registry.platform_digest("docker.io/library/alpine:3.22", "arm64") == arm64
+    with pytest.raises(RegistryError, match="does not match"):
+        await registry.platform_digest(f"docker.io/library/alpine@{amd64}", "arm64")
 
 
 @pytest.mark.parametrize(
@@ -730,6 +769,37 @@ async def test_an_image_built_elsewhere_is_carried_to_where_it_runs():
     assert any(c[:2] == ["podman", "build"] for c in hosts["linux:a"].calls)
     assert not any(c[:2] == ["podman", "build"] for c in hosts["linux:b"].calls)
     assert pulls[-1][0] == "n-b" and "linux:b" in found.get(made["web"].image_id).hosts
+
+
+async def test_another_architecture_is_used_when_no_native_builder_fits(monkeypatch):
+    from opstend.core.models import Host, Platform
+
+    store = Store(":memory:")
+    hosts = {"linux:a": FakeHost(), "linux:b": FakeHost(present=False)}
+    pulls: list = []
+    found = images_for(store, hosts, pulls)
+    found.hosts = lambda: [
+        Host.model_validate({"id": h, "name": h, "platform": Platform.LINUX, "address": "192.0.2.1",
+                             "capacity": {"cpu_cores": c, "memory_mb": m}, "tags": [f"arch={arch}"]})
+        for h, c, m, arch in (("linux:a", 8, 16384, "amd64"), ("linux:b", 1, 1024, "arm64"))
+    ]  # fmt: skip
+
+    async def emulator(runner, arch):
+        assert runner is hosts["linux:a"] and arch == "arm64"
+        return True
+
+    async def build_cross(runner, request, containerfile, host):
+        assert runner is hosts["linux:a"] and host == "linux:a"
+        assert request.architecture == "arm64" and request.image.endswith("-arm64")
+        return image.Outcome(ok=True, image=record(architecture="arm64", image=request.image))
+
+    monkeypatch.setattr(built, "_can_emulate", emulator)
+    found._build = build_cross
+    made = await found.build_adapter(Adapter.model_validate(source_adapter()), "linux:b")
+    assert found.get(made["web"].image_id).hosts == ["linux:a", "linux:b"]
+    assert pulls[-1][0] == "n-b"
+    with pytest.raises(image.BuildError):
+        await found.ensure(IMAGE_ID, "linux:a")
 
 
 BUILT_DRAFT = """\

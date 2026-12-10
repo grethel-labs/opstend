@@ -38,14 +38,14 @@ from urllib.parse import urlsplit
 from pydantic import Field
 
 from opstend.adapters.runner import Runner
-from opstend.agent_rules import BUILD_CAPS, BUILD_IDS, BUILD_ROOT
+from opstend.agent_rules import BUILD_CAPS, BUILD_EMULATORS, BUILD_IDS, BUILD_ROOT
 from opstend.core.models import Localized, utcnow
 from opstend.i18n import tr, trn
 from opstend.security import advisories, images
 from opstend.workloads import manager
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
 from opstend.workloads.plan import OPSTEND, Command, podman_plan
-from opstend.workloads.registry import image_parts, public_name
+from opstend.workloads.registry import Registry, RegistryError, image_parts, public_name
 
 log = logging.getLogger("opstend.builder.image")
 
@@ -162,11 +162,11 @@ def public_image(ref: str) -> str:
     return f"{registry}/{repository}{suffix or ':latest'}"
 
 
-def base_images(containerfile: str, target: str | None = None) -> list[str]:
+def _base_references(containerfile: str, target: str | None = None) -> dict[str, str]:
     """The images a build starts from: `FROM` and `COPY --from` that name no stage."""
     args: dict[str, str] = {}
     stages: set[str] = set()
-    found: list[str] = []
+    found: dict[str, str] = {}
     seen_from = False
     for line in _lines(containerfile):
         word, _, rest = line.partition(" ")
@@ -185,21 +185,24 @@ def base_images(containerfile: str, target: str | None = None) -> list[str]:
                 stages.add(parts[2].lower())
             if name.lower() == "scratch" or name.lower() in stages:
                 continue
-            found.append(public_image(name))
+            found[name] = public_image(name)
         elif word in ("COPY", "ADD") or (word == "RUN" and "--mount" in rest):
             for match in re.finditer(r"--from=(\S+)", rest):
                 name = _expand(match.group(1).strip("\"'"), args)
                 if name.lower() in stages or name.isdigit():
                     continue
-                found.append(public_image(name))
+                found[name] = public_image(name)
     if not found and not seen_from:
         raise BuildError(tr("The Containerfile has no FROM."))
     if target is not None and target.lower() not in stages:
         raise BuildError(tr("The Containerfile has no stage {target}.", target=target))
-    unique = list(dict.fromkeys(found))
-    if len(unique) > MAX_BASES:
+    if len(found) > MAX_BASES:
         raise BuildError(tr("The Containerfile names too many images."))
-    return unique
+    return found
+
+
+def base_images(containerfile: str, target: str | None = None) -> list[str]:
+    return list(dict.fromkeys(_base_references(containerfile, target).values()))
 
 
 def proposed_hosts(containerfile: str) -> list[str]:
@@ -257,9 +260,14 @@ class Request:
     version: str | None = None
     memory_mb: int = MEMORY_MB
     cpus: float = CPUS
+    architecture: str = ""  # optional cross-build target, otherwise native
 
 
 def check_request(req: Request) -> None:
+    if req.architecture and req.architecture not in BUILD_EMULATORS:
+        raise BuildError(
+            tr("This processor architecture cannot be used for a cross-platform build.")
+        )
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", req.build_id):
         raise BuildError(tr("Invalid build id."))
     if not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+", req.repository):
@@ -313,7 +321,9 @@ def anchor(w: Workload) -> list[str]:
     ]  # fmt: skip
 
 
-def build_command(req: Request, netns: str, proxy: str | None) -> list[str]:
+def build_command(
+    req: Request, netns: str, proxy: str | None, bases: dict[str, str] | None = None
+) -> list[str]:
     """`podman build` sealed in: see the module's description."""
     root = f"{folder(req.build_id)}/src"
     context = root if req.context == "." else f"{root}/{req.context}"
@@ -327,6 +337,12 @@ def build_command(req: Request, netns: str, proxy: str | None) -> list[str]:
         f"--cpu-quota={int(req.cpus * 100000)}", "--layers=false", "--rm", "--force-rm",
         "--format=oci", "--no-hosts",
     ]  # fmt: skip
+    if req.architecture:
+        argv.append(f"--platform=linux/{req.architecture}")
+        argv.extend(
+            f"--build-context={name}=container-image://{ident}"
+            for name, ident in (bases or {}).items()
+        )
     if proxy:
         argv += [f"--build-arg={name}=http://{proxy}:{PROXY_PORT}" for name in PROXY_ARGS]
         argv += [f"--build-arg=NO_PROXY={NO_PROXY}", f"--build-arg=no_proxy={NO_PROXY}"]
@@ -367,6 +383,7 @@ class BuiltImage(Localized):
     context: str = "."
     containerfile: str = "Dockerfile"
     target: str | None = None
+    architecture: str = ""
     source_sha256: str = ""  # of the archive the source came in
     base_images: dict[str, str] = Field(default_factory=dict)  # reference -> digest
     hosts: list[str] = Field(default_factory=list)  # where it is now
@@ -380,15 +397,28 @@ class BuiltImage(Localized):
 
     def key(self) -> str:
         return source_key(
-            self.repository, self.commit, self.context, self.containerfile, self.target
+            self.repository,
+            self.commit,
+            self.context,
+            self.containerfile,
+            self.target,
+            self.architecture,
         )
 
 
 def source_key(
-    repository: str, commit: str, context: str, containerfile: str, target: str | None
+    repository: str,
+    commit: str,
+    context: str,
+    containerfile: str,
+    target: str | None,
+    architecture: str = "",
 ) -> str:
     """What makes two builds the same build."""
-    text = "\n".join([repository, commit, context, containerfile, target or ""])
+    fields = [repository, commit, context, containerfile, target or ""]
+    if architecture:
+        fields.append(architecture)
+    text = "\n".join(fields)
     return hashlib.sha256(text.encode()).hexdigest()[:24]
 
 
@@ -444,6 +474,43 @@ async def _pull_bases(runner: Runner, bases: list[str]) -> dict[str, str]:
     return digests
 
 
+async def _cross_bases(
+    runner: Runner, bases: dict[str, str], architecture: str
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Keep foreign images under digest references and bind the build to their IDs."""
+    registry = Registry()
+    digests: dict[str, str] = {}
+    ids: dict[str, str] = {}
+    for ref in dict.fromkeys(bases.values()):
+        try:
+            digest = await registry.platform_digest(ref, architecture)
+        except RegistryError as exc:
+            raise BuildError(tr(
+                "The base image {image} could not be downloaded: {error}",
+                image=ref, error=str(exc)[:200],
+            )) from exc  # fmt: skip
+        server, repo, _ = image_parts(ref)
+        pulled = await runner.run([
+            "podman", "pull", "--quiet", f"--platform=linux/{architecture}",
+            f"{server}/{repo}@{digest}",
+        ], check=False, timeout=900)  # fmt: skip
+        ident = pulled.stdout.strip().removeprefix("sha256:")
+        if pulled.code != 0 or not IMAGE_ID.fullmatch(f"sha256:{ident}"):
+            raise BuildError(tr(
+                "The base image {image} could not be downloaded: {error}",
+                image=ref, error=(pulled.stderr.strip().splitlines() or ["?"])[-1][:200],
+            ))  # fmt: skip
+        actual = await _inspect(
+            runner, ["podman", "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", ident]
+        )
+        if actual != f"linux/{architecture}":
+            raise BuildError(
+                tr("The image {image} is not for linux/{arch}.", image=ref, arch=architecture)
+            )
+        digests[ref], ids[ref] = digest, ident
+    return digests, {name: ids[ref] for name, ref in bases.items()}
+
+
 async def scan(runner: Runner, record: BuiltImage, service: advisories.Client | None) -> None:
     """List the image's contents and check them with the fleet's advisories service."""
     ref = images.built_ref(record.image_id)
@@ -482,7 +549,7 @@ async def build(
     outcome = Outcome()
     try:
         check_request(req)
-        bases = base_images(containerfile, req.target)
+        bases = _base_references(containerfile, req.target)
     except BuildError as exc:
         outcome.error = str(exc)
         return outcome
@@ -521,8 +588,13 @@ async def build(
                 )
             )
         source = json.loads(fetched.stdout or "{}")
-        digests = await _pull_bases(runner, bases)
-        built = await runner.run(build_command(req, netns, proxy), check=False, timeout=TIMEOUT)
+        if req.architecture:
+            digests, contexts = await _cross_bases(runner, bases, req.architecture)
+        else:
+            digests, contexts = await _pull_bases(runner, list(dict.fromkeys(bases.values()))), {}
+        built = await runner.run(
+            build_command(req, netns, proxy, contexts), check=False, timeout=TIMEOUT
+        )
         outcome.log = _tail(f"{built.stdout}\n{built.stderr}")
         if req.hosts:
             logs = await runner.run(["podman", "logs", f"{w.id}-egress"], check=False, timeout=60)
@@ -550,6 +622,14 @@ async def build(
         image_id = image_id if image_id.startswith("sha256:") else f"sha256:{image_id}"
         if not IMAGE_ID.fullmatch(image_id):
             raise BuildError(tr("The built image was not found."))
+        if req.architecture:
+            actual = await _inspect(
+                runner,
+                ["podman", "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", image_id],
+            )
+            if actual != f"linux/{req.architecture}":
+                raise BuildError(tr("The image {image} is not for linux/{arch}.",
+                                    image=req.image, arch=req.architecture))  # fmt: skip
         record = BuiltImage(
             id=image_id.removeprefix("sha256:"),
             image=req.image,
@@ -560,6 +640,7 @@ async def build(
             context=req.context,
             containerfile=req.containerfile,
             target=req.target,
+            architecture=req.architecture,
             source_sha256=str(source.get("sha256", ""))[:64],
             base_images=digests,
             hosts=[host_id],

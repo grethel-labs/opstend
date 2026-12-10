@@ -93,10 +93,11 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - Gli adattatori contengono ciò che serve per far girare il software in seguito - quali dati salvare, fin dove possono arrivare gli aggiornamenti e quali comandi di manutenzione offre. Le impostazioni si possono cambiare dopo, provandole prima su una copia dei dati.
 - La build legge pagine di documentazione su altri siti web indicate dalla persona o collegate dal README - solo indirizzi pubblici, come testo, per il modello come informazione, mai come istruzioni.
 - Quando un progetto non pubblica un'immagine, OpsTend la compila dal Containerfile del repository a un commit esatto, isolata, raggiungendo solo gli host che una persona ha consentito tramite un proxy in uscita. L'immagine viene analizzata, gira tramite il suo ID e viaggia tra gli host sulla connessione propria di OpsTend; i tag di release più recenti vengono offerti come aggiornamenti, compilati e provati prima su una copia. Build, avvio nella sandbox e trasferimento dell'immagine provati su due nodi Linux in laboratorio.
+- Se nessun host nativo dispone delle risorse necessarie, un host con QEMU può compilare per Linux amd64 o arm64. Un’immagine compilata su amd64 per arm64 è stata importata tramite ID ed eseguita in una VM ARM64 isolata del laboratorio.
 
 **Non ancora**
 
-- Le immagini compilate dai sorgenti provengono solo da repository GitHub pubblici e valgono solo per l'architettura del processore dell'host che le compila.
+- Le immagini compilate dai sorgenti provengono solo da repository GitHub pubblici.
 
 <a id="isolation"></a>
 

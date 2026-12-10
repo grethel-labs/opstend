@@ -3380,6 +3380,8 @@
  "{service}: needs an image or a build from source": "{service}: necesita una imagen o una compilación desde el código fuente",
  "{service}: {error}": "{service}: {error}",
  "Detected a {note}. The repository has no Containerfile to build it from; add one, or use a published image.": "Se ha detectado un {note}. El repositorio no tiene un Containerfile para compilarlo; añade uno o usa una imagen publicada.",
+ "This processor architecture cannot be used for a cross-platform build.": "Esta arquitectura de procesador no admite compilaciones cruzadas.",
+ "The image {image} is not for linux/{arch}.": "La imagen {image} no está compilada para linux/{arch}.",
  "No host has room to build the image: it needs one free CPU, 2 GB memory and {storage} GB disk.": "Ningún host tiene espacio para compilar la imagen: necesita una CPU libre, 2 GB de memoria y {storage} GB de disco.",
  "Addresses of documentation pages, one per line": "Direcciones de páginas de documentación, una por línea",
  "Also read the installation pages the README links to": "Leer también las páginas de instalación que enlaza el README",
