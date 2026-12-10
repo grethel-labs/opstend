@@ -118,12 +118,12 @@ function Shell() {
     if (p.startsWith("/guests/")) return <GuestDetail id={decodeURIComponent(p.slice(8))} />;
     if (p.startsWith("/devices/")) return <DeviceDetail id={decodeURIComponent(p.slice(9))} />;
     if (p.startsWith("/object/")) return <ObjectRedirect id={decodeURIComponent(p.slice(8))} />;
-    if (p === "/apps/new" || p === "/services/new") return <AddSoftware />;
+    if (p === "/apps/new" || p === "/services/new") return <AddSoftware key={route.params.get("repo") ?? ""} />;
     if (p === "/apps/write") return <WriteAdapter />;
     if (p.startsWith("/apps/builds/")) return <BuildDetail id={decodeURIComponent(p.slice(13))} />;
-    if (p.startsWith("/apps/install/")) return <InstallWizard adapterId={decodeURIComponent(p.slice(14))} />;
+    if (p.startsWith("/apps/install/")) return <InstallWizard key={p} adapterId={decodeURIComponent(p.slice(14))} />;
     if (p === "/apps" || p === "/services") return <Apps />;
-    if (p.startsWith("/apps/")) return <WorkloadDetail id={decodeURIComponent(p.slice(6))} />;
+    if (p.startsWith("/apps/")) return <WorkloadDetail key={p} id={decodeURIComponent(p.slice(6))} />;
     if (p.startsWith("/network")) return <Network />;
     if (p === "/security") return <Security />;
     if (p === "/updates") return <Updates />;

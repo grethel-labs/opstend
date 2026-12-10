@@ -223,6 +223,25 @@ separate host. A two-node Linux fleet answered through the gateway with the engi
 the other node. The combined setup wizard and automatic certificate renewal when moving
 an engine remain open in the [design](docs/design-requirements.md).
 
+### Zorec for application management
+
+[Design and acceptance plan (German)](docs/de/zorec-anwendungen-plan.md). A need,
+software name or project link becomes a comparison, a decision and, when authorized,
+an operating application. Use the same job path for the app, HTTP API and MCP.
+
+- [ ] Guide people through the catalog and existing application actions. Allow Zorec to
+  prefill validated settings and follow the job to its result.
+- [ ] Compare candidates with Open Source first. Verify publisher, license, maintenance,
+  security and deployment fit. Reuse the additional security scans below and record
+  what could not be checked.
+- [ ] Run comparable sealed trials and install an approved adapter privately. Prove the
+  chosen functions, data persistence, backup and recovery on disposable lab machines.
+- [ ] Wire supported identity providers, groups and application roles. Connect system
+  services and configure private, VPN or explicitly approved public access.
+- [ ] Add typed actions for operating applications and managing users across them.
+  Enforce scoped grants, current policy and live readback in Full automation via HTTP
+  and MCP. Verify the approval, refusal and rollback paths in the lab.
+
 ### Decided for after 1.0
 
 On 3 December 2026 OpsTend was compared with similar projects: Proxmox Datacenter

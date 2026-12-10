@@ -347,3 +347,39 @@ def test_zorec_guides_host_management_in_the_admin_app(client):
     (remove,) = ask(client, "Help me remove the sensor node")["ui"]
     assert remove["target"] == f"#/cluster?node={node_id}&operation=remove"
     assert len(client.get("/api/jobs").json()) == before
+
+
+def test_zorec_guides_application_installation_and_management(client):
+    model = Model(
+        asks(("guide_install_application", {"adapter": "paperless"})),
+        Reply("Review the installation form.", "m"),
+        asks(("guide_install_application", {"repository": "https://github.com/acme/docs"})),
+        Reply("Review the repository in the builder.", "m"),
+        asks(("guide_manage_application", {"id": "kuma", "section": "backups"})),
+        Reply("Review the existing backups.", "m"),
+    )
+    client.use(model)
+    before = len(client.get("/api/jobs").json())
+    (catalog,) = ask(client, "Help me install Paperless")["ui"]
+    assert catalog["target"] == "#/apps/install/paperless"
+    (source,) = ask(client, "Help me install https://github.com/acme/docs")["ui"]
+    assert source["target"] == "#/apps/new?repo=https%3A%2F%2Fgithub.com%2Facme%2Fdocs"
+    navigate, highlight = ask(client, "Help me restore Uptime Kuma")["ui"]
+    assert navigate["target"] == "#/apps/kuma"
+    assert highlight["target"] == "application-backups"
+    assert len(client.get("/api/jobs").json()) == before
+
+
+def test_zorec_rejects_application_links_with_secrets_or_url_overrides(client):
+    client.use(
+        Model(
+            asks(
+                (
+                    "guide_install_application",
+                    {"repository": "https://github.com/acme/repo?token=bogus"},
+                )
+            ),
+            Reply("Use the plain public repository URL.", "m"),
+        )
+    )
+    assert ask(client, "Guide me through this software setup")["ui"] == []

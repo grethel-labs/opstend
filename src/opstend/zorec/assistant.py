@@ -27,6 +27,7 @@ from mcp import types as mcp_types
 
 from opstend import i18n
 from opstend.ai_tools import bridge, server
+from opstend.api.auth import Role
 from opstend.core.jobs import Engine, JobState
 from opstend.core.models import Severity
 from opstend.i18n import tr, trn
@@ -294,8 +295,10 @@ def repository(text: str) -> str | None:
         )
         if start < 0:
             continue
-        word = word[start:]
+        word = word[start:].split("#", 1)[0].split("?", 1)[0]
         rest = word.split("://", 1)[1]
+        if "@" in rest.partition("/")[0]:
+            continue
         end = rest.rfind(".git")
         if end > 0:
             return word[: len(word) - len(rest) + end + 4]
@@ -1013,7 +1016,12 @@ class Zorec:
         else:
             rules.append(TOOL_READ_RULE)
         if self.can(Capability.GUIDE):
-            local += app_tools(found, UI_KINDS, host_guidance=toolbox.is_admin)
+            local += app_tools(
+                found,
+                UI_KINDS,
+                host_guidance=toolbox.is_admin,
+                application_guidance=toolbox.session.role == Role.OPERATOR and not agent,
+            )
             rules.append(TOOL_UI_RULE.format(pages=PAGES))
         if self.can(Capability.EXECUTE) and self.run_mode != "off":
             local.append(command_tool(found, self.run_mode, self.kill_switch, mode == Mode.EDIT))

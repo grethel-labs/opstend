@@ -44,12 +44,12 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
   const kinds = { manual: t("By hand"), scheduled: t("Scheduled"), "before-update": t("Before an update"), "before-restore": t("Before a restore"), fetched: t("Brought back from outside"), found: t("Found without a record") };
 
   return (
-    <Card title={t("Backups")} sub={t("Of {volumes}. The application stops for a moment, so the copy is consistent.", { volumes: data.volumes.join(", ") })}
+    <Card title={<span data-zorec="application-backups">{t("Backups")}</span>} sub={t("Of {volumes}. The application stops for a moment, so the copy is consistent.", { volumes: data.volumes.join(", ") })}
       action={canAct && <button className="btn small primary" onClick={() => onAction("backup")}><Icon name="copy" size={14} />{t("Back up now")}</button>}>
       {data.same_host && <div className="banner warn small">{t("There is no second host, so backups stay on the same machine. They do not survive its loss.")}</div>}
       {error && <div className="banner warn small">{error}</div>}
       {canAct && (
-        <div className="row small" data-zorec="backup-policy">
+        <div className="row small" data-zorec="backup-policy" data-zorec-manual>
           <label className="row"><input type="checkbox" name="backup-enabled" checked={p.enabled} onChange={(e) => change({ ...p, enabled: e.target.checked })} />{t("Automatically")}</label>
           <label className="row">{t("How often")}
             <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.every_hours} onChange={(e) => change({ ...p, every_hours: Number(e.target.value) })}>
