@@ -72,12 +72,13 @@ die einzige verbindliche Quelle, und sie zählt nur, was auf echten Systemen lä
 - Sicherheitsupdates werden auf jeder unterstützten Distribution unterschieden - apt und dnf kennzeichnen sie, openSUSE Leap über seine Sicherheitspatches; unter Alpine, openSUSE Tumbleweed und Arch vergleicht OpsTend jedes Update mit seinen Schwachstellendaten. Sind diese Daten nicht erreichbar, sagt der Host das, und nichts wird als Sicherheitsupdate installiert. Arch, das nur vollständige Upgrades unterstützt, aktualisiert vollständig, wenn ein Sicherheitsupdate wartet.
 - Vor einem Host-Update nimmt OpsTend einen Weg zurück - einen Proxmox-Snapshot, wenn der Host eine VM oder ein Container eines verwalteten Proxmox VE ist, einen snapper-Snapshot unter openSUSE - und kehrt dorthin zurück, wenn der Paketmanager scheitert, der Host nach dem Update nicht antwortet oder ein Dienst ausfällt, der vorher lief. Auf einem Proxmox-Gast mit einem OpsTend-Knoten verleiht der Knoten zuerst seine Stimme und die Anwendungen halten an, damit das Zurückgehen keine Entscheidung des Clusters und keine Anwendungsdaten verliert; das ist mit echten Cluster-Prozessen und auf Lab-Rechnern getestet, auch wenn das Update fehlschlägt und wenn der Knoten den Cluster führt.
 - Wenn die Automatik-Regeln es erlauben, kann eine als ausgenutzt bekannte Schwachstelle den öffentlichen Zugang einer Anwendung zurücknehmen. Mit einem Testbefund und echtem Caddy auf einer Lab-Maschine geprüft.
+- Bei einem per Digest fixierten Image mit beweglichem Tag kann OpsTend Sicherheitsmeldungen zuordnen, wenn die verifizierte OCI-Revision eine eindeutige Release-Version auf GitHub ergibt.
 
 **Noch nicht**
 
 - Hosts, die weder VM oder Container eines verwalteten Proxmox VE noch openSUSE mit snapper sind (Bare Metal, ZFS-Wurzel), haben keinen Weg zurück aus einem Update; der Auftrag sagt das, bevor er läuft.
 - Für Arch Linux ARM gibt es keine Quelle für Schwachstellendaten: seine Sicherheitsupdates werden nicht unterschieden.
-- Sicherheitsmeldungen der Anwendung werden nur einer genau bekannten laufenden Version zugeordnet.
+- Sicherheitsmeldungen brauchen eine genaue Version aus dem Image oder seiner verifizierten GitHub-Revision.
 - Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS.
 
 <a id="adapters"></a>

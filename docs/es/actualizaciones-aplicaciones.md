@@ -97,8 +97,11 @@ la etiqueta de la versión, y cuenta un fallo una sola vez. El servicio consulta
 api.osv.dev y guarda cada respuesta seis horas; OpsTend no consulta a ninguno de los dos. Cada uno dice qué versión lo corrige y si lo hace
 la ofrecida. Solo se asignan a una versión **exacta**: la etiqueta
 `org.opencontainers.image.version` de la imagen cuando coincide con la etiqueta de versión,
-o una etiqueta con tres números. Una etiqueta como `1`, que avanza con cada publicación, no
-es exacta; la tarjeta lo dice.
+o una etiqueta con tres números. Para una imagen fijada por su resumen con una etiqueta flotante, OpsTend puede resolver
+la versión en marcha desde `org.opencontainers.image.revision`. Verifica el resumen del
+manifiesto y busca una única versión estable entre las cien etiquetas más recientes del
+repositorio de GitHub que apunten a ese commit. En una imagen multiplataforma, la revisión
+debe estar en el índice. La tarjeta indica si la versión sigue siendo desconocida.
 
 Cada aviso se convierte en un **hallazgo** de la aplicación, del mismo tipo que los del
 análisis de imágenes, en el siguiente [análisis de seguridad](seguridad.md): ordenado con

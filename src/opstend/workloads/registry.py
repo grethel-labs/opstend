@@ -31,7 +31,8 @@ MAX_PAGES = 40
 MAX_DOCUMENT = 1024 * 1024  # a manifest or an image's configuration is far smaller
 MAX_REDIRECTS = 3
 # What OpsTend reads of an image's labels and annotations (OCI image spec).
-LABELS = ("org.opencontainers.image.source", "org.opencontainers.image.version")
+REVISION = "org.opencontainers.image.revision"
+LABELS = ("org.opencontainers.image.source", "org.opencontainers.image.version", REVISION)
 # 1, 1.2, v1.2.3 and the same with a suffix such as -alpine.
 VERSION = re.compile(r"v?(\d{1,6}(?:\.\d{1,6}){0,3})(-[A-Za-z][A-Za-z0-9.]*)?")
 
@@ -311,6 +312,47 @@ class Registry:
         except (ValueError, AttributeError, TypeError) as exc:
             raise RegistryError("the registry sent something unreadable") from exc
         return found
+
+    async def source_revision(self, image: str) -> tuple[str, str] | None:
+        """Repository and revision from a manifest pinned by digest.
+
+        For an image index, use annotations for the whole index. One platform's
+        configuration is insufficient evidence about the running platform.
+        """
+        base, suffix = self._base(image)
+        _, digest = tag_and_digest(suffix)
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            return None
+
+        def revision(values: object) -> tuple[str, str] | None:
+            if not isinstance(values, dict):
+                return None
+            source, commit = values.get(LABELS[0]), values.get(REVISION)
+            if isinstance(source, str) and isinstance(commit, str):
+                if 0 < len(source) <= 500 and re.fullmatch(r"[a-fA-F0-9]{40}", commit):
+                    return source, commit.lower()
+            return None
+
+        try:
+            async with httpx.AsyncClient(timeout=20, transport=self.transport) as client:
+                body = await self._document(
+                    client, f"{base}/manifests/{digest}", {"Accept": MANIFESTS}
+                )
+                if f"sha256:{hashlib.sha256(body).hexdigest()}" != digest:
+                    return None
+                manifest = json.loads(body)
+                found = revision(manifest.get("annotations"))
+                if found or "manifests" in manifest:
+                    return found
+                config = (manifest.get("config") or {}).get("digest", "")
+                if not isinstance(config, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", config):
+                    return None
+                blob = await self._document(client, f"{base}/blobs/{config}", {})
+                if f"sha256:{hashlib.sha256(blob).hexdigest()}" != config:
+                    return None
+                return revision((json.loads(blob).get("config") or {}).get("Labels"))
+        except (RegistryError, httpx.HTTPError, ValueError, AttributeError, TypeError):
+            return None
 
 
 def parse_version(tag: str) -> tuple[tuple[int, ...], str] | None:

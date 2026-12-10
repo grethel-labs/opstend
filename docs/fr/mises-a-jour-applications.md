@@ -97,8 +97,11 @@ compte une faille une seule fois. Le service interroge GitHub et api.osv.dev et 
 chaque réponse six heures ; OpsTend n'interroge aucun des deux lui-même. Chacun dit quelle version le corrige et si la version proposée le fait. Ils ne
 sont associés qu'à une version **exacte** : l'étiquette
 `org.opencontainers.image.version` de l'image quand elle concorde avec le tag, ou un tag à
-trois nombres. Un tag comme `1`, qui avance à chaque publication, n'est pas exact ; la
-carte le dit.
+trois nombres. Pour une image fixée par son empreinte avec un tag flottant, OpsTend peut déduire la
+version active de `org.opencontainers.image.revision`. OpsTend vérifie l’empreinte du
+manifeste et cherche une seule version stable parmi les 100 derniers tags du dépôt GitHub
+qui pointent vers ce commit. Pour les images multiplateformes, la révision doit figurer dans
+l’index. La carte indique si la version reste inconnue.
 
 Chaque avis devient un **constat** de l'application, du même type que ceux de l'analyse des
 images, lors de la prochaine [analyse de sécurité](securite.md) : classé avec les autres

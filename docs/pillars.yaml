@@ -114,10 +114,11 @@ pillars:
         - Security updates are told apart on every supported distribution - apt and dnf mark them, openSUSE Leap through its security patches; on Alpine, openSUSE Tumbleweed and Arch OpsTend compares each update with its vulnerability data. When that data cannot be reached, the host says so and nothing is installed as a security update. Arch, which supports only complete upgrades, upgrades completely when a security update is waiting.
         - Before a host update OpsTend takes a way back - a Proxmox snapshot when the host is a VM or container of a Proxmox VE it manages, a snapper snapshot on openSUSE - and goes back to it when the package manager fails, the host does not answer after the update, or a service fails that did not fail before. On a Proxmox guest that runs an OpsTend node, the node first lends its vote and the applications stop, so going back loses no decision of the cluster and no application data; this is tested with real cluster processes and on lab machines, also when the update fails and when the node leads the cluster.
         - When the automation policy allows it, a known exploited vulnerability can trigger withdrawal of an application's public entry. Verified on a lab machine with a controlled finding and real Caddy.
+        - For a pinned image with a floating tag, OpsTend can match application advisories when its verified OCI revision identifies a single release version on GitHub.
       missing:
         - Hosts that are neither a VM or container of a managed Proxmox VE nor openSUSE with snapper (bare metal, ZFS roots) have no way back from an update; the job says so before it runs.
         - "Arch Linux ARM has no source of vulnerability data: its security updates are not told apart."
-        - Application advisories are matched only to an exact running version.
+        - Advisories still require an exact version from the image or its verified GitHub revision.
         - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS.
     de:
       title: Server und Anwendungen warten sich selbst
@@ -139,10 +140,11 @@ pillars:
         - Sicherheitsupdates werden auf jeder unterstützten Distribution unterschieden - apt und dnf kennzeichnen sie, openSUSE Leap über seine Sicherheitspatches; unter Alpine, openSUSE Tumbleweed und Arch vergleicht OpsTend jedes Update mit seinen Schwachstellendaten. Sind diese Daten nicht erreichbar, sagt der Host das, und nichts wird als Sicherheitsupdate installiert. Arch, das nur vollständige Upgrades unterstützt, aktualisiert vollständig, wenn ein Sicherheitsupdate wartet.
         - Vor einem Host-Update nimmt OpsTend einen Weg zurück - einen Proxmox-Snapshot, wenn der Host eine VM oder ein Container eines verwalteten Proxmox VE ist, einen snapper-Snapshot unter openSUSE - und kehrt dorthin zurück, wenn der Paketmanager scheitert, der Host nach dem Update nicht antwortet oder ein Dienst ausfällt, der vorher lief. Auf einem Proxmox-Gast mit einem OpsTend-Knoten verleiht der Knoten zuerst seine Stimme und die Anwendungen halten an, damit das Zurückgehen keine Entscheidung des Clusters und keine Anwendungsdaten verliert; das ist mit echten Cluster-Prozessen und auf Lab-Rechnern getestet, auch wenn das Update fehlschlägt und wenn der Knoten den Cluster führt.
         - Wenn die Automatik-Regeln es erlauben, kann eine als ausgenutzt bekannte Schwachstelle den öffentlichen Zugang einer Anwendung zurücknehmen. Mit einem Testbefund und echtem Caddy auf einer Lab-Maschine geprüft.
+        - Bei einem per Digest fixierten Image mit beweglichem Tag kann OpsTend Sicherheitsmeldungen zuordnen, wenn die verifizierte OCI-Revision eine eindeutige Release-Version auf GitHub ergibt.
       missing:
         - Hosts, die weder VM oder Container eines verwalteten Proxmox VE noch openSUSE mit snapper sind (Bare Metal, ZFS-Wurzel), haben keinen Weg zurück aus einem Update; der Auftrag sagt das, bevor er läuft.
         - "Für Arch Linux ARM gibt es keine Quelle für Schwachstellendaten: seine Sicherheitsupdates werden nicht unterschieden."
-        - Sicherheitsmeldungen der Anwendung werden nur einer genau bekannten laufenden Version zugeordnet.
+        - Sicherheitsmeldungen brauchen eine genaue Version aus dem Image oder seiner verifizierten GitHub-Revision.
         - Eine Anwendung über einen Eingangsknoten veröffentlichen ist auf Lab-Maschinen gelaufen, mit einer eigenen Zertifizierungsstelle des Labs, nicht mit Let's Encrypt und öffentlichem DNS.
     fr:
       title: "Les serveurs et les applications s'entretiennent d'eux-mêmes"
@@ -164,10 +166,11 @@ pillars:
         - "Les mises à jour de sécurité sont distinguées sur chaque distribution prise en charge - apt et dnf les marquent, openSUSE Leap par ses correctifs de sécurité ; sur Alpine, openSUSE Tumbleweed et Arch, OpsTend compare chaque mise à jour avec ses données de vulnérabilités. Quand ces données ne sont pas joignables, l'hôte le dit et rien n'est installé comme mise à jour de sécurité. Arch, qui ne prend en charge que les mises à niveau complètes, se met à niveau complètement quand une mise à jour de sécurité attend."
         - "Avant une mise à jour d'hôte, OpsTend prend un chemin de retour - un instantané Proxmox quand l'hôte est une VM ou un conteneur d'un Proxmox VE qu'il gère, un instantané snapper sous openSUSE - et y revient quand le gestionnaire de paquets échoue, que l'hôte ne répond pas après la mise à jour ou qu'un service tombe en échec alors qu'il fonctionnait avant. Sur un invité Proxmox qui fait tourner un nœud OpsTend, le nœud prête d'abord son vote et les applications s'arrêtent, pour que revenir en arrière ne perde ni décision du cluster ni données d'application ; c'est testé avec de vrais processus du cluster et sur des machines du lab, y compris quand la mise à jour échoue et quand le nœud dirige le cluster."
         - Si les règles d'automatisation le permettent, une vulnérabilité connue comme exploitée peut entraîner le retrait de l'accès public d'une application. Vérifié sur une machine du labo avec un constat de test et un vrai Caddy.
+        - Pour une image épinglée par digest avec un tag flottant, OpsTend peut associer les avis de sécurité si la révision OCI vérifiée désigne une seule version sur GitHub.
       missing:
         - "Les hôtes qui ne sont ni une VM ou un conteneur d'un Proxmox VE géré ni un openSUSE avec snapper (machines physiques, racines ZFS) n'ont pas de chemin de retour après une mise à jour ; la tâche le dit avant de s'exécuter."
         - "Arch Linux ARM n'a pas de source de données de vulnérabilités : ses mises à jour de sécurité ne sont pas distinguées."
-        - "Les avis de sécurité des applications ne sont associés qu'à une version en service connue exactement."
+        - "Les avis nécessitent une version exacte fournie par l’image ou sa révision GitHub vérifiée."
         - "Publier une application par un nœud d'entrée a tourné sur les machines du labo, avec une autorité de certification propre au labo, pas avec Let's Encrypt ni un DNS public."
     it:
       title: "Server e applicazioni si curano da soli"
@@ -189,10 +192,11 @@ pillars:
         - "Gli aggiornamenti di sicurezza vengono distinti su ogni distribuzione supportata - apt e dnf li contrassegnano, openSUSE Leap tramite le sue patch di sicurezza; su Alpine, openSUSE Tumbleweed e Arch OpsTend confronta ogni aggiornamento con i suoi dati sulle vulnerabilità. Quando quei dati non sono raggiungibili, l'host lo dice e nulla viene installato come aggiornamento di sicurezza. Arch, che supporta solo aggiornamenti completi, si aggiorna completamente quando un aggiornamento di sicurezza è in attesa."
         - "Prima di un aggiornamento dell'host OpsTend prende una via di ritorno - uno snapshot Proxmox quando l'host è una VM o un container di un Proxmox VE che gestisce, uno snapshot snapper su openSUSE - e vi ritorna quando il gestore dei pacchetti fallisce, l'host non risponde dopo l'aggiornamento o fallisce un servizio che prima funzionava. Su un guest Proxmox che fa girare un nodo OpsTend, il nodo presta prima il suo voto e le applicazioni si fermano, così tornare indietro non perde né decisioni del cluster né dati delle applicazioni; è testato con veri processi del cluster e su macchine del lab, anche quando l'aggiornamento fallisce e quando il nodo guida il cluster."
         - Se le regole di automazione lo consentono, una vulnerabilità nota come sfruttata può attivare il ritiro dell'accesso pubblico a un'applicazione. Verificato su una macchina di laboratorio con un rilievo di prova e Caddy.
+        - Per un’immagine fissata per digest con un tag mobile, OpsTend può associare gli avvisi se la revisione OCI verificata identifica una sola versione su GitHub.
       missing:
         - "Gli host che non sono né una VM o un container di un Proxmox VE gestito né openSUSE con snapper (macchine fisiche, radici ZFS) non hanno una via di ritorno da un aggiornamento; l'operazione lo dice prima di partire."
         - "Arch Linux ARM non ha una fonte di dati sulle vulnerabilità: i suoi aggiornamenti di sicurezza non vengono distinti."
-        - "Gli avvisi di sicurezza delle applicazioni vengono associati solo a una versione in esecuzione nota con esattezza."
+        - "Gli avvisi richiedono una versione esatta dall’immagine o dalla sua revisione GitHub verificata."
         - "Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico."
     es:
       title: "Los servidores y las aplicaciones se cuidan solos"
@@ -214,10 +218,11 @@ pillars:
         - "Las actualizaciones de seguridad se distinguen en cada distribución compatible: apt y dnf las marcan, openSUSE Leap mediante sus parches de seguridad; en Alpine, openSUSE Tumbleweed y Arch, OpsTend compara cada actualización con sus datos de vulnerabilidades. Cuando esos datos no se pueden alcanzar, el host lo dice y no se instala nada como actualización de seguridad. Arch, que solo admite actualizaciones completas, se actualiza por completo cuando espera una actualización de seguridad."
         - "Antes de actualizar un host, OpsTend toma una vía de vuelta - una instantánea de Proxmox cuando el host es una VM o un contenedor de un Proxmox VE que gestiona, una instantánea de snapper en openSUSE - y vuelve a ella cuando el gestor de paquetes falla, el host no responde tras la actualización o falla un servicio que antes funcionaba. En un invitado de Proxmox que ejecuta un nodo de OpsTend, el nodo presta antes su voto y las aplicaciones se detienen, para que volver atrás no pierda ninguna decisión del clúster ni datos de aplicaciones; está probado con procesos reales del clúster y en máquinas del laboratorio, también cuando la actualización falla y cuando el nodo dirige el clúster."
         - Si las reglas de automatización lo permiten, una vulnerabilidad conocida como explotada puede retirar el acceso público a una aplicación. Verificado en una máquina del laboratorio con un hallazgo de prueba y Caddy.
+        - Para una imagen fijada por digest con una etiqueta flotante, OpsTend puede asociar los avisos si la revisión OCI verificada identifica una única versión en GitHub.
       missing:
         - "Los hosts que no son ni una VM o un contenedor de un Proxmox VE gestionado ni openSUSE con snapper (máquinas físicas, raíces ZFS) no tienen vía de vuelta de una actualización; la tarea lo dice antes de ejecutarse."
         - "Arch Linux ARM no tiene fuente de datos de vulnerabilidades: sus actualizaciones de seguridad no se distinguen."
-        - "Los avisos de seguridad de las aplicaciones solo se asignan a una versión en marcha conocida con exactitud."
+        - "Los avisos requieren una versión exacta de la imagen o de su revisión verificada de GitHub."
         - "Publicar una aplicación a través de un nodo de entrada se ha ejecutado en las máquinas del laboratorio, con una autoridad de certificación propia del laboratorio, no con Let's Encrypt ni DNS público."
 
   - id: adapters

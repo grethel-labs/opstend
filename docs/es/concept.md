@@ -72,12 +72,13 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 - Las actualizaciones de seguridad se distinguen en cada distribución compatible: apt y dnf las marcan, openSUSE Leap mediante sus parches de seguridad; en Alpine, openSUSE Tumbleweed y Arch, OpsTend compara cada actualización con sus datos de vulnerabilidades. Cuando esos datos no se pueden alcanzar, el host lo dice y no se instala nada como actualización de seguridad. Arch, que solo admite actualizaciones completas, se actualiza por completo cuando espera una actualización de seguridad.
 - Antes de actualizar un host, OpsTend toma una vía de vuelta - una instantánea de Proxmox cuando el host es una VM o un contenedor de un Proxmox VE que gestiona, una instantánea de snapper en openSUSE - y vuelve a ella cuando el gestor de paquetes falla, el host no responde tras la actualización o falla un servicio que antes funcionaba. En un invitado de Proxmox que ejecuta un nodo de OpsTend, el nodo presta antes su voto y las aplicaciones se detienen, para que volver atrás no pierda ninguna decisión del clúster ni datos de aplicaciones; está probado con procesos reales del clúster y en máquinas del laboratorio, también cuando la actualización falla y cuando el nodo dirige el clúster.
 - Si las reglas de automatización lo permiten, una vulnerabilidad conocida como explotada puede retirar el acceso público a una aplicación. Verificado en una máquina del laboratorio con un hallazgo de prueba y Caddy.
+- Para una imagen fijada por digest con una etiqueta flotante, OpsTend puede asociar los avisos si la revisión OCI verificada identifica una única versión en GitHub.
 
 **Todavía no**
 
 - Los hosts que no son ni una VM o un contenedor de un Proxmox VE gestionado ni openSUSE con snapper (máquinas físicas, raíces ZFS) no tienen vía de vuelta de una actualización; la tarea lo dice antes de ejecutarse.
 - Arch Linux ARM no tiene fuente de datos de vulnerabilidades: sus actualizaciones de seguridad no se distinguen.
-- Los avisos de seguridad de las aplicaciones solo se asignan a una versión en marcha conocida con exactitud.
+- Los avisos requieren una versión exacta de la imagen o de su revisión verificada de GitHub.
 - Publicar una aplicación a través de un nodo de entrada se ha ejecutado en las máquinas del laboratorio, con una autoridad de certificación propia del laboratorio, no con Let's Encrypt ni DNS público.
 
 <a id="adapters"></a>
