@@ -131,6 +131,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - L'accesso può richiedere un secondo fattore da un'app di autenticazione, con codici di ripristino.
 - Il tuo telefono viene avvisato di problemi e decisioni in sospeso - nel browser (Web Push), tramite ntfy, per e-mail o con un webhook; una modifica in attesa può essere approvata direttamente dal messaggio, una volta, tramite un link firmato.
 - Ognuno ha il proprio account (osservatore, operatore o amministratore); le modifiche a un account valgono subito su ogni nodo.
+- Un amministratore decide, per ogni applicazione e modello, se un gateway può usare un fornitore di riserva quando il modello locale è indisponibile. L’interruttore dell’intera flotta è stato provato su un gateway in funzione.
 
 **Non ancora**
 

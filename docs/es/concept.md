@@ -132,6 +132,7 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 - El inicio de sesión puede exigir un segundo factor de una aplicación de autenticación, con códigos de recuperación.
 - Tu teléfono recibe avisos de problemas y decisiones pendientes: en el navegador (Web Push), por ntfy, por correo electrónico o con un webhook; un cambio pendiente se puede aprobar directamente desde el mensaje, una vez, mediante un enlace firmado.
 - Cada persona tiene su propia cuenta (observador, operador o administrador); los cambios en una cuenta valen al momento en todos los nodos.
+- Un administrador decide, por aplicación y modelo, si una pasarela puede usar un proveedor de respaldo cuando falla el modelo local. El interruptor de toda la flota se probó en una pasarela en funcionamiento.
 
 **Todavía no**
 

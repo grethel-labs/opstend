@@ -42,6 +42,7 @@ from opstend.api import builds as builds_api
 from opstend.api import (
     console_api,
     deprecation,
+    emergency_api,
     entry_api,
     model_service_api,
     network_sources_api,
@@ -1819,6 +1820,7 @@ def build_app(rt: Runtime) -> FastAPI:
         return await fetch_repo(url)
 
     workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files, interactive)
+    emergency_api.routes(app, rt, viewer, operator, admin, dump)
     builds_api.routes(
         app, rt, viewer, operator, dump, repo_files, demo_page if rt.demo else webdocs.fetch
     )

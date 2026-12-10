@@ -119,6 +119,7 @@ from opstend.vpn.manager import (
     status_on,
 )
 from opstend.workloads import (
+    emergency,
     fence,
     holdback,
     outside,
@@ -151,6 +152,7 @@ FEATURES = [
     webdocs.FEATURE,
     built.FEATURE,
     requirements.FEATURE,
+    emergency.FEATURE,
     selfupdate.RUNTIME_FEATURE,
     secretstore.FEATURE,
 ]
@@ -327,6 +329,7 @@ class Runtime:
         self.backend.remove_node = self.remove_node
         self.backend.secrets = self.secrets_action
         self.backend.entry = self.entry_action
+        self.backend.emergency = partial(emergency.action, self)
         self.backend.model_service = partial(model_service.action, self)
         self.backend.secret_access = lambda: secretstore.keep_nodes(self)
         self.backend.vulnerability = partial(vulndata.action, self)
@@ -1471,6 +1474,8 @@ class Runtime:
         """What a job works on. Two jobs that share anything never run at the same time."""
         found = {job.target}
         for step in job.steps:
+            if step.action.startswith("emergency."):
+                found.add("emergency")  # the fleet-wide switch covers all gateway grants
             if workload := step.params.get("workload"):
                 found.add(f"workload/{workload}")
             for other in step.params.get("workloads") or []:  # a host update stops them
@@ -2262,6 +2267,8 @@ class Runtime:
                 )
             )
         found += self._uses_incidents()
+        if not self.demo:
+            found += await emergency.look(self)
         if (unreachable := self.vulnerability_data_incident()) is not None:
             found.append(unreachable)
         await self._publish_incidents(found)

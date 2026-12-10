@@ -204,6 +204,11 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `PUT /api/workloads/{workload_id}/backup-policy` | operator | How often the application is backed up, how many are kept and how often one is test-restored |
 | `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images` (service to new image, as offered by `/updates`), or `command` with the id of one of the adapter's actions, or `recover` with `backup` and `host` when the application's host is gone |
 | `PUT /api/workloads/{workload_id}/network` | operator | Change an application's network rules and paths; returns the job that applies them |
+| `GET /api/workloads/{workload_id}/emergency` | viewer | For an application that is an AI gateway (`applies`): which applications may use its emergency path, the providers a chain can name, and whether it is in use |
+| `POST /api/workloads/{workload_id}/emergency` | operator | Allow an application the emergency path of this gateway for one local model or alias |
+| `POST /api/workloads/{workload_id}/emergency/remove` | operator | Take an application's emergency path away (one alias, or all) |
+| `POST /api/workloads/{workload_id}/emergency/approve` | admin | Open a grant that asks first for the outage identified by `since` |
+| `POST /api/emergency/switch` | operator | Switch every emergency path with a job approved by this request |
 | `GET /api/adapter-builds` | viewer | Adapters being written by a model, and which model would write the next one |
 | `POST /api/adapter-builds` | operator | Read the project and prepare a build |
 | `GET /api/adapter-builds/{build_id}` | viewer | One build with every draft, what was wrong with it and what its sandbox showed |
@@ -1023,6 +1028,20 @@ Body (`Connect`):
 | `workload` | string |  | The application; empty: the one installed |
 | `url` | string |  | Only for an adapter without the action `connection`: the address of its API; empty: the one used before, else http://<host>:<port>/v1 |
 | `use` | boolean | `true` |  |
+
+### `POST /api/emergency/switch`
+
+Switch every emergency path with a job approved by this request. Operators may
+switch off; only an administrator switches on. Gateways that cannot be reached
+are retried when they answer.
+
+Role: **operator**.
+
+Body (`Switch`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `on` | boolean | **required** |  |
 
 ## Vulnerability data
 
@@ -2113,6 +2132,75 @@ Body (`NetworkChange`):
 | `network` | NetworkPolicy | **required** |  |
 | `connections` | list of Connection |  |  |
 
+### `GET /api/workloads/{workload_id}/emergency`
+
+For an application that is an AI gateway (`applies`): which applications may use
+its emergency path, the providers a chain can name, and whether it is in use.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `POST /api/workloads/{workload_id}/emergency`
+
+Allow an application the emergency path of this gateway for one local model or
+alias. Returns a job whose preview says what may leave and to whom; an
+administrator approves it. 409 when the application has no key of its own here.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+Body (`Allow`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `app` | string | **required** |  |
+| `alias` | string | **required** |  |
+| `chain` | list of string | **required** |  |
+| `secrets` | string | `"refuse"` |  |
+| `ask_first` | boolean | `false` |  |
+
+### `POST /api/workloads/{workload_id}/emergency/remove`
+
+Take an application's emergency path away (one alias, or all). Returns a job.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+Body (`Of`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `app` | string | **required** |  |
+| `alias` | string |  |  |
+
+### `POST /api/workloads/{workload_id}/emergency/approve`
+
+Open a grant that asks first for the outage identified by `since`.
+Returns the job approved by this administrator's explicit request.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+Body (`opstend__api__emergency_api__Approve`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `app` | string | **required** |  |
+| `alias` | string |  |  |
+| `since` | string |  |  |
+
 ### `GET /api/adapter-builds`
 
 Adapters being written by a model, and which model would write the next one.
@@ -2448,7 +2536,7 @@ Role: **operator**.
 | --- | --- | --- | --- |
 | `job_id` | path | string | yes |
 
-Body (`Approve`):
+Body (`opstend__api__app__Approve`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |

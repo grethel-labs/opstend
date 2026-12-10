@@ -80,6 +80,9 @@
   "Set up OpenBao: {shares} unseal key share, {threshold} needed; OpsTend gets an AppRole of its own and gives the root token up",
   "shares"
  ],
+ "Since {time:%H:%M} UTC the AI gateway has answered {count} requests through {provider}, only those marked shareable. Everything else gets an error. Change this under Applications, {gateway}, Emergency path.": [
+  "Since {time:%H:%M} UTC the AI gateway has answered {count} request through {provider}, only those marked shareable. Everything else gets an error. Change this under Applications, {gateway}, Emergency path."
+ ],
  "Start the outbound proxy for {count} allowed hosts": [
   "Start the outbound proxy for {count} allowed host"
  ],
