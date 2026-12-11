@@ -78,12 +78,13 @@ function NewOpsTend({ code, codeField, onBack, onDone }: { code: string; codeFie
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [ownVault, setOwnVault] = useState(false);
+  const [directory, setDirectory] = useState("directory");
   const [error, setError] = useState<string | null>(null);
   async function submit() {
     if (password !== again) return setError(t("The two passwords differ."));
     setError(null);
     try {
-      await api.post("/api/setup", { username, password, code, secrets: ownVault ? "own" : "openbao" });
+      await api.post("/api/setup", { username, password, code, secrets: ownVault ? "own" : "openbao", directory });
       onDone();
     } catch (e) {
       setError(String((e as Error).message));
@@ -104,6 +105,14 @@ function NewOpsTend({ code, codeField, onBack, onDone }: { code: string; codeFie
           : t("OpsTend runs its secrets service, OpenBao, for the passwords and keys of your applications and services. It installs, seals, backs up and repairs it by itself; there is nothing for you to do.")}</span>
         <label className="chk"><input type="checkbox" name="own-vault" checked={ownVault} onChange={(e) => setOwnVault(e.target.checked)} />{t("Use my own OpenBao or Vault instead")}</label>
       </div>
+      <label className="lbl">{t("Linux directory, DNS and certificates")}
+        <select className="field" name="directory" value={directory} onChange={(e) => setDirectory(e.target.value)}>
+          <option value="directory">{t("Grethel Labs Directory (FreeIPA)")}</option>
+          <option value="own">{t("Use my own FreeIPA server")}</option>
+          <option value="disabled">{t("Continue without FreeIPA")}</option>
+        </select>
+        <span className="help">{t("OpsTend connects over a private network after the server and its CA are configured.")}</span>
+      </label>
       {error && <div className="banner warn">{error}</div>}
       <div className="row"><button type="button" className="btn ghost" onClick={onBack}>{t("Back")}</button><button className="btn primary" disabled={!username || password.length < 12 || !again}>{t("Create account")}</button></div>
     </form>

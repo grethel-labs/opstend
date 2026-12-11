@@ -44,8 +44,8 @@ Einen Dienst-Container zu reparieren darf nie denselben Dienst brauchen.
 | --- | --- | --- | --- | --- |
 | Fernzugriff (VPN) | keiner | der WireGuard-Hub als Systemdienst-Container *(entschieden)*; NetBird *(nicht gebaut)* | eigener WireGuard-Server oder Hosts, die schon über irgendein VPN verbunden sind *(gibt es)* | der WireGuard-Hub in den OpsTend-Knoten *(gibt es; entschieden: zieht in den Container)* |
 | Geheimnisse | OpsTends eigene Zugangsdaten, die OpenBao öffnen und wiederherstellen | OpenBao, von einem neuen OpsTend selbst eingerichtet *(gibt es)* | eigenes OpenBao oder HashiCorp Vault *(gibt es)* | keiner; eine von einer früheren Version aktualisierte Flotte behält ihren eingebauten Speicher, bis der Umzug nach OpenBao, als Entscheidung angeboten, freigegeben ist |
-| Identität (Nutzer, Gruppen, Anmeldung) | eine lokale Notfall-Anmeldung | ein Identitäts-Container, mit dem sich OpsTend selbst anmeldet *(entschieden)*; FreeIPA als Verzeichnis, authentik als Anmeldedienst *(nicht gebaut)* | beliebiger OpenID-Connect-Anbieter, Gruppen auf Rollen abgebildet *(gibt es)*; ein LDAP-Verzeichnis *(nicht gebaut)* | OpsTends eigene Konten *(gibt es; entschieden: nur die Notfall-Anmeldung bleibt)* |
-| Zertifikate und DNS | die CA für das gegenseitige TLS der Knoten *(gibt es)* | FreeIPA *(nicht gebaut)* | vorhandene CA und vorhandenes DNS *(nicht gebaut)*; veröffentlichte Anwendungen bekommen Zertifikate von jeder ACME-Stelle, siehe *Öffentlicher Zugang* | keiner |
+| Identität (Nutzer, Gruppen, Anmeldung) | eine lokale Notfall-Anmeldung | ein Identitäts-Container, mit dem sich OpsTend selbst anmeldet *(entschieden)*; Bereitstellung von FreeIPA und authentik als Anmeldedienst *(geplant)* | private FreeIPA-Anbindung über Grethel Labs Directory; beliebiger OpenID-Connect-Anbieter, Gruppen auf Rollen abgebildet *(gibt es)*; ein LDAP-Verzeichnis *(nicht gebaut)* | OpsTends eigene Konten *(gibt es; entschieden: nur die Notfall-Anmeldung bleibt)* |
+| Zertifikate und DNS | die CA für das gegenseitige TLS der Knoten *(gibt es)* | Bereitstellung von Directory *(geplant)* | private Anbindung an Grethel Labs Directory; vorhandene CA und vorhandenes DNS *(nicht gebaut)*; veröffentlichte Anwendungen bekommen Zertifikate von jeder ACME-Stelle, siehe *Öffentlicher Zugang* | keiner |
 | Zeit | keiner | eigener NTP-Dienst *(nicht gebaut)* | vorhandener NTP-Server *(nicht gebaut)* | keiner; jeder Host behält den Zeitdienst seines Betriebssystems |
 | Benachrichtigungen | keiner | ein ntfy-Server aus einem Adapter *(gibt es)* | ntfy, E-Mail (SMTP) oder ein Webhook *(gibt es)* | keiner; Web Push an die Browser, die du zulässt, ist ein eigener Kanal *(gibt es)* |
 | KI-Modell | keiner | der Modell-Dienst auf eigener Hardware oder das KI-Gateway *(gibt es)* | externe KI-API *(gibt es)* | keiner: ohne Modell arbeitet Zorec nach seinen Regeln *(gibt es)* |
@@ -209,9 +209,11 @@ Stand dieser Stufe:
 5. Ein Anbieter je Steckplatz: Geheimnisse nur in OpenBao und Schwachstellendaten nur vom
    advisories-Dienst (umgesetzt); ein Identitäts-Container, mit dem sich OpsTend anmeldet,
    und der WireGuard-Hub als Systemdienst-Container (entschieden).
-6. FreeIPA und authentik als von OpsTend betriebene Dienste (nicht gebaut). FreeIPA
-   braucht in der Praxis eine eigene VM; dafür muss OpsTend VMs als Laufzeit für Dienste
-   beherrschen.
+6. Grethel Labs Directory stellt FreeIPA als Podman-Container auf einem separaten privaten
+   Linux-Host bereit. Das native Toolkit unterstützt eine Rocky-Linux-VM. Bei der Ersteinrichtung
+   ist Directory vorausgewählt und verbindet sich nach Konfiguration der privaten Adresse und des
+   CA-Fingerabdrucks. Die Knoten-CA und die Notfall-Anmeldung von OpsTend bleiben unabhängig.
+   Die Bereitstellung aus OpsTend und authentik stehen auf der Roadmap.
 
 ## OpenBao
 

@@ -163,7 +163,7 @@ Where only real hardware can tell (UniFi devices, arm64 servers, real Macs and p
 
 Reviewed one function at a time, in a loop: what is missing, what is hard to use, what
 is not tested well enough. Already known: the storage pool (grethel-labs/storage),
-FreeIPA and authentik run by OpsTend, NetBird run by OpsTend, the credential broker for
+managed Directory and authentik deployment, NetBird run by OpsTend, the credential broker for
 AI, sign-in through an LDAP directory, adapters that declare what they require (an OIDC
 client created for an application), certificates, DNS and time from a provider other
 than OpsTend's own (see [target architecture](docs/target-architecture.md)), passkeys (need a domain name), rights per site,
@@ -227,6 +227,23 @@ was exercised through approved jobs on a live CPU gateway. The AI engine can run
 separate host. A two-node Linux fleet answered through the gateway with the engine on
 the other node. The combined setup wizard and automatic certificate renewal when moving
 an engine remain open in the [design](docs/design-requirements.md).
+
+### Private directory and CA
+
+[Grethel Labs Directory](https://github.com/grethel-labs/directory) provides FreeIPA with
+Linux users and groups, host enrollment, the private DNS zones and a private CA.
+New fleets select it during first start and can choose their own FreeIPA server or skip
+the connection. Existing fleets can connect a server by adding the controller
+configuration. OpsTend verifies the private address, hostname and pinned CA and links
+to the native administration interface. OpsTend's own access and cluster certificate
+authority stay independent.
+
+- [ ] Provision the pinned Podman profile as an approved OpsTend job on a dedicated Linux host.
+  Review the private subnet, upstream resolvers, client networks and backup target before provisioning.
+- [ ] Integrate scoped user, DNS, host and certificate changes with approval, live readback and
+  recovery. Keep private keys where they are used. Connect authentik through restricted LDAPS.
+- [ ] Qualify the managed profile through fresh install, CA continuity after restore, Linux
+  enrollment across sites and a denied request from outside the approved networks.
 
 ### Zorec for application management
 

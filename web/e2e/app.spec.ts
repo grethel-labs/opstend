@@ -949,7 +949,7 @@ test.describe("first start", () => {
     expect(sent).toEqual([{ code: "ABCD-EFGH-JKMN", connection_code: "opstend1.abc.def.ghi", name: "" }]);
   });
 
-  test("a new OpsTend says that it runs OpenBao, or uses your own", async ({ page }) => {
+  test("first setup offers OpenBao and selects Directory by default", async ({ page }) => {
     const sent: Record<string, unknown>[] = [];
     await page.route("**/api/session", (route) => route.fulfill({
       json: { user: null, setup: true, joining: false, needs_code: false, node: { name: "pi-2", address: "10.0.0.9" }, demo: false, version: "1.0.0" },
@@ -964,12 +964,15 @@ test.describe("first start", () => {
     await expect(secrets).toContainText("OpsTend runs its secrets service, OpenBao");
     await page.locator('input[name="own-vault"]').check();
     await expect(secrets).toContainText("Nothing is installed");
+    const directory = page.getByLabel("Linux directory, DNS and certificates");
+    await expect(directory).toHaveValue("directory");
+    await directory.selectOption("disabled");
     await page.locator('input[name="username"]').fill("admin");
     await page.locator('input[name="new-password"]').fill("a long password 1");
     await page.locator('input[name="repeat-password"]').fill("a long password 1");
     await page.getByRole("button", { name: "Create account" }).click();
     await expect.poll(() => sent.length).toBe(1);
-    expect(sent[0]).toMatchObject({ username: "admin", secrets: "own" });
+    expect(sent[0]).toMatchObject({ username: "admin", secrets: "own", directory: "disabled" });
   });
 
   test("a fresh node restores OpsTend from its copy outside the fleet", async ({ page }) => {

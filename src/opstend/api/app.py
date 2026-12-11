@@ -24,6 +24,7 @@ from opstend import (
     __version__,
     accounts,
     actions,
+    directory,
     i18n,
     openbao,
     secretstore,
@@ -78,6 +79,7 @@ from opstend.cluster.consensus import NotLeader
 from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
 from opstend.cluster.placement import ROLES
+from opstend.config import DirectoryMode
 from opstend.core.jobs import Job, JobError, JobState, Step
 from opstend.core.models import GuestKind, Health, Host, NodeState, Platform
 from opstend.core.policy import Policy
@@ -124,6 +126,10 @@ class FirstAdmin(Login):
         default="openbao",
         description="`openbao`: OpsTend runs OpenBao for the secrets by itself; `own`: your "
         "own OpenBao or Vault, entered under Settings, Secrets (nothing is installed)",
+    )
+    directory: DirectoryMode = Field(
+        default="directory",
+        description="Select Grethel Labs Directory, connect your own FreeIPA, or disable it",
     )
 
 
@@ -728,7 +734,8 @@ def build_app(rt: Runtime) -> FastAPI:
     @app.post("/api/setup")
     async def setup(body: FirstAdmin, request: Request, response: Response) -> dict[str, Any]:
         """Create the first administrator on a fresh node. Needs the node's setup code. OpsTend
-        then sets OpenBao up for the secrets by itself, unless `secrets` is `own`.
+        then sets OpenBao up for the secrets by itself, unless `secrets` is `own`. Grethel Labs
+        Directory is selected by default. Choose `own` for external FreeIPA or `disabled`.
         """
         claim(request, body.code)
         try:
@@ -737,6 +744,7 @@ def build_app(rt: Runtime) -> FastAPI:
             raise HTTPException(422, tr("Use at least 12 characters")) from exc
         uid = body.username.lower()
         lang = i18n.pick(request.headers.get("accept-language"))
+        await directory.select(rt, body.directory)
         await rt.write(
             {
                 "op": "put",
@@ -1227,6 +1235,11 @@ def build_app(rt: Runtime) -> FastAPI:
         job.title = job.steps[0].effect
         await rt.engine._save(job)
         return dump(job)
+
+    @app.get("/api/directory", tags=["System services"])
+    async def directory_state(_: Session = Depends(viewer)) -> dict[str, Any]:
+        """Selected FreeIPA provider, last verified connection, and available inventory counts."""
+        return directory.overview(rt)
 
     @app.get("/api/system-services", tags=["System services"])
     async def list_system_services(_: Session = Depends(viewer)) -> list[dict[str, Any]]:

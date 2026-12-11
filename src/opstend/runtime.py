@@ -28,6 +28,7 @@ from opstend import (
     accounts,
     actions,
     approval_links,
+    directory,
     i18n,
     model_service,
     notify,
@@ -802,6 +803,7 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self.raft.run()))
         self._tasks.append(asyncio.create_task(self._loop(self.dispatch, 1.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._reconcile, 20.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self._observe_directory, 30.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._membership, 10.0)))
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._save_state, 60.0)))
@@ -2185,6 +2187,10 @@ class Runtime:
             )
             for w, use, exc in uses.waiting(self)
         ]
+
+    async def _observe_directory(self) -> None:
+        if not self.island.active:
+            await directory.refresh(self)
 
     async def _reconcile(self) -> None:
         _ = self.policy  # pick up policy changes committed by other nodes
