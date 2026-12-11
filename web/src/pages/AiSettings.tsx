@@ -11,6 +11,14 @@ type Provider = {
   url?: string | null; model?: string | null; ca_pem?: string | null; context_tokens: number;
   max_reply_tokens: number; local: boolean; command?: string | null; timeout_s: number; has_key?: boolean;
 };
+type ModelCatalogEntry = {
+  id: string; backend: string | null; state: "fresh" | "stale" | "unavailable";
+  access: "account" | "unconfirmed" | null; checked_at: string | null;
+};
+type ProviderCheck = {
+  ok: boolean; error: string | null; models: string[]; catalog: ModelCatalogEntry[];
+  reply: { text: string; seconds: number } | null;
+};
 type Selection = {
   enabled: boolean; auto_switch: boolean; prefer: "quality" | "speed" | "local"; reach: "local" | "subscription" | "cloud";
   include: string[]; exclude: string[]; providers: string[]; max_candidates: number; interval_days: number;
@@ -322,21 +330,28 @@ function ProviderRow(props: {
 }) {
   const t = useT();
   const tn = useTn();
+  const lang = useLang();
   const { p, draft } = props;
   const [models, setModels] = useState<string[]>([]);
+  const [catalog, setCatalog] = useState<ModelCatalogEntry[]>([]);
+  const [listLoaded, setListLoaded] = useState(false);
   const [test, setTest] = useState<{ ok: boolean; error: string | null; reply: { text: string; seconds: number } | null } | null>(null);
   const [testing, setTesting] = useState(false);
   const active = draft.active === p.id;
   const fallback = draft.fallback === p.id;
+  const selected = catalog.find((entry) => entry.id === p.model);
+  const catalogStates = { fresh: t("Model list up to date"), stale: t("Model list may be out of date"), unavailable: t("Model availability could not be checked") };
 
-  async function check() {
+  async function check(listOnly = false) {
     setTesting(true);
     try {
-      const r = await api.post<{ ok: boolean; error: string | null; models: string[]; reply: { text: string; seconds: number } | null }>(
-        "/api/zorec/providers/test", { provider: { ...p, has_key: undefined }, api_key: props.keyValue || null });
+      const r = await api.post<ProviderCheck>(
+        "/api/zorec/providers/test", { provider: { ...p, has_key: undefined }, api_key: props.keyValue || null, list_only: listOnly });
       setModels(r.models);
+      setCatalog(r.catalog);
+      setListLoaded(r.models.length > 0 || (listOnly && r.ok));
       setTest(r);
-      if (!p.model && r.models.length) props.onChange({ model: r.models[0] });
+      if (!listOnly && !p.model && r.models.length) props.onChange({ model: r.models[0] });
     } catch (e) {
       setTest({ ok: false, error: String((e as Error).message), reply: null });
     } finally {
@@ -367,11 +382,15 @@ function ProviderRow(props: {
           </div>
           <div className="row">
             <label className="lbl" style={{ flex: 2 }}>{t("Model")}
-              {models.length > 0 ? (
-                <select className="field" name={`${p.id}-model`} value={p.model ?? ""} onChange={(e) => props.onChange({ model: e.target.value })}>
-                  {models.map((m) => <option key={m}>{m}</option>)}
-                </select>
-              ) : <input className="field" name={`${p.id}-model`} value={p.model ?? ""} placeholder={t("load the list with “Test”")} onChange={(e) => props.onChange({ model: e.target.value || null })} />}
+              <input className="field" name={`${p.id}-model`} list={`${p.id}-models`} value={p.model ?? ""} onChange={(e) => props.onChange({ model: e.target.value || null })} />
+              <datalist id={`${p.id}-models`}>{models.map((m) => <option key={m} value={m} />)}</datalist>
+              {selected && <span className="help">
+                {[selected.backend, catalogStates[selected.state],
+                  selected.access === "unconfirmed" ? t("Access for this account is unconfirmed") : null,
+                  selected.checked_at ? t("Last checked {time}", { time: when(selected.checked_at, lang) }) : null,
+                ].filter(Boolean).join(" · ")}
+              </span>}
+              {listLoaded && !!p.model && !models.includes(p.model) && <span className="help">{t("The selected model is missing from the current list.")}</span>}
             </label>
             <label className="lbl">{t("Context (tokens)")}<input className="field" type="number" name={`${p.id}-context`} min={1024} step={1024} value={p.context_tokens} onChange={(e) => props.onChange({ context_tokens: Number(e.target.value) })} /></label>
           </div>
@@ -388,9 +407,10 @@ function ProviderRow(props: {
           )}
           <label className="chk"><input type="checkbox" checked={p.local} onChange={(e) => props.onChange({ local: e.target.checked })} />{t("This model runs in my network (no data leaves it)")}</label>
           <div className="row">
-            <button className="btn small" onClick={check} disabled={testing}>{testing ? <span className="spinner" /> : <Icon name="play" size={14} />}{t("Test")}</button>
+            <button className="btn small" onClick={() => check()} disabled={testing}>{testing ? <span className="spinner" /> : <Icon name="play" size={14} />}{t("Test")}</button>
+            <button className="btn small" onClick={() => check(true)} disabled={testing}>{t("Load model list")}</button>
             {test && (test.ok
-              ? <span className="ok-text small">{t("Answered in {s} s", { s: test.reply?.seconds })} · {models.length ? tn("{n} model", "{n} models", models.length, { n: models.length }) : ""}</span>
+              ? <span className="ok-text small">{test.reply && <>{t("Answered in {s} s", { s: test.reply.seconds })} · </>}{tn("{n} model", "{n} models", models.length, { n: models.length })}</span>
               : <span className="warn-text small">{test.error}</span>)}
             <span style={{ flex: 1 }} />
             <button className="btn small danger" onClick={props.onRemove}>{t("Remove")}</button>

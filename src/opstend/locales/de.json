@@ -3817,5 +3817,12 @@
  "A local language model as a service of its own (llama.cpp on the CPU), used by the AI gateway on any host of the fleet.": "Ein lokales Sprachmodell als eigener Dienst (llama.cpp auf der CPU). Das KI-Gateway kann es von jedem Host der Flotte nutzen.",
  "Let the gateway add and remove models": "Dem Gateway erlauben, Modelle hinzuzufügen und zu entfernen",
  "Takes the client's name as its argument and prints its key on the first line, once. The model server restarts to take it. OpsTend runs it for the gateway.": "Erwartet den Namen des Clients und gibt seinen Schlüssel einmal in der ersten Zeile aus. Der Modellserver startet neu und übernimmt den Schlüssel. OpsTend führt die Aktion für das Gateway aus.",
- "Takes the client's name as its argument. The model server restarts; no other key is touched. A name without a key is no error.": "Erwartet den Namen des Clients. Der Modellserver startet neu. Andere Schlüssel bleiben gültig. Ein Name ohne Schlüssel löst keinen Fehler aus."
+ "Takes the client's name as its argument. The model server restarts; no other key is touched. A name without a key is no error.": "Erwartet den Namen des Clients. Der Modellserver startet neu. Andere Schlüssel bleiben gültig. Ein Name ohne Schlüssel löst keinen Fehler aus.",
+ "Model list up to date": "Modellliste aktuell",
+ "Model list may be out of date": "Modellliste möglicherweise veraltet",
+ "Model availability could not be checked": "Modellverfügbarkeit konnte nicht geprüft werden",
+ "Access for this account is unconfirmed": "Zugriff für dieses Konto ist unbestätigt",
+ "Last checked {time}": "Zuletzt geprüft {time}",
+ "The selected model is missing from the current list.": "Das ausgewählte Modell fehlt in der aktuellen Liste.",
+ "Load model list": "Modellliste laden"
 }

@@ -227,7 +227,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/zorec/status` | viewer | Whether AI is on, which model answers and what Zorec may do |
 | `GET /api/zorec/settings` | admin | The AI settings (API keys are never returned), provider presets and the permission catalog |
 | `PUT /api/zorec/settings` | admin | Save the AI settings |
-| `POST /api/zorec/providers/test` | admin | Try a model provider before saving it |
+| `POST /api/zorec/providers/test` | admin | List models or try a model provider before saving it |
 | `GET /api/zorec/selection` | admin | The state and recent results of the automatic model search |
 | `POST /api/zorec/selection` | admin | Start the automatic model search now |
 | `POST /api/zorec/agent` | viewer | Ask Zorec as an AI access over MCP or A2A, or as a scoped REST host-management token |
@@ -2785,7 +2785,7 @@ Body (`SettingsChange`):
 
 ### `POST /api/zorec/providers/test`
 
-Try a model provider before saving it.
+List models or try a model provider before saving it.
 
 Role: **admin**.
 
@@ -2795,6 +2795,7 @@ Body (`ProviderTest`):
 | --- | --- | --- | --- |
 | `provider` | ProviderConfig | **required** |  |
 | `api_key` | string |  |  |
+| `list_only` | boolean | `false` | List models without asking for an answer. |
 
 ### `GET /api/zorec/selection`
 
