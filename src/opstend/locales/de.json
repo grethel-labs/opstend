@@ -3834,5 +3834,17 @@
  "Load model list": "Modellliste laden",
  "UniFi Network Integration API with optional private API features": "UniFi Network Integration API mit optionalen Funktionen der privaten API",
  "Include private UniFi API features": "Funktionen der privaten UniFi-API einbeziehen",
- "Tested against recorded and documented API responses.": "Gegen aufgezeichnete und dokumentierte API-Antworten getestet."
+ "Tested against recorded and documented API responses.": "Gegen aufgezeichnete und dokumentierte API-Antworten getestet.",
+ "Any": "Alle",
+ "Category": "Kategorie",
+ "Compare software": "Software vergleichen",
+ "Include public GitHub projects": "Öffentliche GitHub-Projekte einbeziehen",
+ "Last push {date}": "Letzter Push am {date}",
+ "No software found.": "Keine Software gefunden.",
+ "Open in catalog": "Installation öffnen",
+ "Open-source license reported": "Open-Source-Lizenz gemeldet",
+ "Search the catalog": "Katalog durchsuchen",
+ "The public search was incomplete.": "Die öffentliche Suche war unvollständig.",
+ "This search does not scan installation artifacts.": "Diese Suche prüft keine Installationsartefakte.",
+ "Unknown license": "Unbekannte Lizenz"
 }

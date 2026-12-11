@@ -139,6 +139,16 @@ test("Zorec answers from live state without a language model", async ({ page }) 
   await expect(page.locator(".msg").last()).toContainText("updates available");
 });
 
+test("software comparison searches the catalog without external lookup", async ({ page }) => {
+  await page.goto("/#/apps?tab=discovery");
+  await page.getByLabel("Search the catalog").fill("Paperless");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.getByText("Paperless-ngx", { exact: true })).toBeVisible();
+  await expect(page.getByText("This search does not scan installation artifacts.")).toBeVisible();
+  await page.getByRole("link", { name: "Open in catalog" }).click();
+  await expect(page.getByRole("heading", { name: "Install Paperless-ngx" })).toBeVisible();
+});
+
 test("an application is drafted from a repository without AI", async ({ page }) => {
   await page.goto("/#/apps/new");
   await page.getByRole("button", { name: "Load example" }).click();
