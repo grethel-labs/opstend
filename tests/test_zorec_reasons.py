@@ -173,3 +173,48 @@ def test_trying_a_provider_tells_why_it_failed(client):
     )
     found = _test(client)
     assert found["ok"] is True and found["error"] is None and found["reply"]["text"] == "OK"
+
+
+def test_listing_gateway_models_does_not_send_a_completion(client):
+    client.calls["models"] = httpx.Response(
+        200,
+        json={
+            "data": [
+                {"id": "local-model"},
+                {"id": "hidden", "visible": False},
+                {
+                    "id": "hosted",
+                    "backend": "ollama",
+                    "catalog_state": "stale",
+                    "catalog_access": "unconfirmed",
+                    "catalog_checked_at": "2026-12-11T00:00:00Z",
+                },
+            ],
+        },
+    )
+    client.calls.pop("completions", None)
+    found = client.post(
+        "/api/zorec/providers/test",
+        json={
+            "provider": {
+                "id": "p",
+                "label": "Models",
+                "kind": "openai",
+                "url": ADDRESS,
+                "model": "retired",
+            },
+            "api_key": "k",
+            "list_only": True,
+        },
+    ).json()
+    assert found["ok"] and found["reply"] is None
+    assert found["models"] == ["hosted", "local-model"]
+    assert found["catalog"] == [
+        {
+            "id": "hosted",
+            "backend": "ollama",
+            "state": "stale",
+            "access": "unconfirmed",
+            "checked_at": "2026-12-11T00:00:00Z",
+        },
+    ]

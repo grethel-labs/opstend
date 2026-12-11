@@ -177,6 +177,10 @@ class ModelInfo:
     cls: str | None = None  # one of MODEL_CLASSES, when the server says
     auto: bool = True  # False: the administrator keeps it out of automatic choices
     performance: float | None = None  # 0-100, when the server rates it
+    backend: str | None = None
+    catalog_state: str | None = None
+    catalog_access: str | None = None
+    catalog_checked_at: str | None = None
 
 
 class ToolsUnsupported(ProviderError):
@@ -352,6 +356,10 @@ class OpenAICompatible:
             cls = entry.get("class")
             scores = entry.get("scores")
             performance = scores.get("performance") if isinstance(scores, dict) else None
+            backend = entry.get("backend")
+            state = entry.get("catalog_state")
+            access = entry.get("catalog_access")
+            checked = entry.get("catalog_checked_at")
             found.append(
                 ModelInfo(
                     id=str(entry["id"]).removeprefix("models/"),
@@ -360,6 +368,10 @@ class OpenAICompatible:
                     performance=float(performance)
                     if isinstance(performance, (int, float)) and not isinstance(performance, bool)
                     else None,
+                    backend=backend if isinstance(backend, str) else None,
+                    catalog_state=state if state in ("fresh", "stale", "unavailable") else None,
+                    catalog_access=access if access in ("account", "unconfirmed") else None,
+                    catalog_checked_at=checked if isinstance(checked, str) else None,
                 )
             )
         return sorted(found, key=lambda m: m.id)

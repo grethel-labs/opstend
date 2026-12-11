@@ -18,7 +18,14 @@ from opstend.i18n import tr, trn
 from opstend.zorec import agents
 from opstend.zorec.assistant import console_help
 from opstend.zorec.commands import Decision, classify, decide
-from opstend.zorec.providers import PRESETS, ProviderConfig, ProviderError, build
+from opstend.zorec.providers import (
+    PRESETS,
+    ModelInfo,
+    OpenAICompatible,
+    ProviderConfig,
+    ProviderError,
+    build,
+)
 from opstend.zorec.reasons import reason
 from opstend.zorec.settings import AISettings, Capability, catalog, status
 
@@ -34,6 +41,7 @@ class SettingsChange(BaseModel):
 class ProviderTest(BaseModel):
     provider: ProviderConfig
     api_key: str | None = None
+    list_only: bool = Field(default=False, description="List models without asking for an answer.")
 
 
 class PresetChoice(BaseModel):
@@ -193,7 +201,7 @@ def routes(
 
     @app.post("/api/zorec/providers/test")
     async def test_provider(body: ProviderTest, _: Any = Depends(admin)) -> dict[str, Any]:
-        """Try a model provider before saving it."""
+        """List models or try a model provider before saving it."""
         cfg = body.provider
         key = body.api_key
         if not key:
@@ -205,15 +213,39 @@ def routes(
         except ProviderError as exc:
             address = (cfg.url or "").rstrip("/")
             said = reason(exc, address=address, command=cfg.command or "")
-            return {"ok": False, "error": said, "models": []}
+            return {"ok": False, "error": said, "models": [], "catalog": [], "reply": None}
         # What the provider was given, so a reason can name it without repeating its words.
         given = {"address": str(getattr(provider, "url", "")), "command": cfg.command or ""}
         models: list[str] = []
+        catalog_info: list[ModelInfo] = []
         error: str | None = None
         try:
-            models = await provider.models()
+            if isinstance(provider, OpenAICompatible):
+                catalog_info = await provider.catalog()
+                models = [m.id for m in catalog_info]
+            else:
+                models = await provider.models()
         except ProviderError as exc:
             error = reason(exc, **given)
+        listed = [
+            {
+                "id": m.id,
+                "backend": m.backend,
+                "state": m.catalog_state,
+                "access": m.catalog_access,
+                "checked_at": m.catalog_checked_at,
+            }
+            for m in catalog_info
+            if m.catalog_state is not None
+        ]
+        if body.list_only:
+            return {
+                "ok": error is None,
+                "error": error,
+                "models": models,
+                "catalog": listed,
+                "reply": None,
+            }
         if not cfg.model and models:
             cfg.model = models[0]
         reply = None
@@ -225,7 +257,13 @@ def routes(
                 reply = {"text": r.text[:80], "model": r.model, "seconds": round(r.seconds, 1)}
             except ProviderError as exc:
                 error = reason(exc, **given)
-        return {"ok": reply is not None, "error": error, "models": models, "reply": reply}
+        return {
+            "ok": reply is not None,
+            "error": error,
+            "models": models,
+            "catalog": listed,
+            "reply": reply,
+        }
 
     @app.post("/api/zorec/selection", status_code=202)
     async def start_selection(s: Any = Depends(admin)) -> dict[str, Any]:

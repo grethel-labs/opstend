@@ -220,6 +220,16 @@ check whether keys are accepted. Only controllers can reach an engine with no co
 The engine restarts when a key is added or revoked. Its resource reservation comes
 from the engine adapter. The model service page shows the engine status separately.
 
+## Hosted model catalog
+
+Open a gateway source under **Settings → Zorec & AI** and choose **Load model list**
+to read the catalog available to that source's key without requesting an answer.
+When the gateway supplies discovery details, OpsTend shows the selected model's
+backend, when it was last checked, and whether the list is stale or availability
+could not be checked. A public listing can leave account access unconfirmed.
+You can still enter a model ID manually. Loading the list preserves the current
+selection and reports when its ID is missing from a successful listing.
+
 ## The emergency path
 
 While the local models are not available, applications you choose can be answered by a
