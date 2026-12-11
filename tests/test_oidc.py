@@ -304,3 +304,47 @@ def test_trying_settings_names_what_is_wrong_in_the_readers_language(setup):
     assert refused.status_code == 422
     issuer = "The address of the provider (issuer) is an https address without a query."
     assert refused.json()["detail"] == f"issuer: {de[issuer]}"
+
+
+def test_identity_handoff_prefills_one_exact_callback_without_changing_sign_in(setup):
+    client, provider, _ = setup
+    client.post("/api/session", json={"username": "boss", "password": "a long password!"})
+    client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+    base = "/api/identity/oidc"
+    before = client.get(base).json()
+    entry = {
+        "slug": "opstend",
+        "mode": "oidc",
+        "enabled": True,
+        "issuer": "https://identity.example/application/o/opstend/",
+        "audience": "opstend-new",
+        "scopes": ["openid", "profile", "email"],
+        "optional_scopes": ["groups"],
+        "callback": before["callbacks"][0],
+        "group_claim": {"groups": ["app-members"]},
+    }
+
+    def fill(entries):
+        plan = {
+            "operation": "plan",
+            "service": "identity",
+            "result": "planned",
+            "plan": {"applications": entries},
+        }
+        return client.post(f"{base}/handoff", json={"plan_json": json.dumps(plan)})
+
+    accepted = fill([entry, {**entry, "callback": "https://elsewhere.example/callback"}])
+    assert accepted.json() == {
+        "issuer": "https://identity.example/application/o/opstend",
+        "client_id": "opstend-new",
+        "scopes": ["openid", "profile", "email", "groups"],
+    }
+    assert client.get(base).json() == before and not provider.token_requests
+    assert fill([entry, entry]).status_code == 422
+    assert fill([{**entry, "callback": "https://elsewhere.example/callback"}]).status_code == 422
+    assert (
+        fill(
+            [{**entry, "issuer": "https://identity.example/application/o/opstend/#fragment"}]
+        ).status_code
+        == 422
+    )
