@@ -137,6 +137,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - Everyone has an own account (viewer, operator or administrator); changes to an account count at once on every node.
 - An administrator controls whether a gateway may use a fallback provider during a local model outage, per application and model. The fleet-wide switch was tested on a live gateway.
 - A gateway can use an AI engine on another host over TLS with its own key and restricted engine ports. A local model answered through this setup on two Linux nodes.
+- New fleets select Grethel Labs Directory for private Linux identities, DNS and certificates at setup. You can choose your own FreeIPA server or skip it.
 
 **Not yet**
 

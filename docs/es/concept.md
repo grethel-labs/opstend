@@ -139,6 +139,7 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 - Cada persona tiene su propia cuenta (observador, operador o administrador); los cambios en una cuenta valen al momento en todos los nodos.
 - Un administrador decide, por aplicación y modelo, si una pasarela puede usar un proveedor de respaldo cuando falla el modelo local. El interruptor de toda la flota se probó en una pasarela en funcionamiento.
 - Una pasarela puede usar un motor de IA en otro host por TLS, con su propia clave y puertos de acceso restringido. Un modelo local respondió en esta configuración con dos nodos Linux.
+- Las flotas nuevas seleccionan Grethel Labs Directory para las identidades de Linux, el DNS y los certificados privados. Puedes elegir tu servidor FreeIPA o continuar sin él.
 
 **Todavía no**
 

@@ -3872,5 +3872,19 @@
  "Forwarder {name} cannot reach its service on port {port}": "L’inoltro {name} non riesce a raggiungere il servizio sulla porta {port}",
  "TCP ingress for {service} at {endpoint} failed: {reason}": "L’accesso TCP a {service} su {endpoint} non è riuscito: {reason}",
  "Approved Hugging Face model repositories": "Repository di modelli Hugging Face approvati",
- "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY o OWNER/REPOSITORY@REVISION, separati da virgole. Le revisioni individuate vengono mostrate per la verifica."
+ "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY o OWNER/REPOSITORY@REVISION, separati da virgole. Le revisioni individuate vengono mostrate per la verifica.",
+ "Linux directory, DNS and certificates": "Directory Linux, DNS e certificati",
+ "Grethel Labs Directory (FreeIPA)": "Grethel Labs Directory (FreeIPA)",
+ "Use my own FreeIPA server": "Usa il mio server FreeIPA",
+ "Continue without FreeIPA": "Continua senza FreeIPA",
+ "OpsTend connects over a private network after the server and its CA are configured.": "OpsTend si collega su una rete privata una volta configurati il server e la sua autorità di certificazione.",
+ "Groups": "Gruppi",
+ "DNS zones": "Zone DNS",
+ "Certificates": "Certificati",
+ "Users": "Utenti",
+ "Open FreeIPA": "Apri FreeIPA",
+ "Private FreeIPA directory at {host}.": "Directory FreeIPA privata su {host}.",
+ "FreeIPA at {host} could not be verified.": "Impossibile verificare FreeIPA su {host}.",
+ "FreeIPA was selected. Waiting for a verified private connection.": "FreeIPA è stato selezionato. In attesa di una connessione privata verificata.",
+ "FreeIPA is turned off for this fleet.": "FreeIPA è disattivato per questa flotta."
 }

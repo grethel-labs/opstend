@@ -12,6 +12,17 @@
         "password": {
           "$ref": "#/$defs/Secret",
           "description": "At least 12 characters"
+        },
+        "directory": {
+          "default": "directory",
+          "description": "Grethel Labs Directory, your own FreeIPA server, or disabled",
+          "enum": [
+            "directory",
+            "own",
+            "disabled"
+          ],
+          "title": "Directory",
+          "type": "string"
         }
       },
       "required": [
