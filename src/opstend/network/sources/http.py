@@ -18,12 +18,13 @@ def client(
     auth: httpx.Auth | tuple[str, str] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     timeout: float = 20.0,
+    legacy_self_signed: bool = False,
 ) -> httpx.AsyncClient:
     """`cert_pem` given: only that certificate (or the CA that issued it) is trusted;
     plain `http://` only where a person chose it."""
     return httpx.AsyncClient(
         base_url=url.rstrip("/"),
-        verify=pinned_context(cert_pem),
+        verify=pinned_context(cert_pem, legacy_self_signed=legacy_self_signed),
         auth=auth,
         transport=transport,
         timeout=timeout,

@@ -1,10 +1,9 @@
 """UniFi Network as a network source, through the controller API (UniFi OS consoles and
 legacy controllers).
 
-Interface: the controller's private API (`/api/s/<site>`, cookie sign-in). This is a
-deviation from OpsTend's rule to use official interfaces: Ubiquiti's official Network
-API (API key) offers neither firewall rules nor port profiles. Tested against recorded
-responses only.
+Interface: the controller's private API (`/api/s/<site>`). It fills the gaps in the
+official Network Integration API, including LLDP and port profiles. Use a local
+UniFi OS API key where the controller accepts it, or a local account with cookie sign-in.
 
 Read: devices with port tables, LLDP neighbors, uplinks and PoE, clients,
 networks (VLANs), port profiles and firewall rules.
@@ -35,6 +34,7 @@ from opstend.core.models import (
     RuleAction,
 )
 from opstend.network.sources import Action, Read, SourceSnapshot, Unsupported
+from opstend.network.sources.http import check
 
 KIND = {
     "ugw": DeviceKind.GATEWAY,
@@ -250,17 +250,28 @@ class Unifi:
         source_id: str = "unifi",
         name: str = "UniFi",
         location: str = "default",
+        api_key: str | None = None,
     ) -> None:
         self.url = url.rstrip("/")
         self.unifi_site = site  # the site inside the controller
         self.id, self.name, self.site = source_id, name, location  # OpsTend's site
         self.profiles: list[dict[str, str]] = []
         self.unifi_os = unifi_os
+        if api_key is not None and (
+            not api_key.strip() or not unifi_os or httpx.URL(self.url).scheme != "https"
+        ):
+            raise ValueError("A local UniFi API key requires a UniFi OS console over HTTPS")
+        self._key_mode = api_key is not None
         self._creds = {"username": username, "password": password, "remember": False}
         self._csrf: str | None = None
         self._client = httpx.AsyncClient(
-            base_url=self.url, verify=pinned_context(cert_pem), transport=transport, timeout=20.0
+            base_url=self.url,
+            verify=pinned_context(cert_pem, legacy_self_signed=True),
+            transport=transport,
+            timeout=20.0,
         )
+        if api_key is not None:
+            self._client.headers["X-API-Key"] = api_key
 
     @property
     def _api(self) -> str:
@@ -268,6 +279,8 @@ class Unifi:
         return f"{prefix}/api/s/{self.unifi_site}"
 
     async def login(self) -> None:
+        if self._key_mode:
+            return
         path = "/api/auth/login" if self.unifi_os else "/api/login"
         resp = await self._client.post(path, json=self._creds)
         if resp.status_code != 200:
@@ -278,6 +291,11 @@ class Unifi:
         await self._client.aclose()
 
     async def _call(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        if self._key_mode:
+            data = check(await self._client.request(method, f"{self._api}{path}", json=body))
+            if not isinstance(data, dict) or data.get("meta", {}).get("rc") != "ok":
+                raise UnifiError("Unexpected response from the private UniFi API")
+            return data.get("data", [])
         headers = {"x-csrf-token": self._csrf} if self._csrf and method != "GET" else {}
         for attempt in range(2):
             resp = await self._client.request(

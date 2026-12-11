@@ -46,7 +46,10 @@ def test_the_demo_lists_its_sources_and_every_kind() -> None:
         assert snmp["capabilities"] == [] and "links" in snmp["about"]["reads"]
         assert all("secret" not in json.dumps(s).lower() for s in sources)
         kinds = {k["type"]: k for k in client.get("/api/network/source-types").json()}
-        assert set(kinds) == {"unifi", "snmp", "opnsense", "openwrt", "mikrotik"}
+        assert set(kinds) == set(registry.TYPES)
+        assert (
+            next(f for f in kinds["unifi"]["fields"] if f["key"] == "api_key")["kind"] == "secret"
+        )
         assert {f["key"] for f in kinds["opnsense"]["fields"]} == {"url", "api_key", "api_secret"}
         network = client.get("/api/network").json()
         basement = next(d for d in network["devices"] if d["name"] == "sw-basement")
@@ -85,6 +88,31 @@ def test_only_an_admin_adds_and_the_fields_are_checked() -> None:
         assert rt.store.get("secret", doc["secret_id"]) is None
         assert "snmp-hall" not in {s["id"] for s in client.get("/api/network/sources").json()}
         assert client.delete("/api/network/sources/snmp-hall").status_code == 404
+
+
+@pytest.mark.parametrize("private", [False, True])
+def test_unifi_key_is_sealed_for_either_api(private: bool) -> None:
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as client:
+        signed_in(rt, client)
+        path = "/api/network/sources"
+        values = {"url": "https://192.0.2.1", "unifi_auth": "api_key", "unifi_private": private}
+        key = "test-network-api-key"
+        body = {"type": "unifi", "name": "Home", "values": values, "secrets": {"api_key": key}}
+        plain = {**body, "values": {**values, "api_key": key}}
+        assert client.post(path, json=plain).status_code == 422
+        insecure = {**body, "values": {**values, "url": "http://192.0.2.1"}}
+        assert client.post(path, json=insecure).status_code == 422
+        added = client.post(path, json=body)
+        assert added.status_code == 201, added.text
+        doc = rt.store.get(network_modules.STORED, added.json()["id"])
+        assert doc is not None and doc["values"] == values
+        assert json.loads(rt.vault.reveal(doc["secret_id"])) == {"api_key": key}
+        response = client.get(path)
+        assert key not in response.text
+        listed = next(s for s in response.json() if s["id"] == doc["id"])
+        assert listed["about"]["official"] is not private
+        assert ("port_profile" in listed["capabilities"]) is private
 
 
 @pytest.fixture

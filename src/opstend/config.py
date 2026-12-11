@@ -95,6 +95,8 @@ class NetworkSourceConfig(Strict):
     username: str | None = None
     password_file: str | None = None
     api_key: str | None = None
+    api_key_file: str | None = None
+    unifi_private: bool = False
     api_secret_file: str | None = None
     unifi_site: str = "default"
     unifi_os: bool = True
@@ -112,7 +114,9 @@ class NetworkSourceConfig(Strict):
     @model_validator(mode="after")
     def _complete(self) -> NetworkSourceConfig:
         need = {
-            "unifi": ("url", "username", "password_file"),
+            "unifi": ("url", "api_key_file")
+            if self.api_key_file
+            else ("url", "username", "password_file"),
             "opnsense": ("url", "api_key", "api_secret_file"),
             "openwrt": ("url", "username", "password_file"),
             "mikrotik": ("url", "username", "password_file"),
@@ -123,6 +127,14 @@ class NetworkSourceConfig(Strict):
         empty = [k for k in need if not getattr(self, k)]
         if empty:
             raise ValueError(f"network source {self.name} ({self.type}) needs {', '.join(empty)}")
+        if self.type == "unifi" and self.api_key_file and (self.username or self.password_file):
+            raise ValueError("use either a UniFi API key or a local login")
+        if (
+            self.type == "unifi"
+            and self.unifi_private
+            and (not self.unifi_os or not self.api_key_file)
+        ):
+            raise ValueError("private API key authentication requires UniFi OS and api_key_file")
         return self
 
 

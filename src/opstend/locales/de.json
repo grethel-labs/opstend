@@ -3824,5 +3824,8 @@
  "Access for this account is unconfirmed": "Zugriff für dieses Konto ist unbestätigt",
  "Last checked {time}": "Zuletzt geprüft {time}",
  "The selected model is missing from the current list.": "Das ausgewählte Modell fehlt in der aktuellen Liste.",
- "Load model list": "Modellliste laden"
+ "Load model list": "Modellliste laden",
+ "UniFi Network Integration API with optional private API features": "UniFi Network Integration API mit optionalen Funktionen der privaten API",
+ "Include private UniFi API features": "Funktionen der privaten UniFi-API einbeziehen",
+ "Tested against recorded and documented API responses.": "Gegen aufgezeichnete und dokumentierte API-Antworten getestet."
 }
