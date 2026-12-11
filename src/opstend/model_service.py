@@ -344,11 +344,20 @@ def model_setting(found: Adapter) -> Setting | None:
     return by_name.get(MODEL_SETTING) or by_name.get(LOCAL_MODEL_SETTING)
 
 
+def model_bytes(model: dict[str, Any] | None) -> int:
+    if model is None:
+        return 0
+    companions = [model.get("draft"), model.get("projector"), *model.get("artifacts", [])]
+    return int(model.get("size") or 0) + sum(
+        int(item.get("size") or 0) for item in companions if item and item.get("enabled", True)
+    )
+
+
 def patience(model: dict[str, Any] | None) -> float:
     """How long the first start may take: the download at 1 MB/s, plus half an hour;
     two hours when the size is not known (`first_start.patience`).
     """
-    return first_start.patience(int((model or {}).get("size") or 0))
+    return first_start.patience(model_bytes(model))
 
 
 waiting_time = first_start.waiting_time
@@ -414,7 +423,7 @@ def resources(
     return Resources(
         cpus=cpus,
         memory_mb=int(model["needs"]["memory_mb"]) + MARGIN_MB + beside_mb,
-        storage_gb=max(found.resources.storage_gb, math.ceil(int(model["size"]) / 1e9) + 2),
+        storage_gb=max(found.resources.storage_gb, math.ceil(model_bytes(model) / 1e9) + 2),
     )
 
 
@@ -604,7 +613,7 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
                     "name": (known or {}).get("name") or model_id or found.name,
                     "purpose": (known or {}).get("purpose") or "chat",
                     "gpu": on_gpu,
-                    "size": int((known or {}).get("size") or 0),
+                    "size": model_bytes(known),
                     "needs_memory_mb": int(
                         (known or {}).get("needs", {}).get("memory_mb") or w.resources.memory_mb
                     ),
@@ -967,7 +976,8 @@ async def wait_for_start(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     if rt.demo:
         for part in (25.0, 70.0, 100.0):
             if reads_log:
-                seen = Start("downloading", model["size"] / 1e9 * part / 100, model["size"] / 1e9)
+                size = model_bytes(model) / 1e9
+                seen = Start("downloading", size * part / 100, size)
                 await _progress(rt, job_id, progress_text(seen, name, 0), part)
             else:
                 await _progress(rt, job_id, waiting_text(doc.get("name", ""), port, 0), None)
