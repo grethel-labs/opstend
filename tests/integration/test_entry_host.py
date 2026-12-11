@@ -140,7 +140,7 @@ class Machine:
         self.entry.host_id, self.entry.state = EDGE, WorkloadState.RUNNING
         # Keep the integration entry on the test host address. Runner services
         # may already listen on a loopback address on the same ports.
-        self.entry.address = self.address
+        self.entry.listen_all = False
         self.media = self.application("media", EDGE, "public")
         far = self.application("far", FAR, "lan")
         for w in (self.entry, self.media, far):
