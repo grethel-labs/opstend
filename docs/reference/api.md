@@ -182,6 +182,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/catalog/discovery/repository` | operator | Resolve a public GitHub repository by its complete URL |
 | `GET /api/catalog/discovery/source` | operator | Identify a known catalog or vendor homepage or look up a public GitHub repository |
 | `GET /api/catalog/{adapter_id}` | viewer | One catalog entry with its services, settings, devices and network needs |
+| `POST /api/catalog/{adapter_id}/trial` | operator | Preview a sealed trial on a reachable Linux host |
 | `PUT /api/catalog/{adapter_id}/build-hosts` | admin | Set the hosts the build of an adapter's images from source may reach through its outbound proxy (package mirrors, registries) |
 | `POST /api/catalog/draft` | operator | Draft an adapter from a repository with fixed rules, without a model |
 | `GET /api/catalog-template` | viewer | A small, complete, commented adapter to start your own from |
@@ -1804,6 +1805,24 @@ Role: **viewer**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `adapter_id` | path | string | yes |
+
+### `POST /api/catalog/{adapter_id}/trial`
+
+Preview a sealed trial on a reachable Linux host. Runs a curated or approved
+adapter with throwaway secrets and data, no production connections, and no open
+ports. Approve the job in OpsTend to run it and read the measured results.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `adapter_id` | path | string | yes |
+
+Body (`CatalogTrial`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `host` | string | **required** |  |
 
 ### `PUT /api/catalog/{adapter_id}/build-hosts`
 

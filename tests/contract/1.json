@@ -570,6 +570,16 @@
     "id"
    ]
   },
+  "MCP prepare_application_trial": {
+   "required": [
+    "body:host",
+    "body:id"
+   ],
+   "body": [
+    "host",
+    "id"
+   ]
+  },
   "MCP prepare_host_change": {
    "required": [
     "body:operation",
@@ -714,6 +724,15 @@
     "path:adapter_id"
    ],
    "body": []
+  },
+  "POST /api/catalog/{adapter_id}/trial": {
+   "required": [
+    "path:adapter_id",
+    "body:host"
+   ],
+   "body": [
+    "host"
+   ]
   },
   "POST /api/cluster/host-changes": {
    "required": [

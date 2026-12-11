@@ -248,6 +248,20 @@ TOOLS: tuple[Tool, ...] = (
     ),
     # -- preparing changes: each result is a job that waits for a person ------
     Tool(
+        "prepare_application_trial",
+        "Prepare a sealed application trial",
+        "Prepare a job to test a curated or approved catalog adapter on one Linux host. "
+        "It waits for a person to approve it. The job reports adapter checks and the "
+        "exact images it ran. No production data, credentials or application connections "
+        "are available in the trial. A passed trial does not certify security.",
+        "POST",
+        "/api/catalog/{id}/trial",
+        params={"id": _id("catalog adapter"), "host": _id("Linux host")},
+        required=("id", "host"),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
+    Tool(
         "prepare_application_action",
         "Prepare an application action",
         "Prepare a job for an application. It does NOT run: a person approves it in OpsTend. "

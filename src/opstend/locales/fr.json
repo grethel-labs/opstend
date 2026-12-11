@@ -3858,5 +3858,19 @@
  "Forwarder {name} cannot reach its service on port {port}": "Le relais {name} ne parvient pas à joindre son service sur le port {port}",
  "TCP ingress for {service} at {endpoint} failed: {reason}": "L’accès TCP à {service} à l’adresse {endpoint} a échoué : {reason}",
  "Approved Hugging Face model repositories": "Dépôts de modèles Hugging Face approuvés",
- "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY ou OWNER/REPOSITORY@REVISION, séparés par des virgules. Les révisions détectées sont affichées pour examen."
+ "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY ou OWNER/REPOSITORY@REVISION, séparés par des virgules. Les révisions détectées sont affichées pour examen.",
+ "This action is only available on a real system.": "Cette action est disponible sur un système réel.",
+ "Test {application} {version} on {host} with temporary data and an isolated network": "Tester {application} {version} sur {host} avec des données temporaires et un réseau isolé",
+ "Choose a curated or approved adapter with published images.": "Choisissez un adaptateur du catalogue ou approuvé avec des images publiées.",
+ "This adapter has no application checks to run.": "Cet adaptateur ne prévoit aucun contrôle de l’application.",
+ "Choose a reachable Linux host.": "Choisissez un hôte Linux accessible.",
+ "A trial on this host is still running or being cleaned up.": "Un essai est en cours ou en cours de nettoyage sur cet hôte.",
+ "Could not resolve a trial image by digest.": "Impossible de déterminer l’empreinte d’une image de test.",
+ "The application trial exceeded its time limit.": "L’essai de l’application a dépassé son délai.",
+ "Trial cleanup is pending. OpsTend will retry it.": "Le nettoyage de l’essai est en attente. OpsTend réessaiera.",
+ "Application checks passed.": "Les contrôles de l’application ont réussi.",
+ "Application checks did not pass.": "Les contrôles de l’application ont échoué.",
+ "Start, stability and adapter checks only. Security and production connections were not checked.": "L’essai couvre le démarrage, la stabilité et les contrôles de l’adaptateur. La sécurité et les connexions de production restent à vérifier.",
+ "Test compatibility": "Tester la compatibilité",
+ "OpsTend uses temporary data and credentials. Other applications and the internet are unreachable from the trial.": "OpsTend utilise des données et des identifiants temporaires. L’essai ne peut accéder ni aux autres applications ni à Internet."
 }

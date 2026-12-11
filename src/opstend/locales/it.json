@@ -3858,5 +3858,19 @@
  "Forwarder {name} cannot reach its service on port {port}": "L’inoltro {name} non riesce a raggiungere il servizio sulla porta {port}",
  "TCP ingress for {service} at {endpoint} failed: {reason}": "L’accesso TCP a {service} su {endpoint} non è riuscito: {reason}",
  "Approved Hugging Face model repositories": "Repository di modelli Hugging Face approvati",
- "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY o OWNER/REPOSITORY@REVISION, separati da virgole. Le revisioni individuate vengono mostrate per la verifica."
+ "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY o OWNER/REPOSITORY@REVISION, separati da virgole. Le revisioni individuate vengono mostrate per la verifica.",
+ "This action is only available on a real system.": "Questa azione è disponibile sui sistemi reali.",
+ "Test {application} {version} on {host} with temporary data and an isolated network": "Prova {application} {version} su {host} con dati temporanei e una rete isolata",
+ "Choose a curated or approved adapter with published images.": "Scegli un adattatore del catalogo o approvato con immagini pubblicate.",
+ "This adapter has no application checks to run.": "Questo adattatore non contiene verifiche dell’applicazione.",
+ "Choose a reachable Linux host.": "Scegli un host Linux raggiungibile.",
+ "A trial on this host is still running or being cleaned up.": "Su questo host è ancora in corso una prova o la sua pulizia.",
+ "Could not resolve a trial image by digest.": "Impossibile determinare il digest di un’immagine di prova.",
+ "The application trial exceeded its time limit.": "La prova dell’applicazione ha superato il limite di tempo.",
+ "Trial cleanup is pending. OpsTend will retry it.": "La pulizia della prova è in attesa. OpsTend riproverà.",
+ "Application checks passed.": "L’applicazione ha superato le verifiche.",
+ "Application checks did not pass.": "L’applicazione non ha superato le verifiche.",
+ "Start, stability and adapter checks only. Security and production connections were not checked.": "La prova copre l’avvio, la stabilità e le verifiche dell’adattatore. Sicurezza e connessioni di produzione restano da verificare.",
+ "Test compatibility": "Prova la compatibilità",
+ "OpsTend uses temporary data and credentials. Other applications and the internet are unreachable from the trial.": "OpsTend usa dati e credenziali temporanei. Dalla prova non sono raggiungibili le altre applicazioni e Internet."
 }

@@ -129,6 +129,10 @@ class DraftAdapter(BaseModel):
     name: str | None = None
 
 
+class CatalogTrial(BaseModel):
+    host: str = Field(min_length=1, max_length=128)
+
+
 class BuildHosts(BaseModel):
     # Every host the build of the adapter's images may reach, replacing the list.
     hosts: list[str] = Field(max_length=40)
@@ -342,6 +346,16 @@ def routes(
             if s.image_id and (record := rt.images.get(s.image_id)) is not None
         ]
         return data
+
+    @app.post("/api/catalog/{adapter_id}/trial")
+    async def prepare_trial(adapter_id: str, body: CatalogTrial, s: Any = Depends(operator)) -> Any:
+        """Preview a sealed trial on a reachable Linux host. Runs a curated or approved
+        adapter with throwaway secrets and data, no production connections, and no open
+        ports. Approve the job in OpsTend to run it and read the measured results.
+        """
+        return await job(
+            "", f"adapter/{adapter_id}", [rt.catalog_trials.step(adapter_id, body.host)], s.user
+        )
 
     @app.put("/api/catalog/{adapter_id}/build-hosts")
     async def build_hosts(
