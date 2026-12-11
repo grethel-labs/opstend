@@ -15,6 +15,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from opstend.config import DirectoryMode
+
 VERSION = "opstend/v1"
 NAME = r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}$"
 ADDRESS = r"^[A-Za-z0-9.:-]{1,253}$"
@@ -52,6 +54,10 @@ class Secret(Strict):
 class Admin(Strict):
     name: str = Field(default="admin", description="User name of the first administrator")
     password: Secret = Field(description="At least 12 characters")
+    directory: DirectoryMode = Field(
+        default="directory",
+        description="Grethel Labs Directory, your own FreeIPA server, or disabled",
+    )
 
 
 class Setup(Strict):

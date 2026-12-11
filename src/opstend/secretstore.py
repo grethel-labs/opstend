@@ -436,8 +436,9 @@ async def setup(
     # When its host is gone, OpsTend starts it elsewhere from its backup by itself.
     w.recovery = RecoveryPolicy.AUTOMATIC
     w.created_by = w.created_by or user
-    await rt.write({"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")})
+    # Keep the workload ID before making it visible, so a new leader reuses it.
     await rt.write({"op": "meta", "key": SETUP_WORKLOAD, "value": w.id})
+    await rt.write({"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")})
     await rt.write({"op": "meta", "key": SETUP_PROBLEM, "value": ""})
     planned = Settings(
         provider="managed",
@@ -513,8 +514,8 @@ async def ensure(rt: Runtime) -> None:
       once for a person to approve (Settings, Secrets offers it again).
     - Secrets left in the built-in store although OpenBao is used: their move, offered.
     """
-    if rt.demo or rt.fresh() or setting_up(rt) is not None:
-        return  # a node before its first account, or before it joins, writes nothing
+    if rt.demo or not rt.store.list("user") or setting_up(rt) is not None:
+        return  # wait for first setup or for the existing fleet's state
     settings = load(rt)
     if settings.provider == "managed" and not settings.active:
         last = last_setup(rt)

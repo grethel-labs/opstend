@@ -3882,5 +3882,19 @@
  "Application checks did not pass.": "Les contrôles de l’application ont échoué.",
  "Start, stability and adapter checks only. Security and production connections were not checked.": "L’essai couvre le démarrage, la stabilité et les contrôles de l’adaptateur. La sécurité et les connexions de production restent à vérifier.",
  "Test compatibility": "Tester la compatibilité",
- "OpsTend uses temporary data and credentials. Other applications and the internet are unreachable from the trial.": "OpsTend utilise des données et des identifiants temporaires. L’essai ne peut accéder ni aux autres applications ni à Internet."
+ "OpsTend uses temporary data and credentials. Other applications and the internet are unreachable from the trial.": "OpsTend utilise des données et des identifiants temporaires. L’essai ne peut accéder ni aux autres applications ni à Internet.",
+ "Linux directory, DNS and certificates": "Annuaire Linux, DNS et certificats",
+ "Grethel Labs Directory (FreeIPA)": "Grethel Labs Directory (FreeIPA)",
+ "Use my own FreeIPA server": "Utiliser mon propre serveur FreeIPA",
+ "Continue without FreeIPA": "Continuer sans FreeIPA",
+ "OpsTend connects over a private network after the server and its CA are configured.": "OpsTend se connecte sur un réseau privé une fois le serveur et son autorité de certification configurés.",
+ "Groups": "Groupes",
+ "DNS zones": "Zones DNS",
+ "Certificates": "Certificats",
+ "Users": "Utilisateurs",
+ "Open FreeIPA": "Ouvrir FreeIPA",
+ "Private FreeIPA directory at {host}.": "Annuaire FreeIPA privé sur {host}.",
+ "FreeIPA at {host} could not be verified.": "Impossible de vérifier FreeIPA sur {host}.",
+ "FreeIPA was selected. Waiting for a verified private connection.": "FreeIPA est sélectionné. En attente d’une connexion privée vérifiée.",
+ "FreeIPA is turned off for this fleet.": "FreeIPA est désactivé pour ce parc."
 }

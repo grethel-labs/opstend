@@ -81,6 +81,7 @@ zorec:
 | `listen` | Listen |  | Where the web app and the cluster port listen |
 | `cluster` | ClusterConfig |  | Cluster settings |
 | `integrations` | Integrations |  | Systems connected by file (usually added in the web app instead) |
+| `directory` | DirectoryConfig |  | Private connection to the fleet FreeIPA directory |
 | `zorec` | ZorecConfig |  | A first model for Zorec; afterwards managed in Settings → AI |
 | `agent` | AgentConfig |  | The privileged host agent |
 | `updates` | UpdatesConfig |  | Looking for new OpsTend releases |
@@ -102,6 +103,17 @@ zorec:
 | `join_token_file` | string | `"/etc/opstend/secrets/join-token"` | A connection code here makes a fresh node join at start |
 | `renew_within_days` | integer |  | Renew this node's certificate this many days before it ends (default 30–39); 90 renews at once |
 | `post_quantum` | `required` \\| `preferred` | `"required"` | Key exchange between nodes: `required` accepts only the post-quantum hybrid group X25519MLKEM768 (enforced where the node's Python can choose TLS groups, 3.15 and later); `preferred` also accepts classical groups, for a node whose OpenSSL lacks the hybrid one |
+
+## DirectoryConfig
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `hostname` | string | **required** | FreeIPA's fully qualified hostname, also verified in its HTTPS certificate |
+| `address` | string | **required** | Private IPv4 address of the FreeIPA HTTPS listener |
+| `ca_file` | string | **required** | Trusted FreeIPA CA certificate in PEM format |
+| `ca_sha256` | string | **required** | SHA-256 of the CA certificate in DER form |
+| `username` | string |  | Optional dedicated FreeIPA account with read access to inventory |
+| `password_file` | string |  | Protected file or service credential for that read-only account |
 
 ## Integrations
 

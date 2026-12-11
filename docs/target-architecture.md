@@ -38,12 +38,17 @@ providers stay selectable. What stays built in is **core**, not a twin of a serv
 
 Repairing a service container must never need that same service.
 
+Directory, OpenBao and the vulnerability data service are fleet-wide providers. New
+nodes inherit the selected provider and any managed workload reference from the cluster.
+Jobs to place, move or recover a provider follow its fleet policy. Each node gets its
+own agent and cluster certificate.
+
 | Slot | Core (stays built in) | Run by OpsTend | External | Built-in twin |
 | --- | --- | --- | --- | --- |
 | Remote access | none | the WireGuard hub as a system-service container *(decided)*; NetBird *(not built)* | your own WireGuard server, or hosts already connected through any VPN *(exists)* | the WireGuard hub inside the OpsTend nodes *(exists; decided to move into the container)* |
 | Secrets | OpsTend's own access data, which opens and restores OpenBao | OpenBao, set up by a new OpsTend by itself *(exists)* | your OpenBao or HashiCorp Vault *(exists)* | none; a fleet updated from an earlier version keeps its built-in store until the move into OpenBao, offered as a decision, is approved |
-| Identity (users, groups, sign-in) | one local emergency sign-in | an identity container that OpsTend itself uses for sign-in *(decided)*; FreeIPA as directory, authentik for sign-in *(not built)* | any OpenID Connect provider, groups mapped to roles *(exists)*; an LDAP directory *(not built)* | OpsTend's own accounts *(exist; decided: only the emergency sign-in stays)* |
-| Certificates and DNS | the CA for the nodes' mutual TLS *(exists)* | FreeIPA *(not built)* | your CA and DNS *(not built)*; published applications get certificates from any ACME authority, see *Public entry* | none |
+| Identity (users, groups, sign-in) | one local emergency sign-in | an identity container that OpsTend itself uses for sign-in *(decided)*; FreeIPA provisioning and authentik for sign-in *(planned)* | private connection to FreeIPA through Grethel Labs Directory; any OpenID Connect provider, groups mapped to roles *(exists)*; an LDAP directory *(not built)* | OpsTend's own accounts *(exist; decided: only the emergency sign-in stays)* |
+| Certificates and DNS | the CA for the nodes' mutual TLS *(exists)* | Directory provisioning *(planned)* | private connection to Grethel Labs Directory; your CA and DNS *(not built)*; published applications get certificates from any ACME authority, see *Public entry* | none |
 | Time | none | an NTP service *(not built)* | your NTP server *(not built)* | none; each host keeps the time service of its operating system |
 | Notifications | none | an ntfy server from an adapter *(exists)* | ntfy, e-mail (SMTP) or a webhook *(exists)* | none; Web Push to the browsers you allow is a channel of its own *(exists)* |
 | AI model | none | the model service on your hardware, or the AI gateway *(exists)* | an external API *(exists)* | none: without a model Zorec works by its rules *(exists)* |
@@ -190,8 +195,11 @@ default. People work on a controller; a managed node's web app only points there
 5. One provider per slot: secrets in OpenBao only and vulnerability data from the
    advisories service only (done); an identity container that OpsTend signs in with and
    the WireGuard hub as a system-service container (decided).
-6. FreeIPA and authentik as services run by OpsTend (not built). FreeIPA in practice
-   needs its own VM, so VMs must become a runtime for services.
+6. Grethel Labs Directory supplies FreeIPA in a Podman container on a dedicated private
+   Linux host, with a Rocky Linux VM profile for the native toolkit. OpsTend selects
+   Directory by default at first start and connects once given the private endpoint
+   and CA fingerprint. Its own cluster CA and emergency sign-in remain independent.
+   Provisioning from OpsTend and authentik are tracked in the roadmap.
 
 ## OpenBao
 

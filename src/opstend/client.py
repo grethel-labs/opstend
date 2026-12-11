@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from opstend.adapters.base import pinned_context
+from opstend.config import DirectoryMode
 from opstend.onboarding.scan import certificate_fingerprint
 
 
@@ -99,9 +100,12 @@ class Client:
         self.http.headers["x-csrf-token"] = data["csrf"]
         return data
 
-    async def create_first_admin(self, username: str, password: str, code: str) -> None:
+    async def create_first_admin(
+        self, username: str, password: str, code: str, *, directory: DirectoryMode = "directory"
+    ) -> None:
         data = await self.post(
-            "/api/setup", {"username": username, "password": password, "code": code}
+            "/api/setup",
+            {"username": username, "password": password, "code": code, "directory": directory},
         )
         self.http.headers["x-csrf-token"] = data["csrf"]
 

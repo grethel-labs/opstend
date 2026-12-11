@@ -56,7 +56,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/session` |  | Who is signed in |
 | `POST /api/session` |  | Sign in with user name and password, and a `code` when a second factor is set up (then a first request without it answers 401 with `second_factor: true`) |
 | `DELETE /api/session` |  | End the session |
-| `POST /api/setup/join` |  | Make this fresh node a member of an existing OpsTend, then restart it |
+| `POST /api/setup/join` |  | Join an existing OpsTend and restart the node |
 | `POST /api/setup/outside/copies` |  | On a fresh machine, with its setup code: the copies of OpsTend's state in the storage outside the fleet, newest first (`snapshot`, `time`, `name`, `bytes`) |
 | `POST /api/setup/outside` |  | On a fresh machine, with its setup code: fetch a copy of OpsTend's state from the storage outside the fleet, open it with the recovery code and restore it |
 | `POST /api/setup` |  | Create the first administrator on a fresh node |
@@ -147,6 +147,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `PUT /api/network/modules/router` | admin | Treat a Linux machine OpsTend manages as a router between networks, or no more |
 | `POST /api/network/blocks` | operator | Prepare a job that blocks traffic from one network of a router to another |
 | `POST /api/network/blocks/remove` | operator | Prepare a job that allows traffic again that OpsTend blocked on a router |
+| `GET /api/directory` | viewer | Selected FreeIPA provider, last verified connection, and available inventory counts |
 | `GET /api/system-services` | viewer | Every slot the system needs and what fills it: built in, run by OpsTend, external, not set up, or not possible yet |
 | `GET /api/network/topology` | viewer | The network as PlantUML for excaliplant |
 | `POST /api/network/explain` | viewer | How `src` reaches `dst` (optionally on `port`): the path through VLANs and the firewall, and what blocks it |
@@ -296,7 +297,7 @@ End the session.
 
 ### `POST /api/setup/join`
 
-Make this fresh node a member of an existing OpsTend, then restart it.
+Join an existing OpsTend and restart the node. It inherits the fleet's system services.
 
 Body (`JoinExisting`):
 
@@ -348,7 +349,8 @@ Body (`FromOutside`):
 ### `POST /api/setup`
 
 Create the first administrator on a fresh node. Needs the node's setup code. OpsTend
-then sets OpenBao up for the secrets by itself, unless `secrets` is `own`.
+then sets OpenBao up for the secrets by itself, unless `secrets` is `own`. Grethel Labs
+Directory is selected by default. Choose `own` for external FreeIPA or `disabled`.
 
 Body (`FirstAdmin`):
 
@@ -358,6 +360,7 @@ Body (`FirstAdmin`):
 | `password` | string | **required** |  |
 | `code` | string |  | The setup code of this installation |
 | `secrets` | `openbao` \\| `own` | `"openbao"` | `openbao`: OpsTend runs OpenBao for the secrets by itself; `own`: your own OpenBao or Vault, entered under Settings, Secrets (nothing is installed) |
+| `directory` | `directory` \\| `own` \\| `disabled` | `"directory"` | Select Grethel Labs Directory, connect your own FreeIPA, or disable it |
 
 ### `PUT /api/session/lang`
 
@@ -592,6 +595,12 @@ Read the provider's discovery document and keys with these settings.
 Role: **admin**.
 
 ## System services
+
+### `GET /api/directory`
+
+Selected FreeIPA provider, last verified connection, and available inventory counts.
+
+Role: **viewer**.
 
 ### `GET /api/system-services`
 

@@ -8,10 +8,30 @@ type Slot = {
   applications: { id: string; name: string; host_name: string | null; state: string; in_use: boolean }[];
 };
 
+type Directory = {
+  web_url: string | null;
+  checks: Record<string, number | null>;
+};
+
+function DirectoryDetails({ directory }: { directory: Directory }) {
+  const t = useT();
+  const labels: Record<string, string> = {
+    user_find: t("Users"), group_find: t("Groups"), dnszone_find: t("DNS zones"),
+    host_find: t("Hosts"), cert_find: t("Certificates"),
+  };
+  return <>
+    {Object.entries(directory.checks).map(([key, count]) => (
+      <span className="chip" key={key}>{labels[key]} · {count ?? t("Unknown")}</span>
+    ))}
+    {directory.web_url && <a href={directory.web_url} target="_blank" rel="noreferrer">{t("Open FreeIPA")}</a>}
+  </>;
+}
+
 /** Everything the system itself needs, and what provides it today. */
 export function SystemServices() {
   const t = useT();
   const { data } = useData<Slot[]>("/api/system-services");
+  const { data: directory } = useData<Directory>("/api/directory");
   if (!data) return <Loading />;
   const words: Record<Provider, string> = {
     builtin: t("Built in"), managed: t("Run by OpsTend"), external: t("External"),
@@ -37,6 +57,7 @@ export function SystemServices() {
                   {a.name}{a.host_name ? ` · ${a.host_name}` : ""}{down[a.state] ? ` · ${down[a.state]}` : ""}{a.in_use ? "" : ` · ${t("not in use")}`}
                 </a>
               ))}
+              {s.slot === "directory" && directory && <DirectoryDetails directory={directory} />}
               {s.link && <a href={href(s.link)}>{s.provider === "none" ? t("Set up") : t("Open")}</a>}
             </span>
           </li>
