@@ -3872,5 +3872,15 @@
  "Application checks did not pass.": "Die Prüfungen der Anwendung sind fehlgeschlagen.",
  "Start, stability and adapter checks only. Security and production connections were not checked.": "Geprüft wurden Start, Stabilität und die Adapterprüfungen. Sicherheit und produktive Verbindungen bleiben ungeprüft.",
  "Test compatibility": "Kompatibilität testen",
- "OpsTend uses temporary data and credentials. Other applications and the internet are unreachable from the trial.": "OpsTend verwendet temporäre Daten und Zugangsdaten. Andere Anwendungen und das Internet sind im Probelauf unerreichbar."
+ "OpsTend uses temporary data and credentials. Other applications and the internet are unreachable from the trial.": "OpsTend verwendet temporäre Daten und Zugangsdaten. Andere Anwendungen und das Internet sind im Probelauf unerreichbar.",
+ "Choose an installed production application that is running or stopped.": "Wähle eine installierte Produktionsanwendung, die läuft oder gestoppt ist.",
+ "Scoped maintenance is available for ordinary catalog applications.": "Begrenzte Wartungsrechte gibt es für reguläre Kataloganwendungen.",
+ "This request ID already belongs to a different operation.": "Diese Anfrage-ID gehört bereits zu einer anderen Aktion.",
+ "The application maintenance grant was revoked or no longer matches.": "Die Berechtigung für die Anwendungswartung wurde widerrufen oder passt nicht mehr.",
+ "The application maintenance budget was reached.": "Das Budget für die Anwendungswartung ist ausgeschöpft.",
+ "This access can change only its granted application operations.": "Dieser Zugang darf nur die freigegebenen Anwendungsaktionen ausführen.",
+ "Application maintenance needs a separate operator token.": "Für die Anwendungswartung ist ein eigener Betreiber-Token erforderlich.",
+ "This access has no grant for that application operation.": "Dieser Zugang hat keine Berechtigung für diese Anwendungsaktion.",
+ "Application maintenance grant": "Berechtigung für Anwendungswartung",
+ "Choose an application": "Anwendung auswählen"
 }

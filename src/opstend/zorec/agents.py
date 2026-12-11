@@ -238,8 +238,8 @@ async def delegate(
             raise bridge.ToolError(f"Not prepared: {why}")
         job = _job(found, origin)
         outcome.jobs.append(job)
-        if tool.host_access:
-            return f"Host change job {job['id']}: {job['title']} (state {job['state']})."
+        if tool.host_access or tool.application_access:
+            return f"Scoped job {job['id']}: {job['title']} (state {job['state']})."
         return (
             f"Prepared job {job['id']}: {job['title']} (state {job['state']}). It waits until "
             "a person approves it in OpsTend; nothing has happened yet."

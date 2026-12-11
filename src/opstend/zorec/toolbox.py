@@ -65,6 +65,7 @@ class Toolbox:
             lang=person.lang,
             ai=True,
             host_access=person.host_access,
+            application_access=person.application_access,
         )
         self.note = server.audit_with(record)
         self.prepare = prepare
@@ -75,7 +76,11 @@ class Toolbox:
 
     def changing(self) -> list[Tool]:
         if self.propose_only:  # they only record a proposal, so the role does not matter
-            return [tool for tool in FOR_ZOREC if tool.changes and not tool.host_access]
+            return [
+                tool
+                for tool in FOR_ZOREC
+                if tool.changes and not (tool.host_access or tool.application_access)
+            ]
         return [tool for tool in server.allowed(self.session, FOR_ZOREC) if tool.changes]
 
     def client(self, local: Sequence[server.Local]) -> Client:
@@ -145,7 +150,7 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
                 )
             return "The person now has a button for this. Nothing has happened yet."
 
-        if tool.host_access:
+        if tool.host_access or tool.application_access:
             lead = ""
         elif agent and toolbox.prepare is not None:
             lead = (
