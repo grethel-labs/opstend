@@ -149,7 +149,7 @@ def test_the_largest_model_that_fits_is_chosen_and_a_gpu_of_unknown_kind_never()
     big = {"capacity": {"cpu_cores": 16, "memory_mb": 65536}, "usage": {"memory_mb": 2000}}
     amd = {"kind": "gpu", "id": "/dev/dri/renderD128", "name": "AMD Radeon 8060S"}
     offered = ms.choices(rt, _host(**big, devices=[amd]))
-    assert _first(offered) == (["inference-vulkan"], [("inference-vulkan", "qwen4-35b-a3b-q8-ple")])
+    assert _first(offered) == (["inference-vulkan"], [("inference-vulkan", "qwen4-35b-a3b")])
     other = {"kind": "gpu", "id": "/dev/dri/renderD128", "name": "GPU render node"}
     offered = ms.choices(rt, _host(**big, devices=[other]))
     assert _first(offered) == (["inference"], [("inference", "qwen3.5-4b")])
@@ -157,7 +157,7 @@ def test_the_largest_model_that_fits_is_chosen_and_a_gpu_of_unknown_kind_never()
     assert "OpsTend cannot tell" in vulkan["notes"][0]
     # Chosen by a person, the GPU image starts with its largest model that fits.
     within = [c["model"] for c in offered["choices"] if c["preselected"]]
-    assert within.count("qwen4-35b-a3b-q8-ple") >= 1 and "qwen3-0.6b" not in within
+    assert within.count("qwen4-35b-a3b") >= 1 and "qwen3-0.6b" not in within
 
 
 def test_names_are_checked_before_anything_is_installed():
@@ -781,7 +781,7 @@ def test_the_gateway_s_engine_gets_a_local_model_that_fits_the_host():
     amd = {"kind": "gpu", "id": "/dev/dri/renderD128", "name": "AMD Radeon 8060S"}
     big = _host(capacity={"cpu_cores": 16, "memory_mb": 65536}, devices=[amd])
     found = gateway(ms.choices(rt, big), "inference-gateway-vulkan")
-    assert [m for m, c in found.items() if c["preselected"]] == ["qwen4-35b-a3b-q8-ple"]
+    assert [m for m, c in found.items() if c["preselected"]] == ["qwen4-35b-a3b"]
     assert found["qwen3.6-35b-a3b"]["memory_mb"] == 28672 + 512 + 1024
     tiny = _host(capacity={"cpu_cores": 2, "memory_mb": 2048})
     found = gateway(ms.choices(rt, tiny))

@@ -3951,5 +3951,19 @@
  "CA certificate": "Certificato della CA",
  "CA fingerprint": "Impronta della CA",
  "Verify and connect": "Verifica e collega",
- "The FreeIPA connection could not be verified.": "Impossibile verificare la connessione a FreeIPA."
+ "The FreeIPA connection could not be verified.": "Impossibile verificare la connessione a FreeIPA.",
+ "Applies to models with embedding tables. Leave empty for the model default.": "Si applica ai modelli con tabelle di embedding. Lascia vuoto per usare il valore del modello.",
+ "CPU placement keeps the table in system memory. Leave empty for the model default.": "Il posizionamento sulla CPU mantiene la tabella nella memoria di sistema. Lascia vuoto per usare il valore del modello.",
+ "Choose 1 when the CPU and GPU use the same physical memory.": "Scegli 1 se CPU e GPU condividono la stessa memoria fisica.",
+ "Embedding table placement": "Posizionamento della tabella di embedding",
+ "Inference memory budget in MiB": "Budget di memoria di Inference in MiB",
+ "KV cache quantization": "Quantizzazione della cache KV",
+ "Leave empty for the model default. Concurrent requests share the context allocation.": "Lascia vuoto per usare il valore del modello. Le richieste simultanee condividono il contesto allocato.",
+ "Load embedding rows on demand": "Carica le righe di embedding su richiesta",
+ "Maximum concurrent requests": "Numero massimo di richieste simultanee",
+ "Model loading mode": "Modalità di caricamento del modello",
+ "On needs CPU placement and mmap. Leave empty for the model default.": "L’attivazione richiede il posizionamento sulla CPU e mmap. Lascia vuoto per usare il valore del modello.",
+ "Sets both the key and value cache type. Leave empty for the model default.": "Imposta il tipo di cache per chiavi e valori. Lascia vuoto per usare il valore del modello.",
+ "Shared CPU and GPU memory": "Memoria condivisa tra CPU e GPU",
+ "The service checks estimated memory for the model, context and concurrency against this budget.": "Il servizio verifica rispetto a questo budget la memoria stimata per modello, contesto e richieste simultanee."
 }

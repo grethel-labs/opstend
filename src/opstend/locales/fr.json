@@ -3951,5 +3951,19 @@
  "CA certificate": "Certificat de l’autorité",
  "CA fingerprint": "Empreinte de l’autorité",
  "Verify and connect": "Vérifier et connecter",
- "The FreeIPA connection could not be verified.": "La connexion à FreeIPA n’a pas pu être vérifiée."
+ "The FreeIPA connection could not be verified.": "La connexion à FreeIPA n’a pas pu être vérifiée.",
+ "Applies to models with embedding tables. Leave empty for the model default.": "Concerne les modèles avec tables d’embeddings. Laissez vide pour utiliser la valeur du modèle.",
+ "CPU placement keeps the table in system memory. Leave empty for the model default.": "Le placement sur le CPU conserve la table en mémoire système. Laissez vide pour utiliser la valeur du modèle.",
+ "Choose 1 when the CPU and GPU use the same physical memory.": "Choisissez 1 si le CPU et le GPU partagent la même mémoire physique.",
+ "Embedding table placement": "Placement de la table d’embeddings",
+ "Inference memory budget in MiB": "Budget mémoire d’Inference en Mio",
+ "KV cache quantization": "Quantification du cache KV",
+ "Leave empty for the model default. Concurrent requests share the context allocation.": "Laissez vide pour utiliser la valeur du modèle. Les requêtes simultanées partagent le contexte alloué.",
+ "Load embedding rows on demand": "Charger les lignes d’embeddings à la demande",
+ "Maximum concurrent requests": "Nombre maximal de requêtes simultanées",
+ "Model loading mode": "Mode de chargement du modèle",
+ "On needs CPU placement and mmap. Leave empty for the model default.": "L’activation nécessite le placement sur le CPU et mmap. Laissez vide pour utiliser la valeur du modèle.",
+ "Sets both the key and value cache type. Leave empty for the model default.": "Définit le type de cache pour les clés et les valeurs. Laissez vide pour utiliser la valeur du modèle.",
+ "Shared CPU and GPU memory": "Mémoire partagée entre CPU et GPU",
+ "The service checks estimated memory for the model, context and concurrency against this budget.": "Le service compare la mémoire estimée pour le modèle, le contexte et les requêtes simultanées à ce budget."
 }
