@@ -517,12 +517,14 @@ async def test_on_real_systems_the_install_follows_the_start_then_checks(monkeyp
     monkeypatch.setattr(backend, "_adapters", lambda: {"notes": notes_adapter(download_gb=1.0)})
     w = app(adapter="notes", state="deploying")
     w.services = [w.services[1]]
+    store.put("host", "linux:a", {"id": "linux:a", "address": "10.0.0.5"})
     store.put("workload", w.id, w.model_dump(mode="json"))
     result = await backend.call("workload.first_start", {"workload": "notes", "job": "j1"})
     assert result["seconds"] >= 0
     doc = store.get("workload", "notes")
     assert doc["state"] == "running" and all(t["ok"] for t in doc["tests"])
     assert any(t.startswith("j1: Waiting for Notes to answer on port 8080") for t in told)
+    assert any(command.endswith(" ingress-probe") for command in log)
     assert await backend.verify("workload.first_start", {"workload": "notes"}, result)
 
 

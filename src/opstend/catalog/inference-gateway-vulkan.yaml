@@ -1,5 +1,5 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.2.1 (asset opstend-inference-gateway-vulkan.yaml),
-# integration/opstend/inference-gateway-vulkan.yaml at commit c89ae7073d33e7b7d0a44aad4254ff94d54ca3b6.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.3.0 (asset opstend-inference-gateway-vulkan.yaml),
+# integration/opstend/inference-gateway-vulkan.yaml at commit 302ad8a95fae58d4041abecf2d379b018479f1d5.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
 # OpsTend adapter for the AI gateway with a local engine on a GPU (Vulkan). See README.md beside
@@ -7,14 +7,14 @@
 # published; this file names what the next release builds.
 id: inference-gateway-vulkan
 name: AI gateway (GPU)
-version: "1.2.1"
+version: "1.3.0"
 description: One OpenAI-compatible API for local models (llama.cpp on a GPU through Vulkan), your own subscriptions (ChatGPT through Codex, Gemini, Ollama) and cloud APIs with a key, with a management page.
 category: ai
 homepage: https://github.com/grethel-labs/inference
 provides: [ai-model]
 services:
   - name: gateway
-    image: ghcr.io/grethel-labs/inference-gateway:1.2.1@sha256:17e0906b001dc0c4b7572228a23c8fd10f6af69363032e79ca45df4e03fd53bc
+    image: ghcr.io/grethel-labs/inference-gateway:1.3.0@sha256:1f607dcfba7ddc8bb08ed15ff605481bdd173b5d3a844a6077e086b2897a09d1
     ports: [{container: 9445, exposure: lan}]
     volumes:
       - {name: gateway-state, path: /data/state, backup: true}
@@ -27,7 +27,7 @@ services:
     read_only: true
     depends_on: [engine]
   - name: engine
-    image: ghcr.io/grethel-labs/inference:1.2.1-vulkan@sha256:98467b5f1355706c9a32af3a371eb72bd6579ac1249d47f389236a21efda051d
+    image: ghcr.io/grethel-labs/inference:1.3.0-vulkan@sha256:d67db99ea5c71e9ecd2bbf2316a2a56a9d27023531053477da6784a2a7b4b361
     ports:
       - {container: 9444, exposure: internal}
       - {container: 9446, exposure: internal}
@@ -67,6 +67,12 @@ settings:
     env: INFERENCE_CONTEXT
     service: engine
     help: Leave empty for each model's value in the table. A larger window needs more memory.
+  - name: hub_catalog
+    label: Approved Hugging Face model repositories
+    type: string
+    env: INFERENCE_HUB_CATALOG
+    service: engine
+    help: Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.
   - name: malware_scan
     label: Scan downloaded models with ClamAV
     type: select

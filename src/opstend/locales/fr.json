@@ -3849,5 +3849,14 @@
  "Include proprietary alternatives": "Inclure les alternatives propriétaires",
  "Proprietary": "Propriétaire",
  "Vendor information": "Informations du fournisseur",
- "License terms": "Conditions de licence"
+ "License terms": "Conditions de licence",
+ "Configure the TCP forwarder for {service}": "Configurer le relais TCP pour {service}",
+ "Forwarder {name} is missing": "Le relais {name} est absent",
+ "Forwarder {name} stopped (exit code {code})": "Le relais {name} s’est arrêté (code de sortie {code})",
+ "Forwarder {name} has no published TCP port at {endpoint}": "Le relais {name} n’expose aucun port TCP à l’adresse {endpoint}",
+ "Published TCP port {endpoint} does not answer": "Le port TCP publié {endpoint} ne répond pas",
+ "Forwarder {name} cannot reach its service on port {port}": "Le relais {name} ne parvient pas à joindre son service sur le port {port}",
+ "TCP ingress for {service} at {endpoint} failed: {reason}": "L’accès TCP à {service} à l’adresse {endpoint} a échoué : {reason}",
+ "Approved Hugging Face model repositories": "Dépôts de modèles Hugging Face approuvés",
+ "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY ou OWNER/REPOSITORY@REVISION, séparés par des virgules. Les révisions détectées sont affichées pour examen."
 }

@@ -501,6 +501,7 @@ class UpdateOps(BackupOps):
         outcome = await trials.observe(target, side.runner, await self._hidden(target))
         if not outcome.ok:
             raise RuntimeError(explain(outcome))
+        await manager.verify_ingress(target, side.runner, target.bind(host.address))
 
     async def _hidden(self, w: Workload) -> list[str]:
         return [await asyncio.to_thread(self.vault.reveal, sid) for sid in set(w.secrets.values())]

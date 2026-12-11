@@ -23,7 +23,7 @@ from typing import Any, NamedTuple
 from opstend.core.models import Guest, Host, HostDevice, Platform
 from opstend.deploy.spec import Exposure, ServiceSpec
 from opstend.i18n import tr, trn
-from opstend.workloads import requirements
+from opstend.workloads import ingress, requirements
 from opstend.workloads.models import (
     ENTRY_LINK,
     SCOPES,
@@ -41,7 +41,6 @@ EGRESS_PROXY_IMAGE = "docker.io/ubuntu/squid:6.6-24.04_edge"
 OPSTEND = "/opt/opstend/current/bin/opstend"  # the agent runs host preparation through it
 # Low ports inside a container without NET_BIND_SERVICE (namespaced sysctl, no capability).
 UNPRIVILEGED_PORTS = "--sysctl=net.ipv4.ip_unprivileged_port_start=0"
-INGRESS_IMAGE = "docker.io/alpine/socat:1.8.1.3"
 
 
 # --- devices -----------------------------------------------------------------------------
@@ -626,13 +625,7 @@ def container_names(w: Workload) -> list[str]:
     """Every container of a workload, in the order they have to be started."""
     names = [f"{w.id}-egress"] if w.through_proxy() else []
     names += [w.container(s.name) for s in startup_order(w.services)]
-    if Egress(w.network.egress) != Egress.INTERNET:
-        names += [
-            f"{w.id}-in-{p.container}"
-            for s in w.services
-            for p in s.ports
-            if p.exposure in (Exposure.LAN, Exposure.PUBLIC) and p.protocol == "tcp"
-        ]
+    names += [ingress.container_name(w.id, port.container) for _, port in ingress.ports(w)]
     return names
 
 
@@ -824,78 +817,83 @@ def podman_plan(
                 undo=["podman", "rm", "-f", w.container(s.name)],
             )
         )
-    if internal:
-        # Internal networks cannot publish ports: a minimal forwarder in its own isolated
-        # network is the only thing reachable from outside.
-        ingress = [
-            (s, p)
-            for s in w.services
-            for p in s.ports
-            if p.exposure in (Exposure.LAN, Exposure.PUBLIC) and p.protocol == "tcp"
-        ]
-        if ingress:
-            in_net = w.entry_network()
-            # Podman keeps isolated networks apart, also on the way to a published port of
-            # this host: an application here could not reach a service here.
-            how = (
-                ["--label", "opstend.published=yes"]
-                if w.hands_out_keys()
-                else ["--opt", "isolate=true"]
+    forwarders = ingress.ports(w)
+    if forwarders:
+        in_net = w.entry_network()
+        # A service that gives other workloads a key is reached under the host's
+        # firewall rules. Podman's bridge isolation would block that path.
+        how = (
+            ["--label", "opstend.published=yes"]
+            if w.hands_out_keys()
+            else ["--opt", "isolate=true"]
+        )
+        plan.append(
+            Command(
+                [
+                    "podman",
+                    "network",
+                    "create",
+                    "--label",
+                    f"opstend.workload={w.id}",
+                    *how,
+                    in_net,
+                ],
+                tr("Create the entry network"),
+                undo=["podman", "network", "rm", "-f", in_net],
+                check=False,
             )
-            plan.append(
-                Command(
-                    [
-                        "podman",
-                        "network",
-                        "create",
-                        "--label",
-                        f"opstend.workload={w.id}",
-                        *how,
-                        in_net,
-                    ],
-                    tr("Create the entry network"),
-                    undo=["podman", "network", "rm", "-f", in_net],
-                    check=False,
-                )
+        )
+    for s, p in forwarders:
+        port = p.container
+        name = ingress.container_name(w.id, port)
+        cfg = ingress.config_name(w.id, port)
+        plan.append(
+            Command(
+                ["podman", "secret", "create", cfg, "-"],
+                tr("Configure the TCP forwarder for {service}", service=s.name),
+                stdin_text=ingress.config(s.name, port),
+                undo=["podman", "secret", "rm", cfg],
+                secret=cfg,
             )
-        for s, p in ingress:
-            name = f"{w.id}-in-{p.container}"
-            plan.append(
-                Command(
-                    [
-                        "podman",
-                        "run",
-                        "--detach",
-                        "--replace",
-                        "--name",
-                        name,
-                        "--label",
-                        f"opstend.workload={w.id}",
-                        "--network",
-                        w.entry_network(),
-                        "--cap-drop=ALL",
-                        UNPRIVILEGED_PORTS,
-                        "--security-opt=no-new-privileges",
-                        "--read-only",
-                        "--memory=32m",
-                        "--restart=always",
-                        "--publish",
-                        f"{bind}:{p.container}:{p.container}/tcp",
-                        INGRESS_IMAGE,
-                        f"TCP-LISTEN:{p.container},fork,reuseaddr",
-                        f"TCP:{s.name}:{p.container}",
-                    ],
-                    tr("Open port {port} for {service}", port=p.container, service=s.name),
-                    undo=["podman", "rm", "-f", name],
-                )
+        )
+        plan.append(
+            Command(
+                [
+                    "podman",
+                    "run",
+                    "--detach",
+                    "--replace",
+                    "--name",
+                    name,
+                    "--label",
+                    f"opstend.workload={w.id}",
+                    "--network",
+                    w.entry_network(),
+                    "--network",
+                    w.network_name,
+                    "--cap-drop=ALL",
+                    UNPRIVILEGED_PORTS,
+                    "--security-opt=no-new-privileges",
+                    "--read-only",
+                    "--memory=32m",
+                    "--restart=always",
+                    "--publish",
+                    f"{ingress.endpoint(bind, port)}:{port}/tcp",
+                    "--secret",
+                    f"{cfg},type=mount,target={ingress.CONFIG_PATH},mode=0444",
+                    "--health-cmd",
+                    json.dumps(["busybox", "nc", "-z", "-w", "2", s.name, str(port)]),
+                    "--health-interval=disable",
+                    '--entrypoint=["haproxy"]',  # Foreground single process, no master CLI socket.
+                    ingress.IMAGE,
+                    "-db",
+                    "-f",
+                    ingress.CONFIG_PATH,
+                ],
+                tr("Open port {port} for {service}", port=port, service=s.name),
+                undo=["podman", "rm", "-f", "--time", "0", name],
             )
-            plan.append(
-                Command(
-                    ["podman", "network", "connect", w.network_name, name],
-                    tr("Connect the entry to {service}", service=s.name),
-                    check=False,
-                )
-            )
+        )
     for c in w.connections:
         link = f"opstend-link-{w.id}-{c.to_workload}"
         plan.append(
@@ -1029,6 +1027,7 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
     ]
     if w.through_proxy():
         files.append(f"opstend-{w.id}-egress-config")
+    files.extend(ingress.config_name(w.id, port.container) for _, port in ingress.ports(w))
     for name in files:
         plan.append(
             Command(
