@@ -265,7 +265,10 @@ class Unifi:
         self._creds = {"username": username, "password": password, "remember": False}
         self._csrf: str | None = None
         self._client = httpx.AsyncClient(
-            base_url=self.url, verify=pinned_context(cert_pem), transport=transport, timeout=20.0
+            base_url=self.url,
+            verify=pinned_context(cert_pem, legacy_self_signed=True),
+            transport=transport,
+            timeout=20.0,
         )
         if api_key is not None:
             self._client.headers["X-API-Key"] = api_key

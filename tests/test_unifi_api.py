@@ -172,3 +172,38 @@ async def test_private_api_key_carries_the_existing_writes() -> None:
         ]
     finally:
         await source.close()
+
+
+def test_unifi_legacy_tls_keeps_certificate_verification() -> None:
+    import ssl
+    from datetime import UTC, datetime, timedelta
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    from opstend.adapters.base import pinned_context
+
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "legacy UniFi")])
+    now = datetime.now(UTC)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(1)
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
+        .sign(key, hashes.SHA256())
+        .public_bytes(serialization.Encoding.PEM)
+        .decode()
+    )
+    ordinary = pinned_context(pem)
+    legacy = pinned_context(pem, legacy_self_signed=True)
+    assert isinstance(ordinary, ssl.SSLContext) and isinstance(legacy, ssl.SSLContext)
+    assert legacy.verify_mode == ssl.CERT_REQUIRED
+    assert legacy.verify_flags == ordinary.verify_flags & ~ssl.VERIFY_X509_STRICT
+    assert legacy.cert_store_stats()["x509"] == 1

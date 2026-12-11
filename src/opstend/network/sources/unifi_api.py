@@ -194,7 +194,7 @@ class UnifiApi:
         self.official = not private_api
         self._controller_site = controller_site
         self._prefix = ("/proxy/network" if unifi_os else "") + "/integration/v1"
-        self._client = client(str(address), cert_pem, transport=transport)
+        self._client = client(str(address), cert_pem, transport=transport, legacy_self_signed=True)
         self._client.headers.update({"X-API-Key": key, "Accept": "application/json"})
         self._private = (
             Unifi(str(address), "", "", cert_pem=cert_pem, transport=transport,
