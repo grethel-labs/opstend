@@ -705,7 +705,7 @@ def build_app(rt: Runtime) -> FastAPI:
 
     @app.post("/api/setup/join")
     async def setup_join(body: JoinExisting, request: Request) -> dict[str, Any]:
-        """Make this fresh node a member of an existing OpsTend, then restart it."""
+        """Join an existing OpsTend and restart the node. It inherits the fleet's system services."""
         claim(request, body.code)
         if rt.demo:
             raise HTTPException(409, tr("The demo cannot join another OpsTend."))
@@ -745,6 +745,13 @@ def build_app(rt: Runtime) -> FastAPI:
         uid = body.username.lower()
         lang = i18n.pick(request.headers.get("accept-language"))
         await directory.select(rt, body.directory)
+        # Record the fleet's choices before the account lets system-service setup begin.
+        await secretstore.save(
+            rt,
+            secretstore.Settings(provider="managed", chosen_by=uid)
+            if body.secrets == "openbao"
+            else secretstore.Settings(provider="external", unseal="external"),
+        )
         await rt.write(
             {
                 "op": "put",
@@ -761,14 +768,6 @@ def build_app(rt: Runtime) -> FastAPI:
                     accounts.FLAG: True,
                 },
             }
-        )
-        # OpsTend runs OpenBao for the secrets by itself (secretstore.ensure), unless the
-        # person brings their own.
-        await secretstore.save(
-            rt,
-            secretstore.Settings(provider="managed", chosen_by=uid)
-            if body.secrets == "openbao"
-            else secretstore.Settings(provider="external", unseal="external"),
         )
         if not rt.demo:
             first_start.consume(rt.data_dir)

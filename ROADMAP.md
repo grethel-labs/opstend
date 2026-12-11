@@ -238,8 +238,13 @@ configuration. OpsTend verifies the private address, hostname and pinned CA and 
 to the native administration interface. OpsTend's own access and cluster certificate
 authority stay independent.
 
+A joining node inherits the fleet's choice and uses the existing Directory server.
+Joining a node is independent of installing or moving a fleet-wide system service.
+
 - [ ] Provision the pinned Podman profile as an approved OpsTend job on a dedicated Linux host.
   Review the private subnet, upstream resolvers, client networks and backup target before provisioning.
+  Bind the job to the fleet's provider slot and retain the same workload ID across retries
+  and leader changes.
 - [ ] Integrate scoped user, DNS, host and certificate changes with approval, live readback and
   recovery. Keep private keys where they are used. Connect authentik through restricted LDAPS.
 - [ ] Qualify the managed profile through fresh install, CA continuity after restore, Linux
@@ -320,6 +325,11 @@ selectable. What stays built in is core, not a twin of a service: the CA for the
 mutual TLS, the bootstrap that opens and restores OpenBao, one local emergency sign-in,
 and the host agent with its Podman repair path. Repairing a service container must never
 need that same service ([target architecture](docs/target-architecture.md#slots-instead-of-fixed-dependencies)).
+
+Directory, OpenBao and vulnerability data belong to the fleet. A joining node receives
+the provider selection and managed workload references from the cluster. Installing,
+moving, replicating or recovering those services follows the service's own policy.
+The host agent and node certificate are set up for each node.
 
 - **Secrets:** OpenBao only; only OpsTend's own access data, which opens and restores it,
   stays built in (built).

@@ -850,6 +850,32 @@ def started_with(w: dict, name: str) -> str:
     return next(e["value"] for svc in w["services"] for e in svc["env"] if e["name"] == name)
 
 
+async def test_openbao_setup_reuses_the_workload_after_leader_loss(rt, bao, monkeypatch):
+    live(rt)
+    await secretstore.save(rt, secretstore.Settings(provider="managed", chosen_by="ada"))
+    write = rt.write
+
+    async def lose_lead(command):
+        await write(command)
+        if command.get("kind") == "workload":
+            raise ConnectionError("leadership changed after committing the workload")
+
+    with monkeypatch.context() as change:
+        change.setattr(rt, "write", lose_lead)
+        with pytest.raises(ConnectionError):
+            await secretstore.ensure(rt)
+
+    before = rt.store.get("workload", "openbao")
+    assert before is not None
+    await secretstore.ensure(rt)
+    job = secretstore.setting_up(rt)
+    assert job is not None
+    [workload] = [w for w in rt.store.list("workload") if w.get("adapter") == "openbao"]
+    assert workload["id"] == job.steps[0].params["workload"] == before["id"]
+    assert workload["settings"]["tls_cert"] == before["settings"]["tls_cert"]
+    assert workload["secrets"] == before["secrets"]
+
+
 async def test_openbao_starts_with_the_certificate_it_was_given(rt, bao):
     # Found live: the certificate is made once the host is known, after the application was
     # built, and OpenBao started with the placeholder instead and never came up.

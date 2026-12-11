@@ -56,7 +56,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/session` |  | Who is signed in |
 | `POST /api/session` |  | Sign in with user name and password, and a `code` when a second factor is set up (then a first request without it answers 401 with `second_factor: true`) |
 | `DELETE /api/session` |  | End the session |
-| `POST /api/setup/join` |  | Make this fresh node a member of an existing OpsTend, then restart it |
+| `POST /api/setup/join` |  | Join an existing OpsTend and restart the node |
 | `POST /api/setup/outside/copies` |  | On a fresh machine, with its setup code: the copies of OpsTend's state in the storage outside the fleet, newest first (`snapshot`, `time`, `name`, `bytes`) |
 | `POST /api/setup/outside` |  | On a fresh machine, with its setup code: fetch a copy of OpsTend's state from the storage outside the fleet, open it with the recovery code and restore it |
 | `POST /api/setup` |  | Create the first administrator on a fresh node |
@@ -295,7 +295,7 @@ End the session.
 
 ### `POST /api/setup/join`
 
-Make this fresh node a member of an existing OpsTend, then restart it.
+Join an existing OpsTend and restart the node. It inherits the fleet's system services.
 
 Body (`JoinExisting`):
 

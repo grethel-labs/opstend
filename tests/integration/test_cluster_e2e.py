@@ -167,7 +167,7 @@ class Node:
                 time.sleep(0.3)
         raise AssertionError((self.dir / "log").read_text()[-3000:])
 
-    def login(self):
+    def login(self, **setup_options):
         s = None
         if self.client.get("/api/session").json().get("setup"):
             s = self.client.post(
@@ -176,6 +176,7 @@ class Node:
                     "username": "admin",
                     "password": "correct horse battery",
                     "code": self.setup_code(),
+                    **setup_options,
                 },
                 # The account speaks the setup page's language; the checks below read German.
                 headers={"accept-language": "de-DE"},
@@ -217,8 +218,9 @@ def test_three_nodes_join_and_survive_leader_loss(tmp_path):
     nodes = [a]
     try:
         a.wait()
-        a.login()
+        a.login(directory="disabled", secrets="own")
         until(lambda: a.cluster()["raft"]["role"] == "leader", 20)
+        original_services = a.client.get("/api/system-services").json()
         token = a.client.post("/api/cluster/tokens").json()["token"]
         b = Node(tmp_path, "b", token)
         nodes.append(b)
@@ -245,6 +247,13 @@ def test_three_nodes_join_and_survive_leader_loss(tmp_path):
             lambda: next((n for n in (b, c) if n.cluster()["raft"]["role"] == "leader"), None), 30
         )
         leader.login()
+        assert leader.client.get("/api/directory").json()["mode"] == "disabled"
+        assert leader.client.get("/api/secrets").json()["provider"] == "external"
+        slots = {s["slot"]: s for s in leader.client.get("/api/system-services").json()}
+        for original in original_services:
+            if original["slot"] in {"directory", "secrets", "vulnerability-data"}:
+                assert slots[original["slot"]]["provider"] == original["provider"]
+                assert slots[original["slot"]]["applications"] == original["applications"]
         policy["kill_switch"] = False
         # Right after an election the first write may wait for the new term to commit.
         until(lambda: leader.client.put("/api/policy", json=policy).status_code == 200, 30)

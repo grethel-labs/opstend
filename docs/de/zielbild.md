@@ -40,6 +40,12 @@ bleiben wählbar. Eingebaut bleibt der **Kern**, kein Zwilling eines Dienstes:
 
 Einen Dienst-Container zu reparieren darf nie denselben Dienst brauchen.
 
+Directory, OpenBao und der Dienst für Schwachstellendaten gelten für die ganze Flotte.
+Beim Beitritt übernimmt ein Knoten den gewählten Anbieter und den Verweis auf die
+vorhandene Anwendung. Aufträge zur Platzierung, zum Umzug und zur Wiederherstellung
+folgen der Richtlinie des Dienstes. Jeder Knoten erhält seinen eigenen Agenten und
+sein eigenes Cluster-Zertifikat.
+
 | Steckplatz | Kern (bleibt eingebaut) | Von OpsTend betrieben | Eigener, externer | Eingebauter Zwilling |
 | --- | --- | --- | --- | --- |
 | Fernzugriff (VPN) | keiner | der WireGuard-Hub als Systemdienst-Container *(entschieden)*; NetBird *(nicht gebaut)* | eigener WireGuard-Server oder Hosts, die schon über irgendein VPN verbunden sind *(gibt es)* | der WireGuard-Hub in den OpsTend-Knoten *(gibt es; entschieden: zieht in den Container)* |

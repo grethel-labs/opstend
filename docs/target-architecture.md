@@ -38,6 +38,11 @@ providers stay selectable. What stays built in is **core**, not a twin of a serv
 
 Repairing a service container must never need that same service.
 
+Directory, OpenBao and the vulnerability data service are fleet-wide providers. New
+nodes inherit the selected provider and any managed workload reference from the cluster.
+Jobs to place, move or recover a provider follow its fleet policy. Each node gets its
+own agent and cluster certificate.
+
 | Slot | Core (stays built in) | Run by OpsTend | External | Built-in twin |
 | --- | --- | --- | --- | --- |
 | Remote access | none | the WireGuard hub as a system-service container *(decided)*; NetBird *(not built)* | your own WireGuard server, or hosts already connected through any VPN *(exists)* | the WireGuard hub inside the OpsTend nodes *(exists; decided to move into the container)* |
