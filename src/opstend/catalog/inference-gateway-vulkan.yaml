@@ -1,5 +1,5 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.3.0 (asset opstend-inference-gateway-vulkan.yaml),
-# integration/opstend/inference-gateway-vulkan.yaml at commit 302ad8a95fae58d4041abecf2d379b018479f1d5.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.4.1 (asset opstend-inference-gateway-vulkan.yaml),
+# integration/opstend/inference-gateway-vulkan.yaml at commit 24e963cf1975ae0552c3c394dd0adf1a1e3d8a6b.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
 # OpsTend adapter for the AI gateway with a local engine on a GPU (Vulkan). See README.md beside
@@ -7,14 +7,14 @@
 # published; this file names what the next release builds.
 id: inference-gateway-vulkan
 name: AI gateway (GPU)
-version: "1.3.0"
+version: "1.4.1"
 description: One OpenAI-compatible API for local models (llama.cpp on a GPU through Vulkan), your own subscriptions (ChatGPT through Codex, Gemini, Ollama) and cloud APIs with a key, with a management page.
 category: ai
 homepage: https://github.com/grethel-labs/inference
 provides: [ai-model]
 services:
   - name: gateway
-    image: ghcr.io/grethel-labs/inference-gateway:1.3.0@sha256:1f607dcfba7ddc8bb08ed15ff605481bdd173b5d3a844a6077e086b2897a09d1
+    image: ghcr.io/grethel-labs/inference-gateway:1.4.1@sha256:ae51528cc5ec42310ea4bda5901fb02f92417322e2ba7e7883a8fcc51117e73d
     ports: [{container: 9445, exposure: lan}]
     volumes:
       - {name: gateway-state, path: /data/state, backup: true}
@@ -27,7 +27,7 @@ services:
     read_only: true
     depends_on: [engine]
   - name: engine
-    image: ghcr.io/grethel-labs/inference:1.3.0-vulkan@sha256:d67db99ea5c71e9ecd2bbf2316a2a56a9d27023531053477da6784a2a7b4b361
+    image: ghcr.io/grethel-labs/inference:1.4.1-vulkan@sha256:88a151518fd7b181d9c67d483d006ea7bf001d7b3a6ddf73480c0f4fb0e6d775
     ports:
       - {container: 9444, exposure: internal}
       - {container: 9446, exposure: internal}
