@@ -3910,5 +3910,18 @@
  "Private FreeIPA directory at {host}.": "Directorio FreeIPA privado en {host}.",
  "FreeIPA at {host} could not be verified.": "No se pudo verificar FreeIPA en {host}.",
  "FreeIPA was selected. Waiting for a verified private connection.": "Se ha elegido FreeIPA. A la espera de una conexión privada verificada.",
- "FreeIPA is turned off for this fleet.": "FreeIPA está desactivado para esta flota."
+ "FreeIPA is turned off for this fleet.": "FreeIPA está desactivado para esta flota.",
+ "The images do not support this host's architecture.": "Las imágenes no admiten la arquitectura de este host.",
+ "Assess image contents and vulnerabilities for {application} {version} on {host} ({arch})": "Evaluar el contenido y las vulnerabilidades de las imágenes de {application} {version} en {host} ({arch})",
+ "The assessment found a critical or known exploited vulnerability.": "La evaluación detectó una vulnerabilidad crítica o que se sabe explotada.",
+ "Vulnerability data was available for the components reported by the scanner.": "Había datos de vulnerabilidades para los componentes que detectó el escáner.",
+ "The image assessment has gaps. Review the coverage before installing.": "La evaluación de imágenes tiene lagunas. Revisa la cobertura antes de instalar.",
+ "Component licenses do not establish the application's own license.": "La licencia de la aplicación debe determinarse por separado.",
+ "Vulnerability data available": "Datos de vulnerabilidades disponibles",
+ "Partial vulnerability coverage": "Cobertura parcial de vulnerabilidades",
+ "The vulnerability data service is not configured.": "El servicio de datos de vulnerabilidades está pendiente de configuración.",
+ "The vulnerability data service could not check this image.": "El servicio de datos de vulnerabilidades no pudo comprobar esta imagen.",
+ "The scanner could not list the image components.": "El escáner no pudo enumerar los componentes de la imagen.",
+ "Assess images": "Evaluar imágenes",
+ "List image components and their reported licenses. Known vulnerabilities are checked when the vulnerability data service is configured.": "Enumera los componentes de las imágenes y sus licencias declaradas. Si el servicio de datos está configurado, se comprueban las vulnerabilidades conocidas."
 }

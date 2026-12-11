@@ -129,7 +129,7 @@ class DraftAdapter(BaseModel):
     name: str | None = None
 
 
-class CatalogTrial(BaseModel):
+class CatalogHost(BaseModel):
     host: str = Field(min_length=1, max_length=128)
 
 
@@ -348,7 +348,7 @@ def routes(
         return data
 
     @app.post("/api/catalog/{adapter_id}/trial")
-    async def prepare_trial(adapter_id: str, body: CatalogTrial, s: Any = Depends(operator)) -> Any:
+    async def prepare_trial(adapter_id: str, body: CatalogHost, s: Any = Depends(operator)) -> Any:
         """Preview a sealed trial on a reachable Linux host. Runs a curated or approved
         adapter with throwaway secrets and data, no production connections, and no open
         ports. Approve the job in OpsTend to run it and read the measured results.
@@ -356,6 +356,18 @@ def routes(
         return await job(
             "", f"adapter/{adapter_id}", [rt.catalog_trials.step(adapter_id, body.host)], s.user
         )
+
+    @app.post("/api/catalog/{adapter_id}/assessment")
+    async def prepare_assessment(
+        adapter_id: str, body: CatalogHost, s: Any = Depends(operator)
+    ) -> Any:
+        """Preview an assessment of the published images for a catalog application. Once
+        approved, the job measures inventory and reported component licenses. It asks the
+        configured vulnerability data service about that inventory and records coverage.
+        The application does not run during the assessment.
+        """
+        step = rt.catalog_assessment.step(adapter_id, body.host)
+        return await job("", f"adapter/{adapter_id}", [step], s.user)
 
     @app.put("/api/catalog/{adapter_id}/build-hosts")
     async def build_hosts(

@@ -249,6 +249,20 @@ TOOLS: tuple[Tool, ...] = (
     ),
     # -- preparing changes: each result is a job that waits for a person ------
     Tool(
+        "prepare_application_assessment",
+        "Assess the images of a catalog application",
+        "Prepare a job to list components and observed license IDs in published images by "
+        "digest, and check those components with the configured vulnerability data service. "
+        "A person approves it. It reports incomplete coverage and critical or known exploited "
+        "vulnerabilities. It does not start or approve the software.",
+        "POST",
+        "/api/catalog/{id}/assessment",
+        params={"id": _id("catalog adapter"), "host": _id("Linux host")},
+        required=("id", "host"),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
+    Tool(
         "request_application_operation",
         "Request a scoped application operation",
         "Start, stop, restart, back up or configure allowed non-secret settings of an installed application using its exact id and a "

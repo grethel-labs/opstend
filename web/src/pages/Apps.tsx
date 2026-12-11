@@ -262,7 +262,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
           <h1>{t("Install {name}", { name: adapter.name })}</h1>
           <p className="muted">{adapter.description}</p>
         </div>
-        {canAct && !session.demo && ready && !adapter.build && !!adapter.tests?.length && <RunCatalogTrial adapterId={adapterId} />}
+        {canAct && !session.demo && ready && !adapter.build && <RunCatalogTrial adapterId={adapterId} canTrial={!!adapter.tests?.length} />}
       </div>
       <div className="steps-bar" role="list">
         {steps.map((s, i) => <span key={s} role="listitem" aria-current={i === step ? "step" : undefined} className={i < step ? "done" : ""}>{i + 1}. {s}</span>)}
