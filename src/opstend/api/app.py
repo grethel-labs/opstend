@@ -1269,6 +1269,26 @@ def build_app(rt: Runtime) -> FastAPI:
         """Selected FreeIPA provider, last verified connection, and available inventory counts."""
         return directory.overview(rt)
 
+    @app.put("/api/directory/external", tags=["System services"])
+    async def directory_external(
+        body: directory.ExternalConnection, s: Session = Depends(interactive)
+    ) -> dict[str, Any]:
+        """Switch the fleet to an existing FreeIPA endpoint after verifying the private
+        address, certificate hostname and independently pinned CA. Does not migrate identities.
+        """
+        try:
+            await directory.connect_external(rt, body)
+        except (
+            TimeoutError,
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+            directory.freeipa.Unavailable,
+        ) as exc:
+            raise HTTPException(422, tr("The FreeIPA connection could not be verified.")) from exc
+        rt.audit.record(s.user, "directory.external", "directory")
+        return directory.overview(rt)
+
     @app.get("/api/system-services", tags=["System services"])
     async def list_system_services(_: Session = Depends(viewer)) -> list[dict[str, Any]]:
         """Every slot the system needs and what fills it: built in, run by OpsTend, external,

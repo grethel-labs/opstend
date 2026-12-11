@@ -233,8 +233,8 @@ an engine remain open in the [design](docs/design-requirements.md).
 [Grethel Labs Directory](https://github.com/grethel-labs/directory) provides FreeIPA with
 Linux users and groups, host enrollment, the private DNS zones and a private CA.
 New fleets select it during first start and can choose their own FreeIPA server or skip
-the connection. Existing fleets can connect a server by adding the controller
-configuration. OpsTend verifies the private address, hostname and pinned CA and links
+the connection. Administrators can connect an existing FreeIPA endpoint under Applications → System services.
+The controller configuration also supports a read-only inventory account. OpsTend verifies the private address, hostname and pinned CA and links
 to the native administration interface. OpsTend's own access and cluster certificate
 authority stay independent.
 

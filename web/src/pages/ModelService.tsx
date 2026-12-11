@@ -32,7 +32,7 @@ const key = (c: Choice) => `${c.adapter}/${c.model}`;
 const gb = (bytes: number) => (bytes / 1e9).toFixed(1);
 
 /** The model service OpsTend runs for Zorec: set up in one job, and back in one job. */
-export function ModelService() {
+export function ModelService({ guided = false }: { guided?: boolean }) {
   const t = useT();
   const { data, error } = useData<State>("/api/model-service", ["job", "zorec.settings"]);
   const flow = useJobFlow();
@@ -40,7 +40,7 @@ export function ModelService() {
   if (!data) return <Loading />;
   const app = data.application;
   return (
-    <Card title={t("Model service run by OpsTend")} sub={t("A language model on a machine of yours, installed from the adapter that ships with OpsTend. Nothing leaves your network, and Zorec works the same as with any other model server.")}>
+    <Card title={guided ? "Inference" : t("Model service run by OpsTend")} sub={t("OpsTend runs the service on your host. A gateway can also connect to providers you configure.")}>
       <div className="stack" data-testid="model-service">
         {app ? (
           <>
@@ -74,7 +74,7 @@ export function ModelService() {
         ) : data.not_installable ? (
           <div className="banner warn small">{data.not_installable}</div>
         ) : (
-          <RunForm hosts={data.hosts} start={flow.start} />
+          <RunForm hosts={data.hosts} start={flow.start} guided={guided} />
         )}
       </div>
       {flow.dialog}
@@ -82,7 +82,7 @@ export function ModelService() {
   );
 }
 
-function RunForm({ hosts, start }: { hosts: HostChoice[]; start: (create: () => Promise<Job>) => void }) {
+function RunForm({ hosts, start, guided }: { hosts: HostChoice[]; start: (create: () => Promise<Job>) => void; guided: boolean }) {
   const t = useT();
   const tn = useTn();
   const [host, setHost] = useState(hosts[0]?.id ?? "");
@@ -106,13 +106,24 @@ function RunForm({ hosts, start }: { hosts: HostChoice[]; start: (create: () => 
 
   useEffect(() => {
     if (!data) return;
-    pick(data, (data.adapters.find((a) => a.preselected) ?? data.adapters.find((a) => a.ok))?.id ?? "");
+    const localGateway = ["inference-gateway-vulkan", "inference-gateway"]
+      .map((id) => data.adapters.find((a) => a.id === id && a.ok && data.choices.some((c) => c.adapter === id && c.fits && c.purpose !== "test")))
+      .find(Boolean);
+    const recommendation = guided
+      ? localGateway ?? data.adapters.find((a) => a.id === "inference-gateway-remote" && a.ok)
+      : data.adapters.find((a) => a.preselected) ?? data.adapters.find((a) => a.ok);
+    pick(data, recommendation?.id ?? "");
     setNames(data.names);
-  }, [data]);
+  }, [data, guided]);
 
   if (!hosts.length) return <p className="small muted">{t("No Linux host with Podman yet.")}</p>;
   const adapters = data?.adapters ?? [];
-  const usableSources = adapters.filter((a) => a.ok);
+  const locations: Record<string, string> = {
+    "inference-gateway": t("Models on this host · CPU"),
+    "inference-gateway-vulkan": t("Models on this host · GPU"),
+    "inference-gateway-remote": t("Another host or an external provider"),
+  };
+  const usableSources = adapters.filter((a) => a.ok && (!guided || a.id in locations));
   const refused = adapters.filter((a) => !a.ok);
   const chosenSource = adapters.find((a) => a.id === source && a.ok);
   const choices = (data?.choices ?? []).filter((c) => c.adapter === source);
@@ -141,11 +152,20 @@ function RunForm({ hosts, start }: { hosts: HostChoice[]; start: (create: () => 
         </select></label>
       {!data ? <Loading /> : (
         <>
-          <label className="lbl">{t("Service")}
+          {guided ? <fieldset className="stack">
+            <legend>{t("Where will the models run?")}</legend>
+            {usableSources.map((a) => (
+              <label className="row" key={a.id}>
+                <input type="radio" name="inference-location" checked={source === a.id} onChange={() => pick(data, a.id)} />
+                {locations[a.id]}
+              </label>
+            ))}
+            <p className="small muted">{t("You can add external providers in the gateway after installation.")}</p>
+          </fieldset> : <label className="lbl">{t("Service")}
             <select className="field" name="model-service-adapter" value={source} onChange={(e) => pick(data, e.target.value)}>
               {usableSources.map((a) => <option key={a.id} value={a.id}>{a.name} {a.version}{a.gpu ? ` · ${t("on the GPU")}` : ""}</option>)}
             </select>
-            <span className="help">{t("The model service of grethel-labs is the default; an adapter of your own that provides an AI model and meets OpsTend's contract can be chosen too.")}</span></label>
+            <span className="help">{t("The model service of grethel-labs is the default; an adapter of your own that provides an AI model and meets OpsTend's contract can be chosen too.")}</span></label>}
           {refused.length > 0 && (
             <details className="small">
               <summary>{t("Cannot run as Zorec's model: {count}", { count: refused.length })}</summary>
@@ -199,7 +219,7 @@ function RunForm({ hosts, start }: { hosts: HostChoice[]; start: (create: () => 
           )}
         </>
       )}
-      <label className="chk"><input type="checkbox" name="model-service-use" checked={use} onChange={(e) => setUse(e.target.checked)} />{t("Zorec uses this model once it answers (AI is turned on; a model Zorec uses now stays as the fallback)")}</label>
+      {source !== "inference-gateway-remote" && <label className="chk"><input type="checkbox" name="model-service-use" checked={use} onChange={(e) => setUse(e.target.checked)} />{t("Zorec uses this model once it answers (AI is turned on; a model Zorec uses now stays as the fallback)")}</label>}
       {chosen && (chosen.size
         ? <p className="small muted">{t("The first start downloads {size} GB before the service answers. The job waits up to {wait} and shows how far the download is.", { size: gb(chosen.size), wait: chosen.wait })}</p>
         : <p className="small muted">{t("The job waits up to {wait} for the service to answer; it may download its model first.", { wait: chosen.wait })}</p>)}

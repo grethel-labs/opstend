@@ -3935,5 +3935,21 @@
  "Installation refused because the image assessment found a critical or known exploited vulnerability.": "Die Installation wurde wegen einer kritischen oder nachweislich ausgenutzten Schwachstelle verweigert.",
  "Installation needs a complete vulnerability assessment for every image.": "Die Installation benötigt eine vollständige Schwachstellenprüfung für jedes Image.",
  "Install the exact images from assessment {id}.": "Genau die Images aus Prüfung {id} installieren.",
- "Install with this assessment": "Mit dieser Prüfung installieren"
+ "Install with this assessment": "Mit dieser Prüfung installieren",
+ "Local models, subscriptions and cloud providers through one AI gateway.": "Lokale Modelle, Abos und Cloud-Anbieter über ein gemeinsames Gateway.",
+ "Set up Inference": "Inference einrichten",
+ "Install individual components": "Einzelne Komponenten installieren",
+ "OpsTend runs the service on your host. A gateway can also connect to providers you configure.": "OpsTend betreibt den Dienst auf deinem Host. Ein Gateway kann auch die von dir eingerichteten Anbieter anbinden.",
+ "Models on this host · CPU": "Modelle auf diesem Host · CPU",
+ "Models on this host · GPU": "Modelle auf diesem Host · GPU",
+ "Another host or an external provider": "Anderer Host oder externer Anbieter",
+ "Where will the models run?": "Wo sollen die Modelle laufen?",
+ "You can add external providers in the gateway after installation.": "Externe Anbieter kannst du nach der Installation im Gateway hinzufügen.",
+ "Connect external FreeIPA": "Externes FreeIPA anbinden",
+ "External FreeIPA connected.": "Externes FreeIPA verbunden.",
+ "Verify the CA fingerprint with the FreeIPA administrator. Switching servers does not move users, groups or enrolled hosts.": "Prüfe den CA-Fingerabdruck mit dem FreeIPA-Administrator. Ein Serverwechsel übernimmt keine Benutzer, Gruppen oder registrierten Hosts.",
+ "CA certificate": "CA-Zertifikat",
+ "CA fingerprint": "CA-Fingerabdruck",
+ "Verify and connect": "Prüfen und verbinden",
+ "The FreeIPA connection could not be verified.": "Die FreeIPA-Verbindung konnte nicht geprüft werden."
 }

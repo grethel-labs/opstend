@@ -1,3 +1,4 @@
+import { ModelService } from "./ModelService";
 import { SecretsSettings } from "./SecretsSettings";
 import { LANGUAGES } from "../languages";
 import { useEffect, useState } from "react";
@@ -116,11 +117,12 @@ export function Settings({ theme, setTheme }: { theme: Theme; setTheme: (t: Them
         {saved && <span className="pill ok">{saved}</span>}
       </div>
       <div className="tabs" role="tablist">
-        {([["automation", t("Automation")], ["ai", t("Zorec & AI")], ["connections", t("Connections")], ["api", t("API access")], ["notifications", t("Notifications")], ["secrets", t("Secrets")], ["entry", t("Public access")], ["users", t("Accounts")], ["signin", t("Sign-in security")], ["recovery", t("OpsTend backup")], ["offsite", t("Off-site")], ["general", t("Appearance and language")]] as const).map(([id, label]) => (
+        {([["automation", t("Automation")], ["ai", t("Zorec & AI")], ...(isAdmin ? [["inference", "Inference"]] : []), ["connections", t("Connections")], ["api", t("API access")], ["notifications", t("Notifications")], ["secrets", t("Secrets")], ["entry", t("Public access")], ["users", t("Accounts")], ["signin", t("Sign-in security")], ["recovery", t("OpsTend backup")], ["offsite", t("Off-site")], ["general", t("Appearance and language")]] as const).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => go(`/settings?tab=${id}`)}>{label}</button>
         ))}
       </div>
       {tab === "ai" && <AiSettings />}
+      {tab === "inference" && isAdmin && <ModelService guided />}
       {tab === "connections" && <Integrations />}
       {tab === "api" && <ApiAccess />}
       {tab === "signin" && <><ChangePassword /><SignInSecurity /></>}
