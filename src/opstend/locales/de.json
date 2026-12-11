@@ -3846,5 +3846,7 @@
  "this host": "dieser Host",
  "UniFi Network Integration API with optional private API features": "UniFi Network Integration API mit optionalen Funktionen der privaten API",
  "Include private UniFi API features": "Funktionen der privaten UniFi-API einbeziehen",
- "Tested against recorded and documented API responses.": "Gegen aufgezeichnete und dokumentierte API-Antworten getestet."
+ "Tested against recorded and documented API responses.": "Gegen aufgezeichnete und dokumentierte API-Antworten getestet.",
+ "Approved Hugging Face model repositories": "Freigegebene Hugging-Face-Modell-Repositories",
+ "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY oder OWNER/REPOSITORY@REVISION, durch Kommas getrennt. Gefundene Revisionen werden zur Prüfung angezeigt."
 }
