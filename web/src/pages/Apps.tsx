@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { RunCatalogTrial } from "../components/RunCatalogTrial";
 import { SoftwareDiscovery } from "../components/SoftwareDiscovery";
 import { api, type Guest, type Job, type Service } from "../api";
 import { Diagram } from "../components/Diagram";
@@ -17,7 +18,7 @@ import { SystemServices } from "./SystemServices";
 import { AppPublicEntries } from "./PublicEntry";
 import { VulnerabilityData } from "./VulnerabilityData";
 import { Card, Dialog, Empty, HealthPill, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
-import { go, href, useCan, useData, useRoute, useT, when, useLang, useTn } from "../lib";
+import { go, href, useCan, useData, useRoute, useSession, useT, when, useLang, useTn } from "../lib";
 
 // --- types --------------------------------------------------------------------------------
 
@@ -31,6 +32,7 @@ type Adapter = {
   id: string; name: string; version: string; description: string; category: string; status: string; homepage: string | null;
   services: Svc[]; settings: Setting[]; resources: { cpus: number; memory_mb: number; storage_gb: number };
   devices: DeviceReq[]; network: Network; architectures: string[]; notes: string[]; installed?: boolean; provides?: string[]; origin: string | null; actions?: ActionSpec[];
+  tests?: unknown[];
   build?: SourceBuildSpec | null; built?: BuiltRecord[];
   requires?: { devices?: DeviceReq[] };
 };
@@ -204,6 +206,8 @@ function WorkloadTable({ rows, empty, lang }: { rows: Workload[]; empty: string;
 
 export function InstallWizard({ adapterId }: { adapterId: string }) {
   const t = useT();
+  const { session } = useSession();
+  const canAct = useCan("operator");
   const { data: adapter, reload: reloadAdapter } = useData<Adapter>(`/api/catalog/${encodeURIComponent(adapterId)}`, []);
   const { data: existing } = useData<Workload[]>("/api/workloads", []);
   const [step, setStep] = useState(0);
@@ -258,6 +262,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
           <h1>{t("Install {name}", { name: adapter.name })}</h1>
           <p className="muted">{adapter.description}</p>
         </div>
+        {canAct && !session.demo && ready && !adapter.build && !!adapter.tests?.length && <RunCatalogTrial adapterId={adapterId} />}
       </div>
       <div className="steps-bar" role="list">
         {steps.map((s, i) => <span key={s} role="listitem" aria-current={i === step ? "step" : undefined} className={i < step ? "done" : ""}>{i + 1}. {s}</span>)}
