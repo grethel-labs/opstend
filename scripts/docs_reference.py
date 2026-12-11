@@ -78,7 +78,7 @@ GROUPS = [
     ("Sign-in and first start", ("/api/session", "/api/setup", "/api/account", "/api/i18n")),
     ("API tokens", ("/api/tokens", "/api/web-certificate", "/metrics",)),
     ("Accounts", ("/api/identity/oidc", "/api/users",)),
-    ("System services", ("/api/system-services",)),
+    ("System services", ("/api/system-services", "/api/directory")),
     ("Disaster recovery", ("/api/disaster", "/api/data-key")),
     ("Secrets and OpenBao", ("/api/secrets",)),
     ("Public entry", ("/api/public-entry", "/api/publications")),

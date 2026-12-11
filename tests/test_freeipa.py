@@ -1,0 +1,113 @@
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.x509.oid import NameOID
+from fastapi.testclient import TestClient
+
+from opstend.adapters import freeipa
+from opstend.api.app import build_app
+from opstend.config import Config, DirectoryConfig
+from opstend.runtime import Runtime
+
+
+@pytest.fixture
+def trust(tmp_path):
+    key = Ed25519PrivateKey.generate()
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "IPA test CA")])
+    now = datetime.now(UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(1)
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .sign(key, algorithm=None)
+    )
+    pem = cert.public_bytes(serialization.Encoding.PEM)
+    ca_file = tmp_path / "ca.pem"
+    ca_file.write_bytes(pem)
+    return pem, DirectoryConfig(
+        hostname="ipa01.fleet.test",
+        address="10.20.30.10",
+        ca_file=str(ca_file),
+        ca_sha256=hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest(),
+    )
+
+
+async def test_only_pinned_ca_and_bounded_reads(trust, tmp_path):
+    pem, config = trust
+    secret = tmp_path / "reader"
+    secret.write_text("test-only-reader-password")
+    secret.chmod(0o600)
+    config = config.model_copy(update={"username": "reader", "password_file": str(secret)})
+    called = []
+
+    def respond(request):
+        assert request.url.host == str(config.address)
+        assert request.extensions["sni_hostname"] == config.hostname
+        assert request.headers["host"] == config.hostname
+        if request.url.path == "/ipa/config/ca.crt":
+            return httpx.Response(200, content=pem)
+        if request.url.path == "/ipa/session/login_password":
+            assert request.content == b"user=reader&password=test-only-reader-password"
+            return httpx.Response(200, headers={"set-cookie": "ipa_session=test; Path=/ipa"})
+        assert request.headers["cookie"] == "ipa_session=test"
+        data = json.loads(request.content)
+        called.append(data["method"])
+        if data["method"] == "session_logout":
+            return httpx.Response(200, json={"result": {}})
+        assert data["params"][1] == {"sizelimit": 1000, "pkey_only": True}
+        result = {"count": 3, "truncated": data["method"] == "cert_find"}
+        return httpx.Response(200, json={"result": result, "error": None})
+
+    connection = freeipa.FreeIPA(config, transport=httpx.MockTransport(respond))
+    assert await connection.observe() == {
+        "checks": {
+            "user_find": 3,
+            "group_find": 3,
+            "dnszone_find": 3,
+            "host_find": 3,
+            "cert_find": None,
+        }
+    }
+    assert called == [*freeipa.READS, "session_logout"]
+
+
+async def test_mismatch_refused_before_any_contact(trust):
+    _, config = trust
+    config = config.model_copy(update={"ca_sha256": "0" * 64})
+    with pytest.raises(freeipa.Unavailable):
+        await freeipa.FreeIPA(
+            config, transport=httpx.MockTransport(lambda _: pytest.fail("untrusted request"))
+        ).observe()
+
+
+@pytest.mark.parametrize(
+    ("choice", "mode", "state"),
+    [
+        (None, "directory", "waiting"),
+        ("own", "own", "waiting"),
+        ("disabled", "disabled", "disabled"),
+    ],
+)
+def test_fresh_setup_selects_directory_and_allows_overrides(choice, mode, state, monkeypatch):
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    monkeypatch.setattr(rt, "fresh", lambda: True)
+    with TestClient(build_app(rt)) as web:
+        body = {"username": "first", "password": "test-only-long-password"}
+        if choice is not None:
+            body["directory"] = choice
+        result = web.post("/api/setup", json=body)
+        assert result.status_code == 200
+        directory = web.get("/api/directory").json()
+        assert directory["mode"] == mode
+        assert directory["state"] == state

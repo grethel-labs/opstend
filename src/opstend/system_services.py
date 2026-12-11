@@ -37,6 +37,7 @@ class Slot(StrEnum):
     SECRETS = "secrets"
     IDENTITY = "identity"
     CERTIFICATES = "certificates"
+    DIRECTORY = "directory"
     TIME = "time"
     NOTIFICATIONS = "notifications"
     AI_MODEL = "ai-model"
@@ -67,6 +68,7 @@ def titles() -> dict[Slot, str]:
         Slot.SECRETS: tr("Secrets"),
         Slot.IDENTITY: tr("Users and sign-in"),
         Slot.CERTIFICATES: tr("Certificates and DNS"),
+        Slot.DIRECTORY: tr("Linux directory, DNS and certificates"),
         Slot.TIME: tr("Time"),
         Slot.NOTIFICATIONS: tr("Notifications"),
         Slot.AI_MODEL: tr("AI model"),
@@ -434,11 +436,15 @@ def _public_entry(f: _Fleet) -> Filled:
 
 def overview(rt: Runtime) -> list[dict[str, Any]]:
     """What fills each slot today, and the applications that offer it."""
+    from opstend import directory
+
     f = _Fleet(rt)
+    provider, description = directory.describe(rt)
     found: dict[Slot, Filled] = {
         Slot.REMOTE_ACCESS: _remote_access(f),
         Slot.SECRETS: _secrets(f),
         Slot.IDENTITY: _identity(f),
+        Slot.DIRECTORY: Filled(Provider(provider), [description]),
         Slot.CERTIFICATES: Filled(
             Provider.BUILTIN,
             [tr("OpsTend's own authority, for its nodes only. No DNS.")],
@@ -480,7 +486,7 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
         if (
             apps
             and kind in (Provider.NONE, Provider.PLANNED)
-            and slot not in (Slot.SECRETS, Slot.VULNERABILITY_DATA)
+            and slot not in (Slot.SECRETS, Slot.VULNERABILITY_DATA, Slot.DIRECTORY)
         ):
             kind = Provider.MANAGED
             detail = " ".join(

@@ -143,6 +143,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/directory": {
+   "required": [],
+   "body": []
+  },
   "GET /api/disaster": {
    "required": [],
    "body": []
@@ -1325,6 +1329,7 @@
    ],
    "body": [
     "code",
+    "directory",
     "password",
     "secrets",
     "username"
@@ -1991,6 +1996,7 @@
   "adapter:update",
   "adapter:uses",
   "adapter:version",
+  "apply:Admin.directory",
   "apply:Admin.name",
   "apply:Admin.password",
   "apply:App.address",
@@ -2068,6 +2074,13 @@
   "config:cluster.renew_within_days",
   "config:cluster.voters",
   "config:data_dir",
+  "config:directory",
+  "config:directory[].address",
+  "config:directory[].ca_file",
+  "config:directory[].ca_sha256",
+  "config:directory[].hostname",
+  "config:directory[].password_file",
+  "config:directory[].username",
   "config:discovery_subnets",
   "config:integrations",
   "config:integrations.linux",

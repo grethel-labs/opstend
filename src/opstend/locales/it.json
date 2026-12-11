@@ -3885,5 +3885,19 @@
  "Application maintenance needs a separate operator token.": "La manutenzione delle applicazioni richiede un token operatore dedicato.",
  "This access has no grant for that application operation.": "Questo accesso non dispone del permesso per questa operazione dell’applicazione.",
  "Application maintenance grant": "Permesso di manutenzione dell’applicazione",
- "Choose an application": "Scegli un’applicazione"
+ "Choose an application": "Scegli un’applicazione",
+ "Linux directory, DNS and certificates": "Directory Linux, DNS e certificati",
+ "Grethel Labs Directory (FreeIPA)": "Grethel Labs Directory (FreeIPA)",
+ "Use my own FreeIPA server": "Usa il mio server FreeIPA",
+ "Continue without FreeIPA": "Continua senza FreeIPA",
+ "OpsTend connects over a private network after the server and its CA are configured.": "OpsTend si collega su una rete privata una volta configurati il server e la sua autorità di certificazione.",
+ "Groups": "Gruppi",
+ "DNS zones": "Zone DNS",
+ "Certificates": "Certificati",
+ "Users": "Utenti",
+ "Open FreeIPA": "Apri FreeIPA",
+ "Private FreeIPA directory at {host}.": "Directory FreeIPA privata su {host}.",
+ "FreeIPA at {host} could not be verified.": "Impossibile verificare FreeIPA su {host}.",
+ "FreeIPA was selected. Waiting for a verified private connection.": "FreeIPA è stato selezionato. In attesa di una connessione privata verificata.",
+ "FreeIPA is turned off for this fleet.": "FreeIPA è disattivato per questa flotta."
 }

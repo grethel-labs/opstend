@@ -112,7 +112,9 @@ async def _sign_in(
         if not change:
             print("  (the rest of the plan can be shown once the account exists)")
             return False
-        await client.create_first_admin(admin.name, admin.password.read(base), _setup_code(args))
+        await client.create_first_admin(
+            admin.name, admin.password.read(base), _setup_code(args), directory=admin.directory
+        )
         print("✓ setup")
         return True
     if session.get("joining"):

@@ -32,6 +32,7 @@ LISTS = (
     "/api/island", "/api/catalog", "/api/workloads", "/api/adapter-builds", "/api/cluster", "/api/vpn",
     "/api/policy", "/api/integrations", "/api/notifications", "/api/users", "/api/identity/oidc",
     "/api/tokens", "/api/web-certificate", "/api/account/security", "/api/system-services",
+    "/api/directory",
     "/api/disaster", "/api/offsite", "/api/data-key", "/api/onboarding",
     "/api/onboarding/vpn-plan", "/api/proxmox", "/api/zorec/status", "/api/zorec/settings",
     "/api/zorec/selection", "/api/push", "/api/secrets", "/api/secrets/access",

@@ -28,6 +28,7 @@ from opstend import (
     accounts,
     actions,
     approval_links,
+    directory,
     i18n,
     model_service,
     notify,
@@ -806,6 +807,7 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self.raft.run()))
         self._tasks.append(asyncio.create_task(self._loop(self.dispatch, 1.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._reconcile, 20.0)))
+        self._tasks.append(asyncio.create_task(self._loop(self._observe_directory, 30.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._membership, 10.0)))
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._save_state, 60.0)))
@@ -1516,8 +1518,8 @@ class Runtime:
         What a person approved runs at once. Automatic jobs run one after another.
         Copying data takes long and holds up nothing, so backups run beside the rest.
         """
-        if self.raft.role != Role.LEADER or self.island.active:
-            return  # a leader without its majority for this long starts nothing
+        if self.raft.role != Role.LEADER or self.island.active or self.joining():
+            return
         await self._follow_policy()
         for job in reversed(self.engine.due()):  # the oldest first
             if self.policy.kill_switch and job.approved_by == "policy":
@@ -2198,12 +2200,19 @@ class Runtime:
             for w, use, exc in uses.waiting(self)
         ]
 
+    async def _observe_directory(self) -> None:
+        if not self.island.active:
+            await directory.refresh(self)
+
     async def _reconcile(self) -> None:
         _ = self.policy  # pick up policy changes committed by other nodes
-        if self.island.active:
-            return  # nothing it decides could be saved; the island acts for its machine
-        await vulndata.settle(self)
-        await vulndata.learn(self)
+        if self.island.active or self.joining():
+            return
+        # A fresh host can still join a fleet whose provider is already running.
+        configured = self.demo or not self.fresh()
+        if configured:
+            await vulndata.settle(self)
+            await vulndata.learn(self)
         fleet = self.fleet()
         rewires = await self._service_uses()
         obs = Observations(
@@ -2242,7 +2251,7 @@ class Runtime:
                 if h.platform == Platform.LINUX
             },
             roles=json.loads(self.store.meta("placement") or "{}").get("assignments"),
-            system_services=vulndata.wanted(self),
+            system_services=vulndata.wanted(self) if configured else [],
             vulnerability_gap=str(vulndata.gap_sentence(self)),
             names={
                 **{h.id: h.name for h in fleet.hosts()},

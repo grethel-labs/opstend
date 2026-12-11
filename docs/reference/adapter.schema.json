@@ -814,6 +814,7 @@
         "secrets",
         "identity",
         "certificates",
+        "directory",
         "time",
         "notifications",
         "ai-model",
