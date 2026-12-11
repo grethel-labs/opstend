@@ -3935,5 +3935,21 @@
  "Installation refused because the image assessment found a critical or known exploited vulnerability.": "Installazione rifiutata per una vulnerabilità critica o sfruttata con certezza.",
  "Installation needs a complete vulnerability assessment for every image.": "L’installazione richiede una valutazione completa delle vulnerabilità per ogni immagine.",
  "Install the exact images from assessment {id}.": "Installa le immagini esatte della valutazione {id}.",
- "Install with this assessment": "Installa con questa valutazione"
+ "Install with this assessment": "Installa con questa valutazione",
+ "Local models, subscriptions and cloud providers through one AI gateway.": "Modelli locali, abbonamenti e fornitori cloud tramite un unico gateway IA.",
+ "Set up Inference": "Configura Inference",
+ "Install individual components": "Installa i singoli componenti",
+ "OpsTend runs the service on your host. A gateway can also connect to providers you configure.": "OpsTend esegue il servizio sul tuo host. Un gateway può anche collegare i fornitori che configuri.",
+ "Models on this host · CPU": "Modelli su questo host · CPU",
+ "Models on this host · GPU": "Modelli su questo host · GPU",
+ "Another host or an external provider": "Altro host o fornitore esterno",
+ "Where will the models run?": "Dove verranno eseguiti i modelli?",
+ "You can add external providers in the gateway after installation.": "Puoi aggiungere fornitori esterni nel gateway dopo l’installazione.",
+ "Connect external FreeIPA": "Collega un server FreeIPA esterno",
+ "External FreeIPA connected.": "Server FreeIPA esterno collegato.",
+ "Verify the CA fingerprint with the FreeIPA administrator. Switching servers does not move users, groups or enrolled hosts.": "Verifica l’impronta della CA con l’amministratore FreeIPA. Cambiare server non trasferisce utenti, gruppi o host registrati.",
+ "CA certificate": "Certificato della CA",
+ "CA fingerprint": "Impronta della CA",
+ "Verify and connect": "Verifica e collega",
+ "The FreeIPA connection could not be verified.": "Impossibile verificare la connessione a FreeIPA."
 }

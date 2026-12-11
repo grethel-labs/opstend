@@ -808,3 +808,18 @@ def test_the_gateway_is_installed_with_its_local_model_and_zorec_takes_its_defau
         assert start["patience"] == ms.patience(ms.entry("qwen3.5-4b"))
         # The gateway names it local:qwen3.5-4b: Zorec takes the model it marks as default.
         assert connect["model"] == "" and "marks as its default" in steps[2]["effect"]
+
+
+def test_gateway_without_engine_can_be_prepared_before_connecting_zorec():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as web:
+        web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
+        result = web.post(
+            "/api/model-service",
+            json={"host": "linux:nuc-c", "adapter": "inference-gateway-remote"},
+        )
+        assert result.status_code == 200, result.text
+        assert [step["action"] for step in result.json()["steps"]] == [
+            "workload.deploy",
+            "model_service.start",
+        ]

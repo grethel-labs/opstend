@@ -111,3 +111,36 @@ def test_fresh_setup_selects_directory_and_allows_overrides(choice, mode, state,
         directory = web.get("/api/directory").json()
         assert directory["mode"] == mode
         assert directory["state"] == state
+
+
+def test_external_switch_keeps_existing_selection_until_verified(trust, monkeypatch):
+    pem, config = trust
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    monkeypatch.setattr(rt, "fresh", lambda: True)
+
+    async def unexpected_contact(_connection):
+        pytest.fail("the demo must not contact a real FreeIPA server")
+
+    monkeypatch.setattr(freeipa.FreeIPA, "observe", unexpected_contact)
+    request = {
+        "hostname": config.hostname,
+        "address": str(config.address),
+        "ca_pem": pem.decode(),
+        "ca_sha256": config.ca_sha256,
+    }
+    with TestClient(build_app(rt)) as web:
+        assert web.put("/api/directory/external", json=request).status_code == 403
+        setup = web.post("/api/setup", json={"username": "first", "password": "test-only-password"})
+        assert setup.status_code == 200
+        headers = {"X-CSRF-Token": setup.json()["csrf"]}
+        refused = web.put(
+            "/api/directory/external",
+            json={**request, "ca_sha256": "0" * 64},
+            headers=headers,
+        )
+        assert refused.status_code == 422
+        assert web.get("/api/directory").json()["mode"] == "directory"
+        connected = web.put("/api/directory/external", json=request, headers=headers)
+        assert connected.status_code == 200
+        assert connected.json()["mode"] == "own"
+        assert connected.json()["state"] == "waiting"

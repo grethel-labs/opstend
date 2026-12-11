@@ -17,6 +17,20 @@ with OpsTend. Any adapter that meets the
 [ai-model contract](reference/interfaces.md#ai-model-run-by-opstend) can take its place;
 see [your own model server](#your-own-model-server).
 
+## Set up the Inference gateway
+
+Open **Applications → Catalog → Inference → Set up Inference**. Choose a host
+and where the models will run. A local engine can use CPU or Vulkan GPU, subject
+to the host's available resources. For engines on other hosts, subscriptions or
+cloud APIs, install the gateway without a local engine. Add the source in the
+gateway before connecting it to Zorec. A gateway with a local engine can also
+use additional providers. Use **Install individual components** for standalone
+model servers and separate engines.
+
+Under **Applications → System services**, read who runs the service. Under
+**Settings → Zorec & AI**, review which model sources Zorec may use and the
+permissions for sending fleet data to external providers.
+
 ## What ships with OpsTend
 
 Release **1.3.0** of the service, vendored unchanged into `src/opstend/catalog/`:

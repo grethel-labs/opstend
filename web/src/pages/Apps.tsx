@@ -103,6 +103,11 @@ function isolationSource(w: Workload, labels: { internet: string; lan: string; y
 
 // --- list -----------------------------------------------------------------------------------
 
+const inferenceAdapters = new Set([
+  "inference", "inference-vulkan", "inference-engine", "inference-engine-vulkan",
+  "inference-gateway", "inference-gateway-vulkan", "inference-gateway-remote",
+]);
+
 export function Apps() {
   const t = useT();
   const lang = useLang();
@@ -117,6 +122,7 @@ export function Apps() {
   const prod = workloads.filter((w) => w.environment === "production");
   const sandboxes = workloads.filter((w) => w.environment === "sandbox");
   const core = (services ?? []).filter((s) => s.core);
+  const inference = catalog?.find((adapter) => adapter.id === "inference-gateway");
 
   return (
     <>
@@ -145,7 +151,21 @@ export function Apps() {
       {tab === "catalog" && (
         !catalog ? <Loading /> : (
           <div className="app-grid">
-            {catalog.map((a) => (
+            {inference && (
+              <div className="card app-card">
+                <div className="head"><Glyph name="Inference" /><div><b>Inference</b><div className="small muted">{t(inference.category)} · v{inference.version}</div></div></div>
+                <p>{t("Local models, subscriptions and cloud providers through one AI gateway.")}</p>
+                {catalog.some((adapter) => inferenceAdapters.has(adapter.id) && adapter.installed) && <span className="pill ok">{t("Installed")}</span>}
+                {isAdmin && <a className="btn primary small" href={href("/settings?tab=inference")}>{t("Set up Inference")}</a>}
+                {canAct && <details className="small">
+                  <summary>{t("Install individual components")}</summary>
+                  <ul>{catalog.filter((adapter) => inferenceAdapters.has(adapter.id)).map((adapter) => (
+                    <li key={adapter.id}><a href={href(`/apps/install/${adapter.id}`)}>{adapter.name}</a></li>
+                  ))}</ul>
+                </details>}
+              </div>
+            )}
+            {catalog.filter((adapter) => !inference || !inferenceAdapters.has(adapter.id)).map((a) => (
               <div key={a.id} className="card app-card">
                 <div className="head"><Glyph name={a.name} /><div><b>{a.name}</b><div className="small muted">{t(a.category)} · v{a.version}</div></div></div>
                 <p>{a.description}</p>

@@ -1,8 +1,11 @@
+import { useState } from "react";
+import { api } from "../api";
 import { SystemApprovals } from "../components/SystemApprovals";
 import { Card, Loading, Pill } from "../components/ui";
-import { href, useData, useT } from "../lib";
+import { href, useCan, useData, useT } from "../lib";
 
 type Provider = "builtin" | "managed" | "external" | "none" | "planned";
+const providerOrder: Provider[] = ["builtin", "managed", "external", "none", "planned"];
 type Slot = {
   slot: string; title: string; provider: Provider; detail: string; link: string;
   applications: { id: string; name: string; host_name: string | null; state: string; in_use: boolean }[];
@@ -27,11 +30,51 @@ function DirectoryDetails({ directory }: { directory: Directory }) {
   </>;
 }
 
+function DirectoryConnection({ reload }: { reload: () => void }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  return <details>
+    <summary>{t("Connect external FreeIPA")}</summary>
+    <form className="stack" onSubmit={async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const fields = new FormData(form);
+      setBusy(true);
+      setMessage("");
+      try {
+        const result = await api.put<{ state: string }>("/api/directory/external", {
+          hostname: String(fields.get("hostname")).trim().toLowerCase(),
+          address: String(fields.get("address")).trim(),
+          ca_pem: String(fields.get("ca_pem")).trim(),
+          ca_sha256: String(fields.get("ca_sha256")).replaceAll(":", "").trim().toLowerCase(),
+        });
+        form.reset();
+        setMessage(result.state === "connected" ? t("External FreeIPA connected.") : t("Saved"));
+        reload();
+      } catch (error) {
+        setMessage((error as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    }}>
+      <p className="small">{t("Verify the CA fingerprint with the FreeIPA administrator. Switching servers does not move users, groups or enrolled hosts.")}</p>
+      <label className="lbl">{t("Host name")}<input className="field" name="hostname" required maxLength={253} /></label>
+      <label className="lbl">{t("Address")}<input className="field" name="address" required maxLength={15} /></label>
+      <label className="lbl">{t("CA certificate")}<textarea className="field mono" name="ca_pem" required maxLength={32768} /></label>
+      <label className="lbl">{t("CA fingerprint")}<input className="field mono" name="ca_sha256" required maxLength={95} /></label>
+      <button className="btn primary" disabled={busy}>{t("Verify and connect")}</button>
+      {message && <p role="status">{message}</p>}
+    </form>
+  </details>;
+}
+
 /** Everything the system itself needs, and what provides it today. */
 export function SystemServices() {
   const t = useT();
-  const { data } = useData<Slot[]>("/api/system-services");
-  const { data: directory } = useData<Directory>("/api/directory");
+  const { data, reload } = useData<Slot[]>("/api/system-services");
+  const canConnect = useCan("admin");
+  const { data: directory, reload: reloadDirectory } = useData<Directory>("/api/directory");
   if (!data) return <Loading />;
   const words: Record<Provider, string> = {
     builtin: t("Built in"), managed: t("Run by OpsTend"), external: t("External"),
@@ -43,27 +86,37 @@ export function SystemServices() {
     <>
     <SystemApprovals />
     <Card title={t("System services")} sub={t("What the system itself needs. Each place is filled by something built in, an application OpsTend runs, or somebody else's service.")} flush>
-      <ul className="slots">
-        {data.map((s) => (
-          <li key={s.slot} className={`slot ${s.provider}`} data-zorec={`slot-${s.slot}`}>
-            <div className="row between">
-              <b>{s.title}</b>
-              <Pill state={s.provider === "planned" || s.provider === "none" ? "unknown" : "system"}>{words[s.provider]}</Pill>
-            </div>
-            <span className="small muted">{s.detail}</span>
-            <span className="row small">
-              {s.applications.map((a) => (
-                <a key={a.id} className={`chip ${a.in_use ? "role-system" : "unused"}`} href={href(`/apps/${a.id}`)} data-zorec={`slot-app-${a.id}`}>
-                  {a.name}{a.host_name ? ` · ${a.host_name}` : ""}{down[a.state] ? ` · ${down[a.state]}` : ""}{a.in_use ? "" : ` · ${t("not in use")}`}
-                </a>
-              ))}
-              {s.slot === "directory" && directory && <DirectoryDetails directory={directory} />}
-              {s.link && <a href={href(s.link)}>{s.provider === "none" ? t("Set up") : t("Open")}</a>}
-            </span>
-          </li>
-        ))}
-      </ul>
+      {providerOrder.map((provider) => {
+        const slots = data.filter((s) => s.provider === provider);
+        if (!slots.length) return null;
+        return <section key={provider} aria-label={words[provider]}>
+          <h3 className="slot-group-heading small muted">{words[provider]}</h3>
+          <ul className="slots">
+            {slots.map((s) => (
+              <li key={s.slot} className={`slot ${s.provider}`} data-zorec={`slot-${s.slot}`}>
+                <div className="row between">
+                  <b>{s.title}</b>
+                  <Pill state={s.provider === "planned" || s.provider === "none" ? "unknown" : "system"}>{words[s.provider]}</Pill>
+                </div>
+                <span className="small muted">{s.detail}</span>
+                <span className="row small">
+                  {s.applications.map((a) => (
+                    <a key={a.id} className={`chip ${a.in_use ? "role-system" : "unused"}`} href={href(`/apps/${a.id}`)} data-zorec={`slot-app-${a.id}`}>
+                      {a.name}{a.host_name ? ` · ${a.host_name}` : ""}{down[a.state] ? ` · ${down[a.state]}` : ""}{a.in_use ? "" : ` · ${t("not in use")}`}
+                    </a>
+                  ))}
+                  {s.slot === "directory" && directory && <DirectoryDetails directory={directory} />}
+                  {s.link && <a href={href(s.link)}>{s.provider === "none" ? t("Set up") : t("Open")}</a>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>;
+      })}
     </Card>
+    {canConnect && directory && <Card title={t("Linux directory, DNS and certificates")}>
+      <DirectoryConnection reload={() => { reloadDirectory(); reload(); }} />
+    </Card>}
     </>
   );
 }

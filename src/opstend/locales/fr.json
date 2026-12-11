@@ -3935,5 +3935,21 @@
  "Installation refused because the image assessment found a critical or known exploited vulnerability.": "L’installation a été refusée à cause d’une vulnérabilité critique ou dont l’exploitation est connue.",
  "Installation needs a complete vulnerability assessment for every image.": "L’installation exige une évaluation complète des vulnérabilités pour chaque image.",
  "Install the exact images from assessment {id}.": "Installer les images exactes de l’évaluation {id}.",
- "Install with this assessment": "Installer avec cette évaluation"
+ "Install with this assessment": "Installer avec cette évaluation",
+ "Local models, subscriptions and cloud providers through one AI gateway.": "Modèles locaux, abonnements et fournisseurs cloud via une seule passerelle IA.",
+ "Set up Inference": "Configurer Inference",
+ "Install individual components": "Installer les composants séparément",
+ "OpsTend runs the service on your host. A gateway can also connect to providers you configure.": "OpsTend exécute le service sur votre hôte. Une passerelle peut aussi relier les fournisseurs que vous configurez.",
+ "Models on this host · CPU": "Modèles sur cet hôte · CPU",
+ "Models on this host · GPU": "Modèles sur cet hôte · GPU",
+ "Another host or an external provider": "Autre hôte ou fournisseur externe",
+ "Where will the models run?": "Où les modèles seront-ils exécutés ?",
+ "You can add external providers in the gateway after installation.": "Vous pouvez ajouter des fournisseurs externes dans la passerelle après son installation.",
+ "Connect external FreeIPA": "Connecter un serveur FreeIPA externe",
+ "External FreeIPA connected.": "Serveur FreeIPA externe connecté.",
+ "Verify the CA fingerprint with the FreeIPA administrator. Switching servers does not move users, groups or enrolled hosts.": "Vérifiez l’empreinte de l’autorité avec l’administrateur FreeIPA. Changer de serveur ne transfère ni les utilisateurs, ni les groupes, ni les hôtes inscrits.",
+ "CA certificate": "Certificat de l’autorité",
+ "CA fingerprint": "Empreinte de l’autorité",
+ "Verify and connect": "Vérifier et connecter",
+ "The FreeIPA connection could not be verified.": "La connexion à FreeIPA n’a pas pu être vérifiée."
 }

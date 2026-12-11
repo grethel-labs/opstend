@@ -1313,3 +1313,15 @@ test("an identity service plan fills sign-in details while role settings need re
   await page.reload();
   await expect(page.getByTestId("oidc-settings").getByLabel("Client id")).not.toHaveValue("new-id");
 });
+
+test("the catalog groups Inference and opens its gateway setup", async ({ page }) => {
+  await page.goto("/#/apps?tab=catalog");
+  const cards = page.locator(".app-card");
+  await expect(cards.filter({ hasText: "Local models, subscriptions and cloud providers" })).toHaveCount(1);
+  await expect(cards.getByText("AI gateway (GPU)", { exact: true })).toBeHidden();
+  await page.getByText("Install individual components").click();
+  await expect(cards.getByRole("link", { name: "AI gateway (GPU)", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Set up Inference" }).click();
+  await expect(page).toHaveURL(/tab=inference/);
+  await expect(page.getByTestId("model-service")).toBeVisible();
+});

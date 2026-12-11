@@ -210,10 +210,10 @@ def routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any]) -> None:
         }
         if url:
             joined["url"] = url
-        then = [
-            Step(action="model_service.start", params=start),
-            Step(action="model_service.connect", params=joined),
-        ]
+        then = [Step(action="model_service.start", params=start)]
+        # A gateway without a local engine needs an engine or provider before it can answer.
+        if found.id != "inference-gateway-remote":
+            then.append(Step(action="model_service.connect", params=joined))
         return await request.app.state.install_with(
             install,
             s,

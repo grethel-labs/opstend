@@ -34,18 +34,26 @@ def authority(pem: str, expected: str) -> ssl.SSLContext:
 
 class FreeIPA:
     def __init__(
-        self, config: DirectoryConfig, *, transport: httpx.AsyncBaseTransport | None = None
+        self,
+        config: DirectoryConfig,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        ca_pem: str | None = None,
     ) -> None:
         self.config = config
         self.transport = transport
+        self.ca_pem = ca_pem
         self.origin = f"https://{config.hostname}"
         self.peer = f"https://{config.address}"
 
     async def observe(self) -> dict[str, Any]:
         """Verify the private IP, TLS hostname, and CA; read bounded inventory if delegated."""
         config = self.config
-        with Path(config.ca_file).open(encoding="ascii") as source:
-            context = authority(source.read(32769), config.ca_sha256)
+        pem = self.ca_pem
+        if pem is None:
+            with Path(config.ca_file).open(encoding="ascii") as source:
+                pem = source.read(32769)
+        context = authority(pem, config.ca_sha256)
         async with httpx.AsyncClient(
             base_url=self.peer,
             headers={"Host": config.hostname, "Referer": f"{self.origin}/ipa"},

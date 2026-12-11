@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from ipaddress import IPv4Address
 from typing import TYPE_CHECKING, Any
 
 import httpx
+from pydantic import BaseModel, Field
 
 from opstend.adapters import freeipa
-from opstend.config import DirectoryMode
+from opstend.config import DirectoryConfig, DirectoryMode
 from opstend.i18n import tr
 
 if TYPE_CHECKING:
@@ -22,6 +24,41 @@ INTERVAL = timedelta(minutes=1)
 EXPIRES = 3 * INTERVAL
 
 
+class ExternalConnection(BaseModel):
+    hostname: str = Field(max_length=253, description="FreeIPA HTTPS hostname")
+    address: str = Field(max_length=15, description="Private IPv4 address")
+    ca_pem: str = Field(max_length=32768, description="FreeIPA CA certificate in PEM form")
+    ca_sha256: str = Field(
+        pattern=r"^[0-9a-f]{64}$", description="Independently verified CA SHA-256"
+    )
+
+    def config(self) -> DirectoryConfig:
+        return DirectoryConfig(
+            hostname=self.hostname,
+            address=IPv4Address(self.address),
+            ca_file="",
+            ca_sha256=self.ca_sha256,
+        )
+
+
+async def connect_external(rt: Runtime, connection: ExternalConnection) -> None:
+    config = connection.config()
+    if rt.demo:
+        freeipa.authority(connection.ca_pem, config.ca_sha256)
+        result: dict[str, Any] = {"checks": {}}
+    else:
+        async with asyncio.timeout(25):
+            result = await freeipa.FreeIPA(config, ca_pem=connection.ca_pem).observe()
+    await rt.write({
+        "op": "put", "kind": KIND, "id": SETTINGS,
+        "data": {"mode": "own", "connection": connection.model_dump(), "verified": {
+            "mode": "own", "binding": [config.hostname, str(config.address), config.ca_sha256],
+            "observed_at": datetime.now(UTC).isoformat(),
+            "state": "waiting" if rt.demo else "connected", "checks": result["checks"],
+        }},
+    })  # fmt: skip
+
+
 def selected(rt: Runtime) -> str:
     default = "directory" if rt.config.directory is not None else "disabled"
     return str((rt.store.get(KIND, SETTINGS) or {}).get("mode", default))
@@ -32,10 +69,21 @@ async def select(rt: Runtime, mode: DirectoryMode) -> None:
 
 
 def observation(rt: Runtime, age: timedelta) -> dict[str, Any] | None:
-    current = rt.store.get(KIND, OBSERVATION)
-    if current is None or current["mode"] != selected(rt):
-        return None
-    if datetime.now(UTC) - datetime.fromisoformat(current["observed_at"]) > age:
+    settings = rt.store.get(KIND, SETTINGS) or {}
+    connection = settings.get("connection")
+    binding = (
+        [connection["hostname"], connection["address"], connection["ca_sha256"]]
+        if connection
+        else None
+    )
+    candidates = (rt.store.get(KIND, OBSERVATION), settings.get("verified"))
+    matching = [
+        item
+        for item in candidates
+        if item and item["mode"] == selected(rt) and (binding is None or item["binding"] == binding)
+    ]
+    current = max(matching, key=lambda item: item["observed_at"], default=None)
+    if current is None or datetime.now(UTC) - datetime.fromisoformat(current["observed_at"]) > age:
         return None
     return current
 
@@ -43,7 +91,9 @@ def observation(rt: Runtime, age: timedelta) -> dict[str, Any] | None:
 async def refresh(rt: Runtime) -> None:
     """The leader reads the selected provider and replicates a dated, redacted observation."""
     mode = selected(rt)
-    config = rt.config.directory
+    saved = (rt.store.get(KIND, SETTINGS) or {}).get("connection")
+    connection = ExternalConnection.model_validate(saved) if saved and mode == "own" else None
+    config = connection.config() if connection else rt.config.directory
     if rt.demo or mode == "disabled" or config is None or not rt.store.list("user"):
         return
     prior = observation(rt, INTERVAL)
@@ -52,7 +102,9 @@ async def refresh(rt: Runtime) -> None:
         return
     try:
         async with asyncio.timeout(25):
-            result = await freeipa.FreeIPA(config).observe()
+            result = await freeipa.FreeIPA(
+                config, ca_pem=connection.ca_pem if connection else None
+            ).observe()
         state = "connected"
     except (TimeoutError, httpx.HTTPError, OSError, ValueError, freeipa.Unavailable):
         state, result = "unavailable", {}

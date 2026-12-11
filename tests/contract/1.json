@@ -1651,6 +1651,7 @@
    ],
    "body": [
     "api_key",
+    "list_only",
     "provider"
    ]
   },
@@ -1694,6 +1695,20 @@
    ],
    "body": [
     "may"
+   ]
+  },
+  "PUT /api/directory/external": {
+   "required": [
+    "body:address",
+    "body:ca_pem",
+    "body:ca_sha256",
+    "body:hostname"
+   ],
+   "body": [
+    "address",
+    "ca_pem",
+    "ca_sha256",
+    "hostname"
    ]
   },
   "PUT /api/hosts/{host_id}/update-mode": {
