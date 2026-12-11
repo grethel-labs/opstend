@@ -395,3 +395,21 @@ def test_zorec_guides_to_protected_identity_import(client):
     navigate, highlight = ask(client, "Connect our central identity provider")["ui"]
     assert navigate["target"] == "#/settings?tab=users"
     assert highlight["target"] == "oidc-import"
+
+
+def test_zorec_prefills_only_workload_specific_setting_keys(client):
+    client.use(
+        Model(
+            asks(
+                (
+                    "guide_application_settings",
+                    {"id": "mqtt-broker", "settings": {"username": "desk-sensor"}},
+                )
+            ),
+            Reply("Review the filled value and apply the change.", "m"),
+        )
+    )
+    open_page, fill = ask(client, "Use desk-sensor as the MQTT username")["ui"]
+    assert open_page["target"] == "#/apps/mqtt-broker"
+    assert fill["target"] == "application-setting-mqtt-broker-username"
+    assert fill["value"] == "desk-sensor"

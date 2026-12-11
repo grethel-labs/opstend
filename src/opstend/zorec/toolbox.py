@@ -238,6 +238,29 @@ def app_tools(
                 raise bridge.ToolError("use an exact application or catalog ID")
             return found_id
 
+        def suggest_application_settings(args: dict[str, Any]) -> str:
+            app = application_id(args["id"])
+            fields = args["settings"]
+            if not isinstance(fields, dict) or not 1 <= len(fields) <= 3:
+                raise bridge.ToolError("give one to three editable non-secret settings")
+            edits = []
+            for key, value in fields.items():
+                if not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,60}", key):
+                    raise bridge.ToolError("use names from the application's adapter settings")
+                if isinstance(value, bool):
+                    shown = str(value).lower()
+                elif isinstance(value, (int, float, str)):
+                    shown = str(value)
+                else:
+                    raise bridge.ToolError("use a string, number or boolean")
+                if len(shown) > 512 or any(ord(char) < 32 for char in shown):
+                    raise bridge.ToolError("enter longer or multiline values in the form")
+                edits.append((f"application-setting-{app}-{key}", shown))
+            add("navigate", f"#/apps/{app}")
+            for key, value in edits:
+                add("fill", key, value)
+            return "The values are offered in the application form. Read back the job only after the person applies changes."
+
         def install_application(args: dict[str, Any]) -> str:
             adapter = args.get("adapter")
             repository = args.get("repository")
@@ -285,6 +308,15 @@ def app_tools(
             return result
 
         tools += [
+            _own(
+                "guide_application_settings",
+                "Fill one to three non-secret settings of a running application. Use the exact "
+                "application ID and editable settings from get_application. The person reviews "
+                "the values and prepares the change in the form.",
+                {"id": text, "settings": {"type": "object"}},
+                ["id", "settings"],
+                suggest_application_settings,
+            ),
             _own(
                 "guide_install_application",
                 "Open an install form for an exact ID from list_catalog, or prefill the "

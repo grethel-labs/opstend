@@ -96,7 +96,9 @@ the credentials again and submit a fresh request.
 In **Settings → API**, an administrator can give an operator token an application
 maintenance grant. Each grant names the installed application and one of `start`, `stop`,
 `restart` and `backup`. The grant follows that installation on its current host. Its token
-can read fleet information and request the granted operations.
+can read fleet information and request the granted operations. A `configure` grant also names
+each allowed non-secret setting. A configuration request supplies those names and typed values
+in `settings`. The configuration is tried on a copy before being applied and read back.
 
 Call `request_application_operation` over MCP or `POST /api/application-operations` with
 an API token. Send the exact `application` ID, `operation` and a `request_id`. Retrying the

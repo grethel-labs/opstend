@@ -139,7 +139,13 @@ def audit_with(record: Callable[..., Any]) -> Note:
     """Note every call in the audit log: who, which tool, with what."""
 
     def note(session: Session, name: str, arguments: dict[str, Any], ok: bool) -> None:
-        shown = {k: str(v)[:200] for k, v in list(arguments.items())[:10] if k != "credential"}
+        shown = {
+            k: str(sorted(str(name) for name in v))[:200]
+            if k == "settings" and isinstance(v, dict)
+            else str(v)[:200]
+            for k, v in list(arguments.items())[:10]
+            if k != "credential"
+        }
         record(
             session.user,
             "ai.tool",
