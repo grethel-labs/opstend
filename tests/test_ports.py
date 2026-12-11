@@ -1,5 +1,7 @@
 """Ports another program already holds on a host: found before a deployment is offered."""
 
+import json
+
 import httpx
 import pytest
 
@@ -395,3 +397,55 @@ async def test_the_bind_failure_is_translated(lang):
         assert kept in text, (lang, text)
     for english in ("Choose", "another port", "already used", "Start ", "cannot", "bind"):
         assert english not in text, (lang, english, text)
+
+
+@pytest.mark.parametrize("published, exit_code", [(True, 132), (True, 0), (False, 132)])
+async def test_deploy_checks_generated_ingress_before_marking_the_application_up(
+    monkeypatch, published, exit_code
+):
+    from opstend.adapters.runner import Result
+    from opstend.deploy.spec import Exposure
+    from opstend.workloads.models import Egress
+
+    w = fresh_gitea()
+    w.network.egress = Egress.NONE
+    for service in w.services:
+        for port in service.ports:
+            port.exposure = Exposure.LAN if published else Exposure.INTERNAL
+    machine = Machine()
+    original = machine.run
+
+    async def run(argv, **kwargs):
+        if argv[-1] == "ingress-probe":
+            machine.calls.append(argv)
+            if exit_code:
+                told = i18n.tr(
+                    "Forwarder {name} stopped (exit code {code})",
+                    name="git-in-3000",
+                    code=exit_code,
+                )
+                return Result(argv, 1, json.dumps(i18n.with_text({}, "problem", told)), "")
+        elif argv[1:3] == ["run", "--rm"]:
+            # The main application stays healthy while its generated forwarder fails.
+            return Result(argv, 0, "OK\n200", "")
+        return await original(argv, **kwargs)
+
+    async def no_wait(_seconds):
+        pass
+
+    machine.run = run
+    monkeypatch.setattr(manager.asyncio, "sleep", no_wait)
+    backend, store = backend_with(machine, w)
+    params = {"workload": w.id, "host": w.host_id}
+    if published and exit_code:
+        with pytest.raises(RuntimeError, match=r"git-in-3000 stopped.*132"):
+            await backend.call("workload.deploy", params)
+        saved = store.get("workload", w.id)
+        assert saved["state"] == "failed" and "git-in-3000" in saved["message"]
+        assert saved["tests"] and all(t["ok"] for t in saved["tests"])
+        german = i18n.localize(saved, "de")["message"]
+        assert "fehlgeschlagen" in german and "wurde beendet" in german
+    else:
+        await backend.call("workload.deploy", params)
+        assert store.get("workload", w.id)["state"] == "running"
+    assert bool([args for args in machine.calls if args[-1] == "ingress-probe"]) == published

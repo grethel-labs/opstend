@@ -193,6 +193,7 @@ async def move(
             failed = [t for t in moved.tests if not t["ok"]]
             if failed:
                 raise RuntimeError(manager.checks_failed(failed))
+            await manager.verify_ingress(moved, target.runner, moved.bind(target.address))
             stats["restart_s"] = round(time.monotonic() - halted_at, 1)
     except BaseException as exc:
         log.warning("move of %s failed, going back: %s", current.id, exc)

@@ -46,6 +46,7 @@ OPSTEND_COMMANDS = (
     "entry-apply",
     "uses-apply",
     "reach-probe",
+    "ingress-probe",
     "entry-requests",
     "backup-delete",
     "backup-store",
