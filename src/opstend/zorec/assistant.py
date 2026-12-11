@@ -1013,6 +1013,11 @@ class Zorec:
                         "For scoped host changes, use prepare_host_change. Report the returned "
                         "job state. Ask for a staged credential reference for onboarding."
                     )
+                if toolbox.session.application_access:
+                    rules.append(
+                        "Use request_application_operation for granted application changes. "
+                        "Use the exact application ID and report the returned job state."
+                    )
         else:
             rules.append(TOOL_READ_RULE)
         if self.can(Capability.GUIDE):

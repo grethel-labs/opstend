@@ -293,13 +293,13 @@ def routes(
 
     @app.post("/api/zorec/agent")
     async def ask_for_an_agent(body: AgentAsk, s: Any = Depends(viewer)) -> Any:
-        """Ask Zorec as an AI access over MCP or A2A, or as a scoped REST host-management
+        """Ask Zorec as an AI access over MCP or A2A, or as a scoped REST host or application management
         token. With `prepare`, Zorec can submit jobs within the caller's permissions.
-        Host requests can run under server policy. Ordinary requests wait for approval.
+        Scoped host and application requests can run under server policy.
         At most 20 questions per access in 5 minutes.
         """
         if not s.ai:
-            if not s.api_token_id or not s.host_access:
+            if not s.api_token_id or not (s.host_access or s.application_access):
                 raise HTTPException(
                     403, tr("This is for AI programs. People ask Zorec in the app.")
                 )

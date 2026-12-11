@@ -157,6 +157,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/rollouts` | operator | Preview a rollout job for all or the given update targets |
 | `GET /api/jobs` | viewer | Jobs, newest first |
 | `POST /api/jobs` | operator | Preview a job from registered actions |
+| `POST /api/application-operations` | operator | Request a scoped start, stop, restart or backup job by exact application ID |
 | `GET /api/jobs/{job_id}` | viewer | One job with its steps and audit events |
 | `POST /api/jobs/{job_id}/approve` | operator | Approve a previewed job; it runs on the cluster leader |
 | `POST /api/jobs/{job_id}/reject` | operator | Reject a job that waits for approval |
@@ -233,7 +234,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/zorec/providers/test` | admin | List models or try a model provider before saving it |
 | `GET /api/zorec/selection` | admin | The state and recent results of the automatic model search |
 | `POST /api/zorec/selection` | admin | Start the automatic model search now |
-| `POST /api/zorec/agent` | viewer | Ask Zorec as an AI access over MCP or A2A, or as a scoped REST host-management token |
+| `POST /api/zorec/agent` | viewer | Ask Zorec as an AI access over MCP or A2A, or as a scoped REST host or application management token |
 | `POST /api/zorec/console` | admin | `@zorec` in a console: explain the output and propose commands, which run only when you press Enter |
 | `POST /api/zorec/run` | admin | Run a command Zorec proposed in the chat, if the settings allow it |
 | `POST /api/policy/preset` | admin | Apply an automation preset: `careful`, `balanced` or `full` |
@@ -477,6 +478,7 @@ Body (`NewToken`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `application_grants` | list of opstend__workloads__operations__Grant |  | Exact application IDs and allowed operations. Limits this operator token to application maintenance and read access. |
 | `host_grants` | list of opstend__onboarding__host_changes__Grant |  | Explicit host-management operations and exact node IDs or SSH targets. |
 | `name` | string | **required** |  |
 | `role` | Role | `"operator"` |  |
@@ -1470,7 +1472,7 @@ can run the request under policy. An SSH credential reference is needed for add.
 
 Role: **operator**.
 
-Body (`Request`):
+Body (`opstend__onboarding__host_changes__Request`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -1735,6 +1737,23 @@ Role: **viewer**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `workload_id` | path | string | yes |
+
+### `POST /api/application-operations`
+
+Request a scoped start, stop, restart or backup job by exact application ID.
+Requires an operator token with that application and operation granted. Reuse
+the same request ID to retrieve the original job, even after it has finished.
+In Full automation, policy may schedule it. Otherwise a person approves it.
+
+Role: **operator**.
+
+Body (`opstend__workloads__operations__Request`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `application` | string | **required** |  |
+| `operation` | `start` \\| `stop` \\| `restart` \\| `backup` | **required** |  |
+| `request_id` | string | **required** |  |
 
 ### `POST /api/deploy/analyze`
 
@@ -2857,9 +2876,9 @@ Role: **admin**.
 
 ### `POST /api/zorec/agent`
 
-Ask Zorec as an AI access over MCP or A2A, or as a scoped REST host-management
+Ask Zorec as an AI access over MCP or A2A, or as a scoped REST host or application management
 token. With `prepare`, Zorec can submit jobs within the caller's permissions.
-Host requests can run under server policy. Ordinary requests wait for approval.
+Scoped host and application requests can run under server policy.
 At most 20 questions per access in 5 minutes.
 
 Role: **viewer**.
