@@ -14,7 +14,7 @@ from opstend import i18n
 from opstend.api.auth import Role, Session, Sessions
 from opstend.api.confirm import confirm
 from opstend.i18n import tr
-from opstend.identity import oidc
+from opstend.identity import handoff, oidc
 from opstend.runtime import Runtime
 
 COOKIE = "opstend_oidc"
@@ -82,6 +82,20 @@ def routes(
         found = oidc.as_json(oidc.load(rt.store), bool(rt.store.get("secret", oidc.SECRET)))
         return {**found, "callbacks": addresses(request)}
 
+    @app.post("/api/identity/oidc/handoff", tags=["Accounts"])
+    async def preview_handoff(
+        request: Request, body: handoff.Handoff, _: Session = Depends(admin)
+    ) -> dict[str, Any]:
+        """Prepare sign-in form values from an identity service JSON plan for a registered
+        OpsTend callback. This does not save settings or contact the identity provider.
+        Configure group roles and any secret in the protected settings form.
+        """
+        try:
+            data = handoff.settings(body, addresses(request))
+        except ValueError as exc:
+            raise HTTPException(422, exc.args[0]) from exc
+        return {key: getattr(data, key) for key in ("issuer", "client_id", "scopes")}
+
     @app.put("/api/identity/oidc", tags=["Accounts"])
     async def put_settings(body: Change, s: Session = Depends(interactive)) -> dict[str, Any]:
         """Change how people sign in with an identity provider. Needs your password."""
@@ -96,6 +110,18 @@ def routes(
             raise HTTPException(422, tr("Give the provider's address and the client id."))
         if settings.enabled and not (settings.admins or settings.operators or settings.viewers):
             raise HTTPException(422, tr("Name at least one group that gets a role."))
+        old = oidc.load(rt.store)
+        if (
+            (settings.issuer, settings.client_id) != (old.issuer, old.client_id)
+            and body.client_secret is None
+            and rt.store.get("secret", oidc.SECRET)
+        ):
+            raise HTTPException(
+                409,
+                tr(
+                    "Replace or clear the previous client secret when changing the provider or client ID."
+                ),
+            )
         if body.client_secret:
             doc = rt.vault.seal(
                 oidc.SECRET, body.client_secret, label="Sign-in: client secret", owner="identity"

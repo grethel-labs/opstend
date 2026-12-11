@@ -865,6 +865,14 @@
    ],
    "body": []
   },
+  "POST /api/identity/oidc/handoff": {
+   "required": [
+    "body:plan_json"
+   ],
+   "body": [
+    "plan_json"
+   ]
+  },
   "POST /api/identity/oidc/test": {
    "required": [],
    "body": []
