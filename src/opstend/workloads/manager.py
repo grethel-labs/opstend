@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import secrets as pysecrets
 from collections.abc import Awaitable, Callable
@@ -15,7 +16,7 @@ from opstend.adapters.runner import Runner
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import prep_diagnostics
+from opstend.workloads import ingress, prep_diagnostics
 from opstend.workloads.catalog import Adapter, SettingType
 from opstend.workloads.models import (
     Connection,
@@ -493,6 +494,59 @@ async def remove(w: Workload, runner: Runner, purge: bool) -> None:
     for cmd in removal_plan(w, purge):
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
         await runner.run(cmd.argv, check=False, input_data=data)
+
+
+class IngressError(RuntimeError):
+    """The failed endpoint and reason, with their translation kept for the workload."""
+
+
+async def verify_ingress(
+    w: Workload, runner: Runner, bind: str, *, backend_ready: bool = True
+) -> None:
+    for service, port in ingress.ports(w):
+        wanted = ingress.Probe.model_validate(
+            {
+                "workload": w.id,
+                "address": bind,
+                "port": port.container,
+                "backend_ready": backend_ready,
+            }
+        )
+        passed = False
+        reason = ""
+        for attempt in range(12):
+            try:
+                result = await runner.run(
+                    [OPSTEND, "ingress-probe"],
+                    check=False,
+                    input_data=wanted.model_dump_json().encode(),
+                    timeout=40,
+                )
+            except PermissionError as exc:
+                reason = str(exc)[:250]
+                break
+            if result.code == 0:
+                passed = True
+                break
+            reason = result.stderr.strip()[:250] or str(result.code)
+            if result.stdout:
+                try:
+                    detail = json.loads(result.stdout)
+                    reason = i18n.stored(detail["problem"], detail["i18n"].get("problem"))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    pass
+            if attempt < 11:
+                await asyncio.sleep(5)
+        if passed:
+            continue
+        raise IngressError(
+            tr(
+                "TCP ingress for {service} at {endpoint} failed: {reason}",
+                service=service.name,
+                endpoint=ingress.endpoint(bind, port.container),
+                reason=reason,
+            )
+        )
 
 
 PROBE_IMAGE = "docker.io/curlimages/curl:8.16.0"

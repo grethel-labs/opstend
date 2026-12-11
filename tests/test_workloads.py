@@ -75,7 +75,10 @@ def test_internal_workload_gets_internal_network_and_ingress_forwarder():
     assert "--cap-drop=ALL" in run and "--userns=auto" in run and "--publish" not in run
     assert any("ADMIN_TOKEN" in x for x in run)
     forwarder = next(a for a in argvs if "vault-in-80" in a)
-    assert "10.0.0.5:80:80/tcp" in forwarder and "TCP:app:80" in forwarder
+    assert "10.0.0.5:80:80/tcp" in forwarder
+    config = next(step for step in plan if step.secret == "opstend-vault-in-80-config")
+    assert "server app app:80" in config.stdin_text
+    assert any(arg.startswith(f"{config.secret},type=mount,") for arg in forwarder)
     secret = next(c for c in plan if c.stdin_secret)
     assert secret.stdin_secret == "s1" and "s1" not in " ".join(secret.argv)
 
