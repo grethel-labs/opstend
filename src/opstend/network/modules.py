@@ -118,12 +118,15 @@ async def collect(rt: Runtime, snapshot: dict[str, dict[str, Any]]) -> None:
             "origin": origin_of(rt, source), "ok": exc is None,
             "problem": problem_of(exc).value if exc is not None else None,
             "gaps": list(snap.gaps) if snap is not None else [],
+            "capabilities": sorted(source.actions),
             "counts": _counts(used) if used is not None else {},
             "kept": exc is not None and used is not None,
             "deprecated_key": "integrations.unifi" if source.id in deprecated else None,
         }  # fmt: skip
         if source.type == SOURCE:
             entry["host_id"] = getattr(source, "host_id", None)
+        if source.type == "unifi":
+            entry["official"] = getattr(source, "official", False)
         old = before.get(source.id) or {}
         same = {k: v for k, v in old.items() if k != "since"} == entry
         entry["since"] = old.get("since") if same and old.get("since") else now
@@ -191,6 +194,9 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
         out[sid]["address"] = (doc.get("values") or {}).get("url") or (doc.get("values") or {}).get(
             "address"
         )
+        for key in ("capabilities", "official"):
+            if key in doc:
+                out[sid].setdefault(key, doc[key])
     for doc in routers(rt):
         sid = f"{SOURCE}:{doc['host_id']}"
         out.setdefault(sid, {
@@ -201,8 +207,11 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
     for entry in out.values():
         kind = kinds.get(entry["type"], {})
         entry["kind"] = entry["type"]  # what earlier versions called it
-        entry["capabilities"] = kind.get("actions", [])
+        entry.setdefault("capabilities", kind.get("actions", []))
         entry["about"] = {k: kind.get(k) for k in ("label", "standard", "reads", "actions",
                                                     "tested", "official")}  # fmt: skip
+        entry["about"]["actions"] = entry["capabilities"]
+        if "official" in entry:
+            entry["about"]["official"] = entry["official"]
     order = {t: i for i, t in enumerate((*source_types.TYPES, SOURCE))}
     return sorted(out.values(), key=lambda e: (order.get(e["type"], 9), str(e.get("name"))))

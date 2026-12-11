@@ -74,30 +74,49 @@ def types() -> dict[str, SourceType]:
     from opstend.network.sources.openwrt import OpenWrt
     from opstend.network.sources.opnsense import Opnsense
     from opstend.network.sources.snmp import SnmpSource
+    from opstend.network.sources.unifi_api import UnifiApi
 
     v3 = ("version", "3")
     return {
         "unifi": SourceType(
             "unifi",
             "UniFi",
-            tr("the UniFi controller's private API (a deviation)"),
-            Unifi.reads,
-            Unifi.actions,
+            tr("UniFi Network Integration API with optional private API features"),
+            Unifi.reads | UnifiApi.reads,
+            Unifi.actions | UnifiApi.actions,
             (
                 _url("https://192.0.2.1"),
+                FieldSpec(
+                    "unifi_auth",
+                    tr("Authentication"),
+                    "choice",
+                    default="api_key",
+                    choices=("api_key", "password"),
+                ),
                 FieldSpec(
                     "username",
                     tr("User"),
                     required=True,
                     help=tr("A local account with the least role your features need"),
+                    when=("unifi_auth", "password"),
                 ),
-                FieldSpec("password", tr("Password"), "secret", True),
+                FieldSpec(
+                    "password", tr("Password"), "secret", True, when=("unifi_auth", "password")
+                ),
+                FieldSpec("api_key", tr("API key"), "secret", True, when=("unifi_auth", "api_key")),
+                FieldSpec(
+                    "unifi_private",
+                    tr("Include private UniFi API features"),
+                    "bool",
+                    default=False,
+                    when=("unifi_auth", "api_key"),
+                ),
                 FieldSpec("unifi_site", tr("Site in the controller"), default="default"),
                 FieldSpec("unifi_os", tr("UniFi OS console"), "bool", default=True),
             ),
-            tr("Tested against recorded answers; changes were never tried on real UniFi hardware."),
+            tr("Tested against recorded and documented API responses."),
             official=False,
-            secrets=("password",),
+            secrets=("password", "api_key"),
         ),
         "snmp": SourceType(
             "snmp",
@@ -228,6 +247,12 @@ def slug(text: str) -> str:
 def missing(kind: SourceType, values: dict[str, Any], secrets: dict[str, str]) -> list[str]:
     """Required fields that are empty (only those shown for the values given)."""
     out = []
+    if (
+        kind.type == "unifi"
+        and "unifi_auth" not in values
+        and ("username" in values or "password" in secrets)
+    ):
+        values = {**values, "unifi_auth": "password"}
     for f in kind.fields:
         if f.when and str(values.get(f.when[0], _default(kind, f.when[0]))) != f.when[1]:
             continue
@@ -258,12 +283,27 @@ def build(
     from opstend.network.sources.openwrt import OpenWrt
     from opstend.network.sources.opnsense import Opnsense
     from opstend.network.sources.snmp import Credentials, SnmpSource
+    from opstend.network.sources.unifi_api import UnifiApi
 
     def v(key: str, default: Any = "") -> Any:
         value = values.get(key)
         return default if value in (None, "") else value
 
     if type_ == "unifi":
+        auth = v("unifi_auth", "api_key" if secrets.get("api_key") else "password")
+        if (
+            auth not in ("password", "api_key")
+            or (auth == "api_key" and (not secrets.get("api_key") or secrets.get("password")))
+            or (auth == "password" and secrets.get("api_key"))
+        ):
+            raise ValueError("Choose one UniFi authentication method")
+        if auth == "api_key":
+            return UnifiApi(
+                source_id, name, str(v("url")), secrets["api_key"],
+                controller_site=str(v("unifi_site", "default")),
+                unifi_os=bool(v("unifi_os", True)), private_api=v("unifi_private", False) is True,
+                cert_pem=cert_pem, site=site, transport=transport,
+            )  # fmt: skip
         return Unifi(
             str(v("url")), str(v("username")), secrets.get("password", ""),
             site=str(v("unifi_site", "default")), unifi_os=bool(v("unifi_os", True)),

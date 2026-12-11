@@ -1,0 +1,19 @@
+{
+  "_note": "Hand-written from the UniFi Network Integration API documentation. The IDs and network addresses are examples.",
+  "sites": [{"id":"00000000-0000-4000-8000-000000000001","internalReference":"default","name":"Home"}],
+  "devices": [
+    {"id":"00000000-0000-4000-8000-000000000010","macAddress":"02:00:00:00:00:10","name":"Gateway","features":["gateway"],"state":"ONLINE"},
+    {"id":"00000000-0000-4000-8000-000000000011","macAddress":"02:00:00:00:00:11","name":"Switch","features":["switching"],"state":"ONLINE"}
+  ],
+  "devices/00000000-0000-4000-8000-000000000010":{"id":"00000000-0000-4000-8000-000000000010","interfaces":{}},
+  "devices/00000000-0000-4000-8000-000000000011":{
+    "id":"00000000-0000-4000-8000-000000000011",
+    "interfaces":{"ports":[{"idx":1,"state":"UP","speedMbps":1000,"maxSpeedMbps":1000,"poe":{"enabled":true}}]},
+    "uplink":{"deviceId":"00000000-0000-4000-8000-000000000010"}
+  },
+  "clients":[{"id":"00000000-0000-4000-8000-000000000020","macAddress":"02:00:00:00:00:20","name":"Printer","type":"WIRED","ipAddress":"192.0.2.20"}],
+  "networks":[{"id":"00000000-0000-4000-8000-000000000030","name":"IoT","vlanId":30}],
+  "networks/00000000-0000-4000-8000-000000000030":{"id":"00000000-0000-4000-8000-000000000030","ipv4Configuration":{"hostIpAddress":"192.0.2.1","prefixLength":24}},
+  "firewall/zones":[{"id":"00000000-0000-4000-8000-000000000040","name":"Internal"}],
+  "firewall/policies":[{"id":"00000000-0000-4000-8000-000000000050","name":"Guest isolation","action":{"type":"BLOCK"},"source":{"zoneId":"00000000-0000-4000-8000-000000000040"},"destination":{"zoneId":"00000000-0000-4000-8000-000000000041"},"enabled":true,"index":4}]
+}

@@ -70,7 +70,8 @@ when the source is added; answers are read as data, never followed as redirects.
 | OPNsense | the official **OPNsense REST API** (HTTP Basic with an API key and secret), JSON | read only; tested in a virtual machine on OPNsense 26.7 and against answers recorded there. OPNsense has no read-only API privileges for rules, NAT, VLANs and DHCP; OpsTend only sends `GET` |
 | OpenWrt | **ubus over HTTP**: JSON-RPC 2.0 to rpcd through uhttpd (`POST /ubus`, `session login`), as LuCI uses it; the calls an rpcd ACL allows | read only; tested in a virtual machine on OpenWrt 25.12.6 and against answers recorded there |
 | MikroTik | the official **RouterOS v7 REST API** (`/rest`, HTTP Basic over HTTPS), JSON | read only; tested in a virtual machine on RouterOS 7.24.7 (CHR) and against answers recorded there |
-| UniFi | the controller's **private API** (`/api/s/<site>`, cookie sign-in) | **Deviation.** Ubiquiti documents an official Network API with API keys; it does not offer firewall rules and port profiles, which OpsTend reads and changes, so OpsTend uses the private API the controller's own app uses. It can change with any controller update. Tested against recorded answers; changes were not tried on real UniFi hardware |
+| UniFi, official API | [official local Network Integration API](https://developer.ui.com/network/v10.6.109/gettingstarted), HTTPS and `X-API-Key` | reads ports, uplinks, clients, networks, and zone-based firewall policy summaries; restart and PoE cycle. Policies are shown by zone because their full filters cannot be represented in OpsTend's path evaluator. Read on real hardware; writes contract-tested |
+| UniFi, optional private API | controller web UI API (`/api/s/<site>`); local `X-API-Key` where supported on UniFi OS, or a session cookie with CSRF | **Deviation.** Retains LLDP, port profiles, firmware updates and client blocking. Write actions have not been verified on real UniFi hardware |
 
 ## Slot contracts
 
@@ -395,6 +396,6 @@ update"), and the application is not given a shared key instead.
 ## Not built
 
 **WebAuthn** passkeys; **ACME** certificates for OpsTend's own web app (published
-applications have them); UniFi through Ubiquiti's official Network API; changes to
+applications have them); changes to
 network devices through SNMP, OPNsense, OpenWrt or MikroTik; SNMP traps. See the
 [roadmap](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).

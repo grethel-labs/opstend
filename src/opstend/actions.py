@@ -2368,7 +2368,7 @@ class LiveBackend:
                 if self.images is not None:  # images built from source come along first
                     await self.images.ensure_workload(wl, host_id)
                 plan = podman_plan(wl, wl.bind(host.address), devices, peers)
-                await manager.execute(plan, runner, self.vault)
+                await manager.execute(plan, runner, self.vault, host_name=host.name)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
                 doc["tests"] = await manager.smoke_tests(checked, runner)
             except Exception as exc:
@@ -2589,7 +2589,7 @@ class LiveBackend:
                         continue
                 kept.append(cmd)
             plan = kept
-        await manager.execute(plan, runner, self.vault)
+        await manager.execute(plan, runner, self.vault, host_name=host.name)
 
     async def _start_app(self, wl: Any) -> bool:
         """Start an application again, or deploy it again where its containers are gone

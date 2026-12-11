@@ -1,4 +1,11 @@
 {
+ "APT could not refresh the package index because a configured repository refused access. Check the repository credentials or subscription on the host, then retry setup.": "APT no pudo actualizar el índice de paquetes porque un repositorio configurado denegó el acceso. Comprueba en el equipo las credenciales o la suscripción del repositorio y vuelve a intentar la configuración.",
+ "APT could not refresh the package index. Check the configured repositories, their signing keys and the host's network access, then retry setup.": "APT no pudo actualizar el índice de paquetes. Comprueba los repositorios configurados, sus claves de firma y el acceso a la red del equipo. Luego vuelve a intentar la configuración.",
+ "The host could not install Podman or its container DNS dependency. Check the host's package manager and configured repositories, then retry setup.": "El equipo no pudo instalar Podman o su dependencia de DNS para contenedores. Comprueba el gestor de paquetes y los repositorios configurados en el equipo y vuelve a intentar la configuración.",
+ "The host has no supported package manager. Install Podman and aardvark-dns on the host or choose another host, then retry setup.": "El equipo no tiene un gestor de paquetes compatible. Instala Podman y aardvark-dns en el equipo o elige otro y vuelve a intentar la configuración.",
+ "Run sudo opstend prepare-containers on the host to see the failure, fix it, then retry setup.": "Ejecuta sudo opstend prepare-containers en el equipo para ver el error. Corrígelo y vuelve a intentar la configuración.",
+ "Container preparation on {host} failed. {problem}": "Falló la preparación de contenedores en {host}. {problem}",
+ "this host": "este equipo",
  "'latest' changes silently; OpsTend pins the digest": "'latest' cambia sin avisar; OpsTend fija el digest",
  ", public": ", público",
  "1 problem open": "1 problema abierto",
@@ -3829,5 +3836,8 @@
  "A local language model as a service of its own (llama.cpp on the CPU), used by the AI gateway on any host of the fleet.": "Un modelo de lenguaje local como servicio independiente (llama.cpp en la CPU), disponible para la pasarela de IA en cualquier host de la flota.",
  "Let the gateway add and remove models": "Permitir que la pasarela añada y elimine modelos",
  "Takes the client's name as its argument and prints its key on the first line, once. The model server restarts to take it. OpsTend runs it for the gateway.": "Recibe el nombre del cliente y muestra su clave una sola vez en la primera línea. El servidor de modelos se reinicia para cargarla. OpsTend ejecuta la acción para la pasarela.",
- "Takes the client's name as its argument. The model server restarts; no other key is touched. A name without a key is no error.": "Recibe el nombre del cliente. El servidor de modelos se reinicia. Las demás claves siguen siendo válidas. Un nombre sin clave no produce un error."
+ "Takes the client's name as its argument. The model server restarts; no other key is touched. A name without a key is no error.": "Recibe el nombre del cliente. El servidor de modelos se reinicia. Las demás claves siguen siendo válidas. Un nombre sin clave no produce un error.",
+ "UniFi Network Integration API with optional private API features": "API de integración de UniFi Network con funciones privadas opcionales",
+ "Include private UniFi API features": "Incluir funciones de la API privada de UniFi",
+ "Tested against recorded and documented API responses.": "Probado con respuestas registradas y documentadas de la API."
 }

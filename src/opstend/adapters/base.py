@@ -72,7 +72,7 @@ class Unsupported(RuntimeError):
         super().__init__(f"{platform} does not support {feature} for this guest")
 
 
-def pinned_context(pem: str | None) -> ssl.SSLContext | bool:
+def pinned_context(pem: str | None, *, legacy_self_signed: bool = False) -> ssl.SSLContext | bool:
     """TLS context that trusts exactly the certificate the operator confirmed.
 
     Proxmox and UniFi ship self-signed certificates. During adoption OpsTend
@@ -83,5 +83,19 @@ def pinned_context(pem: str | None) -> ssl.SSLContext | bool:
         return True  # system trust store
     ctx = ssl.create_default_context(cadata=pem)
     ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    if legacy_self_signed:
+        from cryptography import x509
+
+        # Older UniFi consoles can present a self-signed v3 certificate with no
+        # basic constraints. OpenSSL strict mode rejects that pinned anchor.
+        # Apply the compatibility flag only to that single, explicitly pinned certificate.
+        certificates = x509.load_pem_x509_certificates(pem.encode())
+        if len(certificates) == 1:
+            certificate = certificates[0]
+            try:
+                certificate.extensions.get_extension_for_class(x509.BasicConstraints)
+            except x509.ExtensionNotFound:
+                if certificate.subject == certificate.issuer:
+                    ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
     ctx.check_hostname = False  # the pinned certificate is the identity
     return ctx
