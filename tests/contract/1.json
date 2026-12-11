@@ -92,6 +92,16 @@
    "required": [],
    "body": []
   },
+  "GET /api/catalog/discovery": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/catalog/discovery/repository": {
+   "required": [
+    "query:url"
+   ],
+   "body": []
+  },
   "GET /api/catalog/{adapter_id}": {
    "required": [
     "path:adapter_id"
@@ -413,6 +423,14 @@
   "MCP cluster_status": {
    "required": [],
    "body": []
+  },
+  "MCP discover_software": {
+   "required": [],
+   "body": [
+    "public",
+    "purpose",
+    "query"
+   ]
   },
   "MCP explain_network_path": {
    "required": [
@@ -1454,7 +1472,8 @@
    ],
    "body": [
     "alias",
-    "app"
+    "app",
+    "since"
    ]
   },
   "POST /api/workloads/{workload_id}/emergency/remove": {

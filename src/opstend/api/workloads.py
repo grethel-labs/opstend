@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import vulndata
 from opstend.api.names import by_id_or_name
+from opstend.builder import discovery
 from opstend.builder import draft as draft_rules
 from opstend.builder import image as image_build
 from opstend.builder.built import containerfile_path, needs_build
@@ -258,6 +259,42 @@ def routes(
             {**localized(a.model_dump(mode="json")), "installed": a.id in installed}
             for a in sorted(rt.adapters().values(), key=lambda a: (a.status != "curated", a.name))
         ]
+
+    public_discovery = discovery.Discovery()
+
+    @app.get("/api/catalog/discovery")
+    async def discover_software(
+        purpose: discovery.Purpose | None = None,
+        query: str = "",
+        public: bool = False,
+        _: Any = Depends(viewer),
+    ) -> dict[str, Any]:
+        """Compare catalog choices and optionally public GitHub repositories. The local
+        query never leaves OpsTend. Public lookup sends only the selected generic purpose.
+        These candidates have not been scanned as installation artifacts.
+        """
+        local = discovery.catalog(rt.adapters().values(), purpose, query[:120])
+        remote, complete = (
+            await public_discovery.lookup(purpose) if public and purpose else ([], None)
+        )
+        return dump({"catalog": local, "repositories": remote, "public_complete": complete})
+
+    @app.get("/api/catalog/discovery/repository")
+    async def repository_candidate(url: str, _: Any = Depends(operator)) -> dict[str, Any]:
+        """Resolve a public GitHub repository by its complete URL. This reads metadata
+        from GitHub and does not download the repository or change the fleet.
+        """
+        try:
+            candidate = await public_discovery.repository(url)
+        except httpx.HTTPError as exc:
+            raise HTTPException(503, tr("Repository not found or not public")) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                422, tr("Only https://github.com/<owner>/<repo> URLs are supported yet")
+            ) from exc
+        if not candidate:
+            raise HTTPException(404, tr("Repository not found or not public"))
+        return dump(candidate)
 
     @app.get("/api/catalog/{adapter_id}")
     async def adapter(adapter_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
