@@ -3827,5 +3827,7 @@
  "Takes the client's name as its argument. The model server restarts; no other key is touched. A name without a key is no error.": "Recibe el nombre del cliente. El servidor de modelos se reinicia. Las demás claves siguen siendo válidas. Un nombre sin clave no produce un error.",
  "UniFi Network Integration API with optional private API features": "API de integración de UniFi Network con funciones privadas opcionales",
  "Include private UniFi API features": "Incluir funciones de la API privada de UniFi",
- "Tested against recorded and documented API responses.": "Probado con respuestas registradas y documentadas de la API."
+ "Tested against recorded and documented API responses.": "Probado con respuestas registradas y documentadas de la API.",
+ "Approved Hugging Face model repositories": "Repositorios de modelos aprobados de Hugging Face",
+ "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY o OWNER/REPOSITORY@REVISION, separados por comas. Las revisiones encontradas se muestran para su revisión."
 }
