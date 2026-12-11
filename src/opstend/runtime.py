@@ -102,6 +102,7 @@ from opstend.network import modules as network_modules
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
 from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
+from opstend.security.catalog import CatalogAssessment
 from opstend.selfmanage import island as island_mode
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
@@ -341,6 +342,7 @@ class Runtime:
             demo=self.demo,
         )
         self.catalog_trials.register(self.registry)
+        self.catalog_assessment = CatalogAssessment(self)
         self.backend.builds = self.builds
         self.backend.images = self.images
         self.backend.remove_node = self.remove_node
