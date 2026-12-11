@@ -1,4 +1,13 @@
 {
+ "Paste the JSON plan produced by the identity service.": "Collez le plan JSON produit par le service d’identité.",
+ "The identity plan must have one enabled OIDC application for an OpsTend callback.": "Le plan doit contenir exactement une application OIDC active avec une adresse de retour OpsTend.",
+ "The OIDC application in the identity plan has invalid settings.": "Les paramètres de l’application OIDC du plan d’identité sont invalides.",
+ "Replace or clear the previous client secret when changing the provider or client ID.": "Remplacez ou effacez l’ancien secret client lors d’un changement de fournisseur ou d’identifiant client.",
+ "Fill from an identity plan": "Remplir depuis un plan d’identité",
+ "Identity plan (JSON)": "Plan d’identité (JSON)",
+ "Fill settings": "Remplir les paramètres",
+ "Identity settings filled. Review the groups before saving.": "Paramètres d’identité remplis. Vérifiez les groupes avant d’enregistrer.",
+ "Clear the previous client secret": "Effacer l’ancien secret client",
  "Choose an installed production application that is running or stopped.": "Choisissez une application de production installée, en marche ou arrêtée.",
  "Scoped maintenance is available for ordinary catalog applications.": "La maintenance à portée limitée est disponible pour les applications ordinaires du catalogue.",
  "This request ID already belongs to a different operation.": "Cet identifiant de requête est déjà associé à une autre opération.",

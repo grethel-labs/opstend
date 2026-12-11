@@ -117,11 +117,30 @@ function OidcSettings() {
   const { data, reload } = useData<Oidc>("/api/identity/oidc", []);
   const [form, setForm] = useState<Oidc | null>(null);
   const [secret, setSecret] = useState("");
+  const [clearSecret, setClearSecret] = useState(false);
+  const [plan, setPlan] = useState("");
   const [mine, setMine] = useState("");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   if (!data) return <Loading />;
   const f = form ?? data;
   const set = (patch: Partial<Oidc>) => setForm({ ...f, ...patch });
+  const differentClient = f.issuer.trim().replace(/\/+$/, "") !== data.issuer || f.client_id !== data.client_id;
+  async function importPlan() {
+    setNote(null);
+    try {
+      const draft = await api.post<Pick<Oidc, "issuer" | "client_id" | "scopes">>("/api/identity/oidc/handoff", { plan_json: plan });
+      const changed = draft.issuer !== f.issuer || draft.client_id !== f.client_id;
+      if (changed) {
+        set({ ...draft, enabled: false, admins: [], operators: [], viewers: [], groups_claim: "groups", ca_pem: draft.issuer === f.issuer ? f.ca_pem : null });
+        setSecret("");
+        setClearSecret(false);
+      } else set(draft);
+      setPlan("");
+      setNote({ ok: true, text: t("Identity settings filled. Review the groups before saving.") });
+    } catch (e) {
+      setNote({ ok: false, text: String((e as Error).message) });
+    }
+  }
   const settings = () => { const { has_secret: _h, callbacks: _c, ...rest } = f; return rest; };
   async function test() {
     setNote(null);
@@ -131,8 +150,8 @@ function OidcSettings() {
   async function save() {
     setNote(null);
     try {
-      await api.put("/api/identity/oidc", { settings: settings(), client_secret: secret || null, your_password: mine });
-      setSecret(""); setMine(""); setForm(null); reload();
+      await api.put("/api/identity/oidc", { settings: settings(), client_secret: secret || (clearSecret && differentClient ? "" : null), your_password: mine });
+      setSecret(""); setClearSecret(false); setMine(""); setForm(null); reload();
       setNote({ ok: true, text: t("Saved.") });
     } catch (e) {
       setNote({ ok: false, text: String((e as Error).message) });
@@ -140,13 +159,24 @@ function OidcSettings() {
   }
   return (
     <Card title={t("Sign in with your identity provider")} sub={t("OpenID Connect, for example authentik, Keycloak, Zitadel or Microsoft Entra ID. Groups decide the role; local accounts keep working, so one local administrator stays the way back in.")}>
-      <form className="stack" data-testid="oidc-settings" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <details className="stack" data-zorec="oidc-import" data-zorec-private>
+        <summary>{t("Fill from an identity plan")}</summary>
+        <label className="lbl">{t("Identity plan (JSON)")}
+          <textarea className="field mono" rows={4} maxLength={128000} value={plan} onChange={(e) => setPlan(e.target.value)} />
+        </label>
+        <button type="button" className="btn" disabled={!plan.trim()} onClick={importPlan}>{t("Fill settings")}</button>
+      </details>
+      <form className="stack" data-testid="oidc-settings" data-zorec-manual onSubmit={(e) => { e.preventDefault(); save(); }}>
         <label className="chk"><input type="checkbox" name="oidc-enabled" checked={f.enabled} onChange={(e) => set({ enabled: e.target.checked })} />{t("Offer it on the sign-in page")}</label>
         <label className="lbl">{t("Address of the provider (issuer)")}<input className="field" name="oidc-issuer" placeholder="https://auth.example/application/o/opstend" value={f.issuer} onChange={(e) => set({ issuer: e.target.value })} /></label>
         <div className="row wrap">
           <label className="lbl" style={{ flex: 1, minWidth: 200 }}>{t("Client id")}<input className="field" name="oidc-client-id" value={f.client_id} onChange={(e) => set({ client_id: e.target.value })} /></label>
           <label className="lbl" style={{ flex: 1, minWidth: 200 }}>{t("Client secret (if the provider gives one)")}<input className="field" type="password" name="oidc-secret" autoComplete="off" value={secret} placeholder={data.has_secret ? t("unchanged") : ""} onChange={(e) => setSecret(e.target.value)} /></label>
         </div>
+        {data.has_secret && differentClient && !secret && <label className="chk">
+          <input type="checkbox" checked={clearSecret} onChange={(e) => setClearSecret(e.target.checked)} />
+          {t("Clear the previous client secret")}
+        </label>}
         <div className="stack small">
           <span>{t("Register these addresses at the provider as redirect URIs:")}</span>
           {data.callbacks.map((c) => <code key={c} className="mono">{c}</code>)}
@@ -166,7 +196,7 @@ function OidcSettings() {
         <ConfirmYourself value={mine} onChange={setMine} />
         {note && <div className={note.ok ? "banner ok small" : "banner warn small"}>{note.text}</div>}
         <div className="row">
-          <button className="btn primary">{t("Save")}</button>
+          <button className="btn primary" disabled={data.has_secret && differentClient && !secret && !clearSecret}>{t("Save")}</button>
           <button type="button" className="btn" onClick={test}>{t("Test the connection")}</button>
         </div>
       </form>

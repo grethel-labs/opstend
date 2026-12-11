@@ -383,3 +383,15 @@ def test_zorec_rejects_application_links_with_secrets_or_url_overrides(client):
         )
     )
     assert ask(client, "Guide me through this software setup")["ui"] == []
+
+
+def test_zorec_guides_to_protected_identity_import(client):
+    client.use(
+        Model(
+            asks(("guide_identity_provider", {})),
+            Reply("Fill in identity settings from the identity plan in the form.", "m"),
+        )
+    )
+    navigate, highlight = ask(client, "Connect our central identity provider")["ui"]
+    assert navigate["target"] == "#/settings?tab=users"
+    assert highlight["target"] == "oidc-import"

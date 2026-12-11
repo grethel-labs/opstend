@@ -123,6 +123,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/security/scan` | operator | Ask for a security scan now instead of waiting for the next one (every six hours) |
 | `GET /api/identity/oidc` | admin | How signing in with an identity provider is set up, without the client secret, and the callback addresses to register there |
 | `PUT /api/identity/oidc` | admin (web app only) | Change how people sign in with an identity provider |
+| `POST /api/identity/oidc/handoff` | admin | Prepare sign-in form values from an identity service JSON plan for a registered OpsTend callback |
 | `POST /api/identity/oidc/test` | admin | Read the provider's discovery document and keys with these settings |
 | `GET /api/island` | viewer | Whether this node is cut off from the cluster (`active`, since when, how old its data is), what its automation rules let it do for its own machine meanwhile, its applications, and its journal (newest first) |
 | `POST /api/island/apps/{workload_id}/restart` | operator | While cut off: restart an application of this machine, or deploy it again from its stored definition if parts are missing, then check it |
@@ -586,6 +587,20 @@ Body (`Change`):
 | `settings` | object | **required** |  |
 | `client_secret` | string |  |  |
 | `your_password` | string |  |  |
+
+### `POST /api/identity/oidc/handoff`
+
+Prepare sign-in form values from an identity service JSON plan for a registered
+OpsTend callback. This does not save settings or contact the identity provider.
+Configure group roles and any secret in the protected settings form.
+
+Role: **admin**.
+
+Body (`Handoff`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `plan_json` | string | **required** |  |
 
 ### `POST /api/identity/oidc/test`
 
