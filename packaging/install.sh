@@ -164,7 +164,12 @@ ac218efd4ecbc5f08878146003ee5f2c96a837e43e89a973dd5b681d2430e53c uv-riscv64gc-un
 0b4bb8c6003acb8aca89696d9a10edd310b7336d3f30aa77a59ecfd0b39385af uv-s390x-unknown-linux-gnu.tar.gz
 5acfd9177cfecf0bf87578f059728215ccc884388988f55f7a65041b57387d91 uv-x86_64-unknown-linux-gnu.tar.gz
 61fb26dabc4f0cf1d050fc6c67d40e43e4fae2994af21ebc1e050b233bf2b5ed uv-x86_64-unknown-linux-musl.tar.gz"
+# The unprivileged services execute the release and its interpreter from here.
+SAVED_UMASK="$(umask)"
+umask 022
 mkdir -p "$PREFIX/bin" "$PREFIX/releases" "$PREFIX/python"
+chmod 0755 "$PREFIX" "$PREFIX/bin" "$PREFIX/releases"
+install -d -m 0700 "$PREFIX/cache"
 if [ ! -x "$PREFIX/bin/uv" ]; then
   # A fixed uv, checked against the checksums its makers published for it.
   curl -fsSL -o "$TMP/uv.tar.gz" "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$UVTRIPLE.tar.gz"
@@ -268,6 +273,9 @@ if [ -f "$TMP/${WHEEL:-}" ]; then
   mkdir -p "$REL/wheel"; rm -f "$REL/wheel"/opstend-*.whl
   install -m 0644 "$TMP/$WHEEL" "$REL/wheel/$WHEEL"
 fi
+# Repair runtime files created by an earlier installer with a restrictive umask.
+chmod -R a+rX "$REL" "$PREFIX/python"
+umask "$SAVED_UMASK"
 PREV="$(readlink "$PREFIX/current" 2>/dev/null || true)"
 ln -sfn "$REL" "$PREFIX/current.new" && mv -T "$PREFIX/current.new" "$PREFIX/current"
 # The command `opstend`, always the active release. Some distributions let sudo look
@@ -327,11 +335,13 @@ fi
 if [ ! -f "$CONF/tls.key" ]; then
   # Names the host's addresses too, so that programs (not only browsers) accept it.
   "$REL/bin/python" -m opstend.webtls "$CONF" "${ADDR:-}"
-  chown root:opstend "$CONF/tls.key" "$CONF/tls.crt"; chmod 0640 "$CONF/tls.key"
 fi
+chown root:opstend "$CONF/tls.key" "$CONF/tls.crt"
+chmod 0640 "$CONF/tls.key" "$CONF/tls.crt"
 
 if [ -n "$JOIN" ]; then
-  printf '%s\n' "$JOIN" > "$CONF/secrets/join-token"; chmod 0600 "$CONF/secrets/join-token"
+  (umask 077; printf '%s\n' "$JOIN" > "$CONF/secrets/join-token")
+  chmod 0600 "$CONF/secrets/join-token"
   chown opstend "$CONF/secrets/join-token"
 fi
 

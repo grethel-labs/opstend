@@ -89,3 +89,22 @@ def test_the_installer_gives_up_on_a_new_release_that_does_not_answer_in_time():
     loop = text.split("ok=no\n", 1)[1].split("\ndone\n", 1)[0]
     check = re.search(r"curl [^;]*https://127\.0\.0\.1:8443/api/session", loop).group(0)
     assert "--max-time" in check or re.search(r"(^| )-m ", check), check
+
+
+def test_installer_repairs_existing_tls_permissions_without_rotating_the_pair(tmp_path):
+    cert, key = tmp_path / "tls.crt", tmp_path / "tls.key"
+    for path in (cert, key):
+        path.write_text(path.name)
+        path.chmod(0o600)
+    config_block = (
+        'if [ ! -f "$CONF/tls.key" ]; then\n'
+        + INSTALLER.read_text()
+        .split('if [ ! -f "$CONF/tls.key" ]; then\n', 1)[1]
+        .split('\nif [ -n "$JOIN" ]; then', 1)[0]
+    )
+    # The test account cannot assign the installer files to the service account.
+    script = 'set -eu; CONF="$1"; chown() { test "$1" = root:opstend; };\n' + config_block
+    subprocess.run(["sh", "-c", script, "test", str(tmp_path)], check=True)  # noqa: S607
+    for path in (cert, key):
+        assert path.stat().st_mode & 0o777 == 0o640
+        assert path.read_text() == path.name
