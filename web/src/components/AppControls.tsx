@@ -77,11 +77,11 @@ export function AppSettings({ workload, specs, values, onStart }: {
                 <><input className="field" type="password" autoComplete="new-password" name={`change-${s.name}`} placeholder={t("unchanged")} value={secrets[s.name] ?? ""} onChange={(e) => setSecrets({ ...secrets, [s.name]: e.target.value })} />
                   <span className="help">{t("Some software reads a password only at its first start; then change it in the software itself.")}</span></>
               ) : s.type === "boolean" ? (
-                <input type="checkbox" name={`change-${s.name}`} checked={isOn(value(s))} onChange={(e) => set(s.name, e.target.checked)} />
+                <input type="checkbox" name={`change-${s.name}`} data-zorec={`application-setting-${workload}-${s.name}`} data-zorec-kind="boolean" checked={isOn(value(s))} onChange={(e) => set(s.name, e.target.checked)} />
               ) : s.type === "select" ? (
-                <select className="field" name={`change-${s.name}`} value={String(value(s))} onChange={(e) => set(s.name, e.target.value)}>{s.options.map((o) => <option key={o}>{o}</option>)}</select>
+                <select className="field" name={`change-${s.name}`} data-zorec={`application-setting-${workload}-${s.name}`} data-zorec-kind="select" value={String(value(s))} onChange={(e) => set(s.name, e.target.value)}>{s.options.map((o) => <option key={o}>{o}</option>)}</select>
               ) : (
-                <input className="field" name={`change-${s.name}`} value={String(value(s))} onChange={(e) => set(s.name, e.target.value)} />
+                <input className="field" name={`change-${s.name}`} data-zorec={`application-setting-${workload}-${s.name}`} data-zorec-kind={s.type} value={String(value(s))} onChange={(e) => set(s.name, e.target.value)} />
               )}
             </label>
           ))}

@@ -159,7 +159,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/rollouts` | operator | Preview a rollout job for all or the given update targets |
 | `GET /api/jobs` | viewer | Jobs, newest first |
 | `POST /api/jobs` | operator | Preview a job from registered actions |
-| `POST /api/application-operations` | operator | Request a scoped start, stop, restart or backup job by exact application ID |
+| `POST /api/application-operations` | operator | Request a scoped start, stop, restart, backup or configuration job by exact application ID |
 | `GET /api/jobs/{job_id}` | viewer | One job with its steps and audit events |
 | `POST /api/jobs/{job_id}/approve` | operator | Approve a previewed job; it runs on the cluster leader |
 | `POST /api/jobs/{job_id}/reject` | operator | Reject a job that waits for approval |
@@ -1765,7 +1765,7 @@ Role: **viewer**.
 
 ### `POST /api/application-operations`
 
-Request a scoped start, stop, restart or backup job by exact application ID.
+Request a scoped start, stop, restart, backup or configuration job by exact application ID.
 Requires an operator token with that application and operation granted. Reuse
 the same request ID to retrieve the original job, even after it has finished.
 In Full automation, policy may schedule it. Otherwise a person approves it.
@@ -1777,8 +1777,9 @@ Body (`opstend__workloads__operations__Request`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `application` | string | **required** |  |
-| `operation` | `start` \\| `stop` \\| `restart` \\| `backup` | **required** |  |
+| `operation` | `start` \\| `stop` \\| `restart` \\| `backup` \\| `configure` | **required** |  |
 | `request_id` | string | **required** |  |
+| `settings` | map to string \\| integer \\| number \\| boolean |  |  |
 
 ### `POST /api/deploy/analyze`
 
