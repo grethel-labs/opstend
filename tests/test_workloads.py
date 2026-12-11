@@ -757,3 +757,52 @@ def test_a_failed_preparation_says_what_failed_without_a_traceback(monkeypatch, 
     assert cli.main(["prepare-containers"]) == 1
     err = capsys.readouterr().err
     assert "Unable to locate package podman" in err and "Traceback" not in err
+
+
+async def test_container_preparation_reports_repository_access_and_can_be_retried(
+    monkeypatch, capsys
+):
+    import subprocess
+
+    from opstend import cli
+    from opstend.adapters.runner import Result, Runner
+    from opstend.workloads import hostprep, manager
+    from opstend.workloads.plan import OPSTEND, Command
+
+    allowed = False
+    package_calls = []
+
+    def apt(argv, **kwargs):
+        package_calls.append(argv)
+        if "update" in argv and not allowed:
+            raise subprocess.CalledProcessError(
+                100, argv,
+                stderr=b"E: Failed to fetch https://account:secret@repo.example/debian  401 Unauthorized",
+            )  # fmt: skip
+
+    class Agent(Runner):
+        async def run(self, argv, **kwargs):
+            assert argv == [OPSTEND, "prepare-containers"]
+            code = cli.main(argv[1:])
+            output = capsys.readouterr()
+            return Result(argv, code, output.out, output.err)
+
+    monkeypatch.setattr(
+        hostprep.shutil,
+        "which",
+        lambda name: f"/usr/bin/{name}" if name in {"podman", "apt-get"} else None,
+    )
+    monkeypatch.setattr(hostprep, "has_container_dns", lambda: False)
+    monkeypatch.setattr(hostprep.subprocess, "run", apt)
+    monkeypatch.setattr(hostprep, "prepare", lambda: [hostprep.ensure_podman()])
+    agent = Agent()
+    argv = [OPSTEND, "prepare-containers"]
+    plan = [Command(argv, "Prepare the host", check=True)]
+    with pytest.raises(RuntimeError, match=r"cn-test.*APT.*repository refused access") as failure:
+        await manager.execute(plan, agent, None, host_name="cn-test")
+    assert "secret" not in str(failure.value)
+    assert len(package_calls) == 1 and "update" in package_calls[0]
+
+    allowed = True
+    assert await manager.execute(plan, agent, None, host_name="cn-test") == [argv]
+    assert len(package_calls) == 3 and package_calls[-1][-1] == "aardvark-dns"

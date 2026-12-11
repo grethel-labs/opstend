@@ -823,10 +823,16 @@ def pending_job(rt: Runtime) -> dict[str, Any] | None:
     return None
 
 
-def last_job(rt: Runtime) -> dict[str, Any] | None:
-    """The latest job self-management made to set the service up: {id, state}."""
-    job = next((j for j in rt.engine.list() if j.idempotency_key == INSTALL_KEY), None)
-    return {"id": job.id, "state": str(job.state)} if job else None
+def last_job(rt: Runtime, *, skip: str = "") -> dict[str, Any] | None:
+    """The latest setup job from self-management, with any host preparation problem."""
+    job = next(
+        (j for j in rt.engine.list() if j.idempotency_key == INSTALL_KEY and j.id != skip), None
+    )
+    if job is None:
+        return None
+    from opstend.workloads.prep_diagnostics import job_problem
+
+    return {"id": job.id, "state": str(job.state), "host_problem": job_problem(job)}
 
 
 def gap(rt: Runtime) -> dict[str, Any] | None:
@@ -845,6 +851,9 @@ def gap(rt: Runtime) -> dict[str, Any] | None:
     job = pending_job(rt)
     if job is not None and job["state"] == "awaiting_approval":
         then = tr("The job that sets up the vulnerability data service waits for your approval.")
+        previous = last_job(rt, skip=job["id"])
+        if previous is not None and previous["host_problem"]:
+            then = i18n.joined([previous["host_problem"], then], " ")
     elif job is not None:
         then = tr(
             "The vulnerability data service is being set up; its first load can take an hour."
@@ -860,7 +869,7 @@ def gap(rt: Runtime) -> dict[str, Any] | None:
             "Applications, System services, let OpsTend run it or connect your own."
         )
     elif made is not None and made["state"] in ("failed", "rolled_back"):
-        then = tr(
+        then = made["host_problem"] or tr(
             "Setting up the vulnerability data service failed; the job says why. OpsTend "
             "offers it again for your approval."
         )
