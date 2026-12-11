@@ -316,7 +316,8 @@ and the job's preview shows it:
 | --- | --- | --- |
 | a VM or container on a Proxmox VE that OpsTend manages (recognised by its network cards) | a Proxmox snapshot of the guest, `opstend-update-<job>` | rolls the guest back to the snapshot and starts it |
 | openSUSE or SUSE Linux Enterprise with a btrfs root managed by snapper (their default) | a snapper pre and post snapshot, described "OpsTend update" | `snapper rollback` and a reboot |
-| anything else (bare metal without snapper, ZFS or other roots) | none | none: the preview says "No way back on this host: …" before anyone approves |
+| Ubuntu 24.04 with an opted-in ZFSBootMenu layout | a named copy of the pre-update root | select the copy for the next boot and reboot |
+| other hosts | none | none: the preview says "No way back on this host: …" before anyone approves |
 
 The update is followed by a check: if the update asks for a reboot, the machine reboots
 (unless that would leave too few controllers, or the update ran at once outside the
@@ -348,14 +349,34 @@ back its copy of what the cluster decided. So before the snapshot:
 
 The snapshot that stays says in its description to exclude the node as a controller in
 OpsTend before going back to it by hand. snapper leaves `/var`, and so OpsTend's data,
-alone; nothing is lent or stopped there. When Proxmox or snapper cannot take a snapshot (for example on storage without
-snapshots), nothing is changed, the job says why, and for a week the next updates of the
-machine run without a way back, as their preview says. ZFS roots are left out: a running
-root file system cannot be rolled back safely from inside.
+alone; nothing is lent or stopped there. When a snapshot cannot be created, nothing is changed, the job says why, and for a week the next updates of the
+machine run without a way back, as their preview says.
 
 If a machine does not come back after going back to its snapper snapshot, choose that
 snapshot in its boot menu. Within one rollout, a machine whose update proved good keeps
 it when a later machine fails; the job says that what was installed there stays.
+
+#### ZFSBootMenu on Ubuntu 24.04
+
+Prepare the machine using the [Ubuntu ZFSBootMenu guide](https://docs.zfsbootmenu.org/en/v3.1.x/guides/ubuntu/uefi.html).
+The running system must be a dataset named `POOL/ROOT/NAME` with `mountpoint=/` and
+`canmount=noauto`. ZFSBootMenu must boot the pool's `bootfs` by default. Keep
+`/boot`, the operating system and `/var/lib/dpkg` in that dataset. Put
+`/etc/opstend`, `/opt/opstend`, the configured OpsTend data directory,
+`/var/lib/containers` and `/var/lib/opstend-backups` on mounted persistent datasets of
+the same pool outside `POOL/ROOT`. Keep other application data and custom storage
+locations on persistent datasets as well. Verify from the console that the machine
+can boot an alternate environment before enabling OpsTend rollback.
+
+Enable the layout as root with `zfs set org.opstend:rollback=zfsbootmenu POOL`.
+The next inventory read checks the layout. The job preview shows whether a copy
+will be taken. On failure, a reachable agent selects the saved environment and
+OpsTend verifies that the machine boots it. If the agent stays unreachable or a
+reboot is refused, use ZFSBootMenu to select the environment named in the job.
+The update keeps its old environment until the next successful update. A saved
+environment in use and snapshots with dependent datasets are retained.
+The rollback was verified on an Ubuntu lab VM. Physical hardware and unattended
+recovery from an unbootable host are still open.
 
 ### When security updates install
 

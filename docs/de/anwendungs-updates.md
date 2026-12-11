@@ -54,8 +54,7 @@ und `linuxserver/docker-…`. Dann wird der Adapter wie oben gefragt; sonst sagt
 dass das Label ein Paketierungs-Repository nennt.
 
 Jede angebotene Version (außer einem Neubau) zeigt entweder ihre Versionshinweise oder
-warum es keine gibt: keine Quelle, ein Paketierungs-Repository, eine Quelle außerhalb von
-GitHub, ein Repository ohne Releases für diese Versionen, für diese Version noch nicht
+warum es keine gibt: keine Quelle, ein Paketierungs-Repository, eine nicht unterstützte Quelle, ein Repository ohne Releases für diese Versionen, für diese Version noch nicht
 gelesen, oder warum das letzte Nachsehen fehlschlug.
 
 **Welche Releases zu einer Version gehören.** Der Tag eines Releases nennt eine Version
@@ -65,13 +64,13 @@ sie nennt: nach dem Tag `1` kommt `2.0.0`, bis zum Tag `2` reicht jedes `2.x`. B
 acht Releases dazwischen werden die neuesten sieben und das erste nach der laufenden
 Version gezeigt, die übrigen gezählt.
 
-**Wie sie gelesen werden.** Der führende Knoten liest sie, wenn er nach neuen Versionen
-sucht, über GitHubs API (die neuesten 100 Releases). Ohne Konto beantwortet GitHub 60
-Anfragen pro Stunde und Adresse; sind sie aufgebraucht, liest er stattdessen den Atom-Feed
-der Releases, der die neuesten zehn auflistet, und sagt das. Antworten werden sechs Stunden
-lang in `cache/upstream.json` in seinem Datenverzeichnis aufbewahrt (höchstens 400) und
-danach mit ihrem ETag erneut erfragt. Jede Anfrage hat eine Zeitgrenze von 15 Sekunden und
-höchstens 4 MB.
+**Wie sie gelesen werden.** Der führende Knoten liest sie über die Release-APIs von GitHub, GitLab.com und Codeberg.
+GitHub erlaubt ohne Konto 60 Anfragen pro Stunde und Adresse. Danach liest OpsTend die
+zehn neuesten Releases aus dem Atom-Feed. Fehlen den passenden Releases Versionshinweise,
+sucht OpsTend im Hauptverzeichnis des Standard-Branches nach Versionsüberschriften in
+`CHANGELOG.md`, `CHANGES.md` oder `HISTORY.md`. Bis zu 400 Antworten bleiben für sechs
+Stunden in `cache/upstream.json`. GitHub-API-Antworten werden anhand ihres ETags erneut
+geprüft. Jede Anfrage ist auf 15 Sekunden und 4 MB begrenzt.
 
 **Nur reiner Text.** Versionshinweise sind Texte, die andere geschrieben haben. OpsTend
 behält sie als reinen Text (das HTML des Feeds wird zu Text), höchstens 3.000 Zeichen pro
@@ -96,8 +95,11 @@ beim Tag der Version, und zählt eine Lücke einmal. Der Dienst fragt GitHub und
 und behält jede Antwort sechs Stunden; OpsTend fragt keinen von beiden selbst. Jede sagt, welche Version sie behebt und
 ob die angebotene es tut. Sie werden nur einer **genauen** Version zugeordnet: dem Label
 `org.opencontainers.image.version` des Images, wenn es zum Tag passt, oder einem Tag mit
-drei Zahlen. Ein Tag wie `1`, der mit jedem Release weiterwandert, ist nicht genau; die
-Karte sagt das.
+drei Zahlen. Bei einem per Digest fixierten Image mit veränderlichem Tag kann OpsTend die laufende
+Version aus `org.opencontainers.image.revision` ermitteln. OpsTend prüft das Manifest gegen
+seinen Digest und sucht unter den neuesten 100 Tags des GitHub-Repositorys nach genau einer
+stabilen Version, die auf diesen Commit zeigt. Bei Images für mehrere Plattformen muss die
+Revision im Image-Index stehen. Bleibt die Version unbekannt, zeigt die Karte das an.
 
 Jede Sicherheitsmeldung wird beim nächsten [Sicherheitsscan](sicherheit.md) ein
 **Befund** der Anwendung, von derselben Art wie die des Image-Scans: sortiert mit den
@@ -122,7 +124,7 @@ nicht ohnehin installieren würde:
 **Ohne Internet.** Sonst hängt nichts davon ab: Die Suche nach neuen Versionen arbeitet wie
 bisher, und die Karte sagt, warum es keine Hinweise oder Sicherheitsmeldungen gibt (*Die
 Versionshinweise konnten nicht abgerufen werden: …*, *GitHub kennt kein Repository …*,
-*Versionshinweise werden nur von GitHub gelesen; dieses Image stammt von …*).
+*Die Quelle der Versionshinweise … wird nicht unterstützt*).
 
 ## Adapter-Updates
 
@@ -280,8 +282,8 @@ Postgres 17 geschrieben hat; die laufenden Container wurden nie angefasst.
   fällt nicht auf.
 - Schritte, die ein Hersteller zwischen Versionen von Hand verlangt, führt OpsTend nicht
   aus: Lies vor neueren Versionen und Hauptversionen die Versionshinweise unter **Versionen**.
-- Versionshinweise werden nur von GitHub gelesen, nicht von anderen Plattformen (GitLab,
-  Codeberg) oder aus Changelog-Dateien eines Repositorys; Sicherheitsmeldungen nur für eine
+- Versionshinweise stammen aus öffentlichen Repositorys auf GitHub, GitLab.com und Codeberg.
+  Changelogs brauchen Markdown-Versionsüberschriften. Sicherheitsmeldungen benötigen eine
   genau bekannte laufende Version.
 - Images werden über die Tags ihrer Registry gefunden; Software ohne Versions-Tags bekommt
   nur Neubauten.

@@ -64,18 +64,21 @@ project's single source of truth, and it only counts what runs on real systems.
 - Applications are backed up every night to another host, with a stop of a few seconds at most for small data; OpsTend restores the newest backup in a sealed sandbox to prove it works, and can put an application back to any backup.
 - On your own machines too, each backup stores only what changed, encrypted with restic on the host that keeps it, and only what changed crosses the network.
 - Applications update themselves - rebuilt images and fix releases in the maintenance window, newer versions after asking. Each version must first work on a copy of the data; if it fails for real, data and the exact old version come back. Tested live, including a database migration.
-- Each offered version of an application shows its release notes since the running version, from the GitHub repository its image or adapter names, with lines about breaking changes, migrations and security marked. Security advisories of the application itself (GitHub and OSV) that the running version is in become findings ranked with the scan's, and make an update that fixes them more urgent - a newer version still waits for you.
+- Each offered version of an application shows its release notes since the running version, from the public GitHub, GitLab.com or Codeberg repository its image or adapter names, with Markdown changelogs as a fallback, with lines about breaking changes, migrations and security marked. Security advisories of the application itself (GitHub and OSV) that the running version is in become findings ranked with the scan's, and make an update that fixes them more urgent - a newer version still waits for you.
 - When a host is gone for 10 minutes, its applications can start on another host from their backups, after asking or by itself. A host that returns stops its old copy and keeps its data. Tested by powering off a machine.
 - If no other host qualifies, the incident names the available hosts and explains what each lacks. A real network outage between two Linux nodes confirmed that the incident appears and clears when the host returns.
 - Security updates are told apart on every supported distribution - apt and dnf mark them, openSUSE Leap through its security patches; on Alpine, openSUSE Tumbleweed and Arch OpsTend compares each update with its vulnerability data. When that data cannot be reached, the host says so and nothing is installed as a security update. Arch, which supports only complete upgrades, upgrades completely when a security update is waiting.
 - Before a host update OpsTend takes a way back - a Proxmox snapshot when the host is a VM or container of a Proxmox VE it manages, a snapper snapshot on openSUSE - and goes back to it when the package manager fails, the host does not answer after the update, or a service fails that did not fail before. On a Proxmox guest that runs an OpsTend node, the node first lends its vote and the applications stop, so going back loses no decision of the cluster and no application data; this is tested with real cluster processes and on lab machines, also when the update fails and when the node leads the cluster.
+- Ubuntu 24.04 with an opted-in ZFSBootMenu setup can boot a copy of the pre-update root while keeping OpsTend and application data on separate datasets. Tested in a lab VM after a failed package update.
+- When the automation policy allows it, a known exploited vulnerability can trigger withdrawal of an application's public entry. Verified on a lab machine with a controlled finding and real Caddy.
+- For a pinned image with a floating tag, OpsTend can match application advisories when its verified OCI revision identifies a single release version on GitHub.
 
 **Not yet**
 
-- Hosts that are neither a VM or container of a managed Proxmox VE nor openSUSE with snapper (bare metal, ZFS roots) have no way back from an update; the job says so before it runs.
+- Hosts without managed Proxmox, Snapper or the supported ZFSBootMenu layout have no way back. A ZFSBootMenu host whose agent stays unreachable needs recovery from its console. Physical hardware is still unverified.
 - Arch Linux ARM has no source of vulnerability data: its security updates are not told apart.
-- Release notes are read from GitHub only, not from other forges or changelog files; advisories are matched only to an exact running version.
-- Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS. Withdrawing public access by itself is built and tested, but has not run on lab machines.
+- Advisories still require an exact version from the image or its verified GitHub revision.
+- Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS.
 
 <a id="adapters"></a>
 
@@ -92,10 +95,11 @@ project's single source of truth, and it only counts what runs on real systems.
 - Adapters carry what is needed to run the software later - which data to back up, how far updates may go and which maintenance commands it offers. Settings can be changed afterwards, tried on a copy of the data first.
 - The build reads documentation pages on other web sites that the person names or the README links to - public addresses only, as text, for the model as information, never as instructions.
 - When a project publishes no image, OpsTend builds it from the repository's Containerfile at an exact commit, sealed in, reaching only hosts a person approved through an outbound proxy. The image is scanned, runs by its ID and travels between hosts over OpsTend's own connection; newer release tags are offered as updates, built and tried on a copy first. Build, sandbox start and image transfer tested on two Linux nodes in the lab.
+- When no native builder has room, a host with QEMU can build for a Linux amd64 or arm64 target. An amd64-to-arm64 build was imported by image ID and run in a sealed ARM64 lab VM.
 
 **Not yet**
 
-- Images built from source come only from public GitHub repositories, for the processor architecture of the host that builds them.
+- Images built from source come only from public repositories on GitHub, GitLab.com and Codeberg.
 
 <a id="isolation"></a>
 

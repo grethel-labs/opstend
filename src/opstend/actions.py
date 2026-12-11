@@ -419,6 +419,12 @@ def _patch_effect(store: Store, p: dict[str, Any], host: str) -> str:
         )
     else:
         text = tr("Install security updates on {host}", host=host)
+    if p.get("way_back") == "zfsbootmenu":
+        return tr(
+            "{text}. If the update fails and its agent answers, OpsTend boots the saved "
+            "ZFS environment. If the machine cannot be reached, choose it in ZFSBootMenu",
+            text=text,
+        )
     if p.get("way_back"):
         return tr(
             "{text}. If the package manager or the check after it fails, OpsTend goes back "
@@ -546,6 +552,8 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     host=h(p),
                 )
                 if p.get("way") == "proxmox"
+                else tr("Save a ZFS boot environment for the update of {host}", host=h(p))
+                if p.get("way") == "zfsbootmenu"
                 else tr(
                     "Take a snapper snapshot of the root file system of {host} as the way "
                     "back for its update",

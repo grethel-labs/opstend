@@ -38,6 +38,7 @@ from opstend.core.models import (
     Update,
     Usage,
 )
+from opstend.updates import zfs_boot
 from opstend.updates.host_way_back import SNAPPER_OS, parse_snapper_configs
 
 log = logging.getLogger("opstend.linux")
@@ -322,6 +323,7 @@ class HostFacts:
     podman_version: str = ""
     libvirt: bool = False
 
+    zfs_boot: bool = False
     snapper: bool = False  # a snapper configuration covers the btrfs root (openSUSE)
     # Arch Linux: what keeps pacman from working here, as in `Host.update_problem`
     # ("tools": fakeroot or checkupdates missing; "sandbox": its download sandbox
@@ -545,6 +547,9 @@ class Linux:
         if f.os.get("ID") in SNAPPER_OS:
             configs = await self.runner.run(["snapper", "-q", "list-configs"], check=False)
             f.snapper = configs.code == 0 and parse_snapper_configs(configs.stdout)
+        if f.os.get("ID") == "ubuntu" and f.os.get("VERSION_ID") == "24.04":
+            with contextlib.suppress(CommandError, PermissionError):
+                f.zfs_boot = bool((await zfs_boot.remote(self.runner, "probe")).get("root"))
         if f.manager == "pacman":
             f.pacman_problem = await self._pacman_problem()
         self.facts = f
@@ -656,6 +661,7 @@ class Linux:
                     f"init={f.init}",
                     *([f"security={f.security}"] if f.security else []),
                     *(["rollback=snapper"] if f.snapper else []),
+                    *([f"rollback={zfs_boot.WAY}"] if f.zfs_boot else []),
                 ],
             )
         )

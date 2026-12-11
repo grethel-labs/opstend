@@ -412,7 +412,7 @@ ADAPTER_DOCS = {
     "FirstStart.download_gb": "About how much the first start downloads, in GB",
     "Adapter.origin": "Set by OpsTend: where a draft came from",
     "Adapter.build": "Where services with `build_context` are built from. Set by OpsTend for drafts; a person may write it in their own adapter.",
-    "SourceBuild.repository": "The public GitHub repository, `https://github.com/<owner>/<repo>`",
+    "SourceBuild.repository": "The public source repository on GitHub, GitLab.com, or Codeberg",
     "SourceBuild.commit": "The exact commit that is built (40 hex digits)",
     "SourceBuild.version": "The release tag of that commit, if it is one. Newer release tags are offered as updates.",
     "SourceBuild.egress_hosts": "Host names the build may download from through its outbound proxy (package mirrors, registries). A person approves them before the build runs.",
@@ -560,7 +560,7 @@ ADAPTER_RULES = """## What is refused
 The same rules apply whether a model or a person wrote the file:
 
 - an image without a version tag, with `latest`, or from a private registry,
-- a build from source without a public GitHub repository and exact commit, or with a
+- a build from source without a supported public repository and exact commit, or with a
   path that leaves the repository,
 - `exposure: public`, full internet access (`egress: internet`) or `lan: true`,
 - a secret with a value or a default,

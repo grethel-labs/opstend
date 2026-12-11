@@ -20,8 +20,9 @@ exists:
   `snapper rollback` and reboots. /var is a subvolume of its own there, so OpsTend's own
   data is not turned back.
 
-ZFS roots are left out: a running root file system cannot be rolled back safely from
-inside, and how a machine boots another dataset differs from one setup to the next.
+* **ZFSBootMenu**: an opted-in Ubuntu 24.04 host with an independent ZFS boot
+  environment and persistent OpsTend and application datasets. OpsTend clones the
+  pre-update root and makes the clone the next boot environment if the update fails.
 
 After the update OpsTend checks the machine: if the update asks for it, it reboots;
 the machine's agent must answer and its OpsTend node, if any, be healthy within the
@@ -43,6 +44,7 @@ from typing import Any
 from opstend.cluster import lent_votes
 from opstend.core.jobs import Step
 from opstend.i18n import tr
+from opstend.updates import zfs_boot
 
 KIND = "host_way_back"  # store: host id -> the way back of its last update
 PROXMOX = "proxmox"
@@ -159,11 +161,22 @@ def find(store: Any, host_id: str, now: datetime | None = None) -> Way:
             )
         else:
             return Way(SNAPPER)
+    if f"{TAG}={zfs_boot.WAY}" in _tags(host):
+        if recently and refused.get("way") == zfs_boot.WAY:
+            reasons.append(
+                tr(
+                    "ZFS could not create a boot environment on {date} ({reason})",
+                    date=str(refused.get("at"))[:10],
+                    reason=refused.get("reason") or "-",
+                )
+            )
+        else:
+            return Way(zfs_boot.WAY)
     if not reasons:
         reasons.append(
             tr(
                 "it is not a VM or container on a Proxmox VE that OpsTend manages, and its "
-                "root file system has no snapper snapshots (openSUSE)"
+                "root file system has no supported snapper or ZFSBootMenu rollback setup"
             )
         )
     return Way(reason="; ".join(reasons))

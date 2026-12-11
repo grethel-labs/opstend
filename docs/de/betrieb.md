@@ -344,7 +344,8 @@ einen gibt, und die Vorschau des Auftrags zeigt ihn:
 | --- | --- | --- |
 | eine VM oder ein Container auf einem Proxmox VE, das OpsTend verwaltet (erkannt an seinen Netzwerkkarten) | ein Proxmox-Snapshot des Gasts, `opstend-update-<job>` | setzt den Gast auf den Snapshot zurück und startet ihn |
 | openSUSE oder SUSE Linux Enterprise mit einem von snapper verwalteten btrfs-Root (ihr Standard) | ein snapper-Snapshot vorher und nachher, beschrieben als „OpsTend update“ | `snapper rollback` und ein Neustart |
-| alles andere (Bare Metal ohne snapper, ZFS- oder andere Roots) | keiner | keins: Die Vorschau sagt „Kein Weg zurück auf diesem Host: …“, bevor jemand freigibt |
+| Ubuntu 24.04 mit freigegebenem ZFSBootMenu-Layout | eine Kopie des Systemstands vor dem Update | Kopie für den nächsten Start auswählen und neu starten |
+| andere Hosts | keiner | keins: Die Vorschau sagt „Kein Weg zurück auf diesem Host: …“, bevor jemand freigibt |
 
 Auf das Update folgt eine Prüfung: Verlangt das Update einen Neustart, startet der
 Rechner neu (außer dann blieben zu wenige Controller übrig, oder das Update lief sofort
@@ -380,16 +381,37 @@ Snapshot:
 Der Snapshot, der bleibt, sagt in seiner Beschreibung, den Knoten in OpsTend als
 Controller auszuschließen, bevor man von Hand zu ihm zurückgeht. snapper lässt `/var`
 und damit die Daten von OpsTend in Ruhe; dort wird nichts verliehen oder angehalten.
-Können Proxmox oder snapper keinen Snapshot
-anlegen (etwa auf Speicher ohne Snapshots), wird nichts verändert, der Auftrag sagt
+Kann kein Snapshot angelegt werden, wird nichts verändert, der Auftrag sagt
 warum, und eine Woche lang laufen die nächsten Updates des Rechners ohne Weg zurück, wie
-ihre Vorschau sagt. ZFS-Roots bleiben außen vor: Ein laufendes Root-Dateisystem lässt
-sich nicht sicher von innen zurücksetzen.
+ihre Vorschau sagt.
 
 Kommt ein Rechner nach dem Zurückgehen auf seinen snapper-Snapshot nicht wieder, wähle
 diesen Snapshot in seinem Bootmenü. Innerhalb eines Rollouts behält ein Rechner, dessen
 Update sich bewährt hat, es, wenn ein späterer Rechner fehlschlägt; der Auftrag sagt,
 dass das dort Installierte bleibt.
+
+#### ZFSBootMenu auf Ubuntu 24.04
+
+Richte den Rechner nach der [Ubuntu-Anleitung für ZFSBootMenu](https://docs.zfsbootmenu.org/en/v3.1.x/guides/ubuntu/uefi.html) ein.
+Das laufende System muss auf einem Datensatz namens `POOL/ROOT/NAME` mit
+`mountpoint=/` und `canmount=noauto` liegen. ZFSBootMenu muss standardmäßig
+das `bootfs` des Pools starten. Belasse `/boot`, das Betriebssystem und
+`/var/lib/dpkg` in diesem Datensatz. Lege `/etc/opstend`, `/opt/opstend`, das
+konfigurierte OpsTend-Datenverzeichnis, `/var/lib/containers` und
+`/var/lib/opstend-backups` auf eingehängte, persistente Datensätze desselben Pools
+außerhalb von `POOL/ROOT`. Speichere auch andere Anwendungsdaten und eigene
+Speicherpfade auf persistenten Datensätzen. Prüfe an der Konsole, ob der Rechner
+eine andere Startumgebung starten kann, bevor du den Rollback aktivierst.
+
+Aktiviere das Layout als root mit `zfs set org.opstend:rollback=zfsbootmenu POOL`.
+Die nächste Inventarabfrage prüft das Layout. In der Auftragsvorschau siehst du,
+ob eine Kopie erstellt wird. Bei einem Fehler wählt der erreichbare Agent die
+gesicherte Umgebung aus und OpsTend prüft den Start. Bleibt der Agent unerreichbar
+oder wird der Neustart abgelehnt, wähle die im Auftrag genannte Umgebung in
+ZFSBootMenu. Der Auftrag behält die frühere Umgebung bis zum nächsten erfolgreichen
+Update. Aktive Umgebungen und Snapshots mit abhängigen Datensätzen bleiben erhalten.
+Der Rollback lief auf einer Ubuntu-Lab-VM. Der Test auf physischer Hardware und
+die unbeaufsichtigte Wiederherstellung eines nicht startenden Hosts stehen aus.
 
 ### Wann Sicherheitsupdates installiert werden
 

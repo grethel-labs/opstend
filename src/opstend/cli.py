@@ -182,6 +182,7 @@ def build_parser() -> argparse.ArgumentParser:
         "build-source",
         help="fetch the source of one commit for an image build, or remove it (JSON on stdin, root)",
     )
+    sub.add_parser("host-zfs-boot", help="manage update boot environments (JSON on stdin, root)")
     sub.add_parser("backup-delete", help="delete one backup from this host (JSON on stdin, root)")
     sub.add_parser(
         "backup-store",
@@ -329,6 +330,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.workloads import offsite
 
         return offsite.cli()
+    if args.command == "host-zfs-boot":
+        from opstend.updates import zfs_boot
+
+        return zfs_boot.cli()
     if args.command == "build-source":
         from opstend.builder import hostside as build_host
 
