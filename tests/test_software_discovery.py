@@ -85,3 +85,15 @@ async def test_exact_repository_uses_a_fixed_resource_and_matches_the_result_ide
     discovery = Discovery(httpx.MockTransport(respond))
     found = await discovery.repository("https://github.com/Owner/Docs.git")
     assert found and found.name == "owner/docs" and found.license == "GPL-3.0"
+
+
+def test_known_proprietary_editions_are_explicit_and_never_treated_as_open_source():
+    from opstend.builder.discovery import Purpose, known_source, vendors
+
+    (plex,) = vendors(Purpose.MEDIA, "plex")
+    assert plex.name == "Plex Media Server"
+    assert plex.source == "vendor" and plex.open_source is False and plex.license_source
+    assert plex.security == "not_checked"
+    assert not vendors(Purpose.OFFICE, "plex")
+    assert known_source([], "https://www.plex.tv/") == plex
+    assert known_source([], "https://www.plex.tv/unrelated") is None

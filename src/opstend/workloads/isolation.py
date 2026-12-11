@@ -150,10 +150,8 @@ def current_networks() -> list[Network]:
 
 
 @contextmanager
-def _one_at_a_time() -> Iterator[None]:
-    """Reading the networks and loading the table happen together: a rebuild that read
-    them before a new network existed must not load its table after one that saw it.
-    """
+def locked() -> Iterator[None]:
+    """Serialize firewall state changes and table rebuilds on this host."""
     fd = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
@@ -166,13 +164,14 @@ def apply() -> str:
     """Build the table from what is there now; the same input gives the same table."""
     if os.geteuid() != 0:
         raise PermissionError("must run as root")
+    with locked():
+        return apply_locked()
+
+
+def apply_locked() -> str:
+    """Rebuild the table while the caller holds the firewall lock."""
     if shutil.which("podman") is None:
         return "no containers on this host"
-    with _one_at_a_time():
-        return _apply()
-
-
-def _apply() -> str:
     networks = current_networks()
     entry = hostside.stored()
     # What applications may reach of the services they use: more ways out of the same
