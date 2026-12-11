@@ -107,6 +107,14 @@ async def _trivy(runner: Any, argv: list[str], ref: str) -> tuple[dict[str, Any]
         return None, "unreadable report"
 
 
+async def image_bom(runner: Any, reference: str) -> tuple[dict[str, Any] | None, str]:
+    """List the components of a single image using the same fixed scanner as fleet scans."""
+    bom, reason = await _trivy(runner, bom_command(reference), reference)
+    if bom is None or bom.get("bomFormat") != "CycloneDX":
+        return None, reason or "not a CycloneDX document"
+    return bom, ""
+
+
 async def _first(
     runners: list[Any], argv: list[str], ref: str
 ) -> tuple[dict[str, Any] | None, str]:

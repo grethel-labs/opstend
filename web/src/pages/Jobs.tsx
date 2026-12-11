@@ -113,6 +113,7 @@ export function JobDetail({ id }: { id: string }) {
                   {s.title && s.effect && s.title !== s.effect && <div className="muted small">{s.effect}</div>}
                   <div className="small muted"><span className="mono">{s.action}</span> · <Pill state={s.state === "done" ? "succeeded" : s.state}>{undefined}</Pill></div>
                   {s.error && <div className="banner warn small" style={{ marginTop: 6 }}>{s.error}</div>}
+                  {typeof s.output?.summary === "string" && <p className="muted small">{s.output.summary}</p>}
                   {typeof s.output?.output === "string" && <pre className="cmdout" aria-label={t("Output")}>{s.output.output}</pre>}
                   {typeof s.output?.reboot_waits === "string" && s.output.reboot_waits && <div className="muted small" data-testid="reboot-waits">{s.output.reboot_waits}</div>}
                 </div>

@@ -29,6 +29,7 @@ from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.i18n import tr, trn
 from opstend.network.sources import Action
+from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
 from opstend.workloads import closeoff, requirements
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
 
@@ -202,6 +203,7 @@ OWN_ENDPOINT = frozenset(
         "adapter.build",
         "adapter.image",
         CATALOG_TRIAL,
+        CATALOG_ASSESSMENT,
         SCOPED_OPERATION,
         "cluster.add_node",
         "cluster.edit_node",

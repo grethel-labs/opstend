@@ -3907,5 +3907,18 @@
  "Setting names only apply to a configuration grant.": "Einstellungsnamen gehören zu einer Berechtigung für die Konfiguration.",
  "The value of {name} has the wrong type or is outside its options.": "Der Wert für {name} hat den falschen Typ oder liegt außerhalb der Optionen.",
  "Change application settings": "Anwendungseinstellungen ändern",
- "Settings this token may change": "Einstellungen, die dieser Token ändern darf"
+ "Settings this token may change": "Einstellungen, die dieser Token ändern darf",
+ "The images do not support this host's architecture.": "Die Images unterstützen die Architektur dieses Hosts nicht.",
+ "Assess image contents and vulnerabilities for {application} {version} on {host} ({arch})": "Image-Inhalte und Schwachstellen für {application} {version} auf {host} ({arch}) prüfen",
+ "The assessment found a critical or known exploited vulnerability.": "Die Prüfung hat eine kritische oder nachweislich ausgenutzte Schwachstelle gefunden.",
+ "Vulnerability data was available for the components reported by the scanner.": "Für die vom Scanner gemeldeten Komponenten waren Schwachstellendaten verfügbar.",
+ "The image assessment has gaps. Review the coverage before installing.": "Die Image-Prüfung hat Lücken. Prüfe die Abdeckung vor der Installation.",
+ "Component licenses do not establish the application's own license.": "Die Lizenz der Anwendung muss separat ermittelt werden.",
+ "Vulnerability data available": "Schwachstellendaten verfügbar",
+ "Partial vulnerability coverage": "Teilweise Schwachstellenabdeckung",
+ "The vulnerability data service is not configured.": "Der Schwachstellendatendienst ist noch nicht eingerichtet.",
+ "The vulnerability data service could not check this image.": "Der Schwachstellendatendienst konnte dieses Image nicht prüfen.",
+ "The scanner could not list the image components.": "Der Scanner konnte die Komponenten des Images nicht auflisten.",
+ "Assess images": "Images prüfen",
+ "List image components and their reported licenses. Known vulnerabilities are checked when the vulnerability data service is configured.": "Image-Komponenten und gemeldete Lizenzen auflisten. Wenn der Schwachstellendatendienst eingerichtet ist, werden bekannte Schwachstellen geprüft."
 }
