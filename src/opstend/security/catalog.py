@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from dataclasses import asdict
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from opstend import i18n, vulndata
 from opstend.adapters.runner import Runner
-from opstend.core.jobs import Context, FunctionAction, JobError, Step
+from opstend.core.jobs import Context, FunctionAction, JobError, JobState, Step
 from opstend.core.models import Host, Platform, utcnow
 from opstend.core.policy import Category
 from opstend.core.store import Store
@@ -26,6 +29,53 @@ MAX_IMAGES = 8
 MAX_LICENSES = 100
 MAX_FINDINGS = 50
 SPDX_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-+]{0,79}")
+
+
+def adapter_revision(adapter: Adapter) -> str:
+    content = json.dumps(adapter.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(content.encode()).hexdigest()
+
+
+def approved_images(
+    store: Store, adapter: Adapter, assessment_id: str, host: str | None
+) -> tuple[str, dict[str, str]]:
+    """Use exactly what was assessed, on the host that assessed it."""
+    job = store.get("job", assessment_id) or {}
+    steps = job.get("steps") or []
+    step = steps[0] if len(steps) == 1 else {}
+    report = step.get("output") or {}
+    params = step.get("params") or {}
+    checked = advisories.moment(report.get("checked_at"))
+    now = utcnow()
+    assessed_host = params.get("host")
+    if (
+        job.get("state") != JobState.SUCCEEDED
+        or step.get("action") != ACTION
+        or params.get("adapter") != adapter.id
+        or not assessed_host
+        or (host is not None and host != assessed_host)
+        or report.get("adapter_revision") != adapter_revision(adapter)
+        or checked is None
+        or not now - timedelta(hours=24) <= checked <= now
+    ):
+        raise JobError(tr("Choose a current image assessment for this adapter and host."))
+    if report.get("blocked"):
+        raise JobError(
+            tr(
+                "Installation refused because the image assessment found a critical or known exploited vulnerability."
+            )
+        )
+    artifacts = report.get("artifacts") or {}
+    if not report.get("complete") or set(artifacts) != {s.name for s in adapter.services}:
+        raise JobError(
+            tr("Installation needs a complete vulnerability assessment for every image.")
+        )
+    selected = {name: record.get("image", "") for name, record in artifacts.items()}
+    if not all(pinned(reference) for reference in selected.values()):
+        raise JobError(
+            tr("Installation needs a complete vulnerability assessment for every image.")
+        )
+    return assessed_host, selected
 
 
 def license_ids(bom: dict[str, Any]) -> tuple[list[str], int, int]:
@@ -178,6 +228,7 @@ class CatalogAssessment:
                 lines.append(" · ".join(str(part) for part in details if part))
         result = {
             "adapter": found.id,
+            "adapter_revision": adapter_revision(found),
             "version": found.version,
             "architecture": arch,
             "checked_at": utcnow().isoformat(),
