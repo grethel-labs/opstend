@@ -3875,5 +3875,15 @@
  "Forwarder {name} cannot reach its service on port {port}": "L’inoltro {name} non riesce a raggiungere il servizio sulla porta {port}",
  "TCP ingress for {service} at {endpoint} failed: {reason}": "L’accesso TCP a {service} su {endpoint} non è riuscito: {reason}",
  "Approved Hugging Face model repositories": "Repository di modelli Hugging Face approvati",
- "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY o OWNER/REPOSITORY@REVISION, separati da virgole. Le revisioni individuate vengono mostrate per la verifica."
+ "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY o OWNER/REPOSITORY@REVISION, separati da virgole. Le revisioni individuate vengono mostrate per la verifica.",
+ "Choose an installed production application that is running or stopped.": "Scegli un’applicazione di produzione installata, in esecuzione o ferma.",
+ "Scoped maintenance is available for ordinary catalog applications.": "La manutenzione con ambito limitato è disponibile per le applicazioni ordinarie del catalogo.",
+ "This request ID already belongs to a different operation.": "Questo ID di richiesta appartiene già a un’altra operazione.",
+ "The application maintenance grant was revoked or no longer matches.": "Il permesso di manutenzione dell’applicazione è stato revocato o non corrisponde più.",
+ "The application maintenance budget was reached.": "Il limite per la manutenzione dell’applicazione è stato raggiunto.",
+ "This access can change only its granted application operations.": "Questo accesso può eseguire solo le operazioni dell’applicazione autorizzate.",
+ "Application maintenance needs a separate operator token.": "La manutenzione delle applicazioni richiede un token operatore dedicato.",
+ "This access has no grant for that application operation.": "Questo accesso non dispone del permesso per questa operazione dell’applicazione.",
+ "Application maintenance grant": "Permesso di manutenzione dell’applicazione",
+ "Choose an application": "Scegli un’applicazione"
 }

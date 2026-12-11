@@ -93,6 +93,7 @@ from opstend.runtime import Runtime
 from opstend.secrets import NotReady
 from opstend.security import fleet as security_scan
 from opstend.updates import host_mode, host_way_back, releases
+from opstend.workloads import operations
 from opstend.workloads.holdback import HeldBack
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
@@ -128,6 +129,11 @@ class FirstAdmin(Login):
 
 
 class NewToken(BaseModel):
+    application_grants: list[operations.Grant] = Field(
+        default_factory=list,
+        max_length=50,
+        description="Exact application IDs and allowed operations. Limits this operator token to application maintenance and read access.",
+    )
     host_grants: list[host_changes.Grant] = Field(
         default_factory=list,
         max_length=50,
@@ -542,6 +548,18 @@ def build_app(rt: Runtime) -> FastAPI:
     def role(minimum: Role) -> Callable[[Request], Session]:
         def check(request: Request) -> Session:
             s = current(request)
+            if (
+                s.application_access
+                and request.method not in ("GET", "HEAD")
+                and request.url.path
+                not in (
+                    operations.PATH,
+                    "/api/zorec/agent",
+                )
+            ):
+                raise HTTPException(
+                    403, tr("This access can change only its granted application operations.")
+                )
             # Whatever role a model's session claims, nothing of an administrator.
             most = min(s.role, Role.OPERATOR, key=RANK.__getitem__) if s.ai else s.role
             if RANK[most] < RANK[minimum]:
@@ -864,6 +882,8 @@ def build_app(rt: Runtime) -> FastAPI:
             raise HTTPException(403, tr("Your role does not allow this. Ask an administrator."))
         if body.kind == "ai" and body.role == Role.ADMIN:
             raise HTTPException(422, tr("An AI access can read, or also prepare jobs."))
+        if body.application_grants and (body.role != Role.OPERATOR or body.host_grants):
+            raise HTTPException(422, tr("Application maintenance needs a separate operator token."))
         if body.host_grants and body.role == Role.VIEWER:
             raise HTTPException(422, tr("This access may only look."))
         if any(t["name"] == body.name for t in rt.store.list("api_token")):
@@ -879,6 +899,15 @@ def build_app(rt: Runtime) -> FastAPI:
             "created_at": now,
             "expires": now + body.days * 86400 if body.days else None,
             "kind": body.kind,
+            **(
+                {
+                    "application_grants": [
+                        rt.application_operations.bind(grant) for grant in body.application_grants
+                    ]
+                }
+                if body.application_grants
+                else {}
+            ),
             **(
                 {"host_grants": [grant.model_dump() for grant in body.host_grants]}
                 if body.host_grants
@@ -1532,6 +1561,22 @@ def build_app(rt: Runtime) -> FastAPI:
             )
         )
         return dump(job)
+
+    @app.post(operations.PATH, tags=["Applications"])
+    async def request_application_operation(
+        body: operations.Request, s: Session = Depends(operator)
+    ) -> Any:
+        """Request a scoped start, stop, restart or backup job by exact application ID.
+        Requires an operator token with that application and operation granted. Reuse
+        the same request ID to retrieve the original job, even after it has finished.
+        In Full automation, policy may schedule it. Otherwise a person approves it.
+        """
+        try:
+            return dump(await rt.application_operations.prepare(body, s))
+        except PermissionError as exc:
+            raise HTTPException(
+                403, tr("This access has no grant for that application operation.")
+            ) from exc
 
     @app.get("/api/jobs/{job_id}")
     async def job(job_id: str, _: Session = Depends(viewer)) -> dict[str, Any]:

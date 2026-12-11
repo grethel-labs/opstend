@@ -620,6 +620,18 @@
     "search"
    ]
   },
+  "MCP request_application_operation": {
+   "required": [
+    "body:application",
+    "body:operation",
+    "body:request_id"
+   ],
+   "body": [
+    "application",
+    "operation",
+    "request_id"
+   ]
+  },
   "MCP security_findings": {
    "required": [],
    "body": [
@@ -686,6 +698,18 @@
     "allow_images",
     "attempts",
     "hint"
+   ]
+  },
+  "POST /api/application-operations": {
+   "required": [
+    "body:application",
+    "body:operation",
+    "body:request_id"
+   ],
+   "body": [
+    "application",
+    "operation",
+    "request_id"
    ]
   },
   "POST /api/approval-links/{token}": {
@@ -1352,6 +1376,7 @@
     "body:name"
    ],
    "body": [
+    "application_grants",
     "days",
     "host_grants",
     "kind",

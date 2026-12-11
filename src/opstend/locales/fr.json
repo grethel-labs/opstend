@@ -3875,5 +3875,15 @@
  "Forwarder {name} cannot reach its service on port {port}": "Le relais {name} ne parvient pas à joindre son service sur le port {port}",
  "TCP ingress for {service} at {endpoint} failed: {reason}": "L’accès TCP à {service} à l’adresse {endpoint} a échoué : {reason}",
  "Approved Hugging Face model repositories": "Dépôts de modèles Hugging Face approuvés",
- "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY ou OWNER/REPOSITORY@REVISION, séparés par des virgules. Les révisions détectées sont affichées pour examen."
+ "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY ou OWNER/REPOSITORY@REVISION, séparés par des virgules. Les révisions détectées sont affichées pour examen.",
+ "Choose an installed production application that is running or stopped.": "Choisissez une application de production installée, en marche ou arrêtée.",
+ "Scoped maintenance is available for ordinary catalog applications.": "La maintenance à portée limitée est disponible pour les applications ordinaires du catalogue.",
+ "This request ID already belongs to a different operation.": "Cet identifiant de requête est déjà associé à une autre opération.",
+ "The application maintenance grant was revoked or no longer matches.": "L’autorisation de maintenance de l’application a été révoquée ou ne correspond plus.",
+ "The application maintenance budget was reached.": "Le budget de maintenance de l’application est épuisé.",
+ "This access can change only its granted application operations.": "Cet accès peut uniquement effectuer les opérations d’application autorisées.",
+ "Application maintenance needs a separate operator token.": "La maintenance des applications nécessite un jeton opérateur dédié.",
+ "This access has no grant for that application operation.": "Cet accès ne dispose pas de l’autorisation requise pour cette opération.",
+ "Application maintenance grant": "Autorisation de maintenance d’application",
+ "Choose an application": "Choisir une application"
 }

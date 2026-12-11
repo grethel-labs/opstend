@@ -81,7 +81,9 @@ def test_every_tool_is_a_route_of_the_api_and_takes_what_the_route_takes(client)
     for tool in catalog.TOOLS:
         route = by_shape.get(shape(tool.path), {}).get(tool.method.lower())
         assert route is not None, f"{tool.name}: no route {tool.method} {tool.path}"
-        assert tool.changes == tool.name.startswith("prepare_"), tool.name
+        assert tool.changes == (tool.name.startswith("prepare_") or tool.application_access), (
+            tool.name
+        )
         body = route.get("requestBody", {}).get("content", {}).get("application/json")
         if body is None:
             continue
@@ -108,6 +110,7 @@ def test_no_tool_leads_to_an_approval_or_a_secret():
                 "/api/workloads/{id}/actions",
                 "/api/catalog/{id}/trial",
                 "/api/catalog/{id}/assessment",
+                "/api/application-operations",
                 "/api/guests/{id}/jobs",
                 "/api/rollouts",
                 "/api/network/insights/{id}/fix",
@@ -360,3 +363,71 @@ def test_scoped_host_change_through_http_and_mcp(client):
     )
     assert job["approved_by"] == "policy"
     assert client.rt.store.get("node", node_id)["name"] == payload["name"]
+
+
+def test_scoped_application_maintenance_and_retries(client):
+    path = "/api/application-operations"
+    grant = {"application": "kuma", "operation": "stop"}
+    request = {**grant, "request_id": "stop-kuma-2026-01"}
+    unscoped = access(client, name="application-unscoped", kind="api")
+    refused = client.post(path, json=request, headers={"Authorization": f"Bearer {unscoped}"})
+    assert refused.status_code == 403
+
+    def token(kind):
+        made = client.post(
+            "/api/tokens",
+            json={"name": f"app-{kind}", "kind": kind, "application_grants": [grant]},
+        )
+        assert made.status_code == 201, made.text
+        return made.json()
+
+    scoped = token("api")
+    headers = {"Authorization": f"Bearer {scoped['token']}"}
+    preview = client.post(path, json=request, headers=headers)
+    assert preview.status_code == 200 and preview.json()["state"] == "awaiting_approval"
+    assert (
+        client.post(path, json={**request, "operation": "restart"}, headers=headers).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/workloads/kuma/actions", json={"action": "stop"}, headers=headers
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/jobs/{preview.json()['id']}/approve", json={}, headers=headers
+        ).status_code
+        == 403
+    )
+    assert client.delete(f"/api/tokens/{scoped['id']}").status_code == 200
+    assert client.post(path, json=request, headers=headers).status_code == 401
+
+    policy = client.post("/api/policy/preset", json={"preset": "full"}).json()
+    policy["require_backup_before_disruptive"] = False
+    policy["window"].update(
+        days=["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+        start="00:00:00",
+        duration_minutes=1440,
+        timezone="UTC",
+    )
+    assert client.put("/api/policy", json=policy).status_code == 200
+    mcp = Mcp(client, token("ai")["token"])
+    assert "prepare_application_action" not in mcp.tools()
+    failed, text, result = mcp.call("request_application_operation", **request)
+    assert not failed, text
+    job_id = result["result"]["id"]
+    for _ in range(300):
+        job = client.get(f"/api/jobs/{job_id}").json()["job"]
+        if job["state"] == "succeeded":
+            break
+        time.sleep(0.02)
+    assert job["state"] == "succeeded" and job["approved_by"] == "policy", job
+    assert client.rt.store.get("workload", "kuma")["state"] == "stopped"
+    failed, text, retry = mcp.call("request_application_operation", **request)
+    assert not failed and retry["result"]["id"] == job_id, text
+    failed, text, retry = mcp.call(
+        "request_application_operation", **{**request, "request_id": "stop-kuma-2026-02"}
+    )
+    assert not failed and retry["result"]["state"] == "awaiting_approval", text

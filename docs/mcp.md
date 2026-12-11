@@ -91,6 +91,22 @@ that token and address, is kept on the leader for 30 minutes, and is consumed at
 installation. If the leader changes or the approval or window takes longer, stage
 the credentials again and submit a fresh request.
 
+## Maintain installed applications
+
+In **Settings → API**, an administrator can give an operator token an application
+maintenance grant. Each grant names the installed application and one of `start`, `stop`,
+`restart` and `backup`. The grant follows that installation on its current host. Its token
+can read fleet information and request the granted operations.
+
+Call `request_application_operation` over MCP or `POST /api/application-operations` with
+an API token. Send the exact `application` ID, `operation` and a `request_id`. Retrying the
+same request with its ID retrieves the same job. Zorec can use the grant from `ask_zorec`
+or `POST /api/zorec/agent` with `prepare: true`.
+
+In **Full automation**, the current grant, budget, maintenance window, kill switch and
+backup rule govern execution. A request outside the permitted automatic budget waits for
+a decision. Read the resulting job to see its state and confirm the application outcome.
+
 ## Zorec uses the same tools
 
 With a model that can call tools, Zorec looks facts up itself through this server,

@@ -3875,5 +3875,15 @@
  "Forwarder {name} cannot reach its service on port {port}": "El reenviador {name} no puede llegar a su servicio en el puerto {port}",
  "TCP ingress for {service} at {endpoint} failed: {reason}": "Falló la entrada TCP de {service} en {endpoint}: {reason}",
  "Approved Hugging Face model repositories": "Repositorios de modelos aprobados de Hugging Face",
- "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY o OWNER/REPOSITORY@REVISION, separados por comas. Las revisiones encontradas se muestran para su revisión."
+ "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY o OWNER/REPOSITORY@REVISION, separados por comas. Las revisiones encontradas se muestran para su revisión.",
+ "Choose an installed production application that is running or stopped.": "Elige una aplicación de producción instalada que esté en ejecución o detenida.",
+ "Scoped maintenance is available for ordinary catalog applications.": "El mantenimiento de alcance limitado está disponible para aplicaciones normales del catálogo.",
+ "This request ID already belongs to a different operation.": "Este identificador de solicitud ya pertenece a otra operación.",
+ "The application maintenance grant was revoked or no longer matches.": "El permiso de mantenimiento se ha revocado o ya no coincide.",
+ "The application maintenance budget was reached.": "Se alcanzó el presupuesto de mantenimiento de la aplicación.",
+ "This access can change only its granted application operations.": "Este acceso solo puede realizar las operaciones de aplicación concedidas.",
+ "Application maintenance needs a separate operator token.": "El mantenimiento de aplicaciones requiere un token de operador específico.",
+ "This access has no grant for that application operation.": "Este acceso no tiene permiso para esa operación de aplicación.",
+ "Application maintenance grant": "Permiso de mantenimiento de aplicaciones",
+ "Choose an application": "Elegir una aplicación"
 }
