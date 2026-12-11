@@ -76,7 +76,7 @@ def test_the_vendored_release_is_pinned_and_its_table_fits_the_adapters():
         found = adapters[name]
         assert ms.contract(found).ok and ms.contract(found).model_kind == "table"
         assert ms.pinned(found), "a system service runs only from an image named by digest"
-        assert ":1.3.0" in found.services[0].image, "the tag stays beside the digest"
+        assert ":1.4.1" in found.services[0].image, "the tag stays beside the digest"
         assert "ai-model" in found.provides
         assert any(a.id == ms.CONNECTION for a in found.actions)
         options = ms.model_setting(found).options
@@ -238,7 +238,7 @@ def test_one_job_runs_the_service_and_zorec_uses_it_and_one_job_goes_back():
         web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
         state = web.get("/api/model-service").json()
         assert state["application"] is None and not state["connected"]
-        assert state["not_installable"] == "" and state["release"] == "1.3.0"
+        assert state["not_installable"] == "" and state["release"] == "1.4.1"
         assert {h["id"] for h in state["hosts"]} >= {"linux:host-b", "linux:nuc-c"}
 
         offered = web.get("/api/model-service/choices", params={"host": "linux:nuc-c"}).json()
