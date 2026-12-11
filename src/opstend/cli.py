@@ -172,6 +172,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="which of the names given as JSON on stdin this machine reaches on port 443",
     )
     sub.add_parser(
+        "ingress-probe",
+        help="check a published workload TCP port on this host (JSON on stdin, root)",
+        description="Supply workload, address and port as JSON on stdin. Set backend_ready to false "
+        "during a delayed first start to check only the forwarder and its published port.",
+    )
+    sub.add_parser(
         "entry-requests",
         help="count the requests in the public entry's access log (JSON on stdin, root)",
     )
@@ -312,6 +318,17 @@ def main(argv: list[str] | None = None) -> int:
 
         wanted = reach.Request.model_validate_json(sys.stdin.read(64 * 1024))
         print(json.dumps(reach.probe(wanted.hosts)))
+        return 0
+    if args.command == "ingress-probe":
+        import json
+
+        from opstend import i18n
+        from opstend.workloads import ingress
+
+        problem = ingress.probe(ingress.Probe.model_validate_json(sys.stdin.read(4096)))
+        if problem:
+            print(json.dumps(i18n.with_text({}, "problem", problem)))
+            return 1
         return 0
     if args.command == "entry-requests":
         import json

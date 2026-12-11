@@ -1005,6 +1005,14 @@ async def wait_for_start(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
         doc = _workload(rt, p["workload"])
         doc = i18n.with_text({**doc, "tests": tests}, "message", "")
         failed = [t for t in tests if not t["ok"]]
+        if not failed:
+            host = rt.store.get("host", host_id) or {}
+            try:
+                await manager.verify_ingress(w, runner, w.bind(host.get("address", "")))
+            except manager.IngressError as exc:
+                doc = i18n.with_text({**doc, "state": "failed"}, "message", exc.args[0])
+                await rt.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
+                raise
         doc["state"] = "failed" if failed else "running"
         await rt.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
         if failed:
