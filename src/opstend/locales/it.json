@@ -3817,5 +3817,8 @@
  "A local language model as a service of its own (llama.cpp on the CPU), used by the AI gateway on any host of the fleet.": "Un modello linguistico locale come servizio autonomo (llama.cpp su CPU), utilizzabile dal gateway IA su qualsiasi host della flotta.",
  "Let the gateway add and remove models": "Consenti al gateway di aggiungere e rimuovere modelli",
  "Takes the client's name as its argument and prints its key on the first line, once. The model server restarts to take it. OpsTend runs it for the gateway.": "Accetta il nome del client come argomento e stampa la sua chiave una sola volta sulla prima riga. Il server dei modelli si riavvia per acquisirla. OpsTend esegue l’azione per il gateway.",
- "Takes the client's name as its argument. The model server restarts; no other key is touched. A name without a key is no error.": "Accetta il nome del client come argomento. Il server dei modelli si riavvia. Le altre chiavi restano valide. Un nome senza chiave non genera errori."
+ "Takes the client's name as its argument. The model server restarts; no other key is touched. A name without a key is no error.": "Accetta il nome del client come argomento. Il server dei modelli si riavvia. Le altre chiavi restano valide. Un nome senza chiave non genera errori.",
+ "UniFi Network Integration API with optional private API features": "API UniFi Network Integration con funzioni opzionali dell’API privata",
+ "Include private UniFi API features": "Includi le funzioni dell’API privata UniFi",
+ "Tested against recorded and documented API responses.": "Verificata con risposte registrate e documentate dell’API."
 }

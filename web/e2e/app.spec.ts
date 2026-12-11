@@ -84,6 +84,15 @@ test("a network source of any kind is added with its own fields", async ({ page 
   await page.goto("/#/network/sources");
   await page.getByRole("button", { name: "Add a network source" }).click();
   const kind = page.locator("select[name=source-type]");
+  await expect(kind).toHaveValue("unifi");
+  await expect(page.locator("input[name=source-api_key]")).toHaveAttribute("type", "password");
+  await expect(page.locator("input[name=source-username]")).toHaveCount(0);
+  await expect(page.locator("input[name=source-unifi_private]")).toBeVisible();
+  await page.locator("select[name=source-unifi_auth]").selectOption("password");
+  await expect(page.locator("input[name=source-username]")).toBeVisible();
+  await page.locator("select[name=source-unifi_auth]").selectOption("api_key");
+  await expect(page.locator("input[name=source-username]")).toHaveCount(0);
+  await expect(page.locator("input[name=source-api_key]")).toHaveAttribute("type", "password");
   await kind.selectOption("snmp");
   await expect(page.locator("input[name=source-address]")).toBeVisible();
   await expect(page.locator("input[name=source-user]")).toBeVisible();

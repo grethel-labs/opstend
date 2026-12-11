@@ -112,6 +112,8 @@ function AddSource({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
   const kind = kinds.find((k) => k.type === type) ?? kinds[0];
   const vals = values ?? defaults(kind, params.get("url"));
   const shown = kind.fields.filter((f) => !f.when || String(vals[f.when[0]] ?? "") === f.when[1]);
+  const officialUnifi = kind.type === "unifi" && vals.unifi_auth === "api_key" && !vals.unifi_private;
+  const actions = officialUnifi ? kind.actions.filter((a) => a === "device_restart" || a === "poe_cycle") : kind.actions;
   const url = String(vals.url ?? "");
   const https = kind.https && url.startsWith("https://");
   const choose = (next: string) => { setType(next); setValues(defaults(kinds.find((k) => k.type === next), null)); setSecrets({}); setFingerprint(null); setConfirmed(false); setNote(null); };
@@ -152,8 +154,8 @@ function AddSource({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
           </select>
           <span className="help">{kind.standard} · {kind.tested}</span>
         </label>
-        <div className="small"><b>{t("Reads")}:</b> {kind.reads.map((r) => words.reads[r] ?? r).join(", ")} · <b>{t("Can change")}:</b> {kind.actions.map((a) => words.actions[a] ?? a).join(", ") || t("nothing (reads only)")}</div>
-        {kind.official === false && <div className="banner warn small">{t("This kind uses an interface the maker does not document. It can change with any update of the device.")}</div>}
+        <div className="small"><b>{t("Reads")}:</b> {kind.reads.map((r) => words.reads[r] ?? r).join(", ")} · <b>{t("Can change")}:</b> {actions.map((a) => words.actions[a] ?? a).join(", ") || t("nothing (reads only)")}</div>
+        {kind.official === false && !officialUnifi && <div className="banner warn small">{t("This kind uses an interface the maker does not document. It can change with any update of the device.")}</div>}
         <div className="row">
           <label className="lbl" style={{ flex: 2 }}>{t("Name")}<input className="field" name="source-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} /></label>
           <label className="lbl" style={{ flex: 1 }}>{t("Site")}<input className="field" name="source-site" value={site} onChange={(e) => setSite(e.target.value)} maxLength={60} /></label>
@@ -163,7 +165,7 @@ function AddSource({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
             ? <label key={f.key} className="chk"><input type="checkbox" name={`source-${f.key}`} checked={Boolean(vals[f.key])} onChange={(e) => set(f.key, e.target.checked)} />{f.label}</label>
             : <label key={f.key} className="lbl">{f.label}{!f.required && <span className="muted"> ({t("optional")})</span>}
               {f.kind === "choice"
-                ? <select className="field" name={`source-${f.key}`} value={String(vals[f.key] ?? "")} onChange={(e) => set(f.key, e.target.value)}>{f.choices.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+                ? <select className="field" name={`source-${f.key}`} value={String(vals[f.key] ?? "")} onChange={(e) => set(f.key, e.target.value)}>{f.choices.map((c) => <option key={c} value={c}>{c === "api_key" ? t("API key") : c === "password" ? t("Password") : c}</option>)}</select>
                 : f.kind === "secret"
                   ? <input className="field" name={`source-${f.key}`} type="password" autoComplete="off" value={secrets[f.key] ?? ""} onChange={(e) => setSecrets({ ...secrets, [f.key]: e.target.value })} />
                   : <input className="field" name={`source-${f.key}`} inputMode={f.kind === "number" ? "numeric" : undefined} value={String(vals[f.key] ?? "")} onChange={(e) => set(f.key, f.kind === "number" ? Number(e.target.value.replace(/\D/g, "")) : e.target.value)} />}

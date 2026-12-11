@@ -11,7 +11,7 @@ whichever sources you have, and several sources at once are joined into one pict
 
 | Kind | Interface | Reads | Changes | Tested |
 | --- | --- | --- | --- | --- |
-| **UniFi** | the controller's private API (a deviation, see [interfaces](reference/interfaces.md#out-of-opstend)) | devices, ports with LLDP and PoE, clients, networks, firewall rules | restart a device, install firmware, restart PoE on a port, assign a port profile, block a client | against recorded answers; changes never tried on real UniFi hardware |
+| **UniFi** | [official local UniFi Network Integration API](https://developer.ui.com/network/v10.6.109/gettingstarted) with an API key; optional private API features on compatible UniFi OS consoles | devices, port speed and PoE state, device uplinks, connected clients, networks and firewall policy summaries; with the private API also LLDP and port profiles | restart a device, power-cycle a PoE port; with the private API also install firmware, assign a port profile and block a client | official and combined API inventory tested on a real console; writes contract-tested |
 | **SNMP** (any managed switch or router) | SNMP v3 or v2c: IF-MIB, BRIDGE-MIB, Q-BRIDGE-MIB, LLDP-MIB, ENTITY-MIB, IP-MIB, IP-FORWARD-MIB | devices, ports with VLANs and errors, LLDP neighbours, clients (learned MAC addresses and ARP), VLANs | nothing | in virtual machines on RouterOS 7.24.7 (SNMPv3) and on Net-SNMP 5.9 with lldpd on Debian 13 (SNMP v2c and v3); against an SNMP agent (snmpsim) answering from a walk written from the MIBs and from recorded walks |
 | **OPNsense** | the OPNsense REST API with a key and secret | the firewall with its interfaces, networks and VLANs, clients (ARP, NDP), DHCP leases (Kea or Dnsmasq), filter rules, port forwards | nothing | in a virtual machine on OPNsense 26.7; against recorded answers |
 | **OpenWrt** | ubus over HTTP (rpcd JSON-RPC, as LuCI uses it) | the router with its ports and bridge VLANs, networks, DHCP leases, known hosts, wireless clients with their signal | nothing | in a virtual machine on OpenWrt 25.12.6; against recorded answers |
@@ -34,6 +34,24 @@ from then on. OpsTend then reads the source once with what you entered; only whe
 works are the secrets stored, sealed like every other secret. A scan under
 **Systems → Add** that finds a UniFi console offers to add it as a network source.
 
+**UniFi:** In UniFi Network, open **Settings → Integrations** to create a key.
+Select **UniFi** in OpsTend and enter the key and the controller's HTTPS address.
+The site in the controller can be its internal reference (usually `default`), its
+display name or UUID. Uncheck **UniFi OS console** when the Network application
+serves its integration endpoints directly.
+
+If you need LLDP, port profiles, firmware upgrades or client blocking, select
+**Include private UniFi API features**. OpsTend uses the same key for the official
+and private APIs of that console. It checks access to both when adding the source.
+If the private API refuses the key, clear the checkbox for official features or
+choose **Password** for the private API with a dedicated local account. OpsTend
+sends each job through one API. Existing password-based sources continue using
+their local accounts.
+
+To switch an app-configured source, add and verify the replacement under a
+different name before removing the previous entry. Check the listed capabilities
+under **Network → Sources** before switching a setup with jobs that use the private API.
+
 **In the configuration file** (`integrations.network`, secrets in files of mode 0600):
 
 ```yaml
@@ -42,8 +60,7 @@ integrations:
     - type: unifi
       name: Home
       url: https://192.0.2.1
-      username: opstend
-      password_file: /etc/opstend/secrets/unifi-home
+      api_key_file: /etc/opstend/secrets/unifi-home
       cert_file: /etc/opstend/certs/unifi-home.pem
     - type: snmp
       name: Basement switch
@@ -68,7 +85,11 @@ All fields are in the [configuration reference](reference/config.md).
 
 The least each source needs, so that OpsTend can read and nothing more:
 
-- **UniFi:** a local account with the role your features need (view-only for reading).
+- **UniFi:** a local Network Integration API key. For the private API's password mode,
+  use a local account with the role your features need (view-only for reading).
+  With file configuration, `api_key_file` selects key authentication and
+  `unifi_private: true` enables private features. Existing `username` and
+  `password_file` settings select cookie authentication.
 - **SNMP:** an SNMPv3 user with authentication and encryption and a read-only view of
   the MIBs above. SNMP v2c works too; its community travels in plain text, so use it
   only in a network you trust. RouterOS 7 offers only MD5 and SHA-1 for SNMPv3
@@ -155,6 +176,4 @@ addresses, MAC addresses and names replaced by documentation values) under
 
 Changing devices through SNMP, OPNsense, OpenWrt or MikroTik (these read only);
 changing the VLANs of a switch port and adding firewall rules from OpsTend, except
-blocks on a Linux router; UniFi through Ubiquiti's official Network API, which does not
-offer firewall rules and port profiles; SNMP traps and notifications from network
-devices.
+blocks on a Linux router; SNMP traps and notifications from network devices.
