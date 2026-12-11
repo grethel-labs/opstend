@@ -76,20 +76,27 @@ def test_the_vendored_release_is_pinned_and_its_table_fits_the_adapters():
         found = adapters[name]
         assert ms.contract(found).ok and ms.contract(found).model_kind == "table"
         assert ms.pinned(found), "a system service runs only from an image named by digest"
-        assert ":1.4.1" in found.services[0].image, "the tag stays beside the digest"
+        assert ":1.5.0" in found.services[0].image, "the tag stays beside the digest"
         assert "ai-model" in found.provides
         assert any(a.id == ms.CONNECTION for a in found.actions)
         options = ms.model_setting(found).options
         assert options and all(ms.entry(o) for o in options)
     raw = json.loads(ms.TABLE.read_text())
     assert raw["schema"] == 1
-    assert {m["id"] for m in ms.table()} == {"qwen3-0.6b", "qwen3.5-4b", "qwen3.6-35b-a3b"}
+    assert {m["id"] for m in ms.table()} == {
+        "qwen3-0.6b",
+        "qwen3.5-4b",
+        "qwen3.6-35b-a3b",
+        "qwen4-35b-a3b",
+        "qwen4-35b-a3b-q8-ple",
+    }
 
 
 def test_a_first_start_may_take_as_long_as_the_download_needs():
     small, large = ms.entry("qwen3.5-4b"), ms.entry("qwen3.6-35b-a3b")
     assert 70 * 60 < ms.patience(small) < 80 * 60  # 2.7 GB at 1 MB/s, plus half an hour
     assert 6 * 3600 < ms.patience(large) < 7 * 3600
+    assert ms.model_bytes(ms.entry("qwen4-35b-a3b")) == 36_239_364_384
     assert ms.waiting_time(ms.patience(small)) == "76 minutes"
     assert ms.waiting_time(ms.patience(large)) == "7 hours"
 
@@ -142,7 +149,7 @@ def test_the_largest_model_that_fits_is_chosen_and_a_gpu_of_unknown_kind_never()
     big = {"capacity": {"cpu_cores": 16, "memory_mb": 65536}, "usage": {"memory_mb": 2000}}
     amd = {"kind": "gpu", "id": "/dev/dri/renderD128", "name": "AMD Radeon 8060S"}
     offered = ms.choices(rt, _host(**big, devices=[amd]))
-    assert _first(offered) == (["inference-vulkan"], [("inference-vulkan", "qwen3.6-35b-a3b")])
+    assert _first(offered) == (["inference-vulkan"], [("inference-vulkan", "qwen4-35b-a3b")])
     other = {"kind": "gpu", "id": "/dev/dri/renderD128", "name": "GPU render node"}
     offered = ms.choices(rt, _host(**big, devices=[other]))
     assert _first(offered) == (["inference"], [("inference", "qwen3.5-4b")])
@@ -150,7 +157,7 @@ def test_the_largest_model_that_fits_is_chosen_and_a_gpu_of_unknown_kind_never()
     assert "OpsTend cannot tell" in vulkan["notes"][0]
     # Chosen by a person, the GPU image starts with its largest model that fits.
     within = [c["model"] for c in offered["choices"] if c["preselected"]]
-    assert within.count("qwen3.6-35b-a3b") >= 1 and "qwen3-0.6b" not in within
+    assert within.count("qwen4-35b-a3b") >= 1 and "qwen3-0.6b" not in within
 
 
 def test_names_are_checked_before_anything_is_installed():
@@ -238,7 +245,7 @@ def test_one_job_runs_the_service_and_zorec_uses_it_and_one_job_goes_back():
         web.headers["x-csrf-token"] = web.get("/api/session").json()["csrf"]
         state = web.get("/api/model-service").json()
         assert state["application"] is None and not state["connected"]
-        assert state["not_installable"] == "" and state["release"] == "1.4.1"
+        assert state["not_installable"] == "" and state["release"] == "1.5.0"
         assert {h["id"] for h in state["hosts"]} >= {"linux:host-b", "linux:nuc-c"}
 
         offered = web.get("/api/model-service/choices", params={"host": "linux:nuc-c"}).json()
@@ -774,7 +781,7 @@ def test_the_gateway_s_engine_gets_a_local_model_that_fits_the_host():
     amd = {"kind": "gpu", "id": "/dev/dri/renderD128", "name": "AMD Radeon 8060S"}
     big = _host(capacity={"cpu_cores": 16, "memory_mb": 65536}, devices=[amd])
     found = gateway(ms.choices(rt, big), "inference-gateway-vulkan")
-    assert [m for m, c in found.items() if c["preselected"]] == ["qwen3.6-35b-a3b"]
+    assert [m for m, c in found.items() if c["preselected"]] == ["qwen4-35b-a3b"]
     assert found["qwen3.6-35b-a3b"]["memory_mb"] == 28672 + 512 + 1024
     tiny = _host(capacity={"cpu_cores": 2, "memory_mb": 2048})
     found = gateway(ms.choices(rt, tiny))

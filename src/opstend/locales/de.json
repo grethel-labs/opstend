@@ -3951,5 +3951,19 @@
  "CA certificate": "CA-Zertifikat",
  "CA fingerprint": "CA-Fingerabdruck",
  "Verify and connect": "Prüfen und verbinden",
- "The FreeIPA connection could not be verified.": "Die FreeIPA-Verbindung konnte nicht geprüft werden."
+ "The FreeIPA connection could not be verified.": "Die FreeIPA-Verbindung konnte nicht geprüft werden.",
+ "Applies to models with embedding tables. Leave empty for the model default.": "Gilt für Modelle mit Einbettungstabellen. Leer lassen für die Modellvorgabe.",
+ "CPU placement keeps the table in system memory. Leave empty for the model default.": "Bei CPU-Platzierung bleibt die Tabelle im Arbeitsspeicher. Leer lassen für die Modellvorgabe.",
+ "Choose 1 when the CPU and GPU use the same physical memory.": "Wähle 1, wenn CPU und GPU denselben physischen Speicher verwenden.",
+ "Embedding table placement": "Platzierung der Einbettungstabelle",
+ "Inference memory budget in MiB": "Inference-Speicherbudget in MiB",
+ "KV cache quantization": "Quantisierung des KV-Caches",
+ "Leave empty for the model default. Concurrent requests share the context allocation.": "Leer lassen für die Modellvorgabe. Gleichzeitige Anfragen teilen sich den zugewiesenen Kontext.",
+ "Load embedding rows on demand": "Einbettungszeilen bei Bedarf laden",
+ "Maximum concurrent requests": "Maximale gleichzeitige Anfragen",
+ "Model loading mode": "Modus zum Laden des Modells",
+ "On needs CPU placement and mmap. Leave empty for the model default.": "Aktiv erfordert CPU-Platzierung und mmap. Leer lassen für die Modellvorgabe.",
+ "Sets both the key and value cache type. Leave empty for the model default.": "Legt den Cachetyp für Schlüssel und Werte fest. Leer lassen für die Modellvorgabe.",
+ "Shared CPU and GPU memory": "Gemeinsamer Speicher für CPU und GPU",
+ "The service checks estimated memory for the model, context and concurrency against this budget.": "Der Dienst prüft den geschätzten Speicherbedarf für Modell, Kontext und gleichzeitige Anfragen anhand dieses Budgets."
 }

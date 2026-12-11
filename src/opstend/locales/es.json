@@ -3951,5 +3951,19 @@
  "CA certificate": "Certificado de la CA",
  "CA fingerprint": "Huella de la CA",
  "Verify and connect": "Verificar y conectar",
- "The FreeIPA connection could not be verified.": "No se pudo verificar la conexión con FreeIPA."
+ "The FreeIPA connection could not be verified.": "No se pudo verificar la conexión con FreeIPA.",
+ "Applies to models with embedding tables. Leave empty for the model default.": "Se aplica a modelos con tablas de incrustaciones. Déjalo vacío para usar el valor del modelo.",
+ "CPU placement keeps the table in system memory. Leave empty for the model default.": "Colocar en la CPU mantiene la tabla en la memoria del sistema. Déjalo vacío para usar el valor del modelo.",
+ "Choose 1 when the CPU and GPU use the same physical memory.": "Elige 1 si la CPU y la GPU comparten la misma memoria física.",
+ "Embedding table placement": "Ubicación de la tabla de incrustaciones",
+ "Inference memory budget in MiB": "Presupuesto de memoria de Inference en MiB",
+ "KV cache quantization": "Cuantización de la caché KV",
+ "Leave empty for the model default. Concurrent requests share the context allocation.": "Déjalo vacío para usar el valor del modelo. Las solicitudes simultáneas comparten el contexto asignado.",
+ "Load embedding rows on demand": "Cargar filas de incrustaciones bajo demanda",
+ "Maximum concurrent requests": "Máximo de solicitudes simultáneas",
+ "Model loading mode": "Modo de carga del modelo",
+ "On needs CPU placement and mmap. Leave empty for the model default.": "Activar requiere colocar la tabla en la CPU y usar mmap. Déjalo vacío para usar el valor del modelo.",
+ "Sets both the key and value cache type. Leave empty for the model default.": "Define el tipo de caché para claves y valores. Déjalo vacío para usar el valor del modelo.",
+ "Shared CPU and GPU memory": "Memoria compartida entre CPU y GPU",
+ "The service checks estimated memory for the model, context and concurrency against this budget.": "El servicio compara la memoria estimada del modelo, el contexto y las solicitudes simultáneas con este presupuesto."
 }

@@ -1,12 +1,12 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.4.1 (asset opstend-inference-engine.yaml),
-# integration/opstend/inference-engine.yaml at commit 24e963cf1975ae0552c3c394dd0adf1a1e3d8a6b.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.5.0 (asset opstend-inference-engine.yaml),
+# integration/opstend/inference-engine.yaml at commit 7f166e0cc2ad75533bd6070ac8447cb8da435050.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
 # OpsTend adapter for an engine alone (the AI gateway runs elsewhere). See README.md beside
 # this file. The release workflow sets the image by digest.
 id: inference-engine
 name: Inference engine (CPU)
-version: "1.4.1"
+version: "1.5.0"
 description: A local language model as a service of its own (llama.cpp on the CPU), used by the AI gateway on any host of the fleet.
 category: ai
 homepage: https://github.com/grethel-labs/inference
@@ -16,7 +16,7 @@ prefers:
   apart_from: [{adapter: inference-engine}]
 services:
   - name: api
-    image: ghcr.io/grethel-labs/inference:1.4.1@sha256:2499bde1ed17bc14d229c878df102d40fe86338f5a0b09faf4b82c8d5838a54e
+    image: ghcr.io/grethel-labs/inference:1.5.0@sha256:7afbe3bdbf141931e7d0e8c2077958a5ff8fda755b712cd14dd882df32d49934
     ports: [{container: 9444, exposure: lan}, {container: 9446, exposure: lan}]
     volumes:
       - {name: models, path: /data/models, backup: false}

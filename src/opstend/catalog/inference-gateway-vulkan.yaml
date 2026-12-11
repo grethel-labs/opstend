@@ -1,5 +1,5 @@
-# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.4.1 (asset opstend-inference-gateway-vulkan.yaml),
-# integration/opstend/inference-gateway-vulkan.yaml at commit 24e963cf1975ae0552c3c394dd0adf1a1e3d8a6b.
+# Vendored unchanged from https://github.com/grethel-labs/inference, release 1.5.0 (asset opstend-inference-gateway-vulkan.yaml),
+# integration/opstend/inference-gateway-vulkan.yaml at commit 7f166e0cc2ad75533bd6070ac8447cb8da435050.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # yaml-language-server: $schema=./adapter.schema.json
 # OpsTend adapter for the AI gateway with a local engine on a GPU (Vulkan). See README.md beside
@@ -7,14 +7,14 @@
 # published; this file names what the next release builds.
 id: inference-gateway-vulkan
 name: AI gateway (GPU)
-version: "1.4.1"
+version: "1.5.0"
 description: One OpenAI-compatible API for local models (llama.cpp on a GPU through Vulkan), your own subscriptions (ChatGPT through Codex, Gemini, Ollama) and cloud APIs with a key, with a management page.
 category: ai
 homepage: https://github.com/grethel-labs/inference
 provides: [ai-model]
 services:
   - name: gateway
-    image: ghcr.io/grethel-labs/inference-gateway:1.4.1@sha256:ae51528cc5ec42310ea4bda5901fb02f92417322e2ba7e7883a8fcc51117e73d
+    image: ghcr.io/grethel-labs/inference-gateway:1.5.0@sha256:5daf1d1d1249f7bcd6a66106935024499167743090a6bcd438258da7788ea334
     ports: [{container: 9445, exposure: lan}]
     volumes:
       - {name: gateway-state, path: /data/state, backup: true}
@@ -27,7 +27,7 @@ services:
     read_only: true
     depends_on: [engine]
   - name: engine
-    image: ghcr.io/grethel-labs/inference:1.4.1-vulkan@sha256:88a151518fd7b181d9c67d483d006ea7bf001d7b3a6ddf73480c0f4fb0e6d775
+    image: ghcr.io/grethel-labs/inference:1.5.0-vulkan@sha256:a8908101d47c999ce7b6f4d693697c7215dd569884ad26007790e7e5f9d17a45
     ports:
       - {container: 9444, exposure: internal}
       - {container: 9446, exposure: internal}
@@ -42,7 +42,7 @@ services:
       - {name: INFERENCE_GO_BACK, value: "0"}
     health: {kind: tcp, port: 9444}
     cpus: 8
-    memory_mb: 32768
+    memory_mb: 65536
     read_only: true
 settings:
   - name: names
@@ -55,7 +55,7 @@ settings:
   - name: local_model
     label: Local model loaded at start
     type: select
-    options: [qwen3.6-35b-a3b, qwen3.5-4b, qwen3-0.6b]
+    options: [qwen3.6-35b-a3b, qwen3.5-4b, qwen3-0.6b, qwen4-35b-a3b, qwen4-35b-a3b-q8-ple]
     default: qwen3.6-35b-a3b
     required: true
     env: INFERENCE_MODELS
@@ -73,6 +73,53 @@ settings:
     env: INFERENCE_HUB_CATALOG
     service: engine
     help: Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.
+  - name: parallel
+    label: Maximum concurrent requests
+    type: number
+    env: INFERENCE_PARALLEL
+    service: engine
+    help: Leave empty for the model default. Concurrent requests share the context allocation.
+  - name: cache_type
+    label: KV cache quantization
+    type: select
+    env: INFERENCE_CACHE_TYPE
+    options: [f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1]
+    service: engine
+    help: Sets both the key and value cache type. Leave empty for the model default.
+  - name: embedding_placement
+    label: Embedding table placement
+    type: select
+    env: INFERENCE_EMBEDDING_PLACEMENT
+    options: [auto, cpu]
+    service: engine
+    help: CPU placement keeps the table in system memory. Leave empty for the model default.
+  - name: embedding_lazy
+    label: Load embedding rows on demand
+    type: select
+    env: INFERENCE_EMBEDDING_LAZY
+    options: [auto, "on", "off"]
+    service: engine
+    help: On needs CPU placement and mmap. Leave empty for the model default.
+  - name: embedding_load_mode
+    label: Model loading mode
+    type: select
+    env: INFERENCE_EMBEDDING_LOAD_MODE
+    options: [auto, mmap, none, mlock, mmap+mlock, dio]
+    service: engine
+    help: Applies to models with embedding tables. Leave empty for the model default.
+  - name: memory_budget_mib
+    label: Inference memory budget in MiB
+    type: number
+    env: INFERENCE_MEMORY_BUDGET_MIB
+    service: engine
+    help: The service checks estimated memory for the model, context and concurrency against this budget.
+  - name: unified_memory
+    label: Shared CPU and GPU memory
+    type: select
+    env: INFERENCE_UNIFIED_MEMORY
+    options: ["0", "1"]
+    service: engine
+    help: Choose 1 when the CPU and GPU use the same physical memory.
   - name: malware_scan
     label: Scan downloaded models with ClamAV
     type: select
@@ -232,5 +279,5 @@ notes:
   - Claude is offered through a cloud connection with an Anthropic API key, not through a subscription.
   - A cloud connection to an address other than the listed providers needs its host in the egress allowlist.
   - The first start downloads the local model before the engine answers; qwen3.6-35b-a3b is 22.9 GB.
-  - Not tried in a container with a GPU. The engine's memory limit is sized for qwen3.6-35b-a3b on a GPU that shares the machine's memory.
+  - The Vulkan container ran Qwen4 with an IQ4_NL embedding table and Q8_0 KV cache on a Radeon 8060S under a 64 GiB memory budget.
   - The setting malware_scan does not change the memory limit. With it on, raise the engine's memory by about 1.5 GB (ClamAV holds its signatures, upwards of 1.2 GB, while it scans) or a scan may end out of memory and the file is refused.

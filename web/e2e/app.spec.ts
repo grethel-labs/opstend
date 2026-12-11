@@ -633,7 +633,7 @@ test("OpsTend runs the model service for Zorec in one job, and goes back in one"
   // The GPU image needs a GPU nuc-c does not have: each of its models says why.
   await card.getByRole("combobox", { name: "Service" }).selectOption("inference-vulkan");
   await expect(card).toContainText("No model of the service fits on this host.");
-  await card.getByText(/Not possible on this host: 3/).click();
+  await card.getByText(/Not possible on this host: 5/).click();
   await expect(card).toContainText("no free gpu device");
   await card.getByRole("combobox", { name: "Service" }).selectOption("inference");
   await expect(chosen).toBeChecked();
