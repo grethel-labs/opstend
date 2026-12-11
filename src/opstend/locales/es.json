@@ -3899,5 +3899,14 @@
  "Private FreeIPA directory at {host}.": "Directorio FreeIPA privado en {host}.",
  "FreeIPA at {host} could not be verified.": "No se pudo verificar FreeIPA en {host}.",
  "FreeIPA was selected. Waiting for a verified private connection.": "Se ha elegido FreeIPA. A la espera de una conexión privada verificada.",
- "FreeIPA is turned off for this fleet.": "FreeIPA está desactivado para esta flota."
+ "FreeIPA is turned off for this fleet.": "FreeIPA está desactivado para esta flota.",
+ "Paste the JSON plan produced by the identity service.": "Pega el plan JSON generado por el servicio de identidad.",
+ "The identity plan must have one enabled OIDC application for an OpsTend callback.": "El plan debe contener una única aplicación OIDC activa con una dirección de retorno de OpsTend.",
+ "The OIDC application in the identity plan has invalid settings.": "La aplicación OIDC del plan de identidad tiene ajustes no válidos.",
+ "Replace or clear the previous client secret when changing the provider or client ID.": "Sustituye o borra el secreto de cliente anterior al cambiar de proveedor o de ID de cliente.",
+ "Fill from an identity plan": "Completar desde un plan de identidad",
+ "Identity plan (JSON)": "Plan de identidad (JSON)",
+ "Fill settings": "Completar los ajustes",
+ "Identity settings filled. Review the groups before saving.": "Ajustes de identidad completados. Revisa los grupos antes de guardar.",
+ "Clear the previous client secret": "Borrar el secreto de cliente anterior"
 }
