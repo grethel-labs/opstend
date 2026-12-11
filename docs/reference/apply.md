@@ -99,6 +99,7 @@ apps:
 | --- | --- | --- | --- |
 | `name` | string | `"admin"` | User name of the first administrator |
 | `password` | Secret | **required** | At least 12 characters |
+| `directory` | `directory` \\| `own` \\| `disabled` | `"directory"` | Grethel Labs Directory, your own FreeIPA server, or disabled |
 
 ### App
 

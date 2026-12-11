@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import socket
+from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 from typing import Literal
 
@@ -195,12 +196,51 @@ class UpdatesConfig(Strict):
     channel: Literal["stable", "preview"] = "stable"
 
 
+DirectoryMode = Literal["directory", "own", "disabled"]
+
+
+class DirectoryConfig(Strict):
+    hostname: str = Field(
+        max_length=253,
+        pattern=r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+        description="FreeIPA's fully qualified hostname, also verified in its HTTPS certificate",
+    )
+    address: IPv4Address = Field(description="Private IPv4 address of the FreeIPA HTTPS listener")
+    ca_file: str = Field(description="Trusted FreeIPA CA certificate in PEM format")
+    ca_sha256: str = Field(
+        pattern=r"^[0-9a-f]{64}$", description="SHA-256 of the CA certificate in DER form"
+    )
+    username: str | None = Field(
+        default=None,
+        pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$",
+        description="Optional dedicated FreeIPA account with read access to inventory",
+    )
+    password_file: str | None = Field(
+        default=None, description="Protected file or service credential for that read-only account"
+    )
+
+    @model_validator(mode="after")
+    def private_connection(self) -> DirectoryConfig:
+        private = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+        if not any(self.address in IPv4Network(cidr) for cidr in private):
+            raise ValueError("directory.address must be RFC 1918 IPv4")
+        if (
+            bool(self.username) != bool(self.password_file)
+            or (self.username or "").lower() == "admin"
+        ):
+            raise ValueError("use a dedicated read-only directory account and password file")
+        return self
+
+
 class Config(Strict):
     node: NodeConfig = Field(default_factory=NodeConfig)
     data_dir: str = "/var/lib/opstend"
     listen: Listen = Field(default_factory=Listen)
     cluster: ClusterConfig = Field(default_factory=ClusterConfig)
     integrations: Integrations = Field(default_factory=Integrations)
+    directory: DirectoryConfig | None = Field(
+        default=None, description="Private connection to the fleet FreeIPA directory"
+    )
     zorec: ZorecConfig = Field(default_factory=ZorecConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
     updates: UpdatesConfig = Field(default_factory=UpdatesConfig)
