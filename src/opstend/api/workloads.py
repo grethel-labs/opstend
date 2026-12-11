@@ -26,6 +26,7 @@ from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, translate
+from opstend.security.catalog import approved_images
 from opstend.selfmanage import recovery
 from opstend.system_services import role_of
 from opstend.workloads import (
@@ -585,6 +586,14 @@ def routes(
         during_removal(built.id, existing)
         return built, found
 
+    def assessed_request(
+        request: manager.InstallRequest, adapter_def: Adapter
+    ) -> tuple[manager.InstallRequest, dict[str, str]]:
+        if not request.assessment:
+            return request, {}
+        host, images = approved_images(rt.store, adapter_def, request.assessment, request.host)
+        return request.model_copy(update={"host": host}), images
+
     @app.post("/api/workloads/preview")
     async def preview(req: manager.InstallRequest, _: Any = Depends(operator)) -> dict[str, Any]:
         """What installing would do: chosen host, other candidates with reasons, isolation and
@@ -598,7 +607,11 @@ def routes(
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
+        req, images = assessed_request(req, found)
         w, adapter_def = resolve(req, manager.secret_placeholders(found))
+        for service in w.services:
+            if service.name in images:
+                service.image = images[service.name]
         result: dict[str, Any] = manager.preview(
             w, adapter_def, hosts(), workloads(), await listening(w.host_id)
         )
@@ -630,7 +643,8 @@ def routes(
     @app.post("/api/workloads")
     async def install(req: manager.InstallRequest, s: Any = Depends(operator)) -> Any:
         """Install an application. Secrets are encrypted at once. Returns the previewed job, which
-        must be approved.
+        must be approved. An optional assessment job pins the checked images on its host
+        and refuses installation when the report has gaps or serious findings.
         """
         return await install_with(req, s)
 
@@ -652,6 +666,10 @@ def routes(
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
+        req, assessed = assessed_request(req, found)
+        if req.assessment:
+            images = assessed
+            deploy = {**(deploy or {}), "assessment": req.assessment}
         try:
             values = secret_values(found, req.settings, req.secrets)
         except ValueError as exc:
@@ -753,6 +771,11 @@ def routes(
                 [
                     sentences(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
                     *notes,
+                    *(
+                        [tr("Install the exact images from assessment {id}.", id=req.assessment)]
+                        if req.assessment
+                        else []
+                    ),
                     *used,
                     *uses.warnings(w),
                 ]

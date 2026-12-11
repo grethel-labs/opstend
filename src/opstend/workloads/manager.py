@@ -63,6 +63,7 @@ class InstallRequest(Model):
     sandbox_hours: int = 4
     host: str | None = None
     address: str | None = None
+    assessment: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")
 
 
 def as_declared(asked: list[DeviceRequest], declared: list[DeviceRequest]) -> list[DeviceRequest]:

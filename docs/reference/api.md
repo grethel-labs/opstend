@@ -1968,7 +1968,8 @@ Role: **viewer**.
 ### `POST /api/workloads`
 
 Install an application. Secrets are encrypted at once. Returns the previewed job, which
-must be approved.
+must be approved. An optional assessment job pins the checked images on its host
+and refuses installation when the report has gaps or serious findings.
 
 Role: **operator**.
 
@@ -1989,6 +1990,7 @@ Body (`InstallRequest`):
 | `sandbox_hours` | integer | `4` |  |
 | `host` | string |  |  |
 | `address` | string |  |  |
+| `assessment` | string |  |  |
 
 ### `GET /api/workloads/{workload_id}`
 
@@ -2029,6 +2031,7 @@ Body (`InstallRequest`):
 | `sandbox_hours` | integer | `4` |  |
 | `host` | string |  |  |
 | `address` | string |  |  |
+| `assessment` | string |  |  |
 
 ### `POST /api/deploy`
 

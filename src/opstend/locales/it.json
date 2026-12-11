@@ -3923,5 +3923,10 @@
  "The vulnerability data service could not check this image.": "Il servizio dati sulle vulnerabilità non ha potuto controllare questa immagine.",
  "The scanner could not list the image components.": "Lo scanner non ha potuto elencare i componenti dell’immagine.",
  "Assess images": "Valuta le immagini",
- "List image components and their reported licenses. Known vulnerabilities are checked when the vulnerability data service is configured.": "Elenca i componenti delle immagini e le licenze dichiarate. Con il servizio dati configurato vengono cercate le vulnerabilità note."
+ "List image components and their reported licenses. Known vulnerabilities are checked when the vulnerability data service is configured.": "Elenca i componenti delle immagini e le licenze dichiarate. Con il servizio dati configurato vengono cercate le vulnerabilità note.",
+ "Choose a current image assessment for this adapter and host.": "Scegli una valutazione recente delle immagini per questo adattatore e host.",
+ "Installation refused because the image assessment found a critical or known exploited vulnerability.": "Installazione rifiutata per una vulnerabilità critica o sfruttata con certezza.",
+ "Installation needs a complete vulnerability assessment for every image.": "L’installazione richiede una valutazione completa delle vulnerabilità per ogni immagine.",
+ "Install the exact images from assessment {id}.": "Installa le immagini esatte della valutazione {id}.",
+ "Install with this assessment": "Installa con questa valutazione"
 }
