@@ -253,14 +253,20 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "request_application_operation",
         "Request a scoped application operation",
-        "Start, stop, restart or back up an installed application using its exact id and a "
+        "Start, stop, restart, back up or configure allowed non-secret settings of an installed application using its exact id and a "
         "granted operation. The server may schedule the job in Full automation. Read the "
         "returned job state. Reuse request_id only when retrying the same request.",
         "POST",
         "/api/application-operations",
         params={
             "application": _text("Exact installed application id.", minLength=1, maxLength=128),
-            "operation": _text("Granted operation.", enum=["start", "stop", "restart", "backup"]),
+            "operation": _text(
+                "Granted operation.", enum=["start", "stop", "restart", "backup", "configure"]
+            ),
+            "settings": {
+                "type": "object",
+                "description": "Explicitly granted non-secret settings for configure. Use the actual setting names and their declared types.",
+            },
             "request_id": _text("Durable request id.", pattern="^[A-Za-z0-9_-]{12,80}$"),
         },
         required=("application", "operation", "request_id"),

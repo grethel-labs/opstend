@@ -3908,5 +3908,10 @@
  "Identity plan (JSON)": "Plan d’identité (JSON)",
  "Fill settings": "Remplir les paramètres",
  "Identity settings filled. Review the groups before saving.": "Paramètres d’identité remplis. Vérifiez les groupes avant d’enregistrer.",
- "Clear the previous client secret": "Effacer l’ancien secret client"
+ "Clear the previous client secret": "Effacer l’ancien secret client",
+ "Choose editable settings that do not contain or change secrets.": "Choisissez des paramètres modifiables indépendants des secrets.",
+ "Setting names only apply to a configuration grant.": "Les noms de paramètres sont réservés aux autorisations de configuration.",
+ "The value of {name} has the wrong type or is outside its options.": "La valeur de {name} a un type incorrect ou ne figure pas parmi les options.",
+ "Change application settings": "Modifier les paramètres de l’application",
+ "Settings this token may change": "Paramètres que ce jeton peut modifier"
 }

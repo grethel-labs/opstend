@@ -6,7 +6,7 @@ import { Card, Dialog, Empty, Loading } from "../components/ui";
 import { useCan, useData, useLang, useSession, useT, when, useTn } from "../lib";
 
 type HostGrant = { operation: "add" | "edit" | "remove"; target: string };
-type AppGrant = { operation: "start" | "stop" | "restart" | "backup"; application: string; host?: string };
+type AppGrant = { operation: "start" | "stop" | "restart" | "backup" | "configure"; application: string; host?: string; fields?: string[] };
 type InstalledApp = { id: string; name: string; environment: string; state: string };
 type Token = { host_grants?: HostGrant[]; application_grants?: AppGrant[]; id: string; name: string; role: string; kind?: "api" | "ai"; created_by: string; created_at: number; expires: number | null; expired: boolean };
 type Certificate = { pem: string; fingerprint: string; names: string[]; address: string; covers: boolean };
@@ -56,6 +56,8 @@ export function ApiAccess() {
   const [appOperation, setAppOperation] = useState<AppGrant["operation"] | "">("");
   const [application, setApplication] = useState("");
   const { data: apps } = useData<InstalledApp[]>(appOperation ? "/api/workloads" : null, []);
+  const [fields, setFields] = useState<string[]>([]);
+  const { data: scopedApp } = useData<{ adapter?: { settings: { name: string; label: string; type: string; template?: string | null }[] } }>(appOperation === "configure" && application ? `/api/workloads/${encodeURIComponent(application)}` : null, [application]);
   const [created, setCreated] = useState<Made | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!isAdmin) return <Card title="API"><p className="muted">{t("Only administrators can manage API tokens.")}</p></Card>;
@@ -74,7 +76,7 @@ export function ApiAccess() {
   })[op];
 
   const appGrantLabel = (op: AppGrant["operation"]) => ({
-    start: t("Start"), stop: t("Stop"), restart: t("Restart"), backup: t("Back up now"),
+    start: t("Start"), stop: t("Stop"), restart: t("Restart"), backup: t("Back up now"), configure: t("Change application settings"),
   })[op];
 
   const grantApplication = role === "operator" && !operation && appOperation;
@@ -86,7 +88,7 @@ export function ApiAccess() {
       const r = await api.post<{ token: string }>("/api/tokens", {
         name: name.trim(), role, days, kind,
         ...(role !== "viewer" && operation ? { host_grants: [{ operation, target: target.trim() }] } : {}),
-        ...(grantApplication ? { application_grants: [{ operation: grantApplication, application }] } : {}),
+        ...(grantApplication ? { application_grants: [{ operation: grantApplication, application, ...(grantApplication === "configure" ? { fields } : {}) }] } : {}),
       });
       setCreated({ token: r.token, kind });
       setName("");
@@ -94,6 +96,7 @@ export function ApiAccess() {
       setOperation("");
       setAppOperation("");
       setApplication("");
+      setFields([]);
       reload();
     } catch (e) {
       setError(String((e as Error).message));
@@ -110,7 +113,7 @@ export function ApiAccess() {
               <b>{x.name}</b> {x.kind === "ai" && <span className="pill plain">{t("AI access")}</span>} {x.expired && <span className="pill bad plain">{t("expired")}</span>}
               <span className="sub">{(x.kind === "ai" ? aiRoles : roles)[x.role] ?? x.role} · {x.created_by} · {x.expires ? t("until {date}", { date: new Date(x.expires * 1000).toLocaleDateString(lang) }) : t("does not expire")} · {when(new Date(x.created_at * 1000).toISOString(), lang)}</span>
               {x.host_grants?.map((grant) => <span className="sub" key={`${grant.operation}:${grant.target}`}>{grantLabel(grant.operation)} · {grant.target}</span>)}
-              {x.application_grants?.map((grant) => <span className="sub" key={`${grant.operation}:${grant.application}`}>{appGrantLabel(grant.operation)} · {grant.application}{grant.host ? ` · ${grant.host}` : ""}</span>)}
+              {x.application_grants?.map((grant) => <span className="sub" key={`${grant.operation}:${grant.application}`}>{appGrantLabel(grant.operation)} · {grant.application}{grant.host ? ` · ${grant.host}` : ""}{grant.fields?.length ? ` · ${grant.fields.join(", ")}` : ""}</span>)}
             </div>
             <button className="btn small danger" onClick={() => revoke(x.id)}>{t("Revoke")}</button>
           </div></div>
@@ -141,17 +144,26 @@ export function ApiAccess() {
             <label className="lbl">{t("Application maintenance grant")}
               <select className="field" name="application-operation" value={appOperation} onChange={(e) => setAppOperation(e.target.value as AppGrant["operation"] | "")}>
                 <option value="">{t("None")}</option>
-                {(["start", "stop", "restart", "backup"] as const).map((op) => <option key={op} value={op}>{appGrantLabel(op)}</option>)}
+                {(["start", "stop", "restart", "backup", "configure"] as const).map((op) => <option key={op} value={op}>{appGrantLabel(op)}</option>)}
               </select>
             </label>
             {appOperation && <label className="lbl">{t("Application")}
-              <select className="field" name="application-grant-target" value={application} onChange={(e) => setApplication(e.target.value)}>
+              <select className="field" name="application-grant-target" value={application} onChange={(e) => { setApplication(e.target.value); setFields([]); }}>
                 <option value="">{t("Choose an application")}</option>
                 {installed.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.id}</option>)}
               </select>
             </label>}
+            {grantApplication === "configure" && application && <fieldset className="stack">
+              <legend>{t("Settings this token may change")}</legend>
+              {(scopedApp?.adapter?.settings ?? []).filter((setting) => setting.type !== "secret" && !setting.template).map((setting) => (
+                <label key={setting.name} className="chk">
+                  <input type="checkbox" checked={fields.includes(setting.name)} onChange={(e) => setFields(e.target.checked ? [...fields, setting.name] : fields.filter((field) => field !== setting.name))} />
+                  {setting.label}
+                </label>
+              ))}
+            </fieldset>}
           </div>}
-          <button className="btn primary" disabled={!name.trim() || Boolean(role !== "viewer" && operation && !target.trim()) || Boolean(grantApplication && !installed.some((x) => x.id === application))}><Icon name="plus" size={14} />{t("Create token")}</button>
+          <button className="btn primary" disabled={!name.trim() || Boolean(role !== "viewer" && operation && !target.trim()) || Boolean(grantApplication && !installed.some((x) => x.id === application)) || (grantApplication === "configure" && fields.length === 0)}><Icon name="plus" size={14} />{t("Create token")}</button>
         </form>
         {error && <div className="banner warn">{error}</div>}
       </Card>

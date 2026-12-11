@@ -3908,5 +3908,10 @@
  "Identity plan (JSON)": "Identitätsplan (JSON)",
  "Fill settings": "Einstellungen ausfüllen",
  "Identity settings filled. Review the groups before saving.": "Identitätseinstellungen ausgefüllt. Prüfe vor dem Speichern die Gruppen.",
- "Clear the previous client secret": "Bisheriges Client-Geheimnis löschen"
+ "Clear the previous client secret": "Bisheriges Client-Geheimnis löschen",
+ "Choose editable settings that do not contain or change secrets.": "Wähle bearbeitbare Einstellungen, die ohne Geheimnisse auskommen.",
+ "Setting names only apply to a configuration grant.": "Einstellungsnamen gehören zu einer Berechtigung für die Konfiguration.",
+ "The value of {name} has the wrong type or is outside its options.": "Der Wert für {name} hat den falschen Typ oder liegt außerhalb der Optionen.",
+ "Change application settings": "Anwendungseinstellungen ändern",
+ "Settings this token may change": "Einstellungen, die dieser Token ändern darf"
 }

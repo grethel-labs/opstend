@@ -633,7 +633,8 @@
    "body": [
     "application",
     "operation",
-    "request_id"
+    "request_id",
+    "settings"
    ]
   },
   "MCP security_findings": {
@@ -713,7 +714,8 @@
    "body": [
     "application",
     "operation",
-    "request_id"
+    "request_id",
+    "settings"
    ]
   },
   "POST /api/approval-links/{token}": {
