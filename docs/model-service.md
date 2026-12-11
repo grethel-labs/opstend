@@ -19,7 +19,7 @@ see [your own model server](#your-own-model-server).
 
 ## What ships with OpsTend
 
-Release **1.2.1** of the service, vendored unchanged into `src/opstend/catalog/`:
+Release **1.3.0** of the service, vendored unchanged into `src/opstend/catalog/`:
 
 - `inference.yaml`: the CPU image, amd64 and arm64.
 - `inference-vulkan.yaml`: the Vulkan image, for a GPU passed in as a render node (AMD or

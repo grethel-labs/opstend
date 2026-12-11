@@ -3853,5 +3853,7 @@
  "Search the catalog": "Katalog durchsuchen",
  "The public search was incomplete.": "Die öffentliche Suche war unvollständig.",
  "This search does not scan installation artifacts.": "Diese Suche prüft keine Installationsartefakte.",
- "Unknown license": "Unbekannte Lizenz"
+ "Unknown license": "Unbekannte Lizenz",
+ "Approved Hugging Face model repositories": "Freigegebene Hugging-Face-Modell-Repositories",
+ "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY oder OWNER/REPOSITORY@REVISION, durch Kommas getrennt. Gefundene Revisionen werden zur Prüfung angezeigt."
 }

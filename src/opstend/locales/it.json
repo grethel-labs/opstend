@@ -3853,5 +3853,7 @@
  "Load model list": "Carica l’elenco dei modelli",
  "UniFi Network Integration API with optional private API features": "API UniFi Network Integration con funzioni opzionali dell’API privata",
  "Include private UniFi API features": "Includi le funzioni dell’API privata UniFi",
- "Tested against recorded and documented API responses.": "Verificata con risposte registrate e documentate dell’API."
+ "Tested against recorded and documented API responses.": "Verificata con risposte registrate e documentate dell’API.",
+ "Approved Hugging Face model repositories": "Repository di modelli Hugging Face approvati",
+ "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY o OWNER/REPOSITORY@REVISION, separati da virgole. Le revisioni individuate vengono mostrate per la verifica."
 }
