@@ -319,8 +319,19 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/src:ro" "${{ matrix.image }}" sh -c '
             set -e
+            umask 077
             sh /src/packaging/install.sh --wheel /src/dist/opstend-*-py3-none-any.whl --no-service
-            opstend --version
+            check_unprivileged() {
+              /opt/opstend/current/bin/python -c "import os; os.setgroups([]); os.setgid(65534); os.setuid(65534); os.execv(\"/opt/opstend/current/bin/opstend\", [\"opstend\", \"--version\"])"
+            }
+            check_unprivileged
+            if [ -f /etc/debian_version ]; then
+              # Reproduce an older installation that inherited the root umask.
+              chmod go-rwx /opt/opstend /opt/opstend/releases
+              chmod -R go-rwx /opt/opstend/python "$(readlink /opt/opstend/current)"
+              sh /src/packaging/install.sh --wheel /src/dist/opstend-*-py3-none-any.whl --no-service
+              check_unprivileged
+            fi
             # OpsTend'"'"'s own Python on every distribution here (installer: PYTHON).
             /opt/opstend/current/bin/python -c "import sys; print(sys.version); sys.exit(sys.version_info[:2] != (3, 15))"
             (/opt/opstend/current/bin/opstend demo --listen 127.0.0.1:8099 >/tmp/demo.log 2>&1 &)
