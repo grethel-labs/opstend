@@ -3855,5 +3855,19 @@
  "This search does not scan installation artifacts.": "Diese Suche prüft keine Installationsartefakte.",
  "Unknown license": "Unbekannte Lizenz",
  "Approved Hugging Face model repositories": "Freigegebene Hugging-Face-Modell-Repositories",
- "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY oder OWNER/REPOSITORY@REVISION, durch Kommas getrennt. Gefundene Revisionen werden zur Prüfung angezeigt."
+ "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY oder OWNER/REPOSITORY@REVISION, durch Kommas getrennt. Gefundene Revisionen werden zur Prüfung angezeigt.",
+ "This action is only available on a real system.": "Diese Aktion ist auf echten Systemen verfügbar.",
+ "Test {application} {version} on {host} with temporary data and an isolated network": "{application} {version} auf {host} mit temporären Daten und einem isolierten Netz testen",
+ "Choose a curated or approved adapter with published images.": "Wähle einen gepflegten oder freigegebenen Adapter mit veröffentlichten Images.",
+ "This adapter has no application checks to run.": "Dieser Adapter enthält keine Prüfungen für die Anwendung.",
+ "Choose a reachable Linux host.": "Wähle einen erreichbaren Linux-Host.",
+ "A trial on this host is still running or being cleaned up.": "Auf diesem Host läuft noch ein Probelauf oder seine Bereinigung.",
+ "Could not resolve a trial image by digest.": "Der Digest eines Test-Images konnte nicht ermittelt werden.",
+ "The application trial exceeded its time limit.": "Der Probelauf hat sein Zeitlimit überschritten.",
+ "Trial cleanup is pending. OpsTend will retry it.": "Die Bereinigung des Probelaufs steht aus. OpsTend versucht sie erneut.",
+ "Application checks passed.": "Die Prüfungen der Anwendung sind bestanden.",
+ "Application checks did not pass.": "Die Prüfungen der Anwendung sind fehlgeschlagen.",
+ "Start, stability and adapter checks only. Security and production connections were not checked.": "Geprüft wurden Start, Stabilität und die Adapterprüfungen. Sicherheit und produktive Verbindungen bleiben ungeprüft.",
+ "Test compatibility": "Kompatibilität testen",
+ "OpsTend uses temporary data and credentials. Other applications and the internet are unreachable from the trial.": "OpsTend verwendet temporäre Daten und Zugangsdaten. Andere Anwendungen und das Internet sind im Probelauf unerreichbar."
 }

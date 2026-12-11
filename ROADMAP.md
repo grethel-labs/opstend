@@ -240,7 +240,9 @@ an operating application. Use the same job path for the app, HTTP API and MCP.
   security and deployment fit. Reuse the additional security scans below and record
   what could not be checked.
 - [ ] Run comparable sealed trials and install an approved adapter privately. Prove the
-  chosen functions, data persistence, backup and recovery on disposable lab machines.
+  chosen functions, data persistence, backup and recovery on disposable lab machines. An approved
+  compatibility job already checks startup, stability and adapter checks on a sealed copy.
+  Whoami and Paperless-ngx with Redis passed on a Debian lab VM.
 - [ ] Wire supported identity providers, groups and application roles. Connect system
   services and configure private, VPN or explicitly approved public access.
 - [ ] Add typed actions for operating applications and managing users across them.

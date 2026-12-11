@@ -22,6 +22,7 @@ import httpx
 from opstend import hostpower, i18n
 from opstend.adapters.base import Compute, GuestAction
 from opstend.adapters.runner import Runner
+from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
 from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError
 from opstend.core.models import Guest, GuestKind, GuestState, Health
 from opstend.core.policy import Category
@@ -199,6 +200,7 @@ OWN_ENDPOINT = frozenset(
     {
         "adapter.build",
         "adapter.image",
+        CATALOG_TRIAL,
         "cluster.add_node",
         "cluster.edit_node",
         "cluster.remove_node",
