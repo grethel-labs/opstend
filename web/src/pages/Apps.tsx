@@ -541,7 +541,7 @@ export function WorkloadDetail({ id }: { id: string }) {
           </Card>
         </div>
         <div className="grid">
-          <Card title={t("Jobs")} flush>
+          <Card title={<span data-zorec="application-jobs">{t("Jobs")}</span>} flush>
             {data.jobs.length === 0 ? <Empty>–</Empty> : data.jobs.map((j) => (
               <a key={j.id} className="item small" href={href(`/jobs/${j.id}`)} style={{ color: "inherit" }}><div className="row between"><span>{j.title}</span><Pill state={j.state} /></div><span className="muted">{when(j.updated_at, lang)}</span></a>
             ))}

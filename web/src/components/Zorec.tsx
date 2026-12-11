@@ -74,7 +74,7 @@ function labelOf(el: Element): string {
 }
 
 function canFill(el: HTMLElement): boolean {
-  return !el.closest("[data-zorec-private]") && !el.hasAttribute("readonly")
+  return !el.closest("[data-zorec-private], [data-zorec-manual]") && !el.hasAttribute("readonly")
     && !el.hasAttribute("disabled")
     && (!(el instanceof HTMLInputElement) || !["password", "hidden"].includes(el.type));
 }

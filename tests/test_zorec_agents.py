@@ -496,6 +496,8 @@ def test_repository_addresses_are_found_in_linear_time():
     assert repository("deploy https://github.com/a/b please") == "https://github.com/a/b"
     assert repository("use https://example.org/x/y.git now") == "https://example.org/x/y.git"
     assert repository("https://example.org/a.git/tree/main") == "https://example.org/a.git"
+    assert repository("https://github.com/a/b?token=bogus") == "https://github.com/a/b"
+    assert repository("https://u:bogus@github.com/a/b.git") is None
     assert repository("https://example.org/nothing") is None
     assert repository("http://" * 50_000) is None
     assert growth(repository, lambda n: "http://" * n, 200_000) < LINEAR_AT_MOST

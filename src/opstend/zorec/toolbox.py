@@ -11,7 +11,7 @@ import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from mcp import Client, types
 from starlette.types import ASGIApp
@@ -170,7 +170,11 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
 
 
 def app_tools(
-    found: Collected, kinds: tuple[str, ...], *, host_guidance: bool = False
+    found: Collected,
+    kinds: tuple[str, ...],
+    *,
+    host_guidance: bool = False,
+    application_guidance: bool = False,
 ) -> list[server.Local]:
     """Zorec acting in the web app: open a page, point, fill in, draw."""
 
@@ -221,6 +225,83 @@ def app_tools(
             ),
         ),
     ]
+    if application_guidance:
+
+        def application_id(value: Any) -> str:
+            found_id = str(value)
+            if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,100}", found_id):
+                raise bridge.ToolError("use an exact application or catalog ID")
+            return found_id
+
+        def install_application(args: dict[str, Any]) -> str:
+            adapter = args.get("adapter")
+            repository = args.get("repository")
+            if adapter and repository:
+                raise bridge.ToolError("choose a catalog adapter or a repository")
+            if adapter:
+                return add("navigate", f"#/apps/install/{application_id(adapter)}")
+            if not repository:
+                return add("navigate", "#/apps?tab=catalog")
+            value = str(repository)
+            try:
+                parsed = urlsplit(value)
+                if (
+                    len(value) > 400
+                    or any(char.isspace() for char in value)
+                    or parsed.scheme != "https"
+                    or parsed.netloc.lower() != "github.com"
+                    or parsed.query
+                    or parsed.fragment
+                    or not re.fullmatch(r"/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/?", parsed.path)
+                    or any(part in {".", ".."} for part in parsed.path.split("/"))
+                ):
+                    raise ValueError
+            except ValueError as exc:
+                raise bridge.ToolError(
+                    "use the public HTTPS address of a GitHub repository"
+                ) from exc
+            return add("navigate", "#/apps/new?" + urlencode({"repo": value}))
+
+        def manage_application(args: dict[str, Any]) -> str:
+            app_id = application_id(args["id"])
+            section = args.get("section")
+            sections = {
+                "settings": "application-settings",
+                "backups": "application-backups",
+                "jobs": "application-jobs",
+            }
+            if section is not None and (not isinstance(section, str) or section not in sections):
+                raise bridge.ToolError("choose settings, backups, or jobs")
+            if section and len(found.ui) > 4:
+                raise bridge.ToolError("that is enough in the app for one answer")
+            result = add("navigate", f"#/apps/{app_id}")
+            if section:
+                add("highlight", sections[section])
+            return result
+
+        tools += [
+            _own(
+                "guide_install_application",
+                "Open an install form for an exact ID from list_catalog, or prefill the "
+                "add-software form with the public GitHub repository the person supplied. "
+                "Without either, open the catalog and ask what the person needs.",
+                {"adapter": text, "repository": text},
+                [],
+                install_application,
+            ),
+            _own(
+                "guide_manage_application",
+                "Open an installed application using its exact ID from list_applications. "
+                "Optionally point to its settings, backups or jobs. The person uses the "
+                "existing form and preview. Ask for clarification if the ID is ambiguous.",
+                {
+                    "id": text,
+                    "section": {"type": "string", "enum": ["settings", "backups", "jobs"]},
+                },
+                ["id"],
+                manage_application,
+            ),
+        ]
     if host_guidance:
 
         def add_host(args: dict[str, Any]) -> str:

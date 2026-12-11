@@ -67,7 +67,7 @@ export function AppSettings({ workload, specs, values, onStart }: {
   const dirty = Object.keys(changed).length > 0 || Object.values(secrets).some(Boolean);
   const set = (name: string, v: unknown) => setChanged({ ...changed, [name]: v });
   return (
-    <Card title={t("Settings")} sub={t("Changes are first tried on a copy of the data. If they fail, the application stays as it is.")}>
+    <Card title={<span data-zorec="application-settings">{t("Settings")}</span>} sub={t("Changes are first tried on a copy of the data. If they fail, the application stays as it is.")}>
       <form className="grid" onSubmit={(e) => { e.preventDefault(); onStart(() => api.post<Job>(`/api/workloads/${workload}/settings`, { settings: changed, secrets: Object.fromEntries(Object.entries(secrets).filter(([, v]) => v)) })); }}>
         <div className="grid cols-2">
           {editable.map((s) => (
