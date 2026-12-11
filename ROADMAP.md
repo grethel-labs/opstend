@@ -247,7 +247,9 @@ an operating application. Use the same job path for the app, HTTP API and MCP.
   services and configure private, VPN or explicitly approved public access.
 - [ ] Add typed actions for operating applications and managing users across them.
   Enforce scoped grants, current policy and live readback in Full automation via HTTP
-  and MCP. Verify the approval, refusal and rollback paths in the lab.
+  and MCP. Verify the approval, refusal and rollback paths in the lab. Separate operator
+  grants already cover the exact installed application, host and power or backup action.
+  Verified a scoped REST backup, an MCP restart and refusal after revocation with Gitea.
 
 ### Decided for after 1.0
 

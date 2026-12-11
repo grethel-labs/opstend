@@ -38,6 +38,7 @@ class Tool:
     shown: int = 100  # how many of them, unless `limit` says otherwise
     fixed: dict[str, Any] = field(default_factory=dict)  # always sent in the body
     host_access: bool = False  # an explicitly scoped host management token
+    application_access: bool = False  # an explicitly scoped application maintenance token
 
     def input_schema(self) -> dict[str, Any]:
         properties = dict(self.params)
@@ -235,6 +236,24 @@ TOOLS: tuple[Tool, ...] = (
         "/api/cluster",
     ),
     # -- preparing changes: each result is a job that waits for a person ------
+    Tool(
+        "request_application_operation",
+        "Request a scoped application operation",
+        "Start, stop, restart or back up an installed application using its exact id and a "
+        "granted operation. The server may schedule the job in Full automation. Read the "
+        "returned job state. Reuse request_id only when retrying the same request.",
+        "POST",
+        "/api/application-operations",
+        params={
+            "application": _text("Exact installed application id.", minLength=1, maxLength=128),
+            "operation": _text("Granted operation.", enum=["start", "stop", "restart", "backup"]),
+            "request_id": _text("Durable request id.", pattern="^[A-Za-z0-9_-]{12,80}$"),
+        },
+        required=("application", "operation", "request_id"),
+        role=Role.OPERATOR,
+        changes=True,
+        application_access=True,
+    ),
     Tool(
         "prepare_application_trial",
         "Prepare a sealed application trial",

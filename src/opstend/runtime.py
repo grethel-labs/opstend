@@ -125,6 +125,7 @@ from opstend.workloads import (
     engines,
     fence,
     holdback,
+    operations,
     outside,
     redefine,
     requirements,
@@ -377,6 +378,7 @@ class Runtime:
         self.screens = Screens()
         self.tasks = Tasks(self.publish)
         self.host_changes = HostChanges(self)
+        self.application_operations = operations.ApplicationOperations(self)
         self._restarts: dict[str, dict[str, int]] = {}  # workload -> container restart counts
         # job id -> (lane, what it touches, task)
         self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
@@ -1547,6 +1549,11 @@ class Runtime:
                     job.id, tr("The target changed after the preview. Create a new preview.")
                 )
                 continue
+            if step and step.action == operations.ACTION:
+                if not await self.application_operations.pending(job, step.params):
+                    continue
+                if job.id in self._active or touched & self._busy():
+                    continue
             if all(step.action in DATA_ACTIONS for step in job.steps):
                 lane, limit = "copy", MAX_COPIES
             elif job.approved_by == "policy":
@@ -1576,8 +1583,11 @@ class Runtime:
                 step.action in HOST_OPERATIONS and step.params.get("request_token")
                 for step in job.steps
             )
-            if Autonomy(level) != Autonomy.AUTO or (
-                host_job and not self.host_changes.full_automation
+            app_job = any(step.action == operations.ACTION for step in job.steps)
+            if (
+                Autonomy(level) != Autonomy.AUTO
+                or (host_job and not self.host_changes.full_automation)
+                or (app_job and not self.application_operations.full_automation)
             ):
                 await self.engine.ask_again(
                     job.id, tr("The automation rules changed: this needs your approval now.")
