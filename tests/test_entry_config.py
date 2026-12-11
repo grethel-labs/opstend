@@ -2,7 +2,9 @@
 firewall rules on the hosts. Everything here is a pure function of what is stored.
 """
 
+import fcntl
 import json
+import stat
 from pathlib import Path
 
 import pytest
@@ -473,16 +475,61 @@ def test_a_failed_firewall_load_keeps_the_rules_that_were_in_use(tmp_path, monke
     before = HostRules(guards=[Guard(address="192.168.1.21", port=3001)])
     path.write_text(before.model_dump_json())
     monkeypatch.setattr("os.geteuid", lambda: 0)
+    monkeypatch.setattr(isolation, "LOCK", tmp_path / "isolation.lock")
 
     def broken():
         raise RuntimeError("nft: syntax error")
 
-    monkeypatch.setattr(isolation, "apply", broken)
+    monkeypatch.setattr(isolation, "apply_locked", broken)
     with pytest.raises(RuntimeError):
         hostside.apply(RULES, path)
     assert hostside.stored(path) == before
-    monkeypatch.setattr(isolation, "apply", lambda: "2 network(s)")
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    monkeypatch.setattr(isolation, "apply_locked", lambda: "2 network(s)")
     assert "1 way(s) out" in hostside.apply(RULES, path) and hostside.stored(path) == RULES
+
+
+@pytest.mark.parametrize("filename", ["entry.json", "uses.json"])
+def test_writing_firewall_state_through_rollback_holds_the_rebuild_lock(
+    tmp_path, monkeypatch, filename
+):
+    """Jobs and the entry watcher must be unable to change rules during a rebuild."""
+    path = tmp_path / filename
+    lock = tmp_path / "isolation.lock"
+    before = HostRules(guards=[Guard(address="192.168.1.21", port=3001)])
+    path.write_text(before.model_dump_json())
+    monkeypatch.setattr("os.geteuid", lambda: 0)
+    monkeypatch.setattr(isolation, "LOCK", lock)
+
+    events = []
+    write = hostside._write
+
+    def assert_locked():
+        # A separate open file descriptor contends for the same lock as another process.
+        with lock.open("rb") as fd, pytest.raises(BlockingIOError):
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def save(target, text):
+        assert_locked()
+        events.append(HostRules.model_validate_json(text))
+        write(target, text)
+
+    def fail_rebuild():
+        assert_locked()
+        assert hostside.stored(path) == RULES
+        events.append("rebuild")
+        raise RuntimeError("nft did not load the table")
+
+    monkeypatch.setattr(hostside, "_write", save)
+    monkeypatch.setattr(isolation, "apply_locked", fail_rebuild)
+    with pytest.raises(RuntimeError, match="nft did not load the table"):
+        hostside.apply(RULES, path)
+    assert events == [RULES, "rebuild", before]
+    assert hostside.stored(path) == before
+
+    # A failed load releases the lock for the next update.
+    with lock.open("rb") as fd:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 # --- the way through the VPN ----------------------------------------------------------
