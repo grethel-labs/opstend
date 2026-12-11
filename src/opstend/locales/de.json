@@ -1,4 +1,9 @@
 {
+ "Choose editable settings that do not contain or change secrets.": "Wähle bearbeitbare Einstellungen, die ohne Geheimnisse auskommen.",
+ "Setting names only apply to a configuration grant.": "Einstellungsnamen gehören zu einer Berechtigung für die Konfiguration.",
+ "The value of {name} has the wrong type or is outside its options.": "Der Wert für {name} hat den falschen Typ oder liegt außerhalb der Optionen.",
+ "Change application settings": "Anwendungseinstellungen ändern",
+ "Settings this token may change": "Einstellungen, die dieser Token ändern darf",
  "Paste the JSON plan produced by the identity service.": "Füge den JSON-Plan des Identitätsdienstes ein.",
  "The identity plan must have one enabled OIDC application for an OpsTend callback.": "Der Plan muss genau eine aktive OIDC-Anwendung mit einer OpsTend-Rücksprungadresse enthalten.",
  "The OIDC application in the identity plan has invalid settings.": "Die Einstellungen der OIDC-Anwendung im Identitätsplan sind ungültig.",

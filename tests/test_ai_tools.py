@@ -430,3 +430,33 @@ def test_scoped_application_maintenance_and_retries(client):
         "request_application_operation", **{**request, "request_id": "stop-kuma-2026-02"}
     )
     assert not failed and retry["result"]["state"] == "awaiting_approval", text
+
+
+def test_configuration_grant_is_limited_to_named_plain_settings(client):
+    made = client.post(
+        "/api/tokens",
+        json={
+            "name": "settings-agent",
+            "kind": "ai",
+            "application_grants": [
+                {"application": "mqtt-broker", "operation": "configure", "fields": ["username"]}
+            ],
+        },
+    )
+    assert made.status_code == 201, made.text
+    mcp = Mcp(client, made.json()["token"])
+    request = {
+        "application": "mqtt-broker",
+        "operation": "configure",
+        "request_id": "settings-mqtt-001",
+    }
+    for settings in ({"password": "hidden"}, {"allow_anonymous": True}, {"username": False}):
+        failed, detail, _ = mcp.call("request_application_operation", **request, settings=settings)
+        assert failed, detail
+    failed, detail, result = mcp.call(
+        "request_application_operation", **request, settings={"username": "test-client"}
+    )
+    assert not failed, detail
+    assert result["result"]["state"] == "awaiting_approval"
+    job = result["result"]
+    assert job["steps"][0]["params"]["settings"] == {"username": "test-client"}
