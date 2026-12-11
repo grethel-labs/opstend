@@ -310,8 +310,10 @@ def setup_problem(rt: Runtime) -> str:
     job = last_setup(rt)
     if job is None or job.state not in (JobState.FAILED, JobState.ROLLED_BACK):
         return ""
-    error = next((s.error for s in job.steps if s.error), None)
-    return str(error or job.message or tr("The job failed."))
+    from opstend.workloads.prep_diagnostics import job_problem
+
+    error = job_problem(job) or next((s.error for s in job.steps if s.error), None)
+    return error or job.message or tr("The job failed.")
 
 
 def choose_host(rt: Runtime, w: Workload, found: Any) -> tuple[str | None, str]:

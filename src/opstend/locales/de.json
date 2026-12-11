@@ -1,4 +1,11 @@
 {
+ "APT could not refresh the package index because a configured repository refused access. Check the repository credentials or subscription on the host, then retry setup.": "APT konnte den Paketindex nicht aktualisieren, weil eine eingerichtete Paketquelle den Zugriff verweigert hat. Prüfe die Zugangsdaten oder das Abonnement der Paketquelle auf dem Host und versuche die Einrichtung erneut.",
+ "APT could not refresh the package index. Check the configured repositories, their signing keys and the host's network access, then retry setup.": "APT konnte den Paketindex nicht aktualisieren. Prüfe die eingerichteten Paketquellen, ihre Signaturschlüssel und den Netzwerkzugang des Hosts und versuche die Einrichtung erneut.",
+ "The host could not install Podman or its container DNS dependency. Check the host's package manager and configured repositories, then retry setup.": "Der Host konnte Podman oder den DNS-Dienst für Container nicht installieren. Prüfe den Paketmanager und die eingerichteten Paketquellen auf dem Host und versuche die Einrichtung erneut.",
+ "The host has no supported package manager. Install Podman and aardvark-dns on the host or choose another host, then retry setup.": "Der Host hat keinen unterstützten Paketmanager. Installiere Podman und aardvark-dns auf dem Host oder wähle einen anderen Host und versuche die Einrichtung erneut.",
+ "Run sudo opstend prepare-containers on the host to see the failure, fix it, then retry setup.": "Führe sudo opstend prepare-containers auf dem Host aus, um den Fehler zu sehen. Behebe ihn und versuche die Einrichtung erneut.",
+ "Container preparation on {host} failed. {problem}": "Die Vorbereitung für Container auf {host} ist fehlgeschlagen. {problem}",
+ "this host": "dieser Host",
  "OpsTend cannot do this on real systems yet ({action}).": "Das kann OpsTend auf echten Systemen noch nicht ({action}).",
  "OpsTend roles are still assigned to {node}.": "Auf {node} sind noch OpsTend-Rollen eingeplant.",
  "the expected text is missing": "der erwartete Text fehlt",

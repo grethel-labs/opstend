@@ -399,3 +399,45 @@ def test_every_slot_text_is_in_every_language(rt):
             for s in shown:
                 if s["slot"] not in ("time",):
                     assert s["detail"] != english[s["slot"]] or not english[s["slot"]], (lang, s)
+
+
+def test_container_host_preparation_failure_is_shown_by_both_default_services(rt):
+    from opstend.core.jobs import Job, Step
+    from opstend.workloads.hostprep import PackageFailure
+    from opstend.workloads.prep_diagnostics import message
+
+    error = message(PackageFailure.REPOSITORY_ACCESS, "cn-test")
+    rt.store.set_meta(
+        secretstore.CONFIG, secretstore.Settings(provider="managed").model_dump_json()
+    )
+    rt.store.set_meta(vulndata.CONFIG, vulndata.Settings().model_dump_json())
+    for target, key in [(secretstore.TARGET, None), (vulndata.TARGET, vulndata.INSTALL_KEY)]:
+        job = Job(
+            title="Set up service",
+            category="system",
+            target=target,
+            idempotency_key=key,
+            state="failed",
+            steps=[
+                Step(
+                    action="workload.deploy",
+                    state="failed",
+                    error=error,
+                    i18n=i18n.capture({"error": error}),
+                )
+            ],
+        )
+        rt.store.put("job", job.id, job)
+    for name in ("secrets", "vulnerability-data"):
+        assert error in slot(rt, name)["detail"]
+
+    retry = Job(
+        title="Retry service setup",
+        category="system",
+        target=vulndata.TARGET,
+        idempotency_key=vulndata.INSTALL_KEY,
+        state="awaiting_approval",
+    )
+    rt.store.put("job", retry.id, retry)
+    detail = slot(rt, "vulnerability-data")["detail"]
+    assert error in detail and "waits for your approval" in detail

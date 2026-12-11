@@ -1,4 +1,11 @@
 {
+ "APT could not refresh the package index because a configured repository refused access. Check the repository credentials or subscription on the host, then retry setup.": "APT non ha potuto aggiornare l’indice dei pacchetti perché un repository configurato ha negato l’accesso. Controlla le credenziali o l’abbonamento del repository sull’host e riprova la configurazione.",
+ "APT could not refresh the package index. Check the configured repositories, their signing keys and the host's network access, then retry setup.": "APT non ha potuto aggiornare l’indice dei pacchetti. Controlla i repository configurati, le chiavi di firma e l’accesso alla rete dell’host, poi riprova la configurazione.",
+ "The host could not install Podman or its container DNS dependency. Check the host's package manager and configured repositories, then retry setup.": "L’host non ha potuto installare Podman o la sua dipendenza DNS per i container. Controlla il gestore dei pacchetti e i repository configurati sull’host, poi riprova la configurazione.",
+ "The host has no supported package manager. Install Podman and aardvark-dns on the host or choose another host, then retry setup.": "L’host non ha un gestore dei pacchetti supportato. Installa Podman e aardvark-dns sull’host oppure scegli un altro host, poi riprova la configurazione.",
+ "Run sudo opstend prepare-containers on the host to see the failure, fix it, then retry setup.": "Esegui sudo opstend prepare-containers sull’host per vedere l’errore. Correggilo e riprova la configurazione.",
+ "Container preparation on {host} failed. {problem}": "La preparazione dei container su {host} non è riuscita. {problem}",
+ "this host": "questo host",
  "'latest' changes silently; OpsTend pins the digest": "'latest' cambia senza avvisare; OpsTend fissa il digest",
  ", public": ", pubblico",
  "1 problem open": "1 problema aperto",

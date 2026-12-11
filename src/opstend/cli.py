@@ -352,12 +352,16 @@ def main(argv: list[str] | None = None) -> int:
         run = transfer.cli_export if args.command == "volume-export" else transfer.cli_import
         return run(args.volume)
     if args.command == "prepare-containers":
+        import socket
         import subprocess
 
-        from opstend.workloads import hostprep
+        from opstend.workloads import hostprep, prep_diagnostics
 
         try:
             print("; ".join(hostprep.prepare()))
+        except hostprep.PackagePreparationError as exc:
+            print(prep_diagnostics.message(exc.failure, socket.gethostname()), file=sys.stderr)
+            return int(exc.failure)
         except subprocess.CalledProcessError as exc:
             said = (exc.stderr or b"").decode(errors="replace").strip()
             print(
