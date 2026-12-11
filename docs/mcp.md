@@ -109,6 +109,13 @@ Ollama or the Claude API, with a context window of at least 16,000 tokens (set i
 **Settings → Zorec & AI**). Otherwise, and for command-line subscriptions, Zorec works as
 before: a compact copy of the fleet state goes with the question.
 
+Zorec and MCP clients can use software discovery to compare catalog entries and
+look up public GitHub repository metadata for a supported generic category. The
+local text filter stays on OpsTend. The returned license and maintenance signals
+describe the repository metadata. The security checks for an exact installation
+artifact happen separately.
+
+
 ## Tools
 
 Names, descriptions and input schemas come from the server (`tools/list`); the list

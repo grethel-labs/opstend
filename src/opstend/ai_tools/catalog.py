@@ -149,6 +149,23 @@ TOOLS: tuple[Tool, ...] = (
         "application",
     ),
     _read(
+        "discover_software",
+        "Compare software candidates",
+        "Compare OpsTend catalog entries. An optional generic purpose enables public GitHub "
+        "metadata lookup with public=true. Only the purpose is sent outside OpsTend. Use "
+        "the report as preliminary evidence. Candidates have not been scanned or approved "
+        "by this search, and an unknown license is not an open-source classification.",
+        "/api/catalog/discovery",
+        params={
+            "purpose": _text(
+                "Generic software category.",
+                enum=["office", "development", "iot", "media", "monitoring", "security"],
+            ),
+            "query": _text("Local catalog filter only.", maxLength=120),
+            "public": {"type": "boolean", "description": "Include public repository metadata."},
+        },
+    ),
+    _read(
         "list_catalog",
         "Application catalog",
         "The software that can be installed.",
