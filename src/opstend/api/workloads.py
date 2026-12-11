@@ -26,6 +26,7 @@ from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, translate
+from opstend.security.catalog import approved_images
 from opstend.selfmanage import recovery
 from opstend.system_services import role_of
 from opstend.workloads import (
@@ -271,17 +272,27 @@ def routes(
         purpose: discovery.Purpose | None = None,
         query: str = "",
         public: bool = False,
+        vendor: bool = False,
         _: Any = Depends(viewer),
     ) -> dict[str, Any]:
-        """Compare catalog choices and optionally public GitHub repositories. The local
-        query never leaves OpsTend. Public lookup sends only the selected generic purpose.
+        """Compare catalog choices, public GitHub repositories and reviewed vendor
+        references. The local query never leaves OpsTend. Public lookup sends only the
+        selected generic purpose to GitHub. Vendor references are stored locally.
         These candidates have not been scanned as installation artifacts.
         """
         local = discovery.catalog(rt.adapters().values(), purpose, query[:120])
         remote, complete = (
             await public_discovery.lookup(purpose) if public and purpose else ([], None)
         )
-        return dump({"catalog": local, "repositories": remote, "public_complete": complete})
+        alternatives = discovery.vendors(purpose, query[:120]) if vendor else []
+        return dump(
+            {
+                "catalog": local,
+                "repositories": remote,
+                "vendor_alternatives": alternatives,
+                "public_complete": complete,
+            }
+        )
 
     @app.get("/api/catalog/discovery/repository")
     async def repository_candidate(url: str, _: Any = Depends(operator)) -> dict[str, Any]:
@@ -299,6 +310,29 @@ def routes(
         if not candidate:
             raise HTTPException(404, tr("Repository not found or not public"))
         return dump(candidate)
+
+    @app.get("/api/catalog/discovery/source")
+    async def software_source(url: str, _: Any = Depends(operator)) -> dict[str, Any]:
+        """Identify a known catalog or vendor homepage or look up a public GitHub
+        repository. Links outside these sources are refused without opening them.
+        """
+        try:
+            candidate = discovery.known_source(rt.adapters().values(), url)
+        except ValueError as exc:
+            raise HTTPException(
+                422,
+                tr("Enter a public HTTPS software link without credentials or added parameters."),
+            ) from exc
+        if candidate:
+            return dump(candidate)
+        try:
+            return await repository_candidate(url, _)
+        except HTTPException as exc:
+            if exc.status_code != 422:
+                raise
+            raise HTTPException(
+                404, tr("This software link was not found in the supported sources.")
+            ) from exc
 
     @app.get("/api/catalog/{adapter_id}")
     async def adapter(adapter_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
@@ -552,6 +586,14 @@ def routes(
         during_removal(built.id, existing)
         return built, found
 
+    def assessed_request(
+        request: manager.InstallRequest, adapter_def: Adapter
+    ) -> tuple[manager.InstallRequest, dict[str, str]]:
+        if not request.assessment:
+            return request, {}
+        host, images = approved_images(rt.store, adapter_def, request.assessment, request.host)
+        return request.model_copy(update={"host": host}), images
+
     @app.post("/api/workloads/preview")
     async def preview(req: manager.InstallRequest, _: Any = Depends(operator)) -> dict[str, Any]:
         """What installing would do: chosen host, other candidates with reasons, isolation and
@@ -565,7 +607,11 @@ def routes(
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
+        req, images = assessed_request(req, found)
         w, adapter_def = resolve(req, manager.secret_placeholders(found))
+        for service in w.services:
+            if service.name in images:
+                service.image = images[service.name]
         result: dict[str, Any] = manager.preview(
             w, adapter_def, hosts(), workloads(), await listening(w.host_id)
         )
@@ -597,7 +643,8 @@ def routes(
     @app.post("/api/workloads")
     async def install(req: manager.InstallRequest, s: Any = Depends(operator)) -> Any:
         """Install an application. Secrets are encrypted at once. Returns the previewed job, which
-        must be approved.
+        must be approved. An optional assessment job pins the checked images on its host
+        and refuses installation when the report has gaps or serious findings.
         """
         return await install_with(req, s)
 
@@ -619,6 +666,10 @@ def routes(
         found = rt.adapters().get(req.adapter)
         if found is None:
             raise HTTPException(404, tr("Adapter not found"))
+        req, assessed = assessed_request(req, found)
+        if req.assessment:
+            images = assessed
+            deploy = {**(deploy or {}), "assessment": req.assessment}
         try:
             values = secret_values(found, req.settings, req.secrets)
         except ValueError as exc:
@@ -720,6 +771,11 @@ def routes(
                 [
                     sentences(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
                     *notes,
+                    *(
+                        [tr("Install the exact images from assessment {id}.", id=req.assessment)]
+                        if req.assessment
+                        else []
+                    ),
                     *used,
                     *uses.warnings(w),
                 ]

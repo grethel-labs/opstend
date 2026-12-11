@@ -68,7 +68,7 @@ from opstend.cluster.remote import Machines
 from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
 from opstend.core.audit import AuditLog
-from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, Step, StepState
+from opstend.core.jobs import ActionRegistry, Engine, Job, JobError, JobState, Step, StepState
 from opstend.core.models import (
     DOWN_AFTER,
     SUSPECT_AFTER,
@@ -102,7 +102,7 @@ from opstend.network import modules as network_modules
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
 from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import fleet as security_scan
-from opstend.security.catalog import CatalogAssessment
+from opstend.security.catalog import CatalogAssessment, approved_images
 from opstend.selfmanage import island as island_mode
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
@@ -1553,6 +1553,32 @@ class Runtime:
                     job.id, tr("The target changed after the preview. Create a new preview.")
                 )
                 continue
+            assessed = next(
+                (
+                    step.params
+                    for step in job.steps
+                    if step.action == "workload.deploy" and step.params.get("assessment")
+                ),
+                None,
+            )
+            if assessed:
+                app = self.store.get("workload", assessed["workload"]) or {}
+                adapter = self.adapters().get(app.get("adapter", ""))
+                try:
+                    if adapter is None:
+                        raise JobError(tr("Adapter not found"))
+                    _, selected = approved_images(
+                        self.store, adapter, assessed["assessment"], assessed["host"]
+                    )
+                    if selected != {
+                        service["name"]: service.get("image") for service in app.get("services", [])
+                    }:
+                        raise JobError(
+                            tr("The target changed after the preview. Create a new preview.")
+                        )
+                except JobError as exc:
+                    await self.engine.withdraw(job.id, exc.args[0])
+                    continue
             if step and step.action == operations.ACTION:
                 if not await self.application_operations.pending(job, step.params):
                     continue

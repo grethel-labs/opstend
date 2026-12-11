@@ -208,6 +208,9 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
   const t = useT();
   const { session } = useSession();
   const canAct = useCan("operator");
+  const { params } = useRoute();
+  const assessment = params.get("assessment");
+  const assessedHost = assessment ? params.get("host") : null;
   const { data: adapter, reload: reloadAdapter } = useData<Adapter>(`/api/catalog/${encodeURIComponent(adapterId)}`, []);
   const { data: existing } = useData<Workload[]>("/api/workloads", []);
   const [step, setStep] = useState(0);
@@ -220,7 +223,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
   const [network, setNetwork] = useState<Network>({ egress: "none", egress_hosts: [] });
   const [connections, setConnections] = useState<Connection[]>([]);
   const [environment, setEnvironment] = useState<"sandbox" | "production">("sandbox");
-  const [host, setHost] = useState<string | null>(null);
+  const [host, setHost] = useState<string | null>(assessedHost);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [read, setRead] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -236,13 +239,13 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
     if (!["curated", "approved"].includes(adapter.status)) setEnvironment("sandbox");
   }, [adapter]);
 
-  const request = useMemo(() => ({ adapter: adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host }),
-    [adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host]);
+  const request = useMemo(() => ({ adapter: adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment }),
+    [adapterId, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment]);
 
   useEffect(() => {
     if (step < 3) return;
     const timer = window.setTimeout(() => {
-      api.post<Preview>("/api/workloads/preview", { ...request, secrets: {} }).then((p) => { setPreview(p); setError(null); }, (e) => setError(String(e.message)));
+      api.post<Preview>("/api/workloads/preview", { ...request, secrets: {} }).then((p) => { setPreview(p); setError(null); }, (e) => { setPreview(null); setError(String(e.message)); });
     }, 250);
     return () => window.clearTimeout(timer);
   }, [request, step, read]);
@@ -268,6 +271,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
         {steps.map((s, i) => <span key={s} role="listitem" aria-current={i === step ? "step" : undefined} className={i < step ? "done" : ""}>{i + 1}. {s}</span>)}
       </div>
       {adapter.notes.map((n) => <div key={n} className="banner">{n}</div>)}
+      {assessment && <div className="banner"><a href={href(`/jobs/${encodeURIComponent(assessment)}`)}>{t("Install the exact images from assessment {id}.", { id: assessment })}</a></div>}
 
       {step === 0 && (
         <Card title={t("Settings")}>
@@ -341,7 +345,7 @@ export function InstallWizard({ adapterId }: { adapterId: string }) {
             {!preview ? <Loading /> : preview.candidates.map((c) => (
               <label key={c.host_id} className="item" style={{ cursor: c.fits ? "pointer" : "default", opacity: c.fits ? 1 : 0.6 }}>
                 <div className="row between">
-                  <span className="row"><input type="radio" name="host" disabled={!c.fits} checked={(host ?? preview.host) === c.host_id} onChange={() => setHost(c.host_id)} /><b>{c.name}</b></span>
+                  <span className="row"><input type="radio" name="host" disabled={!c.fits || (assessedHost !== null && c.host_id !== assessedHost)} checked={(host ?? preview.host) === c.host_id} onChange={() => setHost(c.host_id)} /><b>{c.name}</b></span>
                   <span className="small muted">{c.free_cpu} CPU · {Math.round(c.free_memory_mb / 1024 * 10) / 10} GB {t("free")}</span>
                 </div>
                 {c.devices.length > 0 && <span className="small">{c.devices.join(", ")}</span>}

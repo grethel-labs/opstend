@@ -9,11 +9,13 @@ from collections.abc import Iterable
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel
 
 from opstend.builder.sources import REPOSITORY
+from opstend.i18n import tr
 from opstend.workloads.catalog import Adapter, AdapterStatus
 
 API = "https://api.github.com"
@@ -57,13 +59,14 @@ class Purpose(StrEnum):
 class Candidate(BaseModel):
     name: str
     description: str
-    source: Literal["catalog", "github"]
+    source: Literal["catalog", "github", "vendor"]
     reference: str
     adapter: str | None = None
     status: AdapterStatus | None = None
     version: str | None = None
     homepage: str | None = None
     license: str | None = None
+    license_source: str | None = None
     open_source: bool | None = None
     last_push: datetime | None = None
     archived: bool | None = None
@@ -101,6 +104,99 @@ def catalog(adapters: Iterable[Adapter], purpose: Purpose | None, query: str) ->
     return sorted(
         found, key=lambda a: (a.status not in {"curated", "approved"}, a.name.casefold())
     )[:MAX_RESULTS]
+
+
+def vendors(purpose: Purpose | None = None, query: str = "") -> list[Candidate]:
+    """The small collection of self-hosted proprietary editions with vendor references."""
+    found = (
+        (
+            Purpose.OFFICE,
+            Candidate(
+                name="ONLYOFFICE Docs Enterprise",
+                description=tr(
+                    "Self-hosted editors for documents, spreadsheets and presentations."
+                ),
+                source="vendor",
+                reference="https://www.onlyoffice.com/docs",
+                license_source="https://helpcenter.onlyoffice.com/docs/installation/enterprise/faq",
+                license="Commercial proprietary",
+                open_source=False,
+            ),
+        ),
+        (
+            Purpose.DEVELOPMENT,
+            Candidate(
+                name="Bitbucket Data Center",
+                description=tr(
+                    "Self-managed Git hosting. Review the current Bitbucket Hybrid License terms."
+                ),
+                source="vendor",
+                reference="https://www.atlassian.com/software/bitbucket/enterprise",
+                license_source="https://www.atlassian.com/migration/bitbucket-hybrid-license",
+                license="Commercial subscription",
+                open_source=False,
+            ),
+        ),
+        (
+            Purpose.MEDIA,
+            Candidate(
+                name="Plex Media Server",
+                description=tr("A self-hosted server for personal media collections."),
+                source="vendor",
+                reference="https://support.plex.tv/articles/200288586-installation/",
+                homepage="https://www.plex.tv/",
+                license_source="https://www.plex.tv/about/privacy-legal/plex-terms-of-service/",
+                license="Plex terms of service",
+                open_source=False,
+            ),
+        ),
+        (
+            Purpose.MONITORING,
+            Candidate(
+                name="ManageEngine Applications Manager",
+                description=tr("On-premises monitoring for applications and servers."),
+                source="vendor",
+                reference="https://www.manageengine.com/products/applications_manager/",
+                license_source="https://www.manageengine.com/products/applications_manager/pricing.html",
+                license="Commercial editions",
+                open_source=False,
+            ),
+        ),
+    )
+    words = query.casefold().split()
+    return [
+        choice
+        for category, choice in found
+        if (purpose is None or purpose == category)
+        and all(word in f"{choice.name} {choice.reference}".casefold() for word in words)
+    ]
+
+
+def known_source(adapters: Iterable[Adapter], url: str) -> Candidate | None:
+    def canonical(value: str) -> tuple[str, str] | None:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme != "https"
+            or parsed.username is not None
+            or not parsed.hostname
+            or parsed.query
+            or parsed.fragment
+            or parsed.port is not None
+            or not re.fullmatch(r"[A-Za-z0-9.-]+", parsed.netloc)
+        ):
+            return None
+        return parsed.netloc.casefold(), parsed.path.rstrip("/")
+
+    identity = canonical(url)
+    if identity is None:
+        raise ValueError
+    for candidate in vendors():
+        if identity in {canonical(candidate.reference), canonical(candidate.homepage or "")}:
+            return candidate
+    for adapter in adapters:
+        if adapter.homepage and canonical(adapter.homepage) == identity:
+            return next(iter(catalog([adapter], None, "")), None)
+    return None
 
 
 def _candidate(doc: Any) -> Candidate | None:

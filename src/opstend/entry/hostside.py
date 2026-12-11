@@ -23,6 +23,7 @@ import json
 import os
 import re
 import stat
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -179,24 +180,36 @@ def apply(rules: HostRules, path: Path = STATE) -> str:
         raise PermissionError("must run as root")
     from opstend.workloads import isolation
 
-    previous = path.read_text() if path.exists() else None
-    path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_suffix(".part")
-    part.write_text(rules.model_dump_json())
-    part.chmod(0o600)
-    part.replace(path)
-    try:
-        done = isolation.apply()
-    except Exception:
-        # The rules that were loaded before stay; the file says the same again.
-        if previous is None:
-            path.unlink(missing_ok=True)
-        else:
-            path.write_text(previous)
-        raise
+    with isolation.locked():
+        try:
+            previous = path.read_text()
+        except FileNotFoundError:
+            previous = None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write(path, rules.model_dump_json())
+        try:
+            done = isolation.apply_locked()
+        except Exception:
+            # The rules that were loaded before stay; the file says the same again.
+            if previous is None:
+                path.unlink(missing_ok=True)
+            else:
+                _write(path, previous)
+            raise
     return (
         f"{len(rules.reach)} way(s) out for the entry, {len(rules.guards)} guarded port(s); {done}"
     )
+
+
+def _write(path: Path, text: str) -> None:
+    fd, part = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".part", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w") as file:
+            os.fchmod(file.fileno(), 0o600)
+            file.write(text)
+        os.replace(part, path)
+    finally:
+        Path(part).unlink(missing_ok=True)
 
 
 # --- counting requests ------------------------------------------------------------------

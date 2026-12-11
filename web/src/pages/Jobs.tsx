@@ -69,6 +69,11 @@ export function JobDetail({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   if (!data) return <Loading />;
   const j = data.job;
+  const assessment = j.state === "succeeded" ? j.steps.find((step) =>
+    step.action === "adapter.assess" && step.output?.complete === true && step.output?.blocked === false &&
+    typeof step.output?.adapter_revision === "string" && typeof step.params.adapter === "string" && typeof step.params.host === "string"
+  ) : undefined;
+  const installQuery = assessment ? new URLSearchParams({ assessment: j.id, host: String(assessment.params.host) }) : null;
   async function act(kind: "approve" | "reject") {
     setError(null);
     try {
@@ -87,7 +92,10 @@ export function JobDetail({ id }: { id: string }) {
           <h1>{j.title}</h1>
           <p className="muted">{t("Requested by")} {j.requested_by} · {when(j.created_at, lang)}{j.approved_by ? ` · ${t("approved by")} ${j.approved_by}` : ""}</p>
         </div>
-        <Pill state={j.state} />
+        <div className="row wrap">
+          {canAct && installQuery && <a className="btn" href={href(`/apps/install/${encodeURIComponent(String(assessment?.params.adapter))}?${installQuery}`)}>{t("Install with this assessment")}</a>}
+          <Pill state={j.state} />
+        </div>
       </div>
       {error && <div className="banner warn">{error}</div>}
       {j.message && <div className={`banner${["failed", "rolled_back", "rejected"].includes(j.state) ? " warn" : ""}`}>{j.message}</div>}

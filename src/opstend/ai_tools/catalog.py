@@ -153,7 +153,8 @@ TOOLS: tuple[Tool, ...] = (
         "discover_software",
         "Compare software candidates",
         "Compare OpsTend catalog entries. An optional generic purpose enables public GitHub "
-        "metadata lookup with public=true. Only the purpose is sent outside OpsTend. Use "
+        "metadata lookup with public=true. Only the purpose is sent outside OpsTend. "
+        "Use vendor=true for secondary proprietary alternatives with vendor references. Use "
         "the report as preliminary evidence. Candidates have not been scanned or approved "
         "by this search, and an unknown license is not an open-source classification.",
         "/api/catalog/discovery",
@@ -164,7 +165,18 @@ TOOLS: tuple[Tool, ...] = (
             ),
             "query": _text("Local catalog filter only.", maxLength=120),
             "public": {"type": "boolean", "description": "Include public repository metadata."},
+            "vendor": {"type": "boolean", "description": "Include known proprietary alternatives."},
         },
+    ),
+    _read(
+        "inspect_software_source",
+        "Find software from a homepage or repository",
+        "Identify a supported vendor or catalog homepage or a public GitHub repository by "
+        "its full HTTPS URL. Returns evidence and availability without downloading or installing it.",
+        "/api/catalog/discovery/source",
+        params={"url": _text("Public software URL without credentials or query.", maxLength=400)},
+        required=("url",),
+        role=Role.OPERATOR,
     ),
     _read(
         "list_catalog",
