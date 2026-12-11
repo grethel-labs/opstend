@@ -15,6 +15,7 @@ from opstend.adapters.runner import Runner
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
+from opstend.workloads import prep_diagnostics
 from opstend.workloads.catalog import Adapter, SettingType
 from opstend.workloads.models import (
     Connection,
@@ -29,6 +30,7 @@ from opstend.workloads.models import (
 from opstend.workloads.plan import (
     CPU_SHARE,
     MEMORY_SHARE,
+    OPSTEND,
     Command,
     Reserved,
     candidates,
@@ -343,6 +345,8 @@ async def execute(
     runner: Runner,
     vault: Vault,
     log: Callable[[str], Awaitable[None] | None] | None = None,
+    *,
+    host_name: str = "",
 ) -> list[list[str]]:
     """Run a plan; on failure undo what was done (newest first) and raise."""
     done: list[Command] = []
@@ -381,6 +385,8 @@ async def execute(
         res = await runner.run(cmd.argv, check=False, input_data=stdin, timeout=900)
         if res.code != 0 and cmd.check:
             await _undo(done, runner)
+            if cmd.argv == [OPSTEND, "prepare-containers"]:
+                raise RuntimeError(prep_diagnostics.message(res.code, host_name or tr("this host")))
             if cmd.argv[:2] == ["podman", "pull"]:
                 raise RuntimeError(pull_failure(cmd.argv[-1], res.stderr))
             if (taken := bind_failure(res.stderr)) is not None:

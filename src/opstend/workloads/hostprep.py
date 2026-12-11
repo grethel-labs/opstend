@@ -9,9 +9,11 @@ container is an unprivileged user on the host.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
+from enum import IntEnum
 from pathlib import Path
 
 USER = "containers"
@@ -41,6 +43,21 @@ DNS_PATHS = [
 ]
 
 
+class PackageFailure(IntEnum):
+    """Exit statuses carried through the root agent for prepare-containers only."""
+
+    REPOSITORY_ACCESS = 20
+    REPOSITORY_REFRESH = 21
+    INSTALL = 22
+    NO_MANAGER = 23
+
+
+class PackagePreparationError(RuntimeError):
+    def __init__(self, failure: PackageFailure) -> None:
+        super().__init__(failure.name)
+        self.failure = failure
+
+
 def _run(argv: list[str]) -> None:
     """Run a command; its error output stays with the error (`CalledProcessError.stderr`)."""
     env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive", "LC_ALL": "C"}
@@ -61,10 +78,30 @@ def ensure_podman() -> str:
     for tool, argv in INSTALL:
         if shutil.which(tool):
             if tool == "apt-get":
-                _run(["apt-get", "update", "-q"])
-            _run([*argv, *wanted])
+                try:
+                    _run(["apt-get", "update", "-q"])
+                except subprocess.CalledProcessError as exc:
+                    # apt runs in the C locale. Keep only the classification: stderr
+                    # can contain private repository URLs and authentication details.
+                    denied = re.search(
+                        rb"\b(?:401\s+Unauthorized|403\s+Forbidden)\b",
+                        exc.stderr or b"",
+                        re.IGNORECASE,
+                    )
+                    reason = (
+                        PackageFailure.REPOSITORY_ACCESS
+                        if denied
+                        else PackageFailure.REPOSITORY_REFRESH
+                    )
+                    raise PackagePreparationError(reason) from None
+                except OSError:
+                    raise PackagePreparationError(PackageFailure.REPOSITORY_REFRESH) from None
+            try:
+                _run([*argv, *wanted])
+            except (subprocess.CalledProcessError, OSError):
+                raise PackagePreparationError(PackageFailure.INSTALL) from None
             return f"{' and '.join(wanted)} installed"
-    raise RuntimeError(f"no supported package manager found to install {' and '.join(wanted)}")
+    raise PackagePreparationError(PackageFailure.NO_MANAGER)
 
 
 def ensure_user() -> str:

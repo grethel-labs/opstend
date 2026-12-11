@@ -1,4 +1,11 @@
 {
+ "APT could not refresh the package index because a configured repository refused access. Check the repository credentials or subscription on the host, then retry setup.": "APT n’a pas pu actualiser l’index des paquets, car un dépôt configuré a refusé l’accès. Vérifiez les identifiants du dépôt ou son abonnement sur l’hôte, puis relancez la configuration.",
+ "APT could not refresh the package index. Check the configured repositories, their signing keys and the host's network access, then retry setup.": "APT n’a pas pu actualiser l’index des paquets. Vérifiez les dépôts configurés, leurs clés de signature et l’accès réseau de l’hôte, puis relancez la configuration.",
+ "The host could not install Podman or its container DNS dependency. Check the host's package manager and configured repositories, then retry setup.": "L’hôte n’a pas pu installer Podman ou sa dépendance DNS pour les conteneurs. Vérifiez le gestionnaire de paquets et les dépôts configurés sur l’hôte, puis relancez la configuration.",
+ "The host has no supported package manager. Install Podman and aardvark-dns on the host or choose another host, then retry setup.": "L’hôte ne dispose d’aucun gestionnaire de paquets pris en charge. Installez Podman et aardvark-dns sur l’hôte ou choisissez un autre hôte, puis relancez la configuration.",
+ "Run sudo opstend prepare-containers on the host to see the failure, fix it, then retry setup.": "Exécutez sudo opstend prepare-containers sur l’hôte pour voir l’erreur. Corrigez-la, puis relancez la configuration.",
+ "Container preparation on {host} failed. {problem}": "La préparation des conteneurs sur {host} a échoué. {problem}",
+ "this host": "cet hôte",
  "'latest' changes silently; OpsTend pins the digest": "« latest » change sans prévenir ; OpsTend fige le condensat",
  ", public": ", public",
  "1 problem open": "1 problème ouvert",

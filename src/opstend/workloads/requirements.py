@@ -363,7 +363,11 @@ async def verify(w: Workload, host: Host, runner: Runner, staying: bool = False)
     ]
     if versions and not problems and now.facts and now.facts.podman == "":
         # Only now is its version known: install what the first application brings anyway.
-        await runner.run([OPSTEND, "prepare-containers"], timeout=900)
+        from opstend.workloads import prep_diagnostics
+
+        prepared = await runner.run([OPSTEND, "prepare-containers"], check=False, timeout=900)
+        if prepared.code:
+            raise RuntimeError(prep_diagnostics.message(prepared.code, host.name))
         now, problems = await judged()
         if now.facts and now.facts.podman == "":
             problems += [
