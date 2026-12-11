@@ -3853,5 +3853,14 @@
  "Application checks did not pass.": "Les contrôles de l’application ont échoué.",
  "Start, stability and adapter checks only. Security and production connections were not checked.": "L’essai couvre le démarrage, la stabilité et les contrôles de l’adaptateur. La sécurité et les connexions de production restent à vérifier.",
  "Test compatibility": "Tester la compatibilité",
- "OpsTend uses temporary data and credentials. Other applications and the internet are unreachable from the trial.": "OpsTend utilise des données et des identifiants temporaires. L’essai ne peut accéder ni aux autres applications ni à Internet."
+ "OpsTend uses temporary data and credentials. Other applications and the internet are unreachable from the trial.": "OpsTend utilise des données et des identifiants temporaires. L’essai ne peut accéder ni aux autres applications ni à Internet.",
+ "Configure the TCP forwarder for {service}": "Configurer le relais TCP pour {service}",
+ "Forwarder {name} is missing": "Le relais {name} est absent",
+ "Forwarder {name} stopped (exit code {code})": "Le relais {name} s’est arrêté (code de sortie {code})",
+ "Forwarder {name} has no published TCP port at {endpoint}": "Le relais {name} n’expose aucun port TCP à l’adresse {endpoint}",
+ "Published TCP port {endpoint} does not answer": "Le port TCP publié {endpoint} ne répond pas",
+ "Forwarder {name} cannot reach its service on port {port}": "Le relais {name} ne parvient pas à joindre son service sur le port {port}",
+ "TCP ingress for {service} at {endpoint} failed: {reason}": "L’accès TCP à {service} à l’adresse {endpoint} a échoué : {reason}",
+ "Approved Hugging Face model repositories": "Dépôts de modèles Hugging Face approuvés",
+ "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY ou OWNER/REPOSITORY@REVISION, séparés par des virgules. Les révisions détectées sont affichées pour examen."
 }

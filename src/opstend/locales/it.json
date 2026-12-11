@@ -3853,5 +3853,14 @@
  "Application checks did not pass.": "L’applicazione non ha superato le verifiche.",
  "Start, stability and adapter checks only. Security and production connections were not checked.": "La prova copre l’avvio, la stabilità e le verifiche dell’adattatore. Sicurezza e connessioni di produzione restano da verificare.",
  "Test compatibility": "Prova la compatibilità",
- "OpsTend uses temporary data and credentials. Other applications and the internet are unreachable from the trial.": "OpsTend usa dati e credenziali temporanei. Dalla prova non sono raggiungibili le altre applicazioni e Internet."
+ "OpsTend uses temporary data and credentials. Other applications and the internet are unreachable from the trial.": "OpsTend usa dati e credenziali temporanei. Dalla prova non sono raggiungibili le altre applicazioni e Internet.",
+ "Configure the TCP forwarder for {service}": "Configurare l’inoltro TCP per {service}",
+ "Forwarder {name} is missing": "Manca l’inoltro {name}",
+ "Forwarder {name} stopped (exit code {code})": "L’inoltro {name} si è arrestato (codice di uscita {code})",
+ "Forwarder {name} has no published TCP port at {endpoint}": "L’inoltro {name} non pubblica alcuna porta TCP su {endpoint}",
+ "Published TCP port {endpoint} does not answer": "La porta TCP pubblicata {endpoint} non risponde",
+ "Forwarder {name} cannot reach its service on port {port}": "L’inoltro {name} non riesce a raggiungere il servizio sulla porta {port}",
+ "TCP ingress for {service} at {endpoint} failed: {reason}": "L’accesso TCP a {service} su {endpoint} non è riuscito: {reason}",
+ "Approved Hugging Face model repositories": "Repository di modelli Hugging Face approvati",
+ "Comma-separated OWNER/REPOSITORY or OWNER/REPOSITORY@REVISION. Candidate revisions are listed for review.": "OWNER/REPOSITORY o OWNER/REPOSITORY@REVISION, separati da virgole. Le revisioni individuate vengono mostrate per la verifica."
 }

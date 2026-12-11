@@ -2320,7 +2320,10 @@ class LiveBackend:
             await self._workload("workload.deploy", {"workload": wl.id, "host": host_id})
             return {"previous": before}
         if action == "workload.first_start":
-            return await self._first_start(wl, doc, runner, p)
+            known_host = self.store.get("host", host_id) or {}
+            return await self._first_start(
+                wl, doc, runner, p, wl.bind(known_host.get("address", ""))
+            )
         if action == "workload.deploy":
             if p.get("from_sandbox"):
                 return await self._deploy_from_sandbox(wl, runner, p)
@@ -2369,12 +2372,15 @@ class LiveBackend:
             try:
                 if self.images is not None:  # images built from source come along first
                     await self.images.ensure_workload(wl, host_id)
-                plan = podman_plan(wl, wl.bind(host.address), devices, peers)
+                bind = wl.bind(host.address)
+                plan = podman_plan(wl, bind, devices, peers)
                 await manager.execute(plan, runner, self.vault, host_name=host.name)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
                 doc["tests"] = await manager.smoke_tests(checked, runner)
+                await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
             except Exception as exc:
-                doc.update(state="failed", message=str(exc)[:500])
+                message = exc.args[0] if isinstance(exc, manager.IngressError) else str(exc)[:500]
+                doc = i18n.with_text({**doc, "state": "failed"}, "message", message)
                 await self._save_workload(doc)
                 raise
             from opstend.workloads import updates
@@ -2455,7 +2461,7 @@ class LiveBackend:
             raise
 
     async def _first_start(
-        self, wl: Any, doc: dict[str, Any], runner: Any, p: dict[str, Any]
+        self, wl: Any, doc: dict[str, Any], runner: Any, p: dict[str, Any], bind: str
     ) -> dict[str, Any]:
         """Wait for the first start of an application that was just deployed with
         `later` (see `opstend.workloads.first_start`), then run its checks. Safe to run
@@ -2479,8 +2485,10 @@ class LiveBackend:
         try:
             seconds = await first_start.follow(wl, runner, seen_by, say)
             doc["tests"] = await manager.smoke_tests(wl, runner)
+            await manager.verify_ingress(wl, runner, bind)
         except Exception as exc:
-            doc.update(state="failed", message=str(exc)[:500])
+            message = exc.args[0] if isinstance(exc, manager.IngressError) else str(exc)[:500]
+            doc = i18n.with_text({**doc, "state": "failed"}, "message", message)
             await self._save_workload(doc)
             raise
         failed = [t for t in doc["tests"] if not t["ok"]]

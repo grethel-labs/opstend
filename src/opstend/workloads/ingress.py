@@ -1,0 +1,126 @@
+"""Generate and check the TCP entry of a sealed workload."""
+
+from __future__ import annotations
+
+import ipaddress
+import shutil
+import socket
+import subprocess
+
+from pydantic import Field, IPvAnyAddress
+
+from opstend.core.models import Model
+from opstend.deploy.spec import Exposure, PortSpec, ServiceSpec
+from opstend.i18n import tr
+from opstend.workloads.models import ID, Egress, Workload
+
+IMAGE = "docker.io/library/haproxy:3.2.28-alpine"
+CONFIG_PATH = "/usr/local/etc/haproxy/haproxy.cfg"
+
+
+def ports(w: Workload) -> list[tuple[ServiceSpec, PortSpec]]:
+    if Egress(w.network.egress) == Egress.INTERNET:
+        return []
+    return [
+        (service, port)
+        for service in w.services
+        for port in service.ports
+        if port.exposure in (Exposure.LAN, Exposure.PUBLIC) and port.protocol == "tcp"
+    ]
+
+
+def container_name(workload: str, port: int) -> str:
+    return f"{workload}-in-{port}"
+
+
+def config_name(workload: str, port: int) -> str:
+    return f"opstend-{container_name(workload, port)}-config"
+
+
+def config(service: str, port: int) -> str:
+    # Resolve again when the service is recreated and its address changes.
+    return f"""global
+  nbthread 1
+  maxconn 1024
+
+defaults
+  mode tcp
+  timeout connect 5s
+  timeout client 24h
+  timeout server 24h
+
+resolvers podman
+  parse-resolv-conf
+  hold valid 5s
+
+frontend ingress
+  bind :{port}
+  default_backend service
+
+backend service
+  server app {service}:{port} resolvers podman init-addr none
+"""
+
+
+def endpoint(address: str, port: int) -> str:
+    bind = f"[{address}]" if ":" in address else address
+    return f"{bind}:{port}"
+
+
+class Probe(Model):
+    workload: str = Field(pattern=f"^{ID.pattern}$")
+    address: IPvAnyAddress
+    port: int = Field(ge=1, le=65535)
+    backend_ready: bool = True
+
+
+def _podman(*args: str) -> subprocess.CompletedProcess[str]:
+    podman = shutil.which("podman")
+    if podman is None:
+        raise FileNotFoundError("podman")
+    return subprocess.run([podman, *args], capture_output=True, text=True, timeout=10)
+
+
+def probe(wanted: Probe) -> str:
+    """Check only a port published by the named OpsTend ingress container on this host."""
+    name = container_name(wanted.workload, wanted.port)
+    state = _podman(
+        "container", "inspect", "--format",
+        '{{index .Config.Labels "opstend.workload"}} {{.State.Running}} {{.State.ExitCode}}', name,
+    )  # fmt: skip
+    owner, _, rest = state.stdout.strip().partition(" ")
+    if state.returncode or owner != wanted.workload:
+        return tr("Forwarder {name} is missing", name=name)
+    running, _, code = rest.partition(" ")
+    if running != "true":
+        return tr("Forwarder {name} stopped (exit code {code})", name=name, code=code or "?")
+    published = _podman("port", name, f"{wanted.port}/tcp")
+    addresses = []
+    for line in published.stdout.splitlines():
+        try:
+            host, port = line.rsplit(":", 1)
+            if int(port) == wanted.port:
+                addresses.append(ipaddress.ip_address(host.strip("[]")))
+        except ValueError:
+            continue
+    shown = endpoint(str(wanted.address), wanted.port)
+    if published.returncode or wanted.address not in addresses:
+        return tr(
+            "Forwarder {name} has no published TCP port at {endpoint}", name=name, endpoint=shown
+        )
+    address = wanted.address
+    if address.is_unspecified:
+        address = ipaddress.ip_address("127.0.0.1" if address.version == 4 else "::1")
+    try:
+        # Podman's publication can fail even with a running forwarder.
+        with socket.create_connection((str(address), wanted.port), timeout=3):
+            pass
+    except OSError:
+        return tr("Published TCP port {endpoint} does not answer", endpoint=shown)
+    # A client can reach the listener even if there is no connection to the sealed
+    # service. Run the fixed TCP health command from within the forwarder's namespace.
+    if wanted.backend_ready and _podman("healthcheck", "run", name).returncode:
+        return tr(
+            "Forwarder {name} cannot reach its service on port {port}", name=name, port=wanted.port
+        )
+    return ""
