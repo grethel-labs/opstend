@@ -1,10 +1,18 @@
-"""A pinned, read-only FreeIPA JSON-RPC connection for an OpsTend fleet."""
+"""A pinned FreeIPA JSON-RPC connection for an OpsTend fleet.
+
+It reads bounded inventory counts, and it makes OpsTend's own account once: an
+administrator's login, used for that only, makes the role `OpsTend` with the privileges
+OpsTend needs and the user `opstend`, whose password only OpsTend knows. FreeIPA marks a
+password set by an administrator as expired, so the account replaces it at once.
+"""
 
 from __future__ import annotations
 
 import hashlib
+import secrets
 import ssl
-from contextlib import suppress
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -13,10 +21,31 @@ import httpx
 from opstend.config import DirectoryConfig, read_secret
 
 READS = ("user_find", "group_find", "dnszone_find", "host_find", "cert_find")
+ROLE = "OpsTend"
+ACCOUNT = "opstend"
+# What OpsTend does in the Directory: names in its DNS, hosts and their enrollment,
+# people and groups.
+PRIVILEGES = (
+    "DNS Administrators",
+    "Host Administrators",
+    "Host Enrollment",
+    "Group Administrators",
+    "User Administrators",
+)
 
 
 class Unavailable(RuntimeError):
     """The endpoint did not confirm the requested state."""
+
+
+class Refused(Unavailable):
+    """FreeIPA refused the sign-in."""
+
+
+def new_password() -> str:
+    # Letters and digits only: FreeIPA's default policy accepts it, and no form encoding
+    # or shell ever has to quote it.
+    return secrets.token_urlsafe(32).replace("-", "a").replace("_", "b")
 
 
 def authority(pem: str, expected: str) -> ssl.SSLContext:
@@ -39,15 +68,19 @@ class FreeIPA:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         ca_pem: str | None = None,
+        login: tuple[str, str] | None = None,
     ) -> None:
         self.config = config
         self.transport = transport
         self.ca_pem = ca_pem
+        self.login = login
         self.origin = f"https://{config.hostname}"
         self.peer = f"https://{config.address}"
 
-    async def observe(self) -> dict[str, Any]:
-        """Verify the private IP, TLS hostname, and CA; read bounded inventory if delegated."""
+    @asynccontextmanager
+    async def _client(self) -> AsyncIterator[httpx.AsyncClient]:
+        """A client that talks only to the private address, with the pinned CA, after
+        checking that the server hands out that same CA."""
         config = self.config
         pem = self.ca_pem
         if pem is None:
@@ -65,15 +98,36 @@ class FreeIPA:
         ) as client:
             response = await self._request(client, "GET", "/ipa/config/ca.crt")
             authority(response.text, config.ca_sha256)
-            if config.username is None:
-                return {"checks": {}}
-            password = read_secret(config.password_file)
-            if not password:
-                raise Unavailable
+            yield client
+
+    async def _sign_in(self, client: httpx.AsyncClient, user: str, password: str) -> None:
+        try:
             await self._request(
                 client, "POST", "/ipa/session/login_password",
-                data={"user": config.username, "password": password},
+                data={"user": user, "password": password},
             )  # fmt: skip
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 401:
+                raise Refused from None
+            raise
+
+    def _reader(self) -> tuple[str, str] | None:
+        if self.login is not None:
+            return self.login
+        if self.config.username is None:
+            return None
+        password = read_secret(self.config.password_file)
+        if not password:
+            raise Unavailable
+        return self.config.username, password
+
+    async def observe(self) -> dict[str, Any]:
+        """Verify the private IP, TLS hostname, and CA; read bounded inventory if delegated."""
+        async with self._client() as client:
+            reader = self._reader()
+            if reader is None:
+                return {"checks": {}}
+            await self._sign_in(client, *reader)
             try:
                 checks: dict[str, int | None] = {}
                 for method in READS:
@@ -83,10 +137,74 @@ class FreeIPA:
                 with suppress(httpx.HTTPError):
                     await self._rpc(client, "session_logout", {})
 
+    async def ensure_account(self, admin: str, admin_password: str) -> str:
+        """Make (or renew) OpsTend's role and account with an administrator's login, which
+        is used for nothing else. Returns the account's new password."""
+        first = new_password()
+        async with self._client() as client:
+            await self._sign_in(client, admin, admin_password)
+            try:
+                if not await self._exists(client, "role_show", ROLE):
+                    await self._call(client, "role_add", [ROLE], {
+                        "description": "OpsTend: names in DNS, hosts, people and groups",
+                    })  # fmt: skip
+                await self._call(
+                    client, "role_add_privilege", [ROLE], {"privilege": list(PRIVILEGES)}
+                )
+                if await self._exists(client, "user_show", ACCOUNT):
+                    await self._call(client, "user_mod", [ACCOUNT], {"userpassword": first})
+                else:
+                    await self._call(client, "user_add", [ACCOUNT], {
+                        "givenname": "OpsTend", "sn": "Service", "userpassword": first,
+                    })  # fmt: skip
+                await self._call(client, "role_add_member", [ROLE], {"user": [ACCOUNT]})
+            finally:
+                with suppress(httpx.HTTPError):
+                    await self._rpc(client, "session_logout", {})
+        password = new_password()
+        await self.change_password(ACCOUNT, first, password)
+        return password
+
+    async def change_password(self, user: str, old: str, new: str) -> None:
+        """Replace a user's password with the old one; also ends the expiry FreeIPA puts on
+        a password an administrator set."""
+        async with self._client() as client:
+            response = await self._request(
+                client, "POST", "/ipa/session/change_password",
+                data={"user": user, "old_password": old, "new_password": new},
+            )  # fmt: skip
+            if response.headers.get("X-IPA-Pwchange-Result") != "ok":
+                raise Unavailable(response.headers.get("X-IPA-Pwchange-Policy-Error") or "")
+
+    async def _call(
+        self, client: httpx.AsyncClient, method: str, args: list[Any], options: dict[str, Any]
+    ) -> dict[str, Any]:
+        response = await self._request(
+            client, "POST", "/ipa/session/json",
+            headers={"Accept": "application/json"},
+            json={"method": method, "params": [args, options], "id": 0},
+        )  # fmt: skip
+        data = response.json()
+        if not isinstance(data, dict):
+            raise Unavailable(method)
+        if data.get("error"):
+            error = data["error"] if isinstance(data["error"], dict) else {}
+            raise Unavailable(f"{method}: {error.get('name')}: {str(error.get('message'))[:200]}")
+        return data
+
+    async def _exists(self, client: httpx.AsyncClient, method: str, name: str) -> bool:
+        try:
+            await self._call(client, method, [name], {})
+            return True
+        except Unavailable as exc:
+            if ": NotFound:" in str(exc):
+                return False
+            raise
+
     async def _request(
         self, client: httpx.AsyncClient, verb: str, path: str, **kwargs: Any
     ) -> httpx.Response:
-        if path == "/ipa/session/login_password":
+        if path in ("/ipa/session/login_password", "/ipa/session/change_password"):
             kwargs.setdefault("headers", {"Accept": "text/plain"})
         response = await client.request(
             verb, path, extensions={"sni_hostname": self.config.hostname}, **kwargs

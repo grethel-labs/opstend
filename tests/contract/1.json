@@ -865,6 +865,15 @@
     "repo"
    ]
   },
+  "POST /api/directory/account": {
+   "required": [
+    "body:password"
+   ],
+   "body": [
+    "password",
+    "username"
+   ]
+  },
   "POST /api/directory/setup": {
    "required": [],
    "body": []

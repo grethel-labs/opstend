@@ -205,3 +205,175 @@ async def test_managed_job_starts_prepared_service_and_retains_realm_on_external
     assert directory.describe(rt)[0] == "external"
     assert directory.overview(rt)["managed"]["realm"] == "FLEET.TEST"
     await rt.stop()
+
+
+# --- OpsTend's own account ----------------------------------------------------------------
+
+
+class FakeIPA:
+    """A FreeIPA that records every JSON-RPC call and knows a role and a user, or not."""
+
+    def __init__(self, pem, *, role=False, user=False, admin_ok=True):
+        self.pem, self.role, self.user, self.admin_ok = pem, role, user, admin_ok
+        self.calls: list[tuple[str, list, dict]] = []
+        self.bodies: list[bytes] = []
+        self.changed: dict[str, str] = {}
+
+    def __call__(self, request):
+        self.bodies.append(request.content)
+        path = request.url.path
+        if path == "/ipa/config/ca.crt":
+            return httpx.Response(200, content=self.pem)
+        if path == "/ipa/session/login_password":
+            form = dict(x.split("=", 1) for x in request.content.decode().split("&"))
+            ok = (form["user"] == "admin" and self.admin_ok) or (
+                form["user"] == "opstend" and form["password"] == self.changed.get("new")
+            )
+            if not ok:
+                return httpx.Response(401)
+            return httpx.Response(200, headers={"set-cookie": f"ipa_session={form['user']}"})
+        if path == "/ipa/session/change_password":
+            form = dict(x.split("=", 1) for x in request.content.decode().split("&"))
+            self.changed = {"old": form["old_password"], "new": form["new_password"]}
+            return httpx.Response(200, headers={"X-IPA-Pwchange-Result": "ok"})
+        data = json.loads(request.content)
+        method, args, opts = data["method"], data["params"][0], data["params"][1]
+        self.calls.append((method, args, opts))
+        missing = {"error": {"code": 4001, "name": "NotFound", "message": "not found"},
+                   "result": None}  # fmt: skip
+        if method == "role_show" and not self.role:
+            return httpx.Response(200, json=missing)
+        if method == "user_show" and not self.user:
+            return httpx.Response(200, json=missing)
+        if method.endswith("_find"):
+            return httpx.Response(
+                200, json={"result": {"count": 1, "truncated": False}, "error": None}
+            )
+        return httpx.Response(200, json={"result": {"result": {}}, "error": None})
+
+
+async def test_opstend_makes_its_own_account_with_the_named_privileges(trust):
+    pem, config = trust
+    ipa = FakeIPA(pem)
+    connection = freeipa.FreeIPA(config, transport=httpx.MockTransport(ipa))
+    password = await connection.ensure_account("admin", "test-only-admin-password")
+    methods = [c[0] for c in ipa.calls]
+    assert methods[:7] == [
+        "role_show", "role_add", "role_add_privilege", "user_show", "user_add",
+        "role_add_member", "session_logout",
+    ]  # fmt: skip
+    privileges = next(c for c in ipa.calls if c[0] == "role_add_privilege")[2]["privilege"]
+    assert sorted(privileges) == sorted(freeipa.PRIVILEGES)
+    assert next(c for c in ipa.calls if c[0] == "role_add_member")[2]["user"] == ["opstend"]
+    first = next(c for c in ipa.calls if c[0] == "user_add")[2]["userpassword"]
+    assert ipa.changed == {"old": first, "new": password}
+    assert password != first and len(password) >= 32
+    # The administrator's password went only into its own sign-in.
+    assert sum(b"test-only-admin-password" in b for b in ipa.bodies) == 1
+    # The new account signs in and reads.
+    reader = freeipa.FreeIPA(
+        config, transport=httpx.MockTransport(ipa), login=("opstend", password)
+    )
+    assert (await reader.observe())["checks"]["user_find"] == 1
+
+
+async def test_running_it_again_replaces_the_password_and_keeps_the_role(trust):
+    pem, config = trust
+    ipa = FakeIPA(pem, role=True, user=True)
+    connection = freeipa.FreeIPA(config, transport=httpx.MockTransport(ipa))
+    await connection.ensure_account("admin", "test-only-admin-password")
+    methods = [c[0] for c in ipa.calls]
+    assert "role_add" not in methods and "user_add" not in methods
+    assert "user_mod" in methods and "role_add_privilege" in methods
+
+
+async def test_a_wrong_administrator_password_is_refused(trust):
+    pem, config = trust
+    ipa = FakeIPA(pem, admin_ok=False)
+    connection = freeipa.FreeIPA(config, transport=httpx.MockTransport(ipa))
+    with pytest.raises(freeipa.Refused):
+        await connection.ensure_account("admin", "wrong")
+    assert ipa.calls == []
+
+
+async def test_the_account_task_keeps_only_opstends_password(trust, tmp_path, monkeypatch):
+    from opstend import directory
+    from opstend.onboarding.tasks import Tasks
+
+    pem, config = trust
+    rt = Runtime(Config(data_dir=str(tmp_path)))
+    await rt.raft.tick()
+    ipa = FakeIPA(pem)
+    real = freeipa.FreeIPA.__init__
+
+    def via_fake(self, *args, **kwargs):
+        real(self, *args, **{**kwargs, "transport": httpx.MockTransport(ipa)})
+
+    monkeypatch.setattr(freeipa.FreeIPA, "__init__", via_fake)
+    connection = directory.ExternalConnection(
+        hostname=config.hostname, address=str(config.address), ca_pem=pem.decode(),
+        ca_sha256=config.ca_sha256,
+    )  # fmt: skip
+    await directory.connect_external(rt, connection)
+    assert directory.overview(rt)["account"] is None
+    tasks = Tasks(lambda _event: None)
+    task = tasks.start(
+        "directory-account", "t",
+        lambda progress: directory.make_account(rt, "admin", "test-only-admin-password", progress),
+    )  # fmt: skip
+    await tasks.wait(task.id)
+    assert task.state == "done", task.error
+    assert directory.overview(rt)["account"] == "opstend"
+    assert directory.overview(rt)["checks"]["user_find"] == 1
+    login = directory.account_login(rt)
+    assert login is not None and login[1] == ipa.changed["new"]
+    sealed = rt.store.get("secret", directory.ACCOUNT_SECRET)
+    assert sealed["owner"] == directory.ACCOUNT_OWNER and "sealed" in sealed
+    everything = json.dumps([rt.store.list(k) for k in ("directory", "secret", "job")])
+    assert "test-only-admin-password" not in everything + json.dumps(task.model_dump(mode="json"))
+    assert login[1] not in everything
+    # The observation signs in with it from now on.
+    await rt.write({"op": "put", "kind": "user", "id": "a", "data": {"id": "a"}})
+    await rt.write({"op": "delete", "kind": directory.KIND, "id": directory.OBSERVATION})
+    settings = rt.store.get(directory.KIND, directory.SETTINGS)
+    settings.pop("verified")
+    await rt.write(
+        {"op": "put", "kind": directory.KIND, "id": directory.SETTINGS, "data": settings}
+    )
+    ipa.calls.clear()
+    await directory.refresh(rt)
+    assert [c[0] for c in ipa.calls][:5] == list(freeipa.READS)
+    # Another Directory: the account belongs to the first one.
+    await directory.connect_external(
+        rt, connection.model_copy(update={"hostname": "ipa02.fleet.test"})
+    )
+    assert directory.account_login(rt) is None
+    await rt.stop()
+
+
+async def test_the_password_is_replaced_after_thirty_days(trust, tmp_path, monkeypatch):
+    from opstend import directory
+
+    pem, config = trust
+    rt = Runtime(Config(data_dir=str(tmp_path)))
+    await rt.raft.tick()
+    ipa = FakeIPA(pem, role=True, user=True)
+    real = freeipa.FreeIPA.__init__
+    monkeypatch.setattr(
+        freeipa.FreeIPA, "__init__",
+        lambda self, *a, **k: real(self, *a, **{**k, "transport": httpx.MockTransport(ipa)}),
+    )  # fmt: skip
+    connection = directory.ExternalConnection(
+        hostname=config.hostname, address=str(config.address), ca_pem=pem.decode(),
+        ca_sha256=config.ca_sha256,
+    )  # fmt: skip
+    await directory.connect_external(rt, connection)
+    await directory._keep_password(rt, directory.ACCOUNT_SECRET, "first-password")
+    await directory._save_account(rt, connection)
+    assert not await directory.rotate_account(rt)  # new
+    later = datetime.now(UTC) + timedelta(days=31)
+    assert await directory.rotate_account(rt, now=later)
+    assert ipa.changed["old"] == "first-password"
+    assert directory.account_login(rt)[1] == ipa.changed["new"]
+    assert rt.store.get("secret", directory.ACCOUNT_NEXT) is None
+    await rt.stop()

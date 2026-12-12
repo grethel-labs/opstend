@@ -259,5 +259,9 @@
  "{text}. They start again after the check; at the last update of this machine they were stopped for {minutes} minutes": [
   "{text}. They start again after the check; at the last update of this machine they were stopped for {minutes} minute",
   "minutes"
+ ],
+ "{users} people": [
+  "{users} person",
+  "users"
  ]
 }
