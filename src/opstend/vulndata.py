@@ -868,9 +868,12 @@ def last_job(rt: Runtime, *, skip: str = "") -> dict[str, Any] | None:
     )
     if job is None:
         return None
+    from opstend.core.jobs import JobState
     from opstend.workloads.prep_diagnostics import job_problem
 
-    return {"id": job.id, "state": str(job.state), "host_problem": job_problem(job)}
+    failed = job.state in (JobState.FAILED, JobState.ROLLED_BACK)
+    return {"id": job.id, "state": str(job.state), "host_problem": job_problem(job),
+            "error": attempts.failure(job)[1] if failed else ""}  # fmt: skip
 
 
 def gap(rt: Runtime) -> dict[str, Any] | None:
@@ -908,8 +911,9 @@ def gap(rt: Runtime) -> dict[str, Any] | None:
         )
     elif made is not None and made["state"] in ("failed", "rolled_back"):
         then = made["host_problem"] or tr(
-            "Setting up the vulnerability data service failed; the job says why. OpsTend "
-            "tries again by itself, at most three times in all, then asks for your approval."
+            "Setting up the vulnerability data service failed: {error}. OpsTend tries again "
+            "by itself, at most three times in all, then asks for your approval.",
+            error=str(made["error"]).rstrip("."),
         )
     else:
         then = place_problem(rt) or tr("OpsTend sets up the vulnerability data service shortly.")

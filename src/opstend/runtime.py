@@ -2364,7 +2364,9 @@ class Runtime:
         found += self._uses_incidents()
         if not self.demo:
             found += await emergency.look(self)
-        if (unreachable := self.vulnerability_data_incident()) is not None:
+        setting_up = any(i.id == vulndata.INSTALL_KEY for i in found)
+        if not setting_up and (unreachable := self.vulnerability_data_incident()) is not None:
+            # One incident: while self-management sets the service up, its own says it.
             found.append(unreachable)
         await self._publish_incidents(found)
         self.publish({"type": "incidents"})
@@ -2524,6 +2526,11 @@ class Runtime:
         notice = self.store.get("finding", security_scan.UNREACHABLE)
         if not since or notice is None:
             return None
+        # The scan wrote it; what is missing now can have changed since (first setup).
+        if vulndata.load(self).provider == "none" and (gap := vulndata.gap(self)):
+            notice = security_scan.unavailable_notice(
+                datetime.fromisoformat(since), gap["reason"], vulndata.pending_job(self) is not None
+            ).model_dump(mode="json")
         texts = notice.get("i18n") or {}
         # While the job that sets the service up runs, OpsTend is handling it.
         job = vulndata.pending_job(self)

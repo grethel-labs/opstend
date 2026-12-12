@@ -39,7 +39,7 @@ def test_nothing_failed_means_the_first_attempt_runs_now():
     assert tries.count == 0 and not tries.exhausted and tries.wait(T0) == 0
 
 
-def test_after_one_failure_the_next_attempt_waits_a_minute_then_five():
+def test_after_one_failure_the_next_attempt_waits_ten_minutes_then_thirty():
     tries = attempts.series([job(1, JobState.FAILED)])
     assert tries.count == 1 and not tries.exhausted
     failed_at = T0 + timedelta(minutes=1, seconds=30)
