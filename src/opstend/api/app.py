@@ -43,6 +43,7 @@ from opstend.ai_tools import server as mcp_server
 from opstend.api import account as account_api
 from opstend.api import builds as builds_api
 from opstend.api import (
+    catalog_sources_api,
     console_api,
     deprecation,
     emergency_api,
@@ -1916,6 +1917,8 @@ def build_app(rt: Runtime) -> FastAPI:
             return DEMO_REPOS[url.rstrip("/")], "demo"
         return await fetch_repo(url)
 
+    # Before the catalog's own routes: /api/catalog/{adapter_id} would take these paths.
+    catalog_sources_api.routes(app, rt, viewer, operator, admin, dump)
     workloads_api.routes(app, rt, viewer, operator, admin, dump, repo_files, interactive)
     emergency_api.routes(app, rt, viewer, operator, admin, dump)
     builds_api.routes(

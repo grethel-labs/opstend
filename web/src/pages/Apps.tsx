@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { RunCatalogTrial } from "../components/RunCatalogTrial";
 import { SoftwareDiscovery } from "../components/SoftwareDiscovery";
+import { PublishedServices, type Published } from "../components/PublishedServices";
 import { api, type Guest, type Job, type Service } from "../api";
 import { Diagram } from "../components/Diagram";
 import { ConsolePanel } from "../components/ConsolePanel";
@@ -117,6 +118,9 @@ export function Apps() {
   const { data: workloads } = useData<Workload[]>("/api/workloads");
   const { data: catalog, reload: reloadCatalog } = useData<Adapter[]>(tab === "catalog" ? "/api/catalog" : null, []);
   const isAdmin = useCan("admin");
+  const { data: published } = useData<Published>(tab === "catalog" ? "/api/catalog/published" : null, []);
+  // Built-in adapters of which a source offers a later version.
+  const newer = new Map((published?.found ?? []).filter((f) => f.newer).map((f) => [f.adapter, f.version]));
   const { data: services } = useData<Service[]>(tab === "installed" ? "/api/services" : null);
   if (!workloads) return <Loading />;
   const prod = workloads.filter((w) => w.environment === "production");
@@ -175,6 +179,7 @@ export function Apps() {
                   {a.network.egress === "none" ? <span className="pill ok plain">{t("No internet")}</span> : <span className="pill plain">{a.network.egress === "internet" ? t("Internet") : t("Selected hosts")}</span>}
                   {devicesOf(a).length > 0 && <span className="pill plain">{[...new Set(devicesOf(a).map((d) => d.kind.toUpperCase()))].join(", ")}</span>}
                   {a.installed && <span className="pill ok">{t("Installed")}</span>}
+                  {newer.has(a.id) && <span className="pill info plain">{t("Version {version} published", { version: newer.get(a.id) })}</span>}
                 </div>
                 {canAct && !a.provides?.includes("public-entry") && <a className="btn primary small" href={href(`/apps/install/${a.id}`)}>{a.status === "draft" || a.status === "tested" ? t("Try it in a sandbox") : t("Install")}</a>}
                 {a.provides?.includes("public-entry") && <a className="btn small" href={href("/settings?tab=entry")}>{t("Set up public access")}</a>}
@@ -184,6 +189,7 @@ export function Apps() {
           </div>
         )
       )}
+      {tab === "catalog" && <PublishedServices onTaken={reloadCatalog} />}
       {(tab === "installed" || tab === "sandboxes") && <RoleLegend />}
       {(tab === "installed" || tab === "sandboxes") && (
         <WorkloadTable rows={tab === "sandboxes" ? sandboxes : prod} lang={lang}

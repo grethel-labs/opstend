@@ -66,6 +66,11 @@ zuerst in einer Sandbox aus.
 
 <!-- /generated:catalog -->
 
+Neue Dienste, die Projekte für OpsTend veröffentlichen – von Haus aus die von grethel-labs
+auf GitHub –, erscheinen getrennt davon, mit geprüften Signaturen und per Digest
+festgelegten Images; du nimmst einen als Entwurf auf und probierst ihn zuerst in einer
+Sandbox aus ([wie](../adapters.md#services-their-projects-publish), englisch).
+
 ## Warum OpsTend?
 
 - **Erst Entscheidungen, keine Dashboards.** Die Startseite zeigt, was dich braucht: Störungen, wartende Freigaben und was OpsTend gerade repariert. Jede Änderung ist ein Auftrag mit verständlicher Vorschau, Freigabe (oder deiner Richtlinie), Ausführung, Rücklesen und Zurückrollen.

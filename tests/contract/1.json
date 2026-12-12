@@ -108,6 +108,14 @@
    ],
    "body": []
   },
+  "GET /api/catalog/published": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/catalog/sources": {
+   "required": [],
+   "body": []
+  },
   "GET /api/catalog/{adapter_id}": {
    "required": [
     "path:adapter_id"
@@ -776,6 +784,18 @@
    ],
    "body": [
     "adapter_yaml"
+   ]
+  },
+  "POST /api/catalog/published/look": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/catalog/published/take": {
+   "required": [
+    "body:key"
+   ],
+   "body": [
+    "key"
    ]
   },
   "POST /api/catalog/{adapter_id}/approve": {
@@ -1713,6 +1733,16 @@
    "body": [
     "current",
     "new"
+   ]
+  },
+  "PUT /api/catalog/sources": {
+   "required": [
+    "body:sources"
+   ],
+   "body": [
+    "clear_tokens",
+    "sources",
+    "tokens"
    ]
   },
   "PUT /api/catalog/{adapter_id}/build-hosts": {

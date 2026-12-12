@@ -65,6 +65,10 @@ Each runs sealed in, with the devices and network access you allow – try it in
 
 <!-- /generated:catalog -->
 
+New services that projects publish for OpsTend – by default those of grethel-labs on
+GitHub – appear apart from these, with their signatures checked and their images pinned;
+you add one as a draft and try it in a sandbox first ([how](adapters.md#services-their-projects-publish)).
+
 ## Why OpsTend?
 
 - **Decisions first, not dashboards.** The start page shows what needs you: incidents, pending approvals and what OpsTend is fixing right now. Every change is a job with a plain-language preview, approval (or your policy), execution, readback and rollback.

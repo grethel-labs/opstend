@@ -32,7 +32,14 @@ MAX_DOCUMENT = 1024 * 1024  # a manifest or an image's configuration is far smal
 MAX_REDIRECTS = 3
 # What OpsTend reads of an image's labels and annotations (OCI image spec).
 REVISION = "org.opencontainers.image.revision"
-LABELS = ("org.opencontainers.image.source", "org.opencontainers.image.version", REVISION)
+# `opstend.adapter`: where in its source repository the image's OpsTend adapter is
+# (see opstend.builder.published).
+LABELS = (
+    "org.opencontainers.image.source",
+    "org.opencontainers.image.version",
+    REVISION,
+    "opstend.adapter",
+)
 # 1, 1.2, v1.2.3 and the same with a suffix such as -alpine.
 VERSION = re.compile(r"v?(\d{1,6}(?:\.\d{1,6}){0,3})(-[A-Za-z][A-Za-z0-9.]*)?")
 
