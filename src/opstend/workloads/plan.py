@@ -477,6 +477,13 @@ def image_of(w: Workload, s: ServiceSpec) -> str | None:
 
 
 BASE_CAPABILITIES = ("CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE")
+# A part that starts containers of its own (`ServiceSpec.nested_containers`): their
+# /proc is mounted inside the part's own user and PID namespaces, which needs the paths
+# Podman masks. The agent allows exactly this value (`agent_rules`).
+NESTED_CONTAINERS = "--security-opt=unmask=/proc/*"
+# With AppArmor such a part also needs its own profile, which the Podman module that
+# `opstend prepare-containers` writes on every host names (`hostprep.NESTED_MODULE`).
+NESTED_START = ["podman", "--module", "opstend-nested.conf", "run"]
 
 
 def service_args(
@@ -489,8 +496,7 @@ def service_args(
 ) -> list[str]:
     name = w.container(s.name)
     args = [
-        "podman",
-        "run",
+        *(NESTED_START if s.nested_containers else ["podman", "run"]),
         "--detach",
         "--replace",
         "--name",
@@ -519,6 +525,8 @@ def service_args(
     ]
     if s.image_id:
         args.append("--pull=never")  # in no registry: it is on this host, or nothing runs
+    if s.nested_containers:
+        args.append(NESTED_CONTAINERS)
     if s.read_only:
         args += ["--read-only", "--tmpfs=/tmp:rw,size=64m"]
     for v in s.volumes:
@@ -570,7 +578,8 @@ def one_off_args(w: Workload, s: ServiceSpec, command: list[str], name: str) -> 
     full = service_args(w, s, "", [], w.through_proxy(), publish=False)
     # Keep what describes the software's surroundings; drop what makes it a service.
     keep: list[str] = []
-    options = iter(full[2:])
+    start = full[: full.index("run") + 1]
+    options = iter(full[len(start) :])
     image = image_of(w, s) or ""
     for option in options:
         if option == image:
@@ -588,8 +597,7 @@ def one_off_args(w: Workload, s: ServiceSpec, command: list[str], name: str) -> 
             continue
         keep.append(option)
     return [
-        "podman",
-        "run",
+        *start,
         "--rm",
         "--name",
         name,
@@ -1148,6 +1156,17 @@ def isolation_summary(
                 "Containers run in their own user namespace (root inside is an unprivileged user on the host), without network or system privileges and with resource limits."
             ),
         },
+        *(
+            {
+                "ok": False,
+                "text": tr(
+                    "{service} starts containers of its own, inside its container and its user namespace.",
+                    service=s.name,
+                ),
+            }
+            for s in w.services
+            if s.nested_containers
+        ),
     ]
     if (
         w.exposure() != Exposure.INTERNAL

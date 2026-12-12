@@ -676,6 +676,11 @@
           "title": "Capabilities",
           "type": "array"
         },
+        "nested_containers": {
+          "default": false,
+          "title": "Nested Containers",
+          "type": "boolean"
+        },
         "requires": {
           "anyOf": [
             {

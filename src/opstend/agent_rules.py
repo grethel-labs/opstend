@@ -382,6 +382,9 @@ RUN_OPTIONS = {
     "--volumes-from": True, "--device": True, "--log-driver": True, "--umask": True,
     "--timeout": True,  # seconds after which Podman stops the container
 }  # fmt: skip
+# The one masked-path change: see `_nested_stays_sealed` and `plan.NESTED_CONTAINERS`.
+NESTED_UNMASK = "unmask=/proc/*"
+NESTED_MODULE = "opstend-nested.conf"  # `hostprep.NESTED_MODULE`
 SAFE_CAPS = {"CHOWN", "SETUID", "SETGID", "FOWNER", "DAC_OVERRIDE", "NET_BIND_SERVICE"}
 VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 DISKS = re.compile(
@@ -402,7 +405,11 @@ def _run_value(name: str, value: str) -> None:
             raise refuse(f"containers may not get {', '.join(sorted(caps - SAFE_CAPS))}")
     if name == "--timeout" and not re.fullmatch(r"[0-9]{1,5}", value):
         raise refuse("--timeout takes seconds")
-    if name == "--security-opt" and value not in ("no-new-privileges", "no-new-privileges=true"):
+    if name == "--security-opt" and value not in (
+        "no-new-privileges",
+        "no-new-privileges=true",
+        NESTED_UNMASK,
+    ):
         raise refuse(f"--security-opt {value[:40]} is not allowed through the agent")
     if name == "--userns" and not value.startswith(("auto", "container:")):
         raise refuse("containers keep their own user namespace")
@@ -438,14 +445,32 @@ def _run_value(name: str, value: str) -> None:
         raise refuse(f"the log driver {value[:40]} is not allowed through the agent")
 
 
-def _run(args: list[str]) -> None:
+def _nested_stays_sealed(seen: list[tuple[str, str | None]], module: bool) -> None:
+    """A container that starts containers of its own sees the paths under /proc that
+    Podman masks, and with the module its profile allows the mounts of its inner
+    containers. Only inside its own user namespace and without capabilities: there
+    they show what the namespace may see, never the host's."""
+    if ("--security-opt", NESTED_UNMASK) not in seen:
+        if module:
+            raise refuse("the module for nested containers is only for such a part")
+        return
+    userns = [v for n, v in seen if n == "--userns"]
+    if not userns or not all(v and v.startswith(("auto", "container:")) for v in userns):
+        raise refuse("a container that starts containers keeps its own user namespace")
+    if ("--cap-drop", "ALL") not in seen and ("--cap-drop", "all") not in seen:
+        raise refuse("a container that starts containers drops all capabilities first")
+
+
+def _run(args: list[str], module: bool = False) -> None:
     """Options up to the image; what follows it runs inside the container."""
+    seen: list[tuple[str, str | None]] = []
     i = 0
     while i < len(args):
         a = args[i]
         if not a.startswith("-"):
             if not IMAGE.fullmatch(a) or pathlike(a):
                 raise refuse(f"podman runs images, not {a[:60]!r}")
+            _nested_stays_sealed(seen, module)
             return  # what follows belongs to the container
         name, value = _option(a)
         if name not in RUN_OPTIONS:
@@ -457,6 +482,7 @@ def _run(args: list[str]) -> None:
             value = args[i]
         if value is not None:
             _run_value(name, value)
+        seen.append((name, value))
         i += 1
     raise refuse("podman run needs an image")
 
@@ -590,6 +616,14 @@ def _exec(args: list[str]) -> None:
 
 
 def _podman(args: list[str]) -> None:
+    nested = False
+    if args[:2] == ["--module", NESTED_MODULE] or args[:1] == [f"--module={NESTED_MODULE}"]:
+        # The one module: the profile of a part with containers of its own, written by
+        # `opstend prepare-containers`. Only for starting such a part (see `_run`).
+        args = args[2:] if args[0] == "--module" else args[1:]
+        if args[:1] not in (["run"], ["create"]):
+            raise refuse("the module for nested containers is only for starting a container")
+        nested = True
     if args[:1] == ["exec"]:
         _exec(args[1:])
         return
@@ -609,7 +643,7 @@ def _podman(args: list[str]) -> None:
     command, rest = args[0], args[1:]
     subcommands = PODMAN[command]
     if subcommands is None:
-        _run(rest)
+        _run(rest, nested)
         return
     key = command
     if subcommands:
