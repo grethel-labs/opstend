@@ -966,6 +966,19 @@
     "workload"
    ]
   },
+  "POST /api/model-service/setup": {
+   "required": [
+    "body:host",
+    "body:model"
+   ],
+   "body": [
+    "adapter",
+    "host",
+    "model",
+    "names",
+    "use"
+   ]
+  },
   "POST /api/network/blocks": {
    "required": [
     "body:source",

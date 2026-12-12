@@ -96,6 +96,11 @@ def api_url(value: str) -> str:
     raise ProviderError(f"{url[:120]} is not a plain http:// or https:// API address")
 
 
+# Per model source: the model, how many tokens a second it wrote in its last answer, and
+# when. Kept on this node only; `model_service.remember_speed` stores it for the app.
+LAST_SPEED: dict[str, tuple[str, float, float]] = {}
+
+
 @dataclass
 class ToolCall:
     id: str
@@ -119,6 +124,7 @@ class Reply:
     seconds: float = 0.0
     tokens_in: int | None = None
     tokens_out: int | None = None
+    tokens_per_s: float | None = None  # how fast it wrote, as the server measured it
     tool_calls: list[ToolCall] = field(default_factory=list)
     # The assistant's turn as the provider sent it. It goes back unchanged with the
     # tool results: some providers keep things in it that they need again.
@@ -455,16 +461,27 @@ class OpenAICompatible:
             calls.append(
                 ToolCall(str(call["id"]), str(function.get("name", "")), arguments, broken)
             )
-        return Reply(
+        seconds = time.monotonic() - start
+        # llama.cpp says how fast it wrote; otherwise the whole answer's time counts.
+        timings = data.get("timings") if isinstance(data.get("timings"), dict) else {}
+        rate = timings.get("predicted_per_second")
+        written = usage.get("completion_tokens")
+        if not isinstance(rate, (int, float)) and isinstance(written, int) and seconds > 0:
+            rate = written / seconds
+        reply = Reply(
             tool_calls=calls,
             raw=message,
             text=message.get("content") or "",
             model=data.get("model", self.model),
             refused=choice.get("finish_reason") == "content_filter",
-            seconds=time.monotonic() - start,
+            seconds=seconds,
             tokens_in=usage.get("prompt_tokens"),
-            tokens_out=usage.get("completion_tokens"),
+            tokens_out=written,
+            tokens_per_s=round(float(rate), 1) if isinstance(rate, (int, float)) else None,
         )
+        if reply.tokens_per_s is not None:
+            LAST_SPEED[self.config.id] = (self.model, reply.tokens_per_s, time.time())
+        return reply
 
 
 class Ollama:

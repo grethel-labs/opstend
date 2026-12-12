@@ -150,6 +150,17 @@ async def refresh(rt: Runtime, read: dict[str, float]) -> None:
         await rt.write({"op": "meta", "key": CONNECTION, "value": value})
 
 
+async def learn(rt: Runtime, w: Workload) -> None:
+    """Read the authority of one engine now, right after its first start, so that a
+    gateway installed in the same job is connected to it at once instead of after the
+    next round of `refresh`. A failure says why, in plain words."""
+    said = {"host": w.host_id or "", **await _read(rt, w)}
+    before = known(rt)
+    if before.get(w.id) != said:
+        value = json.dumps({**before, w.id: said}, sort_keys=True)
+        await rt.write({"op": "meta", "key": CONNECTION, "value": value})
+
+
 def _kept(exc: Exception) -> dict[str, Any]:
     """Why, as stored: a text of ours keeps its template, to be read in any language."""
     text = exc.args[0] if exc.args else ""

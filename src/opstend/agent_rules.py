@@ -58,6 +58,10 @@ def allowed_env(env: dict[str, str]) -> dict[str, str]:
 
 
 NET_FACT = re.compile(r"/sys/class/net/[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,31}/[a-z_]{1,32}")
+# How much memory a GPU has and uses (amdgpu), for sizing a model to it.
+GPU_MEMORY = re.compile(
+    r"/sys/class/drm/renderD[0-9]{1,4}/device/mem_info_(?:vram|gtt)_(?:total|used)"
+)
 
 # Names of packages, services, containers, volumes: never a path or an address.
 NAME = re.compile(r"[A-Za-z0-9_@][A-Za-z0-9_.:=+~@-]{0,254}")
@@ -150,7 +154,11 @@ BUILD_EMULATORS = {
 
 def _cat(args: list[str]) -> None:
     if not args or not all(
-        a in READABLE or a in BUILD_EMULATORS.values() or NET_FACT.fullmatch(a) for a in args
+        a in READABLE
+        or a in BUILD_EMULATORS.values()
+        or NET_FACT.fullmatch(a)
+        or GPU_MEMORY.fullmatch(a)
+        for a in args
     ):
         raise refuse("cat may only read system facts")
 

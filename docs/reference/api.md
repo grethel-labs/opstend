@@ -111,6 +111,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/model-service` | admin | Let OpsTend run the model service: one job with a preview |
 | `DELETE /api/model-service` | admin | Stop running the model service: one job with a preview |
 | `GET /api/model-service/choices` | admin | For one host: every adapter that provides an AI model, whether it meets the contract for a model service OpsTend runs (`missing`: what it lacks, in plain words), and the models of each one that does: whether each fits (memory the model needs, or the adapter reserves, against the memory free there; a GPU render node for a GPU image), why not, how long its first start may take, and which is chosen first |
+| `POST /api/model-service/setup` | admin | From a model to a working Zorec in one job with a preview: installs an engine for the model on the host (sized to it: never more than 85 % of the free memory where it runs, with the longest context that fits), waits for its download and its checks, installs the AI gateway beside it if there is none (or connects the one there is to the new engine), and lets Zorec use the model after one real answer |
 | `POST /api/model-service/connect` | admin | Connect the model service OpsTend runs to Zorec again, for example after its model source was removed in the AI settings: one job that fetches the connection data, asks the service a real question and adds it |
 | `GET /api/vulnerability-data` | viewer | Where the security scan gets its vulnerability data: the service OpsTend runs, your own, or none (`provider`); what the last scan used and how old that data was; while there is no usable data, since when and why (`unavailable`); and the job that sets the service up while it is open (`pending`) |
 | `PUT /api/vulnerability-data` | admin | Deprecated: chose whether the scan asked osv.dev, KEV and EPSS directly while the service did not answer |
@@ -1068,6 +1069,26 @@ Role: **admin**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `host` | query | string | yes |
+
+### `POST /api/model-service/setup`
+
+From a model to a working Zorec in one job with a preview: installs an engine
+for the model on the host (sized to it: never more than 85 % of the free memory
+where it runs, with the longest context that fits), waits for its download and its
+checks, installs the AI gateway beside it if there is none (or connects the one
+there is to the new engine), and lets Zorec use the model after one real answer.
+
+Role: **admin**.
+
+Body (`Setup`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `host` | string | **required** | The host the engine runs on |
+| `model` | string | **required** | A model of the engines' model table |
+| `adapter` | string |  | `inference-engine` (CPU) or `inference-engine-vulkan` (GPU); empty: the one the model is offered with first on this host (see `choices`, `engines`) |
+| `names` | string |  | The address or name the gateway and the engine are reached by; it goes into their certificates. Empty: the host's address |
+| `use` | boolean | `true` | Zorec uses the model from then on (AI is turned on; a model it uses now stays as the fallback). False: the gateway only offers it |
 
 ### `POST /api/model-service/connect`
 

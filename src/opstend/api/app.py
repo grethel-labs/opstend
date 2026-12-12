@@ -1854,6 +1854,12 @@ def build_app(rt: Runtime) -> FastAPI:
             history=body.history,
             toolbox=Toolbox(app, s, rt.audit.record),
         )
+        from opstend import model_service
+
+        try:  # how fast the model wrote, for the Inference page; never the answer's problem
+            await model_service.remember_speed(rt)
+        except Exception as exc:
+            log.warning("could not keep how fast the model wrote: %s", exc)
         return dump(answer)
 
     @app.post("/api/zorec/prepare")

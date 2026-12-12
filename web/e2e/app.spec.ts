@@ -1314,6 +1314,42 @@ test("an identity service plan fills sign-in details while role settings need re
   await expect(page.getByTestId("oidc-settings").getByLabel("Client id")).not.toHaveValue("new-id");
 });
 
+test("Settings, Inference: one choice installs an engine and the gateway, and the tab shows both", async ({ page }) => {
+  await page.goto("/#/settings?tab=inference");
+  const card = page.getByTestId("model-service");
+  const form = card.getByTestId("inference-setup");
+  await form.getByRole("combobox", { name: "Host" }).selectOption({ label: "host-b" });
+  // Only what fits nuc-c is offered, each with its speed and context; the 4B model is chosen.
+  const chosen = form.getByRole("radio", { name: /Qwen3.5 4B, Q4_K_M · on the CPU/ });
+  await expect(chosen).toBeChecked();
+  await expect(form).toContainText(/about \d+ tokens\/s/);
+  await form.getByText(/Not possible on this host/).click();
+  await expect(form).toContainText(/It needs \d+ MB of memory on the GPU; 85 % of what is free there is \d+ MB\./);
+  await expect(form.getByTestId("inference-plan")).toContainText("installs the engine for Qwen3.5 4B, Q4_K_M and the AI gateway on host-b, connects them");
+  // The gateway alone stays possible, and says what it lacks without an engine.
+  await card.getByText("Other ways: the AI gateway alone, or engine and gateway in one application").click();
+  await card.getByRole("radio", { name: "Another host or an external provider" }).check();
+  await expect(card.getByTestId("gateway-without-engine")).toBeVisible();
+
+  await form.getByRole("button", { name: "Prepare" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Run Qwen3.5 4B, Q4_K_M for Zorec");
+  await expect(dialog).toContainText("Deploy Inference engine (CPU) on host-b");
+  await expect(dialog).toContainText("Deploy AI gateway (engines elsewhere) on host-b");
+  await expect(dialog).toContainText("then let Zorec use local:qwen3.5-4b");
+  await dialog.getByRole("button", { name: "Approve and run" }).click();
+  await expect(page.locator("main")).toContainText("Done", { timeout: 30_000 });
+
+  await page.goto("/#/settings?tab=inference");
+  const engine = card.getByTestId("engine-card");
+  await expect(engine).toContainText("Qwen3.5 4B, Q4_K_M", { timeout: 15_000 });
+  await expect(engine).toContainText("host-b");
+  await expect(engine).toContainText(/Checks \d+\/\d+/);
+  await expect(card.getByTestId("gateway-card")).toContainText("AI gateway (engines elsewhere)");
+  await expect(card).toContainText("Zorec would use this model; AI is off.");
+  await expect(card.getByRole("heading", { name: "Add a model" })).toBeVisible();
+});
+
 test("the catalog groups Inference and opens its gateway setup", async ({ page }) => {
   await page.goto("/#/apps?tab=catalog");
   const cards = page.locator(".app-card");

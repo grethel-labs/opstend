@@ -89,9 +89,18 @@ def test_a_gpu_knows_its_maker_from_the_pci_id():
 NODES = "".join(f"{d.path}\n" for d in parse_udev(UDEV)) + "/dev/null\n"
 
 
+# What amdgpu says about the memory of the first card, in bytes (sysfs `mem_info_*`).
+GPU_MEMORY = {
+    "/sys/class/drm/renderD128/device/mem_info_vram_total": str(512 * 2**20),
+    "/sys/class/drm/renderD128/device/mem_info_vram_used": str(100 * 2**20),
+    "/sys/class/drm/renderD128/device/mem_info_gtt_total": str(64 * 2**30),
+    "/sys/class/drm/renderD128/device/mem_info_gtt_used": str(2**30),
+}
+
+
 class Machine:
-    def __init__(self, refuse=(), podman="podman version 4.9.3\n", nodes=NODES):
-        self.refuse, self.podman, self.nodes = refuse, podman, nodes
+    def __init__(self, refuse=(), podman="podman version 4.9.3\n", nodes=NODES, gpu=GPU_MEMORY):
+        self.refuse, self.podman, self.nodes, self.gpu = refuse, podman, nodes, gpu
 
     async def run(self, argv, check=True, **kw):
         out, code = "", 0
@@ -115,6 +124,8 @@ class Machine:
             out = UDEV
         elif argv == linux.DEVICE_NODES:
             out = self.nodes
+        elif argv[0] == "cat" and argv[1] in self.gpu:
+            out = self.gpu[argv[1]] + "\n"
         elif argv[:2] == ["podman", "ps"]:
             out = "[]"
         else:
@@ -162,6 +173,32 @@ async def test_a_device_without_its_file_is_not_offered():
     # An agent of an earlier version does not list them: what udev says is kept.
     host = await host_of(Machine(refuse=linux.DEVICE_NODES))
     assert len(host.devices) == 2
+
+
+async def test_the_memory_of_a_gpu_is_read_where_the_driver_says_it():
+    host = await host_of(Machine())
+    amd, other = host.devices
+    assert (amd.vram_total_mb, amd.vram_used_mb) == (512, 100)
+    assert (amd.gtt_total_mb, amd.gtt_used_mb) == (64 * 1024, 1024)
+    # A GPU whose driver does not say (here: not a PCI card) stays unknown, never 0.
+    assert other.vram_total_mb is None and other.gtt_total_mb is None
+    # An agent of an earlier version refuses the files: unknown as well.
+    host = await host_of(Machine(refuse=["cat", next(iter(GPU_MEMORY))]))
+    assert host.devices[0].vram_total_mb is None and host.devices[0].gtt_total_mb == 64 * 1024
+
+
+def test_the_agent_reads_only_the_memory_files_of_a_gpu():
+    for path in GPU_MEMORY:
+        check(["cat", path])
+    for path in (
+        "/sys/class/drm/renderD128/device/../../../../etc/shadow",
+        "/sys/class/drm/renderD128/device/mem_info_vram_total/../../uevent",
+        "/sys/class/drm/card0/device/mem_info_vram_total",
+        "/sys/class/drm/renderD128/device/power_dpm_force_performance_level",
+        "/sys/class/drm/renderD128x/device/mem_info_gtt_used",
+    ):
+        with pytest.raises(PermissionError):
+            check(["cat", path])
 
 
 def test_the_agent_lists_device_files_only_in_the_one_form():
