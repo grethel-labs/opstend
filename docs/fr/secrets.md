@@ -58,8 +58,12 @@ OpsTend le démarre de lui-même sur un autre hôte depuis sa sauvegarde.
 
 Tant qu'il n'est pas prêt, installer une application qui a besoin d'un secret indique
 qu'OpenBao est en cours de configuration. Si aucun hôte ne peut le faire tourner,
-**Services système** et **Paramètres → Secrets** disent pourquoi ; OpsTend réessaie
-toutes les 15 minutes.
+**Services système** et **Paramètres → Secrets** disent pourquoi. Quand la configuration
+échoue, OpsTend réessaie de lui-même après 10 puis 30 minutes. Après le troisième échec,
+il s'arrête : un incident sous **Exploitation** nomme l'étape qui a échoué et la dernière
+erreur, et une tâche attend votre approbation ; l'approuver réessaie. Un Proxmox VE sans
+abonnement est reconnu : OpsTend propose, comme tâche avec aperçu, de passer au dépôt sans
+abonnement de Proxmox, jamais en silence.
 
 ## Une flotte mise à jour
 

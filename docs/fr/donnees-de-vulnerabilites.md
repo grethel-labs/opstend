@@ -310,7 +310,11 @@ place le service que sur un hôte qui a cette place. Sur une petite installation
 - juste avant l'installation, OpsTend demande à l'hôte combien de disque est libre sous
   `/var/lib`, où Podman garde les données des applications. Avec moins des 8 Go que
   demande l'adaptateur, ou si l'hôte ne peut pas le dire, rien n'est installé et la
-  tâche dit pourquoi ;
+  tâche dit pourquoi. Si un disque de données monté (sous `/srv`, `/mnt`, `/media`,
+  `/data`, `/opt` ou `/home`) a assez de place, la tâche le nomme. Une configuration
+  qui a échoué est réessayée d'elle-même après 10 et 30 minutes ; après le troisième
+  échec, un incident nomme l'étape et la dernière erreur, et l'essai suivant attend votre
+  approbation ;
 - si un Raspberry Pi ou équivalent est le seul hôte, donnez au service un disque USB ou
   laissez un autre hôte le faire tourner.
 
