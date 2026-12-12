@@ -745,6 +745,7 @@
  "Platform": "Plattform",
  "Please sign in": "Bitte anmelden",
  "PoE restart": "PoE neu starten",
+ "It failed three times in a row, so it waits for your approval before OpsTend tries again, whatever the automation settings say": "Es ist dreimal hintereinander gescheitert, darum wartet es auf deine Freigabe, bevor OpsTend es erneut versucht, ganz gleich, was die Automatisierungs-Einstellungen sagen",
  "Policy: needs approval.": "Richtlinie: braucht Freigabe.",
  "Policy: report only.": "Richtlinie: nur melden.",
  "Port": "Port",

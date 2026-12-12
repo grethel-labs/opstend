@@ -6,7 +6,7 @@ as plain data; this turns it into proposals of the policy category `system`, whi
 runs by itself under the presets "balanced" and "full" and waits for a person under
 "careful" (and in policies stored before the category existed). A proposal marked
 `ask` always waits for a person: the switch a fleet with the former built-in lookup
-is offered, and a job that failed before.
+is offered, and a setup that failed three times in a row; `rule` then says why.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from opstend.selfmanage.proposal import Proposal
 
 def _why(item: dict[str, Any]) -> str:
     """The reason, and in plain words which rule lets it run or makes it wait."""
-    rule = (
+    rule = item.get("rule") or (
         tr(
             "This changes how this installation works, so it waits for your approval once, "
             "whatever the automation settings say"

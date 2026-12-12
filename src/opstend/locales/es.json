@@ -1293,6 +1293,7 @@
  "Platform": "Plataforma",
  "Please sign in": "Inicia sesión",
  "PoE restart": "Reinicio PoE",
+ "It failed three times in a row, so it waits for your approval before OpsTend tries again, whatever the automation settings say": "Ha fallado tres veces seguidas, así que espera tu aprobación antes de que OpsTend lo intente de nuevo, digan lo que digan los ajustes de automatización",
  "Policy: needs approval.": "Política: necesita aprobación.",
  "Policy: report only.": "Política: solo informar.",
  "Port": "Puerto",

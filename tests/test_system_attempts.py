@@ -95,3 +95,42 @@ def test_the_summary_names_the_step_the_last_error_and_the_count():
     text = attempts.summary("OpenBao", tries)
     assert "3" in text and "Initialise x" in text and "ConnectError" in text
     assert "OpenBao" in text
+
+
+async def test_a_spent_retry_budget_still_lets_a_proposal_wait_for_a_person():
+    """Cooldown and budget bound what runs by itself; asking a person spends nothing."""
+    from opstend.core.audit import AuditLog
+    from opstend.core.jobs import ActionRegistry, Engine, FunctionAction
+    from opstend.core.policy import Category, Governor, Policy
+    from opstend.core.store import Store
+    from opstend.selfmanage.proposal import Proposal
+    from opstend.selfmanage.reconciler import Reconciler
+
+    async def ok(params, ctx):
+        return {}
+
+    reg = ActionRegistry()
+    reg.register(FunctionAction("x.deploy", "x", describe=lambda p: "deploy", execute=ok))
+    engine = Engine(Store(), AuditLog(), reg)
+    policy = Policy()
+    policy.autonomy[Category.SYSTEM.value] = "auto"
+    governor = Governor(policy)
+    rec = Reconciler(governor, engine)
+    for minutes in (50, 30, 5):  # three automatic tries within the hour, one just now
+        governor.spend(Category.SYSTEM, "system/x", T0 - timedelta(minutes=minutes))
+    assert governor.decide(Category.SYSTEM, "system/x", now=T0).verdict == "blocked"
+
+    asked = Proposal(
+        Category.SYSTEM, "system/x", "Set up x", "It failed 3 times",
+        [Step(action="x.deploy", params={})], key="system:x", ask=True,
+    )  # fmt: skip
+    incident = await rec._act_on(asked, T0)
+    assert incident.state == "waiting" and incident.job_id
+    assert engine.get(incident.job_id).state == JobState.AWAITING_APPROVAL
+    assert "needs you" not in str(incident.detail)
+    # Without `ask` the same verdict stays a note for a person, and no job is made.
+    alone = await rec._act_on(Proposal(
+        Category.SYSTEM, "system/y", "Set up y", "Broken",
+        [Step(action="x.deploy", params={})], key="system:y", budget="system/x",
+    ), T0)  # fmt: skip
+    assert alone.state == "needs_operator" and alone.job_id is None
