@@ -11,7 +11,7 @@ from opstend.entry import service
 from opstend.entry.endpoint import Endpoint, Problem, Resolved, SignIn, endpoint_of, resolve
 from opstend.entry.hostside import HostRules, Reach
 from opstend.vpn import manager
-from test_entry_service import EDGE, HOME, World, app, entry, host, routes, with_vpn
+from test_entry_service import CATALOG, EDGE, HOME, World, app, entry, host, routes, with_vpn
 
 OLD = {
     "id": "pub-media-example-org",
@@ -300,3 +300,42 @@ async def test_an_old_publication_is_served_and_withdrawn_as_before():
     assert listed["workload_name"] == "Media" and listed["endpoint"]["kind"] == "workload"
     await service.run(world.ctx, "publication.withdraw", {"publication": OLD["id"]})
     assert routes(world.desired().configs["entry"]) == {}
+
+
+# --- keeping targets right ---------------------------------------------------------------
+
+
+async def test_a_guest_with_a_new_address_gets_its_route_moved():
+    world = World(
+        entry(), app("media", HOME),
+        hosts=((EDGE, "203.0.113.7"), (HOME, "192.168.1.21"), (HUB, "192.168.1.11")),
+    )  # fmt: skip
+    with_vpn(world)
+    world.store.put("guest", "pve:home:4242", guest(["192.168.1.60/24"]))
+    p = publish_guest(world)
+    await service.run(world.ctx, "publication.publish", p)
+    assert not service.stale(world.store, CATALOG)
+    # The guest got another address (DHCP, a move to another node): the entry is out of
+    # date, which is what makes the reconciler propose `entry.apply` (test_entry_api).
+    moved = guest(["192.168.1.61/24"])
+    world.store.put("guest", moved["id"], moved)
+    assert service.due(world.store, CATALOG)
+    await service.run(world.ctx, "entry.apply", {})
+    want = world.desired()
+    assert routes(want.configs["entry"]) == {"office.example.org": "192.168.1.61:8080"}
+    assert world.passages == [manager.Passage(peer="10.213.0.2", target="192.168.1.61", port=8080)]
+    assert world.stored(p["publication"])["target"] == "192.168.1.61:8080"
+    assert not service.stale(world.store, CATALOG)
+
+
+async def test_a_removed_guest_marks_its_publication_broken():
+    world = World(entry(), app("media", HOME))
+    world.store.put("guest", "pve:home:4242", guest(["192.168.1.60/24"]))
+    p = publish_guest(world)
+    await service.run(world.ctx, "publication.publish", p)
+    world.store.delete("guest", "pve:home:4242")
+    gone = "The target of this publication is gone: pve:home:4242."
+    assert world.desired().problems[p["publication"]].startswith(gone)
+    assert "office.example.org" not in routes(world.desired().configs["entry"])
+    await service.observe(world.ctx, force=True)
+    assert world.stored(p["publication"])["status"]["error"].startswith(gone)

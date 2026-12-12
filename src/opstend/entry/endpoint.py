@@ -220,7 +220,15 @@ def _hub_host(store: Store) -> str | None:
 
 
 def _gone(target: str) -> Problem:
-    return Problem(str(tr("The target of this publication is gone: {target}.", target=target)))
+    return Problem(
+        str(
+            tr(
+                "The target of this publication is gone: {target}. Remove this public "
+                "entry, or publish what took its place.",
+                target=target,
+            )
+        )
+    )
 
 
 def resolve(store: Store, endpoint: Endpoint, protocol: str = "tcp") -> Resolved | Problem:

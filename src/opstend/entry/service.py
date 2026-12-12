@@ -412,6 +412,8 @@ class Desired:
     links: dict[str, list[Connection]] = field(default_factory=dict)  # entry id -> paths
     passages: list[tuple[str, str, int]] = field(default_factory=list)  # peer, target, port
     problems: dict[str, str] = field(default_factory=dict)  # publication id -> why not
+    # publication id -> address:port it leads to now (guests, hosts, addresses)
+    targets: dict[str, str] = field(default_factory=dict)
 
     def digests(self) -> dict[str, Any]:
         return {
@@ -586,6 +588,7 @@ def _toward(
         ways.append(
             (e.id, Reach(network=e.network_name, address=target.address, port=target.port), passage)
         )
+    out.targets[p.id] = f"{target.address}:{target.port}"
     for entry_id, way, passage in ways:
         entry = next(e for e in found if e.id == entry_id)
         reach.setdefault(str(entry.host_id), set()).add(way)
@@ -934,6 +937,11 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
                 await ctx.write({"op": "put", "kind": "workload", "id": entry.id, "data": doc})
     if digests != {k: was.get(k) for k in digests}:
         await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(digests)})
+    for pub_id, target in want.targets.items():
+        # A guest that got another address: what is shown is where it leads now.
+        doc = ctx.store.get("publication", pub_id)
+        if doc is not None and doc.get("target") != target:
+            await _put(ctx, {**doc, "target": target})
     await note_versions(ctx, list(found.values()))
     return {"entries": sorted(found), "failed": failed, "problems": want.problems}
 

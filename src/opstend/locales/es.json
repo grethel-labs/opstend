@@ -2749,7 +2749,7 @@
  "The application or its port no longer exists.": "La aplicación o su puerto ya no existe.",
  "{address} is not a private address. A publication leads into your networks only: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10.": "{address} no es una dirección privada. Una publicación solo lleva a tus redes: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 o 100.64.0.0/10.",
  "{address} is the public entry's own address; publish an application or a port behind it instead.": "{address} es la dirección propia de la entrada pública; publica en su lugar una aplicación o un puerto detrás de ella.",
- "The target of this publication is gone: {target}.": "El destino de esta publicación ya no existe: {target}.",
+ "The target of this publication is gone: {target}. Remove this public entry, or publish what took its place.": "El destino de esta publicación ya no existe: {target}. Elimina esta entrada pública o publica lo que ocupó su lugar.",
  "{name}, port {port}": "{name}, puerto {port}",
  "{name} (VM {id})": "{name} (VM {id})",
  "{name} (container {id})": "{name} (contenedor {id})",
