@@ -4039,5 +4039,22 @@
  "First steps": "Primeros pasos",
  "Done: {done} of {total}": "Hechos: {done} de {total}",
  "To do": "Pendiente",
- "Send a test message.": "Envía un mensaje de prueba."
+ "Send a test message.": "Envía un mensaje de prueba.",
+ "Allow {hosts} for the application, or leave out what needs it; OpsTend tries again once the hosts it may reach changed": "Permite {hosts} para la aplicación o quita lo que lo necesita; OpsTend lo vuelve a intentar en cuanto cambien los hosts a los que puede llegar",
+ "Free space on the host, or move the application to a host with more free space; OpsTend tries again once more space is free": "Libera espacio en el host o mueve la aplicación a un host con más espacio libre; OpsTend lo vuelve a intentar en cuanto haya más espacio libre",
+ "Give {service} more memory, or run the application on a host with more memory; OpsTend tries again once its memory limit changed": "Da más memoria a {service} o ejecuta la aplicación en un host con más memoria; OpsTend lo vuelve a intentar en cuanto cambie su límite de memoria",
+ "Read the log of {service} in the job; OpsTend tries again after OpsTend or the application's images changed, or after a day": "Lee el registro de {service} en el trabajo; OpsTend lo vuelve a intentar cuando cambien OpsTend o las imágenes de la aplicación, o al cabo de un día",
+ "The container wrote nothing to its log.": "El contenedor no escribió nada en su registro.",
+ "The disk is full: {service} could not write ({line})": "El disco está lleno: {service} no pudo escribir ({line})",
+ "The last attempt did not work, and its cause has not changed: {cause}. {next}.": "El último intento no funcionó y su causa no ha cambiado: {cause}. {next}.",
+ "The way out refused {hosts}, which {service} asked for: the application may not reach it": "La salida rechazó {hosts}, que {service} pidió: la aplicación no puede llegar a él",
+ "What stopped on the copy": "Qué se detuvo en la copia",
+ "exit code {code}": "código de salida {code}",
+ "out of memory (limit {limit} MB)": "memoria agotada (límite {limit} MB)",
+ "restarts: {count}": "reinicios: {count}",
+ "{problem} {cause}.": "{problem} {cause}.",
+ "{service} ran out of memory and was stopped by the system": "{service} se quedó sin memoria y el sistema lo detuvo",
+ "{service} ran out of memory and was stopped by the system; its limit is {limit} MB": "{service} se quedó sin memoria y el sistema lo detuvo; su límite es de {limit} MB",
+ "{service} stopped: {line}": "{service} se detuvo: {line}",
+ "{problem}. {cause}": "{problem}. {cause}"
 }

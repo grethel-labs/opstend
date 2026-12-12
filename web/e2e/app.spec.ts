@@ -1361,3 +1361,25 @@ test("the catalog groups Inference and opens its gateway setup", async ({ page }
   await expect(page).toHaveURL(/tab=inference/);
   await expect(page.getByTestId("model-service")).toBeVisible();
 });
+
+test("a step whose copy did not work shows what stopped and the last lines of its log", async ({ page }) => {
+  const log = Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\n") + "\nPermissionError: [Errno 13] Permission denied";
+  const job = {
+    id: "trialfailed", title: "Mirror Ubuntu in the vulnerability data service too", category: "system", target: "workload/advisories",
+    reason: "", requested_by: "system", state: "failed", fingerprint: "f", approved_by: "policy", term: 1, idempotency_key: "k",
+    created_at: "2026-12-12T09:14:58Z", updated_at: "2026-12-12T09:16:27Z", not_before: null, urgent: false, message: "", zorec_summary: null,
+    steps: [{
+      action: "workload.configure", params: { workload: "advisories" }, title: "", effect: "Change settings", state: "failed",
+      error: "With these settings it did not work on a copy of the data, so nothing was changed: Not stable: server stopped or restarted. Log of server: PermissionError: [Errno 13] Permission denied",
+      started_at: null, finished_at: null,
+      output: { trial: { containers: [{ service: "server", status: "exited", exit: 1, restarts: 1, oom: false, memory_mb: 1024, log }] } },
+    }],
+  };
+  await page.route("**/api/jobs/trialfailed", (route) => route.fulfill({ json: { job, events: [] } }));
+  await page.goto("/#/jobs/trialfailed");
+  const kept = page.getByTestId("trial-containers");
+  await expect(kept).toContainText("server");
+  await expect(kept).toContainText("exit code 1");
+  await expect(kept.locator("pre")).toContainText("PermissionError: [Errno 13] Permission denied");
+  await expect(kept.locator("pre")).toContainText("line 0");
+});

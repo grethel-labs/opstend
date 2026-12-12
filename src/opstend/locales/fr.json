@@ -4039,5 +4039,22 @@
  "First steps": "Premiers pas",
  "Done: {done} of {total}": "Faits : {done} sur {total}",
  "To do": "À faire",
- "Send a test message.": "Envoyez un message de test."
+ "Send a test message.": "Envoyez un message de test.",
+ "Allow {hosts} for the application, or leave out what needs it; OpsTend tries again once the hosts it may reach changed": "Autorisez {hosts} pour l'application, ou retirez ce qui en a besoin ; OpsTend réessaie dès que les hôtes qu'elle peut joindre ont changé",
+ "Free space on the host, or move the application to a host with more free space; OpsTend tries again once more space is free": "Libérez de l'espace sur l'hôte, ou déplacez l'application vers un hôte avec plus d'espace libre ; OpsTend réessaie dès que plus d'espace est libre",
+ "Give {service} more memory, or run the application on a host with more memory; OpsTend tries again once its memory limit changed": "Donnez plus de mémoire à {service}, ou faites tourner l'application sur un hôte avec plus de mémoire ; OpsTend réessaie dès que sa limite de mémoire a changé",
+ "Read the log of {service} in the job; OpsTend tries again after OpsTend or the application's images changed, or after a day": "Lisez le journal de {service} dans la tâche ; OpsTend réessaie après un changement d'OpsTend ou des images de l'application, ou au bout d'un jour",
+ "The container wrote nothing to its log.": "Le conteneur n'a rien écrit dans son journal.",
+ "The disk is full: {service} could not write ({line})": "Le disque est plein : {service} n'a pas pu écrire ({line})",
+ "The last attempt did not work, and its cause has not changed: {cause}. {next}.": "La dernière tentative n'a pas fonctionné et sa cause n'a pas changé : {cause}. {next}.",
+ "The way out refused {hosts}, which {service} asked for: the application may not reach it": "La sortie a refusé {hosts}, demandé par {service} : l'application n'a pas le droit de le joindre",
+ "What stopped on the copy": "Ce qui s'est arrêté sur la copie",
+ "exit code {code}": "code de sortie {code}",
+ "out of memory (limit {limit} MB)": "mémoire épuisée (limite {limit} Mo)",
+ "restarts: {count}": "redémarrages : {count}",
+ "{problem} {cause}.": "{problem} {cause}.",
+ "{service} ran out of memory and was stopped by the system": "{service} a manqué de mémoire et a été arrêté par le système",
+ "{service} ran out of memory and was stopped by the system; its limit is {limit} MB": "{service} a manqué de mémoire et a été arrêté par le système ; sa limite est de {limit} Mo",
+ "{service} stopped: {line}": "{service} s'est arrêté : {line}",
+ "{problem}. {cause}": "{problem}. {cause}"
 }

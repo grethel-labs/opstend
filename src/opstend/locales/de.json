@@ -4039,5 +4039,22 @@
  "First steps": "Erste Schritte",
  "Done: {done} of {total}": "Erledigt: {done} von {total}",
  "To do": "Offen",
- "Send a test message.": "Schick eine Testnachricht."
+ "Send a test message.": "Schick eine Testnachricht.",
+ "Allow {hosts} for the application, or leave out what needs it; OpsTend tries again once the hosts it may reach changed": "Erlaube {hosts} für die Anwendung oder lass weg, was sie braucht; OpsTend versucht es erneut, sobald sich die erreichbaren Hosts geändert haben",
+ "Free space on the host, or move the application to a host with more free space; OpsTend tries again once more space is free": "Gib Speicherplatz auf dem Host frei oder verschiebe die Anwendung auf einen Host mit mehr freiem Platz; OpsTend versucht es erneut, sobald mehr Platz frei ist",
+ "Give {service} more memory, or run the application on a host with more memory; OpsTend tries again once its memory limit changed": "Gib {service} mehr Arbeitsspeicher oder betreibe die Anwendung auf einem Host mit mehr Arbeitsspeicher; OpsTend versucht es erneut, sobald sich das Speicherlimit geändert hat",
+ "Read the log of {service} in the job; OpsTend tries again after OpsTend or the application's images changed, or after a day": "Lies das Protokoll von {service} im Auftrag; OpsTend versucht es erneut, nachdem sich OpsTend oder die Images der Anwendung geändert haben, oder nach einem Tag",
+ "The container wrote nothing to its log.": "Der Container hat nichts in sein Protokoll geschrieben.",
+ "The disk is full: {service} could not write ({line})": "Der Datenträger ist voll: {service} konnte nicht schreiben ({line})",
+ "The last attempt did not work, and its cause has not changed: {cause}. {next}.": "Der letzte Versuch hat nicht geklappt, und die Ursache besteht weiter: {cause}. {next}.",
+ "The way out refused {hosts}, which {service} asked for: the application may not reach it": "Der Ausgang hat {hosts} abgelehnt, das {service} angefragt hat: Die Anwendung darf es nicht erreichen",
+ "What stopped on the copy": "Was an der Kopie beendet wurde",
+ "exit code {code}": "Exit-Code {code}",
+ "out of memory (limit {limit} MB)": "kein Speicher mehr (Limit {limit} MB)",
+ "restarts: {count}": "Neustarts: {count}",
+ "{problem} {cause}.": "{problem} {cause}.",
+ "{service} ran out of memory and was stopped by the system": "{service} hatte keinen Arbeitsspeicher mehr und wurde vom System beendet",
+ "{service} ran out of memory and was stopped by the system; its limit is {limit} MB": "{service} hatte keinen Arbeitsspeicher mehr und wurde vom System beendet; sein Limit ist {limit} MB",
+ "{service} stopped: {line}": "{service} wurde beendet: {line}",
+ "{problem}. {cause}": "{problem}. {cause}"
 }
