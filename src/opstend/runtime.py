@@ -40,7 +40,7 @@ from opstend import (
     webpush,
 )
 from opstend.adapters.runner import Runner
-from opstend.builder import built, sources, webdocs
+from opstend.builder import built, published, sources, webdocs
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
 from opstend.builder.catalog_trials import CatalogTrials
 from opstend.builder.service import MIN_CONTEXT, Builder
@@ -344,6 +344,9 @@ class Runtime:
             demo=self.demo,
         )
         self.catalog_trials.register(self.registry)
+        # Services projects publish for OpsTend, and the look running now (if any).
+        self.published = published.Finder()
+        self.published_look: asyncio.Task[Any] | None = None
         self.catalog_assessment = CatalogAssessment(self)
         self.backend.builds = self.builds
         self.backend.images = self.images
@@ -829,6 +832,10 @@ class Runtime:
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.catalog_trials.recover, 15.0)))
+        if not self.demo:
+            self._tasks.append(
+                asyncio.create_task(self._loop(lambda: published.look_when_due(self), 3600.0))
+            )
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._notify, 30.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._recover_backups, 60.0)))

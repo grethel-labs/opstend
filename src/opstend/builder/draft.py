@@ -301,7 +301,7 @@ def _tidy_env(adapter: Adapter) -> None:
         ]
 
 
-def _check_settings(adapter: Adapter, draft: Draft) -> None:
+def _check_settings(adapter: Adapter, draft: Draft, published: bool = False) -> None:
     services = {s.name for s in adapter.services}
     names = [s.name for s in adapter.settings]
     if len(set(names)) != len(names):
@@ -359,7 +359,7 @@ def _check_settings(adapter: Adapter, draft: Draft) -> None:
             draft.problems.append(
                 tr("{setting}: only secrets are generated or composed", setting=setting.name)
             )
-        elif setting.required and setting.default is None:
+        elif setting.required and setting.default is None and not published:
             draft.problems.append(
                 tr("{setting}: a required setting needs a default", setting=setting.name)
             )
@@ -391,11 +391,12 @@ def _check_settings(adapter: Adapter, draft: Draft) -> None:
                     )
 
 
-def _check_actions(adapter: Adapter, draft: Draft) -> None:
+def _check_actions(adapter: Adapter, draft: Draft, published: bool = False) -> None:
     services = {s.name for s in adapter.services}
-    if len(adapter.actions) > 8:
+    most = 20 if published else 8
+    if len(adapter.actions) > most:
         draft.problems.append(
-            trn("At most {max} action.", "At most {max} actions.", max=8, by="max")
+            trn("At most {max} action.", "At most {max} actions.", max=most, by="max")
         )
     if len({a.id for a in adapter.actions}) != len(adapter.actions):
         draft.problems.append(tr("Action ids must be unique."))
@@ -511,12 +512,19 @@ def check(
     origin: str | None,
     by_person: bool = False,
     source: tuple[str, str, str | None] | None = None,
+    published: bool = False,
 ) -> Draft:
     """Read a draft: a model's reply, or (`by_person`) an adapter somebody wrote. The same
     rules apply to both. `adapter_id` is chosen by OpsTend, never by a model, and only a
     person can declare that software is a system service (`provides`). What is built from
     source is `source` (repository, commit, version) for a model; a person names it in
     the adapter's `build`. Image IDs are always OpsTend's to set, after building.
+
+    `published`: an adapter a project publishes itself, which a person takes into the
+    catalog (`opstend.builder.published`). Every safety rule applies; the limits that keep
+    a draft small enough to test without anybody (resources, number of commands, a default
+    for every required setting) do not: the person sees what it asks for before it runs,
+    and enters the values its sandbox needs.
     """
     # What a person wrote is the file itself: nothing is cut out of it.
     summary, text = ("", reply) if by_person else split_reply(reply)
@@ -602,10 +610,13 @@ def check(
         )
     res = adapter.resources
     asked = [adapter.requires, *(s.requires for s in adapter.services)]
-    if sum(r.storage_gb for r in asked if r) > MAX_STORAGE_GB or not (
-        0.05 <= res.cpus <= MAX_CPUS
-        and 32 <= res.memory_mb <= MAX_MEMORY_MB
-        and 1 <= res.storage_gb <= MAX_STORAGE_GB
+    if not published and (
+        sum(r.storage_gb for r in asked if r) > MAX_STORAGE_GB
+        or not (
+            0.05 <= res.cpus <= MAX_CPUS
+            and 32 <= res.memory_mb <= MAX_MEMORY_MB
+            and 1 <= res.storage_gb <= MAX_STORAGE_GB
+        )
     ):
         draft.problems.append(
             tr(
@@ -640,9 +651,9 @@ def check(
             or len(config.content) > MAX_CONFIG
         ):
             draft.problems.append(tr("Configuration file {path} is not allowed", path=config.path))
-    _check_actions(adapter, draft)
+    _check_actions(adapter, draft, published)
     _check_images(adapter, material, allowed_images, draft)
     _tidy_env(adapter)
-    _check_settings(adapter, draft)
+    _check_settings(adapter, draft, published)
     _check_tests(adapter, draft)
     return draft

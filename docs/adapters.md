@@ -96,6 +96,58 @@ Everything else may change: images, variables, ports, the hosts it may reach, re
 checks and commands. What lets the application reach more than before (another host, a
 port reachable from outside, a device, a capability) always waits for a person.
 
+## Services their projects publish
+
+Projects that are made to run under OpsTend publish their adapter themselves, next to
+their code. The catalog shows them under **New services from your sources**, apart from
+the built-in applications, and marks a built-in one when a source publishes a later
+version. **Look for new services** asks the sources now; the leader also asks once a day.
+Administrators choose the sources under **Sources** in the same card:
+
+| Source | What it finds | What it cannot find |
+| --- | --- | --- |
+| **GitHub** organisation or user (default: `grethel-labs`) | Public repositories with the topic `opstend-service`, at their latest release (no drafts or pre-releases): the release files named `opstend-*.yaml`, or else the YAML files in `integration/opstend/` at the commit of the release tag, never a branch | Repositories without a release or without the topic; private repositories |
+| **Container images** on any public registry (ghcr.io, Docker Hub, ...) | For each named image repository, its newest version tag. Its labels say the repository and commit it was built from (`org.opencontainers.image.source`, `org.opencontainers.image.revision`); the adapter is the file the label `opstend.adapter` names there, or `integration/opstend/adapter.yaml` | Images without these labels, adapters outside GitHub, images it is not told about (a ghcr.io organisation's list needs a token and is not read yet) |
+| **Docker Hub** namespace | The ten image repositories changed last, each read as above; images that point at no adapter are left out without a word | More than ten repositories; private ones |
+
+A GitHub source can have a token (any read-only token): it raises GitHub's limit of 60
+requests an hour, is stored in OpenBao like other secrets, is never shown again and is
+sent only to `api.github.com`.
+
+What a source offers is untrusted, and nothing is installed:
+
+- **Read like your own adapter.** The file goes through the same rules as an adapter you
+  write yourself. Its resources, number of commands and settings without a default are not
+  limited as for a model's draft: you see them before anything runs. A service that builds
+  its images from source is not offered here; use **Add any software**.
+- **Pinned.** Every image is resolved to the digest its tag points to and runs by that
+  digest; one the adapter pins already is kept.
+- **Signatures checked and shown.** For an image built on GitHub, OpsTend fetches its
+  signed build record (a Sigstore build provenance attestation, as grethel-labs' release
+  workflows make next to their cosign signatures) and checks that GitHub Actions of the
+  image's repository signed it, about exactly this digest. Each image shows *signature
+  verified* with the workflow that built it, *not signed*, *does not verify* or *not
+  checked* (an image from elsewhere, or a node without the `sigstore` package).
+- **A draft first.** **Add to the catalog as a draft** keeps the file's release, commit
+  and checksum and the signature results in the adapter's notes. The draft runs in
+  sandboxes only until its checks passed there and an administrator approved it. A
+  built-in adapter with the same id stays as it is; the found one gets its version added
+  to its id (`advisories-1-2-0`).
+
+Looking connects to `api.github.com`, `raw.githubusercontent.com`, `github.com` with its
+release downloads (`release-assets.githubusercontent.com`, `objects.githubusercontent.com`),
+`hub.docker.com`, Sigstore's trust root (`tuf-repo-cdn.sigstore.dev`) and the public
+registries the images name, and nowhere else. Every answer has a size limit (an adapter at
+most 48 KiB) and every request a time limit; redirects are followed only from GitHub's
+release downloads to the hosts that serve them.
+
+**For a project:** give the repository the topic `opstend-service`, keep the adapter in
+`integration/opstend/`, and let the release workflow attach it as `opstend-adapter.yaml`
+with the released image pinned by tag and digest (as grethel-labs/inference does), so that
+the release and its adapter name the same image. Label the image with
+`org.opencontainers.image.source` and `org.opencontainers.image.revision`, and with
+`opstend.adapter` when the adapter is elsewhere, and attest its build provenance.
+
 ## A first start that takes long
 
 Some software downloads or prepares much before it answers, such as a model of several
