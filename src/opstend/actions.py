@@ -224,6 +224,7 @@ OWN_ENDPOINT = frozenset(
         "model_service.forget",
         "model_service.start",
         "opstend.self_update",
+        "panel.action",
         "entry.image",
         "entry.release",
         "publication.publish",
@@ -274,6 +275,14 @@ ADMIN_ONLY = frozenset(
         "vulnerability_data.use",
     }
 )
+
+
+def admin_only(steps: Any) -> bool:
+    """Whether only administrators may approve a job of these steps: an action of
+    `ADMIN_ONLY`, or one of a panel whose adapter asks for an administrator."""
+    from opstend.workloads.panel_run import admin_only as panel_admin_only
+
+    return any(step.action in ADMIN_ONLY or panel_admin_only(step) for step in steps)
 
 
 async def follow_model_service(slot: Any, action: str, p: dict[str, Any]) -> None:

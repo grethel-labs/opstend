@@ -136,6 +136,7 @@ from opstend.workloads import (
     holdback,
     operations,
     outside,
+    panel_run,
     proxmox_repos,
     redefine,
     requirements,
@@ -347,6 +348,7 @@ class Runtime:
         self.registry.register(directory_dns.Names(self))
         self.registry.register(directory_resolver.Resolvers(self))
         proxmox_repos.register(self)
+        self.registry.register(panel_run.PanelAction(self))
         self.images = self._images()
         self.builds = self._builder()
         self.catalog_trials = CatalogTrials(
@@ -1888,7 +1890,7 @@ class Runtime:
     @staticmethod
     def linkable(job: Any) -> bool:
         """May this job be approved through a link? Never what needs an administrator."""
-        return not any(step.action in actions.ADMIN_ONLY for step in job.steps)
+        return not actions.admin_only(job.steps)
 
     async def _notify(self) -> None:
         """On the leader: tell people what newly waits for them - over the channel, and

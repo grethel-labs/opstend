@@ -1693,7 +1693,7 @@ def build_app(rt: Runtime) -> FastAPI:
                 steps = rt.engine.get(job_id).steps
             except JobError as exc:
                 raise HTTPException(404, str(exc)) from exc
-            if any(step.action in actions.ADMIN_ONLY for step in steps):
+            if actions.admin_only(steps):
                 raise HTTPException(403, tr("Only administrators can approve this."))
         try:
             in_person = bearer_value(request) is None and bridge.SESSION not in request.scope

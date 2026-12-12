@@ -227,6 +227,12 @@
    ],
    "body": []
   },
+  "GET /api/jobs/{job_id}/panel-result": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": []
+  },
   "GET /api/model-service": {
    "required": [],
    "body": []
@@ -1637,6 +1643,15 @@
    "body": [
     "alias",
     "app"
+   ]
+  },
+  "POST /api/workloads/{workload_id}/panel/actions/{action}": {
+   "required": [
+    "path:action",
+    "path:workload_id"
+   ],
+   "body": [
+    "input"
    ]
   },
   "POST /api/workloads/{workload_id}/rewire": {

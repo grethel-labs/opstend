@@ -13,9 +13,12 @@ Read actions run directly for viewers; changing actions are jobs (`PanelAction`)
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from opstend.i18n import tr
@@ -188,3 +191,152 @@ def read(code: int, out: str, preview: bool = False) -> Envelope:
     if "data" not in doc:
         raise Disagreed()
     return Envelope(data=doc["data"])
+
+
+# -- changing actions -----------------------------------------------------------------------
+
+ACTION = "panel.action"
+# Where the values of a result marked secret wait to be shown once (kind "secret").
+RESULT = "panel-result-{job}"
+MAX_KEPT = 64 * 1024  # what a job keeps of a result; the rest is the service's to show
+KEEP_UNSEEN = timedelta(days=1)
+
+
+def admin_only(step: Any) -> bool:
+    """Whether only administrators may approve this step of a panel."""
+    return bool(step.action == ACTION and step.params.get("role") == "admin")
+
+
+def _digest(given: Any) -> str:
+    return hashlib.sha256(json.dumps(given, sort_keys=True).encode()).hexdigest()
+
+
+class PanelAction:
+    """A changing action of a panel, as a job: the service's preview, a person's approval
+    by the role the adapter names, the command, and its result. Values marked secret are
+    kept sealed until shown once; neither the job nor the audit trail holds them."""
+
+    name = ACTION
+    category = "deploy"
+    reversible = False  # the service has no way back; its next action is the way back
+
+    def __init__(self, rt: Runtime) -> None:
+        self.rt = rt
+
+    def _action(self, params: dict[str, Any]) -> ControlAction:
+        from opstend.core.jobs import JobError
+
+        try:
+            found = action_of(self.rt, params["workload"], params["action"])
+        except PanelError as exc:
+            raise JobError(exc.message) from None
+        if found.read or found.role != params.get("role"):
+            raise JobError(tr("The target changed after the preview. Create a new preview."))
+        return found
+
+    def fingerprint(self, params: dict[str, Any], store: Any) -> Any:
+        """What was approved: this command of this version of the adapter, with exactly
+        this input, while the application runs as it did."""
+        from opstend.actions import running_adapter
+
+        adapter = running_adapter(store, params["workload"])
+        found = next((a for a in getattr(adapter, "actions", []) if a.id == params["action"]), None)
+        doc = store.get("workload", params["workload"]) or {}
+        return [
+            params["workload"],
+            params["action"],
+            _digest(params.get("input")),
+            getattr(adapter, "version", None),
+            found.model_dump(mode="json") if found else None,
+            doc.get("state"),
+            doc.get("host_id"),
+        ]
+
+    async def preview(self, params: dict[str, Any], ctx: Any) -> str:
+        from opstend.core.jobs import JobError
+
+        found = self._action(params)
+        name = (self.rt.store.get("workload", params["workload"]) or {}).get("name")
+        if not found.preview:
+            return tr("{workload}: {action}", workload=name, action=found.label)
+        try:
+            said = await run(self.rt, params["workload"], found, params.get("input"), True)
+        except PanelError as exc:
+            raise JobError(exc.message) from None
+        return tr("{workload}: {effect}", workload=name, effect=said.effect)
+
+    async def run(self, params: dict[str, Any], ctx: Any) -> dict[str, Any]:
+        from opstend.core.jobs import JobError
+
+        found = self._action(params)
+        try:
+            said = await run(self.rt, params["workload"], found, params.get("input"))
+        except PanelError as exc:
+            raise JobError(exc.message) from None
+        data = said.data
+        hidden = [k for k in found.secret if isinstance(data, dict) and k in data]
+        out: dict[str, Any] = {"secret": hidden}
+        if hidden:
+            kept = {k: data[k] for k in hidden}
+            data = {k: v for k, v in data.items() if k not in hidden}
+            try:
+                await self._keep(ctx.job.id, params["workload"], kept)
+            except Exception as exc:  # the change is made; only its one-time values are lost
+                log.warning("one-time values of job %s could not be kept: %s", ctx.job.id, exc)
+                out["secret"] = []
+                out["note"] = tr(
+                    "The service made values to be shown once, and OpsTend could not keep "
+                    "them for you: {reason}",
+                    reason=str(exc)[:200],
+                )
+        if len(json.dumps(data)) > MAX_KEPT:
+            data = None
+        out["data"] = data
+        return out
+
+    async def _keep(self, job_id: str, workload: str, values: dict[str, Any]) -> None:
+        sid = RESULT.format(job=job_id)
+        doc = await asyncio.to_thread(
+            self.rt.vault.seal, sid, json.dumps(values), "Panel: shown once", f"panel/{workload}"
+        )
+        await self.rt.write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+        await forget_unseen(self.rt)
+
+    async def verify(self, params: dict[str, Any], ctx: Any, result: dict[str, Any]) -> bool:
+        return True  # the command's own answer is its readback
+
+    async def rollback(self, params: dict[str, Any], ctx: Any, result: dict[str, Any]) -> None:
+        return None
+
+
+async def forget_unseen(rt: Runtime, now: datetime | None = None) -> None:
+    """One-time values nobody fetched within a day are deleted: they were meant to be
+    seen right after the job, never to be kept."""
+    now = now or datetime.now(UTC)
+    for doc in rt.store.list("secret"):
+        if not str(doc.get("id", "")).startswith(RESULT.format(job="")):
+            continue
+        try:
+            made = datetime.fromisoformat(str(doc.get("updated_at")))
+        except ValueError:
+            made = now - KEEP_UNSEEN
+        if now - made >= KEEP_UNSEEN:
+            try:
+                await asyncio.to_thread(rt.vault.discard, doc["id"])
+                await rt.write({"op": "delete", "kind": "secret", "id": doc["id"]})
+            except Exception as exc:  # tried again after the next panel action
+                log.warning("an unseen one-time value could not be deleted yet: %s", exc)
+
+
+async def show_once(rt: Runtime, job_id: str) -> dict[str, Any]:
+    """The values of a result marked secret; afterwards OpsTend has no copy."""
+    sid = RESULT.format(job=job_id)
+    try:
+        values = json.loads(await asyncio.to_thread(rt.vault.reveal, sid))
+    except KeyError:
+        raise NotFound(
+            tr("This result was shown already, or it had nothing to show once.")
+        ) from None
+    await asyncio.to_thread(rt.vault.discard, sid)
+    await rt.write({"op": "delete", "kind": "secret", "id": sid})
+    return dict(values)
