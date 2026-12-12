@@ -234,6 +234,70 @@ def ensure_confinement(
     return "AppArmor profile present" if unchanged else "AppArmor profile installed"
 
 
+NESTED_PROFILE = "opstend-nested"
+NESTED_MODULE = "opstend-nested.conf"
+MODULES_DIR = Path("/etc/containers/containers.conf.modules")
+# File systems the kernel lets a process mount inside a user namespace of its own; a
+# container's own namespace without capabilities cannot mount at all.
+NESTED_FILESYSTEMS = "tmpfs,proc,sysfs,devpts,mqueue,cgroup2"
+NESTED_FLAGS = "rw,ro,nosuid,nodev,noexec,relatime,strictatime,noatime,nodiratime,silent"
+
+
+def nested_profile(abi: bool = True) -> str:
+    """The profile of a part that starts containers of its own
+    (`ServiceSpec.nested_containers`): that of every container, plus what its inner
+    containers need. It may make user namespaces, and mount inside them what a
+    container is made of: its own /proc, /sys, /dev/pts and tmpfs, bind mounts and their
+    propagation, and its root (pivot_root). Writes to /proc and /sys of the part
+    itself, the kernel's memory and the sysrq trigger stay denied. The kernel allows
+    these mounts only in a user namespace of the part's own, never on the host.
+    """
+    text = apparmor_profile(abi).replace(PROFILE, NESTED_PROFILE)
+    allowed = (
+        "  # The inner containers: their user namespaces and what they mount in them.\n"
+        + ("  userns,\n" if abi else "")
+        + f"  mount fstype=({NESTED_FILESYSTEMS}) options in ({NESTED_FLAGS}),\n"
+        f"  mount options in ({NESTED_FLAGS},bind,rbind),\n"
+        f"  mount options in ({NESTED_FLAGS},remount,bind),\n"
+        "  mount options in (rw,move),\n"
+        "  mount options in (rprivate,private,rslave,slave,rshared,shared,unbindable,runbindable),\n"
+        "  pivot_root,\n"
+    )
+    return text.replace("  deny mount,\n", allowed)
+
+
+def ensure_nested_confinement(
+    apparmor_dir: Path = APPARMOR_DIR,
+    enabled: Path = APPARMOR_ENABLED,
+    modules: Path = MODULES_DIR,
+    load: Callable[[list[str]], None] = _run,
+) -> str:
+    """The Podman module that parts with containers of their own start with
+    (`podman --module opstend-nested.conf run`): with AppArmor it names
+    `NESTED_PROFILE`, without it changes nothing. Written on every host, so that such
+    a start never fails for a missing module."""
+    module = modules / NESTED_MODULE
+    head = "# Written by OpsTend (opstend prepare-containers).\n[containers]\n"
+    content, said = head, "nested containers need no profile here"
+    if enabled.exists() and enabled.read_text().startswith("Y"):
+        profile = apparmor_dir / NESTED_PROFILE
+        profile.write_text(nested_profile(abi=(apparmor_dir / ABI).exists()))
+        profile.chmod(0o644)
+        try:
+            load(["apparmor_parser", "--replace", str(profile)])
+        except (OSError, subprocess.CalledProcessError):
+            profile.unlink(missing_ok=True)
+            module.unlink(missing_ok=True)
+            return "AppArmor profile for nested containers could not be loaded"
+        content += f'apparmor_profile = "{NESTED_PROFILE}"\n'
+        said = "AppArmor profile for nested containers present"
+    modules.mkdir(parents=True, exist_ok=True)
+    modules.chmod(0o755)  # the agent's umask would hide it from Podman
+    module.write_text(content)
+    module.chmod(0o644)
+    return said
+
+
 def ensure_restart() -> str:
     """Start containers with --restart=always again after a reboot."""
     if shutil.which("systemctl") and Path("/run/systemd/system").exists():
@@ -264,5 +328,6 @@ def prepare() -> list[str]:
         ensure_range(Path("/etc/subuid")),
         ensure_range(Path("/etc/subgid")),
         ensure_confinement(),
+        ensure_nested_confinement(),
         ensure_restart(),
     ]

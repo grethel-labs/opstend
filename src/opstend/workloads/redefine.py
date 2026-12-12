@@ -62,7 +62,8 @@ class AdapterUpdate(Model):
     # Every service whose image changes, to exactly this image.
     images: dict[str, str] = Field(default_factory=dict)
     changes: list[str] = Field(default_factory=list)  # in plain words
-    # More than before: way out, ports, devices or capabilities. Always a person.
+    # More than before: way out, ports, devices, capabilities or containers of its
+    # own. Always a person.
     asks: bool = False
     # Only images within fix releases or the checks change: the rule for fixes applies.
     fixes_only: bool = False
@@ -548,6 +549,10 @@ def describe(
         if extra:
             lines.append(tr("{service} gets the capability {capability}", service=name,
                             capability=_list(extra)))  # fmt: skip
+            grows = True
+            fixes = False
+        if service.nested_containers and not (prev and prev.nested_containers):
+            lines.append(tr("{service} starts containers of its own", service=name))
             grows = True
             fixes = False
         if prev is not None and prev.read_only and not service.read_only:
