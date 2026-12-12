@@ -796,12 +796,16 @@ class BackupOps:
         loc = self.location(location_id)
         names = list(nodes)
 
+        answers: dict[str, dict[str, Any]] = {}
+
         async def one(node_id: str) -> str:
             runner = nodes[node_id]
             if runner is None:
                 return tr("This machine cannot be reached right now.")
             try:
-                await asyncio.wait_for(self.storage_call(runner, loc, "check"), CHECK_TIMEOUT)
+                answers[node_id] = await asyncio.wait_for(
+                    self.storage_call(runner, loc, "check"), CHECK_TIMEOUT
+                )
             except TimeoutError:
                 return tr("This machine did not answer in time.")
             except Exception as exc:  # this machine does not reach it; the others may
@@ -843,7 +847,12 @@ class BackupOps:
             current.checked = checked
             data = current.model_dump(mode="json")
             await self.write({"op": "put", "kind": locations.KIND, "id": loc.id, "data": data})
-        return checked
+        # What the first machine that reached it saw of the repository: not kept, only told.
+        first = answers.get(reached[0], {}) if reached else {}
+        return checked | {
+            "created": bool(first.get("created")),
+            "copies": int(first.get("copies", 0)),
+        }
 
     async def push_outside(self, backup_id: str, location_id: str) -> dict[str, Any]:
         """Copy a backup to one storage location, from the node keeping it."""

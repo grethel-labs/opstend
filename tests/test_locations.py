@@ -182,6 +182,8 @@ async def test_check_records_reachable_nodes(tmp_path):
     assert done["ok"] is True and done["reachable_from"] == ["a"]
     assert list(done["errors"]) == ["b"] and "no route to host" in done["errors"]["b"]
     assert "free_bytes" not in done, "S3 has no free space to ask for"
+    told = {k: done.pop(k) for k in ("created", "copies")}
+    assert told == {"created": False, "copies": 2}, "told, not kept"
     assert loc.get(store, "L1").checked == done and done["at"]
 
 

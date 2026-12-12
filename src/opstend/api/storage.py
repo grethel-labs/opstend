@@ -41,6 +41,8 @@ class LocationBody(Confirmed):
     kind: str = Field(max_length=20)
     target: dict[str, Any] = Field(default_factory=dict)
     append_only: bool = False
+    # A new location becomes a backup target (with the default number of copies kept).
+    backup_target: bool = True
     secrets: Secrets = Field(default_factory=Secrets)
 
 
@@ -164,6 +166,7 @@ def routes(
                 target=body.target,
                 append_only=body.append_only,
                 given=given,
+                join_rules=body.backup_target,
             )
         except locations.Invalid as exc:
             raise HTTPException(422, str(exc)) from exc

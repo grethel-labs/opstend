@@ -51,6 +51,8 @@ class Node:
             return Result(argv, 0, json.dumps({"remote": REMOTE}) + "\n", "")
         if op == "check" and self.exists and secrets.get("password") != "own-password-123456":
             return Result(argv, 1, "", "Fatal: wrong password or no key found")
+        if op == "check" and self.exists:
+            return Result(argv, 0, json.dumps({"created": False, "copies": 5}) + "\n", "")
         if op == "about":
             return Result(argv, 1, "", "no space info")
         return Result(argv, 0, json.dumps({"created": True, "copies": 0}) + "\n", "")
@@ -133,7 +135,7 @@ def test_add_list_edit_delete_round_trip(api):
     shown = api.get("/api/storage").json()
     [loc] = shown["locations"]
     assert loc["id"] == ident and loc["name"] == "NAS" and loc["checked"]["ok"] is True
-    assert shown["rules"] == {"backup_targets": []}
+    assert [t["location"] for t in shown["rules"]["backup_targets"]] == [ident]
     # The second location reuses the shared password: nothing is shown again.
     second = add(api, "Offsite", target={**S3, "bucket": "other"}).json()
     assert second["password"] is None
@@ -143,10 +145,12 @@ def test_add_list_edit_delete_round_trip(api):
         json={"name": "Home NAS", "kind": "s3", "target": S3, "your_password": PW},
     )
     assert edited.status_code == 200 and edited.json()["id"] == ident
-    assert edited.json()["created"] is False
     assert api.rt.vault.reveal(locations.get(api.rt.store, ident).secrets["secret_key"]) == "SK-SECRET-2"  # fmt: skip
     names = {x["name"] for x in api.get("/api/storage").json()["locations"]}
     assert names == {"Home NAS", "Offsite"}
+    refused = api.request("DELETE", f"/api/storage/locations/{ident}", json={"your_password": PW})
+    assert refused.status_code == 409, "it is a backup target"
+    api.put("/api/storage/rules", json={"backup_targets": [], "your_password": PW})
     gone = api.request("DELETE", f"/api/storage/locations/{ident}", json={"your_password": PW})
     assert gone.status_code == 200
     assert [x["id"] for x in gone.json()["locations"]] == [second["id"]]
@@ -177,7 +181,7 @@ def test_secrets_never_in_a_get(api):
 def test_delete_target_in_rules_refused(api):
     ident = add(api).json()["id"]
     rules = {"backup_targets": [{"location": ident, "keep": {"daily": 3}}], "your_password": PW}
-    assert api.put("/api/storage/rules", json=rules).status_code == 200
+    assert api.put("/api/storage/rules", json=rules).status_code == 200  # already a target
     refused = api.request("DELETE", f"/api/storage/locations/{ident}", json={"your_password": PW})
     assert refused.status_code == 409 and "NAS" in refused.json()["detail"]
     assert "backup target 1" in refused.json()["detail"]
@@ -210,6 +214,7 @@ def test_existing_repository_asks_for_its_password(api):
     assert r.json()["detail"] == "There is a repository already. Enter its password to use it."
     own = add(api, secrets={**S3_SECRETS, "password": "own-password-123456"})
     assert own.status_code == 200 and own.json()["password"] is None
+    assert own.json()["created"] is False and own.json()["copies"] == 5, "as the node saw it"
     [loc] = locations.list_locations(api.rt.store)
     assert "password" in loc.secrets
 
@@ -295,3 +300,23 @@ def test_offsite_compat_get_put(api):
     assert off.status_code == 200 and off.json()["configured"] is None
     assert locations.list_locations(api.rt.store) == []
     assert locations.rules(api.rt.store).backup_targets == []
+
+
+def test_new_location_joins_the_backup_targets_unless_told_not_to(api):
+    first = add(api).json()
+    assert first["created"] is True and first["copies"] == 0
+    assert [t.location for t in locations.rules(api.rt.store).backup_targets] == [first["id"]]
+    kept = add(api, "Elsewhere", target={**S3, "bucket": "b2"}, backup_target=False).json()
+    third = add(api, "Third", target={**S3, "bucket": "b3"}).json()
+    ids = [t.location for t in locations.rules(api.rt.store).backup_targets]
+    assert ids == [first["id"], third["id"]] and kept["id"] not in ids
+    assert locations.rules(api.rt.store).backup_targets[1].keep.daily == 7
+    # An edit never changes the rules; a failed test leaves them as they were.
+    api.put(
+        f"/api/storage/locations/{kept['id']}",
+        json={"name": "E", "kind": "s3", "target": S3, "your_password": PW},
+    )
+    assert [t.location for t in locations.rules(api.rt.store).backup_targets] == ids
+    api.node.down = True
+    assert add(api, "Down", target={**S3, "bucket": "b4"}).status_code == 409
+    assert [t.location for t in locations.rules(api.rt.store).backup_targets] == ids

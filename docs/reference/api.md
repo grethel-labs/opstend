@@ -1292,6 +1292,7 @@ Body (`LocationBody`):
 | `kind` | string | **required** |  |
 | `target` | object |  |  |
 | `append_only` | boolean | `false` |  |
+| `backup_target` | boolean | `true` |  |
 | `secrets` | Secrets |  |  |
 
 ### `PUT /api/storage/locations/{location_id}`
@@ -1314,6 +1315,7 @@ Body (`LocationBody`):
 | `kind` | string | **required** |  |
 | `target` | object |  |  |
 | `append_only` | boolean | `false` |  |
+| `backup_target` | boolean | `true` |  |
 | `secrets` | Secrets |  |  |
 
 ### `DELETE /api/storage/locations/{location_id}`

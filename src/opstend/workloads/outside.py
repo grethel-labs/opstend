@@ -165,4 +165,8 @@ async def configure(
     chosen = locations.BackupTarget(location=answer["id"], keep=wanted.keep)
     value = {"backup": {"targets": [t.model_dump() for t in [chosen, *found]]}}
     await write({"op": "meta", "key": locations.RULES, "value": json.dumps(value)})
-    return {"created": True, "copies": 0, "password": answer["password"]}
+    return {
+        "created": answer["created"],
+        "copies": answer["copies"],
+        "password": answer["password"],
+    }

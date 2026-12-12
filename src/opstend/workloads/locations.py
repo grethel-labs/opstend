@@ -407,12 +407,15 @@ async def save(
     target: dict[str, Any],
     append_only: bool,
     given: dict[str, str],
+    join_rules: bool = False,
 ) -> dict[str, Any]:
     """Test a location from every machine and keep it only when one reaches it. A new
     location gets an id; with an id, the stored one is replaced and an empty secret stays
     as it was. The repository password is shared (made once, answered once as `password`)
     unless the location is given its own. Everything written is taken back when the test
-    fails."""
+    fails. With `join_rules` a new location is appended to the backup targets (default
+    `Keep`). The answer says whether the repository had to be created and how many copies
+    it holds, as the first machine that reached it saw."""
     from opstend.i18n import tr
     from opstend.workloads import rclone_remote
 
@@ -458,6 +461,7 @@ async def save(
     before = {sid: store.get("secret", sid) for sid in (secret_id(ident, n) for n in names)}
     made = ""
     shared_new = False
+    rules_before = store.meta(RULES)
     try:
         for secret, value in values.items():
             loc.secrets[secret] = await _seal(vault, write, ident, secret, value)
@@ -470,12 +474,28 @@ async def save(
         checked = await ops.check_location(ident, nodes)
         if not checked["ok"]:
             raise _refused(checked, "password" in values)
+        if join_rules and old is None:
+            await _join(store, write, ident)
     except BaseException:
-        await _undo(store, write, old, ident, before, shared_new)
+        await _undo(store, write, old, ident, before, shared_new, rules_before)
         raise
     for sid in set(old.secrets.values() if old else ()) - set(loc.secrets.values()):
         await write({"op": "delete", "kind": "secret", "id": sid})
-    return {"id": ident, "created": old is None, "password": made or None}
+    return {
+        "id": ident,
+        "created": bool(checked["created"]),
+        "copies": int(checked["copies"]),
+        "password": made or None,
+    }
+
+
+async def _join(store: Store, write: Any, ident: str) -> None:
+    """Append a location to the backup targets, unless it is there."""
+    current = rules(store).backup_targets
+    if any(t.location == ident for t in current):
+        return
+    value = {"backup": {"targets": [t.model_dump() for t in [*current, BackupTarget(location=ident)]]}}  # fmt: skip
+    await write({"op": "meta", "key": RULES, "value": json.dumps(value)})
 
 
 def _refused(checked: dict[str, Any], own_password: bool) -> Conflict:
@@ -495,6 +515,7 @@ async def _undo(
     ident: str,
     before: dict[str, dict[str, Any] | None],
     shared_new: bool,
+    rules_before: str | None,
 ) -> None:
     """Take back what `save` wrote: the stored location and its secrets as they were."""
     for sid, doc in before.items():
@@ -506,6 +527,8 @@ async def _undo(
         await write({"op": "delete", "kind": KIND, "id": ident})
     else:
         await write({"op": "put", "kind": KIND, "id": ident, "data": old.model_dump(mode="json")})
+    if store.meta(RULES) != rules_before:
+        await write({"op": "meta", "key": RULES, "value": rules_before or ""})
     if shared_new:
         await write({"op": "meta", "key": SHARED, "value": ""})
         await write({"op": "delete", "kind": "secret", "id": SHARED_ID})

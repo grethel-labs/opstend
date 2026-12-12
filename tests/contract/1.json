@@ -1424,6 +1424,7 @@
    ],
    "body": [
     "append_only",
+    "backup_target",
     "kind",
     "name",
     "secrets",
@@ -1885,6 +1886,7 @@
    ],
    "body": [
     "append_only",
+    "backup_target",
     "kind",
     "name",
     "secrets",
