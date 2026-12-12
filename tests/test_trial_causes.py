@@ -126,7 +126,9 @@ async def test_a_refused_host_is_named_with_the_proxy_log():
     cause = causes.classify(outcome)
     assert cause is not None and cause.kind == Kind.HOST_REFUSED
     assert cause.hosts == ["mirror.example.org"] and cause.service == "server"
-    assert "mirror.example.org" in explain(outcome)
+    # The job says the cause, with the host's name, after the problem.
+    assert explain(outcome) == f"{outcome.error} {cause.text()}."
+    assert cause.text().startswith("The way out refused mirror.example.org, which server")
     kept = trial.attachment(outcome)
     assert {c["service"] for c in kept["containers"]} == {"server", "egress"}
 
