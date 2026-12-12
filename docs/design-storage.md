@@ -102,11 +102,17 @@ today. For `rclone`, the pasted section is parsed into key/value pairs:
 - **refused types**: those that reach the local disk or other remotes (`local`, `alias`,
   `union`, `combine`, `chunker`, `crypt`, `compress`, `hasher`, `cache`, `memory`) and
   any type rclone does not know;
-- **refused keys**: every key ending in `_command`, and `ssh`, `server_command`,
-  `program` (they start programs as root); every key ending in `_file` (it makes root
-  read a file of the node; a person has no way to put files there through OpsTend, and
-  each such key has an inline twin such as `key_pem` or `service_account_credentials`,
-  which the error names). *Builder's call, confirmed in the design.*
+- **refused keys**:
+  - keys ending in `_command`, and `ssh`, `program` (they start programs as root);
+  - keys ending in `_file` or `_path` (they make root read or write a file of the node; a
+    person has no way to put files there through OpsTend, and each `_file` key has an
+    inline twin such as `key_pem` or `service_account_credentials`, which the error names);
+  - `use_az`, `use_msi`, `msi_client_id`, `msi_object_id`, `msi_mi_res_id`,
+    `kerberos_ccache`, `profile`, `config_profile` (they use the machine's own identity);
+  - `env_auth` and `key_use_agent` unless `false`, and for `oracleobjectstorage` a
+    `provider` other than `no_auth` (they use the machine's own credentials);
+  - values starting with a quote or backtick (rclone's reader would unquote them over
+    several lines). *Builder's call, confirmed in the design.*
 
 The error names the refused key or type and says why.
 

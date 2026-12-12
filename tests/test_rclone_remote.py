@@ -197,10 +197,52 @@ def test_type_with_spaces_and_exact_known_types() -> None:
         rr.parse("type = archive")
     for bad in ("gcs", "gphotos", "uptobox", "google  photos"):
         with pytest.raises(rr.RemoteError):
-            rr.parse(f"type = {bad}\nx = y" if bad.endswith(" ") else f"type = {bad}")
-    listed = (
-        Path(__file__).parent.parent
-        / ".superpowers/sdd/2026-12-12-storage-locations/rclone-1.76.1-types.txt"
-    )
-    if listed.exists():
-        assert set(listed.read_text().split("\n")) - {""} == rr.KNOWN_TYPES
+            rr.parse(f"type = {bad}")
+    assert len(rr.KNOWN_TYPES) == 70
+    assert {"google cloud storage", "shade", "kdrive", "internxt", "archive"} <= rr.KNOWN_TYPES
+    assert not {"gcs", "gphotos", "uptobox"} & rr.KNOWN_TYPES
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "client_certificate_path", "db_path", "chunk_path", "tmp_upload_path",
+        "use_az", "use_msi", "msi_client_id", "msi_object_id", "msi_mi_res_id",
+        "kerberos_ccache", "profile", "config_profile",
+    ],
+)  # fmt: skip
+def test_refuses_path_and_identity_keys(key: str) -> None:
+    with pytest.raises(rr.RemoteError, match=key):
+        rr.parse(f"type = s3\n{key} = x")
+
+
+@pytest.mark.parametrize("key", ["env_auth", "key_use_agent"])
+@pytest.mark.parametrize("value", ["true", "1", "", "False", "yes"])
+def test_refuses_machine_credentials(key: str, value: str) -> None:
+    with pytest.raises(rr.RemoteError, match=f"{key}.*machine's own credentials"):
+        rr.parse(f"type = s3\n{key} = {value}")
+
+
+def test_allows_false_credential_flags_and_oracle_no_auth() -> None:
+    assert rr.parse("type = s3\nenv_auth = false\nkey_use_agent = false")["env_auth"] == "false"
+    assert rr.parse("type = oracleobjectstorage\nprovider = no_auth")["provider"] == "no_auth"
+    for provider in ("instance_principal_auth", "user_principal_auth", "env_auth"):
+        with pytest.raises(rr.RemoteError, match="provider"):
+            rr.parse(f"type = oracleobjectstorage\nprovider = {provider}")
+    assert rr.parse("type = s3\nprovider = AWS")["provider"] == "AWS"
+
+
+@pytest.mark.parametrize("value", ['"a"', "'a'", "`a", '"""a', "`a`"])
+def test_refuses_quoted_values(value: str) -> None:
+    with pytest.raises(rr.RemoteError, match="quote"):
+        rr.parse(f"type = webdav\npass = {value}")
+
+
+@pytest.mark.parametrize("secret", ["a\nb", "a\rb", "x\r\n"])
+def test_obscure_refuses_multiline_secret(secret: str) -> None:
+    def fake(argv: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
+        pytest.fail("rclone must not run")
+
+    with pytest.raises(rr.RemoteError) as err:
+        rr.obscure(secret, run=fake)  # type: ignore[arg-type]
+    assert secret not in str(err.value)

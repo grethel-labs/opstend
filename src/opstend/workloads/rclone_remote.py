@@ -52,7 +52,23 @@ REFUSED_TYPES = frozenset(
     }
 )
 # Keys that start programs as root: refused.
-_REFUSED_KEYS = frozenset({"ssh", "server_command", "program"})
+_REFUSED_KEYS = frozenset({"ssh", "program"})
+# Keys that make rclone use the machine's own identity: refused.
+_IDENTITY_KEYS = frozenset(
+    {
+        "use_az",
+        "use_msi",
+        "msi_client_id",
+        "msi_object_id",
+        "msi_mi_res_id",
+        "kerberos_ccache",
+        "profile",
+        "config_profile",
+    }
+)
+# Keys that may only be "false": true would use the machine's own credentials.
+_FALSE_ONLY_KEYS = frozenset({"env_auth", "key_use_agent"})
+_QUOTES = ('"', "'", "`")  # rclone's config reader unquotes such values, over several lines
 
 # The backend names of rclone 1.76.1, taken from its source; refused ones included, so
 # they are known but refused. Two names hold a space.
@@ -141,7 +157,7 @@ class RemoteError(ValueError):
     """A remote section, name or download that OpsTend refuses."""
 
 
-def _refuse_key(key: str) -> None:
+def _refuse_key(key: str, value: str, kind: str) -> None:
     if key.endswith("_command") or key in _REFUSED_KEYS:
         raise RemoteError(f"'{key}' is refused: it would start a program as root")
     if key.endswith("_file"):
@@ -152,6 +168,14 @@ def _refuse_key(key: str) -> None:
         else:
             hint = "paste the file's content into the matching option"
         raise RemoteError(f"'{key}' is refused: it would read a file of the node; {hint}")
+    if key.endswith("_path"):
+        raise RemoteError(f"'{key}' is refused: it would read or write a file of the node")
+    if key in _IDENTITY_KEYS:
+        raise RemoteError(f"'{key}' is refused: it would use the machine's own identity")
+    if key in _FALSE_ONLY_KEYS and value != "false":
+        raise RemoteError(f"'{key}' must be false: it would use the machine's own credentials")
+    if kind == "oracleobjectstorage" and key == "provider" and value != "no_auth":
+        raise RemoteError("'provider' must be no_auth: others use the machine's own credentials")
 
 
 def _check(options: dict[str, str]) -> None:
@@ -167,7 +191,9 @@ def _check(options: dict[str, str]) -> None:
     for key, value in options.items():
         if not _KEY.fullmatch(key):
             raise RemoteError(f"option name '{key[:20]}' is not allowed (a-z, 0-9 and _ only)")
-        _refuse_key(key)
+        _refuse_key(key, value, kind)
+        if value.startswith(_QUOTES):
+            raise RemoteError(f"the value of '{key}' must not start with a quote character")
         if _CONTROL.search(value):
             raise RemoteError(f"the value of '{key}' must be one line")
     if sum(len(k) + len(v.encode()) for k, v in options.items()) > _MAX_VALUES:
@@ -214,6 +240,8 @@ def obscure(
     program: str = PROGRAM,
 ) -> str:
     """Obscure a password the way rclone wants it; the secret goes in on standard input."""
+    if "\r" in secret or "\n" in secret:
+        raise RemoteError("the password must be one line")
     done = run([program, "obscure", "-"], input=secret, capture_output=True, text=True, check=False)
     out = done.stdout.strip()
     if done.returncode != 0 or not out:
