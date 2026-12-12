@@ -46,6 +46,14 @@
    "required": [],
    "body": []
   },
+  "DELETE /api/storage/locations/{location_id}": {
+   "required": [
+    "path:location_id"
+   ],
+   "body": [
+    "your_password"
+   ]
+  },
   "DELETE /api/tokens/{token_id}": {
    "required": [
     "path:token_id"
@@ -324,6 +332,10 @@
    "body": []
   },
   "GET /api/session": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/storage": {
    "required": [],
    "body": []
   },
@@ -1405,6 +1417,37 @@
     "target"
    ]
   },
+  "POST /api/storage/locations": {
+   "required": [
+    "body:kind",
+    "body:name"
+   ],
+   "body": [
+    "append_only",
+    "kind",
+    "name",
+    "secrets",
+    "target",
+    "your_password"
+   ]
+  },
+  "POST /api/storage/locations/{location_id}/check": {
+   "required": [
+    "path:location_id"
+   ],
+   "body": []
+  },
+  "POST /api/storage/locations/{location_id}/sign-in": {
+   "required": [
+    "path:location_id",
+    "body:login"
+   ],
+   "body": [
+    "code",
+    "login",
+    "your_password"
+   ]
+  },
   "POST /api/tokens": {
    "required": [
     "body:name"
@@ -1834,6 +1877,30 @@
     "lang"
    ]
   },
+  "PUT /api/storage/locations/{location_id}": {
+   "required": [
+    "path:location_id",
+    "body:kind",
+    "body:name"
+   ],
+   "body": [
+    "append_only",
+    "kind",
+    "name",
+    "secrets",
+    "target",
+    "your_password"
+   ]
+  },
+  "PUT /api/storage/rules": {
+   "required": [
+    "body:backup_targets"
+   ],
+   "body": [
+    "backup_targets",
+    "your_password"
+   ]
+  },
   "PUT /api/users/{user_id}": {
    "required": [
     "path:user_id"
@@ -1873,6 +1940,7 @@
     "enabled",
     "every_hours",
     "keep",
+    "outside",
     "test_every_days"
    ]
   },

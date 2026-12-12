@@ -1,0 +1,297 @@
+"""Storage locations and backup rules over the API, with a node that answers like
+`opstend offsite`."""
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from opstend.adapters.runner import Result
+from opstend.api.app import build_app
+from opstend.api.auth import hash_password
+from opstend.config import Config
+from opstend.runtime import Runtime
+from opstend.workloads import locations
+from opstend.workloads.backup_ops import BackupOps
+
+S3 = {"endpoint": "https://198.51.100.7:9000", "bucket": "copies"}
+S3_SECRETS = {"access_key": "AKIA-SECRET-1", "secret_key": "SK-SECRET-2"}
+INTERNXT = {"email": "me@example.com", "path": "opstend"}
+REMOTE = "[opstend]\ntype = internxt\ntoken = TOKEN-SECRET-3\n"
+PW = "a long enough password"
+WORDS = ("remote", "login", "password", "token")
+
+
+class Node:
+    """Answers like the node side: every storage works unless told otherwise."""
+
+    def __init__(self):
+        self.calls = []
+        self.exists = False  # a repository is there already, with another password
+        self.need_code = False
+        self.down = False
+
+    async def run(self, argv, input_data=b"", check=False, timeout=0):
+        ask = json.loads(input_data)
+        self.calls.append(ask)
+        op, secrets = ask["op"], ask["secrets"]
+
+        def fail(text, **more):
+            return Result(
+                argv, 1, json.dumps({"refused": more.get("kind", "")} | more) + "\n", text
+            )
+
+        if self.down:
+            return Result(argv, 1, "", "no route to host")
+        if op == "sign-in":
+            if self.need_code and not secrets.get("code"):
+                return fail("Internxt asks for a two-factor code", kind="code")
+            if secrets["login"] == "wrong":
+                return Result(argv, 1, "", "the password does not work")
+            return Result(argv, 0, json.dumps({"remote": REMOTE}) + "\n", "")
+        if op == "check" and self.exists and secrets.get("password") != "own-password-123456":
+            return Result(argv, 1, "", "Fatal: wrong password or no key found")
+        if op == "about":
+            return Result(argv, 1, "", "no space info")
+        return Result(argv, 0, json.dumps({"created": True, "copies": 0}) + "\n", "")
+
+
+class Backend:
+    def __init__(self, rt, node):
+        self.rt, self.node = rt, node
+
+    def storage_nodes(self):
+        return {"node-a": self.node}
+
+    def backup_ops(self):
+        rt = self.rt
+        return BackupOps(
+            store=rt.store,
+            write=rt.write,
+            vault=rt.vault,
+            pull=None,
+            side=None,
+            restore_checks=None,
+        )
+
+
+@pytest.fixture
+def api(monkeypatch):
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    node = Node()
+    app = build_app(rt)
+    with TestClient(app):
+        rt.store.put(
+            "user",
+            "boss",
+            {"id": "boss", "name": "Boss", "role": "admin", "password": hash_password(PW)},
+        )
+        monkeypatch.setattr(rt, "demo", False)
+        monkeypatch.setattr(rt, "fresh", lambda: False)
+        client = TestClient(app, client=("10.1.0.1", 4000))
+        r = client.post(
+            "/api/session",
+            json={"username": "boss", "password": PW},
+            headers={"accept-language": "en"},
+        )
+        assert r.status_code == 200, r.text
+        client.headers["x-csrf-token"] = r.json()["csrf"]
+        assert client.put("/api/session/lang", json={"lang": "en"}).status_code == 200
+        monkeypatch.setattr(rt, "backend", Backend(rt, node))
+        client.rt, client.node = rt, node  # type: ignore[attr-defined]
+        yield client
+        rt.demo = True
+
+
+def add(api, name="NAS", kind="s3", target=None, secrets=None, **more):
+    body = {
+        "name": name,
+        "kind": kind,
+        "target": S3 if target is None else target,
+        "secrets": S3_SECRETS if secrets is None else secrets,
+        "your_password": PW,
+    }
+    return api.post("/api/storage/locations", json=body | more)
+
+
+def keys(value):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield str(k)
+            yield from keys(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from keys(v)
+
+
+def test_add_list_edit_delete_round_trip(api):
+    done = add(api)
+    assert done.status_code == 200, done.text
+    answer = done.json()
+    assert answer["created"] is True and len(answer["password"]) >= 32, "made once"
+    ident = answer["id"]
+    shown = api.get("/api/storage").json()
+    [loc] = shown["locations"]
+    assert loc["id"] == ident and loc["name"] == "NAS" and loc["checked"]["ok"] is True
+    assert shown["rules"] == {"backup_targets": []}
+    # The second location reuses the shared password: nothing is shown again.
+    second = add(api, "Offsite", target={**S3, "bucket": "other"}).json()
+    assert second["password"] is None
+    # Edit with empty secrets keeps the old ones.
+    edited = api.put(
+        f"/api/storage/locations/{ident}",
+        json={"name": "Home NAS", "kind": "s3", "target": S3, "your_password": PW},
+    )
+    assert edited.status_code == 200 and edited.json()["id"] == ident
+    assert edited.json()["created"] is False
+    assert api.rt.vault.reveal(locations.get(api.rt.store, ident).secrets["secret_key"]) == "SK-SECRET-2"  # fmt: skip
+    names = {x["name"] for x in api.get("/api/storage").json()["locations"]}
+    assert names == {"Home NAS", "Offsite"}
+    gone = api.request("DELETE", f"/api/storage/locations/{ident}", json={"your_password": PW})
+    assert gone.status_code == 200
+    assert [x["id"] for x in gone.json()["locations"]] == [second["id"]]
+    assert api.rt.store.list("secret") and not [
+        d for d in api.rt.store.list("secret") if d["id"].startswith(f"storage:{ident}:")
+    ]
+    logged = api.rt.audit.entries(limit=100)
+    assert {"storage.add", "storage.edit", "storage.remove"} <= {e["action"] for e in logged}
+    assert "SK-SECRET-2" not in json.dumps(logged)
+
+
+def test_secrets_never_in_a_get(api):
+    done = add(api).json()
+    add(api, "Chest", "internxt", INTERNXT, {"login": "pw-LOGIN-4"})
+    seen = []
+    for path in ("/api/storage", "/api/offsite"):
+        body = api.get(path).json()
+        text = json.dumps(body)
+        seen.append(text)
+        for word in WORDS:
+            assert not any(word == k or word in k for k in keys(body)), (path, word)
+        for value in ("AKIA-SECRET-1", "SK-SECRET-2", "TOKEN-SECRET-3", "pw-LOGIN-4", done["password"]):  # fmt: skip
+            assert value not in text
+        assert "storage:" not in text
+    assert api.get("/api/storage").json()["locations"]
+
+
+def test_delete_target_in_rules_refused(api):
+    ident = add(api).json()["id"]
+    rules = {"backup_targets": [{"location": ident, "keep": {"daily": 3}}], "your_password": PW}
+    assert api.put("/api/storage/rules", json=rules).status_code == 200
+    refused = api.request("DELETE", f"/api/storage/locations/{ident}", json={"your_password": PW})
+    assert refused.status_code == 409 and "NAS" in refused.json()["detail"]
+    assert "backup target 1" in refused.json()["detail"]
+    assert locations.get(api.rt.store, ident) is not None
+    api.put("/api/storage/rules", json={"backup_targets": [], "your_password": PW})
+    assert api.request("DELETE", f"/api/storage/locations/{ident}", json={"your_password": PW}).status_code == 200  # fmt: skip
+
+
+def test_rules_refuse_unknown_location(api):
+    r = api.put(
+        "/api/storage/rules",
+        json={"backup_targets": [{"location": "nope"}], "your_password": PW},
+    )
+    assert r.status_code == 422
+
+
+def test_unreachable_location_is_not_saved(api):
+    api.node.down = True
+    r = add(api)
+    assert r.status_code == 409 and "no route" in r.json()["detail"]
+    assert api.get("/api/storage").json()["locations"] == []
+    assert api.rt.store.list("secret") == []
+    assert not api.rt.store.meta(locations.SHARED), "the made password is taken back"
+
+
+def test_existing_repository_asks_for_its_password(api):
+    api.node.exists = True
+    r = add(api)
+    assert r.status_code == 409
+    assert r.json()["detail"] == "There is a repository already. Enter its password to use it."
+    own = add(api, secrets={**S3_SECRETS, "password": "own-password-123456"})
+    assert own.status_code == 200 and own.json()["password"] is None
+    [loc] = locations.list_locations(api.rt.store)
+    assert "password" in loc.secrets
+
+
+def test_add_internxt_asks_for_code(api):
+    api.node.need_code = True
+    r = add(api, "Chest", "internxt", INTERNXT, {"login": "pw"})
+    assert r.status_code == 409 and r.json()["detail"]["need"] == "code"
+    assert api.get("/api/storage").json()["locations"] == []
+    done = add(api, "Chest", "internxt", INTERNXT, {"login": "pw", "code": "123456"})
+    assert done.status_code == 200
+    [loc] = locations.list_locations(api.rt.store)
+    assert api.rt.vault.reveal(loc.secrets["remote"]) == REMOTE
+    signs = [c for c in api.node.calls if c["op"] == "sign-in"]
+    assert signs[-1]["secrets"] == {"login": "pw", "code": "123456"}
+
+
+def test_sign_in_again_clears_the_request(api):
+    ident = add(api, "Chest", "internxt", INTERNXT, {"login": "pw"}).json()["id"]
+    api.rt.store.put(locations.SIGN_IN, ident, {"id": ident, "at": "2026-12-12T00:00:00+00:00"})
+    assert api.get("/api/storage").json()["locations"][0]["needs_sign_in"] is True
+    r = api.post(
+        f"/api/storage/locations/{ident}/sign-in", json={"login": "new", "your_password": PW}
+    )
+    assert r.status_code == 200, r.text
+    assert api.rt.store.get(locations.SIGN_IN, ident) is None
+    assert api.rt.vault.reveal(locations.get(api.rt.store, ident).secrets["login"]) == "new"
+    api.node.need_code = True
+    r = api.post(
+        f"/api/storage/locations/{ident}/sign-in", json={"login": "new", "your_password": PW}
+    )
+    assert r.status_code == 409 and r.json()["detail"]["need"] == "code"
+
+
+def test_rclone_remote_is_parsed(api):
+    bad = add(api, "R", "rclone", {"path": "x"}, {"remote": "[a]\ntype = local\n"})
+    assert bad.status_code == 422
+    ok = add(api, "R", "rclone", {"path": "x"}, {"remote": "[a]\ntype = s3\nprovider = Other\n"})
+    assert ok.status_code == 200, ok.text
+    [loc] = locations.list_locations(api.rt.store)
+    assert loc.target["type"] == "s3"
+
+
+def test_check_endpoint_and_bad_input(api):
+    ident = add(api).json()["id"]
+    assert api.post(f"/api/storage/locations/{ident}/check").json()["ok"] is True
+    assert api.post("/api/storage/locations/nope/check").status_code == 404
+    assert add(api, kind="floppy").status_code == 422
+    assert add(api, target={"bucket": "b"}).status_code == 422
+    assert add(api, target={**S3, "host": "x"}).status_code == 422
+    assert add(api, secrets={"access_key": "a"}).status_code == 422
+
+
+def test_demo_refuses_changes(api):
+    api.rt.demo = True
+    r = add(api)
+    assert r.status_code == 409 and "demo" in r.json()["detail"]
+
+
+def test_offsite_compat_get_put(api):
+    first = api.get("/api/offsite").json()
+    assert first["configured"] is None and {r["outside"] for r in first["applications"]} == {None}
+    body = {
+        "settings": {"target": {"kind": "s3", **S3}, "keep": {"daily": 2}},
+        "your_password": PW,
+        **S3_SECRETS,
+    }
+    done = api.put("/api/offsite", json=body)
+    assert done.status_code == 200, done.text
+    assert set(done.json()) == {"created", "copies", "password"} and done.json()["password"]
+    shown = api.get("/api/offsite").json()["configured"]
+    assert shown["where"] == "https://198.51.100.7:9000/copies"
+    assert shown["keep"] == {"daily": 2, "weekly": 4, "monthly": 6}
+    assert shown["target"]["bucket"] == "copies" and set(shown) == {"target", "where", "keep", "set_at"}  # fmt: skip
+    # A second PUT edits the same location and keeps the secrets and password.
+    body["settings"]["target"]["bucket"] = "more"
+    again = api.put("/api/offsite", json={k: v for k, v in body.items() if k not in S3_SECRETS})
+    assert again.status_code == 200 and again.json()["password"] is None
+    assert len(locations.list_locations(api.rt.store)) == 1
+    assert api.get("/api/offsite").json()["configured"]["where"].endswith("/more")
+    assert api.get("/api/storage").json()["rules"]["backup_targets"][0]["keep"]["daily"] == 2
+    off = api.delete("/api/offsite")
+    assert off.status_code == 200 and off.json()["configured"] is None
+    assert locations.list_locations(api.rt.store) == []
+    assert locations.rules(api.rt.store).backup_targets == []

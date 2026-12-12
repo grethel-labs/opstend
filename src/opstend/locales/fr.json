@@ -3992,5 +3992,17 @@
  "to know which of your machines reach it, and how much room is left": "pour savoir lesquelles de tes machines l'atteignent et combien de place il reste",
  "Copies to {place} have not worked for a day": "Les copies vers {place} ne fonctionnent plus depuis un jour",
  "The newest error: {error}": "L'erreur la plus récente : {error}",
- "none was reported": "aucune n'a été signalée"
+ "none was reported": "aucune n'a été signalée",
+ "Backups still go to {name} (backup target {place} in the rules). Take it out of the rules first.": "Les sauvegardes vont encore vers {name} (cible {place} dans les règles). Retire-le d'abord des règles.",
+ "Internxt asks for a two-factor code. Enter it to sign in.": "Internxt demande un code à deux facteurs. Saisis-le pour te connecter.",
+ "Internxt did not keep the sign-in.": "Internxt n'a pas conservé la connexion.",
+ "No machine of yours reaches this storage: {reason}": "Aucune de tes machines n'atteint ce stockage : {reason}",
+ "No machine was asked.": "Aucune machine n'a été interrogée.",
+ "None of your machines can be reached right now.": "Aucune de tes machines n'est joignable pour le moment.",
+ "Only Internxt needs to be signed in to.": "Seul Internxt demande une connexion.",
+ "The secret {name} is needed.": "Le secret {name} est nécessaire.",
+ "The setting {name} is needed.": "Le réglage {name} est nécessaire.",
+ "The setting {name} is not text.": "Le réglage {name} n'est pas du texte.",
+ "These settings do not belong to this kind of storage: {names}": "Ces réglages ne vont pas avec ce type de stockage : {names}",
+ "This kind of storage is not known.": "Ce type de stockage n'est pas connu."
 }

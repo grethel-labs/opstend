@@ -2716,9 +2716,9 @@ class LiveBackend:
         ops.built = self.images
         return ops
 
-    async def _check_storage(self, p: dict[str, Any]) -> dict[str, Any]:
-        """Test a storage location from every machine that may copy to it."""
-        loc = _location(self.store, p)
+    def storage_nodes(self) -> dict[str, Any]:
+        """Every machine of yours that may copy to storage outside the fleet (node id ->
+        its runner, or None when it cannot be reached right now)."""
         nodes: dict[str, Any] = {}
         for doc in self.store.list("node"):
             if not outside.may_copy(Node.model_validate(doc)):
@@ -2726,6 +2726,12 @@ class LiveBackend:
             host = str(doc.get("host_id") or "")
             healthy = doc.get("state") == NodeState.HEALTHY
             nodes[doc["id"]] = self.linux[host].runner if healthy and host in self.linux else None
+        return nodes
+
+    async def _check_storage(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Test a storage location from every machine that may copy to it."""
+        loc = _location(self.store, p)
+        nodes = self.storage_nodes()
         if not nodes:
             raise RuntimeError(tr("None of your machines may copy to storage outside the fleet."))
         found = await self.backup_ops(p.get("job")).check_location(loc.id, nodes)

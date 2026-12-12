@@ -8,16 +8,16 @@ that only carries out never gets the credentials of the storage.
 from __future__ import annotations
 
 import json
-import secrets as random
 from collections.abc import Callable
 from typing import Any
 
 from pydantic import Field
 
-from opstend.core.models import Model, Node, Trust, trust_of, utcnow
+from opstend.core.models import Model, Node, Trust, trust_of
 from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.secrets import Vault
+from opstend.workloads import locations
 from opstend.workloads.locations import Keep, describe_target
 from opstend.workloads.plan import OPSTEND
 
@@ -136,42 +136,33 @@ async def configure(
     store: Store,
     vault: Vault,
     write: Callable[[dict[str, Any]], Any],
-    runner: Any,
+    ops: Any,
+    nodes: dict[str, Any],
 ) -> dict[str, Any]:
-    """Try the storage with these settings, then remember them. A new repository gets a
+    """The single storage of before locations, as the first backup target: it is tested
+    from every machine and saved as that location (a new one when there is none), and the
+    first target of the rules keeps as many copies as asked. A new repository gets a
     password made here, returned once so that a person can keep it too.
     """
-    previous = settings(store) or {}
-    values: dict[str, str] = {}
-    for name in SECRETS:
-        value = given.get(name, "")
-        held = previous.get("secrets", {}).get(name)
-        if not value and held:
-            value = vault.reveal(held)
-        if value:
-            values[name] = value
-    made = "password" not in values
-    if made:
-        values["password"] = random.token_urlsafe(32)
-    target = wanted.target.model_dump()
-    answer = await call(runner, request("check", target, values))
-    if made and not answer.get("created"):
-        raise RuntimeError(tr("There is a repository already. Enter its password to use it."))
-    ids = {}
-    for name, value in values.items():
-        sid = secret_id(name)
-        doc = vault.seal(sid, value, label=f"offsite: {name}", owner=META)
-        await write({"op": "put", "kind": "secret", "id": sid, "data": doc})
-        ids[name] = sid
-    record = {
-        "target": target,
-        "secrets": ids,
-        "keep": wanted.keep.model_dump(),
-        "set_at": utcnow().isoformat(),
-    }
-    await write({"op": "meta", "key": META, "value": json.dumps(record)})
-    return {
-        "created": bool(answer.get("created")),
-        "copies": int(answer.get("copies", 0)),
-        "password": values["password"] if made else None,
-    }
+    first = locations.chosen(store, None)
+    kind = wanted.target.kind
+    dumped = wanted.target.model_dump()
+    target = {k: dumped[k] for k in locations.TARGET_KEYS[kind] if dumped[k] not in ("", None)}
+    answer = await locations.save(
+        store=store,
+        vault=vault,
+        write=write,
+        ops=ops,
+        nodes=nodes,
+        location_id=first.id if first else None,
+        name=first.name if first else locations.name_of({**target, "kind": kind}),
+        kind=kind,
+        target=target,
+        append_only=first.append_only if first else False,
+        given={k: v for k, v in given.items() if v},
+    )
+    found = [t for t in locations.rules(store).backup_targets if t.location != answer["id"]]
+    chosen = locations.BackupTarget(location=answer["id"], keep=wanted.keep)
+    value = {"backup": {"targets": [t.model_dump() for t in [chosen, *found]]}}
+    await write({"op": "meta", "key": locations.RULES, "value": json.dumps(value)})
+    return {"created": True, "copies": 0, "password": answer["password"]}

@@ -3992,5 +3992,17 @@
  "to know which of your machines reach it, and how much room is left": "per sapere quali delle tue macchine lo raggiungono e quanto spazio resta",
  "Copies to {place} have not worked for a day": "Le copie verso {place} non funzionano da un giorno",
  "The newest error: {error}": "L'errore più recente: {error}",
- "none was reported": "nessuno segnalato"
+ "none was reported": "nessuno segnalato",
+ "Backups still go to {name} (backup target {place} in the rules). Take it out of the rules first.": "I backup vanno ancora a {name} (destinazione {place} nelle regole). Toglilo prima dalle regole.",
+ "Internxt asks for a two-factor code. Enter it to sign in.": "Internxt richiede un codice a due fattori. Inseriscilo per accedere.",
+ "Internxt did not keep the sign-in.": "Internxt non ha mantenuto l'accesso.",
+ "No machine of yours reaches this storage: {reason}": "Nessuna delle tue macchine raggiunge questo archivio: {reason}",
+ "No machine was asked.": "Nessuna macchina è stata interpellata.",
+ "None of your machines can be reached right now.": "Nessuna delle tue macchine è raggiungibile al momento.",
+ "Only Internxt needs to be signed in to.": "Solo Internxt richiede l'accesso.",
+ "The secret {name} is needed.": "Serve il segreto {name}.",
+ "The setting {name} is needed.": "Serve l'impostazione {name}.",
+ "The setting {name} is not text.": "L'impostazione {name} non è testo.",
+ "These settings do not belong to this kind of storage: {names}": "Queste impostazioni non appartengono a questo tipo di archivio: {names}",
+ "This kind of storage is not known.": "Questo tipo di archivio non è noto."
 }

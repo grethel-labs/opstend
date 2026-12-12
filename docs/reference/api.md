@@ -82,6 +82,13 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/offsite` | admin (web app only) | Stop copying backups outside |
 | `GET /api/offsite/copies` | admin | Every copy in the storage outside, newest first, asked there right now |
 | `POST /api/offsite/fetch` | operator | Bring a copy back to one of your machines, so it can be restored |
+| `GET /api/storage` | admin | Every storage location (never its secrets), the rules saying which of them backups go to, and for each application where its newest backup has been copied |
+| `POST /api/storage/locations` | admin (web app only) | Test a new location from every machine of yours and keep it if one reaches it |
+| `PUT /api/storage/locations/{location_id}` | admin (web app only) | Change a location and test it again |
+| `DELETE /api/storage/locations/{location_id}` | admin (web app only) | Remove a location and its secrets |
+| `POST /api/storage/locations/{location_id}/check` | admin (web app only) | Test a location now from every machine of yours; the answer is what each machine saw and, where the storage can tell, how much room is left |
+| `POST /api/storage/locations/{location_id}/sign-in` | admin (web app only) | Sign in to an Internxt location again (after a password change or when it asked for a two-factor code) |
+| `PUT /api/storage/rules` | admin (web app only) | Say which locations every backup is copied to (in this order) and how many copies each keeps |
 | `GET /api/secrets` | admin | Where the secrets of applications live, and how OpenBao is (never a value) |
 | `POST /api/secrets/openbao` | admin (web app only) | Run OpenBao as a system service and move every secret that belongs there into it: one job with a preview |
 | `DELETE /api/secrets/openbao` | admin (web app only) | Refused since OpenBao holds the secrets of applications and services: there is no built-in store for them to go back to |
@@ -287,7 +294,7 @@ Sign in with user name and password, and a `code` when a second factor is set up
 session cookie and returns the CSRF token. Rate limited. Scripts should use an API
 token instead.
 
-Body (`SignIn`):
+Body (`opstend__api__app__SignIn`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -1258,6 +1265,118 @@ Body (`Fetch`):
 | `workload` | string | **required** |  |
 | `snapshot` | string | **required** |  |
 | `node` | string |  |  |
+
+### `GET /api/storage`
+
+Every storage location (never its secrets), the rules saying which of them
+backups go to, and for each application where its newest backup has been copied.
+
+Role: **admin**.
+
+### `POST /api/storage/locations`
+
+Test a new location from every machine of yours and keep it if one reaches it.
+The first location also makes the repository password all locations share; the
+answer holds it **once**: keep it with the recovery code. For Internxt, the
+sign-in (`login`, and `code` when asked) happens first; a missing two-factor
+code answers 409 with `need: code` and nothing is kept.
+
+Role: **admin (web app only)**.
+
+Body (`LocationBody`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+| `name` | string | **required** |  |
+| `kind` | string | **required** |  |
+| `target` | object |  |  |
+| `append_only` | boolean | `false` |  |
+| `secrets` | Secrets |  |  |
+
+### `PUT /api/storage/locations/{location_id}`
+
+Change a location and test it again. A secret left empty stays as it is; the
+old location stays when the test fails.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `location_id` | path | string | yes |
+
+Body (`LocationBody`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+| `name` | string | **required** |  |
+| `kind` | string | **required** |  |
+| `target` | object |  |  |
+| `append_only` | boolean | `false` |  |
+| `secrets` | Secrets |  |  |
+
+### `DELETE /api/storage/locations/{location_id}`
+
+Remove a location and its secrets. What is stored there stays there. Refused
+while backups still go there: take it out of the rules first.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `location_id` | path | string | yes |
+
+Body (`Confirmed`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+
+### `POST /api/storage/locations/{location_id}/check`
+
+Test a location now from every machine of yours; the answer is what each
+machine saw and, where the storage can tell, how much room is left.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `location_id` | path | string | yes |
+
+### `POST /api/storage/locations/{location_id}/sign-in`
+
+Sign in to an Internxt location again (after a password change or when it asked
+for a two-factor code). The new sign-in replaces the old one and the request to
+sign in disappears. A missing code answers 409 with `need: code`.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `location_id` | path | string | yes |
+
+Body (`opstend__api__storage__SignIn`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+| `login` | string | **required** |  |
+| `code` | string |  |  |
+
+### `PUT /api/storage/rules`
+
+Say which locations every backup is copied to (in this order) and how many
+copies each keeps. An unknown location is refused.
+
+Role: **admin (web app only)**.
+
+Body (`RulesBody`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `your_password` | string |  |  |
+| `backup_targets` | list of BackupTarget | **required** |  |
 
 ## Overview and events
 

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import Field
 
 from opstend.api.auth import Session, Sessions
 from opstend.api.confirm import confirm as confirm_identity
+from opstend.api.storage import forget, machinery
 from opstend.api.users import Confirmed
 from opstend.core.jobs import Job, Step
 from opstend.core.models import Model, NodeState
@@ -80,7 +82,17 @@ def routes(
                 }
             )
         shown = None
-        if stored:
+        if first is not None:
+            keep = next(
+                t.keep for t in locations.rules(rt.store).backup_targets if t.location == first.id
+            )
+            shown = {
+                "target": {**first.target, "kind": first.kind},
+                "where": locations.describe(first),
+                "keep": keep.model_dump(),
+                "set_at": first.created_at.isoformat(),
+            }
+        elif stored:
             shown = {
                 "target": stored["target"],
                 "where": outside.describe(stored["target"]),
@@ -105,6 +117,7 @@ def routes(
         if rt.demo:
             raise HTTPException(409, tr("The demo does not connect to any storage."))
         given = {name: getattr(body, name) for name in outside.SECRETS}
+        ops, nodes = machinery(rt)
         try:
             answer = await outside.configure(
                 body.settings,
@@ -112,8 +125,11 @@ def routes(
                 store=rt.store,
                 vault=rt.vault,
                 write=rt.write,
-                runner=rt.runner_for(rt.config.node.id),
+                ops=ops,
+                nodes=nodes,
             )
+        except locations.Invalid as exc:
+            raise HTTPException(422, str(exc)) from exc
         except (RuntimeError, ValueError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
         rt.audit.record(
@@ -127,25 +143,40 @@ def routes(
     @app.delete("/api/offsite", tags=["Backups outside the fleet"])
     async def turn_off(s: Session = Depends(interactive)) -> dict[str, Any]:
         """Stop copying backups outside. What is there stays there."""
+        first = locations.chosen(rt.store, None)
+        if first is not None:
+            rest = [t for t in locations.rules(rt.store).backup_targets if t.location != first.id]
+            value = {"backup": {"targets": [t.model_dump() for t in rest]}}
+            await rt.write({"op": "meta", "key": locations.RULES, "value": json.dumps(value)})
+            await forget(rt, first)
+            rt.audit.record(s.user, "offsite.off", "cluster")
         stored = outside.settings(rt.store)
         if stored:
+            kept = rt.store.meta(locations.SHARED)  # other locations may still use it
             for sid in stored.get("secrets", {}).values():
-                await rt.write({"op": "delete", "kind": "secret", "id": sid})
+                if not (sid == kept and locations.list_locations(rt.store)):
+                    await rt.write({"op": "delete", "kind": "secret", "id": sid})
             await rt.write({"op": "meta", "key": outside.META, "value": ""})
-            rt.audit.record(s.user, "offsite.off", "cluster")
+            if first is None:
+                rt.audit.record(s.user, "offsite.off", "cluster")
         return overview()
 
     @app.get("/api/offsite/copies", tags=["Backups outside the fleet"])
     async def copies(_: Session = Depends(admin)) -> list[dict[str, Any]]:
         """Every copy in the storage outside, newest first, asked there right now."""
+        first = locations.chosen(rt.store, None)
         stored = outside.settings(rt.store)
-        if stored is None:
+        if (first is None and stored is None) or rt.demo:
             return []
-        if rt.demo:
-            return []
-        body = outside.request("list", stored["target"], outside.reveal(rt.vault, stored))
         try:
-            found = await outside.call(rt.runner_for(rt.config.node.id), body)
+            runner = rt.runner_for(rt.config.node.id)
+            if first is not None:
+                found = await cast(Any, rt.backend).backup_ops().storage_call(runner, first, "list")
+            elif stored is not None:
+                body = outside.request("list", stored["target"], outside.reveal(rt.vault, stored))
+                found = await outside.call(runner, body)
+            else:
+                return []
         except (RuntimeError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
         names = {d["id"]: d.get("name", d["id"]) for d in rt.store.list("workload")}

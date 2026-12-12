@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import secrets
 from datetime import datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -163,7 +164,7 @@ def secrets_for(vault: Vault, store: Store, loc: Location) -> dict[str, str]:
     return values
 
 
-def _name_of(target: dict[str, Any]) -> str:
+def name_of(target: dict[str, Any]) -> str:
     if target.get("kind") == "s3":
         name = urlsplit(str(target.get("endpoint") or "")).hostname or ""
     else:
@@ -191,7 +192,7 @@ def migration(store: Store) -> list[dict[str, Any]]:
     shared = ids.pop("password", None)
     loc = Location(
         id=hashlib.sha256(json.dumps(target, sort_keys=True).encode()).hexdigest()[:8],
-        name=_name_of(target),
+        name=name_of(target),
         kind=kind,
         target=target,
         secrets=ids,
@@ -284,3 +285,227 @@ def free_share(loc: Location) -> float | None:
     if not isinstance(free, int) or not isinstance(total, int) or total <= 0:
         return None
     return max(free, 0) / total
+
+
+# --- saving a location -------------------------------------------------------------------
+
+# The settings a person gives per kind, which of them must be there, and the secrets.
+TARGET_KEYS: dict[str, tuple[str, ...]] = {
+    "s3": ("endpoint", "bucket", "prefix", "region"),
+    "sftp": ("host", "port", "user", "path", "host_key"),
+    "webdav": ("url", "vendor", "user", "path", "cacert"),
+    "rest": ("url", "user", "path", "cacert"),
+    "rclone": ("path",),
+    "internxt": ("email", "path"),
+}
+TARGET_NEEDS: dict[str, tuple[str, ...]] = {
+    "s3": ("endpoint", "bucket"),
+    "sftp": ("host", "user", "path", "host_key"),
+    "webdav": ("url", "user"),
+    "rest": ("url",),
+    "rclone": ("path",),
+    "internxt": ("email", "path"),
+}
+SECRET_KEYS: dict[str, tuple[str, ...]] = {
+    "s3": ("access_key", "secret_key"),
+    "sftp": ("ssh_key",),
+    "webdav": ("login",),
+    "rest": ("login",),
+    "rclone": ("remote",),
+    "internxt": ("login", "remote"),
+}
+SECRET_NEEDS: dict[str, tuple[str, ...]] = {
+    "s3": ("access_key", "secret_key"),
+    "sftp": ("ssh_key",),
+    "webdav": ("login",),
+    "rest": (),
+    "rclone": ("remote",),
+    "internxt": ("login",),
+}
+SHARED_ID = "storage:password"
+WRONG_PASSWORD = ("wrong password", "password is wrong")
+
+
+class Invalid(ValueError):
+    """What was given cannot be a location of this kind (answered as 422)."""
+
+
+class Conflict(RuntimeError):
+    """The location cannot be saved as it stands (answered as 409). `need` names what the
+    person has to add (`"code"`: the Internxt two-factor code)."""
+
+    def __init__(self, message: str, need: str = "") -> None:
+        super().__init__(message)
+        self.need = need
+
+
+def clean_target(kind: str, target: dict[str, Any], held: dict[str, Any]) -> dict[str, Any]:
+    """The settings of a location of `kind`: only known keys, no empty ones, the needed
+    ones present. For rclone the display type comes from the remote (`save`)."""
+    from opstend.i18n import tr
+
+    if kind not in KINDS:
+        raise Invalid(tr("This kind of storage is not known."))
+    unknown = sorted(set(target) - set(TARGET_KEYS[kind]) - {"kind", "type"})
+    if unknown:
+        raise Invalid(tr("These settings do not belong to this kind of storage: {names}", names=", ".join(unknown)))  # fmt: skip
+    found: dict[str, Any] = {}
+    for key in TARGET_KEYS[kind]:
+        value = target.get(key, held.get(key))
+        if isinstance(value, str):
+            value = value.strip()
+        if value in (None, ""):
+            continue
+        if not isinstance(value, str | int) or isinstance(value, bool):
+            raise Invalid(tr("The setting {name} is not text.", name=key))
+        found[key] = value
+    for key in TARGET_NEEDS[kind]:
+        if key not in found:
+            raise Invalid(tr("The setting {name} is needed.", name=key))
+    return found
+
+
+async def _seal(vault: Vault, write: Any, location_id: str, name: str, value: str) -> str:
+    sid = SHARED_ID if location_id == "" else secret_id(location_id, name)
+    doc = vault.seal(sid, value, label=f"storage: {name}", owner="offsite")
+    await write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+    return sid
+
+
+async def sign_in_internxt(runner: Any, target: dict[str, Any], login: str, code: str = "") -> str:
+    """Sign in to Internxt from one machine and return the remote rclone kept. A missing
+    two-factor code is a `Conflict` that asks for it; a wrong password or code is an error."""
+    from opstend.i18n import tr
+    from opstend.workloads import outside
+
+    values = {"login": login} | ({"code": code} if code else {})
+    body = outside.request("sign-in", {**target, "kind": "internxt"}, values)
+    try:
+        answer = await outside.call(runner, body)
+    except outside.Refused as exc:
+        if exc.kind == "code":
+            raise Conflict(
+                tr("Internxt asks for a two-factor code. Enter it to sign in."), "code"
+            ) from exc
+        raise
+    remote = str(answer.get("remote") or "")
+    if not remote:
+        raise RuntimeError(tr("Internxt did not keep the sign-in."))
+    return remote
+
+
+async def save(
+    *,
+    store: Store,
+    vault: Vault,
+    write: Any,
+    ops: Any,
+    nodes: dict[str, Any],
+    location_id: str | None,
+    name: str,
+    kind: str,
+    target: dict[str, Any],
+    append_only: bool,
+    given: dict[str, str],
+) -> dict[str, Any]:
+    """Test a location from every machine and keep it only when one reaches it. A new
+    location gets an id; with an id, the stored one is replaced and an empty secret stays
+    as it was. The repository password is shared (made once, answered once as `password`)
+    unless the location is given its own. Everything written is taken back when the test
+    fails."""
+    from opstend.i18n import tr
+    from opstend.workloads import rclone_remote
+
+    old = get(store, location_id) if location_id else None
+    if location_id and old is None:
+        raise Conflict(tr("This storage location no longer exists."))
+    held = dict(old.target) if old and old.kind == kind else {}
+    found = clean_target(kind, target, held)
+    keep_secrets = dict(old.secrets) if old and old.kind == kind else {}
+    values = {k: v for k, v in given.items() if v and k in (*SECRET_KEYS[kind], "password")}
+    code = given.get("code", "")
+    if kind == "rclone" and values.get("remote"):
+        try:
+            found["type"] = rclone_remote.parse(values["remote"]).get("type", "")
+        except rclone_remote.RemoteError as exc:
+            raise Invalid(str(exc)) from exc
+    elif kind == "rclone" and "type" in held:
+        found["type"] = held["type"]
+    lacking = [n for n in SECRET_NEEDS[kind] if n not in values and n not in keep_secrets]
+    if lacking:
+        raise Invalid(tr("The secret {name} is needed.", name=lacking[0]))
+    if kind == "internxt":
+        changed = old is None or old.target.get("email") != found["email"]
+        if "login" not in values and changed:
+            raise Invalid(tr("The secret {name} is needed.", name="login"))
+        if "login" in values:
+            runner = next((r for r in nodes.values() if r is not None), None)
+            if runner is None:
+                raise Conflict(tr("None of your machines can be reached right now."))
+            values["remote"] = await sign_in_internxt(runner, found, values["login"], code)
+    ident = location_id or secrets.token_hex(4)
+    loc = Location(
+        id=ident,
+        name=name,
+        kind=kind,
+        target=found,
+        secrets=keep_secrets,
+        append_only=append_only,
+        created_at=old.created_at if old else utcnow(),
+        checked=old.checked if old else {},
+    )
+    names = {*SECRET_KEYS[kind], "password"}
+    before = {sid: store.get("secret", sid) for sid in (secret_id(ident, n) for n in names)}
+    made = ""
+    shared_new = False
+    try:
+        for secret, value in values.items():
+            loc.secrets[secret] = await _seal(vault, write, ident, secret, value)
+        if "password" not in loc.secrets and not store.meta(SHARED):
+            made = secrets.token_urlsafe(32)
+            sid = await _seal(vault, write, "", "password", made)
+            await write({"op": "meta", "key": SHARED, "value": sid})
+            shared_new = True
+        await write({"op": "put", "kind": KIND, "id": ident, "data": loc.model_dump(mode="json")})
+        checked = await ops.check_location(ident, nodes)
+        if not checked["ok"]:
+            raise _refused(checked, "password" in values)
+    except BaseException:
+        await _undo(store, write, old, ident, before, shared_new)
+        raise
+    for sid in set(old.secrets.values() if old else ()) - set(loc.secrets.values()):
+        await write({"op": "delete", "kind": "secret", "id": sid})
+    return {"id": ident, "created": old is None, "password": made or None}
+
+
+def _refused(checked: dict[str, Any], own_password: bool) -> Conflict:
+    from opstend.i18n import tr
+
+    said = [str(t) for t in (checked.get("errors") or {}).values()]
+    if not own_password and any(w in t.lower() for t in said for w in WRONG_PASSWORD):
+        return Conflict(tr("There is a repository already. Enter its password to use it."))
+    reason = said[0] if said else tr("No machine was asked.")
+    return Conflict(tr("No machine of yours reaches this storage: {reason}", reason=reason[:300]))
+
+
+async def _undo(
+    store: Store,
+    write: Any,
+    old: Location | None,
+    ident: str,
+    before: dict[str, dict[str, Any] | None],
+    shared_new: bool,
+) -> None:
+    """Take back what `save` wrote: the stored location and its secrets as they were."""
+    for sid, doc in before.items():
+        if doc is None:
+            await write({"op": "delete", "kind": "secret", "id": sid})
+        else:
+            await write({"op": "put", "kind": "secret", "id": sid, "data": doc})
+    if old is None:
+        await write({"op": "delete", "kind": KIND, "id": ident})
+    else:
+        await write({"op": "put", "kind": KIND, "id": ident, "data": old.model_dump(mode="json")})
+    if shared_new:
+        await write({"op": "meta", "key": SHARED, "value": ""})
+        await write({"op": "delete", "kind": "secret", "id": SHARED_ID})

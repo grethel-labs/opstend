@@ -224,6 +224,8 @@ def test_only_your_own_machines_get_the_storage_credentials():
 async def test_settings_are_tried_before_they_are_kept_and_secrets_sealed():
     from opstend.core.store import Store
     from opstend.secrets import DataKey, Vault
+    from opstend.workloads import locations
+    from opstend.workloads.backup_ops import BackupOps
 
     store, writes = Store(), []
     vault = Vault(store, DataKey.generate())
@@ -233,47 +235,43 @@ async def test_settings_are_tried_before_they_are_kept_and_secrets_sealed():
         store.apply(command)
 
     class Runner:
-        def __init__(self, created=True, code=0):
-            self.created, self.code, self.sent = created, code, []
+        def __init__(self, created=True, code=0, stderr="denied"):
+            self.created, self.code, self.sent, self.stderr = created, code, [], stderr
 
         async def run(self, argv, input_data=None, **kw):
             self.sent.append(json.loads(input_data))
             out = json.dumps({"created": self.created, "copies": 0})
-            return type("R", (), {"code": self.code, "stdout": out, "stderr": "denied"})()
+            return type("R", (), {"code": self.code, "stdout": out, "stderr": self.stderr})()
+
+    ops = BackupOps(
+        store=store, write=write, vault=vault, pull=None, side=None, restore_checks=None
+    )
+
+    async def configure(given, runner):
+        return await outside.configure(
+            wanted, given, store=store, vault=vault, write=write, ops=ops, nodes={"n": runner}
+        )
 
     wanted = outside.Settings(target=outside.Target(**S3))
     with pytest.raises(RuntimeError, match="denied"):
-        await outside.configure(
-            wanted,
-            {"access_key": "AK"},
-            store=store,
-            vault=vault,
-            write=write,
-            runner=Runner(code=1),
-        )
-    assert outside.settings(store) is None and not writes
+        await configure({"access_key": "AK", "secret_key": "SK"}, Runner(code=1))
+    assert locations.list_locations(store) == [] and locations.targets(store) == []
+    assert store.list("secret") == [] and not store.meta(locations.SHARED)
     with pytest.raises(RuntimeError, match="Enter its password"):
-        await outside.configure(
-            wanted, {}, store=store, vault=vault, write=write, runner=Runner(created=False)
+        await configure(
+            {"access_key": "AK", "secret_key": "SK"},
+            Runner(code=1, stderr="Fatal: wrong password or no key found"),
         )
     runner = Runner()
-    done = await outside.configure(
-        wanted,
-        {"access_key": "AK", "secret_key": "SECRET-VALUE"},
-        store=store,
-        vault=vault,
-        write=write,
-        runner=runner,
-    )
+    done = await configure({"access_key": "AK", "secret_key": "SECRET-VALUE"}, runner)
     assert done["password"] and runner.sent[0]["secrets"]["password"] == done["password"]
     assert "SECRET-VALUE" not in json.dumps(store.dump()) and done["password"] not in json.dumps(
         store.dump()
     )
-    again = await outside.configure(
-        wanted, {}, store=store, vault=vault, write=write, runner=Runner(created=False)
-    )
+    again = await configure({}, Runner(created=False))
     assert again["password"] is None
-    assert outside.reveal(vault, outside.settings(store))["secret_key"] == "SECRET-VALUE"
+    [(loc, _keep)] = locations.targets(store)
+    assert locations.secrets_for(vault, store, loc)["secret_key"] == "SECRET-VALUE"
 
 
 def test_the_login_key_lives_only_in_an_agent_for_one_operation(tmp_path):

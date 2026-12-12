@@ -84,7 +84,7 @@ GROUPS = [
     ("Public entry", ("/api/public-entry", "/api/publications")),
     ("Model service", ("/api/model-service", "/api/emergency")),
     ("Vulnerability data", ("/api/vulnerability-data",)),
-    ("Backups outside the fleet", ("/api/offsite",)),
+    ("Backups outside the fleet", ("/api/offsite", "/api/storage")),
     ("Overview and events", ("/api/overview", "/api/events", "/api/stream")),
     ("Adding hosts", ("/api/onboarding", "/api/integrations")),
     ("Cluster", ("/api/cluster", "/api/island")),
