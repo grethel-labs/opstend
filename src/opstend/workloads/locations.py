@@ -7,8 +7,8 @@ all locations (meta `storage_password` holds its secret id) unless a location ha
 
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import urlsplit
