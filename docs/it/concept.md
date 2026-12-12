@@ -80,6 +80,7 @@ elenco è l'unica fonte valida e conta solo ciò che gira su sistemi reali.
 - Su Arch Linux ARM i pacchetti che costruisce solo lui (kernel, pacchetti delle schede e dei suoi repository) non hanno dati sulle vulnerabilità: sono indicati come non coperti e i loro aggiornamenti di sicurezza non vengono distinti.
 - Gli avvisi richiedono una versione esatta dall’immagine o dalla sua revisione GitHub verificata.
 - Pubblicare un'applicazione tramite un nodo d'ingresso ha girato sulle macchine del laboratorio, con un'autorità di certificazione propria del laboratorio, non con Let's Encrypt e un DNS pubblico.
+- Pubblicare una macchina virtuale, un host o un indirizzo privato e inoltrare porte TCP e UDP dall'ingresso è provato solo con sostituti, non ancora su host reali.
 
 <a id="adapters"></a>
 

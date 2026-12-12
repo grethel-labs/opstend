@@ -903,6 +903,7 @@ NODES = [
         capacity=Resources(cpu_cores=2, memory_mb=4096),
         usage=Usage(cpu_pct=4, memory_mb=900),
         labels={"arch": "arm64", "voter": "no"},
+        features=["entry-l4"],  # the entry's host forwards TCP and UDP
     ),
 ]
 

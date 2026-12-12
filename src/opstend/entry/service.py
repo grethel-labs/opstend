@@ -203,16 +203,33 @@ def new_id(store: Store, hostname: str) -> str:
 
 
 async def checks(
-    ctx: Ctx, hostname: str, certificate: str = "acme", exclude: str | None = None
+    ctx: Ctx,
+    hostname: str,
+    certificate: str = "acme",
+    exclude: str | None = None,
+    protocol: str = "http",
 ) -> list[preflight.Check]:
-    """The preflight for a host name, with what this installation knows."""
-    adapters = ctx.adapters()
+    """The preflight for a host name, with what this installation knows. For a TCP or
+    UDP publication the name is for people only: it may also lead to a web application,
+    and no certificate depends on it, so its DNS record is a warning, not a condition."""
     names = {d["id"]: d.get("name", d["id"]) for d in ctx.store.list("workload")}
+    layer4 = protocol != "http"
     taken = {
         p.hostname: names.get(p.workload_id or "", p.workload_id or "") or target_name(ctx.store, p)
         for p in publications(ctx.store)
-        if p.id != exclude
+        if p.id != exclude and p.protocol == "http" and not layer4
     }
+    if layer4:
+        certificate = "internal"
+        found_checks = await _checks(ctx, hostname, certificate, taken)
+        return [c for c in found_checks if c.id != "ports"]
+    return await _checks(ctx, hostname, certificate, taken)
+
+
+async def _checks(
+    ctx: Ctx, hostname: str, certificate: str, taken: dict[str, str]
+) -> list[preflight.Check]:
+    adapters = ctx.adapters()
     found = entries(ctx.store, adapters)
     if not found and provider(ctx.store, adapters) == "external":
         # A reverse proxy of your own: only what OpsTend can know is checked.

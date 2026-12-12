@@ -79,6 +79,7 @@ project's single source of truth, and it only counts what runs on real systems.
 - On Arch Linux ARM, packages that only it builds (its kernels, board and own-repository packages) have no vulnerability data: they are listed as not covered and their updates are not told apart.
 - Advisories still require an exact version from the image or its verified GitHub revision.
 - Publishing an application through an entry node has run on lab machines with a certificate authority of the lab's own, not with Let's Encrypt and public DNS.
+- Publishing a virtual machine, a host or a private address, and forwarding TCP and UDP ports from the entry, are tested with stand-ins only, not yet on real hosts.
 
 <a id="adapters"></a>
 

@@ -377,7 +377,29 @@ def _image_effect(store: Store, p: dict[str, Any]) -> str:
 
 def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     doc = p.get("document") or store.get("publication", p["publication"]) or {}
-    app = _name(store, "workload", doc.get("workload_id"))
+    if doc.get("workload_id") or not doc:
+        app = _name(store, "workload", doc.get("workload_id"))
+    else:
+        from opstend.core.models import Publication
+        from opstend.entry.service import target_name
+
+        app = target_name(store, Publication.model_validate(doc))
+    if doc.get("protocol") in ("tcp", "udp"):
+        protocol, port = str(doc["protocol"]).upper(), doc.get("public_port")
+        if doc.get("access"):
+            return tr(
+                "Forward {protocol} port {port} of the entry to {app} - only for {ranges}",
+                protocol=protocol,
+                port=port,
+                app=app,
+                ranges=", ".join(doc["access"]),
+            )
+        return tr(
+            "Forward {protocol} port {port} of the entry to {app} - open to everyone",
+            protocol=protocol,
+            port=port,
+            app=app,
+        )
     if doc.get("access"):
         return tr(
             "Publish {app} under https://{hostname} - only for {ranges}",

@@ -8,6 +8,7 @@ import { ConsolePanel } from "../components/ConsolePanel";
 import { useSources } from "./NetworkSources";
 import { canDo } from "./Network";
 import { HaCard } from "../components/HaCard";
+import { PublishPort } from "./PublicEntry";
 
 function InsightList({ items }: { items: Insight[] }) {
   const t = useT();
@@ -58,6 +59,7 @@ export function HostDetail({ id }: { id: string }) {
         <div className="row">
           <HealthPill health={h.health} />
           <a className="btn" href={href(`/network/topology?focus=${encodeURIComponent(h.id)}`)}><Icon name="map" />{t("On the map")}</a>
+          <PublishPort preset={{ kind: "host", id: h.id }} />
         </div>
       </div>
       <div className={isAdmin && h.platform === "linux" ? "halves" : "grid"}>
@@ -219,6 +221,7 @@ export function GuestDetail({ id }: { id: string }) {
           {caps.includes("backup") && <button className="btn" onClick={() => job("backup", { destination: "local" })}><Icon name="download" />{t("Back up")}</button>}
           {caps.includes("clone") && <button className="btn" onClick={() => { setValue(`${g.name}-copy`); setDlg("clone"); }}><Icon name="copy" />{g.template ? t("New from template") : t("Clone")}</button>}
           {caps.includes("migrate") && <button className="btn" onClick={() => setDlg("migrate")}><Icon name="move" />{t("Move")}</button>}
+          {!g.template && g.kind !== "container" && <PublishPort preset={{ kind: "guest", id: g.id }} />}
         </div>
       )}
 
